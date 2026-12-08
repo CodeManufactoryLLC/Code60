@@ -66,6 +66,8 @@ export const runStatusSchema = z.enum([
   "cancelled",
   "timed_out",
   "interrupted",
+  /** Suspended on request: its agent is stopped and it never starts again on its own. */
+  "paused",
 ]);
 export const permissionRuleSchema = z.enum(["allow", "deny", "ask"]);
 export type PermissionRule = z.infer<typeof permissionRuleSchema>;

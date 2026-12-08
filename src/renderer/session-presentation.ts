@@ -51,4 +51,5 @@ export const statusSpec: Record<
   cancelled: { label: "Cancelled", icon: "stop", emphasis: "quiet" },
   timed_out: { label: "Timed out", icon: "warning--alt--filled", emphasis: "abnormal" },
   interrupted: { label: "Interrupted", icon: "warning--alt--filled", emphasis: "abnormal" },
+  paused: { label: "Paused", icon: "pause", emphasis: "quiet" },
 };

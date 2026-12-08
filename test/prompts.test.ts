@@ -20,11 +20,14 @@ import {
   promptTemplatesSchema,
   READONLY_PROMPT_IDS,
   RELAY_PLAN_ACCEPTED_TEMPLATE,
+  RESUME_NOTICE_PARTS,
+  RESUME_NOTICE_TEMPLATE,
   renderCustomAssistantInstructions,
   renderGlobalRules,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
+  renderResumeNotice,
   renderWorkflowTurn,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
@@ -32,12 +35,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(36);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(46);
-    expect(PROMPT_CATALOG).toHaveLength(46);
+    expect(READONLY_PROMPT_IDS).toHaveLength(37);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(47);
+    expect(PROMPT_CATALOG).toHaveLength(47);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(46);
+    expect(unique.size).toBe(47);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -85,6 +88,45 @@ describe("workflow turns", () => {
       expect(renderWorkflowTurn(role, data)).toBe(shown);
     }
     expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
+  });
+});
+
+describe("resume notice", () => {
+  it("renders context.resume-notice exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("context.resume-notice");
+    if (entry?.editable !== false) throw new Error("context.resume-notice must be read-only");
+    expect(entry.builtInText.startsWith(RESUME_NOTICE_TEMPLATE)).toBe(true);
+    for (const part of Object.values(RESUME_NOTICE_PARTS))
+      expect(entry.builtInText).toContain(part);
+    expect(
+      renderResumeNotice({
+        pausedAt: "2026-12-07T10:00:00.000Z",
+        turnCutShort: true,
+        restored: true,
+        changed: ["src/a.ts", "$& {{changes}}"],
+        changedCount: 5,
+      }),
+    ).toBe(
+      [
+        "--- Code60 run notice (not written by the user) ---",
+        "Code60 paused this run at 2026-12-07T10:00:00.000Z and has now resumed it. This is the same agent session as before the pause. The turn that was running when the run paused was cancelled before it finished.",
+        "Files in the worktree that changed while the run was paused (5):",
+        "- src/a.ts",
+        "- $& {{changes}}",
+        "- and 3 more",
+        "--- End run notice ---",
+      ].join("\n"),
+    );
+  });
+
+  it("states a fresh session, a complete last turn and unknown or absent changes", () => {
+    const fresh = renderResumeNotice({ pausedAt: "t", turnCutShort: false, restored: false });
+    expect(fresh).toContain(RESUME_NOTICE_PARTS.fresh);
+    expect(fresh).toContain(RESUME_NOTICE_PARTS.complete);
+    expect(fresh).toContain(RESUME_NOTICE_PARTS.unknown);
+    expect(
+      renderResumeNotice({ pausedAt: "t", turnCutShort: false, restored: true, changed: [] }),
+    ).toContain(RESUME_NOTICE_PARTS.none);
   });
 });
 

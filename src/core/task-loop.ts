@@ -18,6 +18,7 @@ import {
   withExecutable,
   writePrivateFile,
 } from "../platform/index.js";
+import { bindBaseline, checkoutLocks } from "./kernel/index.js";
 
 const uuid = z.string().uuid();
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -87,7 +88,6 @@ async function readExact(file: fs.FileHandle, size: number): Promise<Buffer> {
 
 /** Desktop task data and recoverable file application; no agent or UI authority is stored. */
 export class TaskLoop {
-  private static readonly writes = new Set<{ projects: string[]; done: Promise<unknown> }>();
   /** Filesystem-only journals never read or modify Git metadata. */
   static folderGit(root: string, merge?: TaskGit["merge"]): TaskGit {
     const unsupported = async (): Promise<never> => {
@@ -115,21 +115,8 @@ export class TaskLoop {
   }
   /** Checkout leases include nested roots; filesystem locks cover other processes. */
   static coordinate<T>(projects: readonly string[], work: () => Promise<T>): Promise<T> {
-    const roots = [
-      ...new Set(
-        projects.map((project) => {
-          const path = resolve(project);
-          return hostPlatform().pathKey(path);
-        }),
-      ),
-    ];
-    const previous = [...TaskLoop.writes].filter((entry) =>
-      entry.projects.some((a) => roots.some((b) => containedPath(a, b) || containedPath(b, a))),
-    );
-    const done = Promise.all(previous.map((entry) => entry.done.catch(() => {}))).then(work);
-    const entry = { projects: roots, done };
-    TaskLoop.writes.add(entry);
-    return done.finally(() => TaskLoop.writes.delete(entry));
+    // K6: the kernel's per-checkout writer lock (KB-ARCH-013).
+    return checkoutLocks.run(projects, work);
   }
   constructor(
     readonly project: string,
@@ -187,14 +174,17 @@ export class TaskLoop {
   async baseline(id: string, captured?: string): Promise<string> {
     if (captured !== undefined) oid.parse(captured, { jitless: true });
     const state = await this.state(id);
-    if (captured !== undefined && state.baseline && state.baseline !== captured)
-      throw new Error("Task baseline is already bound to another capture");
-    if (!state.baseline) {
-      state.baseline =
-        captured ?? (await this.git.snapshot(this.project, { exclude: this.excludedPaths }));
+    // K7 binds a baseline once and never snapshots again for that binding.
+    const { baseline, bound } = await bindBaseline({
+      bound: state.baseline,
+      captured,
+      capture: () => this.git.snapshot(this.project, { exclude: this.excludedPaths }),
+    });
+    if (bound) {
+      state.baseline = baseline;
       await this.saveState(state);
     }
-    return state.baseline;
+    return baseline;
   }
   async proposal(id: string, operationId: string): Promise<TaskProposal> {
     uuid.parse(operationId);

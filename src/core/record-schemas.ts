@@ -60,6 +60,20 @@ export const runRecordSchema = z
         }),
       )
       .optional(),
+    /** Milliseconds this run's turns were running, excluding waits for a person and pauses. */
+    activeMs: z.number().int().nonnegative().optional(),
+    /** A pause was requested and has not completed yet: the run is pausing. */
+    pausing: z.enum(["turnEnd", "now"]).optional(),
+    /** Set while the run is `paused`. */
+    pause: z
+      .object({
+        at: z.string(),
+        /** The last turn was cancelled or lost, so its work may be incomplete. */
+        turnCutShort: z.boolean(),
+        /** Private snapshot of the worktree taken at the pause; absent when none could be taken. */
+        baseline: z.string().optional(),
+      })
+      .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
   })

@@ -24,6 +24,9 @@ export type PermissionPolicy = Partial<Record<ToolKind, PermissionRule>> & {
   default: PermissionRule;
 };
 
+/** How a paused run came back: in its restored ACP session, or in a fresh one with a summary. */
+export type ResumeResult = { type: "restored" } | { type: "handoff" };
+
 export type RecoveryResult = { type: "restored" } | { type: "handoff-required"; reason: string };
 
 export interface AgentConfig {
@@ -69,12 +72,15 @@ export interface RunView {
   cancelling?: boolean;
   sessionState?: import("../contracts/index.js").SessionState;
   modeChanging?: boolean;
+  /** A pause was requested and has not completed yet. */
+  pausing?: "turnEnd" | "now";
 }
 
 export interface RunResult {
   id: string;
   agent: string;
-  status: FinalRunStatus;
+  /** `paused` when the run was shut down while paused; it can still be resumed. */
+  status: FinalRunStatus | "paused";
   reason: string | null;
   branch: string | null;
   worktree: string;

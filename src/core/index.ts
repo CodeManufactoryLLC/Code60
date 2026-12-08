@@ -23,6 +23,12 @@ import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
 import { type ConfigFs, loadConfig, parseDuration } from "./config.js";
 import { withDirectoryHistory } from "./desktop-history.js";
+import {
+  checkWorkspaceRequest,
+  type NoWorktreeReason,
+  prepareWorkspace,
+  WorkspaceError,
+} from "./kernel/index.js";
 import { createOrchestrator, type Orchestrator } from "./orchestrator.js";
 import { type PolicyOverrides, parseToolKinds } from "./policy.js";
 import { createProcesses, type Processes, recordedAgentAlive } from "./processes.js";
@@ -326,8 +332,15 @@ export interface RunRequest {
   usageAttribution?: UsageAttribution;
 }
 
-/** Why runs go directly into the workspace directory instead of worktrees. */
-type NoWorktreeReason = "not_a_repository" | "no_commits";
+/** Runs a kernel workspace step, reporting its refusals as this module's own errors. */
+async function workspaceStep<T>(step: () => T | Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    if (!(error instanceof WorkspaceError)) throw error;
+    throw error.kind === "usage" ? new UsageError(error.message) : new RefusedError(error.message);
+  }
+}
 
 export interface PreparedRuns {
   orchestrator: Orchestrator;
@@ -409,11 +422,12 @@ export async function prepareRuns(
   request: RunRequest,
   configuration?: Config,
 ): Promise<PreparedRuns> {
-  if (
-    request.workspaceMode === "direct" &&
-    (request.requireIsolation || request.base !== undefined)
-  )
-    throw new RefusedError("Direct execution cannot use isolation or a Git base.");
+  const wanted = {
+    ...(request.workspaceMode === undefined ? {} : { mode: request.workspaceMode }),
+    ...(request.requireIsolation ? { requireIsolation: true } : {}),
+    ...(request.base === undefined ? {} : { base: request.base }),
+  };
+  await workspaceStep(() => checkWorkspaceRequest(wanted));
   const config = configuration ?? (await loadConfig(deps.fs, request.env));
   let maxParallel = config.maxParallel;
   if (request.parallel !== undefined) {
@@ -449,28 +463,12 @@ export async function prepareRuns(
 
   const workspace = await openWorkspace(deps, request.cwd, request.env);
   const { repo } = workspace;
-  let base = "";
-  let noWorktree: NoWorktreeReason | undefined;
-  if (request.workspaceMode === "direct") {
-    // Explicit direct execution must also stay direct inside a committed repository.
-  } else if (repo === null) {
-    if (request.base !== undefined) {
-      throw new UsageError(`--base needs a Git repository, and ${workspace.dir} is not in one`);
-    }
-    noWorktree = "not_a_repository";
-  } else {
-    try {
-      base = await deps.git.resolveCommit(repo.topLevel, request.base ?? "HEAD");
-    } catch (error) {
-      if (request.base !== undefined) {
-        throw new UsageError(error instanceof Error ? error.message : String(error));
-      }
-      // HEAD resolves to no commit only in a repository that has none yet.
-      noWorktree = "no_commits";
-    }
-  }
-  if ((request.requireIsolation || request.workspaceMode === "worktree") && noWorktree)
-    throw new RefusedError("Set up Git with an initial commit before starting desktop workers.");
+  // K7 decides where the runs work: their own worktrees, or directly in the directory.
+  const plan = await workspaceStep(() =>
+    prepareWorkspace(deps.git, { dir: workspace.dir, repo, ...wanted }),
+  );
+  const base = plan.kind === "worktree" ? plan.base : "";
+  const noWorktree: NoWorktreeReason | undefined = plan.kind === "direct" ? plan.reason : undefined;
   const interrupted = await markInterrupted(
     commandDeps(deps, workspace),
     await workspace.store.list(),
@@ -485,9 +483,7 @@ export async function prepareRuns(
       base,
       repoDir: repo?.topLevel ?? workspace.dir,
       worktreeRoot: repo === null ? workspace.dir : worktreeRoot(config, repo, request.env),
-      ...(noWorktree === undefined && request.workspaceMode !== "direct"
-        ? {}
-        : { directory: workspace.dir }),
+      ...(plan.kind === "worktree" ? {} : { directory: workspace.dir }),
       turnTimeoutMs,
       maxParallel,
       policy: config.permissions,
