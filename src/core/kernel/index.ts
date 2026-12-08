@@ -1,4 +1,5 @@
 export { ActiveClock, type ActiveDeadline, activeDeadline } from "./active-time.js";
+export { createAdmission } from "./admission.js";
 export { checkoutLocks, createCheckoutLocks } from "./checkout-locks.js";
 export { type Clock, sleep, systemClock } from "./clock.js";
 export {
