@@ -1168,6 +1168,448 @@ describe("WorkflowEngine", () => {
         });
       });
 
+      /**
+       * One coordinated run makes lane worktrees, merges and up to a dozen agent turns with real
+       * Git: about 1.5 s alone, and several times that when the whole suite runs beside it.
+       */
+      const COORDINATED_RUN_BUDGET_MS = 20_000;
+      describe("the coordinator (KB-ARCH-017 section 2.6)", {
+        timeout: COORDINATED_RUN_BUDGET_MS,
+      }, () => {
+        const taskOf = (prompt: string) => /Task (T\d)/.exec(prompt)?.[1] ?? "";
+        const worker = (prompt: string) => prompt.includes("Implement the assigned task");
+        const verifier = (prompt: string) => prompt.includes("Independently verify");
+        const coordinating = (prompt: string) => prompt.startsWith("You coordinate a workflow");
+        const pointOf = (prompt: string) => /"point":"(\w+)"/.exec(prompt)?.[1] ?? "";
+        const say = (emit: TurnContext["emit"], value: unknown) =>
+          emit({ type: "message", text: JSON.stringify(value) });
+        const kindsOf = (id: string) => readLedger(id).map((event: { kind: string }) => event.kind);
+        const defaultsOf = (id: string) =>
+          readLedger(id)
+            .filter((event: { kind: string }) => event.kind === "coordinator_default")
+            .map((event: { detail: { point: string } }) => event.detail.point);
+        const hang = () => new Promise<never>(() => {});
+        const quiet: Record<string, unknown> = {
+          stage_start: { kind: "briefing", briefings: [] },
+          question: { kind: "escalate" },
+          merge_conflict: { kind: "return" },
+          stage_barrier: { kind: "stage", decision: "pass" },
+          task_failed: { kind: "proposal", text: "Drop the task." },
+        };
+        type Answers = Record<string, (ctx: TurnContext) => unknown>;
+        /**
+         * Agents with a coordinator that answers each decision point from `answers`, else with
+         * the answer that changes nothing. `work` runs before a worker or verifier replies;
+         * when it returns true it has replied itself.
+         */
+        const team = (
+          answers: Answers,
+          work: (ctx: TurnContext) => unknown = () => {},
+          points: string[] = [],
+        ) =>
+          createStubAgents(async (ctx) => {
+            if (coordinating(ctx.prompt)) {
+              const point = pointOf(ctx.prompt);
+              points.push(point);
+              return void say(ctx.emit, (await answers[point]?.(ctx)) ?? quiet[point]);
+            }
+            if ((await work(ctx)) !== true) reply(ctx.emit, ctx.prompt);
+          });
+        const coordinated = (agents: Agents, options: object = {}) =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+            git: createGit(),
+            ...options,
+          });
+        const staged = (key: string, tasks: object[], extra: object = {}) =>
+          plan(key, { workspace: "worktree", coordinator: true, tasks, ...extra });
+        const twoLanes = [task("T1", 1, "Lane A"), task("T2", 1, "Lane B")];
+        /** Both lanes change the same line; a worker that finds conflict markers resolves them. */
+        const sameLine = ({ prompt, spec }: TurnContext) => {
+          if (!worker(prompt)) return;
+          const file = join(spec.cwd, "file.txt");
+          const conflicted = readFileSync(file, "utf8").includes("<<<<<<<");
+          writeFileSync(file, conflicted ? "both\n" : `${taskOf(prompt)}\n`);
+        };
+
+        it("briefs each stage, checks each merged stage and then completes", async () => {
+          const points: string[] = [];
+          const prompts: string[] = [];
+          const { agents, started } = team(
+            {
+              stage_start: ({ prompt }) =>
+                prompt.includes('"stage":1,"tasks"')
+                  ? {
+                      kind: "briefing",
+                      briefings: [{ task: "T1", text: "Leave b.txt to Lane B." }],
+                    }
+                  : undefined,
+            },
+            ({ prompt }) => void prompts.push(prompt),
+            points,
+          );
+          engine = coordinated(agents);
+          const tasks = [...twoLanes, task("T3", 2, "Lane A", ["T1", "T2"])];
+          const run = await engine.start(staged("coordinated", tasks));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+
+          expect(points).toEqual(["stage_start", "stage_barrier", "stage_start", "stage_barrier"]);
+          const briefed = prompts.filter((prompt) => prompt.includes("Leave b.txt to Lane B."));
+          expect(briefed.length).toBeGreaterThan(0);
+          expect(briefed.every((prompt) => worker(prompt) && taskOf(prompt) === "T1")).toBe(true);
+          expect(readRecord(run.runId).workflow.checked).toEqual([1, 2]);
+          // One coordinator session, a child run of its own, in the integration checkout.
+          const integration = readRecord(run.runId).worktree;
+          expect(started.filter((session) => session.spec.cwd === integration)).toHaveLength(1);
+          const children = readRecord(run.runId).children.map((id: string) => readRecord(id));
+          expect(
+            children.filter((child: { role: string }) => child.role === "coordinator"),
+          ).toMatchObject([{ worktree: integration, status: "finished", turns: 4 }]);
+          expect(laneDirs(run.runId)).toEqual([]);
+        });
+
+        it("refuses a coordinator for a plan without stages", async () => {
+          const { agents } = createStubAgents(async () => {});
+          engine = coordinated(agents);
+          await expect(engine.start(plan("flat", { coordinator: true }))).rejects.toThrow(
+            "A coordinator needs a plan with stages.",
+          );
+        });
+
+        describe.each([
+          ["answers with something that is not a decision", "invalid"],
+          ["does not answer in time", "late"],
+          ["cannot be started", "absent"],
+        ])("when the coordinator %s", (_, mode) => {
+          const broken = (work: (ctx: TurnContext) => unknown) => {
+            const stub = createStubAgents(async (ctx) => {
+              if (coordinating(ctx.prompt)) {
+                if (mode === "late") await hang();
+                // Not one of the coordinator's answers: it cannot accept a task.
+                return void say(ctx.emit, { kind: "verdict", decision: "accept", reason: "ok" });
+              }
+              if ((await work(ctx)) !== true) reply(ctx.emit, ctx.prompt);
+            });
+            if (mode !== "absent") return stub.agents;
+            const start: Agents["start"] = async (spec, ...rest) => {
+              // Workers and verifiers of a staged plan work in lanes; only the coordinator
+              // works in the integration checkout.
+              if (!spec.cwd.includes(join("lanes", "")))
+                throw new Error("The coordinator did not start.");
+              return stub.agents.start(spec, ...rest);
+            };
+            return { ...stub.agents, start };
+          };
+
+          it("applies the default at stage start, a question, a conflict and the stage check", async () => {
+            let asked = false;
+            const prompts: string[] = [];
+            engine = coordinated(
+              broken((ctx) => {
+                prompts.push(ctx.prompt);
+                if (worker(ctx.prompt) && taskOf(ctx.prompt) === "T1" && !asked) {
+                  asked = true;
+                  say(ctx.emit, { kind: "question", question: "Which color?" });
+                  return true;
+                }
+                return sameLine(ctx);
+              }),
+              { minuteMs: 5 },
+            );
+            const run = await engine.start(staged(`defaults-${mode}`, twoLanes));
+            // The question goes to the person, once T2 is accepted and nothing else can run.
+            await until(() =>
+              expect(engine?.status(run.runId)).toMatchObject({
+                status: "needs_input",
+                decisions: [{ text: "Which color?", taskIndex: 0 }],
+                tasks: [{ state: "needs_input" }, { state: "accepted" }],
+              }),
+            );
+            engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Blue");
+            // T1 then conflicts with T2, repairs it in its lane, and the stage waits.
+            await until(() =>
+              expect(engine?.status(run.runId)).toMatchObject({
+                status: "needs_input",
+                decision: { text: expect.stringContaining("could not check stage 1") },
+                tasks: [{ state: "accepted" }, { state: "accepted" }],
+              }),
+            );
+            expect(prompts.some((prompt) => prompt.includes('"briefing"'))).toBe(false);
+            expect(
+              prompts.some((prompt) => prompt.includes("conflicts with work accepted in other")),
+            ).toBe(true);
+            engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Go on");
+            await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+            await engine.close();
+
+            expect(defaultsOf(run.runId)).toEqual([
+              "stage_start",
+              "question",
+              "merge_conflict",
+              "stage_barrier",
+            ]);
+            const integration = readRecord(run.runId).worktree;
+            expect(readFileSync(join(integration, "file.txt"), "utf8")).toBe("both\n");
+            expect(laneDirs(run.runId)).toEqual([]);
+          });
+
+          it("fails the task for the person to recover or revise, with no proposal", async () => {
+            engine = coordinated(
+              broken((ctx) => {
+                if (!verifier(ctx.prompt)) return;
+                say(ctx.emit, { kind: "verdict", decision: "reject", reason: "It is wrong." });
+                return true;
+              }),
+              { minuteMs: 5 },
+            );
+            const run = await engine.start(
+              staged(`failed-${mode}`, [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+            );
+            await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+            await engine.close();
+            expect(engine.status(run.runId).reason).toBe(
+              "It is wrong. Fresh-session retry limit reached.",
+            );
+            expect(defaultsOf(run.runId)).toEqual(["stage_start", "task_failed"]);
+          });
+        });
+
+        it("answers a worker's question from the plan without asking the person", async () => {
+          let asked = false;
+          const prompts: string[] = [];
+          const { agents } = team(
+            { question: () => ({ kind: "answer", answer: "Blue, as the design says." }) },
+            ({ prompt, emit }) => {
+              prompts.push(prompt);
+              if (!worker(prompt) || asked) return;
+              asked = true;
+              say(emit, { kind: "question", question: "Which color?" });
+              return true;
+            },
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(staged("answered", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(kindsOf(run.runId)).toContain("coordinator_answered");
+          expect(kindsOf(run.runId)).not.toContain("needs_input");
+          expect(
+            prompts.some(
+              (prompt) =>
+                worker(prompt) && prompt.includes("Coordinator answer: Blue, as the design says."),
+            ),
+          ).toBe(true);
+        });
+
+        it("leaves a permission to the person and never asks the coordinator about it", async () => {
+          const points: string[] = [];
+          const once = { optionId: "once-1", name: "Allow once", kind: "allow_once" } as const;
+          const { agents } = team(
+            {
+              // The coordinator's own request is denied without a question to anyone.
+              stage_barrier: async ({ askPermission }) => {
+                const answer = await askPermission({
+                  toolCallId: "c1",
+                  title: "Coordinator runs the checks",
+                  kind: "execute",
+                  options: [once],
+                });
+                return answer === "deny"
+                  ? undefined
+                  : { kind: "stage", decision: "repair", task: "T1", reason: "allowed" };
+              },
+            },
+            async ({ prompt, askPermission }) => {
+              if (worker(prompt))
+                await askPermission({
+                  toolCallId: "p1",
+                  title: "Run tests",
+                  kind: "execute",
+                  options: [once],
+                });
+            },
+            points,
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("permission", [task("T1", 1, "Lane A")], { autoApprove: false }),
+          );
+          await until(() =>
+            expect(engine?.status(run.runId)).toMatchObject({
+              status: "needs_input",
+              decision: { text: "Run tests" },
+            }),
+          );
+          expect(points).toEqual(["stage_start"]);
+          engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "once-1");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(points).toEqual(["stage_start", "stage_barrier"]);
+          const asked = readLedger(run.runId).filter(
+            (event: { kind: string }) => event.kind === "needs_input",
+          );
+          expect(asked).toHaveLength(1);
+        });
+
+        it("resolves a merge conflict in the integration checkout and has the verifier check it", async () => {
+          const prompts: string[] = [];
+          const { agents } = team(
+            {
+              merge_conflict: ({ spec, prompt }) => {
+                expect(prompt).toContain('"files":["file.txt"]');
+                writeFileSync(join(spec.cwd, "file.txt"), "both\n");
+                return { kind: "resolved", summary: "Kept both lines." };
+              },
+            },
+            (ctx) => {
+              prompts.push(ctx.prompt);
+              return sameLine(ctx);
+            },
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(staged("resolved", twoLanes));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+
+          // No worker repaired anything: the coordinator resolved it and a verifier checked it.
+          expect(prompts.filter(worker)).toHaveLength(2);
+          expect(engine.status(run.runId).attempts).toEqual([]);
+          const checked = prompts.filter((prompt) =>
+            prompt.includes("The coordinator merged this task with other accepted work"),
+          );
+          expect(checked).toHaveLength(1);
+          expect(verifier(checked[0] ?? "")).toBe(true);
+          expect(checked[0]).toContain("Kept both lines.");
+          const kinds = kindsOf(run.runId);
+          expect(kinds.indexOf("conflict_resolved")).toBeGreaterThan(-1);
+          expect(kinds.lastIndexOf("verdict")).toBeGreaterThan(kinds.indexOf("conflict_resolved"));
+          const integration = readRecord(run.runId).worktree;
+          expect(readFileSync(join(integration, "file.txt"), "utf8")).toBe("both\n");
+          expect(engine.status(run.runId).accepted).toHaveLength(2);
+          expect(laneDirs(run.runId)).toEqual([]);
+        });
+
+        it("returns the conflict to the lane when the coordinator leaves conflict markers", async () => {
+          const { agents } = team(
+            { merge_conflict: () => ({ kind: "resolved", summary: "Done." }) },
+            sameLine,
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(staged("markers", twoLanes));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(defaultsOf(run.runId)).toEqual(["merge_conflict"]);
+          expect(engine.status(run.runId).attempts).toHaveLength(1);
+          const integration = readRecord(run.runId).worktree;
+          expect(readFileSync(join(integration, "file.txt"), "utf8")).toBe("both\n");
+        });
+
+        it("sends a task back when the check of the stage fails, then asks the person", async () => {
+          const prompts: string[] = [];
+          const { agents } = team(
+            {
+              stage_barrier: () => ({
+                kind: "stage",
+                decision: "repair",
+                task: "T1",
+                reason: "The build is broken.",
+              }),
+            },
+            ({ prompt }) => void prompts.push(prompt),
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(staged("barrier", twoLanes, { repairs: 1 }));
+          await until(() =>
+            expect(engine?.status(run.runId)).toMatchObject({
+              status: "needs_input",
+              decision: { text: expect.stringContaining("still fails: The build is broken.") },
+            }),
+          );
+          // T1 was repaired once in a lane of its own and accepted again; T2 was left alone.
+          const repairs = prompts.filter((prompt) =>
+            prompt.includes("the check of the whole stage failed afterwards"),
+          );
+          expect(repairs.length).toBeGreaterThan(0);
+          expect(repairs.every((prompt) => worker(prompt) && taskOf(prompt) === "T1")).toBe(true);
+          expect(
+            prompts.filter((prompt) => worker(prompt) && taskOf(prompt) === "T2"),
+          ).toHaveLength(1);
+          expect(
+            engine
+              .status(run.runId)
+              .accepted.map((entry) => entry.name)
+              .sort(),
+          ).toEqual(["Task T1", "Task T2"]);
+          engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Go on");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(kindsOf(run.runId).filter((kind: string) => kind === "stage_repair")).toHaveLength(
+            1,
+          );
+          expect(laneDirs(run.runId)).toEqual([]);
+        });
+
+        it("shows the coordinator's proposal when a task fails and changes nothing itself", async () => {
+          const { agents } = team(
+            { task_failed: () => ({ kind: "proposal", text: "Split T1 in two." }) },
+            ({ prompt, emit }) => {
+              if (!verifier(prompt)) return;
+              say(emit, { kind: "verdict", decision: "reject", reason: "It is wrong." });
+              return true;
+            },
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("proposal", [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+          await engine.close();
+          expect(engine.status(run.runId)).toMatchObject({
+            reason:
+              "It is wrong. Fresh-session retry limit reached.\nThe coordinator proposes: Split T1 in two.",
+            planRevision: 0,
+            tasks: [{ id: "T1" }],
+          });
+          expect(kindsOf(run.runId)).toContain("revision_proposed");
+        });
+
+        it("commits a change the coordinator made outside a merge conflict and records it", async () => {
+          const { agents } = team({
+            stage_start: ({ spec }) => void writeFileSync(join(spec.cwd, "notes.txt"), "note\n"),
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("stray", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(kindsOf(run.runId)).toContain("coordinator_changed");
+          const integration = readRecord(run.runId).worktree;
+          expect(readFileSync(join(integration, "notes.txt"), "utf8")).toBe("note\n");
+          expect(
+            execFileSync("git", ["-C", integration, "status", "--porcelain"], { encoding: "utf8" }),
+          ).toBe("");
+        });
+
+        it("asks for the stage check again after a pause cut it short", async () => {
+          const points: string[] = [];
+          let checks = 0;
+          const { agents } = team(
+            { stage_barrier: () => (++checks === 1 ? hang() : undefined) },
+            undefined,
+            points,
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(staged("paused-check", [task("T1", 1, "Lane A")]));
+          await until(() => expect(points).toContain("stage_barrier"));
+          await engine.pause(run.runId);
+          expect(engine.status(run.runId).status).toBe("paused");
+          engine.resume(run.runId);
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(checks).toBe(2);
+          await engine.close();
+          expect(defaultsOf(run.runId)).toEqual([]);
+        });
+      });
+
       it("refuses stages in the project folder and needs that do not point to an earlier stage", async () => {
         const { agents } = createStubAgents(async () => {});
         engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {

@@ -77,6 +77,7 @@ async function fixture(options?: { failStart?: boolean }) {
   let releaseWorker: (() => void) | undefined;
   let workerPrompts = 0;
   const startedSpecs: { name: string; cwd: string }[] = [];
+  const coordinatorPoints: string[] = [];
   const startAgent = vi.fn(async (spec: Parameters<CoreDeps["agents"]["start"]>[0]) => {
     startedSpecs.push({ name: spec.name, cwd: spec.cwd });
     if (failStart) throw new Error("provider unavailable");
@@ -130,6 +131,18 @@ async function fixture(options?: { failStart?: boolean }) {
           emit({
             type: "message",
             text: JSON.stringify({ kind: "result", summary: "Implemented" }),
+          });
+          return "end_turn";
+        }
+        if (text.startsWith("You coordinate a workflow")) {
+          coordinatorPoints.push(/"point":"(\w+)"/.exec(text)?.[1] ?? "");
+          emit({
+            type: "message",
+            text: JSON.stringify(
+              text.includes('"point":"stage_barrier"')
+                ? { kind: "stage", decision: "pass" }
+                : { kind: "briefing", briefings: [] },
+            ),
           });
           return "end_turn";
         }
@@ -225,6 +238,7 @@ async function fixture(options?: { failStart?: boolean }) {
     root,
     startAgent,
     startedSpecs,
+    coordinatorPoints,
     draft,
     formId,
     choice,
@@ -325,6 +339,8 @@ it("streams events, completes with accepted diff, supports pause/resume, and can
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
 });
 
+/** A staged run makes a lane worktree, two merges and two coordinator turns with real Git. */
+const STAGED_RUN_WAIT_MS = 4_000;
 it("runs a plan with stages in a lane worktree and merges it into the workflow's branch", async () => {
   const f = await fixture();
   const staged = {
@@ -336,15 +352,17 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   const record = await f.start({ tasks: [staged] });
   expect(record.snapshot?.tasks[0]).toMatchObject({ id: "T1", stage: 1, lane: "Lane A" });
   await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
-  // The worker is in the lane's worktree, which holds the files saved in the project.
-  const lane = f.startedSpecs[0]?.cwd ?? "";
+  // The coordinator works in the workflow's own checkout; the worker is in the lane's worktree.
+  expect(f.startedSpecs[0]?.cwd).toBe(record.worktree);
+  const lane = f.startedSpecs[1]?.cwd ?? "";
   expect(lane).not.toBe(record.worktree);
   expect(await readFile(join(lane, "new.txt"), "utf8")).toBe("untracked\n");
   f.release();
   await vi.waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
-  });
+  }, STAGED_RUN_WAIT_MS);
+  expect(f.coordinatorPoints).toEqual(["stage_start", "stage_barrier"]);
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
   expect(await readFile(join(f.repo, "file.txt"), "utf8")).toBe("saved\n");
   await vi.waitFor(() =>

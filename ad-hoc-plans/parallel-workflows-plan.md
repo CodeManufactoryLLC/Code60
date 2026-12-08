@@ -10,10 +10,12 @@ This plan sequences the work.
 The owner said "implement the plan" on 2026-12-07. Each phase is its own pull request or
 short series, and each must pass `npm run check:pr`.
 
-## Status (2026-12-07)
+## Status (2026-12-08)
 
-- Implemented, not yet merged: Phases 1 to 4.
-- Not started: Phases 5 and 6. Each needs a billed eval run.
+- Implemented, not yet merged: Phases 1 to 5.
+- Not started: Phase 6. It needs a billed eval run.
+- The eval for the two prompts of Phase 5 is recorded: 36 of 36 on the third run
+  (`evals/records/workflow-coordinator.json`).
 
 ## Core rule exception (2026-12-07)
 
@@ -131,6 +133,38 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
   needs the owner's approval.
 - Done when: each default is proven on timeout, invalid JSON and failed start, and the
   coordinator cannot accept a task or answer a permission ask.
+- Implemented. Notes:
+  - A plan turns the coordinator on with `coordinator: true`, only together with stages.
+    The application sets it for every workflow with stages.
+  - The coordinator has one session at a time, in the integration checkout, as a child run
+    with the role `coordinator`. Its turns run in the workflow's queue of lane and merge
+    steps, so no merge happens while it works. A turn may take 10 minutes of active time,
+    or the plan's turn limit when that is shorter. After a failed turn or a pause the next
+    decision point starts a new session; every turn carries the plan and the accepted
+    results, so no session context is needed.
+  - Its permission requests are allowed when the plan approves them itself, else denied.
+    They are never shown to the person.
+  - Stage start: one turn briefs all tasks of the stage; a briefing goes into the worker's
+    task data.
+  - Stage barrier: runs after every stage, the last one too, so with a coordinator the
+    workflow completes only after the last check. A task sent back loses its accepted
+    result, works in a new lane from the integration tip and is verified again. The check
+    may send tasks back `repairs` times per stage; then, or when the coordinator fails,
+    the person is asked, and any answer lets the stage pass.
+  - Merge conflict: the merge stays in place while the coordinator works. If it answers
+    `resolved` and no conflict markers are left, the engine commits the merge, brings the
+    lane up to it and sends the task back to its verifier. The integration branch can
+    hold a resolution the verifier then rejects; the worker's repair is merged on top.
+  - Task out of retries: the proposal is added to the failure reason. Nothing is applied.
+  - The coordinator is told not to change files outside a merge conflict. If it does, the
+    engine commits the change to the integration branch and records `coordinator_changed`.
+    No verifier turn checks such a change by itself; later tasks, the stage check and the
+    person see it.
+  - Prompts: `workflow.coordinator` and `workflow.coordinator-feedback` (conflict, resolved
+    conflict, failed stage check) are in the catalog. The owner chose an eval over a waiver
+    on 2026-12-08: `workflow-coordinator` (E15, `scripts/workflow-coordinator.mjs`), twelve
+    one-turn cases. Seven of them run unrestricted in a private temporary folder, because a
+    conflict or a failed check can only be graded by the files left behind.
 
 ### Phase 6: run a spec's plan
 

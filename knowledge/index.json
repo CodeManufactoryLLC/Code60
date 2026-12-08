@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07",
+  "generatedAt": "2026-12-08",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -843,10 +843,10 @@
       "kind": "adr",
       "status": "draft",
       "summary": "The workflow engine runs the tasks of one stage at the same time, one worktree per lane, with an engine-owned coordinator agent; an approved spec plan compiles into such a workflow.",
-      "updated": "2026-12-07",
+      "updated": "2026-12-08",
       "path": "knowledge/architecture/decisions/parallel-workflows.md",
       "lines": 130,
-      "bytes": 9512,
+      "bytes": 9559,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/core/kernel/checkout-locks.ts",
@@ -1350,7 +1350,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 67,
-      "bytes": 8515,
+      "bytes": 9065,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

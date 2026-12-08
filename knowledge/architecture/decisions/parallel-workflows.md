@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: draft
 summary: The workflow engine runs the tasks of one stage at the same time, one worktree per lane, with an engine-owned coordinator agent; an approved spec plan compiles into such a workflow.
-updated: 2026-12-07
+updated: 2026-12-08
 code_refs:
   - src/core/workflow-engine.ts
   - src/core/kernel/checkout-locks.ts
@@ -29,7 +29,7 @@ tags:
 
 # ADR: Parallel Workflows with a Coordinator Role
 
-Status: proposed 2026-12-07. Phases 1 to 4 are implemented; the coordinator (2.6) and running a spec (2.8) are not. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
+Status: proposed 2026-12-07. Phases 1 to 5 are implemented; running a spec (2.8) is not. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
 
 ## 1. Context and motivation
 
@@ -82,10 +82,10 @@ Status: proposed 2026-12-07. Phases 1 to 4 are implemented; the coordinator (2.6
 | Stage start | Brief each worker on earlier changes and files to leave alone | The plain task is sent |
 | Worker question | Answer from the plan, or pass it to the person | Pass it to the person |
 | Merge conflict | Resolve in the integration checkout, or return it to the lane | Return it to the lane as a repair |
-| Stage barrier | Run the stage's checks on the merged tree; name the lane to repair | The workflow waits for the person |
+| Stage barrier | Run the stage's checks on the merged tree; name the task to repair | The workflow waits for the person |
 | Task out of repairs | Propose a plan revision | The workflow waits for the person |
 
-- The coordinator cannot create or remove worktrees, accept a task, answer a permission ask (K3 only), or approve a plan revision. A change it makes in the integration checkout is checked by a verifier turn before the stage ends.
+- The coordinator cannot create or remove worktrees, accept a task, answer a permission ask (K3 only), or approve a plan revision. A conflict it resolves is checked by the task's verifier before the task is accepted. Any other change it makes in the integration checkout is committed there and recorded.
 - The engine runs correctly with the coordinator absent or failing, because every decision point has a default.
 
 ### 2.7 Records, snapshot and controls

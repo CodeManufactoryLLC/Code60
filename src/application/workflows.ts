@@ -716,7 +716,10 @@ export class DesktopWorkflows {
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
         // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
-        ...(isStagedWorkflow(record.definition.tasks) ? { integrationBranch: record.branch } : {}),
+        // A coordinating agent takes part in it, in that branch's checkout (section 2.6).
+        ...(isStagedWorkflow(record.definition.tasks)
+          ? { integrationBranch: record.branch, coordinator: true }
+          : {}),
       });
       this.snapshot(record, result);
       await this.save();
