@@ -56,7 +56,10 @@ export function WorkflowForm({
   onClose,
 }: {
   api: ApplicationClient;
-  initialDefinition?: WorkflowRecord["definition"] | undefined;
+  /** A past workflow's definition, or only a name and tasks written elsewhere. */
+  initialDefinition?:
+    | (Partial<WorkflowRecord["definition"]> & Pick<WorkflowDraft, "name" | "tasks">)
+    | undefined;
   template?: WorkflowTemplate | undefined;
   providers: readonly WorkflowProviderOption[];
   defaultProvider: string | null;

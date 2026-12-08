@@ -464,7 +464,20 @@ export async function offerTemplateRepository(
 }
 
 /** What the Workflows page's list actions change; the page supplies its setters. */
+/** Another page's tasks for the workflow wizard (a spec's plan). */
+export interface WorkflowDraftRequest {
+  draft: Pick<WorkflowDraft, "name" | "tasks">;
+  nonce: number;
+  /** Hears which workflow the person started from the draft. */
+  created(record: WorkflowRecord): Promise<unknown>;
+}
+/** What another page asks of the Workflows page: open one workflow, or the wizard with tasks. */
+export type WorkflowPageRequest = { id: string; nonce: number } | WorkflowDraftRequest;
+
 export interface WorkflowsPageHost {
+  /** Tasks another page wrote, seeding the wizard until it closes. */
+  setSeed(seed: WorkflowDraftRequest | undefined): void;
+  setActionError(message: string): void;
   setUsing(template: WorkflowTemplate | undefined): void;
   setCopied(record: WorkflowRecord | undefined): void;
   setCreating(creating: boolean): void;
@@ -490,9 +503,33 @@ export function workflowsPageActions(host: WorkflowsPageHost) {
   return {
     newWorkflow: () => open(undefined, undefined),
     closeForm,
-    created: (record: WorkflowRecord) => {
+    created: (record: WorkflowRecord, seed?: WorkflowDraftRequest) => {
       closeForm();
+      host.setSeed(undefined);
       host.setSelected(record.id);
+      // The workflow runs either way; only the other page's record of it can fail.
+      seed
+        ?.created(record)
+        .catch((cause) =>
+          host.setActionError(
+            `The workflow started, but its source could not record it. ${errorMessage(cause, "Try again.")}`,
+          ),
+        );
+    },
+    requested: (request: WorkflowPageRequest) => {
+      host.setEditing(null);
+      host.setCopied(undefined);
+      host.setUsing(undefined);
+      if ("draft" in request) {
+        host.setSeed(request);
+        host.setSelected(null);
+        host.setCreating(true);
+        return;
+      }
+      host.setSeed(undefined);
+      host.setCreating(false);
+      host.setView(1);
+      host.setSelected(request.id);
     },
     newTemplate: () => host.setEditing({ initial: emptyWorkflowTemplate() }),
     closeEditor: () => host.setEditing(null),

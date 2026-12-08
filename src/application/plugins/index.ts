@@ -71,6 +71,7 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
     list: (input) => host.list(input),
     get: (input) => host.get(input),
     approve: (input) => host.approve(input),
+    linkRun: (input) => host.linkRun(input),
     delete: (input) => host.delete(input),
   };
 }

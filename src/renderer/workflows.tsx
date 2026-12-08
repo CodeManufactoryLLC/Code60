@@ -38,6 +38,8 @@ import { statusLabel, WorkflowPlayer } from "./workflow-player.js";
 import { WorkflowTemplateEditor } from "./workflow-template-editor.js";
 import {
   readWorkflowTemplates,
+  type WorkflowDraftRequest,
+  type WorkflowPageRequest,
   type WorkflowTemplateDraft,
   workflowOriginLabel,
   workflowsPageActions,
@@ -55,7 +57,7 @@ export function WorkflowsPage({
   active: boolean;
   paused: boolean;
   providerReady: boolean;
-  requestedWorkflow?: { id: string; nonce: number } | null;
+  requestedWorkflow?: WorkflowPageRequest | null;
   onProvider(): void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -71,16 +73,9 @@ export function WorkflowsPage({
   const [templates, setTemplates] = useState<WorkflowTemplate[] | null>(null);
   const [templatesError, setTemplatesError] = useState("");
   const [creating, setCreating] = useState(false);
+  /** Tasks another page wrote, seeding the wizard until it closes. */
+  const [seed, setSeed] = useState<WorkflowDraftRequest>();
 
-  useEffect(() => {
-    if (!requestedWorkflow) return;
-    setCreating(false);
-    setEditing(null);
-    setTemplate(undefined);
-    setUsing(undefined);
-    setView(1);
-    setSelected(requestedWorkflow.id);
-  }, [requestedWorkflow]);
   const [list, setList] = useState<WorkflowList | null>(null);
   const [detail, setDetail] = useState<WorkflowRead | null>(null);
   const [error, setError] = useState("");
@@ -220,6 +215,8 @@ export function WorkflowsPage({
   };
 
   const actions = workflowsPageActions({
+    setSeed,
+    setActionError,
     setUsing,
     setCopied: setTemplate,
     setCreating,
@@ -229,6 +226,10 @@ export function WorkflowsPage({
     act,
     refresh: () => refresh.current(true),
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per request; the actions only call state setters.
+  useEffect(() => {
+    if (requestedWorkflow) actions.requested(requestedWorkflow);
+  }, [requestedWorkflow]);
   const newTemplate = (
     <AppButton disabled={!!busy} onClick={actions.newTemplate}>
       New template
@@ -296,8 +297,8 @@ export function WorkflowsPage({
         {actionError && !record && <ErrorNotice message={actionError} />}
         {creating ? (
           <WorkflowForm
-            key={using?.id ?? template?.id ?? "new"}
-            initialDefinition={template?.definition}
+            key={seed ? `draft:${seed.nonce}` : (using?.id ?? template?.id ?? "new")}
+            initialDefinition={seed?.draft ?? template?.definition}
             template={using}
             providers={list?.providers ?? []}
             defaultProvider={list?.defaultProvider ?? null}
@@ -305,8 +306,11 @@ export function WorkflowsPage({
             active={active}
             providerReady={providerReady}
             onProvider={onProvider}
-            onClose={actions.closeForm}
-            onCreated={actions.created}
+            onClose={() => {
+              setSeed(undefined);
+              actions.closeForm();
+            }}
+            onCreated={(created) => actions.created(created, seed)}
           />
         ) : editing ? (
           <WorkflowTemplateEditor

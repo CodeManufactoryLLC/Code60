@@ -1,11 +1,13 @@
 import type {
   ApplicationClient,
   ApproveSpecStep,
+  LinkSpecRun,
   Spec,
   SpecIdentity,
   SpecList,
   SpecRequest,
   WebLink,
+  WorkflowRead,
 } from "../../../bridge/index.js";
 
 /** The Specs plugin's methods, plus link opening for rendered markdown. */
@@ -13,23 +15,31 @@ export interface SpecsApi {
   list(request: SpecIdentity): Promise<SpecList>;
   get(request: SpecRequest): Promise<Spec>;
   approve(request: ApproveSpecStep): Promise<Spec>;
+  /** Saves the workflow that runs the spec's approved plan. */
+  linkRun(request: LinkSpecRun): Promise<Spec>;
   /** Asks for confirmation; null when declined. */
   delete(request: SpecRequest): Promise<{ deleted: true } | null>;
   openWebLink(request: WebLink): Promise<boolean>;
+  /** The workflow that runs a spec's plan, with its tasks' states. */
+  readWorkflow(id: string): Promise<WorkflowRead>;
 }
 
 const adapters = new WeakMap<object, SpecsApi>();
 
 /** Specs over `plugin-call`; one adapter per client, so the page keeps a stable api. */
-export function specsApi(client: Pick<ApplicationClient, "pluginCall" | "openWebLink">): SpecsApi {
+export function specsApi(
+  client: Pick<ApplicationClient, "pluginCall" | "openWebLink" | "workflow">,
+): SpecsApi {
   let api = adapters.get(client);
   if (!api) {
     api = {
       list: (request) => client.pluginCall("specs", "list", request),
       get: (request) => client.pluginCall("specs", "get", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
+      linkRun: (request) => client.pluginCall("specs", "linkRun", request),
       delete: (request) => client.pluginCall("specs", "delete", request),
       openWebLink: (request) => client.openWebLink(request),
+      readWorkflow: (id) => client.workflow({ action: "read", id }) as Promise<WorkflowRead>,
     };
     adapters.set(client, api);
   }

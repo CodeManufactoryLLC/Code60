@@ -12,8 +12,7 @@ short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-08)
 
-- Implemented, not yet merged: Phases 1 to 5.
-- Not started: Phase 6. It needs a billed eval run.
+- Implemented, not yet merged: Phases 1 to 6.
 - The eval for the two prompts of Phase 5 is recorded: 36 of 36 on the third run
   (`evals/records/workflow-coordinator.json`).
 
@@ -176,6 +175,25 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
   catalogued text, so it needs an eval re-record (billed, needs approval).
 - Done when: an approved four-step spec runs from the Specs page to one reviewable
   branch.
+- Implemented. Notes:
+  - `specPlanWorkflow` in `src/contracts/spec-workflow.ts` builds the name and tasks;
+    `specPlanRunProblems` says why a spec cannot run.
+  - Run plan opens the Workflows wizard with those tasks. The person chooses the
+    repository, reviews and starts the workflow there. The Workflows page then tells the
+    Specs plugin (`linkRun`), which saves the workflow id on the spec.
+  - The saved run holds the spec revision after the save. A later revision means the spec
+    changed after the run began, and the Plan tab says so.
+  - The Plan tab reads the workflow every 3 seconds while it works and the page is shown.
+    The plan can be run again when that workflow has ended or cannot be read.
+  - The chat does not start the run: this repository has no workflow tools for chats. The
+    spec tool result tells the chat to point the person to Run plan. The catalogued spec
+    assistant rules did not change, so no eval was recorded again.
+  - Known limit: the wizard's assistant rewrites tasks without stages, so a plan changed
+    that way runs one task at a time.
+  - Known limit: nothing checks that the saved workflow id is a real workflow; only the
+    Workflows page calls `linkRun`, with the workflow it just started.
+  - Fixed a Phase 4 fault found here: the application rejected a workflow snapshot when
+    the tasks of one stage were accepted out of plan order.
 
 ## Open questions
 

@@ -4,6 +4,7 @@ import {
   canApproveSpecStep,
   canWriteSpecStep,
   currentSpecStep,
+  type LinkSpecRun,
   outdatedSpecSteps,
   parseSpecToolArgs,
   SPEC_STEP_LABELS,
@@ -17,6 +18,7 @@ import {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specPlanRunProblems,
   unknownRequirementIds,
   updatedSpecStep,
 } from "../../../bridge/index.js";
@@ -43,7 +45,9 @@ function resyncHint(spec: Spec): string {
 function nextSpecAction(spec: Spec): string {
   const step = currentSpecStep(spec.steps);
   if (step === null)
-    return "Every step is approved. Running the plan is not part of Specs yet, so ask the person how to proceed.";
+    return spec.run
+      ? "Every step is approved and the person has started a workflow that runs the plan. Its progress is on the Plan tab of the Specs page. Do not do the plan's tasks yourself."
+      : "Every step is approved. Tell the person they can start the work with Run plan on the Plan tab of the Specs page, then end your turn. Do not do the plan's tasks yourself.";
   if (spec.steps[step].status === "draft")
     return `${label(step)} is a draft waiting for the person to approve it on the Specs page. Tell them, and end your turn. If they ask for changes, write it again with code60_update_spec.${resyncHint(spec)}`;
   const index = SPEC_STEPS.indexOf(step);
@@ -108,6 +112,33 @@ export class HostSpecs {
         ...spec,
         steps: { ...spec.steps, [request.step]: { status: "approved", approvedAt: at } },
         revision: spec.revision + 1,
+        updatedAt: at,
+      };
+      specs.save(project, next);
+      this.ports.changed();
+      return next;
+    });
+  }
+
+  /**
+   * Saves the workflow a person started from the approved plan. The workflow itself was reviewed
+   * and started on the Workflows page; this only lets the Plan tab follow it.
+   */
+  linkRun(request: LinkSpecRun): Promise<Spec> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const specs = this.specs();
+      const project = this.ports.project(request);
+      const spec = specs.get(project, request.id);
+      if (spec.revision !== request.revision)
+        throw new Error("This spec changed after the plan was sent to a workflow. Open it again.");
+      const problem = specPlanRunProblems(spec)[0];
+      if (problem) throw new Error(problem);
+      const at = this.ports.now();
+      const revision = spec.revision + 1;
+      const next: Spec = {
+        ...spec,
+        run: { workflowId: request.workflowId, revision, startedAt: at },
+        revision,
         updatedAt: at,
       };
       specs.save(project, next);

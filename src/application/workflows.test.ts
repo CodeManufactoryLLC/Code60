@@ -76,6 +76,8 @@ async function fixture(options?: { failStart?: boolean }) {
   let failStart = options?.failStart ?? false;
   let releaseWorker: (() => void) | undefined;
   let workerPrompts = 0;
+  /** The waiting workers by task name, for tests that let them finish in a chosen order. */
+  const releases = new Map<string, () => void>();
   const startedSpecs: { name: string; cwd: string }[] = [];
   const coordinatorPoints: string[] = [];
   const startAgent = vi.fn(async (spec: Parameters<CoreDeps["agents"]["start"]>[0]) => {
@@ -113,6 +115,7 @@ async function fixture(options?: { failStart?: boolean }) {
           });
           await new Promise<void>((resolve) => {
             releaseWorker = resolve;
+            releases.set(/"name":"([^"]+)"/.exec(text)?.[1] ?? "", resolve);
             workerPrompts++;
           });
           if (cancelled) return "cancelled";
@@ -249,6 +252,7 @@ async function fixture(options?: { failStart?: boolean }) {
     open,
     workerPrompts: () => workerPrompts,
     release: () => releaseWorker?.(),
+    releaseTask: (name: string) => releases.get(name)?.(),
     setFailStart: (v: boolean) => {
       failStart = v;
     },
@@ -368,6 +372,34 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   await vi.waitFor(() =>
     expect(git(f.repo, "branch", "--format=%(refname:short)")).not.toContain("-lane-"),
   );
+});
+
+it("follows the tasks of one stage when they are accepted out of plan order", async () => {
+  const f = await fixture();
+  const base = f.draft.tasks[0] as WorkflowDraft["tasks"][number];
+  const tasks = [
+    { ...base, name: "First", id: "T1", stage: 1, lane: "Lane A" },
+    { ...base, name: "Second", id: "T2", stage: 1, lane: "Lane B" },
+  ];
+  const record = await f.start({ tasks });
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2), STAGED_RUN_WAIT_MS);
+  const states = async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    return read.record.snapshot?.tasks.map((task) => task.state);
+  };
+  f.releaseTask("Second");
+  await vi.waitFor(
+    async () => expect(await states()).toEqual(["implementing", "accepted"]),
+    STAGED_RUN_WAIT_MS,
+  );
+  f.releaseTask("First");
+  await vi.waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot).toMatchObject({
+      status: "completed",
+      accepted: [{ name: "Second" }, { name: "First" }],
+    });
+  }, STAGED_RUN_WAIT_MS);
 });
 
 it("lists available providers and cancels running workflows cleanly", async () => {

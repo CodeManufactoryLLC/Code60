@@ -672,10 +672,12 @@ export class DesktopWorkflows {
       terminal !== (snapshot.activeTaskIndex === null) ||
       snapshot.accepted.length > snapshot.tasks.length ||
       (snapshot.status === "completed" && snapshot.accepted.length !== snapshot.tasks.length) ||
-      snapshot.accepted.some(
-        (accepted, index) =>
-          accepted.name !== record.definition.tasks[index]?.name ||
-          snapshot.tasks[index]?.state !== "accepted",
+      snapshot.accepted.some((accepted, index) =>
+        // The tasks of one stage are accepted in the order they finish, not in plan order.
+        isStagedWorkflow(record.definition.tasks)
+          ? !snapshot.tasks.some((task) => task.name === accepted.name && task.state === "accepted")
+          : accepted.name !== record.definition.tasks[index]?.name ||
+            snapshot.tasks[index]?.state !== "accepted",
       )
     )
       throw new Error("Workflow acceptance snapshot is inconsistent");

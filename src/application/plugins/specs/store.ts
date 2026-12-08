@@ -18,7 +18,7 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
   ],
 };
 
-type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps">;
+type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps" | "run">;
 
 /** Specs in the connected database, keyed by project path. */
 export interface SpecStore {
@@ -58,6 +58,7 @@ const contentOf = (spec: Spec): string =>
     design: spec.design,
     plan: spec.plan,
     steps: spec.steps,
+    ...(spec.run ? { run: spec.run } : {}),
   } satisfies SpecContent);
 
 export function specStore(store: PluginStore): SpecStore {

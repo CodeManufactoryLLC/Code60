@@ -14,6 +14,7 @@ code_refs:
   - src/core/orchestrator.ts
   - src/contracts/workflows.ts
   - src/contracts/plugins/specs.ts
+  - src/contracts/spec-workflow.ts
   - src/git/index.ts
   - ad-hoc-plans/parallel-workflows-plan.md
 related:
@@ -29,7 +30,7 @@ tags:
 
 # ADR: Parallel Workflows with a Coordinator Role
 
-Status: proposed 2026-12-07. Phases 1 to 5 are implemented; running a spec (2.8) is not. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
+Status: proposed 2026-12-07. Phases 1 to 6 are implemented. The work is sequenced in [parallel-workflows-plan.md](../../../ad-hoc-plans/parallel-workflows-plan.md).
 
 ## 1. Context and motivation
 
@@ -99,8 +100,8 @@ Status: proposed 2026-12-07. Phases 1 to 5 are implemented; running a spec (2.8)
 
 - The Specs plugin (`KB-ARCH-016`) adds Run plan, enabled when all four steps are approved and none is outdated.
 - A pure function in `contracts` turns the plan into a workflow draft. A task's instructions come from its details, the text of its requirements and the design sections that name them. Its `verify` text is derived from those EARS requirements; the plan step gains no new fields.
-- The draft goes through the existing workflow review and approval. The spec saves the workflow id and the plan revision it ran, and the Plan tab shows live task states.
-- The spec's chat starts and follows the run through the existing workflow tools. It does not dispatch workers.
+- The draft goes through the existing workflow review and approval. The spec saves the workflow id and the spec revision at that time, and the Plan tab shows live task states.
+- A person starts the run with Run plan on the Plan tab. The spec's chat points to it and does not dispatch workers; it has no workflow tools.
 
 ## 3. Tradeoffs
 
