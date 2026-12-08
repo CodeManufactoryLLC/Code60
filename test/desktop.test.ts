@@ -6247,11 +6247,15 @@ describe("orchestrated workers over ACP", {
       const chatId = controller.snapshot().chat.run?.id as string;
       const address = { project: identity.project, chatId };
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
+      const woken = chatPrompts().length;
       session(worker)?.endTurn("end_turn");
       await vi.waitFor(
         async () => expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n"),
         { timeout: UNIT_CONDITION_WAIT_MS },
       );
+      // The worker's update wakes the chat once its events are delivered; let that turn finish
+      // first, or it would overlap the request below.
+      await vi.waitFor(() => expect(chatPrompts().length).toBeGreaterThan(woken));
       await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
       await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
