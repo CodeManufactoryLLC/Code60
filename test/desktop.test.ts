@@ -6920,7 +6920,8 @@ describe("orchestrated workers over ACP", {
       await pending;
     }
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(1));
-    expect(controller.snapshot().chat.updates.pending).toBe(0);
+    // The update counts as delivered once the dispatch's events reached the subscribers.
+    await vi.waitFor(() => expect(controller.snapshot().chat.updates.pending).toBe(0));
     await controller.chats.orchestrationChatAction({ type: "stop", id });
     await expect(
       controller.chats.orchestrationChatAction({ type: "set-mode", id, change }),
