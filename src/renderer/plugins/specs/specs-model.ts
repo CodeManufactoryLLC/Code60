@@ -16,6 +16,7 @@ import {
   specOpenQuestions,
   specRequirementState,
   specStepCoverage,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
 
 /**
@@ -190,4 +191,97 @@ export function movedStep(step: SpecStep, key: string): SpecStep | undefined {
             ? last
             : undefined;
   return target === undefined ? undefined : SPEC_STEPS[target];
+}
+
+type RunStatus = NonNullable<WorkflowRecord["snapshot"]>["status"];
+type RunTaskState = NonNullable<WorkflowRecord["snapshot"]>["tasks"][number]["state"];
+
+const RUN_STATUS_LABELS: Record<RunStatus, string> = {
+  running: "Running",
+  pausing: "Pausing",
+  paused: "Paused",
+  needs_input: "Needs input",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+const RUN_TASK_LABELS: Record<RunTaskState, string> = {
+  pending: "Waiting",
+  pausing: "Pausing",
+  paused: "Paused",
+  implementing: "Working",
+  verifying: "Verifying",
+  repairing: "Repairing",
+  needs_input: "Needs input",
+  accepted: "Accepted",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+/** How the workflow that runs a spec's plan stands, for the Plan tab. */
+export interface PlanRunView {
+  /** The workflow's state in words. */
+  status: string;
+  /** No more work will happen in this workflow, so the plan may be run again. */
+  ended: boolean;
+  /** Each plan task's state by task id; a task the workflow does not have is absent. */
+  tasks: ReadonlyMap<string, { state: RunTaskState; label: string }>;
+}
+
+export function planRunView(record: WorkflowRecord): PlanRunView {
+  const snapshot = record.snapshot;
+  const tasks = new Map<string, { state: RunTaskState; label: string }>();
+  for (const [index, task] of record.definition.tasks.entries()) {
+    if (!task.id) continue;
+    const state = snapshot?.tasks.find((row) => row.index === index)?.state ?? "pending";
+    tasks.set(task.id, { state, label: RUN_TASK_LABELS[state] });
+  }
+  return {
+    status: snapshot ? RUN_STATUS_LABELS[snapshot.status] : "Starting",
+    ended: !!snapshot && ["completed", "failed", "cancelled"].includes(snapshot.status),
+    tasks,
+  };
+}
+
+export type PlanRunState =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: PlanRunView };
+
+/** How often the Plan tab reads a workflow that is still working. */
+export const PLAN_RUN_POLL_MS = 3_000;
+
+/**
+ * Reads the workflow now and again while it works, reporting each answer. A failed read or an
+ * ended workflow stops the reading. Returns the way to stop.
+ */
+export function followPlanRun(
+  read: () => Promise<{ record: WorkflowRecord }>,
+  report: (run: PlanRunState) => void,
+  timers: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis,
+): () => void {
+  let live = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const load = async () => {
+    let run: PlanRunState;
+    try {
+      run = { state: "ready", value: planRunView((await read()).record) };
+    } catch (cause) {
+      run = {
+        state: "failed",
+        error:
+          cause instanceof Error && cause.message ? cause.message : "It may have been deleted.",
+      };
+    }
+    if (!live) return;
+    report(run);
+    if (run.state === "ready" && !run.value.ended)
+      timer = timers.setTimeout(() => void load(), PLAN_RUN_POLL_MS);
+  };
+  void load();
+  return () => {
+    live = false;
+    timers.clearTimeout(timer);
+  };
 }

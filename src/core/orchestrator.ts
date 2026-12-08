@@ -18,6 +18,7 @@ import type { Git } from "../git/index.js";
 import { diagnosticText } from "../platform/index.js";
 import {
   type Clock,
+  createAdmission,
   createFanout,
   type EventDelivery,
   type PauseAt,
@@ -299,21 +300,21 @@ export async function createOrchestrator(
       });
   if (!options.recovery) await Promise.all(runs.map((run) => run.queue()));
 
-  const queue = options.recovery ? [] : [...runs];
-  let active = 0;
-  let shuttingDown = false;
-  const pump = () => {
-    while (!shuttingDown && active < options.maxParallel && queue.length > 0) {
-      const run = queue.shift() as Run;
-      if (run.status !== "queued") continue;
-      active += 1;
-      void run.start();
-      void run.finished.then(() => {
-        active -= 1;
-        pump();
-      });
-    }
-  };
+  // K6 admission: at most `maxParallel` runs of this call are started at the same time.
+  const admission = createAdmission(options.maxParallel);
+  const withdraw = new Map<Run, () => void>();
+  if (!options.recovery)
+    for (const run of runs)
+      withdraw.set(
+        run,
+        admission.add({
+          ready: () => run.status === "queued",
+          run: () => {
+            void run.start();
+            return run.finished;
+          },
+        }),
+      );
 
   const find = (runId: string): Run => {
     const run = runs.find((r) => r.id === runId);
@@ -327,7 +328,7 @@ export async function createOrchestrator(
 
   return {
     mode: options.mode,
-    start: pump,
+    start: admission.pump,
     runs: () => runs.map((run) => run.view()),
     settled(runId) {
       const run = find(runId);
@@ -360,8 +361,7 @@ export async function createOrchestrator(
     finish: (runId) => find(runId).finish(),
     stop(runId) {
       const run = find(runId);
-      const index = queue.indexOf(run);
-      if (index >= 0) queue.splice(index, 1);
+      withdraw.get(run)?.();
       return delivered(run, run.shutdown(false));
     },
     cancelTurn: (runId) => find(runId).cancelTurn("user"),
@@ -381,7 +381,7 @@ export async function createOrchestrator(
       return delivered(run, run.askUser(request, signal));
     },
     async shutdown(force = false) {
-      shuttingDown = true;
+      admission.close();
       await Promise.all(runs.map((run) => delivered(run, run.shutdown(force))));
     },
     done: Promise.all(runs.map((run) => delivered(run, run.finished))).then(() => {}),

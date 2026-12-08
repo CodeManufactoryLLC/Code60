@@ -650,4 +650,37 @@ $chat-width: min(30rem, 45vw);
     -webkit-line-clamp: 3;
     line-clamp: 3;
   }
+
+  // A plan that is running: the state sits on the card's last line, under a two-line title.
+  .specs-plan-task--run .specs-plan-task-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .specs-plan-task-state {
+    @include type.type-style('label-01');
+    margin-block-start: auto;
+    color: var(--cds-text-secondary);
+  }
+
+  .specs-plan-task[data-state='accepted'] {
+    border-inline-start: 3px solid var(--cds-support-success);
+  }
+
+  .specs-plan-task[data-state='failed'],
+  .specs-plan-task[data-state='cancelled'] {
+    border-inline-start: 3px solid var(--cds-support-error);
+  }
+
+  .specs-plan-task[data-state='implementing'],
+  .specs-plan-task[data-state='verifying'],
+  .specs-plan-task[data-state='repairing'] {
+    border-inline-start: 3px solid var(--cds-support-info);
+  }
+
+  .specs-plan-task[data-state='needs_input'],
+  .specs-plan-task[data-state='paused'],
+  .specs-plan-task[data-state='pausing'] {
+    border-inline-start: 3px solid var(--cds-support-warning);
+  }
 }

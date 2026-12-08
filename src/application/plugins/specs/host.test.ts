@@ -8,6 +8,7 @@ import {
   type PluginHostPorts,
   sqliteStore,
 } from "../index.js";
+import { specStore } from "./store.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 
@@ -135,6 +136,61 @@ describe("Specs", () => {
       specs: [{ id: done.id, title: "Inbox alerts", revision: done.revision }],
     });
     expect(plugins.revisions().specs).toBeGreaterThan(0);
+  });
+
+  it("saves the workflow that runs an approved plan and keeps it through later changes", async () => {
+    const { plugins, store, changed, tool, approve } = host();
+    const created = await tool("code60_create_spec", { title: "Inbox", intent: "One inbox." });
+    const link = (spec: Spec, workflowId = randomUUID()) =>
+      plugins.invoke("specs", "linkRun", {
+        ...identity,
+        id: spec.id,
+        revision: spec.revision,
+        workflowId,
+      });
+    await expect(link(created.spec)).rejects.toThrow("Approve every step first");
+
+    let spec = await approve(created.spec, "intent");
+    for (const [step, content] of [
+      ["requirements", { requirements }],
+      ["design", { design }],
+      ["plan", { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } }],
+    ] as const) {
+      const written = await tool("code60_update_spec", {
+        specId: spec.id,
+        revision: spec.revision,
+        ...content,
+      });
+      spec = await approve(written.spec, step);
+    }
+    expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain("Run plan");
+    await expect(link({ ...spec, revision: spec.revision - 1 })).rejects.toThrow(
+      "This spec changed after the plan was sent to a workflow",
+    );
+
+    changed.mockClear();
+    const workflowId = randomUUID();
+    const linked = await link(spec, workflowId);
+    expect(linked.revision).toBe(spec.revision + 1);
+    expect(linked.run).toEqual({
+      workflowId,
+      revision: linked.revision,
+      startedAt: linked.updatedAt,
+    });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(specStore(store).get("/repo", spec.id).run).toEqual(linked.run);
+    expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
+      "started a workflow that runs the plan",
+    );
+
+    // A later change keeps the run, and its older revision shows the spec has moved on.
+    const rewritten = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: linked.revision,
+      plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane B")] }] },
+    });
+    expect(rewritten.spec.run).toEqual(linked.run);
+    expect(rewritten.spec.revision).toBeGreaterThan(linked.run?.revision ?? 0);
   });
 
   it("reopens later approved steps when the chat rewrites an earlier one", async () => {

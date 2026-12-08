@@ -50,8 +50,13 @@ export interface AppPagesProps {
   openChat(id: string, compose?: boolean, eventIndex?: number): void;
   openReview(id: string): void;
   openRelay(): Promise<void>;
-  requestedWorkflow: { id: string; nonce: number } | null;
+  requestedWorkflow: import("./workflow-template-form.js").WorkflowPageRequest | null;
   onOpenWorkflow(workflowId: string): void;
+  /** Opens the workflow wizard with tasks written elsewhere; `created` hears what was started. */
+  onDraftWorkflow(
+    draft: import("./workflow-template-form.js").WorkflowDraftRequest["draft"],
+    created: import("./workflow-template-form.js").WorkflowDraftRequest["created"],
+  ): void;
   chatHistoryOpen: boolean;
   onChatHistoryOpenChange(open: boolean): void;
   act(action: Action): Promise<boolean>;

@@ -21,6 +21,7 @@ export type {
 } from "../contracts/index.js";
 export {
   branchNameSchema,
+  isStagedWorkflow,
   parameterizeWorkflowTemplate,
   renderWorkflowTemplate,
   WORKFLOW_TEMPLATE_LIMIT,

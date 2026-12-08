@@ -28,6 +28,9 @@ import {
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
   renderResumeNotice,
+  renderWorkflowBarrierRepair,
+  renderWorkflowConflictResolved,
+  renderWorkflowMergeConflict,
   renderWorkflowTurn,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
@@ -35,12 +38,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(37);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(47);
-    expect(PROMPT_CATALOG).toHaveLength(47);
+    expect(READONLY_PROMPT_IDS).toHaveLength(39);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(49);
+    expect(PROMPT_CATALOG).toHaveLength(49);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(47);
+    expect(unique.size).toBe(49);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -88,6 +91,36 @@ describe("workflow turns", () => {
       expect(renderWorkflowTurn(role, data)).toBe(shown);
     }
     expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
+  });
+
+  it("shows the coordinator turn and the merge and stage feedback as Code60 sends them", () => {
+    const data = '{"point":"stage_barrier"}';
+    const turn = findPromptCatalogEntry("workflow.coordinator");
+    if (turn?.editable !== false) throw new Error("workflow.coordinator must be read-only");
+    expect(renderWorkflowTurn("coordinator", data)).toBe(
+      turn.builtInText.replace("{{dataJson}}", data),
+    );
+    for (const point of [
+      "stage_start",
+      "question",
+      "merge_conflict",
+      "stage_barrier",
+      "task_failed",
+    ])
+      expect(turn.builtInText).toContain(`- ${point}: `);
+
+    const feedback = findPromptCatalogEntry("workflow.coordinator-feedback");
+    if (feedback?.editable !== false) throw new Error("the feedback entry must be read-only");
+    const shown = (text: string) =>
+      feedback.builtInText
+        .replace("{{files}}", "a.ts, b.ts")
+        .replace("{{files}}", "a.ts, b.ts")
+        .replace("{{summary}}", "Kept both.")
+        .replace("{{reason}}", "The build fails.")
+        .includes(text);
+    expect(shown(renderWorkflowMergeConflict(["a.ts", "b.ts"]))).toBe(true);
+    expect(shown(renderWorkflowConflictResolved(["a.ts", "b.ts"], "Kept both."))).toBe(true);
+    expect(shown(renderWorkflowBarrierRepair("The build fails."))).toBe(true);
   });
 });
 

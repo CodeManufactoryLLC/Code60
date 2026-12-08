@@ -105,6 +105,7 @@ export function AppPages(props: AppPagesProps) {
     onChatHistoryOpenChange,
     requestedWorkflow,
     onOpenWorkflow,
+    onDraftWorkflow,
   } = props;
   const snapshot = state?.snapshot;
   usePageTransition(
@@ -595,6 +596,7 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "specs"}
           onOpenProject={() => void openProjectFolder()}
+          workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
           chat={specChat(
             {
               api,

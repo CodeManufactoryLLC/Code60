@@ -771,6 +771,8 @@ describe("workflows page actions", () => {
   function page() {
     const calls: string[] = [];
     const host: WorkflowsPageHost = {
+      setSeed: (seed) => calls.push(`seed:${seed ? seed.draft.name : "none"}`),
+      setActionError: (message) => calls.push(`error:${message}`),
       setUsing: (using) => calls.push(`using:${using?.id ?? "none"}`),
       setCopied: (copied) => calls.push(`copied:${copied?.id ?? "none"}`),
       setCreating: (creating) => calls.push(`creating:${creating}`),
@@ -803,6 +805,55 @@ describe("workflows page actions", () => {
       "creating:false",
       "copied:none",
       "using:none",
+      "seed:none",
+      `selected:${record.id}`,
+    ]);
+  });
+
+  it("opens a workflow or the wizard with another page's tasks, and reports what started", async () => {
+    const { calls, actions } = page();
+    const linked: string[] = [];
+    const seed = {
+      draft: { name: "Inbox", tasks: filledTasks },
+      nonce: 1,
+      created: async (started: WorkflowRecord) => {
+        linked.push(started.id);
+      },
+    };
+    actions.requested(seed);
+    expect(calls).toEqual([
+      "editing:none",
+      "copied:none",
+      "using:none",
+      "seed:Inbox",
+      "selected:null",
+      "creating:true",
+    ]);
+    calls.length = 0;
+    actions.created(record, seed);
+    expect(linked).toEqual([record.id]);
+    expect(calls).not.toContain(expect.stringMatching(/^error:/));
+
+    calls.length = 0;
+    actions.created(record, {
+      ...seed,
+      created: async () => {
+        throw new Error("This spec changed.");
+      },
+    });
+    await expect
+      .poll(() => calls.at(-1))
+      .toBe("error:The workflow started, but its source could not record it. This spec changed.");
+
+    calls.length = 0;
+    actions.requested({ id: record.id, nonce: 2 });
+    expect(calls).toEqual([
+      "editing:none",
+      "copied:none",
+      "using:none",
+      "seed:none",
+      "creating:false",
+      "view:1",
       `selected:${record.id}`,
     ]);
   });

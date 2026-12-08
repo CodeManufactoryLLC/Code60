@@ -39,7 +39,14 @@
   chat integrates into its own `code60/chat-*` working tree, created by
   `createIntegrationWorktree` from a private snapshot of the project's saved
   files, never into the project folder; only a human Apply writes that tree's
-  changes to the project, through the same journals. Serialize
+  changes to the project, through the same journals. A staged workflow
+  (`KB-ARCH-017`, approved exception) may commit to, merge between and remove
+  only its own `code60/workflow-*` integration and lane branches and their
+  worktrees under its state folder: it commits a lane when a verifier accepts
+  the task, merges that lane into the workflow's integration branch, and
+  removes a lane worktree only once all of its work is merged. It never
+  touches a project branch, never pushes, and keeps a lane that holds
+  unmerged work. Serialize
   complete preparation/write transactions per checkout. Direct-folder preimages
   reuse guarded filesystem reads and inverse journals without requiring Git;
   desktop owns their bounded private storage and manual-edit warning.

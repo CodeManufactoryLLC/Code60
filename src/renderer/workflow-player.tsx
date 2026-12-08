@@ -22,6 +22,11 @@ import {
   workflowActivityRows,
   workflowTime,
 } from "./workflow-activity.js";
+import {
+  workflowOpenDecisions,
+  workflowTaskIsCurrent,
+  workflowTaskPlace,
+} from "./workflow-task-list.js";
 
 export const statusLabel = (value: string) =>
   ({
@@ -374,9 +379,9 @@ export function WorkflowPlayer({
   const openPage = useOpenPage();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
-  const [reply, setReply] = useState({ questionId: "", text: "" });
+  const [replies, setReplies] = useState<Record<string, string>>({});
   const snapshot = record.snapshot;
-  const decision = snapshot?.decision;
+  const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
   const controllable = connected && !terminal && !!snapshot && !busy && !record.stopPending;
@@ -386,7 +391,6 @@ export function WorkflowPlayer({
   useEffect(() => {
     if (!active) setModal(null);
   }, [active]);
-  const answer = reply.questionId === decision?.id ? reply.text : "";
   const index = modal && "task" in modal ? modal.task : -1;
   const task = record.definition.tasks[index];
   const verdictFor = (taskIndex: number) =>
@@ -472,10 +476,16 @@ export function WorkflowPlayer({
           {record.definition.tasks.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: Approved task order is immutable.
             <li key={i}>
-              <details data-current={snapshot?.activeTaskIndex === i}>
+              <details
+                data-current={
+                  snapshot?.activeTaskIndex === i ||
+                  workflowTaskIsCurrent(snapshot?.tasks[i]?.state)
+                }
+              >
                 <summary>
                   <b>{i + 1}</b>
                   <strong>{item.name}</strong>
+                  {workflowTaskPlace(item) && <span>{workflowTaskPlace(item)}</span>}
                   <span>{statusLabel(snapshot?.tasks[i]?.state ?? "Unconfirmed")}</span>
                 </summary>
                 <div>
@@ -496,40 +506,43 @@ export function WorkflowPlayer({
           ))}
         </ol>
       </section>
-      {decision && (
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault();
-            await act({ action: "answer", id: record.id, questionId: decision.id, answer });
-          }}
-        >
-          <label htmlFor={decision.id}>{decision.text}</label>
-          {decision.options ? (
-            <CarbonSelect
-              id={decision.id}
-              value={answer}
-              onChange={(e) => setReply({ questionId: decision.id, text: e.target.value })}
-            >
-              <option value="">Choose an answer</option>
-              {decision.options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </CarbonSelect>
-          ) : (
-            <CarbonTextArea
-              id={decision.id}
-              maxLength={65536}
-              value={answer}
-              onChange={(e) => setReply({ questionId: decision.id, text: e.target.value })}
-            />
-          )}
-          <AppButton type="submit" disabled={!controllable || !answer.trim()}>
-            Send answer
-          </AppButton>
-        </form>
-      )}
+      {decisions.map((decision) => {
+        const answer = replies[decision.id] ?? "";
+        const reply = (text: string) => setReplies({ ...replies, [decision.id]: text });
+        return (
+          <form
+            key={decision.id}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await act({ action: "answer", id: record.id, questionId: decision.id, answer });
+            }}
+          >
+            <label htmlFor={decision.id}>
+              {decision.task ? `${decision.task}: ${decision.text}` : decision.text}
+            </label>
+            {decision.options ? (
+              <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
+                <option value="">Choose an answer</option>
+                {decision.options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </CarbonSelect>
+            ) : (
+              <CarbonTextArea
+                id={decision.id}
+                maxLength={65536}
+                value={answer}
+                onChange={(e) => reply(e.target.value)}
+              />
+            )}
+            <AppButton type="submit" disabled={!controllable || !answer.trim()}>
+              Send answer
+            </AppButton>
+          </form>
+        );
+      })}
       {snapshot?.reason &&
         (status === "failed" ? (
           <ErrorNotice

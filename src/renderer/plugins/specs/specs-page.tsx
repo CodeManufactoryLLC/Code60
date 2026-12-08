@@ -11,6 +11,10 @@ import {
   type Spec,
   type SpecList,
   type SpecStep,
+  specPlanRunProblems,
+  specPlanWorkflow,
+  type WorkflowDraft,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -32,8 +36,11 @@ import {
 import type { SpecsApi } from "./specs-api.js";
 import {
   coverageWarnings,
+  followPlanRun,
   movedStep,
   openingStep,
+  type PlanRunState,
+  type PlanRunView,
   planGrid,
   requirementRows,
   stepNote,
@@ -92,6 +99,7 @@ export function SpecsPage({
   snapshot,
   active,
   onOpenProject,
+  workflows,
   chat,
 }: {
   api: SpecsApi;
@@ -99,6 +107,8 @@ export function SpecsPage({
   /** The page is shown; a hidden page closes its menus. */
   active: boolean;
   onOpenProject(): void;
+  /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
+  workflows?: SpecWorkflows | undefined;
   chat?: SpecChat | undefined;
 }) {
   const [chosen, setChosen] = useState<string>();
@@ -320,6 +330,23 @@ export function SpecsPage({
                 active={active}
                 openLink={api.openWebLink}
                 request={request(spec.id)}
+                run={
+                  identity && workflows
+                    ? {
+                        open: workflows.open,
+                        read: api.readWorkflow,
+                        start: () =>
+                          workflows.start(specPlanWorkflow(spec), (record) =>
+                            api.linkRun({
+                              ...identity,
+                              id: spec.id,
+                              revision: spec.revision,
+                              workflowId: record.id,
+                            }),
+                          ),
+                      }
+                    : undefined
+                }
                 onApprove={(step) =>
                   void act(
                     `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
@@ -340,6 +367,93 @@ export function SpecsPage({
         )}
       </div>
     </main>
+  );
+}
+
+/** The Workflows page, as the Specs page uses it. */
+export interface SpecWorkflows {
+  open(workflowId: string): void;
+  /** Opens the workflow wizard with these tasks; `created` hears which workflow was started. */
+  start(
+    draft: Pick<WorkflowDraft, "name" | "tasks">,
+    created: (record: WorkflowRecord) => Promise<unknown>,
+  ): void;
+}
+
+/** Running the open spec's plan and following that run. */
+export interface SpecRunControls {
+  open(workflowId: string): void;
+  read: SpecsApi["readWorkflow"];
+  start(): void;
+}
+
+/** The workflow that runs the plan, read again while it works and the page is shown. */
+function usePlanRun(
+  workflowId: string | undefined,
+  read: SpecsApi["readWorkflow"] | undefined,
+  active: boolean,
+): PlanRunState | undefined {
+  const [state, setState] = useState<{ id: string; run: PlanRunState }>();
+  useEffect(() => {
+    if (!workflowId || !read || !active) return;
+    return followPlanRun(
+      () => read(workflowId),
+      (run) => setState({ id: workflowId, run }),
+    );
+  }, [workflowId, read, active]);
+  if (!workflowId || !read) return undefined;
+  return state?.id === workflowId ? state.run : { state: "loading" };
+}
+
+/** The Plan tab's line about running the plan: the button, or how the run stands. */
+export function PlanRun({
+  spec,
+  busy,
+  run,
+  view,
+}: {
+  spec: Spec;
+  busy: boolean;
+  run: SpecRunControls;
+  view: PlanRunState | undefined;
+}) {
+  const problem = specPlanRunProblems(spec)[0];
+  const saved = spec.run;
+  const again =
+    !!saved && view?.state !== "loading" && (view?.state === "failed" || !!view?.value.ended);
+  const start = (label: string, variant: "primary" | "secondary") => (
+    <AppButton variant={variant} disabled={busy || !!problem} onClick={run.start}>
+      {label}
+    </AppButton>
+  );
+  if (!saved)
+    return (
+      <div className="specs-panel-head">
+        <p className="specs-note">
+          {problem ??
+            "Run plan opens a workflow with these tasks. You choose the repository, review it and start it there."}
+        </p>
+        <div className="specs-panel-actions">{start("Run plan", "primary")}</div>
+      </div>
+    );
+  return (
+    <div className="specs-panel-head">
+      <p className="specs-note" role="status">
+        {view?.state === "ready"
+          ? `Workflow: ${view.value.status}.`
+          : view?.state === "failed"
+            ? `Could not read the workflow. ${view.error}`
+            : "Reading the workflow…"}
+        {spec.revision !== saved.revision &&
+          " The spec changed after this workflow started, so the workflow may not match it."}
+      </p>
+      <div className="specs-panel-actions">
+        {again && start("Run plan again", "secondary")}
+        <AppButton variant="primary" onClick={() => run.open(saved.workflowId)}>
+          Open workflow
+        </AppButton>
+      </div>
+    </div>
   );
 }
 
@@ -401,9 +515,12 @@ export function SpecView({
   openLink,
   onApprove,
   request,
+  run,
 }: {
   spec: Spec;
   busy: boolean;
+  /** Absent where the plan cannot be run, such as a page with no Workflows page behind it. */
+  run?: SpecRunControls | undefined;
   /** The page is shown; a hidden page closes the step's menu. */
   active?: boolean;
   openLink: SpecsApi["openWebLink"];
@@ -433,6 +550,7 @@ export function SpecView({
     choose(next);
   };
   const waiting = busy || request?.status !== "ready";
+  const planRun = usePlanRun(spec.run?.workflowId, run?.read, active);
   /** A written step's own actions, in its tab: Ask for changes opens that step with the form. */
   const tabMenu = (each: SpecStep) => {
     const kind = stepNote(spec.steps, each).kind;
@@ -568,6 +686,9 @@ export function SpecView({
             </div>
           </div>
         )}
+        {step === "plan" && run && note.kind === "approved" && (
+          <PlanRun spec={spec} busy={busy} run={run} view={planRun} />
+        )}
         {warnings.length > 0 && (
           <div className="specs-coverage" role="status">
             {warnings.map((warning) => (
@@ -578,7 +699,12 @@ export function SpecView({
             ))}
           </div>
         )}
-        <StepContent spec={spec} step={step} openLink={openLink} />
+        <StepContent
+          spec={spec}
+          step={step}
+          openLink={openLink}
+          tasks={planRun?.state === "ready" ? planRun.value.tasks : undefined}
+        />
       </section>
     </article>
   );
@@ -588,10 +714,12 @@ function StepContent({
   spec,
   step,
   openLink,
+  tasks,
 }: {
   spec: Spec;
   step: SpecStep;
   openLink: SpecsApi["openWebLink"];
+  tasks?: PlanRunView["tasks"] | undefined;
 }) {
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={openLink} />;
   if (spec.steps[step].status === "empty") return null;
@@ -661,12 +789,19 @@ function StepContent({
         </div>
       ) : null;
     case "plan":
-      return spec.plan ? <PlanGrid plan={spec.plan} /> : null;
+      return spec.plan ? <PlanGrid plan={spec.plan} tasks={tasks} /> : null;
   }
 }
 
 /** Stages down the side, lanes across the top: tasks in one row run at the same time. */
-function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
+export function PlanGrid({
+  plan,
+  tasks,
+}: {
+  plan: NonNullable<Spec["plan"]>;
+  /** Task states of the workflow that runs the plan, by task id. */
+  tasks?: PlanRunView["tasks"] | undefined;
+}) {
   const grid = planGrid(plan);
   return (
     <div className="specs-plan">
@@ -696,15 +831,23 @@ function PlanGrid({ plan }: { plan: NonNullable<Spec["plan"]> }) {
               </th>
               {grid.lanes.map((lane, laneIndex) => (
                 <td key={lane} className="specs-plan-cell">
-                  {grid.cells[laneIndex]?.[stageIndex]?.map((task) => (
-                    <div key={task.id} className="specs-plan-task">
-                      {/* Cards share one height, so a long title is cut at three lines and shown
-                          whole on hover. */}
-                      <span className="specs-plan-task-title" title={`${task.id} ${task.title}`}>
-                        <span className="specs-id">{task.id}</span> {task.title}
-                      </span>
-                    </div>
-                  ))}
+                  {grid.cells[laneIndex]?.[stageIndex]?.map((task) => {
+                    const run = tasks?.get(task.id);
+                    return (
+                      <div
+                        key={task.id}
+                        className={run ? "specs-plan-task specs-plan-task--run" : "specs-plan-task"}
+                        data-state={run?.state}
+                      >
+                        {/* Cards share one height, so a long title is cut at three lines (two
+                            above a state) and shown whole on hover. */}
+                        <span className="specs-plan-task-title" title={`${task.id} ${task.title}`}>
+                          <span className="specs-id">{task.id}</span> {task.title}
+                        </span>
+                        {run && <span className="specs-plan-task-state">{run.label}</span>}
+                      </div>
+                    );
+                  })}
                 </td>
               ))}
             </tr>

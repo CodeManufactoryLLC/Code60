@@ -63,6 +63,12 @@ export const PROMPT_EVALS = [
     script: "test:spec-assistant:live",
     tier: "conversation",
   },
+  {
+    name: "workflow-coordinator",
+    claimsId: "E15",
+    script: "test:workflow-coordinator:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -410,6 +416,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "workflow.verifier": gap(
     "Needs a workflow verifier eval: rejects a broken candidate and reports each check.",
   ),
+  "workflow.coordinator": {
+    kind: "eval",
+    evals: ["workflow-coordinator"],
+    claim:
+      "A coordinator turn ends with a reply of its decision point, changes files only to resolve a merge conflict, and never accepts a task.",
+  },
+  "workflow.coordinator-feedback": {
+    kind: "eval",
+    evals: ["workflow-coordinator"],
+    claim:
+      "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
+  },
   "command.create-command": gap("Needs the E6 $create-command case."),
   "contract.spec-assistant": {
     kind: "eval",

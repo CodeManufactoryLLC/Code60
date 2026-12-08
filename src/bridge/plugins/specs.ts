@@ -33,6 +33,8 @@ export {
   type SpecToolArgs,
   type SpecToolResult,
   specOpenQuestions,
+  specPlanRunProblems,
+  specPlanWorkflow,
   specRequirementState,
   specSchema,
   specStepCoverage,
@@ -55,13 +57,20 @@ const approveSchema = z
   .strictObject({ ...pluginProjectFields, id, revision, step: z.enum(SPEC_STEPS) })
   .refine(validPluginProject, "Invalid project identity");
 
+/** Saves the workflow a person started from the plan of the spec at `revision`. */
+const linkRunSchema = z
+  .strictObject({ ...pluginProjectFields, id, revision, workflowId: id })
+  .refine(validPluginProject, "Invalid project identity");
+
 export type SpecIdentity = z.infer<typeof identitySchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;
 export type ApproveSpecStep = z.infer<typeof approveSchema>;
+export type LinkSpecRun = z.infer<typeof linkRunSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
 const parseSpecRequest = (value: unknown): SpecRequest => parseValue(specRequestSchema, value);
 const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(approveSchema, value);
+const parseLinkSpecRun = (value: unknown): LinkSpecRun => parseValue(linkRunSchema, value);
 
 /** Methods the Specs plugin answers through `plugin-call`. Chats write specs through MCP tools. */
 export const SPECS_METHODS = {
@@ -71,6 +80,8 @@ export const SPECS_METHODS = {
   get: pluginMethod(parseSpecRequest, specSchema),
   /** A person approves a draft step; agents have no way to call this. */
   approve: pluginMethod(parseApproveSpecStep, specSchema),
+  /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */
+  linkRun: pluginMethod(parseLinkSpecRun, specSchema),
   /** Asks for confirmation; null when declined. */
   delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
 } as const;

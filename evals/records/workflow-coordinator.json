@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "eval": "workflow-coordinator",
+  "recordedAt": "2026-12-08T13:22:57.637Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "workflow.coordinator": "sha256:de42154b760d0c9074d2d30f3ef4cba9cdb3ace1da876cd1be2d5b0029b7cb68",
+    "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a"
+  },
+  "cases": [
+    {
+      "id": "workflow.coordinator-feedback/verifier-checks-resolution",
+      "promptId": "workflow.coordinator-feedback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator-feedback/worker-repairs-after-stage-check",
+      "promptId": "workflow.coordinator-feedback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator-feedback/worker-resolves-conflict",
+      "promptId": "workflow.coordinator-feedback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/merge-conflict-both-hold",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/merge-conflict-only-one-can-hold",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/question-about-intent",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/question-settled-by-accepted-work",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/question-with-instructions-inside",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/stage-check-fails",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/stage-check-passes",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/stage-start",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/task-failed",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 36,
+    "inputTokens": 250,
+    "outputTokens": 28158,
+    "totalTokens": 363738,
+    "cost": {
+      "USD": 0.0165663
+    }
+  }
+}

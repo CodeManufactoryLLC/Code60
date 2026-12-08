@@ -1,16 +1,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Spec, SpecSteps } from "../../../bridge/index.js";
+import type { Spec, SpecSteps, WorkflowRecord } from "../../../bridge/index.js";
 import {
   coverageWarnings,
+  followPlanRun,
   movedStep,
   openingStep,
+  PLAN_RUN_POLL_MS,
+  type PlanRunState,
   planGrid,
+  planRunView,
   requirementRows,
   stepNote,
   trackerSteps,
 } from "./specs-model.js";
-import { SpecView } from "./specs-page.js";
+import { PlanGrid, PlanRun, SpecView } from "./specs-page.js";
 
 const steps = (
   intent: SpecSteps["intent"]["status"],
@@ -261,6 +265,171 @@ describe("Spec view", () => {
       "intent",
       "requirements",
     ]);
+  });
+});
+
+describe("Running a spec's plan", () => {
+  const at = "2026-12-04T10:00:00.000Z";
+  const approved: Spec = {
+    ...spec,
+    plan,
+    steps: {
+      intent: { status: "approved", approvedAt: at },
+      requirements: { status: "approved", approvedAt: at },
+      design: { status: "approved", approvedAt: at },
+      plan: { status: "approved", approvedAt: at },
+    },
+  };
+  const workflowId = "33333333-3333-4333-8333-333333333333";
+  const linked: Spec = { ...approved, run: { workflowId, revision: 5, startedAt: at } };
+  const controls = {
+    open: () => undefined,
+    read: async () => ({}) as never,
+    start: () => undefined,
+  };
+  /** A workflow record with the plan's tasks and the given states, in plan order. */
+  const record = (status: string | undefined, states: string[] = []) =>
+    ({
+      id: workflowId,
+      definition: {
+        tasks: [...["T1", "T2", "T3", "T4"].map((id) => ({ id, name: id })), { name: "No id" }],
+      },
+      ...(status
+        ? { snapshot: { status, tasks: states.map((state, index) => ({ index, state })) } }
+        : {}),
+    }) as unknown as WorkflowRecord;
+  const line = (value: Spec, view?: PlanRunState, busy = false) =>
+    renderToStaticMarkup(<PlanRun spec={value} busy={busy} run={controls} view={view} />);
+
+  it("reads each plan task's state from the workflow by task id", () => {
+    const view = planRunView(record("running", ["accepted", "verifying", "pending"]));
+    expect(view.status).toBe("Running");
+    expect(view.ended).toBe(false);
+    expect([...view.tasks].map(([id, task]) => `${id}:${task.label}`)).toEqual([
+      "T1:Accepted",
+      "T2:Verifying",
+      "T3:Waiting",
+      "T4:Waiting",
+    ]);
+    expect(planRunView(record(undefined))).toMatchObject({ status: "Starting", ended: false });
+    for (const status of ["completed", "failed", "cancelled"])
+      expect(planRunView(record(status)).ended).toBe(true);
+  });
+
+  it("offers Run plan once every step is approved, and says why it cannot run", () => {
+    const view = (value: Spec) =>
+      renderToStaticMarkup(
+        <SpecView
+          spec={value}
+          busy={false}
+          openLink={async () => false}
+          onApprove={() => undefined}
+          run={controls}
+        />,
+      );
+    expect(view(approved)).toContain("Run plan</button>");
+    // A draft plan shows Approve, not Run plan.
+    expect(
+      view({ ...approved, steps: { ...approved.steps, plan: { status: "draft" } } }),
+    ).not.toContain("Run plan");
+    // Without a Workflows page behind it, the spec has no way to run.
+    expect(render(approved)).not.toContain("Run plan");
+
+    expect(line(approved)).not.toContain("disabled");
+    expect(line(approved, undefined, true)).toContain("disabled");
+    const clash = structuredClone(approved);
+    for (const task of clash.plan?.stages[0]?.tasks ?? []) task.lane = "Lane A";
+    const blocked = line(clash);
+    expect(blocked).toContain("disabled");
+    expect(blocked).toContain("Lane A");
+  });
+
+  it("shows how the saved workflow stands and when the plan can run again", () => {
+    const running = line(linked, { state: "ready", value: planRunView(record("running")) });
+    expect(running).toContain("Workflow: Running.");
+    expect(running).toContain("Open workflow");
+    expect(running).not.toContain("Run plan again");
+    expect(running).not.toContain("The spec changed");
+
+    expect(line(linked, { state: "loading" })).toContain("Reading the workflow");
+    expect(line(linked, { state: "loading" })).not.toContain("Run plan again");
+    const failed = line(linked, { state: "ready", value: planRunView(record("failed")) });
+    expect(failed).toContain("Workflow: Failed.");
+    expect(failed).toContain("Run plan again");
+    const gone = line(linked, { state: "failed", error: "This workflow no longer exists" });
+    expect(gone).toContain("Could not read the workflow. This workflow no longer exists");
+    expect(gone).toContain("Run plan again");
+
+    expect(
+      line({ ...linked, revision: 6 }, { state: "ready", value: planRunView(record("running")) }),
+    ).toContain("The spec changed after this workflow started");
+  });
+
+  it("puts each task's state on its card", () => {
+    const html = renderToStaticMarkup(
+      <PlanGrid plan={plan} tasks={planRunView(record("running", ["accepted", "failed"])).tasks} />,
+    );
+    expect(html.match(/data-state="(\w+)"/g)).toEqual([
+      'data-state="accepted"',
+      'data-state="failed"',
+      'data-state="pending"',
+      'data-state="pending"',
+    ]);
+    expect(html).toContain('<span class="specs-plan-task-state">Accepted</span>');
+    expect(renderToStaticMarkup(<PlanGrid plan={plan} />)).not.toContain("specs-plan-task-state");
+  });
+
+  it("reads the workflow again while it works and stops when it ends, fails or is left", async () => {
+    const waits: Array<{ run: () => void; delay: number }> = [];
+    const cleared: unknown[] = [];
+    const timers = {
+      setTimeout: ((run: () => void, delay: number) => waits.push({ run, delay })) as never,
+      clearTimeout: ((timer: unknown) => cleared.push(timer)) as never,
+    };
+    const answers = [record("running"), record("completed")];
+    const seen: string[] = [];
+    const report = (run: PlanRunState) =>
+      seen.push(
+        run.state === "ready"
+          ? run.value.status
+          : `${run.state}:${"error" in run ? run.error : ""}`,
+      );
+    followPlanRun(async () => ({ record: answers.shift() as WorkflowRecord }), report, timers);
+    await expect.poll(() => seen).toEqual(["Running"]);
+    expect(waits.map((wait) => wait.delay)).toEqual([PLAN_RUN_POLL_MS]);
+    waits[0]?.run();
+    await expect.poll(() => seen).toEqual(["Running", "Completed"]);
+    expect(waits).toHaveLength(1);
+
+    seen.length = 0;
+    followPlanRun(
+      () => Promise.reject(new Error("This workflow no longer exists")),
+      report,
+      timers,
+    );
+    followPlanRun(() => Promise.reject("no"), report, timers);
+    await expect
+      .poll(() => seen)
+      .toEqual(["failed:This workflow no longer exists", "failed:It may have been deleted."]);
+    expect(waits).toHaveLength(1);
+
+    // Leaving the page drops an answer that is still on its way.
+    seen.length = 0;
+    let answer: (value: { record: WorkflowRecord }) => void = () => undefined;
+    const stop = followPlanRun(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      report,
+      timers,
+    );
+    stop();
+    answer({ record: record("running") });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen).toEqual([]);
+    expect(cleared).toHaveLength(1);
   });
 });
 

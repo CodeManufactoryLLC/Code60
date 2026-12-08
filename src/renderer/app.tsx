@@ -24,6 +24,7 @@ import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
 import { useErrorToast, withNotification } from "./app-notifications.js";
+import type { AppPagesProps } from "./app-page-props.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { builtinRelayId, conversationId } from "./chats.js";
@@ -84,6 +85,7 @@ import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
+import type { WorkflowPageRequest } from "./workflow-template-form.js";
 
 export function App({
   api: transport,
@@ -121,9 +123,7 @@ export function App({
   const providerManagement = useProviderManagement(api, snapshot);
 
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
-  const [requestedWorkflow, setRequestedWorkflow] = useState<{ id: string; nonce: number } | null>(
-    null,
-  );
+  const [requestedWorkflow, setRequestedWorkflow] = useState<WorkflowPageRequest | null>(null);
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -471,6 +471,10 @@ export function App({
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
+  const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created) => {
+    setRequestedWorkflow({ draft, created, nonce: Date.now() });
+    void navigation.open({ kind: "page", id: "workflows" });
+  };
   const openPage = (page: RenderedPageId) => {
     if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
     else notify("Connect to a database first.", "error");
@@ -676,6 +680,7 @@ export function App({
           openRelay={openRelay}
           requestedWorkflow={requestedWorkflow}
           onOpenWorkflow={openWorkflow}
+          onDraftWorkflow={draftWorkflow}
           chatHistoryOpen={chatHistoryOpen}
           onChatHistoryOpenChange={setChatHistoryOpen}
           act={act}

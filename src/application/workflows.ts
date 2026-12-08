@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   branchNameSchema,
+  isStagedWorkflow,
   parseWorkflowRequest,
   type WorkflowDraft,
   type WorkflowDraftReply,
@@ -671,10 +672,12 @@ export class DesktopWorkflows {
       terminal !== (snapshot.activeTaskIndex === null) ||
       snapshot.accepted.length > snapshot.tasks.length ||
       (snapshot.status === "completed" && snapshot.accepted.length !== snapshot.tasks.length) ||
-      snapshot.accepted.some(
-        (accepted, index) =>
-          accepted.name !== record.definition.tasks[index]?.name ||
-          snapshot.tasks[index]?.state !== "accepted",
+      snapshot.accepted.some((accepted, index) =>
+        // The tasks of one stage are accepted in the order they finish, not in plan order.
+        isStagedWorkflow(record.definition.tasks)
+          ? !snapshot.tasks.some((task) => task.name === accepted.name && task.state === "accepted")
+          : accepted.name !== record.definition.tasks[index]?.name ||
+            snapshot.tasks[index]?.state !== "accepted",
       )
     )
       throw new Error("Workflow acceptance snapshot is inconsistent");
@@ -714,6 +717,11 @@ export class DesktopWorkflows {
         autoApprove: record.definition.autoApprove,
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
+        // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
+        // A coordinating agent takes part in it, in that branch's checkout (section 2.6).
+        ...(isStagedWorkflow(record.definition.tasks)
+          ? { integrationBranch: record.branch, coordinator: true }
+          : {}),
       });
       this.snapshot(record, result);
       await this.save();
@@ -1005,7 +1013,7 @@ export class DesktopWorkflows {
         nextSnapshot = engine.answer(runId, request.questionId, request.answer);
         break;
       case "message":
-        nextSnapshot = engine.message(runId, request.message);
+        nextSnapshot = engine.message(runId, request.message, request.task);
         break;
     }
     this.snapshot(record, nextSnapshot);

@@ -325,6 +325,17 @@ export type SpecSteps = z.infer<typeof specStepsSchema>;
 
 const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
+/**
+ * The workflow that runs the spec's plan (KB-ARCH-017 section 2.8). `revision` is the spec's
+ * revision once the run was saved, so a later revision means the spec changed after the run began.
+ */
+export const specRunSchema = z.strictObject({
+  workflowId: z.string().uuid(),
+  revision: counter,
+  startedAt: timestamp,
+});
+export type SpecRun = z.infer<typeof specRunSchema>;
+
 /** A spec as saved. Steps after the first unapproved step may hold drafts from earlier rounds. */
 export const specSchema = z.strictObject({
   id: z.string().uuid(),
@@ -334,6 +345,7 @@ export const specSchema = z.strictObject({
   design: specDesignSchema.nullable(),
   plan: specPlanSchema.nullable(),
   steps: specStepsSchema,
+  run: specRunSchema.optional(),
   revision: counter,
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -412,7 +424,7 @@ export const SPECS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Requirements step warns about open questions, and the Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. Running an approved plan is not part of Specs yet.",
+      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Requirements step warns about open questions, and the Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. When all four steps are approved, Run plan on the Plan tab opens the Workflows wizard with one task per plan task, in the plan's stages and lanes; the person chooses the repository, reviews the workflow and starts it there, and no agent can start it. A task's instructions come from its details, its requirements and the design sections that name them, and its acceptance criteria come from its requirements. The spec keeps the workflow it started; while the page is shown the Plan tab reads it every few seconds, shows each task's state on its card, and links to the workflow. When that workflow has ended or no longer exists, the plan can be run again. Asking the wizard's assistant to rewrite the tasks removes their stages, so they then run one at a time.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "experimental",
   },
