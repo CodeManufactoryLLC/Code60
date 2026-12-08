@@ -4,6 +4,8 @@ import {
   type InternalPromptId,
   type UsageHelperKind,
 } from "../../contracts/index.js";
+import { bindPermissions, denyAll } from "./permissions.js";
+import { closeSession } from "./sessions.js";
 import { collectOutput, type OutputCollector, promptTurn, type TurnOptions } from "./turns.js";
 
 /** Time the agent gets to exit after its one turn before it is killed. */
@@ -50,13 +52,13 @@ export async function oneShot(
   let output: OutputCollector | undefined;
   try {
     signal.throwIfAborted();
-    session.onPermission(async () => "deny");
+    bindPermissions(session, denyAll);
     output = collectOutput(session, options.outputLimit, options.onOverflow);
     const stopReason = await promptTurn(session, prompt, signal, options);
     signal.throwIfAborted();
     return { stopReason, text: output.text() };
   } finally {
     output?.dispose();
-    await session.stop(STOP_GRACE_MS);
+    await closeSession(session, STOP_GRACE_MS);
   }
 }

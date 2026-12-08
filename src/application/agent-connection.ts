@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CoreDeps } from "../core/index.js";
+import { bindPermissions, type CoreDeps } from "../core/index.js";
 import { privateDirectory } from "../platform/index.js";
 
 /** Opens a real ACP session without prompting, then stops its process group. */
@@ -17,7 +17,8 @@ export async function testAgentConnection(
     const session = await agents.start(spec, combined);
     try {
       combined.throwIfAborted();
-      session.onPermission(async () => "allow");
+      // No prompt is sent; the probe answers through the kernel like every other session.
+      bindPermissions(session, () => "allow");
     } finally {
       await session.stop(1_000);
     }

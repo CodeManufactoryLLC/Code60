@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06",
+  "generatedAt": "2026-12-07",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -703,10 +703,10 @@
       "kind": "adr",
       "status": "active",
       "summary": "One kernel in src/core runs every agent session under policy and on the record; chats, workflows, helpers, automation and channels are built on it.",
-      "updated": "2026-12-04",
+      "updated": "2026-12-07",
       "path": "knowledge/architecture/decisions/execution-kernel.md",
       "lines": 137,
-      "bytes": 9523,
+      "bytes": 9616,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/run.ts",

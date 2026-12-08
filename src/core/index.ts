@@ -581,6 +581,8 @@ export {
   type VectorCandidate,
 } from "./codebase-chunker.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
+// Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
+export { bindPermissions } from "./kernel/index.js";
 export {
   checkedVector,
   chunkText,
@@ -591,7 +593,6 @@ export {
   type RagSource,
   topMatches,
 } from "./rag.js";
-// Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export { createRecordStore, directoryRunsDir } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 

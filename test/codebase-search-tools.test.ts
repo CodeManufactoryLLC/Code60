@@ -284,7 +284,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
                 },
                 new AbortController().signal,
               );
-              expect(perm).toEqual({ optionId: "allow" });
+              expect(perm).toBe("allow");
               workflowToolResult = (await callBrokerTool(spec, "code60_search_codebase", {
                 query: "computeQuantumSimilarity",
               })) as CodebaseSearchResult;

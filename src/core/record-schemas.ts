@@ -45,6 +45,21 @@ export const runRecordSchema = z
     lastStopReason: stopReasonSchema.optional(),
     reason: z.string().optional(),
     discardedAt: z.string().optional(),
+    /**
+     * Permission asks that were waiting for a person when the record was written. An ask cannot
+     * outlive its agent process, so after a crash this is audit only, never resumed.
+     */
+    pendingPermissions: z
+      .array(
+        z.object({
+          id: z.string(),
+          toolCallId: z.string(),
+          title: z.string(),
+          kind: toolKindSchema,
+          askedAt: z.string(),
+        }),
+      )
+      .optional(),
     /** Set for workers owned by the application-level Relay rather than a project chat. */
     owner: z.literal("relay").optional(),
   })
@@ -127,7 +142,12 @@ export const RUN_EVENT_TYPES: ReadonlySet<string> = new Set(
   runEventBodySchema.options.map((option) => option.shape.type.value),
 );
 export const runEventSchema = z.intersection(
-  z.object({ runId: runIdSchema, at: z.string() }),
+  z.object({
+    runId: runIdSchema,
+    at: z.string(),
+    /** Per-run sequence number, stamped when the run emits the event; absent on older events. */
+    seq: z.number().int().positive().optional(),
+  }),
   runEventBodySchema,
 );
 

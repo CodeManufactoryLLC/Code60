@@ -26,6 +26,10 @@ export const SEND_SITES = {
     count: 3,
     reason: "Code60 Agent session: forwards received turns and queued follow-ups to pi",
   },
+  "src/core/kernel/session-resources.ts": {
+    count: 1,
+    reason: "Session wrapper that forwards text it is given",
+  },
   "src/core/kernel/turns.ts": {
     count: 1,
     reason: "Kernel turn primitive; oneShot requires a catalog promptId",
@@ -33,10 +37,6 @@ export const SEND_SITES = {
   "src/core/run.ts": {
     count: 1,
     reason: "Orchestrator and worker turns built from catalog templates",
-  },
-  "src/core/session-resources.ts": {
-    count: 1,
-    reason: "Session wrapper that forwards text it is given",
   },
   "src/core/workflow-engine.ts": {
     count: 1,

@@ -30,6 +30,7 @@ import {
 } from "../contracts/index.js";
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "./codebase-chunker.js";
+import { bindPermissions } from "./kernel/index.js";
 import { type SessionResourceFactory, sessionResourceAgents } from "./session-resources.js";
 import {
   resolveWorkflowRepository,
@@ -887,7 +888,8 @@ export class WorkflowEngine {
       }
     });
 
-    session.onPermission(
+    bindPermissions(
+      session,
       async (request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> => {
         if (r.status !== "running" || this.closing || !isOwned() || signal.aborted) {
           return "deny";
@@ -912,7 +914,7 @@ export class WorkflowEngine {
             session: session.sessionId,
             selected: allowOnce?.optionId ?? "allow",
           });
-          return allowOnce ? { optionId: allowOnce.optionId } : "allow";
+          return "allow";
         }
         const question: Question = {
           id: randomUUID(),
@@ -954,11 +956,8 @@ export class WorkflowEngine {
           });
         });
         if (!selected) return "deny";
-        if (allowOnce) {
-          if (selected === allowOnce.optionId) return { optionId: allowOnce.optionId };
-          return rejectOnce ? { optionId: rejectOnce.optionId } : "deny";
-        }
-        return selected === "allow" ? "allow" : "deny";
+        // The ACP client selects the once-only option that matches the answer.
+        return selected === (allowOnce?.optionId ?? "allow") ? "allow" : "deny";
       },
     );
 

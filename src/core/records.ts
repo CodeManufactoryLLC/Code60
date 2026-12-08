@@ -32,7 +32,19 @@ export interface RecordStore {
   appendEvent(event: RunEvent): Promise<void>;
   read(id: string): Promise<RunRecord>;
   readEvents(id: string): Promise<RunEvent[]>;
+  /**
+   * Cursor read (KB-ARCH-013 section 2.6): the events after sequence number `after`, in order,
+   * and the cursor to pass next time. `after: 0` reads from the start. An event saved without a
+   * sequence number takes the one after its predecessor.
+   */
+  eventsAfter(id: string, after: number): Promise<EventPage>;
   list(strict?: boolean): Promise<RunRecord[]>;
+}
+
+interface EventPage {
+  events: RunEvent[];
+  /** Sequence number of the last event in the ledger; pass it as `after` to read only later ones. */
+  cursor: number;
 }
 
 export function assertRunId(id: string): void {
@@ -157,6 +169,46 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
     return join(dir, id);
   };
 
+  const scan = async (id: string) => {
+    const entries: { event: RunEvent; seq: number }[] = [];
+    let cursor = 0;
+    // Share the writer queue so a live read cannot observe a partial JSONL append.
+    await enqueue(id, async () => {
+      const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(() => {
+        throw new Error(`Could not read the history of run '${id}'.`);
+      });
+      for (const [index, line] of text
+        .split("\n")
+        .filter((entry) => entry !== "")
+        .entries()) {
+        try {
+          const value: unknown = JSON.parse(line);
+          // Older events carry no sequence number; they follow their predecessor.
+          const stamped = (value as { seq?: unknown } | null)?.seq;
+          const seq =
+            typeof stamped === "number" && Number.isSafeInteger(stamped) && stamped > cursor
+              ? stamped
+              : cursor + 1;
+          const type = (value as { type?: unknown } | null)?.type;
+          if (typeof type === "string" && !RUN_EVENT_TYPES.has(type)) {
+            if ((value as { runId?: unknown }).runId !== id) throw new Error("Mismatched run ID");
+            cursor = seq;
+            continue;
+          }
+          const event = runEventSchema.parse(value, { jitless: true });
+          if (event.runId !== id) throw new Error("Mismatched run ID");
+          entries.push({ event, seq });
+          cursor = seq;
+        } catch {
+          throw new Error(
+            `Could not read the history of run '${id}': event ${index + 1} is damaged.`,
+          );
+        }
+      }
+    });
+    return { entries, cursor };
+  };
+
   return {
     dir,
     save(record) {
@@ -232,36 +284,14 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       return parseRecord(text, id);
     },
     async readEvents(id) {
-      let result: RunEvent[] = [];
-      // Share the writer queue so a live read cannot observe a partial JSONL append.
-      await enqueue(id, async () => {
-        const text = await fs.readFile(join(runDir(id), "events.jsonl"), "utf8").catch(() => {
-          throw new Error(`Could not read the history of run '${id}'.`);
-        });
-        const events: RunEvent[] = [];
-        for (const [index, line] of text
-          .split("\n")
-          .filter((entry) => entry !== "")
-          .entries()) {
-          try {
-            const value: unknown = JSON.parse(line);
-            const type = (value as { type?: unknown } | null)?.type;
-            if (typeof type === "string" && !RUN_EVENT_TYPES.has(type)) {
-              if ((value as { runId?: unknown }).runId !== id) throw new Error("Mismatched run ID");
-              continue;
-            }
-            const event = runEventSchema.parse(value, { jitless: true });
-            if (event.runId !== id) throw new Error("Mismatched run ID");
-            events.push(event);
-          } catch {
-            throw new Error(
-              `Could not read the history of run '${id}': event ${index + 1} is damaged.`,
-            );
-          }
-        }
-        result = events;
-      });
-      return result;
+      return (await scan(id)).entries.map((entry) => entry.event);
+    },
+    async eventsAfter(id, after) {
+      const { entries, cursor } = await scan(id);
+      return {
+        events: entries.filter((entry) => entry.seq > after).map((entry) => entry.event),
+        cursor,
+      };
     },
     async list(strict = false) {
       const key = strict ? JSON.stringify([await canonical(), "strict"]) : await canonical();

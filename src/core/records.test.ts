@@ -295,6 +295,37 @@ describe("shared record-store coordination", () => {
     expect((await store.list())[0]?.id).toBe("r1");
   });
 
+  it("reads events after a cursor, counting unstamped, stale and newer-version events", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    const line = (value: object) => `${JSON.stringify({ runId: "r1", at: "t", ...value })}\n`;
+    await fs.appendFile(
+      join(root, "r1", "events.jsonl"),
+      [
+        // Written before sequence numbers existed: positions 1 and 2.
+        line({ type: "message", text: "one" }),
+        line({ type: "message", text: "two" }),
+        line({ seq: 5, type: "message", text: "five" }),
+        // A type from a newer version is skipped but still moves the cursor.
+        line({ seq: 6, type: "from-the-future" }),
+        // Unstamped (written by reconciliation) and stale numbers follow their predecessor.
+        line({ type: "status", status: "interrupted" }),
+        line({ seq: 2, type: "message", text: "eight" }),
+      ].join(""),
+    );
+    const texts = (events: Awaited<ReturnType<typeof store.readEvents>>) =>
+      events.map((event) => (event.type === "message" ? event.text : event.type));
+
+    const all = await store.eventsAfter("r1", 0);
+    expect(texts(all.events)).toEqual(["one", "two", "five", "status", "eight"]);
+    expect(all.cursor).toBe(8);
+    expect(all.events).toEqual(await store.readEvents("r1"));
+    expect(texts((await store.eventsAfter("r1", 2)).events)).toEqual(["five", "status", "eight"]);
+    expect(texts((await store.eventsAfter("r1", 6)).events)).toEqual(["status", "eight"]);
+    expect(await store.eventsAfter("r1", 8)).toEqual({ events: [], cursor: 8 });
+    await expect(store.eventsAfter("missing", 0)).rejects.toThrow("Could not read the history");
+  });
+
   it("coalesces queued event appends without moving them across run.json saves", async () => {
     const fs = memoryFs();
     const store = createRecordStore(fs, root);

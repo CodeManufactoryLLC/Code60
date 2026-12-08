@@ -59,7 +59,7 @@ export function eventRows(
 ): EventRow[] {
   return runs.flatMap(({ record }) =>
     (events[record.id] ?? []).map((event, index) => {
-      const { runId: _, at, type, ...details } = event;
+      const { runId: _, seq: _seq, at, type, ...details } = event;
       return {
         id: `${record.id}:${index}`,
         at,

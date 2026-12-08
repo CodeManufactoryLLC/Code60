@@ -10,6 +10,12 @@ This plan sequences the work.
 Phases 0 to 3 were authorized on 2026-12-04; later phases are not yet. Each phase is
 its own pull request or short series, and each must pass `npm run check:pr`.
 
+## Status (2026-12-07)
+
+- Merged: PR 0 (#503), 1a (#507), 2a (#508).
+- Implemented, not yet merged: 1b, 2b, 3a, 3b. This completes Phases 0 to 3.
+- Not authorized: Phases 4 to 8.
+
 ## Agreed decisions (2026-12-04)
 
 - Workflows move onto run records. `workflows.sqlite` is retired after a one-time
@@ -51,13 +57,8 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 | 1b  | Event sequence numbers, persisted-before-published, cursor reads | 1a         |
 | 2a  | Kernel turn primitives, `oneShot`, the five helpers              | 0          |
 | 2b  | Kernel `openSession` and `closeSession`; `Run` on them           | 2a, 1b     |
-| 3a  | The kernel is the only permission answerer                       | 2a, #500   |
+| 3a  | The kernel is the only permission answerer                       | 2a         |
 | 3b  | Permission gate, policy chain, saved asks                        | 3a, 2b, 1b |
-
-## In review
-
-- Workflow auto-approve stops selecting always-allow options
-  ([CodeManufactoryLLC/Code60#500](https://github.com/CodeManufactoryLLC/Code60/pull/500)).
 
 ## Phase 0: groundwork
 
@@ -78,8 +79,17 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 - Add per-run sequence numbers to run events. Older events without one stay readable.
 - Append to the ledger before publishing, or publish with `persisted: false` when the
   append is still pending. Measure the latency cost on streamed message chunks first.
-- Add `events(runId, after)` cursor reads to the record store.
-- Turn the log, usage and Mission Control sinks into payload-free subscribers.
+- Add cursor reads to the record store. Implemented as `eventsAfter(runId, after)`, which
+  returns the later events and the cursor to pass next time; an event saved without a
+  sequence number takes the one after its predecessor.
+- The log sink stays at run lifecycle points and usage and Mission Control stay in
+  `src/agents` (see the design notes), so no sink moved.
+
+As built (1b): `createEventStream` in `src/core/kernel/events.ts` delivers each event when
+its append settles, or after a 50 ms grace period marked `persisted: false`. Measured on a
+local disk, a streamed chunk's append settles in about 0.6 ms (p99 2.5 ms), so views
+normally take the persisted path. View state from `runs()` can lead the event feed by that
+long; code that needs both waits for the event.
 
 ## Phase 2: sessions (K1), turns (K2) and `oneShot`
 
@@ -90,6 +100,12 @@ its own pull request or short series, and each must pass `npm run check:pr`.
   memory, agent memory and workflow draft onto it. Each keeps its own prompt,
   limits, timeout, output parsing and error wording.
 
+As built (2b): `openSession` (start or restore, session resources, wall-time start
+deadline) and `closeSession` are in `src/core/kernel/sessions.ts` and `Run` uses them at
+every start and stop site. Still in `Run`: `applySelections`, `runTurn` and `cancelTurn`,
+which are tied to run status and move with Phase 4's turn deadline. `WorkflowEngine`
+still decorates its agents with `sessionResourceAgents` directly until Phase 7.
+
 ## Phase 3: permission gate (K3)
 
 - Move `decide`, `allowPermission` and `orchestrationAutoApproval` into one policy
@@ -98,6 +114,13 @@ its own pull request or short series, and each must pass `npm run check:pr`.
   `notify(ask)` port. `controller.ts` and `relay-service.ts` answer through K3 only.
 - Enforce `SEC-2.2.1` and `SEC-2.2.2` in K3 alone, and add a test that no other code
   answers ACP permission requests.
+
+As built (3a, 3b): `bindPermissions` and `createPermissionGate` are in
+`src/core/kernel/permissions.ts`. `basePolicy` in `src/core/policy.ts` is the first link
+of the chain and `OrchestratorOptions.restrict` adds restricting links. Pending asks are
+saved as `pendingPermissions` in the run record. A request that offers options but no
+once-only allow option is denied by policy without asking anyone. `WorkflowEngine` answers
+through `bindPermissions` but keeps its own questions until Phase 7.
 
 ## Phase 4: active time and deadlines
 
@@ -153,8 +176,6 @@ its own pull request or short series, and each must pass `npm run check:pr`.
 
 - Should the kernel become its own `src` module (the 14th, or 15th after
   `channels`) instead of a folder inside `src/core`?
-- Is persisted-before-published fast enough for streamed message chunks, or do
-  views take the `persisted: false` path?
 - What parent and child record fields do workflows need, and does the Runs page
   show child runs?
 - Does `automation` keep its own durable schedule store, or does it move onto run

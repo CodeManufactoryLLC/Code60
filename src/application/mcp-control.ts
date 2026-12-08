@@ -203,12 +203,12 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
     // Raw ACP updates duplicate this view and can be large; the Events table tools expose them.
     if (event.type === "acp") continue;
     if (event.type === "permission") {
-      const { runId: _runId, options: _options, ...permission } = event;
+      const { runId: _runId, seq: _seq, options: _options, ...permission } = event;
       raw.push({ ...permission });
       continue;
     }
     if (event.type === "toolCall") {
-      const { runId: _runId, mcp, ...call } = event;
+      const { runId: _runId, seq: _seq, mcp, ...call } = event;
       const body = { ...call, mcp: mcp ? true : undefined, server: mcp?.server };
       const existing = tools.get(event.toolCallId);
       if (existing) {
@@ -220,7 +220,7 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
       raw.push(entry);
       continue;
     }
-    const { runId: _runId, ...body } = event;
+    const { runId: _runId, seq: _seq, ...body } = event;
     raw.push({ ...body });
   }
   return raw.map((entry, index) => {
