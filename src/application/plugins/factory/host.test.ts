@@ -555,6 +555,7 @@ async function building(saved?: Partial<FactorySettings>) {
       async (_repository: string, _pull: number, _body: string): Promise<Outcome> => "done",
     ),
     paths: vi.fn(async (_workflowId: string, _from: string, _commit: string) => ["inbox.ts"]),
+    tidy: vi.fn(async (_taskId: string) => {}),
     pull: vi.fn(async (_repository: string, _number: number): Promise<FactoryPullRead> => github),
     merge: vi.fn(
       async (_repository: string, _merge: FactoryMerge): Promise<FactoryMergeOutcome> => ({
@@ -867,6 +868,7 @@ describe("Factory tick", () => {
       review: vi.fn(),
       comment: vi.fn(),
       paths: vi.fn(),
+      tidy: vi.fn(),
       pull: vi.fn(),
       merge: vi.fn(),
       checks: vi.fn(),
@@ -1379,8 +1381,11 @@ describe("Factory merge and build", () => {
     await tick();
     expect(builds.checks).toHaveBeenCalledExactlyOnceWith("/repo", MERGED);
     expect(await statusOf(task.id)).toBe("factory-deploying");
+    expect(builds.tidy).not.toHaveBeenCalled();
     await tick();
     expect(await statusOf(task.id)).toBe("done");
+    // Only now, with the work merged and its checks passed, are the builds' worktrees removed.
+    expect(builds.tidy).toHaveBeenCalledExactlyOnceWith(task.id);
     const done = await item(task.id);
     expect(done?.note).toBe(`Merged as ${MERGED.slice(0, 7)}, and its checks passed.`);
     expect(done).not.toHaveProperty("stage");

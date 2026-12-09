@@ -65,6 +65,11 @@ export interface FactoryBuilds {
   merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
   /** The checks of one commit. Throws when GitHub cannot be read. */
   checks(repository: string, commit: string): Promise<FactoryChecks>;
+  /**
+   * Removes the worktrees and local branches the task's builds left on this computer, once its
+   * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
+   */
+  tidy(taskId: string): Promise<void>;
 }
 
 /** All checks of a commit together: `none` when nothing reported on it. */

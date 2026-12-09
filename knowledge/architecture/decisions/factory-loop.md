@@ -103,6 +103,8 @@ Rules that block this today:
 
 ### 2.7 Out of scope for the beta
 
+- Deleting the task's branch on GitHub. When a task reaches Done the Factory removes the worktrees and local branches of its builds; the push rule (`SEC-4.5.11`) forbids deleting a remote branch, so that is left to GitHub's own setting.
+
 - More than one task building at once, priorities and dependencies between tasks.
 - Rebase when the default branch moves (a conflict goes to Needs attention), rollback and budgets in money.
 - Reacting to review comments that people write on GitHub.

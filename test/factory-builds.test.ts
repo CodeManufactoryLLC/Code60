@@ -180,6 +180,10 @@ describe("Factory builds as workflows", () => {
       "Unknown workflow",
     );
 
+    // After a merge the task's worktrees and local branches go; another task's stay.
+    expect(await workflows.removeScheduled(randomUUID())).toBe(0);
+    expect(git("worktree", "list")).toContain(record?.worktree ?? "?");
+
     // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
     const origin = join(repo, "..", "origin.git");
     execFileSync("git", ["init", "-q", "--bare", origin]);
@@ -191,6 +195,15 @@ describe("Factory builds as workflows", () => {
         .toString()
         .trim(),
     ).toBe(tip);
+
+    // Once merged, the task's own worktree and local branch go; the other task's stay.
+    await builds.tidy(build.taskId);
+    expect(git("worktree", "list")).not.toContain(record?.worktree ?? "?");
+    expect(git("branch", "--list", build.branch)).toBe("");
+    expect(git("worktree", "list")).toContain(repaired?.worktree ?? "?");
+    // Nothing is left to remove, and nothing throws.
+    await builds.tidy(build.taskId);
+    expect(await workflows.removeScheduled(build.taskId)).toBe(0);
   });
 
   it("says busy while another workflow uses the checkout, and cancels a build", async () => {

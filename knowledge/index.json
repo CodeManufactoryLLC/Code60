@@ -915,8 +915,8 @@
       "summary": "One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.",
       "updated": "2026-12-09",
       "path": "knowledge/architecture/decisions/factory-loop.md",
-      "lines": 133,
-      "bytes": 7927,
+      "lines": 135,
+      "bytes": 8165,
       "code_refs": [
         "SECURITY.md",
         "src/contracts/plugins/factory.ts",

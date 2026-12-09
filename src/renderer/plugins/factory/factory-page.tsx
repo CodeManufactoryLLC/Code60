@@ -204,8 +204,10 @@ export function FactoryView({
       </ol>
       <p>
         The Factory works only while this project is open and Code60 is running. Each task is built
-        on the branch <code>code60/factory-</code> followed by the task's id, and that branch stays
-        on GitHub after the merge.
+        on the branch <code>code60/factory-</code> followed by the task's id. When a task reaches
+        Done, the Factory removes its worktrees and local branches from this computer. It never
+        deletes a branch on GitHub: turn on "Automatically delete head branches" in the repository's
+        settings for that.
       </p>
     </section>
   );

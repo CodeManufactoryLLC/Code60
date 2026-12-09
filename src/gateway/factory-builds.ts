@@ -50,6 +50,7 @@ export function factoryBuilds(
     | "commitScheduled"
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
+    | "removeScheduled"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
@@ -94,6 +95,9 @@ export function factoryBuilds(
         const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
         return { outcome: "refused", reason };
       }
+    },
+    tidy: async (taskId) => {
+      await workflows.removeScheduled(taskId).catch(() => 0);
     },
     comment: async (repository, pull, body) => {
       try {

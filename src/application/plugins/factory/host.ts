@@ -789,6 +789,8 @@ export class HostFactory {
             ? `Merged as ${short}, and its checks passed.`
             : `Merged as ${short}. No check ran on it.`,
       });
+      // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
+      await builds.tidy(taskId);
       return;
     }
     if (checks === "failure") {

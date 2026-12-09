@@ -481,6 +481,28 @@ export class DesktopWorkflows {
   }
 
   /**
+   * Factory: removes the worktree and the local branch of every ended build of one task, once its
+   * work is merged. A worktree that changed hands since the build is left alone. Returns how many
+   * were removed.
+   */
+  async removeScheduled(taskId: string): Promise<number> {
+    await this.load();
+    let removed = 0;
+    for (const record of this.entries) {
+      if (record.origin?.kind !== "factory" || record.origin.taskId !== taskId || !ended(record))
+        continue;
+      try {
+        await this.target(record);
+        await this.deps.git.removeWorktree(record.repository, record.worktree, record.branch);
+        removed++;
+      } catch {
+        /* Already gone, or no longer the build's own: nothing here is the Factory's to remove. */
+      }
+    }
+    return removed;
+  }
+
+  /**
    * Factory: everything the workflow `workflowId` holds against the commit the workflow `from`
    * started at, and the commit it is at. `from` is the first build; `workflowId` is that build or
    * its latest repair.
