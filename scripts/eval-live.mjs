@@ -248,6 +248,8 @@ export async function openLive(name, options) {
           turns: observed,
           model,
           usage: mergeUsage(usage),
+          // One record per turn, in order, for a caller that follows cost through a session.
+          turnUsage: usage,
           ...(tools.after && { after: await tools.after() }),
         };
       } finally {

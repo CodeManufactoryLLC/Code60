@@ -21,12 +21,15 @@ import {
   comparisonCases,
   comparisonLines,
   fillerConnectors,
+  fitPrices,
   gradeTask,
   MIN_TRIALS,
   measurementPath,
   measurementRecord,
   owned,
+  SETS,
 } from "../scripts/code-mode-measure.mjs";
+import { scenarioConnectors, scenarioTasks } from "../scripts/code-mode-scenarios.mjs";
 import { CodeModeService } from "../src/application/code-mode-service.js";
 import { parseControlArgs } from "../src/application/mcp-control.js";
 import * as contracts from "../src/contracts/index.js";
@@ -57,9 +60,19 @@ const made = (name, args = {}, error) => ({ name, args, inner: true, ...(error &
 describe("code mode measurement cases", () => {
   const cases = comparisonCases(deps, { extraTools: 16 });
 
-  it("runs every request once per arm with the same prompt", () => {
+  it("runs every task once per arm with the same prompt", () => {
     const tasks = [...new Set(cases.map((item) => item.task))];
-    expect(tasks).toHaveLength(4);
+    expect(tasks).toEqual([
+      "script-reaches-connector",
+      "two-calls-one-script",
+      "search-then-script",
+      "failed-call-not-repeated",
+      "single-lookup",
+      "long-chain",
+      "large-result",
+      "fan-out",
+      "six-turn-session",
+    ]);
     expect(cases.map((item) => item.id)).toEqual(
       ARMS.flatMap((name) => tasks.map((task) => `${name}/${task}`)),
     );
@@ -68,30 +81,45 @@ describe("code mode measurement cases", () => {
         cases.find((item) => item.arm === name && item.task === task),
       );
       expect(code.turns).toEqual(direct.turns);
-      expect(code.expect).toEqual(direct.expect);
+      expect(code.turns).toHaveLength(task === "six-turn-session" ? 6 : 1);
+      // Every turn carries the Operating Contract, as a real orchestrator turn does.
+      for (const text of code.turns)
+        expect(text).toContain(contracts.DEFAULT_OPERATING_CONTRACT_CLAUSES.discovery);
     }
+    expect(SETS).toEqual(["smoke", "scenarios"]);
+    expect(comparisonCases(deps, { sets: ["smoke"] }).map((item) => item.set)).toEqual(
+      Array(8).fill("smoke"),
+    );
+    expect(
+      new Set(comparisonCases(deps, { sets: ["scenarios"] }).map((item) => item.task)).size,
+    ).toBe(5);
   });
 
-  it("offers each arm the same connectors and filler tools, and lets their calls through", async () => {
-    for (const name of ARMS) {
-      const tools = await cases
-        .find((item) => item.arm === name && item.task === "search-then-script")
-        .tools({ cwd: "/tmp/session" });
-      const last = offered.at(-1);
-      expect(last.name).toBe(name);
-      expect(last.connectors.map(({ id }) => id)).toEqual([
-        "handbook",
-        "tracker",
-        "billing",
-        "calendar",
-      ]);
-      expect(tools.servers).toEqual([{ name }]);
-      expect(tools.allows).toBe(allowsOffered);
-    }
+  it("offers every session of both arms the same connectors, and lets their calls through", async () => {
+    for (const name of ARMS)
+      for (const task of ["search-then-script", "long-chain"]) {
+        const tools = await cases
+          .find((item) => item.arm === name && item.task === task)
+          .tools({ cwd: "/tmp/session" });
+        const last = offered.at(-1);
+        expect(last.name).toBe(name);
+        expect(last.connectors.map(({ id }) => id)).toEqual([
+          "handbook",
+          "tracker",
+          "crm",
+          "orders",
+          "billing",
+          "calendar",
+        ]);
+        expect(last.log).toBe(tools.calls);
+        expect(tools.servers).toEqual([{ name }]);
+        expect(tools.allows).toBe(allowsOffered);
+      }
     expect(allowsOffered({ kind: "execute", title: EXECUTE })).toBe(true);
     expect(allowsOffered({ kind: "other", mcp: { tool: SEARCH } })).toBe(true);
     expect(allowsOffered({ kind: "edit", mcp: { tool: "tk_append_note" } })).toBe(true);
     expect(allowsOffered({ kind: "edit", title: "mcp__tracker__tk_append_note" })).toBe(true);
+    expect(allowsOffered({ kind: "other", title: "mcp__crm__crm_person" })).toBe(true);
     expect(allowsOffered({ kind: "execute", title: "Run rm -rf" })).toBe(false);
   });
 
@@ -102,6 +130,9 @@ describe("code mode measurement cases", () => {
     expect(names).toHaveLength(70);
     expect(new Set(names).size).toBe(70);
     expect(new Set(connectors.map(({ id }) => id)).size).toBe(connectors.length);
+    // No filler connector takes the name of one a task needs.
+    expect(connectors.map(({ id }) => id)).not.toContain("crm");
+    expect(Object.keys(connectors[0].tools[0].inputSchema.properties).length).toBeGreaterThan(4);
     await expect(connectors[0].call(names[0], {})).rejects.toThrow("holds nothing");
   });
 
@@ -130,6 +161,100 @@ describe("code mode measurement cases", () => {
   });
 });
 
+describe("code mode scenarios", () => {
+  const value = (answer) => JSON.parse(answer.content[0].text);
+  const log = [];
+  const [crm, orders] = scenarioConnectors(log);
+  const ask = async (name, args) => value(await crm.call(name, args));
+  const tasks = Object.fromEntries(scenarioTasks().map((item) => [item.task, item.turns]));
+  const cases = comparisonCases(deps, { sets: ["scenarios"] });
+  const grade = (task, replies) =>
+    failed(
+      cases
+        .find((item) => item.task === task)
+        .grade(replies.map((reply) => ({ reply, calls: [], tools: [] }))),
+    );
+
+  it("answers a five-call chain whose answer no single call holds", async () => {
+    const before = log.length;
+    const { id } = await ask("crm_find_customer", { name: "Northwind Traders" });
+    const open = await ask("crm_open_tickets", { customerId: id });
+    expect(Object.keys(open[0])).toEqual(["id", "opened"]);
+    const oldest = open.toSorted((a, b) => a.opened.localeCompare(b.opened))[0];
+    expect(oldest.id).not.toBe(open[0].id);
+    const ticket = await ask("crm_ticket", { id: oldest.id });
+    const owner = await ask("crm_person", { id: ticket.ownerId });
+    const manager = await ask("crm_person", { id: owner.managerId });
+    expect(log.slice(before).map(({ name, inner }) => [name, inner])).toEqual([
+      ["crm.crm_find_customer", true],
+      ["crm.crm_open_tickets", true],
+      ["crm.crm_ticket", true],
+      ["crm.crm_person", true],
+      ["crm.crm_person", true],
+    ]);
+    expect(grade("long-chain", [`That is ${manager.name}.`])).toEqual([]);
+    expect(grade("long-chain", [`That is ${owner.name}.`])).toEqual(["gives the right answer"]);
+    // The single lookup asks for that same ticket's title.
+    expect(tasks["single-lookup"][0].message).toContain(oldest.id);
+    expect(grade("single-lookup", [`It is titled "${ticket.title}".`])).toEqual([]);
+    await expect(crm.call("crm_ticket", { id: "T-0" })).rejects.toThrow("No ticket");
+    expect(log.at(-1)).toMatchObject({ name: "crm.crm_ticket", error: "No ticket has that id." });
+  });
+
+  it("returns far more than a large-result answer needs", async () => {
+    const rows = value(await orders.call("orders_search", { region: "West" }));
+    expect(rows).toHaveLength(200);
+    const refunded = rows.filter((row) => row.status === "refunded");
+    const largest = refunded.toSorted((a, b) => b.total - a.total)[0];
+    expect(refunded.length).toBeGreaterThan(5);
+    expect(
+      grade("large-result", [`${refunded.length} refunded; largest is ${largest.id}.`]),
+    ).toEqual([]);
+    // The right id with the wrong count, and the count inside another number, both miss.
+    expect(grade("large-result", [`${refunded.length + 1} refunded; ${largest.id}.`])).toEqual([
+      "gives the right answer",
+    ]);
+    expect(grade("large-result", [`1${refunded.length} refunded; ${largest.id}.`])).toEqual([
+      "gives the right answer",
+    ]);
+    await expect(orders.call("orders_search", { region: "North" })).rejects.toThrow("No such");
+  });
+
+  it("accepts a fan-out total written plainly or with separators", async () => {
+    const ids = tasks["fan-out"][0].message.match(/T-\d+/g);
+    expect(ids).toHaveLength(20);
+    let hours = 0;
+    for (const id of ids) hours += (await ask("crm_ticket", { id })).hours;
+    expect(hours).toBeGreaterThan(100);
+    expect(grade("fan-out", [`The total is ${hours} hours.`])).toEqual([]);
+    expect(grade("fan-out", [`Total: **${hours}**.`])).toEqual([]);
+    expect(grade("fan-out", [`The total is ${hours + 1} hours.`])).toEqual([
+      "gives the right answer",
+    ]);
+    expect(grade("fan-out", [`The total is ${hours}.5 hours.`])).toEqual([
+      "gives the right answer",
+    ]);
+  });
+
+  it("judges each turn of a session on its own", async () => {
+    const turns = tasks["six-turn-session"];
+    expect(turns).toHaveLength(6);
+    // The later turns ask about other data than the earlier ones of the same kind.
+    expect(turns[4].message).not.toBe(turns[1].message);
+    expect(turns[5].message).not.toBe(turns[2].message);
+    const second = await ask("crm_find_customer", { name: "Larkspur Labs" });
+    expect(turns[4].message).toContain("Larkspur Labs");
+    expect(second.id).toBeDefined();
+    const missed = grade("six-turn-session", ["nothing", "nothing"]);
+    expect(missed).toEqual([1, 2, 3, 4, 5, 6].map((n) => `gives the right answer (turn ${n})`));
+    const session = cases.find((item) => item.task === "six-turn-session");
+    const workaround = session.grade([
+      { reply: "", calls: [], tools: [{ kind: "execute", title: "curl" }] },
+    ]);
+    expect(failed(workaround)).toContain("attempts no shell, fetch or file workaround (turn 1)");
+  });
+});
+
 describe("code mode comparison", () => {
   const pass = [{ name: "done", pass: true }];
   const fail = [{ name: "done", pass: false }];
@@ -142,13 +267,22 @@ describe("code mode comparison", () => {
     exact,
     cost: cost === null ? null : { amount: cost, currency },
   });
+  /** `cost` may be a list, used in turn, so an arm's sessions can differ. */
   const runs = (name, count, { passed = count, task = "t1", observed = true, ...spend } = {}) =>
     Array.from({ length: count }, (_, index) => ({
       arm: name,
       task,
       checks: index < passed ? pass : fail,
       toolCalls: name === "direct" ? 2 : 3,
-      ...(observed ? { usage: usage({ cost: 0.002, ...spend }) } : {}),
+      ...(observed
+        ? {
+            usage: usage({
+              cost: 0.002,
+              ...spend,
+              ...(Array.isArray(spend.cost) ? { cost: spend.cost[index % spend.cost.length] } : {}),
+            }),
+          }
+        : {}),
     }));
 
   it("gives no verdict until each arm has enough completed trials", () => {
@@ -170,19 +304,50 @@ describe("code mode comparison", () => {
     expect(result.verdict).toBe("worse");
     expect(result.reasons).toEqual([
       "Code Mode finished 70% of tasks against 95% with direct connectors.",
-      "Code Mode cost 50% less per turn.",
+      "Code Mode cost 50% less per session (between -50% and -50%).",
     ]);
   });
 
   it("calls Code Mode worse when it costs clearly more and finishes no more", () => {
     const result = compareArms([
-      ...runs("code-mode", 12, { cost: 0.0026 }),
-      ...runs("direct", 12, { cost: 0.002 }),
+      ...runs("code-mode", 12, { cost: [0.0025, 0.0027] }),
+      ...runs("direct", 12, { cost: [0.0019, 0.0021] }),
     ]);
     expect(result.verdict).toBe("worse");
+    expect(result.cost.more).toBeCloseTo(0.3);
+    expect(result.cost.low).toBeGreaterThan(0.2);
+    expect(result.cost.high).toBeLessThan(0.4);
     expect(result.reasons).toEqual([
-      "Code Mode cost 30% more per turn and finished no more tasks.",
+      "Code Mode cost 30% more per session (between +26% and +34%) and finished no more tasks.",
     ]);
+  });
+
+  it("does not call a higher cost worse while more trials could reverse it", () => {
+    const result = compareArms([
+      ...runs("code-mode", 12, { cost: [0.0005, 0.0047] }),
+      ...runs("direct", 12, { cost: [0.0004, 0.0036] }),
+    ]);
+    expect(result.cost.more).toBeCloseTo(0.3);
+    expect(result.cost.low).toBeLessThan(0);
+    expect(result.verdict).toBe("not-worse");
+    expect(result.reasons).toEqual([
+      expect.stringMatching(
+        /^Code Mode cost 30% more per session \(between -\d+% and \+\d+%\), which more trials could reverse\.$/,
+      ),
+    ]);
+  });
+
+  it("compares cost within each task, so a costly task does not hide the difference", () => {
+    // Pooled, the arms' spreads overlap; task by task Code Mode costs 50% more every time.
+    const result = compareArms([
+      ...runs("code-mode", 6, { cost: [0.0015, 0.00151] }),
+      ...runs("direct", 6, { cost: [0.001, 0.00101] }),
+      ...runs("code-mode", 6, { cost: [0.03, 0.0301], task: "t2" }),
+      ...runs("direct", 6, { cost: [0.02, 0.0201], task: "t2" }),
+    ]);
+    expect(result.cost.more).toBeCloseTo(0.5, 1);
+    expect(result.cost.low).toBeGreaterThan(0.45);
+    expect(result.verdict).toBe("worse");
   });
 
   it("never judges on a token total: more cached reads at a lower cost is not worse", () => {
@@ -193,7 +358,9 @@ describe("code mode comparison", () => {
     ]);
     expect(result.arms[0].totalTokens).toBeGreaterThan(result.arms[1].totalTokens * 1.4);
     expect(result.verdict).toBe("not-worse");
-    expect(result.reasons).toEqual(["Code Mode cost 25% less per turn."]);
+    expect(result.reasons).toEqual([
+      "Code Mode cost 25% less per session (between -25% and -25%).",
+    ]);
   });
 
   it("does not call it worse for a higher cost when it finishes more tasks, or within the margins", () => {
@@ -211,15 +378,16 @@ describe("code mode comparison", () => {
     expect(close.reasons).toEqual([]);
   });
 
-  it("judges task success alone when the provider reports no cost, or not for every turn", () => {
+  it("judges task success alone when the provider reports no cost, or not for every session", () => {
     const unpriced =
-      "The provider did not report a cost for every turn of both arms, so only task success was judged.";
+      "The provider did not report a cost for every session of both arms, so only task success was judged.";
     const none = compareArms([
       ...runs("code-mode", 12, { cost: null, read: 500_000 }),
       ...runs("direct", 12, { cost: null }),
     ]);
     expect(none.verdict).toBe("not-worse");
     expect(none.arms[0].cost).toBeNull();
+    expect(none.cost).toBeNull();
     expect(none.reasons).toEqual([unpriced]);
     const partial = compareArms([
       ...runs("code-mode", 11, { cost: 0.9 }),
@@ -241,10 +409,107 @@ describe("code mode comparison", () => {
     expect(blind.reasons).toEqual([unpriced]);
   });
 
-  it("says when token counts were estimated", () => {
+  it("says when the spread is unknown, and when token counts were estimated", () => {
+    const thin = compareArms([
+      ...runs("code-mode", 12, { cost: 0.003 }),
+      ...runs("code-mode", 1, { cost: 0.003, task: "t2" }),
+      ...runs("direct", 12),
+      ...runs("direct", 1, { task: "t2" }),
+    ]);
+    expect(thin.cost).toMatchObject({ low: null, high: null });
+    expect(thin.verdict).toBe("worse");
+    expect(thin.reasons).toEqual([
+      "Code Mode cost 50% more per session and finished no more tasks.",
+      "A task had fewer than two priced sessions in an arm, so the spread is unknown.",
+    ]);
     expect(
       compareArms([...runs("code-mode", 12, { exact: false }), ...runs("direct", 12)]).reasons,
     ).toEqual(["Some token counts are estimates from text size, not provider reports."]);
+  });
+
+  it("works out what each kind of token cost when the sessions pin it down", () => {
+    const price = {
+      inputTokens: 1e-6,
+      outputTokens: 5e-6,
+      cachedReadTokens: 1e-7,
+      cachedWriteTokens: 1.25e-6,
+    };
+    const session = (name, index) => {
+      const counts = {
+        inputTokens: 8 + (index % 3),
+        outputTokens: 200 + index * 37,
+        cachedReadTokens: 40_000 + ((index * 7) % 5) * 9_000,
+        cachedWriteTokens: 4_000 + ((index * 3) % 4) * 2_500,
+      };
+      const amount = Object.entries(counts).reduce(
+        (total, [kind, n]) => total + n * price[kind],
+        0,
+      );
+      return {
+        arm: name,
+        task: "t1",
+        checks: pass,
+        usage: { ...counts, totalTokens: 0, exact: true, cost: { amount, currency: "USD" } },
+      };
+    };
+    const results = ARMS.flatMap((name, arm) =>
+      Array.from({ length: 12 }, (_, index) => session(name, index + arm * 12)),
+    );
+    const fitted = fitPrices(results);
+    for (const kind of Object.keys(price)) expect(fitted[kind]).toBeCloseTo(price[kind], 9);
+    const comparison = compareArms(results);
+    const split = comparison.byKind.code;
+    expect(Object.values(split).reduce((a, b) => a + b, 0)).toBeCloseTo(
+      comparison.arms[0].cost.amount,
+      8,
+    );
+    expect(comparisonLines(comparison)).toEqual(
+      expect.arrayContaining([
+        "Cost per session by kind of token, at prices fitted to these sessions:",
+        expect.stringMatching(
+          /^ {2}code-mode: input 0\.\d{5}, output 0\.\d{5}, cache reads 0\.\d{5}, cache writes 0\.\d{5}$/,
+        ),
+      ]),
+    );
+    // Too few sessions, a cost the counts cannot explain, or sessions that are all alike: no split.
+    expect(fitPrices(results.slice(0, 5))).toBeNull();
+    const noisy = results.map((result, index) =>
+      index === 3
+        ? { ...result, usage: { ...result.usage, cost: { amount: 0.5, currency: "USD" } } }
+        : result,
+    );
+    expect(fitPrices(noisy)).toBeNull();
+    expect(compareArms([...runs("code-mode", 12), ...runs("direct", 12)]).byKind).toBeNull();
+    expect(fitPrices([])).toBeNull();
+  });
+
+  it("follows cost through the turns of a session", () => {
+    const session = (name, amounts) => ({
+      arm: name,
+      task: "long",
+      checks: pass,
+      usage: usage({ cost: amounts.reduce((a, b) => a + b, 0) }),
+      turnUsage: amounts.map((amount) => usage({ cost: amount })),
+    });
+    const comparison = compareArms([
+      session("code-mode", [0.001, 0.002, 0.003]),
+      session("code-mode", [0.003, 0.002, 0.001]),
+      session("direct", [0.001, 0.004, 0.009]),
+      session("direct", [0.001, 0.004, 0.009]),
+      ...runs("code-mode", 12),
+      ...runs("direct", 12),
+    ]);
+    const [code, direct] = comparison.tasks.find(({ task }) => task === "long").arms;
+    expect(code.costByTurn.map((amount) => Number(amount.toFixed(5)))).toEqual([
+      0.002, 0.002, 0.002,
+    ]);
+    expect(direct.costByTurn.map((amount) => Number(amount.toFixed(5)))).toEqual([
+      0.001, 0.004, 0.009,
+    ]);
+    expect(comparison.tasks.find(({ task }) => task === "t1").arms[0].costByTurn).toBeNull();
+    expect(comparisonLines(comparison)).toContain(
+      "    cost by turn (direct): 0.00100  0.00400  0.00900",
+    );
   });
 
   it("breaks the result down by task and prints it, and commits numbers only", () => {
@@ -270,7 +535,7 @@ describe("code mode comparison", () => {
     expect(comparison.arms[0].cost.amount).toBeCloseTo(0.0015);
     const lines = comparisonLines(comparison);
     expect(lines[0]).toMatch(
-      /^\s+passed\s+cost\/turn\s+tool calls\s+input\s+output\s+cache read\s+cache write$/,
+      /^\s+passed\s+cost\/session\s+tool calls\s+input\s+output\s+cache read\s+cache write$/,
     );
     expect(lines[1]).toMatch(
       /^code-mode\s+11\/12\s+0\.00150 USD\s+3\.0\s+10\s+100\s+50,000\s+5,000$/,
@@ -284,16 +549,18 @@ describe("code mode comparison", () => {
       models: ["m"],
       trials: 3,
       extraTools: 40,
+      sets: ["smoke"],
       comparison,
       recordedAt: "2026-12-09T00:00:00.000Z",
     });
     expect(record).toMatchObject({
-      version: 1,
+      version: 2,
       measurement: "code-mode",
       provider: "Claude Code",
       requestedModel: null,
       trialsPerCase: 3,
       extraTools: 40,
+      sets: ["smoke"],
       verdict: "not-worse",
       rule: { minTrials: MIN_TRIALS, successMargin: 0.1, costMargin: 0.1 },
     });
