@@ -86,16 +86,25 @@ async function measure() {
     }
     return;
   }
-  const jobs = cases.flatMap((item) =>
-    Array.from({ length: options.trials }, (_, trial) => ({ item, trial })),
-  );
+  // Trial by trial with the arms side by side, so neither arm runs wholly before the other and
+  // finds the provider's prompt cache in a different state.
+  const tasks = [...new Set(cases.map((item) => item.task))];
+  const jobs = Array.from({ length: options.trials }, (_, trial) =>
+    tasks.flatMap((task) =>
+      cases.filter((item) => item.task === task).map((item) => ({ item, trial })),
+    ),
+  ).flat();
   const results = [];
   try {
     await runPool(jobs, options.concurrency, async ({ item, trial }, index) => {
       const result = { id: item.id, arm: item.arm, task: item.task, trial };
       try {
         const run = await live.converse(item.turns, `call-${index}`, item.tools);
-        Object.assign(result, { checks: item.grade(run.turns), ...run });
+        Object.assign(result, {
+          checks: item.grade(run.turns),
+          toolCalls: run.turns.reduce((total, turn) => total + turn.tools.length, 0),
+          ...run,
+        });
       } catch (error) {
         result.error = error instanceof Error ? error.message : String(error);
       }
@@ -131,7 +140,7 @@ async function measure() {
     console.log(`\n${usageLine(usage)}`);
     console.log(`Private transcripts: ${file}`);
     if (options.record) {
-      const path = measurementPath(live.provider);
+      const path = measurementPath(live.provider, extraTools);
       const target = join(fileURLToPath(new URL("../", import.meta.url)), path);
       await mkdir(join(target, ".."), { recursive: true });
       await writeFile(target, `${JSON.stringify(record, null, 2)}\n`);

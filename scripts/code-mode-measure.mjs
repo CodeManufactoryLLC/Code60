@@ -16,8 +16,8 @@ export const ARMS = ["code-mode", "direct"];
 export const MIN_TRIALS = 12;
 /** How far Code Mode's success rate may fall below the direct arm's before it counts as worse. */
 const SUCCESS_MARGIN = 0.1;
-/** How many more tokens per turn Code Mode may use, at no gain in success, before it counts as worse. */
-const TOKEN_MARGIN = 0.1;
+/** How much more per turn Code Mode may cost, at no gain in success, before it counts as worse. */
+const COST_MARGIN = 0.1;
 /** Tools a filler connector holds. */
 const FILLER_SIZE = 8;
 
@@ -128,6 +128,9 @@ function armRow(arm, results) {
   const passed = ran.filter((result) => result.checks.every((item) => item.pass));
   const measured = ran.filter((result) => result.usage);
   const tokens = (key) => mean(measured.map((result) => result.usage[key] ?? 0));
+  const priced = measured.filter((result) => result.usage.cost);
+  const currencies = new Set(priced.map((result) => result.usage.cost.currency));
+  const counted = ran.filter((result) => Number.isFinite(result.toolCalls));
   return {
     arm,
     trials: ran.length,
@@ -139,14 +142,31 @@ function armRow(arm, results) {
     exact: measured.length > 0 && measured.every((result) => result.usage.exact),
     inputTokens: tokens("inputTokens"),
     outputTokens: tokens("outputTokens"),
+    // Prompt-cache tokens. A turn re-reads the cached prompt once per model request, so reads
+    // grow with the number of requests and cost a fraction of what fresh input costs.
+    cachedReadTokens: tokens("cachedReadTokens"),
+    cachedWriteTokens: tokens("cachedWriteTokens"),
     totalTokens: tokens("totalTokens"),
+    // What the provider charged per turn; null unless it priced every measured turn in one currency.
+    cost:
+      priced.length > 0 && priced.length === measured.length && currencies.size === 1
+        ? {
+            amount: mean(priced.map((result) => result.usage.cost.amount)),
+            currency: [...currencies][0],
+          }
+        : null,
+    // Tool calls the agent made per turn, as it reported them.
+    toolCalls: mean(counted.map((result) => result.toolCalls)),
   };
 }
 
 /**
- * Compares the two arms over one provider's results.
- * @param results one per session: {arm, task, checks?: {name, pass}[], error?, usage?}; a session
- *   is one turn, so a session's tokens are its tokens per turn
+ * Compares the two arms over one provider's results. Success decides first. Spend is judged on
+ * what the provider charged, never on a raw token total: most of a turn's tokens are the cached
+ * prompt re-read on each model request, which a total counts like fresh input though it is
+ * charged at a fraction of it. Without a reported cost, spend is shown and not judged.
+ * @param results one per session: {arm, task, checks?: {name, pass}[], error?, usage?,
+ *   toolCalls?}; a session is one turn, so a session's spend is its spend per turn
  * @returns {{arms, tasks, verdict, reasons}} where `verdict` is `worse` (Code Mode did measurably
  *   worse than direct connectors), `not-worse`, or `undecided` (too little was measured)
  */
@@ -173,36 +193,53 @@ export function compareArms(results) {
         `Code Mode finished ${percent(code.successRate)} of tasks against ${percent(direct.successRate)} with direct connectors.`,
       );
     }
-    if (code.totalTokens === null || direct.totalTokens === null)
-      reasons.push("Tokens were not observed for both arms, so only task success was compared.");
-    else {
-      const more = code.totalTokens / direct.totalTokens - 1;
-      if (more > TOKEN_MARGIN && gap >= 0) {
+    if (!code.cost || !direct.cost || code.cost.currency !== direct.cost.currency)
+      reasons.push(
+        "The provider did not report a cost for every turn of both arms, so only task success was judged.",
+      );
+    else if (direct.cost.amount > 0) {
+      const more = code.cost.amount / direct.cost.amount - 1;
+      if (more > COST_MARGIN && gap >= 0) {
         verdict = "worse";
-        reasons.push(
-          `Code Mode used ${percent(more)} more tokens per turn and finished no more tasks.`,
-        );
-      }
-      if (!code.exact || !direct.exact)
-        reasons.push("Some token counts are estimates from text size, not provider reports.");
+        reasons.push(`Code Mode cost ${percent(more)} more per turn and finished no more tasks.`);
+      } else if (more < 0) reasons.push(`Code Mode cost ${percent(-more)} less per turn.`);
     }
+    if (code.measured && direct.measured && (!code.exact || !direct.exact))
+      reasons.push("Some token counts are estimates from text size, not provider reports.");
   }
   return { arms: [code, direct], tasks, verdict, reasons };
 }
 
 const percent = (value) => `${Math.round(value * 100)}%`;
-const count = (value) =>
-  value === null ? "not observed" : Math.round(value).toLocaleString("en-US");
+const count = (value) => (value === null ? "-" : Math.round(value).toLocaleString("en-US"));
+const money = (cost) => (cost ? `${cost.amount.toFixed(5)} ${cost.currency}` : "-");
+const COLUMNS = [
+  ["passed", 8, (row) => `${row.passed}/${row.trials}`],
+  ["cost/turn", 14, (row) => money(row.cost)],
+  ["tool calls", 11, (row) => (row.toolCalls === null ? "-" : row.toolCalls.toFixed(1))],
+  ["input", 9, (row) => count(row.inputTokens)],
+  ["output", 9, (row) => count(row.outputTokens)],
+  ["cache read", 11, (row) => count(row.cachedReadTokens)],
+  ["cache write", 12, (row) => count(row.cachedWriteTokens)],
+];
 
-/** The comparison as lines of text for the terminal. */
+/** The comparison as lines of text for the terminal. Token columns are averages per turn. */
 export function comparisonLines({ arms, tasks, verdict, reasons }) {
-  const line = (label, row) =>
-    `${label.padEnd(34)} ${`${row.passed}/${row.trials}`.padEnd(8)} ${count(row.totalTokens).padStart(12)} ${count(row.inputTokens).padStart(12)} ${count(row.outputTokens).padStart(12)}${row.errors ? `  (${row.errors} failed to run)` : ""}`;
+  const line = (label, cells) =>
+    `${label.padEnd(40)}${cells.map((cell, index) => cell.padStart(COLUMNS[index][1])).join("")}`;
+  const row = (label, data) =>
+    line(
+      label,
+      COLUMNS.map(([, , cell]) => cell(data)),
+    ) + (data.errors ? `  (${data.errors} failed to run)` : "");
   return [
-    `${"".padEnd(34)} ${"passed".padEnd(8)} ${"tokens/turn".padStart(12)} ${"input".padStart(12)} ${"output".padStart(12)}`,
-    ...arms.map((row) => line(row.arm, row)),
+    line(
+      "",
+      COLUMNS.map(([title]) => title),
+    ),
+    ...arms.map((data) => row(data.arm, data)),
     ...tasks.flatMap(({ task, arms: rows }) =>
-      rows.map((row) => line(`  ${task} (${row.arm})`, row)),
+      rows.map((data) => row(`  ${task} (${data.arm})`, data)),
     ),
     "",
     {
@@ -214,9 +251,9 @@ export function comparisonLines({ arms, tasks, verdict, reasons }) {
   ];
 }
 
-/** Where one provider's committed measurement lives. */
-export const measurementPath = (provider) =>
-  `evals/measurements/code-mode-${provider.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+/** Where one provider's committed measurement at one tool-list size lives. */
+export const measurementPath = (provider, extraTools) =>
+  `evals/measurements/code-mode-${provider.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${extraTools}-tools.json`;
 
 /**
  * What a measurement commits: counts, rates and token averages. No prompt, reply or tool text.
@@ -232,7 +269,7 @@ export function measurementRecord(run) {
     trialsPerCase: run.trials,
     extraTools: run.extraTools,
     recordedAt: run.recordedAt,
-    rule: { minTrials: MIN_TRIALS, successMargin: SUCCESS_MARGIN, tokenMargin: TOKEN_MARGIN },
+    rule: { minTrials: MIN_TRIALS, successMargin: SUCCESS_MARGIN, costMargin: COST_MARGIN },
     ...run.comparison,
   };
 }

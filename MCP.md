@@ -174,11 +174,15 @@ To see whether Code Mode helps or hurts one provider, run
 run's four tasks twice, once with the script server and once with the connectors
 themselves, and both times with 40 filler tools so the tool list has a realistic
 size (`--extra-tools <n>` changes that). It prints how many tasks each way finished
-and the average tokens per turn, and calls Code Mode worse when it finishes more than
-10 points fewer tasks, or uses more than 10% more tokens while finishing no more.
-Each way needs 12 completed trials for a verdict. `--dry-run` lists the sessions
-without calling a provider; a real run is billed. `--record` writes the counts and
-averages, never prompt or reply text, to `evals/measurements/`.
+and, per turn, the cost the provider reported, the tool calls made and the tokens,
+with prompt-cache reads and writes apart. It calls Code Mode worse when it finishes
+more than 10 points fewer tasks, or costs more than 10% more while finishing no more.
+A raw token total is not judged: most of a turn's tokens are the cached prompt read
+again on each model request, which is charged at a fraction of fresh input. A provider
+that reports no cost is judged on task success alone. Each way needs 12 completed
+trials for a verdict. `--dry-run` lists the sessions without calling a provider; a
+real run is billed. `--record` writes the counts and averages, never prompt or reply
+text, to `evals/measurements/`.
 
 Where it is on, a chat or worker receives one `code60-script` server in place
 of its managed connectors, and a worker also in place of `code60-code`. It has two

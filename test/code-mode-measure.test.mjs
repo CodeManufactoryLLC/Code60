@@ -133,18 +133,22 @@ describe("code mode measurement cases", () => {
 describe("code mode comparison", () => {
   const pass = [{ name: "done", pass: true }];
   const fail = [{ name: "done", pass: false }];
-  const usage = (totalTokens, exact = true) => ({
-    inputTokens: totalTokens - 100,
+  const usage = ({ cost, exact = true, read = 50_000, currency = "USD" }) => ({
+    inputTokens: 10,
     outputTokens: 100,
-    totalTokens,
+    cachedReadTokens: read,
+    cachedWriteTokens: 5_000,
+    totalTokens: read + 5_110,
     exact,
+    cost: cost === null ? null : { amount: cost, currency },
   });
-  const runs = (name, count, { passed = count, tokens = 1000, exact = true, task = "t1" } = {}) =>
+  const runs = (name, count, { passed = count, task = "t1", observed = true, ...spend } = {}) =>
     Array.from({ length: count }, (_, index) => ({
       arm: name,
       task,
       checks: index < passed ? pass : fail,
-      ...(tokens === null ? {} : { usage: usage(tokens, exact) }),
+      toolCalls: name === "direct" ? 2 : 3,
+      ...(observed ? { usage: usage({ cost: 0.002, ...spend }) } : {}),
     }));
 
   it("gives no verdict until each arm has enough completed trials", () => {
@@ -158,61 +162,97 @@ describe("code mode comparison", () => {
     expect(result.reasons[0]).toContain(`Code Mode has ${MIN_TRIALS - 1}`);
   });
 
-  it("calls Code Mode worse when it finishes clearly fewer tasks", () => {
+  it("calls Code Mode worse when it finishes clearly fewer tasks, however little it costs", () => {
     const result = compareArms([
-      ...runs("code-mode", 20, { passed: 14, tokens: 500 }),
+      ...runs("code-mode", 20, { passed: 14, cost: 0.001 }),
       ...runs("direct", 20, { passed: 19 }),
     ]);
     expect(result.verdict).toBe("worse");
     expect(result.reasons).toEqual([
       "Code Mode finished 70% of tasks against 95% with direct connectors.",
+      "Code Mode cost 50% less per turn.",
     ]);
   });
 
   it("calls Code Mode worse when it costs clearly more and finishes no more", () => {
     const result = compareArms([
-      ...runs("code-mode", 12, { tokens: 1300 }),
-      ...runs("direct", 12, { tokens: 1000 }),
+      ...runs("code-mode", 12, { cost: 0.0026 }),
+      ...runs("direct", 12, { cost: 0.002 }),
     ]);
     expect(result.verdict).toBe("worse");
     expect(result.reasons).toEqual([
-      "Code Mode used 30% more tokens per turn and finished no more tasks.",
+      "Code Mode cost 30% more per turn and finished no more tasks.",
     ]);
   });
 
-  it("does not call it worse for more tokens when it finishes more tasks, or within the margins", () => {
+  it("never judges on a token total: more cached reads at a lower cost is not worse", () => {
+    // One more model request re-reads the cached prompt once more, which costs little.
+    const result = compareArms([
+      ...runs("code-mode", 12, { read: 90_000, cost: 0.0015 }),
+      ...runs("direct", 12, { read: 60_000, cost: 0.002 }),
+    ]);
+    expect(result.arms[0].totalTokens).toBeGreaterThan(result.arms[1].totalTokens * 1.4);
+    expect(result.verdict).toBe("not-worse");
+    expect(result.reasons).toEqual(["Code Mode cost 25% less per turn."]);
+  });
+
+  it("does not call it worse for a higher cost when it finishes more tasks, or within the margins", () => {
     expect(
       compareArms([
-        ...runs("code-mode", 12, { tokens: 1300 }),
-        ...runs("direct", 12, { passed: 9, tokens: 1000 }),
+        ...runs("code-mode", 12, { cost: 0.0026 }),
+        ...runs("direct", 12, { passed: 9 }),
       ]).verdict,
     ).toBe("not-worse");
     const close = compareArms([
-      ...runs("code-mode", 20, { passed: 18, tokens: 1050 }),
-      ...runs("direct", 20, { passed: 19, tokens: 1000 }),
+      ...runs("code-mode", 20, { passed: 18, cost: 0.0021 }),
+      ...runs("direct", 20, { passed: 19 }),
     ]);
     expect(close.verdict).toBe("not-worse");
     expect(close.reasons).toEqual([]);
   });
 
-  it("says when tokens were estimated or not observed", () => {
+  it("judges task success alone when the provider reports no cost, or not for every turn", () => {
+    const unpriced =
+      "The provider did not report a cost for every turn of both arms, so only task success was judged.";
+    const none = compareArms([
+      ...runs("code-mode", 12, { cost: null, read: 500_000 }),
+      ...runs("direct", 12, { cost: null }),
+    ]);
+    expect(none.verdict).toBe("not-worse");
+    expect(none.arms[0].cost).toBeNull();
+    expect(none.reasons).toEqual([unpriced]);
+    const partial = compareArms([
+      ...runs("code-mode", 11, { cost: 0.9 }),
+      ...runs("code-mode", 1, { cost: null }),
+      ...runs("direct", 12),
+    ]);
+    expect(partial.reasons).toEqual([unpriced]);
+    const mixed = compareArms([
+      ...runs("code-mode", 12, { cost: 0.9, currency: "EUR" }),
+      ...runs("direct", 12),
+    ]);
+    expect(mixed.verdict).toBe("not-worse");
+    expect(mixed.reasons).toEqual([unpriced]);
+    const blind = compareArms([
+      ...runs("code-mode", 12, { observed: false }),
+      ...runs("direct", 12),
+    ]);
+    expect(blind.arms[0]).toMatchObject({ measured: 0, totalTokens: null, cost: null });
+    expect(blind.reasons).toEqual([unpriced]);
+  });
+
+  it("says when token counts were estimated", () => {
     expect(
       compareArms([...runs("code-mode", 12, { exact: false }), ...runs("direct", 12)]).reasons,
     ).toEqual(["Some token counts are estimates from text size, not provider reports."]);
-    const blind = compareArms([...runs("code-mode", 12, { tokens: null }), ...runs("direct", 12)]);
-    expect(blind.verdict).toBe("not-worse");
-    expect(blind.arms[0]).toMatchObject({ measured: 0, totalTokens: null, exact: false });
-    expect(blind.reasons).toEqual([
-      "Tokens were not observed for both arms, so only task success was compared.",
-    ]);
   });
 
   it("breaks the result down by task and prints it, and commits numbers only", () => {
     const comparison = compareArms([
-      ...runs("code-mode", 6, { tokens: 800 }),
-      ...runs("code-mode", 6, { passed: 5, tokens: 1200, task: "t2" }),
-      ...runs("direct", 6, { tokens: 2000 }),
-      ...runs("direct", 6, { tokens: 2000, task: "t2" }),
+      ...runs("code-mode", 6, { cost: 0.001 }),
+      ...runs("code-mode", 6, { passed: 5, cost: 0.002, task: "t2" }),
+      ...runs("direct", 6, { cost: 0.003, read: 30_000 }),
+      ...runs("direct", 6, { cost: 0.003, read: 30_000, task: "t2" }),
     ]);
     expect(comparison.tasks.map(({ task, arms }) => [task, arms.map((row) => row.passed)])).toEqual(
       [
@@ -220,10 +260,22 @@ describe("code mode comparison", () => {
         ["t2", [5, 6]],
       ],
     );
-    expect(comparison.arms[0]).toMatchObject({ passed: 11, trials: 12, totalTokens: 1000 });
+    expect(comparison.arms[0]).toMatchObject({
+      passed: 11,
+      trials: 12,
+      toolCalls: 3,
+      cachedReadTokens: 50_000,
+      cachedWriteTokens: 5_000,
+    });
+    expect(comparison.arms[0].cost.amount).toBeCloseTo(0.0015);
     const lines = comparisonLines(comparison);
-    expect(lines[1]).toMatch(/^code-mode\s+11\/12\s+1,000\s+900\s+100$/);
-    expect(lines[2]).toMatch(/^direct\s+12\/12\s+2,000\s+1,900\s+100$/);
+    expect(lines[0]).toMatch(
+      /^\s+passed\s+cost\/turn\s+tool calls\s+input\s+output\s+cache read\s+cache write$/,
+    );
+    expect(lines[1]).toMatch(
+      /^code-mode\s+11\/12\s+0\.00150 USD\s+3\.0\s+10\s+100\s+50,000\s+5,000$/,
+    );
+    expect(lines[2]).toMatch(/^direct\s+12\/12\s+0\.00300 USD\s+2\.0\s+10\s+100\s+30,000\s+5,000$/);
     expect(lines).toContain(
       "Verdict: Code Mode did not do measurably worse than direct connectors.",
     );
@@ -243,10 +295,12 @@ describe("code mode comparison", () => {
       trialsPerCase: 3,
       extraTools: 40,
       verdict: "not-worse",
-      rule: { minTrials: MIN_TRIALS },
+      rule: { minTrials: MIN_TRIALS, successMargin: 0.1, costMargin: 0.1 },
     });
     expect(Object.keys(record)).not.toContain("results");
-    expect(measurementPath("Claude Code")).toBe("evals/measurements/code-mode-claude-code.json");
+    expect(measurementPath("Claude Code", 40)).toBe(
+      "evals/measurements/code-mode-claude-code-40-tools.json",
+    );
   });
 });
 
