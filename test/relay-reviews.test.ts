@@ -18,6 +18,7 @@ import type { RelayReviewRequest, RelayReviewResponse } from "../src/bridge/inde
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 // These real-Git/private-storage journeys exceed 5 s on Windows (the native
 // log also has passing cases above 5 s); keep the same assertions and bounds.
@@ -395,6 +396,109 @@ it.each(["failed", "cancelled"] as const)(
   },
   undefined,
 );
+it("captures an exploratory worker without integrating it or holding back a normal worker", async () => {
+  agents.script = (text) => (text.endsWith("attempt") ? "hang" : "end_turn");
+  service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
+    confirm,
+  });
+  await service.sync("claude", DEFAULT_CONFIG);
+  await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
+  await service.action({ type: "send", id: required(service.snapshot().run?.id), text: "Hunt" });
+  await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
+  const { scope } = await relayTool("code60_get_context");
+  await expect(
+    relayTool("code60_dispatch_agent", {
+      scope,
+      requestId: "direct-exploratory",
+      cwd: join(root, "a"),
+      workspaceMode: "direct",
+      exploratory: true,
+      prompt: "Direct attempt",
+    }),
+  ).rejects.toThrow("Exploratory workers need worktree mode.");
+  // Each worker writes during a held turn, then completes a second turn. A finished turn is
+  // what makes Code60 integrate a normal worker (see the cancelled case above).
+  const run = async (requestId: string, prompt: string, text: string, exploratory?: boolean) => {
+    const accepted = await relayTool("code60_dispatch_agent", {
+      scope: (await relayTool("code60_get_context")).scope,
+      requestId,
+      cwd: join(root, "a"),
+      workspaceMode: "worktree",
+      prompt,
+      ...(exploratory === undefined ? {} : { exploratory }),
+    });
+    await vi.waitFor(() =>
+      expect(agents.sessions.some((session) => session.prompts.includes(prompt))).toBe(true),
+    );
+    const worker = required(
+      service?.execution.list().find((worker) => worker.id === accepted.runId),
+    );
+    await writeFile(join(required(worker.orchestrator.runs()[0]?.worktree), "file.txt"), text);
+    expect(worker.orchestrator.cancelTurn(worker.id)).toBe(true);
+    await vi.waitFor(() => expect(worker.orchestrator.runs()[0]?.status).toBe("idle"));
+    await service?.workerAction({ type: "reply", id: worker.id, text: "Complete the turn" });
+    await vi.waitFor(() =>
+      expect(worker.orchestrator.runs()[0]).toMatchObject({ status: "idle", turns: 2 }),
+    );
+    return { accepted, worker };
+  };
+  const finishedCapture = async (reviewId: string, runId: string) =>
+    vi.waitFor(
+      async () => {
+        const result = await service?.reviewRequest({
+          type: "read",
+          conversationId: required(service.snapshot().conversationId),
+          generation: required(service.snapshot().generation),
+          targetId: (await service.execution.target(join(root, "a"))).id,
+          reviewId,
+          requestId: randomUUID(),
+        });
+        if (result?.type !== "review") throw new Error("Missing review");
+        expect(result.review.revisions.at(-1)?.outcomes).toEqual([
+          expect.objectContaining({ runId, status: "finished" }),
+        ]);
+        return result.review;
+      },
+      { timeout: PROCESS_CONDITION_WAIT_MS },
+    );
+
+  const trial = await run("trial", "Trial attempt", "Exploratory result\n", true);
+  expect(trial.accepted).toMatchObject({ exploratory: true, workspaceMode: "worktree" });
+  expect(trial.worker.exploratory).toBe(true);
+  const trialReview = await finishedCapture(trial.accepted.reviewId as string, trial.worker.id);
+  expect(trialReview.relay?.exploratory).toBe(true);
+  expect(trialReview.revisions.at(-1)?.files.map((file) => file.path)).toEqual(["file.txt"]);
+  expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Before\n");
+  expect(service.workerSnapshot(true).runs[0]?.relay?.exploratory).toBe(true);
+
+  const keeper = await run("keeper", "Keeper attempt", "Kept result\n", false);
+  expect(keeper.accepted.reviewId).not.toBe(trial.accepted.reviewId);
+  expect(keeper.accepted).not.toHaveProperty("exploratory");
+  await finishedCapture(keeper.accepted.reviewId as string, keeper.worker.id);
+  await vi.waitFor(
+    async () => expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Kept result\n"),
+    { timeout: PROCESS_CONDITION_WAIT_MS },
+  );
+  expect(
+    await readFile(
+      join(required(trial.worker.orchestrator.runs()[0]?.worktree), "file.txt"),
+      "utf8",
+    ),
+  ).toBe("Exploratory result\n");
+  const listed = await service.reviewRequest({
+    type: "list",
+    conversationId: required(service.snapshot().conversationId),
+    generation: required(service.snapshot().generation),
+  });
+  if (listed.type !== "list") throw new Error("Missing review list");
+  expect(listed.entries.find((entry) => entry.id === trial.accepted.reviewId)?.exploratory).toBe(
+    true,
+  );
+  expect(listed.entries.find((entry) => entry.id === keeper.accepted.reviewId)).not.toHaveProperty(
+    "exploratory",
+  );
+  expect(confirm).not.toHaveBeenCalled();
+});
 it("routes real Relay dispatch, review capture and between-turn feedback to the originating task", async () => {
   const associations = vi.spyOn(RelayReviewStore.prototype, "associate");
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {

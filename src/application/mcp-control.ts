@@ -125,6 +125,7 @@ export type ControlArgs<T extends McpControlTool> = z.output<(typeof controlSche
 const relayDispatchSchema = controlSchemas.code60_dispatch_agent.omit({ reviewId: true }).extend({
   cwd: z.string().min(1).max(32_768),
   workspaceMode: z.enum(["direct", "worktree"]),
+  exploratory: z.boolean().optional(),
 });
 /** This schema is never used for project chats; they still reject cwd and mode. */
 export function parseRelayDispatch(args: unknown) {

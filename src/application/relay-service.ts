@@ -659,6 +659,7 @@ export class RelayService {
           targetId: worker.target.id,
           cwd: worker.target.cwd,
           workspaceMode: worker.workspaceMode,
+          ...(worker.exploratory ? { exploratory: true as const } : {}),
           ...(review ? { reviewId: review.reviewId } : {}),
         },
       };
@@ -1694,6 +1695,13 @@ export class RelayService {
       targetId: worker.target.id,
       cwd: worker.target.cwd,
       workspaceMode: worker.workspaceMode,
+      ...(worker.exploratory
+        ? {
+            exploratory: true,
+            integration:
+              "Never merged automatically. Its changes stay in its worktree; read them from its transcript or the review.",
+          }
+        : {}),
       provider: worker.provider,
       taskId: worker.owner.taskId,
       ...this.plans?.assignment(worker.id),

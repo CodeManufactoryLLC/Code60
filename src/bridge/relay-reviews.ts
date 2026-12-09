@@ -71,6 +71,7 @@ export const relayReviewEntrySchema = z.strictObject({
   targetLabel: z.string().max(512),
   labelTruncated: z.boolean(),
   workspaceMode: z.enum(["direct", "worktree"]),
+  exploratory: z.literal(true).optional(),
   at: z.string().datetime(),
 });
 export type RelayReviewEntry = z.infer<typeof relayReviewEntrySchema>;
