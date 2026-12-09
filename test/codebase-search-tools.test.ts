@@ -273,7 +273,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       };
       const direct = await service.workerResources(repo, {
         expose: broker.expose,
-        codeMode: undefined,
+        codeMode: new CodeModeService({ applies: () => false }),
       })?.(context, undefined);
       expect(direct?.servers.map((server) => server.name)).toEqual([CODEBASE_SEARCH_SERVER_NAME]);
       await direct?.close();

@@ -95,6 +95,17 @@ it("keeps primary actions blocked and clears only the selected role's saved defa
   await render().clearDefault(request);
   expect(api.modelDefault).toHaveBeenCalledExactlyOnceWith(request);
 });
+it("saves a provider's Code Mode choice and reports a save that fails", async () => {
+  const { api, render } = fixture();
+  const setCodeModeOff = vi.fn(async () => {});
+  api.setCodeModeOff = setCodeModeOff;
+  await render().setCodeMode({ provider: "code60", off: true });
+  expect(setCodeModeOff).toHaveBeenCalledExactlyOnceWith({ provider: "code60", off: true });
+  expect(render().error).toBe("");
+  delete api.setCodeModeOff;
+  await render().setCodeMode({ provider: "code60", off: false });
+  expect(render().error).toBe("Could not save Code Mode. Try again.");
+});
 it("uses add setup, gates duplicates and retains the creation control when the catalog is exhausted", () => {
   const { snapshot, render } = fixture();
   render().add();

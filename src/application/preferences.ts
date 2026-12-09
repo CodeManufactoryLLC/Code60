@@ -3,11 +3,13 @@ import { readFile, rm } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import {
   type AgentSetupRecord,
+  type CodeModeOff,
   type ModelDefaultsRecord,
   type PluginSwitches,
   type PollSettingsPatch,
   parseAgentSetupRecord,
   parseBoolean,
+  parseCodeModeOff,
   parseGlobalRules,
   parseModelDefaults,
   parsePluginSwitches,
@@ -47,6 +49,9 @@ export interface DesktopPreferences {
   /** Whether agents' GitHub changes go ahead without asking; off unless saved on. */
   githubAutoApproval?(): Promise<boolean>;
   setGithubAutoApproval?(enabled: boolean): Promise<void>;
+  /** Providers with Code Mode turned off; empty when none are saved. */
+  codeModeOff?(): Promise<CodeModeOff>;
+  setCodeModeOff?(off: CodeModeOff): Promise<void>;
   /** The user's global rules for agents; empty when none are saved. */
   globalRules?(): Promise<string>;
   setGlobalRules?(rules: string): Promise<void>;
@@ -196,6 +201,13 @@ export function filePreferences(file: string): DesktopPreferences & {
     },
     setGithubAutoApproval(enabled) {
       return update({ githubAutoApproval: parseBoolean(enabled) });
+    },
+    async codeModeOff() {
+      const value = (await load(true)).codeModeOff;
+      return value === undefined ? {} : parseCodeModeOff(value);
+    },
+    setCodeModeOff(off) {
+      return update({ codeModeOff: parseCodeModeOff(off) });
     },
     async globalRules() {
       const value = (await load(true)).globalRules;

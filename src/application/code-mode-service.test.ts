@@ -149,11 +149,33 @@ async function open(
 }
 
 describe("code mode service", () => {
-  it("exists unless the backend turned it off with exactly 0", () => {
-    expect(createCodeMode({})).toBeInstanceOf(CodeModeService);
-    expect(createCodeMode({ CODE60_CODE_MODE: "1" })).toBeInstanceOf(CodeModeService);
-    expect(createCodeMode({ CODE60_CODE_MODE: "false" })).toBeInstanceOf(CodeModeService);
-    expect(createCodeMode({ CODE60_CODE_MODE: "0" })).toBeUndefined();
+  it("applies where the matrix has it on, unless the person turned that provider off", async () => {
+    const on = Object.keys(CODE_MODE_SUPPORT).filter((provider) => codeModeApplies(provider));
+    expect(on.length).toBeGreaterThan(0);
+    const off = new Set<string>();
+    const asked: string[] = [];
+    const service = createCodeMode((provider) => {
+      asked.push(provider);
+      return !off.has(provider);
+    });
+    const servers = async (provider: string) => {
+      const wire = broker();
+      const inner = offering(service, wire.expose, [docs()]);
+      const resources = await service.wrap(inner.factory, wire.expose)?.(context(provider));
+      return resources?.servers.map((server) => server.name);
+    };
+    for (const provider of on) expect(await servers(provider)).toEqual([CODE_MODE_SERVER_NAME]);
+    // The choice is read when a session starts, so a change reaches the next session.
+    const [first] = on;
+    if (!first) throw new Error("expected a provider with Code Mode on");
+    off.add(first);
+    expect(await servers(first)).toEqual(["docs"]);
+    off.delete(first);
+    expect(await servers(first)).toEqual([CODE_MODE_SERVER_NAME]);
+    expect(asked).toContain(first);
+    // The setting cannot turn Code Mode on where the matrix has it off.
+    expect(await servers("opencode")).toEqual(["docs"]);
+    expect(await servers("my-own-agent")).toEqual(["docs"]);
   });
 
   it("follows the compatibility matrix by default", async () => {

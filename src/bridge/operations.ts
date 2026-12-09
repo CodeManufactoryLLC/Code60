@@ -48,6 +48,7 @@ import {
 import { parseAlertRequest } from "./alerts.js";
 import { parseChatChangesAction } from "./chat-changes.js";
 import { parseCloneCode60Request } from "./clone-code60.js";
+import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
 import { parseDecisionCancel, parseDecisionRequest } from "./decision.js";
@@ -239,6 +240,7 @@ export const OPERATIONS = {
 
   // Providers, models and GitHub
   "model-default": op(parseModelDefaultAction).returns<void>(),
+  "code-mode-off": op(parseCodeModeOffAction).returns<void>(),
   "openrouter-key": op(parseOpenRouterKeyAction).returns<Bridge.OpenRouterKeyState>(),
   "github-connection": op(parseGithubConnectionAction).returns<Bridge.GithubConnectionState>(),
   "github-overview": op(parseGithubOverviewRequest)

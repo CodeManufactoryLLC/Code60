@@ -51,11 +51,11 @@ interface CodeModeServiceOptions {
 }
 
 /**
- * The service for one backend, or none when it starts with `CODE60_CODE_MODE=0`. That is the
- * only off switch until the per-provider setting exists (plan phase 5).
+ * The service for one backend: Code Mode for a provider the compatibility matrix has on, unless
+ * the person turned it off for that provider. `allowed` is asked each time a session starts.
  */
-export const createCodeMode = (env: Readonly<Record<string, string | undefined>>) =>
-  env.CODE60_CODE_MODE === "0" ? undefined : new CodeModeService();
+export const createCodeMode = (allowed: (provider: string) => boolean) =>
+  new CodeModeService({ applies: (provider) => codeModeApplies(provider) && allowed(provider) });
 
 const text = (value: unknown, isError: boolean) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],

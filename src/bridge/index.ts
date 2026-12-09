@@ -103,6 +103,7 @@ export {
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_FILE_CHARACTERS,
 } from "./chat-context.js";
+export * from "./code-mode-settings.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./debugger.js";
@@ -461,6 +462,8 @@ export interface Snapshot {
   reviews?: import("./reviews.js").ReviewSummary[];
   agentSetup?: AgentSetupSnapshot;
   modelDefaults?: import("./model-defaults.js").ModelDefaultsRecord;
+  /** Providers the person turned Code Mode off for. */
+  codeModeOff?: import("./code-mode-settings.js").CodeModeOff;
   versions: Versions;
   chat: OrchestrationChat;
   chats: OrchestrationChat[];
@@ -582,6 +585,7 @@ export interface ApplicationClient {
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;
   modelDefault?(request: import("./model-defaults.js").ModelDefaultAction): Promise<void>;
+  setCodeModeOff?(request: import("./code-mode-settings.js").CodeModeOffAction): Promise<void>;
   openRouterKey?(
     request: import("./agent-setup.js").OpenRouterKeyAction,
   ): Promise<import("./agent-setup.js").OpenRouterKeyState>;
