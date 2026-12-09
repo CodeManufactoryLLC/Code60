@@ -1,0 +1,174 @@
+# Project Factory loop implementation plan
+
+Get Code60 to a stable beta with a basic, unattended factory loop: a task on the
+board becomes an approved spec, the Factory builds it, opens a pull request, has it
+reviewed, repairs it, merges it and follows the build.
+
+The decision lives in `KB-ARCH-019`
+[ADR: Project Factory Loop](../knowledge/architecture/decisions/factory-loop.md).
+This plan sequences the work and holds the draft security rules.
+
+No phase is authorized for implementation by this document. Each phase is its own
+pull request or short series, and each must pass `npm run check:pr`.
+
+## Rules for the whole plan
+
+- One Factory per project, off by default.
+- One task builds at a time per project.
+- The backend acts on Git and GitHub. No agent gets a tool for it.
+- Anything unexpected moves the task to Needs attention and raises an alert.
+- A `SEC-*` rule lands in `SECURITY.md` in the phase that adds the code it governs,
+  with its tests (`CON-4.1.3`).
+
+## Phases
+
+### Phase 1: Factory plugin, board columns and the spec link
+
+- New first-party plugin `factory` (`KB-ARCH-016`): per-project configuration and
+  one saved state per task, in the connected database.
+- When the Factory is on, the board shows the fixed columns Backlog, Spec, Queued,
+  Building, In review, Deploying, Done and Needs attention. The backend moves cards
+  out of Backlog; a person can always move a card back to Backlog.
+- A task gets an optional spec id. "Write spec" on a card creates the spec and its
+  assistant chat and moves the card to Spec.
+- Approving the last step of the spec moves the card to Queued. A later change to
+  the spec moves it back to Spec.
+- Configuration is a plain form with defaults in this phase.
+- Lands `SEC-2.3.1` and `SEC-2.3.2`.
+
+### Phase 2: Scheduled tick and unattended build
+
+- A scheduler entry per project runs the Factory tick. The tick takes the oldest
+  Queued task, builds the workflow from the spec (`specPlanWorkflow`) and starts it
+  on a branch named `code60/factory/<task>`.
+- Every task carries the project's check command from the configuration.
+- The tick is safe to repeat: it reads the saved state and the workflow record and
+  moves at most one step.
+- Lands `SEC-2.3.3`, `SEC-2.3.4`, `SEC-2.3.5`, `SEC-2.3.7` and `SEC-2.3.8`.
+
+### Phase 3: Push and open the pull request
+
+- After the workflow completes, the backend pushes the branch and opens a pull
+  request whose body is the intent and the requirements of the spec.
+- Optional switch: write the approved spec as `specs/<id>-<slug>.md` in the first
+  commit of the branch.
+- Lands `SEC-4.5.11` and the pull request part of `SEC-4.5.4`.
+
+### Phase 4: Reviewer and repair loop
+
+- A reviewer role (provider and instructions) reads the diff of the branch against
+  its base and returns a verdict and a bounded list of findings.
+- The backend posts one comment with the findings. Findings become one repair task
+  on the same branch; the backend pushes the result and the reviewer runs again.
+- A cap on rounds ends the loop in Needs attention.
+- Lands `SEC-2.3.6`. The reviewer prompt gets an eval and a record (`EVAL-*`).
+
+### Phase 5: Merge and follow the build
+
+- The backend merges when the reviewer approved the head commit, every required
+  check passed on it and no protected path changed.
+- The task moves to Deploying. The Factory reads the checks named in the
+  configuration on the merge commit, then moves the task to Done or Needs attention.
+- Lands `SEC-4.5.12`, `SEC-4.5.13`, `SEC-4.5.14` and the rest of `SEC-4.5.4`.
+
+### Phase 6: Factory page with an assistant chat
+
+- A Factory page per project: an assistant chat on the left, configuration steps on
+  the right, as in Specs. The chat drafts the configuration through
+  `code60_*factory*` tools; only a person approves it.
+- The assistant prompt and the button prompts get an eval and a record (`EVAL-*`).
+
+### Phase 7: Dogfood and freeze
+
+- Run 5 to 10 real Code60 tasks through the loop on a pinned host.
+- Fix only what stops a task from reaching Done or Needs attention cleanly.
+
+## Draft `SEC-2.3` stipulations: Project Factory
+
+These land in `SECURITY.md` as a new subsection 2.3 with their tests, in the phase
+named above. Wording can change in review. The test for each rule is in brackets.
+
+1. The Factory MUST be off by default for every project. Only a person in the
+   controlling page MAY turn it on or approve its configuration, and no agent tool
+   MAY turn it on, approve its configuration or apply a change to its schedule,
+   reviewer, check command, protected paths, limits or merge setting. [Gateway
+   test: every Factory tool call that tries one of these is refused; a draft the
+   chat writes changes nothing until approved.]
+2. The Factory MUST start a run only for a spec whose four steps a person approved,
+   and only at that revision. A spec that changes after approval MUST leave the
+   queue before the next tick, and no agent MAY queue a task. [Host test: a chat
+   edit between approval and tick starts nothing.]
+3. A Factory session MUST NOT wait for an interactive answer. It MUST use the
+   approval policy saved in the approved configuration and MUST deny every request
+   that policy does not allow. [Engine test with a fake agent that asks for a
+   permission outside the policy.]
+4. The backend MUST enforce limits on review rounds, attempts and elapsed time per
+   task, outside the control of any model, and MUST stop the task in Needs
+   attention when one is reached. [State machine test for each limit.]
+5. Factory workers, verifiers and reviewers MUST NOT receive orchestration, GitHub,
+   spec, board or Factory tools (`SEC-1.3.4`). The backend MUST take every branch
+   name, commit and pull request number it acts on from its own saved state and
+   MUST NOT accept one from an agent. [Session resource test; a reviewer answer
+   that names another pull request is ignored.]
+6. Text from GitHub and from agents MUST be passed on as bounded, untrusted data.
+   Only the verdict of the reviewer session that Code60 ran for the current head
+   commit MAY count as a review approval. [State machine test: an approving GitHub
+   comment or a stale verdict does not allow a merge.]
+7. A person's Stop, turning the Factory off, or closing the project MUST prevent
+   every later push, pull request, comment and merge of that Factory. A change that
+   was already sent MUST still be reported. [Test that stops between each pair of
+   steps.]
+8. Every push, pull request, comment and merge the Factory sends MUST be recorded
+   on the run with the task, the commit and the outcome. [Run record test.]
+
+## Draft `SEC-4.5` changes: GitHub and Git
+
+- `SEC-4.5.4` (amended). The list of fixed changes gains: open a pull request from
+  a Factory branch into the default branch of the project's own repository. The
+  rule against GraphQL mutations gains one exception: a fixed mutation that adds a
+  pull request the Factory opened to the merge queue. The sentence on when a change
+  is made gains: or when the Factory of that project makes it under `SEC-4.5.11` to
+  `SEC-4.5.13`. The integration itself still MUST NOT push. [Fake GitHub test: any
+  other request that changes GitHub fails the test.]
+- `SEC-4.5.11` (new). The backend MAY run `git push` to `origin` only for a branch
+  the Factory created under the fixed prefix `code60/factory/`, and only for the
+  commit of a completed, verified Factory run. It MUST NOT force push, delete a
+  remote branch, push a tag or push to the default branch. It MUST use the Git
+  credentials of the person and MUST NOT give the GitHub token to Git
+  (`SEC-4.5.3`). [Test against a local bare `origin`: fixed arguments, refusal of
+  each forbidden target, token absent from the environment of the Git process.]
+- `SEC-4.5.12` (new). The Factory MAY merge without a confirmation in the page only
+  a pull request it opened, only while its head is the commit the reviewer approved
+  (`SEC-2.3.6`), and only when every required check on that commit completed with
+  success. It MUST NOT bypass branch protection, MUST send the merge at most once,
+  and MUST move the task to Needs attention when the outcome is unknown. [Fake
+  GitHub tests: head moved, a failed or pending check, a foreign pull request, no
+  answer.]
+- `SEC-4.5.13` (new). A pull request that changes a protected path MUST NOT be
+  merged by the Factory and MUST wait for a person. The protected paths MUST always
+  include `.github/**`, every `CODEOWNERS` file, `SECURITY.md` and
+  `CONSTITUTION.md`; a person MAY add paths and MUST NOT be able to remove these.
+  [Diff test for each fixed path and for a renamed file.]
+- `SEC-4.5.14` (new). After a merge the Factory MUST only read the checks of the
+  merge commit. It MUST NOT revert, deploy or push again for that task. [State
+  machine test: a failed build sends no change.]
+
+`SEC-4.5.7` does not change: a GitHub change an agent asks for still needs a person,
+and is denied when nobody can answer.
+
+## Open decisions
+
+1. Push with the person's Git credentials (proposed), or a new fixed REST path that
+   needs a token with write access to contents.
+2. Allow the single merge queue mutation (proposed), or support only repositories
+   without a merge queue in the beta. Code60's own repository uses a merge queue.
+3. The default check names that count as "the build" in Phase 5.
+4. Whether a person can move a card from Needs attention straight back to Queued,
+   or has to approve the spec again.
+
+## Verification
+
+- Unit tests for the state machine with a fake clock, fake GitHub and a local bare
+  `origin`; one test per draft rule above.
+- A browser test for the board columns, the card actions and the Factory page.
+- `npm run check:pr` on every pull request.

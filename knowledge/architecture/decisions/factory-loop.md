@@ -1,0 +1,128 @@
+---
+id: KB-ARCH-019
+title: "ADR: Project Factory Loop"
+domain: architecture
+kind: adr
+status: draft
+summary: One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.
+updated: 2026-12-09
+code_refs:
+  - SECURITY.md
+  - src/contracts/plugins/specs.ts
+  - src/contracts/plugins/tasks.ts
+  - src/contracts/spec-workflow.ts
+  - src/contracts/github.ts
+  - src/application/github.ts
+  - src/core/workflow-engine.ts
+  - src/automation
+  - ad-hoc-plans/factory-loop-plan.md
+related:
+  - KB-GOV-001
+  - KB-ARCH-013
+  - KB-ARCH-016
+  - KB-ARCH-017
+tags:
+  - adr
+  - factory
+  - specs
+  - workflows
+  - github
+  - security
+---
+
+# ADR: Project Factory Loop
+
+Status: draft, proposed 2026-12-09. Not implemented. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also holds the draft `SEC-*` text.
+
+## 1. Context and motivation
+
+Code60 already writes specs with human approval (`KB-ARCH-016`) and runs an approved plan as a parallel workflow (`KB-ARCH-017`). A person starts each run, and the run ends on a local branch. The stable beta needs the rest of the loop to run unattended (`KB-GOV-001`, `C1` to `C5`).
+
+The project owner decided on 2026-12-09 that the minimum loop is:
+
+1. A person adds tasks to the project's task board.
+2. A person starts a spec from a task. The task sits in a Spec column while the spec is written.
+3. When the spec is fully approved, the task moves to a Queued column.
+4. The Factory takes the next queued task on a schedule and builds it.
+5. The Factory opens a pull request, and a reviewer configured in Code60 reviews it.
+6. The Factory repairs what the review finds, has it reviewed again, and merges when ready.
+7. The Factory follows the change until the build of the merged commit succeeds.
+
+One Factory belongs to one project. A person configures it in a page with an assistant chat, as in Specs.
+
+Rules that block this today:
+
+- `SEC-4.5.4` forbids a Git push and has no change that opens a pull request. A merge needs a confirmation in the GitHub page.
+- `SEC-4.5.7` denies a GitHub change an agent asks for when nobody can answer.
+- The Specs capability says that no agent can start a plan run.
+- `CON-4.1.3` requires a changed security rule to land with its tests, so `SECURITY.md` cannot change ahead of the code.
+
+## 2. Decision
+
+### 2.1 Authority comes from two human approvals
+
+- A person approves the Factory configuration of a project. No agent can turn the Factory on or change what it is allowed to do.
+- A person approves all four steps of a spec. In a project whose Factory is on, that approval authorizes one unattended run of that spec revision. A later change to the spec takes the task out of the queue.
+
+### 2.2 The backend acts, agents never do
+
+- Factory code in the backend pushes, opens the pull request, comments, merges and reads checks, from saved state only.
+- Workers, the verifier and the reviewer get no GitHub, spec, board or Factory tools, and never see the GitHub token.
+- `SEC-4.5.7` stays as it is: a GitHub change an agent asks for still needs a person.
+- The board keeps "no agent or MCP access". The backend moves cards.
+
+### 2.3 One saved state machine per task
+
+- States: Backlog, Spec, Queued, Building, In review, Deploying, Done, Needs attention.
+- A scheduled tick moves one task forward by one step and can run again safely after a restart.
+- One task builds at a time per project, which fits the rule of one workflow per checkout.
+- Anything unexpected moves the task to Needs attention and raises an alert. The Factory does not guess.
+
+### 2.4 Narrow new powers on Git and GitHub
+
+- Push: `git push` of a Factory branch to `origin`, with the person's own Git credentials. Never the default branch, never a force push. The GitHub token still never reaches Git (`SEC-4.5.3`).
+- Open: one new fixed change, a pull request from a Factory branch into the default branch.
+- Merge without a page confirmation, only for a pull request the Factory opened, only at the exact commit the reviewer approved, and only when every required check on that commit passed.
+- Merge queue: when the repository requires one, a single fixed GraphQL mutation that adds the pull request to the queue. It is the only mutation allowed.
+- A change that touches a protected path (CI workflows, `CODEOWNERS`, `SECURITY.md`, `CONSTITUTION.md` and paths the person adds) never merges by itself. It waits for a person.
+- After the merge the Factory only reads. It does not revert, deploy or push again.
+
+### 2.5 Review
+
+- The reviewer is a role in the Factory configuration: a provider and instructions, run by the workflow engine like the verifier.
+- Only the verdict of that Code60 session counts as approval. Text from GitHub (comments, reviews, check output) is untrusted data and never counts.
+- The backend caps review rounds, attempts and time per task. The model cannot raise a cap.
+
+### 2.6 Specs in the repository
+
+- Optional, per project: the approved spec is written as one Markdown file in the first commit of the Factory branch, so it arrives in the same pull request.
+- Export only. The database stays the source of truth.
+
+### 2.7 Out of scope for the beta
+
+- More than one task building at once, priorities and dependencies between tasks.
+- Rebase when the default branch moves (a conflict goes to Needs attention), rollback and budgets in money.
+- Reacting to review comments that people write on GitHub.
+
+## 3. Tradeoffs
+
+### 3.1 Pros
+
+- Reuses the spec, workflow, scheduler, alert and GitHub code that exists; the new code is the state machine, three GitHub actions and a page.
+- The GitHub token stays in the backend, and the agent tool rules do not change.
+- Each push, pull request and merge is tied to a spec revision that a person approved.
+
+### 3.2 Cons
+
+- Agents are not sandboxed (`SEC-1.3`). An agent misled by repository content can write harmful code that passes review and merges. The checks, the protected paths and the separate reviewer reduce this risk; they do not remove it.
+- Push uses the person's Git credentials, so the Factory can push wherever those credentials allow. Code60 limits the branch names it sends; it cannot limit the credential.
+- A merge is hard to undo, and the beta has no rollback.
+- The security rules grow by one subsection and four GitHub rules.
+
+## 4. Verification and code boundaries
+
+- The draft rules `SEC-2.3.1` to `SEC-2.3.8` and `SEC-4.5.4`, `SEC-4.5.11` to `SEC-4.5.14` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
+- The Factory is a first-party plugin (`KB-ARCH-016`). `test/boundaries.test.ts` keeps it from importing the GitHub integration; it uses host ports that return parsed results and never the token.
+- A fake GitHub server and a local bare repository as `origin` drive hermetic tests (`TEST-1.5` to `TEST-1.7`); no test reaches GitHub.
+- The Factory assistant and reviewer prompts are catalogued with evals and committed records (`EVAL-*`).
+- Capabilities in `src/contracts/knowledge.ts`, then `npm run generate:capabilities` and `npm run kb:check`.

@@ -907,6 +907,43 @@
       ]
     },
     {
+      "id": "KB-ARCH-019",
+      "title": "ADR: Project Factory Loop",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.",
+      "updated": "2026-12-09",
+      "path": "knowledge/architecture/decisions/factory-loop.md",
+      "lines": 129,
+      "bytes": 7234,
+      "code_refs": [
+        "SECURITY.md",
+        "src/contracts/plugins/specs.ts",
+        "src/contracts/plugins/tasks.ts",
+        "src/contracts/spec-workflow.ts",
+        "src/contracts/github.ts",
+        "src/application/github.ts",
+        "src/core/workflow-engine.ts",
+        "src/automation",
+        "ad-hoc-plans/factory-loop-plan.md"
+      ],
+      "related": [
+        "KB-GOV-001",
+        "KB-ARCH-013",
+        "KB-ARCH-016",
+        "KB-ARCH-017"
+      ],
+      "tags": [
+        "adr",
+        "factory",
+        "specs",
+        "workflows",
+        "github",
+        "security"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
