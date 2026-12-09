@@ -882,7 +882,7 @@
       "updated": "2026-12-09",
       "path": "knowledge/architecture/decisions/code-mode.md",
       "lines": 120,
-      "bytes": 7507,
+      "bytes": 7678,
       "code_refs": [
         "src/core/kernel/session-resources.ts",
         "src/gateway/mcp-broker.ts",

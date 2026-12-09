@@ -124,11 +124,11 @@ Each phase is one or more small pull requests.
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 0. Decisions (done) | Sandbox spike, OpenCode and built-in agent findings, decision record `KB-ARCH-018` | Decision record accepted by the owner |
+| 0. Decisions (done) | Sandbox spike, OpenCode and built-in agent findings, decision record `KB-ARCH-018` | Decision record accepted by the owner: `KB-ARCH-018` status flipped from `draft` to `active` and `npm run kb:index` rerun, before the phase 1 pull request merges |
 | 1. Core, no sessions | Contracts, the sandbox port over `pi-codemode` with limits, call budget and cancellation | Hermetic tests with fake tools cover success, throw, timeout, memory limit, cancel, call log, truncation, and no state shared between two calls |
 | 2. Wiring, read-only | `code60_code` exposed to sessions behind the experiment switch, with codebase search only; nested events | A scripted ACP fake calls `search` then `execute`; one manual smoke per harness |
 | 3. Connectors | Managed connectors under `tools.*`, `execute` approval carrying the script, replay rules, direct servers withheld | Approve, deny and revoke tests for `execute`; partial-failure test; connector reconnect still works |
-| 4. Prompts, matrix, default on | Harness-neutral contract text, evals and records, per-harness smoke matrix, built-in agent unification, experiment switch removed | `npm run evals:status` clean; matrix recorded in COMPATIBILITY.md; on for every harness that passes |
+| 4. Prompts, matrix, default on | Harness-neutral contract text, evals and records, per-harness smoke matrix, built-in agent unification, experiment switch removed | A live OpenCode test of the injected `execute` deny (the 2.4.2 binary was only read, never run); `npm run evals:status` clean; matrix recorded in COMPATIBILITY.md; on for every harness that passes |
 | 5. Product surface | Per-provider `off` override, approval text, transcript nesting, docs, capability catalog | UX standards check (`UX-*`); `npm run kb:check` |
 | 6. Measure | Compare tokens per turn and task success against the pre-Code Mode baseline, per harness | A harness that is measurably worse gets its provider override set to `off` by default |
 

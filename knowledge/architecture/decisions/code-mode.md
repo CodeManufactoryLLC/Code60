@@ -74,7 +74,7 @@ The tools are `code60_search_tools` and `code60_execute`. A script calls a tool 
 ### 2.8 Harnesses with their own Code Mode
 
 - **Built-in agent:** no change. Servers passed over ACP are already declared direct there. If a smoke test shows pi's own script tool beside Code60's, Code60 stops registering pi's extension while Code Mode is on.
-- **OpenCode:** it always wraps servers passed over ACP, so Code60's tools would be nested inside its own. Proposed: Code60 Code Mode is off for OpenCode in the first release, because OpenCode's own Code Mode serves the same connectors. An injected `execute` deny, which makes tools direct, is tested in plan phase 2. This is an exception to 2.2 and needs the owner's decision.
+- **OpenCode:** it always wraps servers passed over ACP, so Code60's tools would be nested inside its own. Proposed: Code60 Code Mode is off for OpenCode in the first release, because OpenCode's own Code Mode serves the same connectors. An injected `execute` deny, which makes tools direct, is tested in plan phase 2. The claim comes from reading the 2.4.2 binary, docs and release notes, not from a live run; a live OpenCode test must pass before per-provider enablement in plan phase 4. This is an exception to 2.2 and needs the owner's decision.
 
 ### 2.9 Security conditions
 
