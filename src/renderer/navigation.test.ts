@@ -75,6 +75,7 @@ describe("navigation registry", () => {
       "github",
       "openspec",
       "specs",
+      "factory",
     ]);
     expect(pagesInGroup("primary")).toEqual([
       "home",

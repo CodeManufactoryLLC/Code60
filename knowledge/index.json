@@ -907,6 +907,46 @@
       ]
     },
     {
+      "id": "KB-ARCH-019",
+      "title": "ADR: Project Factory Loop",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.",
+      "updated": "2026-12-09",
+      "path": "knowledge/architecture/decisions/factory-loop.md",
+      "lines": 135,
+      "bytes": 8368,
+      "code_refs": [
+        "SECURITY.md",
+        "src/contracts/plugins/factory.ts",
+        "src/application/plugins/factory/host.ts",
+        "src/gateway/factory-builds.ts",
+        "src/contracts/plugins/specs.ts",
+        "src/contracts/plugins/tasks.ts",
+        "src/contracts/spec-workflow.ts",
+        "src/contracts/github.ts",
+        "src/application/github.ts",
+        "src/core/workflow-engine.ts",
+        "src/automation",
+        "ad-hoc-plans/factory-loop-plan.md"
+      ],
+      "related": [
+        "KB-GOV-001",
+        "KB-ARCH-013",
+        "KB-ARCH-016",
+        "KB-ARCH-017"
+      ],
+      "tags": [
+        "adr",
+        "factory",
+        "specs",
+        "workflows",
+        "github",
+        "security"
+      ]
+    },
+    {
       "id": "KB-OPS-001",
       "title": "Backend and Scheduled Jobs Recovery",
       "domain": "operations",
@@ -1409,7 +1449,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 10222,
+      "bytes": 10237,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1634,7 +1674,7 @@
       "updated": "2026-12-08",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 106,
-      "bytes": 9649,
+      "bytes": 9685,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
@@ -1797,11 +1837,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec and Specs plugins.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec, Specs and Factory plugins.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 80,
-      "bytes": 8528,
+      "lines": 94,
+      "bytes": 10228,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

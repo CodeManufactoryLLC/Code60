@@ -67,7 +67,7 @@ function passingRecords(contracts, passed = 3) {
 
 const fixtures = {
   "test/prompts.test.ts":
-    "contract.custom-assistant context.global-rules context.resume-notice review.feedback-prefix.relay",
+    "contract.custom-assistant context.global-rules context.resume-notice review.feedback-prefix.relay workflow.factory-repair",
   "test/commands.test.ts": "expandCommand",
 };
 // Fixture files for render tests; every other path is read from the repository.
