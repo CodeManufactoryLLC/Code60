@@ -1,5 +1,5 @@
 import {
-  FACTORY_SPEC_COLUMNS,
+  FACTORY_RESTART_COLUMNS,
   type ProjectTask,
   type ProjectTaskColumn,
   type ProjectTaskIdentity,
@@ -335,7 +335,8 @@ export function taskMenuItems(
           id: `project-task-spec-${task.id}`,
           label: "Write spec",
           kind: "spec",
-          ...(locked.includes(task.status) && !FACTORY_SPEC_COLUMNS.some((id) => id === task.status)
+          ...(locked.includes(task.status) &&
+          !FACTORY_RESTART_COLUMNS.some((id) => id === task.status)
             ? { disabled: true }
             : {}),
         },

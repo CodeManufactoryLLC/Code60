@@ -12,6 +12,7 @@ import {
   pluginStates,
   type SpecTool,
 } from "../../bridge/index.js";
+import type { FactoryBuilds } from "./factory/builds.js";
 import { HostFactory } from "./factory/host.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { HostOpenSpec } from "./openspec/host.js";
@@ -22,6 +23,7 @@ import type { PluginMigrations } from "./store.js";
 import { HostProjectTasks, type ProjectTaskGuard } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
+export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export type { SpecToolScope } from "./specs/host.js";
 export {
@@ -86,6 +88,7 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   return {
     get: (input) => host.get(input),
     setEnabled: (input) => host.setEnabled(input),
+    saveSettings: (input) => host.saveSettings(input),
     startSpec: (input) => host.startSpec(input),
   };
 }
@@ -118,6 +121,8 @@ export class HostPlugins {
   readonly #revisions: Partial<Record<PluginId, number>> = {};
   readonly #handlers: { [P in PluginId]: Handlers<P> };
   readonly #specs: HostSpecs;
+  readonly #factory: HostFactory;
+  #builds: FactoryBuilds | undefined;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
   #saved: PluginSwitches = {};
@@ -150,10 +155,12 @@ export class HostPlugins {
     });
     const tasks = scoped("tasks");
     const specs = scoped("specs");
-    const factory = new HostFactory(scoped("factory"), {
-      tasks: () => tasks.changed(),
-      specs: () => specs.changed(),
-    });
+    const factory = new HostFactory(
+      scoped("factory"),
+      { tasks: () => tasks.changed(), specs: () => specs.changed() },
+      () => this.#builds,
+    );
+    this.#factory = factory;
     // The Factory acts only while its plugin is on. A failure in it must not undo a spec write
     // that is already saved: Write spec on the task settles the task again.
     const whileOn = (act: () => void) => {
@@ -176,6 +183,16 @@ export class HostPlugins {
       specs: specsHandlers(this.#specs),
       factory: factoryHandlers(factory),
     };
+  }
+
+  /** The gateway provides the workflows the Factory builds with once they exist. */
+  attachFactoryBuilds(builds: FactoryBuilds): void {
+    this.#builds = builds;
+  }
+
+  /** One Factory step for each open project; does nothing while the Factory plugin is off. */
+  async factoryTick(openProjects: readonly string[]): Promise<void> {
+    if (this.states().factory) await this.#factory.tick(openProjects);
   }
 
   /** One counter per plugin that has written since the application started. */

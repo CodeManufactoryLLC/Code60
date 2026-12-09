@@ -52,7 +52,8 @@ const recordSchema = z.strictObject({
   name: z.string().max(160),
   repository: z.string().max(32_768),
   worktree: z.string().max(32_768),
-  branch: z.string().regex(/^code60\/workflow-[a-f0-9-]{36}$/),
+  // A workflow's own branch, or the branch of the task a Factory builds (KB-ARCH-019).
+  branch: z.string().regex(/^code60\/(workflow|factory)-[a-f0-9-]{36}$/),
   baseBranch: branchNameSchema.optional(),
   baseline: z.string().regex(/^[a-f0-9]{40,64}$/),
   repositoryIdentity: z.string().max(40_000),
@@ -109,6 +110,10 @@ export interface ScheduledWorkflowStartInput {
   name: string;
   repository: string;
   baseBranch: string;
+  /** The branch the workflow works on; `code60/workflow-<id>` when absent. */
+  branch?: string;
+  /** Minutes of running time for the whole workflow; absent for no limit. */
+  workflowTimeoutMinutes?: number;
   provider: string;
   tasks: WorkflowDraft["tasks"];
   repairs: number;
@@ -363,6 +368,9 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.workflowTimeoutMinutes
+          ? { workflowTimeoutMinutes: input.workflowTimeoutMinutes }
+          : {}),
         ...roles,
         ...(input.template ? { template: structuredClone(input.template) } : {}),
       };
@@ -377,7 +385,7 @@ export class DesktopWorkflows {
         origin: structuredClone(input.origin),
         worktree: join(`${path}.worktrees`, `workflow-${input.workflowId}`),
         worktreeIdentity: "",
-        branch: `code60/workflow-${input.workflowId}`,
+        branch: input.branch ?? `code60/workflow-${input.workflowId}`,
         baseline,
         key: randomUUID(),
         createdAt: new Date().toISOString(),
@@ -729,6 +737,8 @@ export class DesktopWorkflows {
         repairs: record.definition.repairs,
         retries: record.definition.retries,
         autoApprove: record.definition.autoApprove,
+        // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
+        ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
         // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).

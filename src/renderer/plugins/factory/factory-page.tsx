@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Factory, Snapshot } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, PageTitle } from "../../kit.js";
+import type { Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import { Button as AppButton, ErrorNotice, errorMessage, PageTitle, TextInput } from "../../kit.js";
 import {
   ProjectPicker,
   pluginProjectIdentity,
@@ -9,21 +9,120 @@ import {
   selectedPluginProject,
 } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
-import { FACTORY_STEPS, factorySummary } from "./factory-model.js";
+import {
+  draftSettings,
+  FACTORY_STEPS,
+  factoryNotes,
+  factorySummary,
+  type SettingsDraft,
+  settingsDraft,
+} from "./factory-model.js";
 
 type Loaded = { state: "loading" } | { state: "failed"; error: string } | { state: "ready" };
 
-/** What the page shows for one project: its Factory, the switch and a short guide. */
+const FIELDS: readonly {
+  key: Exclude<keyof SettingsDraft, "autoApprove">;
+  label: string;
+  help: string;
+}[] = [
+  {
+    key: "baseBranch",
+    label: "Base branch",
+    help: "The local branch each build starts from.",
+  },
+  {
+    key: "checkCommand",
+    label: "Check command",
+    help: "A command every task must pass, such as npm run check. Leave empty for none.",
+  },
+  {
+    key: "everyMinutes",
+    label: "Minutes between builds",
+    help: "The Factory starts the next queued task this long after it started the last one.",
+  },
+  {
+    key: "maxMinutes",
+    label: "Minutes for one build",
+    help: "A build that takes longer is stopped and its task moves to Needs attention.",
+  },
+  {
+    key: "maxAttempts",
+    label: "Builds for one task",
+    help: "After this many builds of one approved spec, the task moves to Needs attention.",
+  },
+];
+
+/** The settings form. It keeps its own draft, so a Factory step does not undo what is typed. */
+export function FactorySettingsForm({
+  settings,
+  busy,
+  onSave,
+}: {
+  settings: FactorySettings;
+  busy: boolean;
+  onSave(settings: FactorySettings): void;
+}) {
+  const [draft, setDraft] = useState(() => settingsDraft(settings));
+  const [problem, setProblem] = useState<string>();
+  const save = () => {
+    const next = draftSettings(draft);
+    if (typeof next === "string") return setProblem(next);
+    setProblem(undefined);
+    onSave(next);
+  };
+  return (
+    <form
+      aria-label="Factory settings"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <h2>What the Factory may do</h2>
+      {FIELDS.map(({ key, label, help }) => (
+        <TextInput
+          key={key}
+          labelText={label}
+          helperText={help}
+          value={draft[key]}
+          onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+        />
+      ))}
+      <label>
+        <input
+          type="checkbox"
+          checked={draft.autoApprove}
+          onChange={(event) => setDraft({ ...draft, autoApprove: event.target.checked })}
+        />{" "}
+        Let build agents edit files and run commands without asking
+      </label>
+      <p>
+        No one answers a Factory build. With this off, every permission an agent asks for is denied,
+        and most builds will fail. With it on, agents work without asking in the build's own
+        worktree.
+      </p>
+      {problem && <ErrorNotice message={problem} />}
+      <AppButton variant="secondary" type="submit" disabled={busy}>
+        Save settings
+      </AppButton>
+    </form>
+  );
+}
+
+/** What the page shows for one project: its Factory, the switch, settings and a short guide. */
 export function FactoryView({
   factory,
   busy,
   onToggle,
+  onSave,
 }: {
   factory: Factory;
   busy: boolean;
   onToggle(enable: boolean): void;
+  onSave(settings: FactorySettings): void;
 }) {
   const summary = factorySummary(factory);
+  const notes = factoryNotes(factory);
   return (
     <section className="welcome" aria-label="Factory">
       <p>
@@ -37,13 +136,35 @@ export function FactoryView({
       >
         {summary.action}
       </AppButton>
+      {notes.length > 0 && (
+        <>
+          <h2>What the Factory last did</h2>
+          <ul>
+            {notes.map((entry) => (
+              <li key={entry.taskId}>
+                <strong>{entry.name}</strong>: {entry.note}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <FactorySettingsForm
+        key={factory.revision}
+        settings={factory.settings}
+        busy={busy}
+        onSave={onSave}
+      />
       <h2>How a task moves</h2>
       <ol>
         {FACTORY_STEPS.map((step) => (
           <li key={step}>{step}</li>
         ))}
       </ol>
-      <p>The Factory does not build queued tasks yet. A queued task waits in Queued.</p>
+      <p>
+        The Factory builds only while this project is open and Code60 is running. It does not open a
+        pull request yet: a built task waits in In review with its work on the branch{" "}
+        <code>code60/factory-</code> followed by the task's id.
+      </p>
     </section>
   );
 }
@@ -109,6 +230,24 @@ export function FactoryPage({
       )
       .finally(() => setBusy(false));
   };
+  const save = (settings: FactorySettings) => {
+    if (!identity || !factory) return;
+    setBusy(true);
+    api
+      .saveSettings({ ...identity, settings, revision: factory.revision })
+      .then(
+        (value) => {
+          setFactory(value);
+          setLoaded({ state: "ready" });
+        },
+        (cause: unknown) =>
+          setLoaded({
+            state: "failed",
+            error: `Could not save the settings. ${errorMessage(cause, "Try again.")}`,
+          }),
+      )
+      .finally(() => setBusy(false));
+  };
   return (
     <main className="specs-page" aria-label="Factory">
       <div className="specs-main">
@@ -147,7 +286,7 @@ export function FactoryPage({
             {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
             {loaded.state === "loading" && <p className="empty">Reading the Factory…</p>}
             {factory && loaded.state !== "loading" && (
-              <FactoryView factory={factory} busy={busy} onToggle={toggle} />
+              <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
             )}
           </>
         )}

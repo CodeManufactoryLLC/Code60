@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Factory } from "../../../bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type Factory } from "../../../bridge/index.js";
 import { factoryApi } from "./factory-api.js";
-import { FACTORY_STEPS, factorySummary } from "./factory-model.js";
+import {
+  draftSettings,
+  FACTORY_STEPS,
+  factoryNotes,
+  factorySummary,
+  settingsDraft,
+} from "./factory-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const factory = (fields: Partial<Factory> = {}): Factory => ({
   enabled: false,
   revision: 0,
+  settings: FACTORY_DEFAULT_SETTINGS,
   items: [],
   ...fields,
 });
@@ -43,9 +50,9 @@ describe("factory summary", () => {
       enable: false,
     });
     expect(summary.detail).toContain(
-      "1 task with a spec in progress and 2 tasks with an approved spec.",
+      "1 task with a spec in progress, 2 tasks with an approved spec and 0 tasks building.",
     );
-    expect(FACTORY_STEPS).toHaveLength(4);
+    expect(FACTORY_STEPS).toHaveLength(7);
   });
 });
 
@@ -63,6 +70,61 @@ describe("factoryApi", () => {
       ["factory", "get"],
       ["factory", "setEnabled"],
       ["factory", "startSpec"],
+    ]);
+  });
+});
+
+describe("factory settings draft", () => {
+  const draft = settingsDraft(FACTORY_DEFAULT_SETTINGS);
+
+  it("turns what was typed into settings", () => {
+    expect(draft).toMatchObject({ everyMinutes: "15", maxMinutes: "120", maxAttempts: "3" });
+    expect(draftSettings(draft)).toEqual(FACTORY_DEFAULT_SETTINGS);
+    expect(
+      draftSettings({
+        ...draft,
+        baseBranch: " develop ",
+        checkCommand: " npm run check ",
+        everyMinutes: " 5 ",
+        autoApprove: true,
+      }),
+    ).toEqual({
+      ...FACTORY_DEFAULT_SETTINGS,
+      baseBranch: "develop",
+      checkCommand: "npm run check",
+      everyMinutes: 5,
+      autoApprove: true,
+    });
+  });
+
+  it("names the first thing wrong", () => {
+    for (const [fields, problem] of [
+      [{ baseBranch: "  " }, "Enter the branch each build starts from."],
+      [{ baseBranch: "b".repeat(201) }, "The branch name can have at most 200 characters."],
+      [{ checkCommand: "c".repeat(2001) }, "The check command can have at most 2000 characters."],
+      [{ everyMinutes: "0" }, "Minutes between builds must be a whole number from 1 to 1440."],
+      [{ maxMinutes: "1.5" }, "Minutes for one build must be a whole number from 1 to 10080."],
+      [{ maxAttempts: "11" }, "Builds for one task must be a whole number from 1 to 10."],
+    ] as const)
+      expect(draftSettings({ ...draft, ...fields })).toBe(problem);
+  });
+});
+
+describe("factory notes", () => {
+  it("lists what the Factory said about each task, by name", () => {
+    expect(
+      factoryNotes(
+        factory({
+          items: [
+            { taskId: uuid(1), specId: uuid(2) },
+            { taskId: uuid(3), specId: uuid(4), taskName: "Inbox", note: "The build failed." },
+            { taskId: uuid(5), specId: uuid(6), note: "The build was cancelled." },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { taskId: uuid(3), name: "Inbox", note: "The build failed." },
+      { taskId: uuid(5), name: "A deleted task", note: "The build was cancelled." },
     ]);
   });
 });

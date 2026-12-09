@@ -2,6 +2,7 @@ import type {
   ApplicationClient,
   Factory,
   FactoryIdentity,
+  SaveFactorySettings,
   SetFactoryEnabled,
   StartedFactorySpec,
   StartFactorySpec,
@@ -11,6 +12,7 @@ import type {
 export interface FactoryApi {
   get(request: FactoryIdentity): Promise<Factory>;
   setEnabled(request: SetFactoryEnabled): Promise<Factory>;
+  saveSettings(request: SaveFactorySettings): Promise<Factory>;
   /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */
   startSpec(request: StartFactorySpec): Promise<StartedFactorySpec>;
 }
@@ -24,6 +26,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
     api = {
       get: (request) => client.pluginCall("factory", "get", request),
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),
+      saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
       startSpec: (request) => client.pluginCall("factory", "startSpec", request),
     };
     adapters.set(client, api);

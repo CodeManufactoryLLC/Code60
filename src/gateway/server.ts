@@ -94,6 +94,7 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { UsageStore } from "../usage/index.js";
+import { factoryBuilds, startFactoryLoop } from "./factory-builds.js";
 import { Interactions } from "./interactions.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { GatewayLifecycle } from "./lifecycle.js";
@@ -466,6 +467,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
     (name) => interactions.confirm("delete-workflow-template", name),
   );
+  application.plugins.attachFactoryBuilds(
+    factoryBuilds(workflows, () => application.workflowProviders().defaultProvider),
+  );
+  let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {
     resolveAppReady = resolve;
@@ -1491,6 +1496,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       await heartbeat.stop();
       await debuggerService.stop();
       missionControl.stop();
+      stopFactoryLoop();
       healthCheck.dispose();
       automations.reset();
       for (const session of [...streams.keys()]) closeStream(session, "end");
@@ -1585,6 +1591,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
+    stopFactoryLoop = startFactoryLoop(() =>
+      application.plugins.factoryTick(readOpenProjectPaths()),
+    );
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     void pruneDeadLiveSockets(dirname(root)).catch(
       devTelemetry().swallowed("gateway.prune_live_sockets"),
@@ -1605,6 +1614,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await heartbeat.stop().catch(() => {});
     await debuggerService.stop().catch(() => {});
     missionControl.stop();
+    stopFactoryLoop();
     healthCheck.dispose();
     resolveAppReady();
     await Promise.allSettled([scheduler?.stop()]);

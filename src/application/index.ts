@@ -39,6 +39,7 @@ export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration
 export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-store.js";
 export type { McpRuntimePorts } from "./mcp-runtime.js";
 export { MissionControlService } from "./mission-control.js";
+export type { FactoryBuildState, FactoryBuilds } from "./plugins/index.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";

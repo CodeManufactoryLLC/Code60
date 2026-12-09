@@ -82,12 +82,12 @@ Schema version: 1
 
 - ID: `factory`
 - Status: experimental
-- Purpose: Turn a project's task board into a queue of approved specs. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates a spec for it and moves the task to Spec; when you approve the last step of that spec, the task moves to Queued.
-- Access: Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on or Turn off; Sidebar → Projects → a task's More actions → Write spec
+- Purpose: Build a project's approved specs unattended. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule the Factory builds the first queued task as a workflow on its own branch and worktree, one at a time, then moves it to In review, or to Needs attention with the reason.
+- Access: Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: None.
-- Limits: One Factory per project, off by default, kept in the connected database by project path. It does not build yet: a queued task waits. Turning it on needs room for six columns within the board's limit of 12 and fails when a column already has one of their names. While it is on, these columns cannot be renamed or deleted, and a person cannot move or create a task in them but can move one out. Turning it off keeps them as ordinary columns. Write spec uses the task's name as the spec title and its description as the first intent; a task keeps one spec. Changing an approved spec moves its task back to Spec, and deleting the spec moves the task to the first ordinary column. No agent can turn the Factory on, queue a task or approve a spec step.
+- Limits: One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It does not push, open a pull request or merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. Limits: up to 1,440 minutes between builds, 10,080 minutes per build and 10 builds per approved spec. Turning it on needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.
 - Pages: `factory`
 - Settings sections: none
 - Tools: none

@@ -26,21 +26,80 @@ export const isFactoryColumn = (id: string): id is FactoryColumnId =>
 /** Columns where a task waits on its spec; a spec change moves a task only between these. */
 export const FACTORY_SPEC_COLUMNS: readonly FactoryColumnId[] = ["factory-spec", "factory-queued"];
 
+/** Factory columns where Write spec works: it also queues a task in Needs attention again. */
+export const FACTORY_RESTART_COLUMNS: readonly FactoryColumnId[] = [
+  ...FACTORY_SPEC_COLUMNS,
+  "factory-attention",
+];
+
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
-/** A task and the spec written for it. */
+export const FACTORY_LIMITS = {
+  branch: 200,
+  check: 2_000,
+  note: 500,
+  everyMinutes: 1_440,
+  maxMinutes: 10_080,
+  maxAttempts: 10,
+} as const;
+
+/** Branches the Factory builds on: `code60/factory-<task id>`. Nothing else may use the prefix. */
+export const FACTORY_BRANCH_PREFIX = "code60/factory-";
+
+/** What a person lets the Factory do. Only the Factory page saves these (SEC-2.3.1). */
+export const factorySettingsSchema = z.strictObject({
+  /** The local branch each build starts from. */
+  baseBranch: z.string().trim().min(1).max(FACTORY_LIMITS.branch),
+  /** A command every task must pass, added to each task's checks; empty for none. */
+  checkCommand: z.string().trim().max(FACTORY_LIMITS.check),
+  /** Minutes between the start of one build and the start of the next. */
+  everyMinutes: z.number().int().min(1).max(FACTORY_LIMITS.everyMinutes),
+  /** Minutes one build may take before the Factory stops it (SEC-2.3.4). */
+  maxMinutes: z.number().int().min(1).max(FACTORY_LIMITS.maxMinutes),
+  /** How many times the Factory builds one task before it refuses (SEC-2.3.4). */
+  maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts),
+  /** Allow what agents ask for without a person; otherwise every ask is denied (SEC-2.3.3). */
+  autoApprove: z.boolean(),
+});
+export type FactorySettings = z.infer<typeof factorySettingsSchema>;
+export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
+  baseBranch: "main",
+  checkCommand: "",
+  everyMinutes: 15,
+  maxMinutes: 120,
+  maxAttempts: 3,
+  autoApprove: false,
+};
+
+/** A task and the spec written for it, with the build the Factory last started for it. */
 export const factoryItemSchema = z.strictObject({
   taskId: z.string().uuid(),
   specId: z.string().uuid(),
   /** The spec revision a person fully approved; absent while the spec waits for approval. */
   approvedRevision: counter.min(1).optional(),
+  /** The workflow building the task, or the one that last built it. */
+  workflowId: z.string().uuid().optional(),
+  /** The spec revision that workflow was built from. */
+  builtRevision: counter.min(1).optional(),
+  /** How many builds the Factory started for the task. */
+  attempts: counter.optional(),
+  startedAt: z.string().max(40).optional(),
+  /** True while that workflow runs for the Factory. */
+  building: z.boolean().optional(),
+  /** Why the task is where it is, in words for the person. */
+  note: z.string().max(FACTORY_LIMITS.note).optional(),
+  /** The task's name when the Factory was read; not saved with the item. */
+  taskName: z.string().max(500).optional(),
 });
 export type FactoryItem = z.infer<typeof factoryItemSchema>;
 
-/** One project's Factory. `revision` is 0 until the Factory is first turned on. */
+/** One project's Factory. `revision` is 0 until the Factory is first saved. */
 export const factorySchema = z.strictObject({
   enabled: z.boolean(),
   revision: counter,
+  settings: factorySettingsSchema,
+  /** When the Factory last started a build. */
+  lastStartedAt: z.string().max(40).optional(),
   items: z.array(factoryItemSchema).max(PROJECT_TASK_LIMIT),
 });
 export type Factory = z.infer<typeof factorySchema>;
@@ -64,13 +123,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Turn a project's task board into a queue of approved specs. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates a spec for it and moves the task to Spec; when you approve the last step of that spec, the task moves to Queued.",
+      "Build a project's approved specs unattended. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule the Factory builds the first queued task as a workflow on its own branch and worktree, one at a time, then moves it to In review, or to Needs attention with the reason.",
     access:
-      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on or Turn off; Sidebar → Projects → a task's More actions → Write spec",
+      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default, kept in the connected database by project path. It does not build yet: a queued task waits. Turning it on needs room for six columns within the board's limit of 12 and fails when a column already has one of their names. While it is on, these columns cannot be renamed or deleted, and a person cannot move or create a task in them but can move one out. Turning it off keeps them as ordinary columns. Write spec uses the task's name as the spec title and its description as the first intent; a task keeps one spec. Changing an approved spec moves its task back to Spec, and deleting the spec moves the task to the first ordinary column. No agent can turn the Factory on, queue a task or approve a spec step.",
+      "One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It does not push, open a pull request or merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. Limits: up to 1,440 minutes between builds, 10,080 minutes per build and 10 builds per approved spec. Turning it on needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

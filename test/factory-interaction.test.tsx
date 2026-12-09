@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Factory, Snapshot } from "../src/bridge/index.js";
+import {
+  FACTORY_DEFAULT_SETTINGS,
+  type Factory,
+  type FactorySettings,
+  type Snapshot,
+} from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -15,7 +20,12 @@ vi.mock("react", async (original) => {
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
-import { FactoryPage, FactoryView } from "../src/renderer/plugins/factory/factory-page.js";
+import { FACTORY_STEPS } from "../src/renderer/plugins/factory/factory-model.js";
+import {
+  FactoryPage,
+  FactorySettingsForm,
+  FactoryView,
+} from "../src/renderer/plugins/factory/factory-page.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -45,13 +55,15 @@ const click = (node: Node | undefined) => {
 };
 
 const projectId = "01900000-0000-4000-8000-000000000010";
-const off: Factory = { enabled: false, revision: 0, items: [] };
-const on: Factory = { enabled: true, revision: 1, items: [] };
+const settings = FACTORY_DEFAULT_SETTINGS;
+const off: Factory = { enabled: false, revision: 0, settings, items: [] };
+const on: Factory = { enabled: true, revision: 1, settings, items: [] };
 
 function setup(result: Partial<FactoryApi> = {}, open = true) {
   const api = {
     get: vi.fn(async () => off),
     setEnabled: vi.fn(async () => on),
+    saveSettings: vi.fn(async () => on),
     startSpec: vi.fn(),
     ...result,
   };
@@ -78,7 +90,12 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   };
   const view = () =>
     tree.find((node) => node.type === FactoryView)?.props as
-      | { factory: Factory; busy: boolean; onToggle(enable: boolean): void }
+      | {
+          factory: Factory;
+          busy: boolean;
+          onToggle(enable: boolean): void;
+          onSave(settings: FactorySettings): void;
+        }
       | undefined;
   const error = () => tree.find((node) => node.type === ErrorNotice)?.props.message;
   return { api, onOpenProject, render, load, view, error };
@@ -133,14 +150,94 @@ describe("Factory page", () => {
   });
 });
 
+describe("Factory settings on the page", () => {
+  it("saves the settings at the revision it read, and says why it could not", async () => {
+    const saved: Factory = { ...on, revision: 2, settings: { ...settings, autoApprove: true } };
+    const page = setup({ get: vi.fn(async () => on), saveSettings: vi.fn(async () => saved) });
+    await page.load();
+    page.view()?.onSave(saved.settings);
+    expect(page.api.saveSettings).toHaveBeenCalledWith({
+      projectId,
+      databaseEpoch: 3,
+      settings: saved.settings,
+      revision: 1,
+    });
+    await settle();
+    page.render();
+    expect(page.view()?.factory).toEqual(saved);
+
+    const failing = setup({
+      get: vi.fn(async () => on),
+      saveSettings: vi.fn(async () => Promise.reject(new Error("The Factory changed."))),
+    });
+    await failing.load();
+    failing.view()?.onSave(settings);
+    await settle();
+    failing.render();
+    expect(failing.error()).toBe("Could not save the settings. The Factory changed.");
+  });
+
+  it("keeps a draft, refuses a wrong value and saves a right one", () => {
+    const onSave = vi.fn();
+    const form = () =>
+      elements(harness().render(() => FactorySettingsForm({ settings, busy: false, onSave })));
+    const change = (node: Node | undefined, target: object) => {
+      if (typeof node?.props.onChange !== "function") throw new Error("No field");
+      node.props.onChange({ target });
+    };
+    const field = (tree: Node[], label: string) =>
+      tree.find((entry) => entry.props.labelText === label);
+    const submit = (tree: Node[]) => {
+      const node = tree.find((entry) => entry.type === "form");
+      if (typeof node?.props.onSubmit !== "function") throw new Error("No form");
+      node.props.onSubmit({ preventDefault: () => undefined });
+    };
+    let tree = form();
+    expect(field(tree, "Minutes between builds")?.props.value).toBe("15");
+    change(field(tree, "Minutes between builds"), { value: "soon" });
+    tree = form();
+    submit(tree);
+    tree = form();
+    expect(tree.find((entry) => entry.type === ErrorNotice)?.props.message).toBe(
+      "Minutes between builds must be a whole number from 1 to 1440.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+
+    change(field(tree, "Minutes between builds"), { value: "30" });
+    tree = form();
+    const box = tree.find((entry) => entry.type === "input" && entry.props.type === "checkbox");
+    expect(box?.props.checked).toBe(false);
+    change(box, { checked: true });
+    tree = form();
+    submit(tree);
+    expect(onSave).toHaveBeenCalledWith({ ...settings, everyMinutes: 30, autoApprove: true });
+    expect(form().some((entry) => entry.type === ErrorNotice)).toBe(false);
+  });
+});
+
 describe("Factory view", () => {
   it("shows the state, one switch and the guide", () => {
     const onToggle = vi.fn();
-    const tree = elements(FactoryView({ factory: on, busy: false, onToggle }));
+    const noted: Factory = {
+      ...on,
+      items: [
+        {
+          taskId: projectId,
+          specId: projectId,
+          taskName: "Inbox alerts",
+          note: "The build failed.",
+        },
+      ],
+    };
+    const tree = elements(FactoryView({ factory: noted, busy: false, onToggle, onSave: vi.fn() }));
     const button = tree.find((node) => text(node) === "Turn off" && "onClick" in node.props);
     click(button);
     expect(onToggle).toHaveBeenCalledWith(false);
     expect(tree.some((node) => text(node) === "The Factory is on for this project.")).toBe(true);
-    expect(tree.filter((node) => node.type === "li")).toHaveLength(4);
+    expect(tree.filter((node) => node.type === "li").map(text)).toEqual([
+      "Inbox alerts: The build failed.",
+      ...FACTORY_STEPS,
+    ]);
+    expect(tree.find((node) => node.type === FactorySettingsForm)?.props.settings).toBe(settings);
   });
 });

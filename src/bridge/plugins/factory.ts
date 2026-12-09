@@ -1,15 +1,20 @@
 import { z } from "zod";
-import { factorySchema, parseValue } from "../../contracts/index.js";
+import { factorySchema, factorySettingsSchema, parseValue } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
 import { pluginProjectFields, validPluginProject } from "./project.js";
 
 export {
+  FACTORY_BRANCH_PREFIX,
   FACTORY_COLUMN_IDS,
   FACTORY_COLUMNS,
+  FACTORY_DEFAULT_SETTINGS,
+  FACTORY_LIMITS,
+  FACTORY_RESTART_COLUMNS,
   FACTORY_SPEC_COLUMNS,
   type Factory,
   type FactoryColumnId,
   type FactoryItem,
+  type FactorySettings,
   isFactoryColumn,
 } from "../../contracts/index.js";
 
@@ -26,6 +31,13 @@ const enabledSchema = z
     revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   })
   .refine(validPluginProject, "Invalid project identity");
+const settingsSchema = z
+  .strictObject({
+    ...pluginProjectFields,
+    settings: factorySettingsSchema,
+    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  })
+  .refine(validPluginProject, "Invalid project identity");
 const startSpecSchema = z
   .strictObject({ ...pluginProjectFields, taskId: id })
   .refine(validPluginProject, "Invalid project identity");
@@ -33,6 +45,7 @@ const startedSpecSchema = z.strictObject({ specId: id });
 
 export type FactoryIdentity = z.infer<typeof identitySchema>;
 export type SetFactoryEnabled = z.infer<typeof enabledSchema>;
+export type SaveFactorySettings = z.infer<typeof settingsSchema>;
 export type StartFactorySpec = z.infer<typeof startSpecSchema>;
 export type StartedFactorySpec = z.infer<typeof startedSpecSchema>;
 
@@ -49,6 +62,11 @@ export const FACTORY_METHODS = {
   /** A person turns the Factory on or off. */
   setEnabled: pluginMethod(
     (value: unknown): SetFactoryEnabled => parseValue(enabledSchema, value),
+    factorySchema,
+  ),
+  /** A person saves what the Factory may do. */
+  saveSettings: pluginMethod(
+    (value: unknown): SaveFactorySettings => parseValue(settingsSchema, value),
     factorySchema,
   ),
   /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */

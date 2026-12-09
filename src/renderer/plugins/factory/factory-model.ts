@@ -1,4 +1,9 @@
-import { FACTORY_COLUMNS, type Factory } from "../../../bridge/index.js";
+import {
+  FACTORY_COLUMNS,
+  FACTORY_LIMITS,
+  type Factory,
+  type FactorySettings,
+} from "../../../bridge/index.js";
 
 /** What the page says about a project's Factory, and what its one button does. */
 export interface FactorySummary {
@@ -16,10 +21,11 @@ const count = (value: number, word: string) => (value === 1 ? `1 ${word}` : `${v
 export function factorySummary(factory: Factory): FactorySummary {
   const queued = factory.items.filter((item) => item.approvedRevision !== undefined).length;
   const writing = factory.items.length - queued;
+  const building = factory.items.filter((item) => item.building).length;
   if (factory.enabled)
     return {
       state: "The Factory is on for this project.",
-      detail: `${count(writing, "task")} with a spec in progress and ${count(queued, "task")} with an approved spec. The board keeps the columns ${COLUMN_LIST}; only the Factory moves a task into them.`,
+      detail: `${count(writing, "task")} with a spec in progress, ${count(queued, "task")} with an approved spec and ${count(building, "task")} building. The board keeps the columns ${COLUMN_LIST}; only the Factory moves a task into them.`,
       action: "Turn off",
       enable: false,
     };
@@ -40,4 +46,71 @@ export const FACTORY_STEPS: readonly string[] = [
   "Choose Write spec in the task's More actions. The task moves to Spec, and its spec opens in Specs.",
   "Write the spec with the spec assistant and approve each step.",
   "When you approve the last step, the task moves to Queued. A later change to the spec moves it back to Spec.",
+  "On its schedule the Factory builds the first task in Queued in a worktree of its own, one task at a time. The task waits in Building.",
+  "A finished build moves the task to In review. A build that fails, is stopped or takes too long moves it to Needs attention.",
+  "To stop a build, move its task out of Building. To build a task in Needs attention again, choose Write spec on it.",
 ];
+
+/** The settings as the form holds them: numbers stay text until they are saved. */
+export interface SettingsDraft {
+  baseBranch: string;
+  checkCommand: string;
+  everyMinutes: string;
+  maxMinutes: string;
+  maxAttempts: string;
+  autoApprove: boolean;
+}
+
+export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
+  baseBranch: settings.baseBranch,
+  checkCommand: settings.checkCommand,
+  everyMinutes: String(settings.everyMinutes),
+  maxMinutes: String(settings.maxMinutes),
+  maxAttempts: String(settings.maxAttempts),
+  autoApprove: settings.autoApprove,
+});
+
+const whole = (text: string, label: string, max: number): number | string => {
+  const value = Number(text.trim());
+  return /^\d+$/.test(text.trim()) && value >= 1 && value <= max
+    ? value
+    : `${label} must be a whole number from 1 to ${max}.`;
+};
+
+/** The settings a draft stands for, or the first thing wrong with it. */
+export function draftSettings(draft: SettingsDraft): FactorySettings | string {
+  const baseBranch = draft.baseBranch.trim();
+  if (!baseBranch) return "Enter the branch each build starts from.";
+  if (baseBranch.length > FACTORY_LIMITS.branch)
+    return `The branch name can have at most ${FACTORY_LIMITS.branch} characters.`;
+  const checkCommand = draft.checkCommand.trim();
+  if (checkCommand.length > FACTORY_LIMITS.check)
+    return `The check command can have at most ${FACTORY_LIMITS.check} characters.`;
+  const everyMinutes = whole(
+    draft.everyMinutes,
+    "Minutes between builds",
+    FACTORY_LIMITS.everyMinutes,
+  );
+  if (typeof everyMinutes === "string") return everyMinutes;
+  const maxMinutes = whole(draft.maxMinutes, "Minutes for one build", FACTORY_LIMITS.maxMinutes);
+  if (typeof maxMinutes === "string") return maxMinutes;
+  const maxAttempts = whole(draft.maxAttempts, "Builds for one task", FACTORY_LIMITS.maxAttempts);
+  if (typeof maxAttempts === "string") return maxAttempts;
+  return {
+    baseBranch,
+    checkCommand,
+    everyMinutes,
+    maxMinutes,
+    maxAttempts,
+    autoApprove: draft.autoApprove,
+  };
+}
+
+/** What the Factory last said about each task, newest state first as the Factory keeps them. */
+export function factoryNotes(factory: Factory): { taskId: string; name: string; note: string }[] {
+  return factory.items.flatMap((item) =>
+    item.note
+      ? [{ taskId: item.taskId, name: item.taskName ?? "A deleted task", note: item.note }]
+      : [],
+  );
+}

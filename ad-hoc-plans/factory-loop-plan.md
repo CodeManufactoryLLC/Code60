@@ -40,15 +40,24 @@ pull request or short series, and each must pass `npm run check:pr`.
   columns. A person can move a card out of a Factory column to any ordinary column,
   and Write spec on the card brings it back.
 
-### Phase 2: Scheduled tick and unattended build
+### Phase 2: Scheduled tick and unattended build (done)
 
-- A scheduler entry per project runs the Factory tick. The tick takes the oldest
-  Queued task, builds the workflow from the spec (`specPlanWorkflow`) and starts it
-  on a branch named `code60/factory/<task>`.
-- Every task carries the project's check command from the configuration.
-- The tick is safe to repeat: it reads the saved state and the workflow record and
+- The gateway gives every open project's Factory a step every 30 seconds. A step
+  follows the build in progress, or takes the first Queued task, builds the workflow
+  from the spec (`specPlanWorkflow`) and starts it on the branch
+  `code60/factory-<task id>` from the saved base branch. One task at a time; the
+  saved minutes between builds decide when the next one starts.
+- Every task carries the project's check command from the settings.
+- The step is safe to repeat: it reads the saved state and the workflow record and
   moves at most one step.
-- Lands `SEC-2.3.3`, `SEC-2.3.4`, `SEC-2.3.5`, `SEC-2.3.7` and `SEC-2.3.8`.
+- Landed `SEC-2.3.3`, `SEC-2.3.4` and `SEC-2.3.7`. `SEC-2.3.5` and `SEC-2.3.8` wait
+  for Phase 3, where there is a pull request to name and a change to record.
+- As built: settings are a form on the Factory page (base branch, check command,
+  minutes between builds, minutes per build, builds per approved spec, allow all
+  permissions). A finished build waits in In review. Write spec on a task in Needs
+  attention queues its approved spec again, up to the limit (open decision 4).
+- Not done: a build runs only while Code60 is open with the project open, and with
+  the default provider. Per-role providers belong to Phase 6.
 
 ### Phase 3: Push and open the pull request
 
@@ -137,7 +146,7 @@ of rule 1 about approving a configuration lands with Phase 6.
   `SEC-4.5.13`. The integration itself still MUST NOT push. [Fake GitHub test: any
   other request that changes GitHub fails the test.]
 - `SEC-4.5.11` (new). The backend MAY run `git push` to `origin` only for a branch
-  the Factory created under the fixed prefix `code60/factory/`, and only for the
+  the Factory created under the fixed prefix `code60/factory-`, and only for the
   commit of a completed, verified Factory run. It MUST NOT force push, delete a
   remote branch, push a tag or push to the default branch. It MUST use the Git
   credentials of the person and MUST NOT give the GitHub token to Git
@@ -169,8 +178,8 @@ and is denied when nobody can answer.
 2. Allow the single merge queue mutation (proposed), or support only repositories
    without a merge queue in the beta. Code60's own repository uses a merge queue.
 3. The default check names that count as "the build" in Phase 5.
-4. Whether a person can move a card from Needs attention straight back to Queued,
-   or has to approve the spec again.
+4. Decided in Phase 2: Write spec on a card in Needs attention queues the approved
+   spec again without a new approval, counted against the limit on builds.
 
 ## Verification
 

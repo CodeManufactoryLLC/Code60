@@ -1,4 +1,8 @@
-import type { FactoryItem } from "../../../bridge/index.js";
+import {
+  FACTORY_DEFAULT_SETTINGS,
+  type FactoryItem,
+  type FactorySettings,
+} from "../../../bridge/index.js";
 import type { PluginMigrations, PluginStore } from "../store.js";
 
 /** One row per project's Factory, and one per task that has a spec. A spec serves one task. */
@@ -13,6 +17,10 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
       "approved_revision INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY (project_path, task_id));" +
       "CREATE UNIQUE INDEX IF NOT EXISTS code60_factory_items_spec " +
       "ON code60_factory_items (project_path, spec_id)",
+    // Settings a person saved, and the build the Factory last started for a task.
+    "ALTER TABLE code60_factory ADD COLUMN settings TEXT;" +
+      "ALTER TABLE code60_factory ADD COLUMN last_started_at TEXT;" +
+      "ALTER TABLE code60_factory_items ADD COLUMN build TEXT",
   ],
 };
 
@@ -20,13 +28,24 @@ interface FactoryState {
   enabled: boolean;
   /** 0 until the project's Factory is first saved. */
   revision: number;
+  settings: FactorySettings;
+  lastStartedAt?: string;
 }
 
 /** Factory state in the connected database, keyed by project path. */
 export interface FactoryStore {
   state(project: string): FactoryState;
-  /** Saves the switch when the stored revision is `revision`; throws when it is stale. */
-  setEnabled(project: string, enabled: boolean, revision: number, at: string): FactoryState;
+  /** Saves the switch and settings when the stored revision is `revision`; throws when stale. */
+  save(
+    project: string,
+    next: Pick<FactoryState, "enabled" | "settings">,
+    revision: number,
+    at: string,
+  ): FactoryState;
+  /** Records that a build started now; not a change a person made, so no new revision. */
+  started(project: string, at: string): void;
+  /** Projects whose Factory is on. */
+  enabledProjects(): string[];
   items(project: string): FactoryItem[];
   itemOfTask(project: string, taskId: string): FactoryItem | undefined;
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
@@ -34,7 +53,23 @@ export interface FactoryStore {
   deleteItem(project: string, taskId: string): void;
 }
 
-const itemColumns = "task_id AS taskId, spec_id AS specId, approved_revision AS approvedRevision";
+const itemColumns =
+  "task_id AS taskId, spec_id AS specId, approved_revision AS approvedRevision, build";
+
+type Build = Pick<
+  FactoryItem,
+  "workflowId" | "builtRevision" | "attempts" | "startedAt" | "building" | "note"
+>;
+
+const json = (value: unknown): Record<string, unknown> => {
+  if (typeof value !== "string") return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
 
 const readItem = (row: Record<string, unknown>): FactoryItem => ({
   taskId: String(row.taskId),
@@ -42,17 +77,41 @@ const readItem = (row: Record<string, unknown>): FactoryItem => ({
   ...(row.approvedRevision === null || row.approvedRevision === undefined
     ? {}
     : { approvedRevision: Number(row.approvedRevision) }),
+  ...(json(row.build) as Build),
+});
+
+const buildOf = ({
+  workflowId,
+  builtRevision,
+  attempts,
+  startedAt,
+  building,
+  note,
+}: FactoryItem): Build => ({
+  ...(workflowId ? { workflowId } : {}),
+  ...(builtRevision ? { builtRevision } : {}),
+  ...(attempts ? { attempts } : {}),
+  ...(startedAt ? { startedAt } : {}),
+  ...(building ? { building } : {}),
+  ...(note ? { note } : {}),
 });
 
 export function factoryStore(store: PluginStore): FactoryStore {
   const state = (project: string): FactoryState => {
     const row = store.get(
-      "SELECT enabled, revision FROM code60_factory WHERE project_path = ?",
+      "SELECT enabled, revision, settings, last_started_at AS lastStartedAt FROM code60_factory WHERE project_path = ?",
       project,
     );
-    return row
-      ? { enabled: Number(row.enabled) === 1, revision: Number(row.revision) }
-      : { enabled: false, revision: 0 };
+    if (!row) return { enabled: false, revision: 0, settings: { ...FACTORY_DEFAULT_SETTINGS } };
+    return {
+      enabled: Number(row.enabled) === 1,
+      revision: Number(row.revision),
+      settings: {
+        ...FACTORY_DEFAULT_SETTINGS,
+        ...(json(row.settings) as Partial<FactorySettings>),
+      },
+      ...(typeof row.lastStartedAt === "string" ? { lastStartedAt: row.lastStartedAt } : {}),
+    };
   };
   const item = (where: string, project: string, id: string): FactoryItem | undefined => {
     const row = store.get(
@@ -64,21 +123,37 @@ export function factoryStore(store: PluginStore): FactoryStore {
   };
   return {
     state,
-    setEnabled: (project, enabled, revision, at) =>
+    save: (project, next, revision, at) =>
       store.transaction(() => {
-        if (state(project).revision !== revision)
+        const saved = state(project);
+        if (saved.revision !== revision)
           throw new Error("The Factory changed. Reload and try again.");
         store.run(
-          "INSERT INTO code60_factory (project_path, enabled, revision, updated_at) " +
-            "VALUES (?, ?, ?, ?) ON CONFLICT (project_path) DO UPDATE SET " +
-            "enabled = excluded.enabled, revision = excluded.revision, updated_at = excluded.updated_at",
+          "INSERT INTO code60_factory (project_path, enabled, revision, settings, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_path) DO UPDATE SET " +
+            "enabled = excluded.enabled, revision = excluded.revision, " +
+            "settings = excluded.settings, updated_at = excluded.updated_at",
           project,
-          enabled ? 1 : 0,
+          next.enabled ? 1 : 0,
           revision + 1,
+          JSON.stringify(next.settings),
           at,
         );
-        return { enabled, revision: revision + 1 };
+        return state(project);
       }),
+    started: (project, at) => {
+      store.run(
+        "UPDATE code60_factory SET last_started_at = ? WHERE project_path = ?",
+        at,
+        project,
+      );
+    },
+    enabledProjects: () =>
+      store
+        .all(
+          "SELECT project_path AS path FROM code60_factory WHERE enabled = 1 ORDER BY project_path",
+        )
+        .map((row) => String(row.path)),
     items: (project) =>
       store
         .all(
@@ -89,15 +164,17 @@ export function factoryStore(store: PluginStore): FactoryStore {
     itemOfTask: (project, taskId) => item("task_id", project, taskId),
     itemOfSpec: (project, specId) => item("spec_id", project, specId),
     saveItem: (project, entry, at) => {
+      const build = buildOf(entry);
       store.run(
-        "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, updated_at) " +
-          "VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
+        "INSERT INTO code60_factory_items (project_path, task_id, spec_id, approved_revision, build, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_path, task_id) DO UPDATE SET " +
           "spec_id = excluded.spec_id, approved_revision = excluded.approved_revision, " +
-          "updated_at = excluded.updated_at",
+          "build = excluded.build, updated_at = excluded.updated_at",
         project,
         entry.taskId,
         entry.specId,
         entry.approvedRevision ?? null,
+        Object.keys(build).length ? JSON.stringify(build) : null,
         at,
       );
     },
