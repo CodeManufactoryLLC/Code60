@@ -9,7 +9,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 1. [Runtime safeguards and trust boundaries](#1-runtime-safeguards-and-trust-boundaries)
 2. [Agent permissions and execution policy](#2-agent-permissions-and-execution-policy)
 3. [Local data, transcripts, and diagnostic logs](#3-local-data-transcripts-and-diagnostic-logs)
-4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`)
+4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`, and Code Mode, `SEC-4.6.*`)
 5. [Security governance and vulnerability reporting](#5-security-governance-and-vulnerability-reporting)
 
 ## 1. Runtime safeguards and trust boundaries
@@ -277,6 +277,18 @@ The GitHub integration is a backend-owned connection to `github.com` for the `or
 - `SEC-4.5.8` The GitHub page MAY list the validated owner and name of each open project's `origin` repository, read locally without any request to GitHub, and MAY read or change (`SEC-4.5.4`) one of those repositories per request. The browser MUST name the project only by its opaque open-project instance identifier and database epoch, and MUST NOT supply a path, URL, owner, or repository name. The backend MUST refuse an identifier that does not name a currently open project of the current database, and MUST discard a read's result when that project closes or the database is replaced during the read; the outcome of a change MUST still be reported, because it may already have happened on GitHub. Agent tools MUST remain bound to their own chat's project.
 - `SEC-4.5.9` The backend MAY keep GitHub answers, their ETags and a rate-limit pause in backend memory so that pages, tabs and agent tools share reads. It MUST key them by a hash of the token, MUST drop them when the token is replaced, removed or rejected, MUST NOT persist them, and MUST NOT give one token's answers to a request made with another. A rate-limit pause MUST end at GitHub's reported reset time or after at most one hour.
 - `SEC-4.5.10` GitHub sign-in MUST use the device flow of the Code60 GitHub App, identified only by its public Client ID; Code60 MUST NOT hold a client secret or private key for it. The backend MUST send only form requests to the fixed `https://github.com/login/device/code` and `https://github.com/login/oauth/access_token`, MUST keep the device code in backend memory, MUST show the user code only after checking its fixed pattern, and MUST link to the fixed `https://github.com/login/device` rather than a URL from the response. It MUST poll no faster than GitHub's interval and MUST stop when the code expires, the user refuses, or any connection change cancels it. It MUST renew the token at most once at a time, MUST store the rotated pair before using it (when the keychain that held the sign-in refuses the rotated pair, the backend MAY keep it in RAM until restart and MUST then report the credential as kept in memory), MUST NOT retry a renewal that got no answer, and MUST report a refused or expired renewal as a rejected token, so the user signs in again.
+
+### 4.6 Code Mode
+
+Code Mode gives a session one MCP server whose `code60_execute` tool runs a script that calls the session's other tools, so that only the script's final value returns to the model. It is an experiment, off unless the backend starts with `CODE60_CODE_MODE=1`. A script is written by a model and may be shaped by untrusted text that the model read, so it is treated as untrusted code. Rationale: the sandbox removes every capability except the tools the session already held, and those tools keep their own turn, revocation and health checks, so a script can do nothing its session could not already do one call at a time. See [MCP configuration](MCP.md#code-mode-experiment).
+
+- `SEC-4.6.1` Code Mode MUST run each script in a new sandbox that has no filesystem, network, process, module or timer access, and whose only capability is calling the tools offered to it.
+- `SEC-4.6.2` Code Mode MUST offer a script only tools that the same session would otherwise receive as managed connectors or read-only codebase search, MUST NOT offer a Code60 tool that changes Code60 state or requires its own confirmation, and MUST NOT also declare an offered server to the provider.
+- `SEC-4.6.3` Code Mode MUST enforce limits on a script's run time, memory, number of tool calls and returned size, MUST run a script only during its session's active turn, and MUST end the script and its in-flight tool calls when that turn ends or the session closes. A connector that is disconnected, fails, or loses its credentials MUST be withdrawn from scripts at once.
+- `SEC-4.6.4` Code Mode MUST NOT run a script or one of its tool calls a second time on its own, and MUST return the ordered list of tool calls a script made, including after a failure.
+- `SEC-4.6.5` A permission request for a script MUST be decided as an `execute` request whatever tool kind the provider reports for it, and one decision MAY cover every tool call that script makes.
+- `SEC-4.6.6` Workflow, scheduler and helper sessions MUST NOT receive Code Mode.
+- `SEC-4.6.7` Code Mode MUST NOT write scripts, their results or tool arguments to diagnostic logs or the console.
 
 ## 5. Security governance and vulnerability reporting
 

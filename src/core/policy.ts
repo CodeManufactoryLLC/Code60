@@ -1,4 +1,5 @@
 import { type PermissionRequest, TOOL_KINDS } from "../agents/index.js";
+import { CODE_MODE_EXECUTE_TOOL } from "../contracts/index.js";
 import type { PermissionPolicyLink } from "./kernel/index.js";
 import type { Mode, PermissionPolicy, PermissionRule, ToolKind } from "./types.js";
 import { UsageError } from "./types.js";
@@ -36,7 +37,16 @@ export function basePolicy(
   allowPermission?: (request: PermissionRequest) => boolean,
 ): PermissionPolicyLink {
   return (request) =>
-    allowPermission?.(request) ? "allow" : decide(request.kind, policy, mode, overrides);
+    allowPermission?.(request)
+      ? "allow"
+      : decide(
+          // A Code Mode script can call any tool its session holds, so it is judged as `execute`
+          // whatever kind the provider reports for the call (`SEC-4.6.5`).
+          request.mcp?.tool === CODE_MODE_EXECUTE_TOOL ? "execute" : request.kind,
+          policy,
+          mode,
+          overrides,
+        );
 }
 
 export function parseToolKinds(values: readonly string[]): ToolKind[] {
