@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-05
+updated: 2026-12-08
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -13,6 +13,7 @@ code_refs:
   - src/contracts/automation.ts
   - src/application/mcp-gateway.ts
   - src/application/github.ts
+  - src/application/relay-reviews.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -51,7 +52,7 @@ Yes. Each project chat has its own Git working tree, so chats that run at the sa
 - **Apply to project:** A notice in the chat lists the files that are not in the project folder yet. Select **Apply to project** to copy them. Code60 applies one chat at a time.
 - **Conflicts:** When a file conflicts with the project folder, Code60 writes nothing and names the files. Select **Ask orchestrator to resolve** to have the chat's workers revise those files against the project's current contents, then apply again.
 - **Undo:** **Undo apply** takes back the latest application of that chat. Message **Undo** rewinds the chat's working tree, not an earlier application.
-- **Current limits:** A chat's working tree does not follow later edits to the project folder, and Code60 does not remove the working tree. **Relay** and **Custom Assistants** still integrate into their target automatically.
+- **Current limits:** A chat's working tree does not follow later edits to the project folder, and Code60 does not remove the working tree. **Relay** and **Custom Assistants** still integrate into their target automatically, except an exploratory worker: its changes stay in its own worktree and review, and Code60 never merges them.
 
 ### Does Code60 use my Agent Provider's subagents?
 

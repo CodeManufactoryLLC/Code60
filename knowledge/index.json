@@ -1596,17 +1596,18 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
-      "updated": "2026-12-05",
+      "updated": "2026-12-08",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 105,
-      "bytes": 9493,
+      "lines": 106,
+      "bytes": 9639,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
         "src/core/config.ts",
         "src/contracts/automation.ts",
         "src/application/mcp-gateway.ts",
-        "src/application/github.ts"
+        "src/application/github.ts",
+        "src/application/relay-reviews.ts"
       ],
       "related": [
         "KB-REF-011",
