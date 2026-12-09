@@ -9,6 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { EventTranslator, mcpMeta, toolKind, toolTitle } from "./events.js";
 import { fitUpdate, limitConfigOptions } from "./limits.js";
+import { isCode60ScriptTool } from "./mcp.js";
 import { acpUsage, formatSnapshot, type UsageSnapshot, UsageTracker } from "./usage.js";
 
 export type PermissionPolicy = "ask" | "auto";
@@ -17,7 +18,7 @@ export type PermissionPolicy = "ask" | "auto";
 export type PromptResult = acp.PromptResponse & { usage?: ReturnType<typeof acpUsage> };
 export type QueueMode = "steer" | "follow-up";
 
-/** Tools that change files or run commands. These are gated when the policy is `ask`. */
+/** Tools that change files or run commands. These, and scripts, are gated when the policy is `ask`. */
 const GATED_TOOLS = new Set(["bash", "powershell", "write", "edit"]);
 
 /** What the connected client said it supports in `initialize`. */
@@ -234,9 +235,10 @@ export class Code60Session {
 
   /** Called by the inline pi extension before every tool runs. */
   async gate(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
+    const script = isCode60ScriptTool(event.toolName);
     if (
       this.permissionPolicy === "auto" ||
-      !GATED_TOOLS.has(event.toolName) ||
+      !(GATED_TOOLS.has(event.toolName) || script) ||
       this.alwaysAllowed.has(event.toolName)
     ) {
       return undefined;
@@ -262,7 +264,10 @@ export class Code60Session {
         { optionId: "allow", name: "Allow", kind: "allow_once" },
         {
           optionId: "allow_always",
-          name: `Always allow ${event.toolName} in this session`,
+          // A script reaches every tool its session holds, so the standing choice says so.
+          name: script
+            ? "Always allow scripts in this session, including every tool call they make"
+            : `Always allow ${event.toolName} in this session`,
           kind: "allow_always",
         },
         { optionId: "reject", name: "Reject", kind: "reject_once" },

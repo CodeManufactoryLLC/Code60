@@ -19,6 +19,7 @@ import {
   reconcileSelection,
 } from "./inbox-model.js";
 import { PageTitle } from "./page-title.js";
+import { approvalText } from "./pending-approvals.js";
 
 const SOURCE_LABELS: { readonly [source: string]: string } = {
   approval: "Approval",
@@ -280,10 +281,8 @@ export function InboxRow({
         </button>
         {approval ? (
           <div className="inbox-approval">
-            <span className="inbox-approval-kind">
-              Approval needed / {approval.permission.kind}
-            </span>
-            <pre className="inbox-approval-request">{approval.permission.title}</pre>
+            <span className="inbox-approval-kind">{approvalText(approval.permission).heading}</span>
+            <pre className="inbox-approval-request">{approvalText(approval.permission).body}</pre>
           </div>
         ) : (
           alert.detail && <span className="inbox-item-detail">{alert.detail}</span>

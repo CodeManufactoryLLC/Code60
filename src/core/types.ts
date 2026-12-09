@@ -51,6 +51,8 @@ export interface PendingPermission {
   toolCallId: string;
   title: string;
   kind: ToolKind;
+  /** The script of a Code Mode call. Absent for other requests and after a restart. */
+  script?: string | undefined;
 }
 
 /** What the CLI renders for one run. */

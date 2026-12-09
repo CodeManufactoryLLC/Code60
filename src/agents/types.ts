@@ -50,6 +50,11 @@ export interface PermissionRequest {
   kind: ToolKind;
   /** Structured adapter-reported MCP attribution, never inferred from free-text titles. */
   mcp?: { server?: string; tool?: string } | undefined;
+  /**
+   * The script of a Code Mode call, for the person asked to approve it. Held in memory only:
+   * it is never saved with the run or written to a log (`SEC-4.6.7`).
+   */
+  script?: string | undefined;
   /** The choices the agent offered, recorded for review; only "once" options are ever picked. */
   options?: readonly PermissionOption[];
 }

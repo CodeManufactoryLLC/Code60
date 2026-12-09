@@ -11,6 +11,8 @@ import {
 } from "@agentclientprotocol/sdk";
 import {
   ACP_PROTOCOL_VERSIONS,
+  CODE_MODE_EXECUTE_TOOL,
+  CODE_MODE_LIMITS,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
@@ -132,6 +134,8 @@ interface KnownToolCall {
   kind: ToolKind;
   status: string;
   mcp?: { server?: string } | undefined;
+  /** A Code Mode script, kept for its permission request; omitted from RunEvents. */
+  script?: string | undefined;
   /** Internal structured MCP tool name for permission matching; omitted from RunEvents. */
   mcpTool?: string | undefined;
 }
@@ -173,6 +177,19 @@ function mcpAttribution(update: {
   }
   // A corrected programmatic name can explicitly replace earlier attribution.
   return typeof name === "string" ? { mcp: undefined, mcpTool: undefined } : undefined;
+}
+
+/**
+ * The script of a Code Mode call, so the person asked to approve it can read what it will do.
+ * It is the only tool argument a permission request carries, and it is never written to a
+ * record or a log (`SEC-4.6.7`).
+ */
+function scriptOf(tool: string | undefined, rawInput: unknown): string | undefined {
+  if (tool !== CODE_MODE_EXECUTE_TOOL) return undefined;
+  const code = object(rawInput).code;
+  return typeof code === "string" && code.length > 0
+    ? code.slice(0, CODE_MODE_LIMITS.scriptBytes)
+    : undefined;
 }
 
 /** Upper bound on one raw update's stored JSON text, in UTF-8 bytes. */
@@ -221,8 +238,10 @@ export function mapUpdate(
       };
       if (call.mcp === undefined) delete call.mcp;
       if (call.mcpTool === undefined) delete call.mcpTool;
+      const script = scriptOf(call.mcpTool, update.rawInput);
+      if (script !== undefined) call.script = script;
       toolCalls.set(update.toolCallId, call);
-      const { mcpTool: _tool, ...emitted } = call;
+      const { mcpTool: _tool, script: _script, ...emitted } = call;
       return { type: "toolCall", toolCallId: update.toolCallId, ...emitted };
     }
     case "tool_call_update": {
@@ -237,8 +256,12 @@ export function mapUpdate(
       };
       if (call.mcp === undefined) delete call.mcp;
       if (call.mcpTool === undefined) delete call.mcpTool;
+      const script =
+        scriptOf(call.mcpTool, update.rawInput) ??
+        (call.mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
+      if (script !== undefined) call.script = script;
       toolCalls.set(update.toolCallId, call);
-      const { mcpTool: _tool, ...emitted } = call;
+      const { mcpTool: _tool, script: _script, ...emitted } = call;
       return { type: "toolCall", toolCallId: update.toolCallId, ...emitted };
     }
     default:
@@ -440,6 +463,10 @@ async function connectSession(
                 ...(mcpTool === undefined ? {} : { tool: mcpTool }),
               }
             : undefined;
+        // A request names its script itself, or the tool call it follows did.
+        const script =
+          scriptOf(mcpTool, toolCall.rawInput) ??
+          (mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
         const answer = await new Promise<PermissionAnswer | undefined>((resolve, reject) => {
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
           (permissionHandler as PermissionHandler)(
@@ -448,6 +475,7 @@ async function connectSession(
               title: toolCall.title ?? known?.title ?? toolCall.toolCallId,
               kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
+              ...(script === undefined ? {} : { script }),
               options: params.options.map((option) => ({
                 optionId: option.optionId,
                 name: option.name,
