@@ -11,6 +11,7 @@ import {
   type FactoryIdentity,
   type FactoryItem,
   type FactoryReview,
+  factoryProtectedPath,
   isFactoryColumn,
   PROJECT_TASK_COLUMN_LIMIT,
   PROJECT_TASK_LIMIT,
@@ -75,6 +76,9 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
   waiting: "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
 };
 
+/** How long after a merge was accepted the pull request may still read as open and unqueued. */
+const MERGE_SETTLE_MS = 120_000;
+
 const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The repair failed. Open Workflows to see why.",
   cancelled: "The repair was cancelled.",
@@ -125,7 +129,13 @@ export class HostFactory {
         for (const item of factory
           .items(project)
           .filter((entry) => entry.building || entry.stage)) {
-          const { stage: _stage, repairing, commenting: _commenting, ...rest } = item;
+          const {
+            stage: _stage,
+            repairing,
+            commenting: _commenting,
+            merging: _merging,
+            ...rest
+          } = item;
           factory.saveItem(
             project,
             { ...rest, building: false, note: "Stopped: the Factory was turned off." },
@@ -195,11 +205,11 @@ export class HostFactory {
     // Read before this step's changes: a pull request opened now is reviewed at the next step.
     for (const item of reviewing) await this.reviewStep(project, item, builds);
     if (!this.factory().state(project).enabled) return;
-    // One task at a time, until its review ends.
+    // One task at a time, until its review ends. A merge and its build need no checkout.
     if (
       this.factory()
         .items(project)
-        .some((entry) => entry.building || entry.stage)
+        .some((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
     )
       return;
     await this.startNext(project, builds);
@@ -325,6 +335,7 @@ export class HostFactory {
       stage: undefined,
       repairing: false,
       commenting: false,
+      merging: false,
       ...patch,
       note: note.slice(0, FACTORY_LIMITS.note),
     });
@@ -339,18 +350,22 @@ export class HostFactory {
     item: FactoryItem,
     builds: FactoryBuilds,
   ): Promise<void> {
-    if (this.task(project, item.taskId)?.status !== "factory-review") {
+    const column = item.stage === "deploy" ? "factory-deploying" : "factory-review";
+    if (this.task(project, item.taskId)?.status !== column) {
       if (item.repairing) await this.cancel(item);
       await this.change(project, item.taskId, null, {
         stage: undefined,
         repairing: false,
         commenting: false,
-        note: "Stopped: the task was moved out of In review.",
+        merging: false,
+        note: `Stopped: the task was moved out of ${item.stage === "deploy" ? "Deploying" : "In review"}.`,
       });
       return;
     }
     if (!this.factory().state(project).enabled) return;
-    if (item.stage === "review") await this.review(project, item, builds);
+    if (item.stage === "merge") await this.merge(project, item, builds);
+    else if (item.stage === "deploy") await this.followBuild(project, item, builds);
+    else if (item.stage === "review") await this.review(project, item, builds);
     else if (item.repairing) await this.followRepair(project, item, builds);
     else await this.startRepair(project, item, builds);
   }
@@ -422,7 +437,8 @@ export class HostFactory {
     const short = commit.slice(0, 7);
     if (review.decision === "approve") {
       await this.change(project, taskId, "factory-review", {
-        stage: undefined,
+        stage: "merge",
+        startedAt: this.ports.now(),
         reviews,
         approvedCommit: commit,
         findings: undefined,
@@ -570,6 +586,227 @@ export class HostFactory {
     });
   }
 
+  /**
+   * One step toward the merge of an approved pull request (SEC-4.5.12). The Factory merges only
+   * when its setting says so, the pull request is still at the commit the reviewer approved, no
+   * protected path changed (SEC-4.5.13) and every check on that commit passed. It asks GitHub at
+   * most once, and whatever it cannot tell ends in Needs attention. A merge a person makes is
+   * followed in the same way.
+   */
+  private async merge(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
+    const { taskId, pull, approvedCommit } = item;
+    const at = this.ports.now();
+    const settings = this.factory().state(project).settings;
+    const sent = (entry: Omit<Sent, "at">): Sent[] =>
+      [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
+    if (!pull || !approvedCommit) {
+      await this.attention(project, taskId, "The pull request or its review is gone.");
+      return;
+    }
+    const record = { kind: "merge", commit: approvedCommit, number: pull } as const;
+    if (item.merging) {
+      // Code60 stopped between asking and the answer. It never asks twice.
+      await this.attention(
+        project,
+        taskId,
+        `Code60 stopped while it merged pull request ${pull}, so it may or may not be merged. Look on GitHub.`,
+        { sent: sent({ ...record, outcome: "unknown" }) },
+      );
+      return;
+    }
+    const wait = (note: string) =>
+      note === item.note
+        ? Promise.resolve()
+        : this.change(project, taskId, "factory-review", { note });
+    let state: Awaited<ReturnType<FactoryBuilds["pull"]>>;
+    try {
+      state = await builds.pull(project, pull);
+    } catch (error) {
+      await wait(
+        `Waiting: GitHub could not be read. ${message(error)}`.slice(0, FACTORY_LIMITS.note),
+      );
+      return;
+    }
+    if (state.state === "merged") {
+      if (!state.mergeCommit) return;
+      await this.change(project, taskId, "factory-deploying", {
+        stage: "deploy",
+        startedAt: at,
+        mergeCommit: state.mergeCommit,
+        note: `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
+      });
+      return;
+    }
+    if (state.state === "closed") {
+      await this.attention(project, taskId, `Pull request ${pull} was closed without a merge.`);
+      return;
+    }
+    if (state.inQueue) {
+      await wait(`Pull request ${pull} is in the merge queue.`);
+      return;
+    }
+    if (item.mergeAsked) {
+      // GitHub may take a moment to show a merge or a queue entry it just accepted.
+      if (Date.parse(at) - Date.parse(item.startedAt ?? at) < MERGE_SETTLE_MS) return;
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} left the merge queue without a merge. Look on GitHub.`,
+      );
+      return;
+    }
+    if (state.head !== approvedCommit) {
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} changed after the reviewer approved commit ${approvedCommit.slice(0, 7)}, so it was not merged.`,
+      );
+      return;
+    }
+    if (!settings.autoMerge) {
+      await wait(
+        `The reviewer approved commit ${approvedCommit.slice(0, 7)}. Waiting for a person to merge pull request ${pull}.`,
+      );
+      return;
+    }
+    let held: string | undefined;
+    try {
+      const paths = await builds.paths(
+        item.workflowId ?? "",
+        item.buildWorkflowId ?? item.workflowId ?? "",
+        approvedCommit,
+      );
+      held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
+    } catch (error) {
+      await this.attention(
+        project,
+        taskId,
+        `Code60 could not list what pull request ${pull} changes, so it was not merged. ${message(error)}`,
+      );
+      return;
+    }
+    if (held !== undefined) {
+      await wait(
+        `Pull request ${pull} changes a protected path (${held.slice(0, 200)}). Only a person may merge it.`,
+      );
+      return;
+    }
+    const limit = settings.maxMinutes;
+    const late = Date.parse(at) - Date.parse(item.startedAt ?? at) > limit * 60_000;
+    if (state.checks === "failure") {
+      await this.attention(
+        project,
+        taskId,
+        `A check failed on the approved commit of pull request ${pull}, so it was not merged.`,
+      );
+      return;
+    }
+    if (state.checks === "pending" || (state.checks === "none" && settings.requireChecks)) {
+      if (late)
+        await this.attention(
+          project,
+          taskId,
+          `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
+        );
+      else await wait(`Approved. Waiting for the checks of pull request ${pull}.`);
+      return;
+    }
+    // Saved before GitHub is asked, so a restart in between does not ask again.
+    await this.change(project, taskId, "factory-review", { merging: true });
+    const answer = await builds.merge(project, {
+      number: pull,
+      head: approvedCommit,
+      method: settings.mergeMethod,
+      requireChecks: settings.requireChecks,
+    });
+    if (answer.outcome === "refused") {
+      // Nothing was sent: the next step reads the pull request again.
+      await this.change(project, taskId, "factory-review", {
+        merging: false,
+        note: `Not merged yet. ${answer.reason}`.slice(0, FACTORY_LIMITS.note),
+      });
+      return;
+    }
+    if (!("reason" in answer)) {
+      await this.change(project, taskId, "factory-review", {
+        merging: false,
+        mergeAsked: true,
+        startedAt: at,
+        sent: sent({ ...record, outcome: "done" }),
+        note:
+          answer.outcome === "queued"
+            ? `Pull request ${pull} was added to the merge queue.`
+            : `Pull request ${pull} was merged.`,
+      });
+      return;
+    }
+    await this.attention(
+      project,
+      taskId,
+      answer.outcome === "unknown"
+        ? `GitHub did not answer when Code60 merged pull request ${pull}, so it may or may not be merged. Look on GitHub.`
+        : `Pull request ${pull} was not merged. ${answer.reason} Branch protection may need a person.`,
+      { sent: sent({ ...record, outcome: answer.outcome }) },
+    );
+  }
+
+  /**
+   * Reads the checks of the merge commit until they end (SEC-4.5.14). The Factory only reads
+   * here: a failed build moves the task to Needs attention and nothing is reverted or pushed.
+   */
+  private async followBuild(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<void> {
+    const { taskId, mergeCommit } = item;
+    if (!mergeCommit) {
+      await this.attention(project, taskId, "The merge commit of this task is gone.");
+      return;
+    }
+    const short = mergeCommit.slice(0, 7);
+    const settings = this.factory().state(project).settings;
+    const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
+    let checks: Awaited<ReturnType<FactoryBuilds["checks"]>>;
+    try {
+      checks = await builds.checks(project, mergeCommit);
+    } catch {
+      // A read is safe to repeat at the next step, within the limit below.
+      checks = "pending";
+    }
+    const quiet =
+      checks === "none" &&
+      !settings.requireChecks &&
+      elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
+    if (checks === "success" || quiet) {
+      const done = this.tasks()
+        .projectColumns(project)
+        .some((column) => column.id === "done");
+      await this.change(project, taskId, done ? "done" : null, {
+        stage: undefined,
+        note:
+          checks === "success"
+            ? `Merged as ${short}, and its checks passed.`
+            : `Merged as ${short}. No check ran on it.`,
+      });
+      return;
+    }
+    if (checks === "failure") {
+      await this.attention(
+        project,
+        taskId,
+        `A check failed on the merge commit ${short}. The Factory reverted nothing: this needs a person.`,
+      );
+      return;
+    }
+    if (elapsed > settings.maxMinutes * 60_000)
+      await this.attention(
+        project,
+        taskId,
+        `The checks of the merge commit ${short} did not finish within ${settings.maxMinutes} minutes.`,
+      );
+  }
+
   /** Starts a build for the first task in Queued whose spec is still approved as it was. */
   private async startNext(project: string, builds: FactoryBuilds): Promise<void> {
     const { settings, lastStartedAt } = this.factory().state(project);
@@ -636,6 +873,9 @@ export class HostFactory {
         findings: undefined,
         commenting: undefined,
         repairing: undefined,
+        merging: undefined,
+        mergeAsked: undefined,
+        mergeCommit: undefined,
       });
       try {
         const outcome = await builds.start({
@@ -679,7 +919,7 @@ export class HostFactory {
   private change(
     project: string,
     taskId: string,
-    status: FactoryColumnId | null,
+    status: FactoryColumnId | "done" | null,
     patch: Partial<FactoryItem>,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {

@@ -54,7 +54,40 @@ export interface FactoryBuilds {
   review(input: FactoryReviewInput): Promise<FactoryReview>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */
   comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
+  /** Every path `commit` changes against the commit the build `from` started at. */
+  paths(workflowId: string, from: string, commit: string): Promise<string[]>;
+  /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
+  pull(repository: string, number: number): Promise<FactoryPullRead>;
+  /**
+   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (SEC-4.5.12).
+   * `refused`: it was not ready, so nothing was sent. Never throws.
+   */
+  merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
+  /** The checks of one commit. Throws when GitHub cannot be read. */
+  checks(repository: string, commit: string): Promise<FactoryChecks>;
 }
+
+/** All checks of a commit together: `none` when nothing reported on it. */
+export type FactoryChecks = "success" | "failure" | "pending" | "none";
+
+export interface FactoryPullRead {
+  state: "open" | "closed" | "merged";
+  head: string;
+  inQueue: boolean;
+  mergeCommit: string | null;
+  checks: FactoryChecks;
+}
+
+export interface FactoryMerge {
+  number: number;
+  head: string;
+  method: "merge" | "squash" | "rebase";
+  requireChecks: boolean;
+}
+
+export type FactoryMergeOutcome =
+  | { outcome: "merged" | "queued" }
+  | { outcome: "refused" | "failed" | "unknown"; reason: string };
 
 export interface FactoryPush {
   repository: string;

@@ -21,7 +21,7 @@ import {
 type Loaded = { state: "loading" } | { state: "failed"; error: string } | { state: "ready" };
 
 const FIELDS: readonly {
-  key: Exclude<keyof SettingsDraft, "autoApprove">;
+  key: Exclude<keyof SettingsDraft, "autoApprove" | "autoMerge" | "requireChecks">;
   label: string;
   help: string;
 }[] = [
@@ -59,6 +59,16 @@ const FIELDS: readonly {
     key: "reviewNotes",
     label: "Notes for the reviewer",
     help: "Extra rules for the reviewer of every pull request, such as what a change must never touch. Leave empty for none.",
+  },
+  {
+    key: "mergeMethod",
+    label: "Merge method",
+    help: "squash, merge or rebase. A merge queue uses its own method.",
+  },
+  {
+    key: "protectedPaths",
+    label: "Protected paths",
+    help: "Paths only a person may merge a change to, separated by commas, such as db/migrations or *.lock. Always protected: .github, CODEOWNERS, SECURITY.md and CONSTITUTION.md.",
   },
 ];
 
@@ -111,6 +121,27 @@ export function FactorySettingsForm({
         No one answers a Factory build. With this off, every permission an agent asks for is denied,
         and most builds will fail. With it on, agents work without asking in the build's own
         worktree.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={draft.autoMerge}
+          onChange={(event) => setDraft({ ...draft, autoMerge: event.target.checked })}
+        />{" "}
+        Merge an approved pull request without asking
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={draft.requireChecks}
+          onChange={(event) => setDraft({ ...draft, requireChecks: event.target.checked })}
+        />{" "}
+        Merge only when at least one check ran on the approved commit
+      </label>
+      <p className="specs-note">
+        With merging off, an approved pull request waits for you. With it on, the Factory merges
+        when the pull request is still at the commit its reviewer approved, every check on that
+        commit passed and no protected path changed. It never bypasses branch protection.
       </p>
       {problem && <ErrorNotice message={problem} />}
       <div>

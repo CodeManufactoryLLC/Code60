@@ -202,6 +202,40 @@ export const githubFactoryPullSchema = z.strictObject({
 });
 export type GithubFactoryPull = z.infer<typeof githubFactoryPullSchema>;
 
+/** Where a Factory pull request stands on GitHub, read before a merge and after one. */
+export interface GithubFactoryPullState {
+  /** GitHub's own identifier of the pull request; only the merge queue call uses it. */
+  id: string;
+  state: "open" | "closed" | "merged";
+  /** The head commit and branch, and the branch it merges into. */
+  head: string;
+  branch: string;
+  base: string;
+  /** The base branch merges through a merge queue. */
+  queue: boolean;
+  inQueue: boolean;
+  /** The commit the merge made, once merged. */
+  mergeCommit: string | null;
+  /** Check runs and commit statuses of the head commit. */
+  checks: GithubChecks;
+}
+
+/** The merge the Factory asks for (SEC-4.5.12): one pull request it opened, at one commit. */
+export interface GithubFactoryMerge {
+  number: number;
+  /** The commit the reviewer approved; nothing else is merged. */
+  head: string;
+  method: "merge" | "squash" | "rebase";
+  /** Merge only when at least one check ran; without it, a commit with no checks may merge. */
+  requireChecks: boolean;
+}
+export interface GithubFactoryMergeResult extends GithubWriteResult {
+  /** The pull request was added to the merge queue instead of merged. */
+  queued: boolean;
+  /** Why nothing was sent, in fixed words, when the pull request was not ready. */
+  reason?: string;
+}
+
 /** A write from the GitHub page, to one open project's repository by opaque identity (SEC-4.5.8). */
 const writeRequest = z.strictObject({
   projectId: z.string().uuid(),

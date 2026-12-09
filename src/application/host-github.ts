@@ -1,8 +1,12 @@
 import { basename } from "node:path";
 import type {
+  GithubChecks,
   GithubConnectionAction,
   GithubConnectionState,
+  GithubFactoryMerge,
+  GithubFactoryMergeResult,
   GithubFactoryPull,
+  GithubFactoryPullState,
   GithubOverview,
   GithubOverviewRequest,
   GithubRepositories,
@@ -144,6 +148,31 @@ export class HostGithub {
       }
       return commit;
     });
+  }
+
+  /** The Factory's reads and its merge, for the open project at `directory` (SEC-4.5.12). */
+  async factoryPull(directory: string, number: number): Promise<GithubFactoryPullState> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryPull(directory, number),
+    );
+  }
+
+  async factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryCommitChecks(directory, commit),
+    );
+  }
+
+  async factoryMerge(
+    directory: string,
+    merge: GithubFactoryMerge,
+  ): Promise<GithubFactoryMergeResult> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryMerge(directory, merge),
+    );
   }
 
   /**

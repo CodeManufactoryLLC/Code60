@@ -6,7 +6,11 @@ import {
   HelperDirectory,
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
-import { FACTORY_REVIEW_DIFF_LIMIT } from "../contracts/index.js";
+import {
+  FACTORY_REVIEW_DIFF_LIMIT,
+  type GithubChecks,
+  type GithubFactoryPullState,
+} from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
@@ -18,6 +22,12 @@ export interface FactoryDelivery {
     body: string,
   ): Promise<{ done: boolean; uncertain: boolean }>;
   review: FactoryBuilds["review"];
+  factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
+  factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks>;
+  factoryMerge(
+    directory: string,
+    merge: Parameters<FactoryBuilds["merge"]>[1],
+  ): Promise<{ done: boolean; uncertain: boolean; queued: boolean; reason?: string }>;
   openFactoryPullRequest(
     directory: string,
     pull: Parameters<FactoryBuilds["openPullRequest"]>[1],
@@ -39,6 +49,7 @@ export function factoryBuilds(
     | "cancelScheduled"
     | "commitScheduled"
     | "readScheduledDiffFrom"
+    | "readScheduledPathsFrom"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
@@ -57,6 +68,33 @@ export function factoryBuilds(
       return { text, truncated, head };
     },
     review: (input) => delivery.review(input),
+    paths: (workflowId, from, commit) => workflows.readScheduledPathsFrom(workflowId, from, commit),
+    pull: async (repository, number) => {
+      const pull = await delivery.factoryPull(repository, number);
+      return {
+        state: pull.state,
+        head: pull.head,
+        inQueue: pull.inQueue,
+        mergeCommit: pull.mergeCommit,
+        checks: pull.checks.state,
+      };
+    },
+    checks: async (repository, commit) =>
+      (await delivery.factoryCommitChecks(repository, commit)).state,
+    merge: async (repository, merge) => {
+      try {
+        const result = await delivery.factoryMerge(repository, merge);
+        if (result.done) return { outcome: result.queued ? "queued" : "merged" };
+        if (result.reason) return { outcome: "refused", reason: result.reason };
+        return result.uncertain
+          ? { outcome: "unknown", reason: "GitHub did not answer." }
+          : { outcome: "failed", reason: "GitHub refused the merge." };
+      } catch (error) {
+        // Thrown before anything was sent: the token, the repository or the read of the pull request.
+        const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
+        return { outcome: "refused", reason };
+      }
+    },
     comment: async (repository, pull, body) => {
       try {
         const result = await delivery.commentFactoryPullRequest(repository, pull, body);

@@ -484,6 +484,9 @@ export async function startGateway(options: GatewayOptions = {}) {
       commentFactoryPullRequest: (...input) =>
         application.githubPage.commentFactoryPullRequest(...input),
       review: factoryReviewer.review,
+      factoryPull: (...input) => application.githubPage.factoryPull(...input),
+      factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
+      factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
     }),
   );
   let stopFactoryLoop = () => {};

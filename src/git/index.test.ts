@@ -37,6 +37,28 @@ afterEach(async () => {
 describe("git", () => {
   const g = createGit();
 
+  it("lists every path between two commits, with both names of a renamed file (SEC-4.5.13)", async () => {
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    await mkdir(join(repo, ".github"));
+    git(repo, "mv", "a.txt", ".github/a.txt");
+    await writeFile(join(repo, "b.txt"), "changed\n");
+    await writeFile(join(repo, "new file.txt"), "new\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "Change");
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    expect((await g.changedPaths?.(repo, base, head))?.sort()).toEqual([
+      ".github/a.txt",
+      "a.txt",
+      "b.txt",
+      "new file.txt",
+    ]);
+    expect(await g.changedPaths?.(repo, head, head)).toEqual([]);
+    for (const revision of ["HEAD", "--output=/tmp/x", "main"])
+      await expect(g.changedPaths?.(repo, base, revision)).rejects.toThrow(
+        "A full commit hash is required",
+      );
+  });
+
   describe("the Factory's push (SEC-4.5.11)", () => {
     const branch = "code60/factory-01900000-0000-4000-8000-000000000001";
     let origin: string;

@@ -46,9 +46,11 @@ export const FACTORY_STEPS: readonly string[] = [
   "When you approve the last step, the task moves to Queued. A later change to the spec moves it back to Spec.",
   "On its schedule the Factory builds the first task in Queued in a worktree of its own, one task at a time. The task waits in Building.",
   "A finished build is pushed to origin with your own Git sign-in, and the Factory opens its pull request on GitHub. The task then waits in In review.",
-  "A reviewer that Code60 runs reads the change against the spec. If it asks for changes, the Factory posts them on the pull request, fixes them, pushes again and has it reviewed again, up to the limit you set. An approved task stays in In review; the Factory does not merge yet.",
+  "A reviewer that Code60 runs reads the change against the spec. If it asks for changes, the Factory posts them on the pull request, fixes them, pushes again and has it reviewed again, up to the limit you set.",
+  "An approved task waits in In review for its merge. With merging on, the Factory merges the pull request when every check passed on the approved commit and no protected path changed; otherwise it waits for you to merge.",
+  "After the merge the task waits in Deploying while the Factory reads the checks of the merge commit. When they pass it moves to Done. The Factory never reverts or deploys anything itself.",
   "A build that fails, is stopped, takes too long or cannot be sent moves the task to Needs attention with the reason.",
-  "To stop a build, move its task out of Building; to stop a review or a repair, move it out of In review. To build a task in Needs attention again, choose Write spec on it.",
+  "To stop a build, move its task out of Building; to stop a review, a repair or a merge, move it out of In review. To build a task in Needs attention again, choose Write spec on it.",
 ];
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
@@ -60,7 +62,11 @@ export interface SettingsDraft {
   maxAttempts: string;
   maxReviews: string;
   reviewNotes: string;
+  mergeMethod: string;
+  protectedPaths: string;
   autoApprove: boolean;
+  autoMerge: boolean;
+  requireChecks: boolean;
 }
 
 export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
@@ -71,7 +77,11 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   maxAttempts: String(settings.maxAttempts),
   maxReviews: String(settings.maxReviews),
   reviewNotes: settings.reviewNotes,
+  mergeMethod: settings.mergeMethod,
+  protectedPaths: settings.protectedPaths,
   autoApprove: settings.autoApprove,
+  autoMerge: settings.autoMerge,
+  requireChecks: settings.requireChecks,
 });
 
 const whole = (text: string, label: string, max: number): number | string => {
@@ -105,7 +115,17 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | string {
   const reviewNotes = draft.reviewNotes.trim();
   if (reviewNotes.length > FACTORY_LIMITS.reviewNotes)
     return `The notes for the reviewer can have at most ${FACTORY_LIMITS.reviewNotes} characters.`;
+  const mergeMethod = draft.mergeMethod.trim().toLowerCase();
+  if (mergeMethod !== "squash" && mergeMethod !== "merge" && mergeMethod !== "rebase")
+    return "The merge method must be squash, merge or rebase.";
+  const protectedPaths = draft.protectedPaths.trim();
+  if (protectedPaths.length > FACTORY_LIMITS.protectedPaths)
+    return `The protected paths can have at most ${FACTORY_LIMITS.protectedPaths} characters.`;
   return {
+    mergeMethod,
+    protectedPaths,
+    autoMerge: draft.autoMerge,
+    requireChecks: draft.requireChecks,
     baseBranch,
     checkCommand,
     everyMinutes,

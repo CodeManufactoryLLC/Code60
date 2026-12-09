@@ -124,8 +124,8 @@ Rules that block this today:
 
 ## 4. Verification and code boundaries
 
-- `SEC-2.3.1` to `SEC-2.3.8`, `SEC-4.5.11` and the pull request and comment parts of `SEC-4.5.4` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `test/factory-delivery.test.ts`, `test/factory-review.test.ts`, `src/git/index.test.ts`, `test/github-service.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
-- The draft rules `SEC-4.5.12` to `SEC-4.5.14` and the rest of `SEC-4.5.4` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
+- `SEC-2.3.1` to `SEC-2.3.8`, `SEC-4.5.11` to `SEC-4.5.14` and the Factory parts of `SEC-4.5.4` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `test/factory-delivery.test.ts`, `test/factory-review.test.ts`, `test/factory-merge.test.ts`, `src/git/index.test.ts`, `test/github-service.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
+- What is left of draft rule 1 (approving a configuration that a chat drafted) lands with the Factory chat page (`CON-4.1.3`).
 - The Factory is a first-party plugin (`KB-ARCH-016`). `test/boundaries.test.ts` keeps it from importing the GitHub integration; it uses host ports that return parsed results and never the token.
 - A fake GitHub server and a local bare repository as `origin` drive hermetic tests (`TEST-1.5` to `TEST-1.7`); no test reaches GitHub.
 - The Factory assistant and reviewer prompts are catalogued with evals and committed records (`EVAL-*`).

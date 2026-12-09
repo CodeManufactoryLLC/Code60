@@ -20,8 +20,12 @@ import {
 import type {
   FactoryBuildStart,
   FactoryBuildState,
+  FactoryChecks,
+  FactoryMerge,
+  FactoryMergeOutcome,
   FactoryPull,
   FactoryPullOutcome,
+  FactoryPullRead,
   FactoryPush,
 } from "./builds.js";
 
@@ -172,6 +176,10 @@ const settings: FactorySettings = {
   autoApprove: false,
   maxReviews: 3,
   reviewNotes: "",
+  autoMerge: false,
+  mergeMethod: "squash",
+  requireChecks: true,
+  protectedPaths: "",
 };
 
 describe("Factory", () => {
@@ -512,6 +520,14 @@ async function building(saved?: Partial<FactorySettings>) {
   const { plugins, factory, turnOn, addTask } = context;
   const states = new Map<string, FactoryBuildState>();
   const started: FactoryBuildStart[] = [];
+  /** The pull request as the fake GitHub has it; a test changes it in place. */
+  const github: FactoryPullRead = {
+    state: "open",
+    head: COMMIT,
+    inQueue: false,
+    mergeCommit: null,
+    checks: "success",
+  };
   const builds = {
     start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy"> => {
       started.push(input);
@@ -537,6 +553,16 @@ async function building(saved?: Partial<FactorySettings>) {
     ),
     comment: vi.fn(
       async (_repository: string, _pull: number, _body: string): Promise<Outcome> => "done",
+    ),
+    paths: vi.fn(async (_workflowId: string, _from: string, _commit: string) => ["inbox.ts"]),
+    pull: vi.fn(async (_repository: string, _number: number): Promise<FactoryPullRead> => github),
+    merge: vi.fn(
+      async (_repository: string, _merge: FactoryMerge): Promise<FactoryMergeOutcome> => ({
+        outcome: "merged",
+      }),
+    ),
+    checks: vi.fn(
+      async (_repository: string, _commit: string): Promise<FactoryChecks> => "success",
     ),
     openPullRequest: vi.fn(
       async (_repository: string, _pull: FactoryPull): Promise<FactoryPullOutcome> => ({
@@ -571,7 +597,7 @@ async function building(saved?: Partial<FactorySettings>) {
     if (!last) throw new Error("Nothing was started");
     states.set(last.workflowId, state);
   };
-  return { ...context, builds, started, queue, tick, item, finish };
+  return { ...context, builds, started, github, queue, tick, item, finish };
 }
 
 describe("Factory tick", () => {
@@ -840,6 +866,10 @@ describe("Factory tick", () => {
       diff: vi.fn(),
       review: vi.fn(),
       comment: vi.fn(),
+      paths: vi.fn(),
+      pull: vi.fn(),
+      merge: vi.fn(),
+      checks: vi.fn(),
     });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
@@ -1038,11 +1068,15 @@ describe("Factory review and repair", () => {
       reviews: 1,
       note: `The reviewer approved commit ${COMMIT.slice(0, 7)}. It does what the spec asks.`,
     });
-    expect(approved).not.toHaveProperty("stage");
-    // Approval ends the Factory's work on the task for now: nothing is posted or merged.
+    expect(approved).toMatchObject({ stage: "merge" });
+    // Merging is off unless a person turns it on: the Factory waits, and posts and merges nothing.
     await tick();
     expect(builds.review).toHaveBeenCalledOnce();
     expect(builds.comment).not.toHaveBeenCalled();
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect((await item(task.id))?.note).toBe(
+      `The reviewer approved commit ${COMMIT.slice(0, 7)}. Waiting for a person to merge pull request 12.`,
+    );
   });
 
   it("posts the findings once, repairs on a branch from the last commit, pushes and reviews again", async () => {
@@ -1286,6 +1320,354 @@ describe("Factory review and repair", () => {
     expect((await broken.item(broken.task.id))?.note).toBe(
       "The repair could not start. Connect a verified provider first.",
     );
+  });
+});
+
+describe("Factory merge and build", () => {
+  const MERGED = "e".repeat(40);
+  /** A task whose pull request the reviewer approved, with merging on unless a test says so. */
+  const approved = async (saved: Partial<FactorySettings> = {}) => {
+    const context = await building({ autoMerge: true, ...saved });
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    for (let step = 0; step < 3; step++) await context.tick();
+    expect(await context.item(task.id)).toMatchObject({ stage: "merge", approvedCommit: COMMIT });
+    const place = async (status: string) => {
+      const card = taskNamed(
+        await context.plugins.invoke("tasks", "list", identity),
+        "Inbox alerts",
+      );
+      await context.plugins.invoke("tasks", "place", {
+        ...identity,
+        id: card.id,
+        revision: card.revision,
+        status,
+        index: 0,
+      });
+    };
+    return { ...context, task, place };
+  };
+  const merge = { kind: "merge", commit: COMMIT, number: 12, at: expect.any(String) };
+
+  it("merges the approved commit once, then follows the merge commit to Done (SEC-4.5.12, SEC-4.5.14)", async () => {
+    const { builds, started, github, tick, item, statusOf, task } = await approved({
+      mergeMethod: "rebase",
+    });
+    await tick();
+    const build = started[0]?.workflowId;
+    expect(builds.paths).toHaveBeenCalledExactlyOnceWith(build, build, COMMIT);
+    expect(builds.merge).toHaveBeenCalledExactlyOnceWith("/repo", {
+      number: 12,
+      head: COMMIT,
+      method: "rebase",
+      requireChecks: true,
+    });
+    expect(await statusOf(task.id)).toBe("factory-review");
+    const asked = await item(task.id);
+    expect(asked).toMatchObject({ mergeAsked: true, note: "Pull request 12 was merged." });
+    expect(asked).not.toHaveProperty("merging");
+    expect(asked?.sent?.at(-1)).toEqual({ ...merge, outcome: "done" });
+
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    builds.checks.mockResolvedValueOnce("pending");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    expect(await item(task.id)).toMatchObject({ stage: "deploy", mergeCommit: MERGED });
+    expect(builds.checks).not.toHaveBeenCalled();
+
+    await tick();
+    expect(builds.checks).toHaveBeenCalledExactlyOnceWith("/repo", MERGED);
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    const done = await item(task.id);
+    expect(done?.note).toBe(`Merged as ${MERGED.slice(0, 7)}, and its checks passed.`);
+    expect(done).not.toHaveProperty("stage");
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect(builds.checks).toHaveBeenCalledTimes(2);
+  });
+
+  it("builds the next task while an approved one waits for its merge", async () => {
+    const { started, queue, tick, wait, statusOf, task } = await approved({ autoMerge: false });
+    const next = await queue("Dark mode");
+    wait(20);
+    await tick();
+    expect(started.at(-1)?.taskId).toBe(next.id);
+    expect(await statusOf(task.id)).toBe("factory-review");
+  });
+
+  it("follows a merge a person made, also with merging off", async () => {
+    const { builds, github, tick, statusOf, task } = await approved({ autoMerge: false });
+    await tick();
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect(builds.paths).not.toHaveBeenCalled();
+    Object.assign(github, { state: "merged", mergeCommit: MERGED, head: "f".repeat(40) });
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    expect(builds.merge).not.toHaveBeenCalled();
+  });
+
+  it("does not merge a head that moved, a closed pull request or a failed check (SEC-4.5.12)", async () => {
+    for (const [change, note] of [
+      [
+        { head: "f".repeat(40) },
+        `Pull request 12 changed after the reviewer approved commit ${COMMIT.slice(0, 7)}, so it was not merged.`,
+      ],
+      [{ state: "closed" }, "Pull request 12 was closed without a merge."],
+      [
+        { checks: "failure" },
+        "A check failed on the approved commit of pull request 12, so it was not merged.",
+      ],
+    ] as const) {
+      const { builds, github, tick, item, statusOf, task } = await approved();
+      Object.assign(github, change);
+      await tick();
+      expect(builds.merge).not.toHaveBeenCalled();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      const stopped = await item(task.id);
+      expect(stopped?.note).toBe(note);
+      expect(stopped).not.toHaveProperty("stage");
+      expect(stopped?.sent?.some((entry) => entry.kind === "merge")).toBe(false);
+    }
+  });
+
+  it("waits for pending or missing checks, up to the saved limit (SEC-2.3.4)", async () => {
+    for (const checks of ["pending", "none"] as const) {
+      const { builds, github, tick, wait, item, statusOf, task } = await approved({
+        maxMinutes: 30,
+      });
+      github.checks = checks;
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-review");
+      expect((await item(task.id))?.note).toBe(
+        "Approved. Waiting for the checks of pull request 12.",
+      );
+      wait(31);
+      await tick();
+      expect(builds.merge).not.toHaveBeenCalled();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      expect((await item(task.id))?.note).toBe(
+        "The checks of pull request 12 did not pass within 30 minutes, so it was not merged.",
+      );
+    }
+    // A person may save that a repository has no checks.
+    const { builds, github, tick } = await approved({ requireChecks: false });
+    github.checks = "none";
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a change to a protected path for a person (SEC-4.5.13)", async () => {
+    for (const [path, saved] of [
+      [".github/workflows/ci.yml", ""],
+      ["docs/CODEOWNERS", ""],
+      ["security.md", ""],
+      ["CONSTITUTION.md", ""],
+      ["db/migrations/0007.sql", "*.lock, db/migrations"],
+    ] as const) {
+      const { builds, github, tick, item, statusOf, task } = await approved({
+        protectedPaths: saved,
+      });
+      builds.paths.mockResolvedValue(["inbox.ts", path]);
+      await tick();
+      await tick();
+      expect(builds.merge).not.toHaveBeenCalled();
+      expect(await statusOf(task.id)).toBe("factory-review");
+      expect((await item(task.id))?.note).toBe(
+        `Pull request 12 changes a protected path (${path}). Only a person may merge it.`,
+      );
+      // The person merges it; the Factory follows the build.
+      Object.assign(github, { state: "merged", mergeCommit: MERGED });
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-deploying");
+    }
+    const { builds, tick, item, statusOf, task } = await approved();
+    builds.paths.mockRejectedValueOnce(new Error("Unknown workflow"));
+    await tick();
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toContain("could not list what pull request 12 changes");
+  });
+
+  it("asks again after a refusal that sent nothing, and waits while GitHub cannot be read", async () => {
+    const { builds, tick, item, statusOf, task } = await approved();
+    builds.pull.mockRejectedValueOnce(new Error("GitHub rate limit reached."));
+    await tick();
+    expect((await item(task.id))?.note).toBe(
+      "Waiting: GitHub could not be read. GitHub rate limit reached.",
+    );
+    builds.merge.mockResolvedValueOnce({
+      outcome: "refused",
+      reason: "Not every check on the approved commit has passed.",
+    });
+    await tick();
+    const refused = await item(task.id);
+    expect(refused?.note).toBe(
+      "Not merged yet. Not every check on the approved commit has passed.",
+    );
+    expect(refused).not.toHaveProperty("merging");
+    expect(refused).not.toHaveProperty("mergeAsked");
+    await tick();
+    expect(builds.merge).toHaveBeenCalledTimes(2);
+    expect(await statusOf(task.id)).toBe("factory-review");
+  });
+
+  it("reports a refused merge and an unanswered one, and never asks twice (SEC-2.3.8)", async () => {
+    for (const [outcome, note] of [
+      [
+        "failed",
+        "Pull request 12 was not merged. GitHub refused the merge. Branch protection may need a person.",
+      ],
+      [
+        "unknown",
+        "GitHub did not answer when Code60 merged pull request 12, so it may or may not be merged. Look on GitHub.",
+      ],
+    ] as const) {
+      const { builds, tick, item, statusOf, task } = await approved();
+      builds.merge.mockResolvedValueOnce({ outcome, reason: "GitHub refused the merge." });
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      const stopped = await item(task.id);
+      expect(stopped?.note).toBe(note);
+      expect(stopped?.sent?.at(-1)).toEqual({ ...merge, outcome });
+      await tick();
+      expect(builds.merge).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("does not ask twice when Code60 stopped between the merge and the answer", async () => {
+    const { builds, tick, item, statusOf, task } = await approved();
+    // The answer never arrives: Code60 stops here and starts again.
+    builds.merge.mockImplementationOnce(() => Promise.reject(new Error("Code60 is closing")));
+    await tick();
+    expect(await item(task.id)).toMatchObject({ merging: true });
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const stopped = await item(task.id);
+    expect(stopped?.note).toBe(
+      "Code60 stopped while it merged pull request 12, so it may or may not be merged. Look on GitHub.",
+    );
+    expect(stopped?.sent?.at(-1)).toEqual({ ...merge, outcome: "unknown" });
+  });
+
+  it("waits in the merge queue, and reports a pull request the queue dropped", async () => {
+    const { builds, github, tick, wait, item, statusOf, task } = await approved();
+    builds.merge.mockResolvedValueOnce({ outcome: "queued" });
+    await tick();
+    expect((await item(task.id))?.note).toBe("Pull request 12 was added to the merge queue.");
+    // GitHub may not show the entry at once.
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    github.inQueue = true;
+    wait(10);
+    await tick();
+    expect((await item(task.id))?.note).toBe("Pull request 12 is in the merge queue.");
+    github.inQueue = false;
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toBe(
+      "Pull request 12 left the merge queue without a merge. Look on GitHub.",
+    );
+  });
+
+  it("sends nothing once a person stops it before the merge (SEC-2.3.7)", async () => {
+    const moved = await approved();
+    await moved.place("backlog");
+    await moved.tick();
+    expect(moved.builds.pull).not.toHaveBeenCalled();
+    expect(moved.builds.merge).not.toHaveBeenCalled();
+    const stopped = await moved.item(moved.task.id);
+    expect(stopped?.note).toBe("Stopped: the task was moved out of In review.");
+    expect(stopped).not.toHaveProperty("stage");
+
+    const off = await approved();
+    await off.plugins.invoke("factory", "setEnabled", {
+      ...identity,
+      enabled: false,
+      revision: (await off.factory()).revision,
+    });
+    await off.tick();
+    expect(off.builds.merge).not.toHaveBeenCalled();
+    expect(await off.item(off.task.id)).not.toHaveProperty("stage");
+  });
+
+  describe("after the merge (SEC-4.5.14)", () => {
+    const merged = async (saved: Partial<FactorySettings> = {}) => {
+      const context = await approved(saved);
+      await context.tick();
+      Object.assign(context.github, { state: "merged", mergeCommit: MERGED });
+      await context.tick();
+      expect(await context.statusOf(context.task.id)).toBe("factory-deploying");
+      for (const send of ["push", "comment", "openPullRequest", "merge", "start"] as const)
+        context.builds[send].mockClear();
+      return context;
+    };
+    const nothingSent = (builds: Awaited<ReturnType<typeof merged>>["builds"]) => {
+      for (const send of ["push", "comment", "openPullRequest", "merge", "start"] as const)
+        expect(builds[send]).not.toHaveBeenCalled();
+    };
+
+    it("moves a failed build to Needs attention and sends no change", async () => {
+      const { builds, tick, item, statusOf, task } = await merged();
+      builds.checks.mockResolvedValueOnce("failure");
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      expect((await item(task.id))?.note).toBe(
+        `A check failed on the merge commit ${MERGED.slice(0, 7)}. The Factory reverted nothing: this needs a person.`,
+      );
+      await tick();
+      nothingSent(builds);
+      expect(builds.checks).toHaveBeenCalledOnce();
+    });
+
+    it("waits for the checks up to the limit, also while GitHub cannot be read", async () => {
+      const { builds, tick, wait, item, statusOf, task } = await merged({ maxMinutes: 30 });
+      builds.checks.mockRejectedValueOnce(new Error("offline")).mockResolvedValue("none");
+      await tick();
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-deploying");
+      wait(31);
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      expect((await item(task.id))?.note).toBe(
+        `The checks of the merge commit ${MERGED.slice(0, 7)} did not finish within 30 minutes.`,
+      );
+      nothingSent(builds);
+    });
+
+    it("calls a commit with no checks built when a person saved that none are needed", async () => {
+      const { builds, github, tick, wait, item, statusOf, task } = await approved({
+        requireChecks: false,
+      });
+      await tick();
+      Object.assign(github, { state: "merged", mergeCommit: MERGED });
+      await tick();
+      builds.checks.mockResolvedValue("none");
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-deploying");
+      wait(6);
+      await tick();
+      expect(await statusOf(task.id)).toBe("done");
+      expect((await item(task.id))?.note).toBe(
+        `Merged as ${MERGED.slice(0, 7)}. No check ran on it.`,
+      );
+    });
+
+    it("stops following when a person moves the task out of Deploying (SEC-2.3.7)", async () => {
+      const { builds, tick, item, place, task } = await merged();
+      await place("backlog");
+      await tick();
+      expect(builds.checks).not.toHaveBeenCalled();
+      const stopped = await item(task.id);
+      expect(stopped?.note).toBe("Stopped: the task was moved out of Deploying.");
+      expect(stopped).not.toHaveProperty("stage");
+    });
   });
 });
 

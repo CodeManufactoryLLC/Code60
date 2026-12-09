@@ -108,6 +108,26 @@ pull request or short series, and each must pass `npm run check:pr`.
   configuration on the merge commit, then moves the task to Done or Needs attention.
 - Lands `SEC-4.5.12`, `SEC-4.5.13`, `SEC-4.5.14` and the rest of `SEC-4.5.4`.
 
+As built:
+
+- Merging is a setting that is off by default. With it off, an approved pull request
+  waits for a person, and the Factory follows the merge that person makes.
+- With it on, the Factory reads the pull request from GitHub and merges only when it
+  is open, still at the approved commit, no protected path changed and every check
+  on that commit ended without a failure. "Every check" is all check runs and commit
+  statuses GitHub reports, not only the required ones, so no list of names is saved.
+- Where the base branch has a merge queue, the Factory adds the pull request to the
+  queue with the one fixed GraphQL mutation. It asks once, for the merge or for the
+  queue.
+- Protected paths are computed with Git between the build's start and the approved
+  commit, with both names of a renamed file. Patterns work as in `.gitignore`.
+- After the merge the task waits in Deploying while the Factory reads the checks of
+  the merge commit, then moves to Done or Needs attention. Nothing is reverted.
+- A task that waits for its merge or its build does not hold up the next build.
+- Not done: a pull request that falls behind its base branch is not updated; GitHub
+  refuses the merge where the branch must be up to date, and the task goes to Needs
+  attention. A repository that requires a person's review also ends there.
+
 ### Phase 6: Factory page with an assistant chat
 
 - A Factory page per project: an assistant chat on the left, configuration steps on
@@ -199,9 +219,9 @@ and is denied when nobody can answer.
 
 1. Decided in Phase 3: push with the person's own Git credentials. The GitHub token
    needs write access to pull requests only, not to contents.
-2. Allow the single merge queue mutation (proposed), or support only repositories
-   without a merge queue in the beta. Code60's own repository uses a merge queue.
-3. The default check names that count as "the build" in Phase 5.
+2. Decided in Phase 5: the single merge queue mutation is allowed (`SEC-4.5.4`).
+3. Decided in Phase 5: "the build" is every check GitHub reports on the merge
+   commit; no check names are saved.
 4. Decided in Phase 2: Write spec on a card in Needs attention queues the approved
    spec again without a new approval, counted against the limit on builds.
 

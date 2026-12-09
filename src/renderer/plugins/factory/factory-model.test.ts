@@ -49,7 +49,7 @@ describe("factory summary", () => {
     expect(summary.detail).toContain(
       "1 task with a spec in progress, 2 tasks with an approved spec and 0 tasks building.",
     );
-    expect(FACTORY_STEPS).toHaveLength(9);
+    expect(FACTORY_STEPS).toHaveLength(11);
   });
 });
 
@@ -85,7 +85,11 @@ describe("factory settings draft", () => {
         everyMinutes: " 5 ",
         maxReviews: " 2 ",
         reviewNotes: " Never change the API. ",
+        mergeMethod: " Rebase ",
+        protectedPaths: " migrations/**, *.lock ",
         autoApprove: true,
+        autoMerge: true,
+        requireChecks: false,
       }),
     ).toEqual({
       ...FACTORY_DEFAULT_SETTINGS,
@@ -94,7 +98,11 @@ describe("factory settings draft", () => {
       everyMinutes: 5,
       maxReviews: 2,
       reviewNotes: "Never change the API.",
+      mergeMethod: "rebase",
+      protectedPaths: "migrations/**, *.lock",
       autoApprove: true,
+      autoMerge: true,
+      requireChecks: false,
     });
   });
 
@@ -110,6 +118,11 @@ describe("factory settings draft", () => {
       [
         { reviewNotes: "n".repeat(2001) },
         "The notes for the reviewer can have at most 2000 characters.",
+      ],
+      [{ mergeMethod: "fast-forward" }, "The merge method must be squash, merge or rebase."],
+      [
+        { protectedPaths: "p".repeat(2001) },
+        "The protected paths can have at most 2000 characters.",
       ],
     ] as const)
       expect(draftSettings({ ...draft, ...fields })).toBe(problem);

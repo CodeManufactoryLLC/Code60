@@ -69,6 +69,11 @@ export interface Git {
   listWorktrees(repoDir: string, options?: WorktreeReadOptions): Promise<GitWorktree[]>;
   /** Resolves a revision to a full commit hash. */
   resolveCommit(repoDir: string, rev: string): Promise<string>;
+  /**
+   * Every path that differs between two commits. A rename gives both its old and its new path,
+   * so a rule about a path cannot be passed by moving the file.
+   */
+  changedPaths?(repoDir: string, base: string, head: string): Promise<string[]>;
   addWorktree(spec: WorktreeSpec, signal?: AbortSignal): Promise<void>;
   /** Removes the worktree, then deletes its branch. */
   removeWorktree(repoDir: string, path: string, branch: string): Promise<void>;
@@ -440,6 +445,16 @@ export function createGit(): Git {
         worktrees.map((worktree) => summarizeWorktree(worktree, options)),
       );
       return summaries.filter((worktree): worktree is GitWorktree => worktree !== undefined);
+    },
+
+    async changedPaths(repoDir, base, head) {
+      for (const commit of [base, head])
+        if (!COMMIT_RE.test(commit)) throw new Error("A full commit hash is required");
+      const out = await runGit(
+        ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", base, head, "--"],
+        repoDir,
+      );
+      return out.split("\0").filter((path) => path !== "");
     },
 
     async resolveCommit(repoDir, rev) {

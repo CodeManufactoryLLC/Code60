@@ -17,6 +17,7 @@ export {
   type FactoryReview,
   type FactoryReviewInput,
   type FactorySettings,
+  factoryProtectedPath,
   isFactoryColumn,
   renderFactoryRepair,
 } from "../../contracts/index.js";

@@ -39,6 +39,9 @@ export const FACTORY_LIMITS = {
   sent: 20,
   maxReviews: 10,
   reviewNotes: 2_000,
+  protectedPaths: 2_000,
+  /** Minutes without any check on a merge commit before a Factory that needs none calls it built. */
+  quietMinutes: 5,
   reviewSummary: 1_000,
   findings: 20,
   finding: 1_000,
@@ -73,6 +76,13 @@ export const factorySettingsSchema = z.strictObject({
   maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
   /** Extra rules a person gives the reviewer; empty for none. */
   reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
+  /** Merge an approved pull request without a person (SEC-4.5.12); otherwise wait for one. */
+  autoMerge: z.boolean(),
+  mergeMethod: z.enum(["squash", "merge", "rebase"]),
+  /** Merge only when at least one check ran on the approved commit. */
+  requireChecks: z.boolean(),
+  /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (SEC-4.5.13). */
+  protectedPaths: z.string().trim().max(FACTORY_LIMITS.protectedPaths),
 });
 export type FactorySettings = z.infer<typeof factorySettingsSchema>;
 export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
@@ -84,7 +94,58 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   autoApprove: false,
   maxReviews: 3,
   reviewNotes: "",
+  autoMerge: false,
+  mergeMethod: "squash",
+  requireChecks: true,
+  protectedPaths: "",
 };
+
+/** Paths the Factory never merges a change to on its own; no setting removes them (SEC-4.5.13). */
+export const FACTORY_PROTECTED_PATHS = [
+  ".github/**",
+  "CODEOWNERS",
+  "SECURITY.md",
+  "CONSTITUTION.md",
+] as const;
+
+const pathPattern = (pattern: string): RegExp => {
+  const text = pattern
+    .trim()
+    .replace(/^\.?\/+/, "")
+    .replace(/\/+$/, "/**");
+  const source = text
+    .split(/(\*\*\/|\*\*|\*)/)
+    .map((part) =>
+      part === "**/"
+        ? "(?:.*/)?"
+        : part === "**"
+          ? ".*"
+          : part === "*"
+            ? "[^/]*"
+            : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+    )
+    .join("");
+  // As in .gitignore: a pattern with no slash matches in every folder, and a pattern that
+  // names a folder covers everything in it.
+  return new RegExp(`^${text.includes("/") ? "" : "(?:.*/)?"}${source}(?:/.*)?$`, "i");
+};
+
+/**
+ * The first pattern that protects `path`, or undefined. Case is ignored, since some file systems
+ * ignore it. `extra` holds a person's own patterns, separated by commas or line ends: `*` matches within a name,
+ * `**` across folders, a pattern with no slash matches in every folder, and a folder covers
+ * everything in it.
+ */
+export function factoryProtectedPath(path: string, extra = ""): string | undefined {
+  const patterns = [
+    ...FACTORY_PROTECTED_PATHS,
+    ...extra
+      .split(/[\n,]/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  ];
+  return patterns.find((pattern) => pathPattern(pattern).test(path));
+}
 
 /** What the reviewer answers (utility.factory-review). Keys it adds are dropped. */
 export const factoryReviewSchema = z.object({
@@ -118,7 +179,7 @@ export function parseFactoryReview(reply: string): FactoryReview {
 /** A task and the spec written for it, with the build the Factory last started for it. */
 /** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
 const factorySentSchema = z.strictObject({
-  kind: z.enum(["push", "pull-request", "comment"]),
+  kind: z.enum(["push", "pull-request", "comment", "merge"]),
   /** The commit sent; absent when a push failed before the commit was known. */
   commit: z
     .string()
@@ -156,7 +217,16 @@ export const factoryItemSchema = z.strictObject({
   pull: counter.min(1).optional(),
   repository: z.string().max(150).optional(),
   /** What the Factory does next for a task in In review; absent when it does nothing more. */
-  stage: z.enum(["review", "repair"]).optional(),
+  stage: z.enum(["review", "repair", "merge", "deploy"]).optional(),
+  /** True from just before the merge is asked for until GitHub's answer is saved. */
+  merging: z.boolean().optional(),
+  /** The Factory asked GitHub to merge, or to queue, this pull request. It never asks twice. */
+  mergeAsked: z.boolean().optional(),
+  /** The commit the merge made on the base branch; its checks are "the build" (SEC-4.5.14). */
+  mergeCommit: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
   /** The first workflow of this build; its starting commit is what a review compares against. */
   buildWorkflowId: z.string().uuid().optional(),
   /** The local branch that holds `commit`: the task's branch, or the branch of the last repair. */
@@ -213,13 +283,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. With it on, the board gains six columns, from Spec to Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and has a reviewer read it; findings are fixed and reviewed again. Failures go to Needs attention.",
+      "Build a project's approved specs unattended. It adds six board columns. Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
       "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It pushes only its own branch, with the person's Git sign-in, and does not merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. It needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.",
+      "One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot rename, delete or fill its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

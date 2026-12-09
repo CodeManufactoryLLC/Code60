@@ -6,6 +6,24 @@ import { factoryBuilds } from "../src/gateway/factory-builds.js";
 const COMMIT = "c".repeat(40);
 const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
 const PULL = { head: BRANCH, base: "main", title: "Inbox alerts", body: "## Intent" };
+const CHECKS = { state: "success", total: 2, failed: 0, pending: 0 } as const;
+const STATE = {
+  id: "PR_1",
+  state: "open",
+  head: COMMIT,
+  branch: BRANCH,
+  base: "main",
+  queue: false,
+  inQueue: false,
+  mergeCommit: null,
+  checks: CHECKS,
+} as const;
+/** The merge half of the delivery, for tests about the other half. */
+const merging = {
+  factoryPull: async () => STATE,
+  factoryCommitChecks: async () => CHECKS,
+  factoryMerge: async () => ({ done: true, problem: null, uncertain: false, queued: false }),
+};
 
 function facade(open = true) {
   const owner = { key: "/repo", closed: !open, state: { workspace: { dir: "/repo" } } };
@@ -15,6 +33,14 @@ function facade(open = true) {
   };
   const service = {
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
+    factoryPull: vi.fn(async () => STATE),
+    factoryCommitChecks: vi.fn(async () => CHECKS),
+    factoryMerge: vi.fn(async () => ({
+      done: true,
+      problem: null,
+      uncertain: false,
+      queued: false,
+    })),
   };
   const run = vi.fn((_owner: unknown, act: () => unknown) => act());
   const page = new HostGithub({
@@ -42,6 +68,25 @@ describe("Factory delivery through the application", () => {
     const error = await page.pushFactoryBranch("/repo", BRANCH).catch((cause: unknown) => cause);
     expect((error as Error).message).toMatch(/^Git could not push the branch to origin\./);
     expect((error as Error).message).not.toContain("SECRET");
+  });
+
+  it("reads and merges only for an open project (SEC-4.5.12)", async () => {
+    const { page, service, run } = facade();
+    const merge = { number: 12, head: COMMIT, method: "squash", requireChecks: true } as const;
+    expect(await page.factoryPull("/repo", 12)).toBe(STATE);
+    expect(await page.factoryCommitChecks("/repo", COMMIT)).toBe(CHECKS);
+    expect(await page.factoryMerge("/repo", merge)).toMatchObject({ done: true });
+    expect(service.factoryPull).toHaveBeenCalledExactlyOnceWith("/repo", 12);
+    expect(service.factoryCommitChecks).toHaveBeenCalledExactlyOnceWith("/repo", COMMIT);
+    expect(service.factoryMerge).toHaveBeenCalledExactlyOnceWith("/repo", merge);
+    expect(run).toHaveBeenCalledTimes(3);
+    const closed = facade(false);
+    await expect(closed.page.factoryPull("/repo", 12)).rejects.toThrow("no longer open");
+    await expect(closed.page.factoryCommitChecks("/repo", COMMIT)).rejects.toThrow(
+      "no longer open",
+    );
+    await expect(closed.page.factoryMerge("/repo", merge)).rejects.toThrow("no longer open");
+    expect(closed.service.factoryMerge).not.toHaveBeenCalled();
   });
 
   it("sends nothing for a project that is not open (SEC-2.3.7)", async () => {
@@ -133,6 +178,7 @@ describe("Factory delivery as the Factory sees it", () => {
         openFactoryPullRequest: async () => pull,
         commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
         review: async () => ({ decision: "approve", summary: "", findings: [] }),
+        ...merging,
       },
     );
     expect(
@@ -169,6 +215,7 @@ describe("Factory delivery as the Factory sees it", () => {
           openFactoryPullRequest: async () => pull,
           commentFactoryPullRequest,
           review: async () => ({ decision: "approve", summary: "", findings: [] }),
+          ...merging,
         }).comment("/repo", 12, "Findings"),
       );
     expect(seen).toEqual(["done", "failed", "unknown", "failed"]);
@@ -179,6 +226,7 @@ describe("Factory delivery as the Factory sees it", () => {
       openFactoryPullRequest,
       commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
       review: async () => ({ decision: "approve", summary: "", findings: [] }),
+      ...merging,
     });
 
   it("passes the push and the opened pull request through", async () => {
@@ -212,5 +260,63 @@ describe("Factory delivery as the Factory sees it", () => {
       outcome: "failed",
       reason: "GitHub could not be asked.",
     });
+  });
+});
+
+describe("Factory merge through the gateway", () => {
+  const port = (factoryMerge: () => Promise<Record<string, unknown>>) =>
+    factoryBuilds(
+      {
+        readScheduledPathsFrom: async (id: string, from: string, commit: string) => [
+          `${id} ${from} ${commit}`,
+        ],
+      } as unknown as Parameters<typeof factoryBuilds>[0],
+      () => "claude",
+      {
+        pushFactoryBranch: async () => COMMIT,
+        openFactoryPullRequest: async () => ({ repository: "acme/widgets", number: 12 }),
+        commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
+        review: async () => ({ decision: "approve", summary: "", findings: [] }),
+        ...merging,
+        factoryMerge: factoryMerge as never,
+      },
+    );
+  const merge = { number: 12, head: COMMIT, method: "squash", requireChecks: true } as const;
+
+  it("reads the pull request, the checks and the changed paths", async () => {
+    const builds = port(async () => ({}));
+    expect(await builds.pull("/repo", 12)).toEqual({
+      state: "open",
+      head: COMMIT,
+      inQueue: false,
+      mergeCommit: null,
+      checks: "success",
+    });
+    expect(await builds.checks("/repo", COMMIT)).toBe("success");
+    expect(await builds.paths("w2", "w1", COMMIT)).toEqual([`w2 w1 ${COMMIT}`]);
+  });
+
+  it("names each outcome of a merge and never throws", async () => {
+    const answer = { done: false, problem: "conflict", uncertain: false, queued: false };
+    const seen = [];
+    for (const result of [
+      async () => ({ ...answer, done: true, problem: null }),
+      async () => ({ ...answer, done: true, problem: null, queued: true }),
+      async () => ({ ...answer, reason: "The pull request is not open." }),
+      async () => answer,
+      async () => ({ ...answer, problem: "network", uncertain: true }),
+      async () => {
+        throw new Error("GitHub is not connected.");
+      },
+    ])
+      seen.push(await port(result).merge("/repo", merge));
+    expect(seen).toEqual([
+      { outcome: "merged" },
+      { outcome: "queued" },
+      { outcome: "refused", reason: "The pull request is not open." },
+      { outcome: "failed", reason: "GitHub refused the merge." },
+      { outcome: "unknown", reason: "GitHub did not answer." },
+      { outcome: "refused", reason: "GitHub is not connected." },
+    ]);
   });
 });

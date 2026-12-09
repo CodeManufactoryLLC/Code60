@@ -82,12 +82,12 @@ Schema version: 1
 
 - ID: `factory`
 - Status: experimental
-- Purpose: Build a project's approved specs unattended. With it on, the board gains six columns, from Spec to Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and has a reviewer read it; findings are fixed and reviewed again. Failures go to Needs attention.
+- Purpose: Build a project's approved specs unattended. It adds six board columns. Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.
 - Access: Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: None.
-- Limits: One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It pushes only its own branch, with the person's Git sign-in, and does not merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. It needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.
+- Limits: One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot rename, delete or fill its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.
 - Pages: `factory`
 - Settings sections: none
 - Tools: none

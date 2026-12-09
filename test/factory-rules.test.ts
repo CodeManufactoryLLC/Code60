@@ -6,6 +6,8 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
   FACTORY_PLUGIN,
+  FACTORY_PROTECTED_PATHS,
+  factoryProtectedPath,
   factorySettingsSchema,
   findPromptCatalogEntry,
   githubFactoryPullSchema,
@@ -30,6 +32,9 @@ describe("Project Factory rules", () => {
       "SEC-2.3.7",
       "SEC-2.3.8",
       "SEC-4.5.11",
+      "SEC-4.5.12",
+      "SEC-4.5.13",
+      "SEC-4.5.14",
     ])
       expect(security.split("\n").filter((line) => line.startsWith(`- \`${id}\` `))).toHaveLength(
         1,
@@ -107,6 +112,67 @@ describe("Project Factory rules", () => {
         (name) => /open|create|push/.test(name) && /github/.test(name),
       ),
     ).toEqual([]);
+  });
+
+  it("merges only when a person turned it on, with a known method (SEC-4.5.12)", () => {
+    expect(FACTORY_DEFAULT_SETTINGS).toMatchObject({ autoMerge: false, requireChecks: true });
+    expect(
+      factorySettingsSchema.safeParse({ ...FACTORY_DEFAULT_SETTINGS, mergeMethod: "admin" })
+        .success,
+    ).toBe(false);
+    // The page saves settings whole; no method changes one switch, and no agent reaches it.
+    expect(Object.keys(FACTORY_METHODS)).not.toContain("merge");
+  });
+
+  it("always protects the paths that guard the repository (SEC-4.5.13)", () => {
+    expect(FACTORY_PROTECTED_PATHS).toEqual([
+      ".github/**",
+      "CODEOWNERS",
+      "SECURITY.md",
+      "CONSTITUTION.md",
+    ]);
+    // No saved text removes a fixed path, also not one that looks like an exclusion.
+    for (const path of [
+      ".github/workflows/ci.yml",
+      ".github/CODEOWNERS",
+      ".GitHub/dependabot.yml",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
+      "SECURITY.md",
+      "security.md",
+      "docs/SECURITY.md",
+      "CONSTITUTION.md",
+    ])
+      for (const saved of ["", "!.github/**\n!SECURITY.md", "src/**"])
+        expect(factoryProtectedPath(path, saved)).toBeDefined();
+    for (const path of [
+      "src/index.ts",
+      "docs/.github/x.yml",
+      "github/x.yml",
+      "CODEOWNERS.md",
+      "MY-SECURITY.md",
+    ])
+      expect(factoryProtectedPath(path)).toBeUndefined();
+    // A person's own patterns: a folder, one level, any depth, and a literal dot.
+    const saved = "db/migrations/, *.lock\n packages/*/secrets.json ,**/generated/**";
+    for (const path of [
+      "db/migrations/0007.sql",
+      "db/migrations/old/0001.sql",
+      "yarn.lock",
+      "web/yarn.lock",
+      "packages/api/secrets.json",
+      "src/generated/client.ts",
+      "generated/client.ts",
+    ])
+      expect(factoryProtectedPath(path, saved)).toBeDefined();
+    for (const path of [
+      "db/migrations.md",
+      "web/db/migrations/1.sql",
+      "yarnxlock",
+      "packages/api/src/secrets.json",
+      "src/generator/client.ts",
+    ])
+      expect(factoryProtectedPath(path, saved)).toBeUndefined();
   });
 
   it("gives chats no spec tool that approves a step or queues a task (SEC-2.3.2)", () => {

@@ -206,8 +206,8 @@ function summarizeRollup(value: z.infer<typeof rollup>): GithubChecks {
 }
 
 /**
- * The only GraphQL document Code60 sends (SEC-4.5.4): a read of one repository's open pull
- * requests with check counts, and its open issues. It holds no mutation.
+ * The overview read, one of the fixed GraphQL documents Code60 sends (SEC-4.5.4): one repository's
+ * open pull requests with check counts, and its open issues. It holds no mutation.
  */
 export const GITHUB_OVERVIEW_QUERY = `query Code60Overview($owner: String!, $name: String!, $first: Int!) {
   repository(owner: $owner, name: $name) {
@@ -242,6 +242,76 @@ export const GITHUB_OVERVIEW_QUERY = `query Code60Overview($owner: String!, $nam
     }
   }
 }`;
+
+const ROLLUP_FIELDS = `statusCheckRollup {
+          contexts {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+          }
+        }`;
+
+/** A read of one Factory pull request before and after its merge (SEC-4.5.4). No mutation. */
+export const GITHUB_FACTORY_PULL_QUERY = `query Code60FactoryPull($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      state
+      headRefOid
+      headRefName
+      baseRefName
+      isInMergeQueue
+      isMergeQueueEnabled
+      mergeCommit { oid }
+      ${ROLLUP_FIELDS}
+    }
+  }
+}`;
+
+/** A read of the checks of one commit, for the build that follows a merge. No mutation. */
+export const GITHUB_FACTORY_COMMIT_QUERY = `query Code60FactoryCommit($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        oid
+        ${ROLLUP_FIELDS}
+      }
+    }
+  }
+}`;
+
+/**
+ * The only GraphQL mutation Code60 sends (SEC-4.5.4): it adds a pull request the Factory opened
+ * to the merge queue, and GitHub refuses it unless the head is still the commit named.
+ */
+export const GITHUB_FACTORY_ENQUEUE_MUTATION = `mutation Code60FactoryEnqueue($pull: ID!, $head: GitObjectID!) {
+  enqueuePullRequest(input: {pullRequestId: $pull, expectedHeadOid: $head}) {
+    mergeQueueEntry { id }
+  }
+}`;
+
+const oid = z.string().regex(/^[0-9a-f]{40,64}$/);
+const factoryPullData = z.object({
+  repository: z.object({
+    pullRequest: z.object({
+      id: z.string().min(1).max(200),
+      state: z.enum(["OPEN", "CLOSED", "MERGED"]),
+      headRefOid: oid,
+      headRefName: z.string().max(300),
+      baseRefName: z.string().max(300),
+      isInMergeQueue: z.boolean(),
+      isMergeQueueEnabled: z.boolean(),
+      mergeCommit: z.object({ oid }).nullable(),
+      statusCheckRollup: rollup,
+    }),
+  }),
+});
+const factoryCommitData = z.object({
+  repository: z.object({ object: z.object({ oid, statusCheckRollup: rollup }) }),
+});
+const enqueueData = z.object({
+  enqueuePullRequest: z.object({ mergeQueueEntry: z.object({ id: z.string().min(1) }) }),
+});
 
 const author = z.object({ login: z.string().min(1).max(100) }).nullable();
 const overviewData = z.object({
@@ -380,6 +450,45 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     return parsed.data;
   };
   const listed = { state: "open", sort: "updated", direction: "desc" };
+  /**
+   * One fixed GraphQL document. An error GitHub reports with HTTP 200 is a definite answer; for a
+   * mutation, a transport failure is marked uncertain and never sent again.
+   */
+  const graphql = async (
+    token: string,
+    query: string,
+    variables: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    mutation = false,
+  ): Promise<unknown> => {
+    let data: unknown;
+    let responseHeaders: Headers;
+    try {
+      ({ data, headers: responseHeaders } = await octokit.request("POST /graphql", {
+        query,
+        variables,
+        headers: headers(token),
+        request: signal ? { signal } : {},
+      }));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw mutation ? writeProblem(error, now()) : problem(error, now());
+    }
+    const response = graphqlResponse.safeParse(data);
+    // An unreadable answer to a mutation leaves its outcome unknown.
+    if (!response.success) throw new GithubError("invalid-response", null, mutation);
+    const [error] = response.data.errors ?? [];
+    if (error) {
+      const failure =
+        GRAPHQL_PROBLEMS[error.type ?? ""] ?? (mutation ? "conflict" : "invalid-response");
+      throw new GithubError(
+        failure,
+        failure === "rate-limited" ? retryAt(responseHeaders, now()) : null,
+      );
+    }
+    return response.data.data;
+  };
+
   /** Sends one change once. A failure becomes the fixed problem for a write (SEC-4.5.4). */
   const change =
     (token: string, signal: AbortSignal | undefined) =>
@@ -488,6 +597,39 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     },
     forget() {
       remembered.clear();
+    },
+    async factoryPull(token, { owner, name }, number, signal) {
+      const parsed = factoryPullData.safeParse(
+        await graphql(token, GITHUB_FACTORY_PULL_QUERY, { owner, name, number }, signal),
+      );
+      if (!parsed.success) throw new GithubError("invalid-response");
+      const pull = parsed.data.repository.pullRequest;
+      return {
+        id: pull.id,
+        state: pull.state === "OPEN" ? "open" : pull.state === "MERGED" ? "merged" : "closed",
+        head: pull.headRefOid,
+        branch: pull.headRefName,
+        base: pull.baseRefName,
+        queue: pull.isMergeQueueEnabled,
+        inQueue: pull.isInMergeQueue,
+        mergeCommit: pull.mergeCommit?.oid ?? null,
+        checks: summarizeRollup(pull.statusCheckRollup),
+      };
+    },
+    async commitChecks(token, { owner, name }, commit, signal) {
+      const parsed = factoryCommitData.safeParse(
+        await graphql(token, GITHUB_FACTORY_COMMIT_QUERY, { owner, name, oid: commit }, signal),
+      );
+      if (!parsed.success || parsed.data.repository.object.oid !== commit)
+        throw new GithubError("invalid-response");
+      return summarizeRollup(parsed.data.repository.object.statusCheckRollup);
+    },
+    async enqueue(token, pull, head, signal) {
+      const parsed = enqueueData.safeParse(
+        await graphql(token, GITHUB_FACTORY_ENQUEUE_MUTATION, { pull, head }, signal, true),
+      );
+      // GitHub answered without a queue entry: whether the pull request is queued is unknown.
+      if (!parsed.success) throw new GithubError("invalid-response", null, true);
     },
     async openPullRequest(token, { owner, name }, pull, signal) {
       const opened = z.object({ number: z.number().int().positive() }).safeParse(

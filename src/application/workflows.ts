@@ -504,6 +504,25 @@ export class DesktopWorkflows {
     };
   }
 
+  /** Every path `commit` changes against the commit the workflow `from` started at. */
+  async readScheduledPathsFrom(
+    workflowId: string,
+    from: string,
+    commit: string,
+  ): Promise<string[]> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    const first = this.entries.find((entry) => entry.id === from);
+    if (!record || !first) throw new Error("Unknown workflow");
+    await this.target(record);
+    if (!this.deps.git.changedPaths) throw new Error("This Git cannot list changed paths");
+    return this.deps.git.changedPaths(
+      record.worktree,
+      await this.deps.git.resolveCommit(record.worktree, first.baseline),
+      commit,
+    );
+  }
+
   async readScheduledDiff(
     workflowId: string,
   ): Promise<{ runId: string; text: string; truncated: boolean }> {

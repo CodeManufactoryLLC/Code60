@@ -71,6 +71,9 @@ async function setup(defaultProvider: string | null = "claude") {
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
     review: vi.fn(),
+    factoryPull: vi.fn(),
+    factoryCommitChecks: vi.fn(),
+    factoryMerge: vi.fn(),
   };
   const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({
@@ -164,6 +167,18 @@ describe("Factory builds as workflows", () => {
     expect(both.head).toBe(fixed);
     expect(both.text).toContain("+export const unread = 2;");
     expect(both.text).not.toContain("unread = 1;");
+    // The paths a merge is judged by come from Git, between the build's start and the commit.
+    await fs.mkdir(join(repaired?.worktree ?? "", ".github"));
+    await fs.writeFile(join(repaired?.worktree ?? "", ".github", "ci.yml"), "on: push\n");
+    const guarded = await workflows.commitScheduled(repair.workflowId, "Repair after review 2");
+    expect(await builds.paths(repair.workflowId, build.workflowId, fixed)).toEqual(["inbox.ts"]);
+    expect((await builds.paths(repair.workflowId, build.workflowId, guarded)).sort()).toEqual([
+      ".github/ci.yml",
+      "inbox.ts",
+    ]);
+    await expect(builds.paths(repair.workflowId, randomUUID(), fixed)).rejects.toThrow(
+      "Unknown workflow",
+    );
 
     // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
     const origin = join(repo, "..", "origin.git");
