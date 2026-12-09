@@ -28,7 +28,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.11` · **Last update:** `2026-12-04`
+> **Applies to:** Code60 `v1.0.0-alpha.12` · **Last update:** `2026-12-04`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
