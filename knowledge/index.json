@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-08",
+  "generatedAt": "2026-12-09",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -870,6 +870,40 @@
         "workflows",
         "specs",
         "orchestration"
+      ]
+    },
+    {
+      "id": "KB-ARCH-018",
+      "title": "ADR: Cross-Harness Code Mode",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "draft",
+      "summary": "Code60 offers one Code Mode to every harness as an MCP server whose scripts run in a fresh QuickJS WebAssembly sandbox in the backend, approved as a whole.",
+      "updated": "2026-12-09",
+      "path": "knowledge/architecture/decisions/code-mode.md",
+      "lines": 120,
+      "bytes": 7507,
+      "code_refs": [
+        "src/core/kernel/session-resources.ts",
+        "src/gateway/mcp-broker.ts",
+        "src/agents/mcp-adapter.ts",
+        "src/commuter/mcp.ts",
+        "src/commuter/agent.ts",
+        "src/contracts/prompts.ts",
+        "ad-hoc-plans/code-mode-plan.md",
+        "ad-hoc-plans/code-mode-phase-0-findings.md"
+      ],
+      "related": [
+        "KB-ARCH-008",
+        "KB-ARCH-009",
+        "KB-ARCH-013"
+      ],
+      "tags": [
+        "adr",
+        "mcp",
+        "code-mode",
+        "sandbox",
+        "security"
       ]
     },
     {
