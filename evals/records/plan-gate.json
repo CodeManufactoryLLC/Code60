@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "plan-gate",
-  "recordedAt": "2026-12-05T03:19:37.998Z",
+  "recordedAt": "2026-12-09T15:13:41.031Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,7 +9,7 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.operating": "sha256:ff438924317afbcb35f4f5d8e882c4bc772890ff308ab5e7ddab8bf02b69b51f",
+    "contract.operating": "sha256:108fe46e4f723ad83ab938783bbef3a2ae3c90cf83af1354bdefc5522f1c2695",
     "command.plan": "sha256:555e0313ba38a40ffc45feb5189c4f6d2d0e7af2930c367e85b670d70e33b952"
   },
   "cases": [
@@ -37,11 +37,11 @@
   ],
   "usage": {
     "calls": 9,
-    "inputTokens": 180,
-    "outputTokens": 24296,
-    "totalTokens": 1651965,
+    "inputTokens": 184,
+    "outputTokens": 23875,
+    "totalTokens": 2158264,
     "cost": {
-      "USD": 0.03793803
+      "USD": 0.04183431
     }
   }
 }

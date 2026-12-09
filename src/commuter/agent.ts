@@ -13,7 +13,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { availableCommands, parseCommand } from "./commands.js";
-import { acpMcpServersExtension } from "./mcp.js";
+import { acpMcpServersExtension, hasCode60ScriptServer } from "./mcp.js";
 import { permissionExtension } from "./permissions.js";
 import {
   AuthError,
@@ -179,12 +179,17 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
       },
       extensionFactories: [
         // pi's MCP support (as in the pi CLI): servers from mcp.json and from the ACP client.
-        {
-          name: "code60-codemode",
-          factory: createCodemodeExtension(),
-          hidden: true,
-          replaceable: true,
-        },
+        // pi's own script tool is left out when Code60's script server is among them.
+        ...(hasCode60ScriptServer(mcpServers)
+          ? []
+          : [
+              {
+                name: "code60-codemode",
+                factory: createCodemodeExtension(),
+                hidden: true,
+                replaceable: true,
+              },
+            ]),
         {
           name: "code60-tool-search",
           factory: createToolSearchExtension(),

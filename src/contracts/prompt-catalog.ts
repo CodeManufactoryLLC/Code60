@@ -6,6 +6,7 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import {
   CHAT_TITLE_GUARDRAIL,
@@ -70,6 +71,7 @@ export const READONLY_PROMPT_IDS = [
   "context.command-expansion",
   "context.global-rules",
   "context.resume-notice",
+  "context.code-mode-tools",
   "task.context",
   "worker.updates.relay",
   "worker.update-item",
@@ -349,6 +351,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The notice reports recorded facts about the pause; it carries no instructions to edit.",
     `${RESUME_NOTICE_TEMPLATE}\n\n{{session}} is one of:\n${RESUME_NOTICE_PARTS.restored}\n${RESUME_NOTICE_PARTS.fresh}\n\n{{lastTurn}} is one of:\n${RESUME_NOTICE_PARTS.cutShort}\n${RESUME_NOTICE_PARTS.complete}\n\n{{changes}} is one of:\n${RESUME_NOTICE_PARTS.unknown}\n${RESUME_NOTICE_PARTS.none}\n${RESUME_NOTICE_PARTS.some} followed by one path per line`,
     ["pausedAt", "session", "lastTurn", "changes"],
+  ),
+  readOnlyEntry(
+    "context.code-mode-tools",
+    "context",
+    "Code Mode tool descriptions",
+    "Describes the two script tools a session receives in place of its connectors: one finds the tools a script may call, one runs the script.",
+    "Chats & workers with Code Mode",
+    "Tool descriptions state fixed sandbox rules and limits enforced by Code60.",
+    renderCodeModeToolText(),
   ),
 
   // Task

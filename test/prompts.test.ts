@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   assembleOperatingContract,
+  CODE_MODE_TOOL_DEFINITIONS,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
   DEFAULT_PROMPT_TEMPLATES,
   findPromptCatalogEntry,
@@ -22,6 +23,7 @@ import {
   RELAY_PLAN_ACCEPTED_TEMPLATE,
   RESUME_NOTICE_PARTS,
   RESUME_NOTICE_TEMPLATE,
+  renderCodeModeToolText,
   renderCustomAssistantInstructions,
   renderGlobalRules,
   renderPrompt,
@@ -38,12 +40,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(39);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(49);
-    expect(PROMPT_CATALOG).toHaveLength(49);
+    expect(READONLY_PROMPT_IDS).toHaveLength(40);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(50);
+    expect(PROMPT_CATALOG).toHaveLength(50);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(49);
+    expect(unique.size).toBe(50);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -125,6 +127,14 @@ describe("workflow turns", () => {
 });
 
 describe("resume notice", () => {
+  it("catalogues context.code-mode-tools as the descriptions a provider is sent", () => {
+    const entry = findPromptCatalogEntry("context.code-mode-tools");
+    if (entry?.editable !== false) throw new Error("context.code-mode-tools must be read-only");
+    expect(entry.builtInText).toBe(renderCodeModeToolText());
+    for (const tool of CODE_MODE_TOOL_DEFINITIONS)
+      expect(entry.builtInText).toContain(`${tool.name}: ${tool.description}`);
+  });
+
   it("renders context.resume-notice exactly as the catalog shows it", () => {
     const entry = findPromptCatalogEntry("context.resume-notice");
     if (entry?.editable !== false) throw new Error("context.resume-notice must be read-only");
@@ -231,9 +241,9 @@ describe("prompt templates", () => {
     expect(contract).toContain(".env");
     expect(contract).toContain("multiple-choice options with a clear recommended default");
     expect(contract).not.toContain("Use only the supplied Code60 MCP tools");
-    expect(contract).toContain("inside the execute tool's code string");
-    expect(contract).toContain('tools.playwright.browser_navigate({url: "https://example.com"})');
-    expect(contract).toContain("Use exact catalog paths");
+    expect(contract).toContain("use it to find exact tool names, then call code60_execute");
+    expect(contract).toContain("return await tools.<server>.<tool>({...})");
+    expect(contract).toContain("Never invent names.");
     expect(contract).toContain("output parameter is filename, not path");
     expect(contract).toContain("Never use filesystem tools, imports");
     expect(contract).toContain("viable non-MCP path to the same result");

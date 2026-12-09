@@ -3,10 +3,12 @@ import {
   CODE_MODE_EXECUTE_TOOL,
   CODE_MODE_SEARCH_TOOL,
   CODE_MODE_SERVER_NAME,
+  CODE_MODE_SUPPORT,
+  codeModeApplies,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { createCodeSandbox } from "./code-mode-sandbox.js";
-import { CodeModeService, codeModeEnabled } from "./code-mode-service.js";
+import { CodeModeService, createCodeMode } from "./code-mode-service.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
 
 type Expose = McpRuntimePorts["expose"];
@@ -32,6 +34,8 @@ const context = (provider = "fake"): Context => ({
   cwd: "/repo",
   controls: { idle: () => true, canRestore: () => false, reconnect: async () => {} },
 });
+/** Stands in for the compatibility matrix: the provider these tests use has passed its smoke run. */
+const tested = (provider: string) => provider === "fake";
 const textResult = (value: unknown) => ({
   content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
 });
@@ -113,11 +117,17 @@ function offering(service: CodeModeService, direct: Expose, servers: FakeServer[
 }
 
 async function open(
-  options: { servers?: FakeServer[]; now?: () => number; provider?: string } = {},
+  options: {
+    servers?: FakeServer[];
+    now?: () => number;
+    provider?: string;
+    applies?: (provider: string) => boolean;
+  } = {},
 ) {
   const service = new CodeModeService({
     sandbox: createCodeSandbox(),
     now: options.now ?? (() => NOW),
+    applies: options.applies ?? tested,
   });
   const wire = broker();
   const inner = offering(service, wire.expose, options.servers ?? [docs()]);
@@ -139,14 +149,31 @@ async function open(
 }
 
 describe("code mode service", () => {
-  it("is off unless the experiment switch is exactly 1", () => {
-    expect(codeModeEnabled({})).toBe(false);
-    expect(codeModeEnabled({ CODE60_CODE_MODE: "true" })).toBe(false);
-    expect(codeModeEnabled({ CODE60_CODE_MODE: "1" })).toBe(true);
+  it("exists unless the backend turned it off with exactly 0", () => {
+    expect(createCodeMode({})).toBeInstanceOf(CodeModeService);
+    expect(createCodeMode({ CODE60_CODE_MODE: "1" })).toBeInstanceOf(CodeModeService);
+    expect(createCodeMode({ CODE60_CODE_MODE: "false" })).toBeInstanceOf(CodeModeService);
+    expect(createCodeMode({ CODE60_CODE_MODE: "0" })).toBeUndefined();
+  });
+
+  it("follows the compatibility matrix by default", async () => {
+    const applies = codeModeApplies;
+    // A harness with a Code Mode of its own, and one outside the catalog, keep direct servers.
+    for (const provider of ["opencode", "my-own-agent"]) {
+      expect(codeModeApplies(provider)).toBe(false);
+      const { resources } = await open({ provider, applies });
+      expect(resources.servers.map((server) => server.name)).toEqual(["docs"]);
+    }
+    for (const [provider, support] of Object.entries(CODE_MODE_SUPPORT)) {
+      const { resources } = await open({ provider, applies });
+      expect(resources.servers.map((server) => server.name)).toEqual([
+        support === "on" ? CODE_MODE_SERVER_NAME : "docs",
+      ]);
+    }
   });
 
   it("leaves a factory alone without a broker, and passes a missing factory through", () => {
-    const service = new CodeModeService();
+    const service = new CodeModeService({ applies: tested });
     const factory: SessionResourceFactory = async () => {
       throw new Error("unused");
     };
@@ -175,7 +202,7 @@ describe("code mode service", () => {
     expect(wire.declared).toEqual([]);
   });
 
-  it("keeps direct servers for a harness that has its own Code Mode", async () => {
+  it("keeps direct servers for a provider the rule leaves out", async () => {
     const { resources, wire } = await open({ provider: "opencode" });
     expect(resources.servers.map((server) => server.name)).toEqual(["docs"]);
     expect(wire.declared.map((entry) => entry.id)).toEqual(["docs"]);
@@ -351,7 +378,7 @@ describe("code mode service", () => {
   });
 
   it("shares one script server between the factories of a session", async () => {
-    const service = new CodeModeService({ now: () => NOW });
+    const service = new CodeModeService({ now: () => NOW, applies: tested });
     const wire = broker();
     const first = offering(service, wire.expose, []);
     const second = offering(service, wire.expose, [docs()]);
@@ -409,6 +436,7 @@ describe("code mode service", () => {
     const service = new CodeModeService({
       sandbox: createCodeSandbox({ limits: { resultBytes: 16, calls: 1 } }),
       now: () => NOW,
+      applies: tested,
     });
     const wire = broker();
     const resources = await service.wrap(
@@ -456,7 +484,7 @@ describe("code mode service", () => {
   });
 
   it("closes the wrapped factory when the script server cannot be declared", async () => {
-    const service = new CodeModeService();
+    const service = new CodeModeService({ applies: tested });
     const refuse: McpRuntimePorts["expose"] = async () => {
       throw new Error("broker unavailable");
     };

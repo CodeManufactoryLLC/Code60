@@ -63,7 +63,7 @@ describe("code mode through the production broker and adapter (supporting integr
   });
 
   async function connect() {
-    const service = new CodeModeService();
+    const service = new CodeModeService({ applies: () => true });
     const factory = service.wrap(async (session) => {
       const offered = await service.exposeFor(session, broker.expose)(docs);
       return {

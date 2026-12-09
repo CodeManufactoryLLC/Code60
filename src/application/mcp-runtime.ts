@@ -19,7 +19,7 @@ import {
   readPrivateJson,
   writePrivateJson,
 } from "../platform/index.js";
-import { CodeModeService, codeModeEnabled } from "./code-mode-service.js";
+import { type CodeModeService, createCodeMode } from "./code-mode-service.js";
 import type { McpAuthentication } from "./mcp-authentication.js";
 import { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 import { CredentialFailure } from "./mcp-credentials.js";
@@ -220,11 +220,9 @@ export class McpRuntime {
     private readonly baseEnvironment: Readonly<Record<string, string>>,
     private readonly authentication?: Pick<McpAuthentication, "prepare">,
     env: Readonly<Record<string, string | undefined>> = {},
-  ) {
-    this.codeMode = codeModeEnabled(env) ? new CodeModeService() : undefined;
-  }
-  /** Present while the Code Mode experiment is on; shared by every factory of a session. */
-  readonly codeMode: CodeModeService | undefined;
+    /** Shared by every factory of a session. Absent only when the backend turned Code Mode off. */
+    readonly codeMode: CodeModeService | undefined = createCodeMode(env),
+  ) {}
   /** The capability broker port, for other owners of session resources. */
   get expose() {
     return this.ports?.expose;

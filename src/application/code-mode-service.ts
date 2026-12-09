@@ -5,6 +5,7 @@ import {
   CODE_MODE_SERVER_NAME,
   CODE_MODE_TOOL_DEFINITIONS,
   type CodeModeResult,
+  codeModeApplies,
   codeModeToolName,
   parseCodeModeExecuteArgs,
   parseCodeModeSearchArgs,
@@ -37,24 +38,24 @@ interface ScriptSession {
   exposure?: Exposure;
 }
 
-/**
- * Harnesses that put every server passed over ACP behind their own Code Mode. Adding Code60's
- * would nest a script inside a script, so their sessions keep direct servers (`KB-ARCH-018`).
- */
-const OWN_CODE_MODE: readonly string[] = ["opencode"];
-
 interface CodeModeServiceOptions {
   readonly sandbox?: CodeSandbox;
   /** Wall-clock milliseconds, compared with a turn's deadline. */
   readonly now?: () => number;
+  /**
+   * Whether a provider's sessions get Code Mode. Defaults to the compatibility matrix: on for a
+   * provider with a recorded passing smoke run, direct servers for every other one, including a
+   * harness that has a Code Mode of its own (`KB-ARCH-018`).
+   */
+  readonly applies?: (provider: string) => boolean;
 }
 
 /**
- * The experiment switch while Code Mode is being built (plan phases 2 and 3): off unless the
- * backend starts with `CODE60_CODE_MODE=1`. Phase 4 replaces it with on-by-default.
+ * The service for one backend, or none when it starts with `CODE60_CODE_MODE=0`. That is the
+ * only off switch until the per-provider setting exists (plan phase 5).
  */
-export const codeModeEnabled = (env: Readonly<Record<string, string | undefined>>) =>
-  env.CODE60_CODE_MODE === "1";
+export const createCodeMode = (env: Readonly<Record<string, string | undefined>>) =>
+  env.CODE60_CODE_MODE === "0" ? undefined : new CodeModeService();
 
 const text = (value: unknown, isError: boolean) => ({
   content: [{ type: "text", text: JSON.stringify(value) }],
@@ -176,15 +177,17 @@ const DEFINITIONS = CODE_MODE_TOOL_DEFINITIONS.map((tool) => ({
 export class CodeModeService {
   private readonly sandbox: CodeSandbox;
   private readonly now: () => number;
+  private readonly appliesTo: (provider: string) => boolean;
   private readonly sessions = new WeakMap<SessionContext, ScriptSession>();
 
   constructor(options: CodeModeServiceOptions = {}) {
     this.sandbox = options.sandbox ?? createCodeSandbox();
     this.now = options.now ?? Date.now;
+    this.appliesTo = options.applies ?? codeModeApplies;
   }
 
   private applies(context: SessionContext) {
-    return !OWN_CODE_MODE.includes(context.provider);
+    return this.appliesTo(context.provider);
   }
 
   private session(context: SessionContext) {

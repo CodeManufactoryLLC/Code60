@@ -176,6 +176,10 @@ export async function openLive(name, options) {
      *   included: they run on this machine with nothing confining them to the folder, so use it
      *   only for a case that cannot be measured otherwise. `after()`, when given, runs once the
      *   turns end and before the folder is removed; what it returns is the result's `after`.
+     *   `servers` are further MCP servers the session receives, as ACP stdio descriptors;
+     *   `beginTurn(deadline)` and `endTurn()` run around each turn, as Code60's kernel calls a
+     *   session's resources; `close()` runs when the session has stopped. `allows(request)`
+     *   lets one permission request through that its tool kind alone would refuse.
      * @returns {{turns: {reply: string, calls: object[], tools: object[]}[], model, usage}}
      */
     async converse(texts, label, makeTools) {
@@ -188,23 +192,25 @@ export async function openLive(name, options) {
       let session;
       let dispose = () => {};
       try {
-        session = await start(
-          label,
-          timeout,
-          gateway && [
-            {
-              name: "code60",
-              command: process.execPath,
-              args: [MCP_SERVER],
-              env: [
-                { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
-                { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
-                // Relay is offered its own tool list, with a target on every dispatch.
-                ...(tools.role ? [{ name: "CODE60_MCP_ROLE", value: tools.role }] : []),
-              ],
-            },
-          ],
-        );
+        const servers = [
+          ...(gateway
+            ? [
+                {
+                  name: "code60",
+                  command: process.execPath,
+                  args: [MCP_SERVER],
+                  env: [
+                    { name: "CODE60_MCP_GATEWAY_URL", value: gateway.url },
+                    { name: "CODE60_MCP_GATEWAY_TOKEN", value: gateway.token },
+                    // Relay is offered its own tool list, with a target on every dispatch.
+                    ...(tools.role ? [{ name: "CODE60_MCP_ROLE", value: tools.role }] : []),
+                  ],
+                },
+              ]
+            : []),
+          ...(tools.servers ?? []),
+        ];
+        session = await start(label, timeout, servers.length ? servers : null);
         let current;
         const seen = new Set();
         dispose = session.onUpdate((update) => {
@@ -215,8 +221,10 @@ export async function openLive(name, options) {
             current.tools.push({ title: update.title, kind: update.kind });
           }
         });
-        session.onPermission(async ({ kind }) =>
-          !tools.unrestricted && REFUSED_KINDS.has(kind) ? "deny" : "allow",
+        session.onPermission(async (request) =>
+          !tools.unrestricted && REFUSED_KINDS.has(request.kind) && !tools.allows?.(request)
+            ? "deny"
+            : "allow",
         );
         if (options.model) await session.setMode(modelChange(session.sessionState, options.model));
         const model = session.sessionState?.model?.id ?? null;
@@ -225,7 +233,12 @@ export async function openLive(name, options) {
         for (const text of texts) {
           const from = tools.calls.length;
           current = { reply: "", calls: [], tools: [] };
-          usage.push(await turn(session, turnText(text, cwd), timeout));
+          tools.beginTurn?.(Date.now() + TURN_TIMEOUT_MS);
+          try {
+            usage.push(await turn(session, turnText(text, cwd), timeout));
+          } finally {
+            tools.endTurn?.();
+          }
           current.calls = tools.calls.slice(from);
           observed.push(current);
         }
@@ -242,6 +255,7 @@ export async function openLive(name, options) {
           await session.stop(1_000);
         }
         await gateway?.close();
+        await tools.close?.();
       }
     },
     /** Writes private results and removes the temporary session folders. Returns the file path. */

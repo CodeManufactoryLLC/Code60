@@ -127,6 +127,8 @@ Each phase is one or more small pull requests.
 | 5. Product surface | Per-provider `off` override, approval text, transcript nesting, docs, capability catalog | UX standards check (`UX-*`); `npm run kb:check` |
 | 6. Measure | Compare tokens per turn and task success against the pre-Code Mode baseline, per harness | A harness that is measurably worse gets its provider override set to `off` by default |
 
+Phase 4 as built: the experiment switch is gone and `CODE_MODE_SUPPORT` in `src/contracts/compatibility.ts` decides per provider. A provider is `on` only after a passing run of the Code Mode eval against it (`npm run test:code-mode:live -- --provider <id>`, E16 in [prompt-eval-claims.md](prompt-eval-claims.md)), which is also the smoke run the matrix records. A provider with no passing run, or outside the catalog, keeps direct servers. Until phase 5 adds the per-provider setting, `CODE60_CODE_MODE=0` turns Code Mode off for a whole backend. The built-in agent leaves out pi's own script tool whenever Code60's script server is passed to it.
+
 Later, not in this plan: scripts saved as reusable commands, workflow tasks that run a script without a model.
 
 ## 6. Risks

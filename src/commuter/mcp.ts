@@ -53,3 +53,17 @@ export function acpMcpServersExtension(servers: readonly acp.McpServer[]): Exten
     }
   };
 }
+
+/**
+ * The name of Code60's own script server (`CODE_MODE_SERVER_NAME` in `src/contracts`; this
+ * module imports no other Code60 module, and a test keeps the two equal).
+ */
+export const CODE60_SCRIPT_SERVER = "code60-script";
+
+/**
+ * Whether the ACP client gave this session Code60's script server. Such a session already has
+ * one tool that runs scripts, so pi's own is left out: a model offered two would have to choose
+ * between them, and a person's own pi servers would hide behind the second one.
+ */
+export const hasCode60ScriptServer = (servers: readonly acp.McpServer[]): boolean =>
+  servers.some((server) => server.name === CODE60_SCRIPT_SERVER);

@@ -154,14 +154,21 @@ other isolated helpers receive no managed connectors. Invalid/unsafe/recovery-bl
 configuration blocks managed connections in that context and never falls back to a
 shadowed definition.
 
-## Code Mode (experiment)
+## Code Mode
 
 Code Mode lets an agent call tools by writing one short script, so only the script's
 final value returns to the model. It is being built in phases
-([plan](ad-hoc-plans/code-mode-plan.md)) and is off unless the backend starts with
-`CODE60_CODE_MODE=1`.
+([plan](ad-hoc-plans/code-mode-plan.md)).
 
-With the switch on, a chat or worker receives one `code60-script` server in place
+It is on for a provider once that provider has passed the Code Mode smoke run
+(`npm run test:code-mode:live -- --provider <id>`). The **Code Mode** column of the
+provider table in [COMPATIBILITY.md](COMPATIBILITY.md) says where each provider
+stands: **On**, **Not yet verified** (it keeps direct servers) or **Its own**. A
+provider that is not in the catalog keeps direct servers. Starting the backend with
+`CODE60_CODE_MODE=0` turns Code Mode off for every session; there is no per-provider
+setting yet. A session keeps what it was given when it started.
+
+Where it is on, a chat or worker receives one `code60-script` server in place
 of its managed connectors, and a worker also in place of `code60-code`. It has two
 tools: `code60_search_tools` returns the TypeScript signatures of the tools a script
 may call, and `code60_execute` runs JavaScript that calls them as
