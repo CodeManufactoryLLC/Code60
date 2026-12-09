@@ -27,6 +27,7 @@ import {
   measurementPath,
   measurementRecord,
   owned,
+  providerError,
   SETS,
 } from "../scripts/code-mode-measure.mjs";
 import { scenarioConnectors, scenarioTasks } from "../scripts/code-mode-scenarios.mjs";
@@ -407,6 +408,28 @@ describe("code mode comparison", () => {
     ]);
     expect(blind.arms[0]).toMatchObject({ measured: 0, totalTokens: null, cost: null });
     expect(blind.reasons).toEqual([unpriced]);
+  });
+
+  it("treats a provider failure as a session that did not run, and says how many were lost", () => {
+    expect(providerError(turn("The title is Model error handling."))).toBeNull();
+    expect(providerError(turn("Here it is."))).toBeNull();
+    expect(
+      providerError([
+        { reply: "Done." },
+        { reply: 'Looking.\n\nModel error: 402 {"type":"billing_error"}\nmore' },
+      ]),
+    ).toBe('The provider failed: 402 {"type":"billing_error"}');
+    expect(providerError(turn(`Model error: ${"x".repeat(500)}`))).toHaveLength(221);
+    const result = compareArms([
+      ...runs("code-mode", 12),
+      { arm: "code-mode", task: "t1", error: "The provider failed: 402" },
+      ...runs("direct", 12),
+      { arm: "direct", task: "t1", error: "The provider failed: 402" },
+    ]);
+    expect(result.verdict).toBe("not-worse");
+    expect(result.reasons).toEqual([
+      "2 of 26 sessions failed to run and are left out, so the arms may not have run the same tasks equally often.",
+    ]);
   });
 
   it("says when the spread is unknown, and when token counts were estimated", () => {

@@ -17,6 +17,7 @@ import {
   comparisonLines,
   measurementPath,
   measurementRecord,
+  providerError,
   SETS,
 } from "./code-mode-measure.mjs";
 import { liveOptions, openLive, runPool, selectCases } from "./eval-live.mjs";
@@ -110,6 +111,8 @@ async function measure() {
       const result = { id: item.id, arm: item.arm, task: item.task, trial };
       try {
         const run = await live.converse(item.turns, `call-${index}`, item.tools);
+        const failure = providerError(run.turns);
+        if (failure) throw new Error(failure);
         Object.assign(result, {
           checks: item.grade(run.turns),
           toolCalls: run.turns.reduce((total, turn) => total + turn.tools.length, 0),

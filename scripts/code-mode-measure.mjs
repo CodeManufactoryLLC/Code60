@@ -41,6 +41,19 @@ const CODE_MODE_ONLY = new Set([
   "makes both connector calls in one script",
 ]);
 
+/**
+ * The provider failure a session ended on, or null. Code60's built-in agent has no way to end a
+ * turn in error, so it says the failure in its reply; graded as an answer, a run that the
+ * provider refused would look like a task done badly.
+ */
+export function providerError(turns) {
+  for (const { reply } of turns) {
+    const found = /(?:^|\n)Model error: ([^\n]*)/.exec(reply ?? "");
+    if (found) return `The provider failed: ${found[1].slice(0, 200)}`;
+  }
+  return null;
+}
+
 /** Whether the task was done, judged the same way for both arms. */
 export const gradeTask = (turns, expect) =>
   gradeCodeMode(turns, expect).filter(({ name }) => !CODE_MODE_ONLY.has(name));
@@ -403,6 +416,11 @@ export function compareArms(results) {
     if (code.measured && direct.measured && (!code.exact || !direct.exact))
       reasons.push("Some token counts are estimates from text size, not provider reports.");
   }
+  const lost = code.errors + direct.errors;
+  if (lost)
+    reasons.push(
+      `${lost} of ${results.length} sessions failed to run and are left out, so the arms may not have run the same tasks equally often.`,
+    );
   return {
     arms: [code, direct],
     tasks,
