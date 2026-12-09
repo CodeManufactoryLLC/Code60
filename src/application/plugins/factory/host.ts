@@ -45,6 +45,24 @@ const approved = (spec: Spec): boolean =>
 const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
 
+/** GitHub's own limit for a pull request body is 65536 characters. */
+const PULL_BODY = 60_000;
+
+/** The body of a build's pull request: the intent and the requirements a person approved. */
+function pullRequestBody(spec: Spec): string {
+  const requirements = spec.requirements.map(
+    (requirement) => `- **${requirement.id} ${requirement.title}**: ${requirement.text}`,
+  );
+  return [
+    "## Intent",
+    spec.intent,
+    ...(requirements.length ? ["## Requirements", requirements.join("\n")] : []),
+    "Built by the Code60 Factory from a spec a person approved.",
+  ]
+    .join("\n\n")
+    .slice(0, PULL_BODY);
+}
+
 /** Why a build that ended, or that the Factory ended, puts its task in Needs attention. */
 const STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The build failed. Open Workflows to see why.",
@@ -182,9 +200,7 @@ export class HostFactory {
     if (!item.workflowId) return;
     const state = await builds.state(item.workflowId);
     if (state === "completed") {
-      await this.change(project, item.taskId, "factory-review", {
-        note: `Built on ${FACTORY_BRANCH_PREFIX}${item.taskId}.`,
-      });
+      await this.deliver(project, item, builds);
       return;
     }
     const limit = this.factory().state(project).settings.maxMinutes;
@@ -194,6 +210,81 @@ export class HostFactory {
     if (!note) return;
     if (state === "waiting" || state === "running") await this.cancel(item);
     await this.change(project, item.taskId, "factory-attention", { note });
+  }
+
+  /**
+   * Sends a finished build out, one change per step: first the push, then the pull request. The
+   * step before it checked that the Factory is on and the task is still in Building, so a person
+   * can stop between the two (SEC-2.3.7). Each change is recorded on the task (SEC-2.3.8), and the
+   * branch, the base and the commit come from saved state alone (SEC-2.3.5).
+   */
+  private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
+    const branch = `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
+    const at = this.ports.now();
+    type Sent = NonNullable<FactoryItem["sent"]>[number];
+    const sent = (entry: Omit<Sent, "at">): Sent[] =>
+      [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
+    if (!item.commit) {
+      let commit: string;
+      try {
+        commit = await builds.push(project, branch);
+      } catch (error) {
+        await this.change(project, item.taskId, "factory-attention", {
+          sent: sent({ kind: "push", outcome: "failed" }),
+          note: `Built on ${branch}, but not pushed. ${message(error)}`.slice(
+            0,
+            FACTORY_LIMITS.note,
+          ),
+        });
+        return;
+      }
+      await this.change(project, item.taskId, "factory-building", {
+        commit,
+        sent: sent({ kind: "push", commit, outcome: "done" }),
+        note: `Pushed ${branch}.`,
+      });
+      return;
+    }
+    const commit = item.commit;
+    if (item.opening) {
+      // Code60 stopped between asking and the answer. It never asks twice (SEC-4.5.4).
+      await this.change(project, item.taskId, "factory-attention", {
+        opening: false,
+        sent: sent({ kind: "pull-request", commit, outcome: "unknown" }),
+        note: `Code60 stopped while it opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`,
+      });
+      return;
+    }
+    const spec = this.specOf(project, item.specId);
+    // Saved before GitHub is asked, so a restart in between does not ask again.
+    await this.change(project, item.taskId, "factory-building", { opening: true });
+    const answer = await builds.openPullRequest(project, {
+      head: branch,
+      base: this.factory().state(project).settings.baseBranch,
+      title: (spec?.title || item.taskName || branch).slice(0, 300),
+      body: spec ? pullRequestBody(spec) : "",
+    });
+    if (answer.outcome === "done") {
+      await this.change(project, item.taskId, "factory-review", {
+        opening: false,
+        pull: answer.number,
+        repository: answer.repository.slice(0, 150),
+        sent: sent({ kind: "pull-request", commit, outcome: "done", number: answer.number }),
+        note: `Pull request ${answer.number} is open in ${answer.repository}.`.slice(
+          0,
+          FACTORY_LIMITS.note,
+        ),
+      });
+      return;
+    }
+    await this.change(project, item.taskId, "factory-attention", {
+      opening: false,
+      sent: sent({ kind: "pull-request", commit, outcome: answer.outcome }),
+      note: (answer.outcome === "unknown"
+        ? `GitHub did not answer when Code60 opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`
+        : `Pushed ${branch}, but the pull request was not opened. ${answer.reason}`
+      ).slice(0, FACTORY_LIMITS.note),
+    });
   }
 
   /** Starts a build for the first task in Queued whose spec is still approved as it was. */
@@ -250,6 +341,10 @@ export class HostFactory {
         startedAt: now,
         building: true,
         note: undefined,
+        commit: undefined,
+        opening: undefined,
+        pull: undefined,
+        repository: undefined,
       });
       try {
         const outcome = await builds.start({
@@ -475,6 +570,8 @@ export class HostFactory {
         ...(link.builtRevision === spec.revision
           ? { builtRevision: link.builtRevision, attempts: link.attempts }
           : {}),
+        // What was sent for the task stays on record (SEC-2.3.8).
+        ...(link.sent ? { sent: link.sent } : {}),
       },
       at,
     );

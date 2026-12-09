@@ -7,7 +7,9 @@ import {
   FACTORY_LIMITS,
   FACTORY_PLUGIN,
   factorySettingsSchema,
+  githubFactoryPullSchema,
   MCP_SPEC_TOOL_DEFINITIONS,
+  parseGithubWriteRequest,
   TOOL_CAPABILITIES,
 } from "../src/contracts/index.js";
 
@@ -15,7 +17,16 @@ const security = readFileSync(new URL("../SECURITY.md", import.meta.url), "utf8"
 
 describe("Project Factory rules", () => {
   it("states each Factory rule that has landed on one line", () => {
-    for (const id of ["SEC-2.3.1", "SEC-2.3.2", "SEC-2.3.3", "SEC-2.3.4", "SEC-2.3.7"])
+    for (const id of [
+      "SEC-2.3.1",
+      "SEC-2.3.2",
+      "SEC-2.3.3",
+      "SEC-2.3.4",
+      "SEC-2.3.5",
+      "SEC-2.3.7",
+      "SEC-2.3.8",
+      "SEC-4.5.11",
+    ])
       expect(security.split("\n").filter((line) => line.startsWith(`- \`${id}\` `))).toHaveLength(
         1,
       );
@@ -56,6 +67,32 @@ describe("Project Factory rules", () => {
 
   it("builds only on its own branch prefix, which Git accepts as a Code60 branch (SEC-2.3.7)", () => {
     expect(FACTORY_BRANCH_PREFIX).toBe("code60/factory-");
+  });
+
+  it("lets only the Factory open a pull request: no page write and no agent tool (SEC-4.5.4)", () => {
+    const pull = {
+      head: `${FACTORY_BRANCH_PREFIX}01900000-0000-4000-8000-000000000001`,
+      base: "main",
+      title: "Inbox alerts",
+      body: "",
+    };
+    expect(githubFactoryPullSchema.safeParse(pull).success).toBe(true);
+    for (const head of ["main", "code60/workflow-01900000-0000-4000-8000-000000000001"])
+      expect(githubFactoryPullSchema.safeParse({ ...pull, head }).success).toBe(false);
+    // The page's write request has no action that opens a pull request.
+    for (const action of ["open", "open-pull", "create"])
+      expect(() =>
+        parseGithubWriteRequest({
+          projectId: "01900000-0000-4000-8000-000000000001",
+          databaseEpoch: 1,
+          write: { action, ...pull },
+        }),
+      ).toThrow();
+    expect(
+      Object.keys(TOOL_CAPABILITIES).filter(
+        (name) => /open|create|push/.test(name) && /github/.test(name),
+      ),
+    ).toEqual([]);
   });
 
   it("gives chats no spec tool that approves a step or queues a task (SEC-2.3.2)", () => {

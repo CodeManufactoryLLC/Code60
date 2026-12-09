@@ -15,7 +15,12 @@ import {
   type PluginHostPorts,
   sqliteStore,
 } from "../index.js";
-import type { FactoryBuildStart, FactoryBuildState } from "./builds.js";
+import type {
+  FactoryBuildStart,
+  FactoryBuildState,
+  FactoryPull,
+  FactoryPullOutcome,
+} from "./builds.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 
@@ -493,6 +498,8 @@ describe("Factory", () => {
 });
 
 /** A Factory that is on, with fake workflows and tasks whose specs a person approved. */
+const COMMIT = "c".repeat(40);
+
 async function building(saved?: Partial<FactorySettings>) {
   const context = host();
   const { plugins, factory, turnOn, addTask } = context;
@@ -508,6 +515,14 @@ async function building(saved?: Partial<FactorySettings>) {
     cancel: vi.fn(async (id: string) => {
       states.set(id, "cancelled");
     }),
+    push: vi.fn(async (_repository: string, _branch: string) => COMMIT),
+    openPullRequest: vi.fn(
+      async (_repository: string, _pull: FactoryPull): Promise<FactoryPullOutcome> => ({
+        outcome: "done",
+        repository: "acme/widgets",
+        number: 12,
+      }),
+    ),
   };
   plugins.attachFactoryBuilds(builds);
   await turnOn();
@@ -578,9 +593,13 @@ describe("Factory tick", () => {
     expect(await statusOf(second.id)).toBe("factory-queued");
 
     finish("completed");
+    // One change leaves Code60 per step: the push, then the pull request.
+    await tick();
+    expect(await statusOf(first.id)).toBe("factory-building");
+    expect(started).toHaveLength(1);
     await tick();
     expect(await statusOf(first.id)).toBe("factory-review");
-    expect((await item(first.id))?.note).toBe(`Built on code60/factory-${first.id}.`);
+    expect((await item(first.id))?.note).toBe("Pull request 12 is open in acme/widgets.");
     expect((await item(first.id))?.building).toBeUndefined();
     // The same tick starts the next one: the schedule counts from the last start.
     expect(started.map((entry) => entry.taskId)).toEqual([first.id, second.id]);
@@ -784,7 +803,13 @@ describe("Factory tick", () => {
 
     const off = host({ factory: false });
     const start = vi.fn();
-    off.plugins.attachFactoryBuilds({ start, state: vi.fn(), cancel: vi.fn() });
+    off.plugins.attachFactoryBuilds({
+      start,
+      state: vi.fn(),
+      cancel: vi.fn(),
+      push: vi.fn(),
+      openPullRequest: vi.fn(),
+    });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
 
@@ -793,6 +818,143 @@ describe("Factory tick", () => {
     store.run("UPDATE code60_project_tasks SET status = 'factory-queued' WHERE id = ?", stray.id);
     await tick();
     expect(started).toEqual([]);
+  });
+});
+
+describe("Factory delivery", () => {
+  const built = async (saved?: Partial<FactorySettings>) => {
+    const context = await building(saved);
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    return { ...context, task, branch: `code60/factory-${task.id}` };
+  };
+
+  it("pushes the build, then opens its pull request, from saved state alone (SEC-2.3.5, SEC-2.3.8)", async () => {
+    const { builds, tick, item, statusOf, task, branch } = await built({ baseBranch: "develop" });
+    await tick();
+    expect(builds.push).toHaveBeenCalledExactlyOnceWith("/repo", branch);
+    expect(builds.openPullRequest).not.toHaveBeenCalled();
+    expect(await item(task.id)).toMatchObject({
+      commit: COMMIT,
+      building: true,
+      note: `Pushed ${branch}.`,
+    });
+
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+    expect(builds.openPullRequest).toHaveBeenCalledExactlyOnceWith("/repo", {
+      head: branch,
+      base: "develop",
+      title: "Inbox alerts",
+      body: expect.stringContaining("## Intent"),
+    });
+    const body = builds.openPullRequest.mock.calls[0]?.[1].body ?? "";
+    expect(body).toContain("## Requirements");
+    expect(body).toContain("Built by the Code60 Factory from a spec a person approved.");
+    expect(await statusOf(task.id)).toBe("factory-review");
+    const done = await item(task.id);
+    expect(done).toMatchObject({ pull: 12, repository: "acme/widgets", commit: COMMIT });
+    expect(done).not.toHaveProperty("opening");
+    expect(done?.sent).toEqual([
+      { kind: "push", commit: COMMIT, outcome: "done", at: expect.any(String) },
+      { kind: "pull-request", commit: COMMIT, outcome: "done", number: 12, at: expect.any(String) },
+    ]);
+
+    // Nothing more is sent for a task that is in review.
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+    expect(builds.openPullRequest).toHaveBeenCalledOnce();
+  });
+
+  it("says so when the push fails, and asks GitHub for nothing", async () => {
+    const { builds, tick, item, statusOf, task, branch } = await built();
+    builds.push.mockRejectedValueOnce(new Error("Git could not push the branch to origin."));
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect(await item(task.id)).toMatchObject({
+      note: `Built on ${branch}, but not pushed. Git could not push the branch to origin.`,
+      sent: [{ kind: "push", outcome: "failed" }],
+    });
+    expect(builds.openPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("reports a refused pull request, and an unanswered one as unknown, without asking again", async () => {
+    const refused = await built();
+    refused.builds.openPullRequest.mockResolvedValueOnce({
+      outcome: "failed",
+      reason: "GitHub is not connected.",
+    });
+    await refused.tick();
+    await refused.tick();
+    expect(await refused.statusOf(refused.task.id)).toBe("factory-attention");
+    expect((await refused.item(refused.task.id))?.note).toBe(
+      `Pushed ${refused.branch}, but the pull request was not opened. GitHub is not connected.`,
+    );
+
+    const silent = await built();
+    silent.builds.openPullRequest.mockResolvedValueOnce({ outcome: "unknown", reason: "" });
+    await silent.tick();
+    await silent.tick();
+    await silent.tick();
+    expect(silent.builds.openPullRequest).toHaveBeenCalledOnce();
+    expect(await silent.statusOf(silent.task.id)).toBe("factory-attention");
+    expect(await silent.item(silent.task.id)).toMatchObject({
+      note: `GitHub did not answer when Code60 opened the pull request for ${silent.branch}, so there may or may not be one. Look on GitHub.`,
+      sent: [{ kind: "push" }, { kind: "pull-request", commit: COMMIT, outcome: "unknown" }],
+    });
+  });
+
+  it("does not ask twice when Code60 stopped between the request and the answer", async () => {
+    const { builds, tick, item, statusOf, task, branch } = await built();
+    await tick();
+    // The request went out and the application ended before any answer was saved.
+    builds.openPullRequest.mockRejectedValueOnce(new Error("stopped"));
+    await tick();
+    expect((await item(task.id))?.opening).toBe(true);
+    await tick();
+    expect(builds.openPullRequest).toHaveBeenCalledOnce();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect(await item(task.id)).toMatchObject({
+      note: `Code60 stopped while it opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`,
+      sent: [{ kind: "push" }, { kind: "pull-request", outcome: "unknown" }],
+    });
+    expect(await item(task.id)).not.toHaveProperty("opening");
+  });
+
+  it("sends nothing more once a person stops it between the push and the pull request (SEC-2.3.7)", async () => {
+    const moved = await built();
+    await moved.tick();
+    const card = taskNamed(await moved.plugins.invoke("tasks", "list", identity), "Inbox alerts");
+    await moved.plugins.invoke("tasks", "place", {
+      ...identity,
+      id: card.id,
+      revision: card.revision,
+      status: "backlog",
+      index: 0,
+    });
+    await moved.tick();
+    expect(moved.builds.openPullRequest).not.toHaveBeenCalled();
+
+    const off = await built();
+    await off.tick();
+    await off.plugins.invoke("factory", "setEnabled", {
+      ...identity,
+      enabled: false,
+      revision: (await off.factory()).revision,
+    });
+    await off.tick();
+    expect(off.builds.openPullRequest).not.toHaveBeenCalled();
+
+    const closed = await built();
+    await closed.tick([]);
+    expect(closed.builds.push).not.toHaveBeenCalled();
+    await closed.tick();
+    await closed.tick([]);
+    expect(closed.builds.openPullRequest).not.toHaveBeenCalled();
+    // What was already sent stays on record.
+    expect((await closed.item(closed.task.id))?.sent).toMatchObject([{ kind: "push" }]);
   });
 });
 

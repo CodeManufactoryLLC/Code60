@@ -80,6 +80,17 @@ export interface Git {
    */
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
   /**
+   * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
+   * `branch`, to the same branch name on `origin`. Only a `code60/factory-*` branch, never a
+   * force push, a deletion or a tag. Git uses the person's own credentials and never prompts.
+   */
+  pushFactoryBranch?(
+    repoDir: string,
+    branch: string,
+    commit: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /**
    * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
    * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
    * in the listed files, until it is committed or aborted.
@@ -102,6 +113,17 @@ export interface Git {
 type BranchMerge = { commit: string } | { conflicts: string[] };
 
 const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** The only branches Code60 ever pushes: those a Factory created (SEC-4.5.11). */
+const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
+const COMMIT_RE = /^[0-9a-f]{40,64}$/;
+const PUSH_TIMEOUT_MS = 120_000;
+/** Git must fail instead of asking, and must not see Code60's own GitHub token (SEC-4.5.3). */
+const PUSH_ENV: Readonly<Record<string, string>> = {
+  GIT_TERMINAL_PROMPT: "0",
+  GCM_INTERACTIVE: "never",
+  CODE60_GITHUB_TOKEN: "",
+};
 
 function assertOwnBranch(branch: string): void {
   if (!BRANCH_RE.test(branch)) throw new Error(`refusing to touch branch '${branch}'`);
@@ -489,6 +511,21 @@ export function createGit(): Git {
           },
         );
       return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+    },
+
+    async pushFactoryBranch(repoDir, branch, commit, signal) {
+      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to push branch '${branch}'`);
+      if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
+      const tip = (
+        await runGit(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], repoDir)
+      ).trim();
+      if (tip !== commit) throw new Error(`refusing to push: '${branch}' is not at that commit`);
+      // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
+      await runGit(
+        ["push", "--quiet", "--no-follow-tags", "origin", `${commit}:refs/heads/${branch}`],
+        repoDir,
+        { env: PUSH_ENV, timeoutMs: PUSH_TIMEOUT_MS, signal },
+      );
     },
 
     async mergeBranch(worktree, into, from, message) {

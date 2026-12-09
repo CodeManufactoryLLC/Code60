@@ -2,12 +2,14 @@ import { basename } from "node:path";
 import type {
   GithubConnectionAction,
   GithubConnectionState,
+  GithubFactoryPull,
   GithubOverview,
   GithubOverviewRequest,
   GithubRepositories,
   GithubWriteRequest,
   GithubWriteResult,
 } from "../bridge/index.js";
+import type { CoreDeps } from "../core/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
 
@@ -15,6 +17,8 @@ import type { Projects } from "./host-project-state.js";
 export interface HostGithubPorts {
   githubService: GithubService;
   projects: Projects;
+  /** Only the Factory's push uses Git here (SEC-4.5.11); the integration itself never pushes. */
+  git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch">;
 }
 
 /** The GitHub page's connection, repository switcher and overview reads. */
@@ -107,6 +111,53 @@ export class HostGithub {
       throw new Error("This project or database instance is no longer open");
     return this.ports.projects.run(owner, () =>
       this.ports.githubService.write(directory, request.write),
+    );
+  }
+
+  /** The open project at `directory`; a project that closed gets nothing sent (SEC-2.3.7). */
+  private openProject(directory: string) {
+    const owner = this.ports.projects
+      .all()
+      .find((entry) => entry.key && !entry.closed && entry.state.workspace?.dir === directory);
+    if (!owner) throw new Error("This project is no longer open");
+    return owner;
+  }
+
+  /**
+   * Pushes the tip of a Factory branch of the open project at `directory` to `origin` with the
+   * person's own Git credentials, and returns the commit (SEC-4.5.11). Git's own words are not
+   * passed on: they can carry the remote's URL.
+   */
+  async pushFactoryBranch(directory: string, branch: string): Promise<string> {
+    const owner = this.openProject(directory);
+    const git = this.ports.git;
+    if (!git?.pushFactoryBranch) throw new Error("This build of Code60 cannot push.");
+    const push = git.pushFactoryBranch;
+    return this.ports.projects.run(owner, async () => {
+      const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
+      try {
+        await push(directory, branch, commit);
+      } catch {
+        throw new Error(
+          "Git could not push the branch to origin. Check that the project has an origin remote and that Git can sign in to it without asking.",
+        );
+      }
+      return commit;
+    });
+  }
+
+  /**
+   * The pull request of a Factory build, for the open project at `directory` (SEC-4.5.4). The
+   * Factory names the project by the path it keeps. The outcome is returned even if the project
+   * closes meanwhile.
+   */
+  async openFactoryPullRequest(
+    directory: string,
+    pull: GithubFactoryPull,
+  ): Promise<{ repository: string; number: number }> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.openFactoryPullRequest(directory, pull),
     );
   }
 }

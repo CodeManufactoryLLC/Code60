@@ -5,6 +5,15 @@ import {
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 
+/** How a finished build leaves Code60: the application's push and its one pull request call. */
+export interface FactoryDelivery {
+  pushFactoryBranch(directory: string, branch: string): Promise<string>;
+  openFactoryPullRequest(
+    directory: string,
+    pull: Parameters<FactoryBuilds["openPullRequest"]>[1],
+  ): Promise<{ repository: string; number: number }>;
+}
+
 /** Repairs and retries of a Factory build: the defaults of a workflow a person starts. */
 const ATTEMPTS = 2;
 
@@ -15,8 +24,20 @@ const ATTEMPTS = 2;
 export function factoryBuilds(
   workflows: Pick<DesktopWorkflows, "startScheduled" | "readScheduledState" | "cancelScheduled">,
   defaultProvider: () => string | null,
+  delivery: FactoryDelivery,
 ): FactoryBuilds {
   return {
+    push: (repository, branch) => delivery.pushFactoryBranch(repository, branch),
+    openPullRequest: async (repository, pull) => {
+      try {
+        return { outcome: "done", ...(await delivery.openFactoryPullRequest(repository, pull)) };
+      } catch (error) {
+        // Fixed words only: a GitHub failure never carries response text (SEC-4.5.7).
+        const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
+        const unknown = (error as { uncertain?: unknown } | null)?.uncertain === true;
+        return { outcome: unknown ? "unknown" : "failed", reason };
+      }
+    },
     start: async (input) => {
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");

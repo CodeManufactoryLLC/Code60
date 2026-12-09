@@ -1,6 +1,7 @@
 import type {
   GithubAccount,
   GithubChecks,
+  GithubFactoryPull,
   GithubIssue,
   GithubProblem,
   GithubPullRequest,
@@ -135,6 +136,16 @@ export interface GithubPort {
     write: GithubWrite,
     signal?: AbortSignal,
   ): Promise<{ rerun?: number }>;
+  /**
+   * Opens the pull request of a Factory build (SEC-4.5.4), sent once and never retried. A failure
+   * that may have reached GitHub is a `GithubError` marked `uncertain`.
+   */
+  openPullRequest(
+    token: string,
+    repository: GithubRepository,
+    pull: GithubFactoryPull,
+    signal?: AbortSignal,
+  ): Promise<{ number: number }>;
   /** Drop every answer remembered for conditional requests, as when the token changes. */
   forget(): void;
 }

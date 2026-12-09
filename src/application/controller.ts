@@ -906,6 +906,7 @@ export class ApplicationHost {
     this.githubPage = new HostGithub({
       githubService: this.githubService,
       projects: this.projectHost,
+      git: this.deps.git,
     });
     this.memoryExtractions = new HostMemoryExtraction({
       agents: this.deps.agents,

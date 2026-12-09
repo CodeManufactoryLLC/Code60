@@ -468,7 +468,11 @@ export async function startGateway(options: GatewayOptions = {}) {
     (name) => interactions.confirm("delete-workflow-template", name),
   );
   application.plugins.attachFactoryBuilds(
-    factoryBuilds(workflows, () => application.workflowProviders().defaultProvider),
+    factoryBuilds(
+      workflows,
+      () => application.workflowProviders().defaultProvider,
+      application.githubPage,
+    ),
   );
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;

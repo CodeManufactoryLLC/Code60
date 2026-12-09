@@ -380,6 +380,27 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     return parsed.data;
   };
   const listed = { state: "open", sort: "updated", direction: "desc" };
+  /** Sends one change once. A failure becomes the fixed problem for a write (SEC-4.5.4). */
+  const change =
+    (token: string, signal: AbortSignal | undefined) =>
+    async (
+      route: `${"POST" | "PATCH" | "PUT"} /${string}`,
+      parameters: Record<string, unknown>,
+    ): Promise<unknown> => {
+      try {
+        return (
+          await octokit.request(route, {
+            ...parameters,
+            headers: headers(token),
+            request: signal ? { signal } : {},
+          })
+        ).data;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw writeProblem(error, now());
+      }
+    };
+
   return {
     // Not conditional: the expiry is in the headers, and a 304 would not carry it.
     async account(token, signal) {
@@ -468,24 +489,23 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     forget() {
       remembered.clear();
     },
+    async openPullRequest(token, { owner, name }, pull, signal) {
+      const opened = z.object({ number: z.number().int().positive() }).safeParse(
+        await change(token, signal)("POST /repos/{owner}/{repo}/pulls", {
+          owner,
+          repo: name,
+          head: pull.head,
+          base: pull.base,
+          title: pull.title,
+          body: pull.body,
+        }),
+      );
+      // GitHub answered, but not with a pull request: whether one exists is unknown.
+      if (!opened.success) throw new GithubError("invalid-response", null, true);
+      return { number: opened.data.number };
+    },
     async write(token, { owner, name }, write, signal) {
-      const send = async (
-        route: `${"POST" | "PATCH" | "PUT"} /${string}`,
-        parameters: Record<string, unknown>,
-      ): Promise<unknown> => {
-        try {
-          return (
-            await octokit.request(route, {
-              ...parameters,
-              headers: headers(token),
-              request: signal ? { signal } : {},
-            })
-          ).data;
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          throw writeProblem(error, now());
-        }
-      };
+      const send = change(token, signal);
       const repository = { owner, repo: name };
       if (write.action === "comment") {
         // A pull request's conversation comments are its issue comments.

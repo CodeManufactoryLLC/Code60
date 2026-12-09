@@ -58,7 +58,17 @@ const itemColumns =
 
 type Build = Pick<
   FactoryItem,
-  "workflowId" | "builtRevision" | "attempts" | "startedAt" | "building" | "note"
+  | "workflowId"
+  | "builtRevision"
+  | "attempts"
+  | "startedAt"
+  | "building"
+  | "note"
+  | "commit"
+  | "opening"
+  | "pull"
+  | "repository"
+  | "sent"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -87,7 +97,17 @@ const buildOf = ({
   startedAt,
   building,
   note,
+  commit,
+  opening,
+  pull,
+  repository,
+  sent,
 }: FactoryItem): Build => ({
+  ...(commit ? { commit } : {}),
+  ...(opening ? { opening } : {}),
+  ...(pull ? { pull } : {}),
+  ...(repository ? { repository } : {}),
+  ...(sent?.length ? { sent } : {}),
   ...(workflowId ? { workflowId } : {}),
   ...(builtRevision ? { builtRevision } : {}),
   ...(attempts ? { attempts } : {}),

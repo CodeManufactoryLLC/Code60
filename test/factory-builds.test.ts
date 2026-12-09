@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopWorkflows, type FactoryBuilds } from "../src/application/index.js";
 import { type CoreDeps, defaultDeps } from "../src/core/index.js";
 import { factoryBuilds, startFactoryLoop } from "../src/gateway/factory-builds.js";
+import { createGit } from "../src/git/index.js";
 import { FakeAgents } from "./fakes.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -65,7 +66,11 @@ async function setup(defaultProvider: string | null = "claude") {
     },
   );
   cleanups.push(() => workflows.close());
-  const builds = factoryBuilds(workflows, () => defaultProvider);
+  const delivery = {
+    pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
+    openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
+  };
+  const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({
     workflowId,
     taskId: randomUUID(),
@@ -94,6 +99,7 @@ describe("Factory builds as workflows", () => {
   it("runs a build on the Factory's branch and reports how it ended", async () => {
     const { workflows, builds, input, git } = await setup();
     const build = input();
+    const repo = build.repository;
     expect(await builds.state(build.workflowId)).toBe("missing");
     expect(await builds.start(build)).toBe("started");
     await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
@@ -113,6 +119,18 @@ describe("Factory builds as workflows", () => {
       definition: { autoApprove: false, workflowTimeoutMinutes: 90, repairs: 2, retries: 2 },
     });
     expect(git("branch", "--list", build.branch)).toContain(build.branch);
+
+    // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
+    const origin = join(repo, "..", "origin.git");
+    execFileSync("git", ["init", "-q", "--bare", origin]);
+    git("remote", "add", "origin", origin);
+    const tip = git("rev-parse", `refs/heads/${build.branch}`);
+    await createGit().pushFactoryBranch?.(repo, build.branch, tip);
+    expect(
+      execFileSync("git", ["-C", origin, "rev-parse", `refs/heads/${build.branch}`])
+        .toString()
+        .trim(),
+    ).toBe(tip);
   });
 
   it("says busy while another workflow uses the checkout, and cancels a build", async () => {

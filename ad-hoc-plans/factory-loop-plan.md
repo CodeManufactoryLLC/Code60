@@ -64,8 +64,21 @@ pull request or short series, and each must pass `npm run check:pr`.
 - After the workflow completes, the backend pushes the branch and opens a pull
   request whose body is the intent and the requirements of the spec.
 - Optional switch: write the approved spec as `specs/<id>-<slug>.md` in the first
-  commit of the branch.
-- Lands `SEC-4.5.11` and the pull request part of `SEC-4.5.4`.
+  commit of the branch. Not built yet.
+- Landed `SEC-2.3.5`, `SEC-2.3.8`, `SEC-4.5.11` and the pull request part of
+  `SEC-4.5.4`.
+- As built: one change leaves Code60 per step. The step after the workflow completes
+  pushes the tip of `code60/factory-<task id>` to `origin` (`pushFactoryBranch`,
+  fixed arguments, the person's Git credentials). The next step saves that it is
+  about to ask, then asks GitHub once for the pull request into the saved base
+  branch; the title is the spec's title and the body its intent and requirements.
+  The task then waits in In review. A failed push, a refused pull request, and a
+  request with no saved answer each move the task to Needs attention; the last one
+  is reported as unknown and never sent again. Each change is recorded on the task.
+- Not done: nothing checks that GitHub is connected before the push, so a build can
+  be pushed and then wait in Needs attention for the connection. Building the same
+  task again after a push needs the old branch removed by a person, because the
+  Factory never force pushes.
 
 ### Phase 4: Reviewer and repair loop
 
@@ -173,8 +186,8 @@ and is denied when nobody can answer.
 
 ## Open decisions
 
-1. Push with the person's Git credentials (proposed), or a new fixed REST path that
-   needs a token with write access to contents.
+1. Decided in Phase 3: push with the person's own Git credentials. The GitHub token
+   needs write access to pull requests only, not to contents.
 2. Allow the single merge queue mutation (proposed), or support only repositories
    without a merge queue in the beta. Code60's own repository uses a merge queue.
 3. The default check names that count as "the build" in Phase 5.

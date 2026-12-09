@@ -7,6 +7,7 @@ import {
   type GithubAccount,
   type GithubConnectionAction,
   type GithubConnectionState,
+  type GithubFactoryPull,
   type GithubOverview,
   type GithubProblem,
   type GithubRepository,
@@ -16,6 +17,7 @@ import {
   type GithubTool,
   type GithubWrite,
   type GithubWriteResult,
+  githubFactoryPullSchema,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -676,6 +678,35 @@ export class GithubService {
         "GitHub did not answer, so this change may or may not have happened. Read the item again before trying again.",
       );
     throw new GithubError(result.problem ?? "invalid-response");
+  }
+
+  /**
+   * Opens the pull request of a Factory build in the project's own repository (SEC-4.5.4): from a branch under the Factory's fixed prefix, sent once. Only the Factory of
+   * that project reaches this; no page request and no agent tool does. A failure is a
+   * `GithubError`; one marked `uncertain` may have opened the pull request.
+   */
+  async openFactoryPullRequest(
+    directory: string,
+    pull: GithubFactoryPull,
+    signal?: AbortSignal,
+  ): Promise<{ repository: string; number: number }> {
+    const checked = githubFactoryPullSchema.parse(pull);
+    const { token, repository } = await this.target(directory, signal);
+    const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+    const changed = () => {
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      const { number } = await this.call(token, () =>
+        this.client.openPullRequest(token, repository, checked, signal),
+      );
+      changed();
+      return { repository: `${repository.owner}/${repository.name}`, number };
+    } catch (error) {
+      if (error instanceof GithubError && error.uncertain) changed();
+      throw error;
+    }
   }
 
   private async send(

@@ -35,6 +35,8 @@ export const FACTORY_RESTART_COLUMNS: readonly FactoryColumnId[] = [
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 export const FACTORY_LIMITS = {
+  /** Changes sent outside Code60 that are kept for one task. */
+  sent: 20,
   branch: 200,
   check: 2_000,
   note: 500,
@@ -72,6 +74,21 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
 };
 
 /** A task and the spec written for it, with the build the Factory last started for it. */
+/** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
+const factorySentSchema = z.strictObject({
+  kind: z.enum(["push", "pull-request"]),
+  /** The commit sent; absent when a push failed before the commit was known. */
+  commit: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
+  /** `unknown`: no answer came back, so it may or may not have happened. */
+  outcome: z.enum(["done", "failed", "unknown"]),
+  at: z.string().max(40),
+  /** The pull request that was opened. */
+  number: counter.min(1).optional(),
+});
+
 export const factoryItemSchema = z.strictObject({
   taskId: z.string().uuid(),
   specId: z.string().uuid(),
@@ -86,6 +103,18 @@ export const factoryItemSchema = z.strictObject({
   startedAt: z.string().max(40).optional(),
   /** True while that workflow runs for the Factory. */
   building: z.boolean().optional(),
+  /** The commit of the build that was pushed to `origin`. */
+  commit: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
+  /** True from just before the pull request is asked for until GitHub's answer is saved. */
+  opening: z.boolean().optional(),
+  /** The pull request the Factory opened, and the repository as owner/name. */
+  pull: counter.min(1).optional(),
+  repository: z.string().max(150).optional(),
+  /** What the Factory sent outside Code60 for the task, oldest first. */
+  sent: z.array(factorySentSchema).max(FACTORY_LIMITS.sent).optional(),
   /** Why the task is where it is, in words for the person. */
   note: z.string().max(FACTORY_LIMITS.note).optional(),
   /** The task's name when the Factory was read; not saved with the item. */
@@ -123,13 +152,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule the Factory builds the first queued task as a workflow on its own branch and worktree, one at a time, then moves it to In review, or to Needs attention with the reason.",
+      "Build a project's approved specs unattended. With it on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and moves the task to In review, or to Needs attention with the reason.",
     access:
       "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It does not push, open a pull request or merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. Limits: up to 1,440 minutes between builds, 10,080 minutes per build and 10 builds per approved spec. Turning it on needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.",
+      "One Factory per project, off by default. It builds only while Code60 runs and the project is open, from the saved local base branch, and waits while another workflow uses the checkout. It pushes only its own branch, with the person's Git sign-in, and does not merge yet. Nobody answers a build: a permission is denied unless the setting allows all, and a build that asks a question is stopped. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. It needs room for six board columns. While on, a person cannot rename, delete or fill these columns; moving a task out stops its build. Changing an approved spec moves its task back to Spec. No agent can turn the Factory on, change its settings, queue a task or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

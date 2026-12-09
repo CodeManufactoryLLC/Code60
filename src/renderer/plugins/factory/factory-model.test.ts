@@ -49,7 +49,7 @@ describe("factory summary", () => {
     expect(summary.detail).toContain(
       "1 task with a spec in progress, 2 tasks with an approved spec and 0 tasks building.",
     );
-    expect(FACTORY_STEPS).toHaveLength(7);
+    expect(FACTORY_STEPS).toHaveLength(8);
   });
 });
 

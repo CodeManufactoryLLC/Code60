@@ -38,4 +38,24 @@ export interface FactoryBuilds {
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;
   cancel(workflowId: string): Promise<void>;
+  /**
+   * Pushes the tip of the build's branch to `origin` and returns the commit (SEC-4.5.11). Throws
+   * with words for the person when it cannot.
+   */
+  push(repository: string, branch: string): Promise<string>;
+  /** Asks GitHub once for the build's pull request (SEC-4.5.4). Never throws. */
+  openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
 }
+
+/** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.3.5). */
+export interface FactoryPull {
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+}
+
+/** `unknown`: GitHub did not answer, so the pull request may or may not exist. */
+export type FactoryPullOutcome =
+  | { outcome: "done"; repository: string; number: number }
+  | { outcome: "failed" | "unknown"; reason: string };

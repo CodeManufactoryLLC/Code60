@@ -84,7 +84,7 @@ Rules that block this today:
 ### 2.4 Narrow new powers on Git and GitHub
 
 - Push: `git push` of a Factory branch to `origin`, with the person's own Git credentials. Never the default branch, never a force push. The GitHub token still never reaches Git (`SEC-4.5.3`).
-- Open: one new fixed change, a pull request from a Factory branch into the default branch.
+- Open: one new fixed change, a pull request from a Factory branch into the base branch a person saved.
 - Merge without a page confirmation, only for a pull request the Factory opened, only at the exact commit the reviewer approved, and only when every required check on that commit passed.
 - Merge queue: when the repository requires one, a single fixed GraphQL mutation that adds the pull request to the queue. It is the only mutation allowed.
 - A change that touches a protected path (CI workflows, `CODEOWNERS`, `SECURITY.md`, `CONSTITUTION.md` and paths the person adds) never merges by itself. It waits for a person.
@@ -124,8 +124,8 @@ Rules that block this today:
 
 ## 4. Verification and code boundaries
 
-- `SEC-2.3.1` to `SEC-2.3.4` and `SEC-2.3.7` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
-- The draft rules `SEC-2.3.5`, `SEC-2.3.6`, `SEC-2.3.8` and `SEC-4.5.4`, `SEC-4.5.11` to `SEC-4.5.14` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
+- `SEC-2.3.1` to `SEC-2.3.5`, `SEC-2.3.7`, `SEC-2.3.8`, `SEC-4.5.11` and the pull request part of `SEC-4.5.4` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `test/factory-delivery.test.ts`, `src/git/index.test.ts`, `test/github-service.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
+- The draft rules `SEC-2.3.6`, `SEC-4.5.12` to `SEC-4.5.14` and the rest of `SEC-4.5.4` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
 - The Factory is a first-party plugin (`KB-ARCH-016`). `test/boundaries.test.ts` keeps it from importing the GitHub integration; it uses host ports that return parsed results and never the token.
 - A fake GitHub server and a local bare repository as `origin` drive hermetic tests (`TEST-1.5` to `TEST-1.7`); no test reaches GitHub.
 - The Factory assistant and reviewer prompts are catalogued with evals and committed records (`EVAL-*`).

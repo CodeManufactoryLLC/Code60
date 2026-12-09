@@ -45,7 +45,8 @@ export const FACTORY_STEPS: readonly string[] = [
   "Write the spec with the spec assistant and approve each step.",
   "When you approve the last step, the task moves to Queued. A later change to the spec moves it back to Spec.",
   "On its schedule the Factory builds the first task in Queued in a worktree of its own, one task at a time. The task waits in Building.",
-  "A finished build moves the task to In review. A build that fails, is stopped or takes too long moves it to Needs attention.",
+  "A finished build is pushed to origin with your own Git sign-in, and the Factory opens its pull request on GitHub. The task then waits in In review.",
+  "A build that fails, is stopped, takes too long or cannot be sent moves the task to Needs attention with the reason.",
   "To stop a build, move its task out of Building. To build a task in Needs attention again, choose Write spec on it.",
 ];
 

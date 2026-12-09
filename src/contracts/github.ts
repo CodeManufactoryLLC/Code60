@@ -185,6 +185,23 @@ const githubWrite = z.discriminatedUnion("action", [
 ]);
 export type GithubWrite = z.infer<typeof githubWrite>;
 
+/**
+ * The pull request a project's Factory opens for a build (SEC-4.5.4): from the branch
+ * the Factory pushed into the base branch a person saved. It is not a `GithubWrite`: neither the
+ * GitHub page nor an agent tool can ask for it.
+ */
+export const githubFactoryPullSchema = z.strictObject({
+  head: z.string().regex(/^code60\/factory-[a-f0-9-]{36}$/),
+  base: z
+    .string()
+    .min(1)
+    .max(GITHUB_LIMITS.ref)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/),
+  title: z.string().trim().min(1).max(GITHUB_LIMITS.title),
+  body: z.string().max(GITHUB_LIMITS.comment),
+});
+export type GithubFactoryPull = z.infer<typeof githubFactoryPullSchema>;
+
 /** A write from the GitHub page, to one open project's repository by opaque identity (SEC-4.5.8). */
 const writeRequest = z.strictObject({
   projectId: z.string().uuid(),
