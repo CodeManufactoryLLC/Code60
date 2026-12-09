@@ -531,6 +531,7 @@ export class RelayReviews {
       );
       if (
         this.hooks.integrate &&
+        !origin(review).exploratory &&
         this.live(review) &&
         sources.length === review.workers.length &&
         targets.every((target) => target.status === "finished")

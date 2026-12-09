@@ -304,6 +304,7 @@ export interface DesktopRun extends ListedRun {
     targetId: string;
     cwd: string;
     workspaceMode: "direct" | "worktree";
+    exploratory?: true;
     reviewId?: string;
   };
 }

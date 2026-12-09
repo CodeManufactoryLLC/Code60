@@ -81,6 +81,7 @@ export function RelayChanges({
         targetLabel: source.cwd,
         labelTruncated: false,
         workspaceMode: source.workspaceMode,
+        ...(source.exploratory ? { exploratory: true as const } : {}),
         at: worker.record.startedAt,
       });
     }
@@ -124,6 +125,7 @@ export function RelayChanges({
               >
                 {entry.title},{" "}
                 {entry.generation === generation ? "Current generation" : "Historical evidence"}
+                {entry.exploratory ? ", exploratory (never merged automatically)" : ""}
               </AppButton>
             ))}
           </section>

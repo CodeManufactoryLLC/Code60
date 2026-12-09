@@ -199,6 +199,19 @@ describe("embedded worker chat", () => {
     expect(html).not.toMatch(/class="(error|warning)-banner/);
     expect(html).toMatch(/<\/section><\/div><\/main>$/);
   });
+  it("says when a Relay worker is exploratory and never merged automatically", () => {
+    const relay = {
+      conversationId: "relay",
+      generation: 1,
+      taskId: "task",
+      targetId: "target",
+      cwd: "/work/a",
+      workspaceMode: "worktree" as const,
+    };
+    const note = "Exploratory worker: its changes stay in its worktree and are never merged";
+    expect(render({ ...run("one"), relay: { ...relay, exploratory: true } })).toContain(note);
+    expect(render({ ...run("one"), relay })).not.toContain(note);
+  });
   it("reads read failures as a notice with its retry, and shows loading only without history", () => {
     vi.stubGlobal("sessionStorage", { getItem: () => null });
     const html = renderToStaticMarkup(

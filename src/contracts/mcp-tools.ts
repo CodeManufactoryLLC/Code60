@@ -82,7 +82,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     return {
       ...tool,
       description:
-        "Dispatch one Relay-owned worker to an explicit absolute cwd. No open project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically. No fallback or permission bypass.",
+        "Dispatch one Relay-owned worker to an explicit absolute cwd. No open project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically, unless exploratory is true. No fallback or permission bypass.",
       inputSchema: {
         ...tool.inputSchema,
         properties: {
@@ -99,6 +99,11 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
             description: "Required absolute target directory. Never infer from sidebar state.",
           },
           workspaceMode: { type: "string", enum: ["direct", "worktree"] },
+          exploratory: {
+            type: "boolean",
+            description:
+              "Worktree only. true keeps this worker's changes in its own worktree and review: Code60 never integrates them into the target, and they never hold back other workers' integration. Use it for experiments and competing attempts whose results you read but do not keep.",
+          },
         },
         required: [...(tool.inputSchema.required ?? []), "cwd", "workspaceMode"],
       },

@@ -37,6 +37,8 @@ export interface ExecutionWorker {
   workspace: Workspace;
   record: RunRecord;
   checkout?: Pick<ExecutionTarget, "cwd" | "device" | "inode">;
+  /** A worktree worker whose captured changes Code60 never integrates into its target. */
+  exploratory?: true;
   /** Only a default-base dispatch freezes this task/target baseline. */
   taskBaseline?: { taskId: string; commit: string };
 }
@@ -50,6 +52,7 @@ export interface TargetDispatch {
   base?: string | undefined;
   turnTimeout?: string | undefined;
   planTaskId?: string | undefined;
+  exploratory?: boolean | undefined;
 }
 const ownerKey = (owner: ExecutionOwner) => `${owner.id}:${owner.generation}`;
 const taskTarget = (owner: ExecutionOwner, cwd: string) =>
@@ -168,6 +171,8 @@ export class ExecutionHost {
     try {
       this.hooks.authorize(owner);
       if (this.closing || this.stopping) throw new Error("Execution host is stopping");
+      if (request.exploratory && request.workspaceMode !== "worktree")
+        throw new Error("Exploratory workers need worktree mode.");
       const requestKey = `${ownerKey(owner)}:${request.requestId}`;
       const key = JSON.stringify({ ...request, taskId: owner.taskId });
       const previous = this.requests.get(requestKey);
@@ -339,6 +344,7 @@ export class ExecutionHost {
       workspaceMode: request.workspaceMode,
       provider: request.provider,
       ...(request.label === undefined ? {} : { label: request.label }),
+      ...(request.exploratory ? { exploratory: true as const } : {}),
       orchestrator,
       workspace: prepared.workspace,
       record,

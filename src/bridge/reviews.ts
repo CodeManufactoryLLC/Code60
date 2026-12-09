@@ -84,6 +84,8 @@ const relayProvenanceSchema = z.strictObject({
   device: nativeIdentity,
   inode: nativeIdentity,
   workspaceMode: z.enum(["direct", "worktree"]),
+  /** Captured for reading only: Code60 never integrates an exploratory review automatically. */
+  exploratory: z.literal(true).optional(),
   baseline: z
     .string()
     .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)

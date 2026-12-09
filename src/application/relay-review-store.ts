@@ -23,6 +23,8 @@ const groupKey = (worker: ExecutionWorker) =>
     worker.owner.taskId,
     worker.target.id,
     worker.workspaceMode,
+    // Exploratory workers get their own review, so they never hold back or join an integration.
+    worker.exploratory === true,
   ]);
 
 /** Lazy evidence storage. Its ephemeral assignments never authorize worker controls. */
@@ -190,6 +192,7 @@ export class RelayReviewStore {
             device: worker.target.device.toString(),
             inode: worker.target.inode.toString(),
             workspaceMode: worker.workspaceMode,
+            ...(worker.exploratory ? { exploratory: true as const } : {}),
             ...(baseline ? { baseline } : {}),
           },
         );
@@ -240,6 +243,7 @@ export class RelayReviewStore {
           targetLabel: label.slice(0, 256).join(""),
           labelTruncated: label.length > 256,
           workspaceMode: worker.workspaceMode,
+          ...(worker.exploratory ? { exploratory: true as const } : {}),
           at: new Date().toISOString(),
         };
         await this.index.append(entry);

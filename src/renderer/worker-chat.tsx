@@ -184,6 +184,10 @@ export function WorkerChat({
         run.relay.workspaceMode === "direct"
           ? "Undo in Relay also rewinds manual edits since the checkpoint. "
           : ""
+      }${
+        run.relay.exploratory
+          ? "Exploratory worker: its changes stay in its worktree and are never merged automatically. "
+          : ""
       }Showing a bounded live transcript; original source remains on disk.${
         run.historyIncomplete ? " Earlier activity is omitted from this view." : ""
       }`
