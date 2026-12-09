@@ -525,6 +525,12 @@
   padding-block: var(--cds-spacing-05, 1rem);
   border-block-start: 1px solid var(--cds-border-subtle, currentColor);
 }
+.workflow-template-repeat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--cds-spacing-05, 1rem);
+}
 .workflow-template-notice {
   padding: var(--cds-spacing-05, 1rem);
   border-inline-start: 3px solid var(--cds-support-warning, currentColor);

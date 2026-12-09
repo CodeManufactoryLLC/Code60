@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPEC_LANES } from "./plugins/specs.js";
-import {
-  isStagedWorkflow,
-  WORKFLOW_LANES,
-  workflowDraftReplySchema,
-  workflowRequestSchema,
-  workflowStageProblems,
-} from "./workflows.js";
+import { isStagedWorkflow, WORKFLOW_LANES, workflowStageProblems } from "./workflow-stages.js";
+import { workflowDraftReplySchema, workflowRequestSchema } from "./workflows.js";
 
 const task = (id: string, stage: number, lane: string, needs: string[] = []) => ({
   id,

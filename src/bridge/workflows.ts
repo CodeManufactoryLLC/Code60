@@ -40,6 +40,7 @@ export {
   workflowRoleSettings,
   workflowSnapshotSchema,
   workflowStageProblems,
+  workflowTasksSignature,
   workflowTemplateDefaults,
   workflowTemplateFieldsSchema,
   workflowTemplateMatches,

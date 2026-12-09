@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
+import {
+  isStagedWorkflow,
+  WORKFLOW_LANES,
+  WORKFLOW_STAGE_LIMITS,
+  workflowStageIssues,
+  workflowStageProblems,
+  workflowTaskPlacementShape,
+} from "./workflow-stages.js";
 
 z.config({ jitless: true });
 
@@ -29,6 +37,13 @@ const templateTaskSchema = z.strictObject({
    * parameter's placeholder standing for that item. Absent for a task that runs once.
    */
   repeat: parameterKeySchema.optional(),
+  /**
+   * With `repeat`: the copies run at the same time, sharing a stage, each in its own lane.
+   * Absent or false, they run one after another.
+   */
+  repeatTogether: z.boolean().optional(),
+  /** Where the task sits when the template has stages, as in a workflow (KB-ARCH-017). */
+  ...workflowTaskPlacementShape,
 });
 export type WorkflowTemplateTask = z.infer<typeof templateTaskSchema>;
 export const workflowTemplateParameterSchema = z
@@ -64,7 +79,7 @@ export const workflowTemplateFieldsSchema = z
     name: z.string().trim().min(1).max(160),
     description: z.string().max(1_000),
     parameters: z.array(workflowTemplateParameterSchema).max(WORKFLOW_TEMPLATE_PARAMETER_LIMIT),
-    tasks: z.array(templateTaskSchema).min(1).max(TASK_LIMIT),
+    tasks: z.array(templateTaskSchema).min(1).max(TASK_LIMIT).superRefine(workflowStageIssues),
     settings: templateSettingsSchema.optional(),
   })
   .refine(
@@ -83,7 +98,10 @@ export const workflowTemplateFieldsSchema = z
           ),
       ),
     { message: "A task can repeat only for a list parameter" },
-  );
+  )
+  .refine((template) => template.tasks.every((task) => !task.repeatTogether || task.repeat), {
+    message: "Only a task that repeats can run its copies at the same time",
+  });
 export type WorkflowTemplateFields = z.infer<typeof workflowTemplateFieldsSchema>;
 
 export interface WorkflowTemplate extends WorkflowTemplateFields {
@@ -108,7 +126,7 @@ export const workflowTemplateUseSchema = z.strictObject({
 export type WorkflowTemplateUse = z.infer<typeof workflowTemplateUseSchema>;
 
 /** A task after its placeholders are filled in: an ordinary workflow task. */
-export type WorkflowTemplateFilledTask = Omit<WorkflowTemplateTask, "repeat">;
+export type WorkflowTemplateFilledTask = Omit<WorkflowTemplateTask, "repeat" | "repeatTogether">;
 export type WorkflowTemplateValues = Readonly<Record<string, string>>;
 type TemplateText = Pick<WorkflowTemplateFields, "name" | "parameters" | "tasks">;
 export interface WorkflowTemplateIssue {
@@ -219,17 +237,22 @@ export function renderWorkflowTemplate(
     return text;
   };
   const name = check("The workflow name", template.name, 160, true, undefined);
-  const tasks: WorkflowTemplateFilledTask[] = [];
+  /** The filled-in copies of each template task, in list order. */
+  const copies: FilledText[][] = [];
+  let count = 0;
   template.tasks.forEach((task, index) => {
     const items: Item[] =
       task.repeat === undefined
         ? [undefined]
         : (lists.get(task.repeat) ?? []).map((value) => ({ key: task.repeat as string, value }));
+    const filled: FilledText[] = [];
+    copies.push(filled);
     for (const item of items) {
       // Past the limit nothing more is checked: the count alone is reported below.
-      if (tasks.length > TASK_LIMIT) return;
+      if (count > TASK_LIMIT) return;
+      count++;
       const where = item ? `Task ${index + 1} for "${item.value}"` : `Task ${index + 1}`;
-      tasks.push({
+      filled.push({
         name: check(`${where} name`, task.name, 160, true, item),
         instructions: check(`${where} instructions`, task.instructions, 65_536, false, item),
         verify: check(`${where} verification criteria`, task.verify, 65_536, false, item),
@@ -239,13 +262,127 @@ export function renderWorkflowTemplate(
       });
     }
   });
-  if (!tasks.length)
+  if (!count)
     issues.push({ message: "The template produces no tasks. Add at least one item to its list." });
-  else if (tasks.length > TASK_LIMIT)
+  else if (count > TASK_LIMIT)
     issues.push({
       message: `The template produces more than ${TASK_LIMIT} tasks. Shorten the list.`,
     });
-  return issues.length ? { ok: false, issues } : { ok: true, name, tasks };
+  if (issues.length) return { ok: false, issues };
+  const staged =
+    isStagedWorkflow(template.tasks) || template.tasks.some((task) => task.repeatTogether);
+  if (!staged) return { ok: true, name, tasks: copies.flat() };
+  const placed = placedTemplateTasks(template.tasks, copies);
+  return placed.issues.length
+    ? { ok: false, issues: placed.issues }
+    : { ok: true, name, tasks: placed.tasks };
+}
+
+type FilledText = Pick<WorkflowTemplateTask, "name" | "instructions" | "verify" | "checks">;
+
+/** The lanes to try for a task, starting at its own. */
+function lanesFrom(lane: string): string[] {
+  const at = WORKFLOW_LANES.indexOf(lane);
+  return at < 0
+    ? [lane, ...WORKFLOW_LANES]
+    : [...WORKFLOW_LANES.slice(at), ...WORKFLOW_LANES.slice(0, at)];
+}
+
+/**
+ * Give every filled-in task its stage, lane, id and needs. A task that runs once keeps its place.
+ * Copies that run one after another take one stage each. Copies that run at the same time share
+ * a stage, each in its own lane, and fill following stages once a stage holds as many tasks as
+ * there are lanes. Later stages move down. A template without stages counts as one stage for
+ * each task, so it still runs in its list order.
+ */
+function placedTemplateTasks(
+  source: readonly WorkflowTemplateTask[],
+  copies: readonly FilledText[][],
+): { tasks: WorkflowTemplateFilledTask[]; issues: WorkflowTemplateIssue[] } {
+  const hasStages = isStagedWorkflow(source);
+  const base = source.map((task, index) => ({
+    id: (hasStages ? task.id : undefined) ?? `T${index + 1}`,
+    stage: hasStages ? (task.stage ?? 1) : index + 1,
+    lane: (hasStages ? task.lane : undefined) ?? (WORKFLOW_LANES[0] as string),
+    needs: hasStages ? (task.needs ?? []) : [],
+  }));
+  const numbered = (index: number, copy: number) =>
+    source[index]?.repeat === undefined ? base[index]?.id : `${base[index]?.id}-${copy + 1}`;
+  /** The filled-in ids that stand for each template id. */
+  const standsFor = new Map<string, string[]>();
+  base.forEach(({ id }, index) => {
+    if (!standsFor.has(id))
+      standsFor.set(
+        id,
+        (copies[index] ?? []).map((_, copy) => numbered(index, copy) as string),
+      );
+  });
+  interface Entry {
+    index: number;
+    copy: number;
+    lane: string;
+  }
+  /** Each row becomes one stage of the workflow. */
+  const rows: Entry[][] = [];
+  const stages = [...new Set(base.map((place) => place.stage))].sort((a, b) => a - b);
+  for (const stage of stages) {
+    const group: Entry[][] = [];
+    const put = (row: number, index: number, copy: number) => {
+      while (group.length <= row) group.push([]);
+      const entries = group[row] as Entry[];
+      const taken = new Set(entries.map((entry) => entry.lane));
+      const own = base[index]?.lane as string;
+      const lane = lanesFrom(own).find((candidate) => !taken.has(candidate)) ?? own;
+      entries.push({ index, copy, lane });
+    };
+    const members = base.flatMap((place, index) => (place.stage === stage ? [index] : []));
+    // Tasks with a fixed row first, so each keeps its own lane.
+    for (const index of members)
+      if (!source[index]?.repeatTogether)
+        (copies[index] ?? []).forEach((_, copy) => {
+          put(copy, index, copy);
+        });
+    for (const index of members)
+      if (source[index]?.repeatTogether)
+        (copies[index] ?? []).forEach((_, copy) => {
+          const free = group.findIndex((entries) => entries.length < WORKFLOW_LANES.length);
+          put(free < 0 ? group.length : free, index, copy);
+        });
+    for (const entries of group)
+      rows.push(entries.sort((a, b) => a.index - b.index || a.copy - b.copy));
+  }
+  const issues: WorkflowTemplateIssue[] = [];
+  const repeated = [...new Set(source.flatMap((task) => (task.repeat ? [task.repeat] : [])))];
+  const blame = repeated.length === 1 ? { parameter: repeated[0] as string } : {};
+  if (rows.length > WORKFLOW_STAGE_LIMITS.stages)
+    issues.push({
+      ...blame,
+      message: `The template produces ${rows.length} stages; the limit is ${WORKFLOW_STAGE_LIMITS.stages}. Shorten a list or use fewer tasks.`,
+    });
+  const tasks: WorkflowTemplateFilledTask[] = [];
+  rows.forEach((entries, row) => {
+    for (const { index, copy, lane } of entries) {
+      const id = numbered(index, copy) as string;
+      const needs = [
+        ...new Set((base[index]?.needs ?? []).flatMap((need) => standsFor.get(need) ?? [need])),
+      ];
+      if (id.length > WORKFLOW_STAGE_LIMITS.id)
+        issues.push({
+          message: `Task ${index + 1} has an id too long to number its copies. Shorten the id.`,
+        });
+      if (needs.length > WORKFLOW_STAGE_LIMITS.needs)
+        issues.push({
+          ...blame,
+          message: `Task ${index + 1} needs ${needs.length} tasks after its list is filled in; the limit is ${WORKFLOW_STAGE_LIMITS.needs}. Shorten the list.`,
+        });
+      tasks.push({ ...(copies[index]?.[copy] as FilledText), id, stage: row + 1, lane, needs });
+    }
+  });
+  // Whatever is left would be refused at start, so it is refused here, before a workflow exists.
+  if (!issues.length) for (const message of workflowStageProblems(tasks)) issues.push({ message });
+  // One issue for each message: every copy of a task breaks the same limit the same way.
+  const unique = new Map(issues.map((issue) => [issue.message, issue]));
+  return { tasks, issues: [...unique.values()] };
 }
 
 const templateTexts = (template: Pick<TemplateText, "name" | "tasks">) => [
@@ -360,6 +497,21 @@ export function workflowTemplateDefaults(
   );
 }
 
+/** One string for a task list: its texts and where each task sits. Equal lists give equal strings. */
+export const workflowTasksSignature = (tasks: readonly WorkflowTemplateFilledTask[]): string =>
+  JSON.stringify(
+    tasks.map((task) => [
+      task.name,
+      task.instructions,
+      task.verify,
+      task.checks,
+      task.id ?? null,
+      task.stage ?? null,
+      task.lane ?? null,
+      task.needs ?? [],
+    ]),
+  );
+
 /** True when a definition's tasks are exactly what the template and values produce. */
 export function workflowTemplateMatches(
   template: TemplateText,
@@ -367,7 +519,5 @@ export function workflowTemplateMatches(
   tasks: readonly WorkflowTemplateFilledTask[],
 ): boolean {
   const rendered = renderWorkflowTemplate(template, values);
-  const plain = (list: readonly WorkflowTemplateFilledTask[]) =>
-    JSON.stringify(list.map((task) => [task.name, task.instructions, task.verify, task.checks]));
-  return rendered.ok && plain(rendered.tasks) === plain(tasks);
+  return rendered.ok && workflowTasksSignature(rendered.tasks) === workflowTasksSignature(tasks);
 }

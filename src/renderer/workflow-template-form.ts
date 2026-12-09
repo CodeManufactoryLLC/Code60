@@ -16,6 +16,8 @@ import {
   type WorkflowTemplateUse,
   type WorkflowTemplateValues,
   workflowRoleSettings,
+  workflowStageProblems,
+  workflowTasksSignature,
   workflowTemplateDefaults,
   workflowTemplateFieldsSchema,
   workflowTemplateMatches,
@@ -80,6 +82,8 @@ export function workflowTemplateBlocker(draft: WorkflowTemplateDraft): string | 
   if (!draft.tasks.length) return "Add at least one task.";
   if (incomplete >= 0)
     return `Task ${incomplete + 1}: ${workflowTaskNeeds(draft.tasks[incomplete] ?? emptyWorkflowTask())}.`;
+  if (workflowStageProblems(draft.tasks).length)
+    return "Fix the stage problems shown on the tasks to save.";
   const keys = draft.parameters.map((parameter) => parameter.key);
   const duplicate = keys.find((key, index) => keys.indexOf(key) !== index);
   if (duplicate) return `Two parameters are named "${duplicate}".`;
@@ -137,9 +141,10 @@ export function keepWorkflowTemplateRepeats(
   );
   return tasks.map((task) => {
     if (task.repeat === undefined) return task;
-    const { repeat, ...once } = task;
+    const { repeat, repeatTogether: _, ...once } = task;
     const key = renamed && repeat === renamed[0] ? renamed[1] : repeat;
-    return lists.has(key) ? { ...once, repeat: key } : once;
+    if (lists.has(key)) return { ...task, repeat: key };
+    return once;
   });
 }
 
@@ -195,9 +200,6 @@ export function makeWorkflowTemplateParameter(
   };
 }
 
-const plainTasks = (tasks: WorkflowDraft["tasks"]) =>
-  JSON.stringify(tasks.map((task) => [task.name, task.instructions, task.verify, task.checks]));
-
 export type WorkflowTemplateFill =
   | { kind: "issues"; message: string }
   /** The operator edited the filled-in tasks; ask before replacing that work. */
@@ -220,7 +222,11 @@ export function fillWorkflowTemplate(input: {
   const result = renderWorkflowTemplate(template, values);
   if (!result.ok)
     return { kind: "issues", message: result.issues.map((issue) => issue.message).join(" ") };
-  if (input.rendered !== null && plainTasks(draft.tasks) !== input.rendered && !input.replace)
+  if (
+    input.rendered !== null &&
+    workflowTasksSignature(draft.tasks) !== input.rendered &&
+    !input.replace
+  )
     return { kind: "confirm" };
   const declared = new Set(template.parameters.map((parameter) => parameter.key));
   const use: WorkflowTemplateUse = {
@@ -232,7 +238,7 @@ export function fillWorkflowTemplate(input: {
   };
   return {
     kind: "apply",
-    rendered: plainTasks(result.tasks),
+    rendered: workflowTasksSignature(result.tasks),
     draft: {
       ...draft,
       name: input.keepTitle && draft.name.trim() ? draft.name : result.name,
@@ -387,8 +393,23 @@ export function workflowTemplateEditorActions(host: WorkflowTemplateEditorHost) 
         ...draft,
         tasks: draft.tasks.map((task, at) => {
           if (at !== index) return task;
-          const { repeat: _, ...once } = task;
-          return event.target.value ? { ...once, repeat: event.target.value } : once;
+          const { repeat: _, repeatTogether, ...once } = task;
+          if (!event.target.value) return once;
+          return {
+            ...once,
+            repeat: event.target.value,
+            ...(repeatTogether ? { repeatTogether } : {}),
+          };
+        }),
+      }),
+    /** The copies of repeating task `index` run one after another (empty value) or together. */
+    setRepeatTogether: (index: number) => (event: ValueEvent) =>
+      host.setDraft({
+        ...draft,
+        tasks: draft.tasks.map((task, at) => {
+          if (at !== index || task.repeat === undefined) return task;
+          const { repeatTogether: _, ...sequence } = task;
+          return event.target.value ? { ...sequence, repeatTogether: true } : sequence;
         }),
       }),
     setLiteral: (event: ValueEvent) => host.setLiteral(event.target.value),
