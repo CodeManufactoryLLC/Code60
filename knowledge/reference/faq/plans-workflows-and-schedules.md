@@ -32,7 +32,7 @@ tags:
 **Plans** guide interactive chat orchestration in Code60 Gateway, while Workflows run standalone multi-task coding runs inside **Code60 Gateway**.
 
 - **Execution and providers:** Both **Plans** and **Workflows** run on any active **Agent Provider** through ACP. **Plans** run inside chat (**Relay**, **Custom Assistants**, or project chats), while **Workflows** start manually under **Automations → Workflows** or on a cadence under **Automations → Scheduled Jobs**.
-- **Structure and verification:** A **Plan** is an optional task list that an orchestrator revises in chat and executes by dispatching interactive Code60 workers. A **Workflow** defines up to 100 tasks with independent verification criteria, optional check commands, and automatic repair and retry limits. Its tasks run one after another, or several at the same time when they carry stages.
+- **Structure and verification:** A **Plan** is an optional task list that an orchestrator revises in chat and executes by dispatching interactive Code60 workers. A **Workflow** defines up to 100 tasks with independent verification criteria, optional check commands, and automatic repair and retry limits. Its tasks run one after another, or several at the same time when Run tasks in stages is on.
 - **Changes and lifecycle:** **Plans** integrate worker edits with message-level **Undo**, while **Workflows** keep all edits inside a separate Git worktree without automatic apply or **Undo**. Both continue running after closing the browser and pause or stop when **Code60 Gateway** stops.
 
 ### Do Plans use my Agent Provider's planning feature?

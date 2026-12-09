@@ -1,8 +1,9 @@
 # Parallel workflows follow-up proposal
 
 Status: Part A is implemented, with the recommended defaults of decisions 1, 2, 3 and 6 in
-section 8, and with the fixes of section 7. Parts B and C are proposed, not accepted; their
-open decisions use the recommended defaults until the owner says otherwise.
+section 8, and with the fixes of section 7. Part B is implemented, with the recommended
+default of decision 5. Part C is proposed, not accepted; its open decisions use the
+recommended defaults until the owner says otherwise.
 
 It builds on `KB-ARCH-017`
 ([parallel-workflows.md](../knowledge/architecture/decisions/parallel-workflows.md)) and

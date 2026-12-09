@@ -536,6 +536,59 @@ it("drafts only name/tasks with bounded root context and rejects unsafe context 
   await expect(workflowContext(f.repo)).rejects.toThrow("Unsafe");
 });
 
+it("shows the drafting assistant where each task sits, and returns the stages it keeps", async () => {
+  const f = await fixture();
+  const placed = (id: string, stage: number, lane: string, needs: string[] = []) => ({
+    name: id,
+    instructions: `Do ${id}`,
+    verify: `${id} is done`,
+    checks: [],
+    id,
+    stage,
+    lane,
+    needs,
+  });
+  const tasks = [
+    placed("T1", 1, "Lane A"),
+    placed("T2", 1, "Lane B"),
+    placed("T3", 2, "Lane A", ["T1"]),
+  ];
+  f.generate.mockImplementationOnce(async () => ({
+    message: "Kept the stages.",
+    draft: { name: "Staged", tasks },
+  }));
+  const result = await f.service.request({
+    action: "draft",
+    formId: f.formId,
+    revision: 0,
+    requestId: randomUUID(),
+    repositoryToken: f.choice.token,
+    fields: { name: "Staged", tasks },
+    messages: [{ role: "user", text: "Rename the workflow" }],
+  });
+  const sent = JSON.parse(String(f.generate.mock.calls[0]?.[0])) as {
+    fields: { tasks: unknown[] };
+  };
+  expect(sent.fields.tasks).toEqual(tasks);
+  expect(result).toMatchObject({ draft: { tasks } });
+  // A reply whose stages break a rule is refused whole, so the form keeps what it had.
+  f.generate.mockImplementationOnce(async () => ({
+    message: "Moved.",
+    draft: { name: "Staged", tasks: [placed("T1", 1, "Lane A"), placed("T2", 1, "Lane A")] },
+  }));
+  await expect(
+    f.service.request({
+      action: "draft",
+      formId: f.formId,
+      revision: 0,
+      requestId: randomUUID(),
+      repositoryToken: f.choice.token,
+      fields: { name: "Staged", tasks },
+      messages: [{ role: "user", text: "Put both in one lane" }],
+    }),
+  ).rejects.toThrow();
+});
+
 it.each(["invalidate", "cancelDraft", "reset", "provider"])(
   "cancels draft generation on %s and never applies stale fields",
   async (mode) => {

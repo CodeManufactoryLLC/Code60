@@ -398,7 +398,8 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "utility.workflow-draft": {
     kind: "eval",
     evals: ["utility-outputs"],
-    claim: "The JSON shape, no draft for vague input, and no claim that checks ran.",
+    claim:
+      "The JSON shape, no draft for vague input, no claim that checks ran, stages kept when given and added only on request.",
   },
   "utility.chat-title-guardrail": {
     kind: "eval",

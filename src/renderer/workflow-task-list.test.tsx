@@ -37,6 +37,9 @@ function harness(tasks: WorkflowTaskDraft[], open: string[] = []) {
       keys: state.keys,
       open: state.open,
       editing: state.editing,
+      placing: null,
+      memory: { current: null },
+      setPlacing: () => {},
       setOpen: (next) => {
         state.open = next;
       },

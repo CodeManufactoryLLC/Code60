@@ -1,4 +1,17 @@
 import type { WorkflowDraft, WorkflowSnapshot } from "../bridge/index.js";
+import {
+  placeWorkflowTask,
+  rememberedWorkflowStages,
+  restagedWorkflowTasks,
+  unstagedWorkflowTasks,
+  type WorkflowStagesMemory,
+  type WorkflowTaskPlacing,
+  withAddedWorkflowTask,
+  withoutWorkflowTask,
+  withPlacingNeed,
+  withPlacingStage,
+  workflowTaskPlacing,
+} from "./workflow-task-stages.js";
 
 export type WorkflowTaskDraft = WorkflowDraft["tasks"][number];
 
@@ -116,8 +129,13 @@ export interface WorkflowTaskListHost {
   keys: Ref<string[]>;
   open: ReadonlySet<string>;
   editing: WorkflowTaskEdit | null;
+  /** The stage and lane open in their dialog, or null. */
+  placing: WorkflowTaskPlacing | null;
+  /** Where the tasks sat when stages were last turned off, so turning them on restores it. */
+  memory: Ref<WorkflowStagesMemory | null>;
   setOpen(next: Set<string>): void;
   setEditing(next: WorkflowTaskEdit | null): void;
+  setPlacing(next: WorkflowTaskPlacing | null): void;
   onChange(next: WorkflowTaskDraft[]): void;
   newKey(): string;
 }
@@ -125,10 +143,16 @@ export interface WorkflowTaskListHost {
 type WorkflowTaskListActions = ReturnType<typeof workflowTaskListActions>;
 export type WorkflowTaskRowActions = ReturnType<WorkflowTaskListActions["row"]>;
 export type WorkflowTaskEditorActions = WorkflowTaskListActions["editor"];
+export type WorkflowTaskPlacementActions = WorkflowTaskListActions["placement"];
 
 /** Every operator action in the task list, as plain functions over the host's current state. */
 export function workflowTaskListActions(host: WorkflowTaskListHost) {
-  const { tasks, keys, editing } = host;
+  const { tasks, keys, editing, placing } = host;
+  /** Apply a change that may reorder the list: each task keeps its key. */
+  const reordered = (next: { tasks: WorkflowTaskDraft[]; keys: string[] }) => {
+    keys.current = next.keys;
+    host.onChange(next.tasks);
+  };
   const edit = (index: number, field: WorkflowTaskField) => () => {
     const task = tasks[index];
     if (!task) return;
@@ -146,7 +170,7 @@ export function workflowTaskListActions(host: WorkflowTaskListHost) {
       const key = host.newKey();
       keys.current.push(key);
       host.setOpen(new Set([...host.open, key]));
-      host.onChange([...tasks, { ...emptyWorkflowTask(), ...change }]);
+      host.onChange(withAddedWorkflowTask(tasks, { ...emptyWorkflowTask(), ...change }));
     } else
       host.onChange(tasks.map((task, i) => (i === editing.index ? { ...task, ...change } : task)));
     host.setEditing(null);
@@ -168,13 +192,38 @@ export function workflowTaskListActions(host: WorkflowTaskListHost) {
       editInstructions: edit(index, "instructions"),
       editVerify: edit(index, "verify"),
       editChecks: edit(index, "checks"),
+      editPlace: () => host.setPlacing(workflowTaskPlacing(tasks, index)),
       remove: () => {
-        const [key] = keys.current.splice(index, 1);
+        const key = keys.current[index];
         if (key && host.open.has(key))
           host.setOpen(new Set([...host.open].filter((entry) => entry !== key)));
-        host.onChange(tasks.filter((_, i) => i !== index));
+        reordered(withoutWorkflowTask(tasks, keys.current, index));
       },
     }),
+    /** Turn stages on or off. Off remembers where each task sat; on puts it back when it can. */
+    setStaged: (staged: boolean) => {
+      if (staged) return reordered(restagedWorkflowTasks(tasks, keys.current, host.memory.current));
+      host.memory.current = rememberedWorkflowStages(tasks, keys.current);
+      host.onChange(unstagedWorkflowTasks(tasks));
+    },
+    placement: {
+      setStage: (event: ValueEvent) => {
+        if (placing) host.setPlacing(withPlacingStage(tasks, placing, Number(event.target.value)));
+      },
+      setLane: (event: ValueEvent) => {
+        if (placing) host.setPlacing({ ...placing, lane: event.target.value });
+      },
+      setNeed: (id: string, needed: boolean) => {
+        if (placing) host.setPlacing(withPlacingNeed(placing, id, needed));
+      },
+      cancel: () => host.setPlacing(null),
+      /** Move the task; the list stays in stage order and the task keeps its open state. */
+      save: () => {
+        if (!placing) return;
+        reordered(placeWorkflowTask(tasks, keys.current, placing));
+        host.setPlacing(null);
+      },
+    },
     editor: {
       setText: (event: ValueEvent) => {
         if (editing) host.setEditing({ ...editing, text: event.target.value });

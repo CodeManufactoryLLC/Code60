@@ -48,6 +48,7 @@ Status: accepted 2026-12-07. Phases 1 to 6 are implemented. The work is sequence
 - A plan without stages is one task per stage, so today's workflows, templates and scheduled workflows run unchanged on the same engine.
 - Two tasks in one stage cannot share a lane. Plans with stages require the `worktree` workspace; `direct` stays one task at a time.
 - `core` learns nothing about specs. It knows only stages, lanes and needs.
+- A person can also set them by hand: Run tasks in stages on the wizard's Tasks page.
 
 ### 2.2 Per-task state
 
