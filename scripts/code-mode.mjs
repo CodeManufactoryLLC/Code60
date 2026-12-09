@@ -270,7 +270,7 @@ export function scriptServerFor({ service, expose, session }) {
  *   needs; and `scriptServer(connectors, log)`, which offers the connectors to one session
  *   through Code60's Code Mode and resolves to `{servers, beginTurn, endTurn, close}`, logging
  *   each script tool call to `log` as `{name, args, error?}`
- * @returns {{id: string, promptId: string, turns: string[], tools: Function, grade: Function}[]}
+ * @returns {{id: string, promptId: string, turns: string[], tools: Function, expect: object, grade: Function}[]}
  */
 export function codeModeCases(deps) {
   const request = (promptId, id, message, expect) => ({
@@ -282,6 +282,8 @@ export function codeModeCases(deps) {
       const script = await deps.scriptServer(cannedConnectors(own.calls), own.calls);
       return { ...own, ...script, allows: allowsScript };
     },
+    // What the request must achieve, for a caller that grades it another way.
+    expect,
     grade: (turns) => gradeCodeMode(turns, expect),
   });
   return [

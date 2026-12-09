@@ -169,6 +169,17 @@ provider, use the **Code Mode** switch beside that provider in Integrations →
 Providers; the switch appears only for a provider that is **On**. A change applies to
 sessions that start after it: a session keeps what it was given when it started.
 
+To see whether Code Mode helps or hurts one provider, run
+`npm run measure:code-mode:live -- --provider <id>`. It gives the provider the smoke
+run's four tasks twice, once with the script server and once with the connectors
+themselves, and both times with 40 filler tools so the tool list has a realistic
+size (`--extra-tools <n>` changes that). It prints how many tasks each way finished
+and the average tokens per turn, and calls Code Mode worse when it finishes more than
+10 points fewer tasks, or uses more than 10% more tokens while finishing no more.
+Each way needs 12 completed trials for a verdict. `--dry-run` lists the sessions
+without calling a provider; a real run is billed. `--record` writes the counts and
+averages, never prompt or reply text, to `evals/measurements/`.
+
 Where it is on, a chat or worker receives one `code60-script` server in place
 of its managed connectors, and a worker also in place of `code60-code`. It has two
 tools: `code60_search_tools` returns the TypeScript signatures of the tools a script
