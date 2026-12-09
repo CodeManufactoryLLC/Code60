@@ -9,6 +9,7 @@ import {
   type WorkflowReview,
   type WorkflowRoleSettings,
   workflowRolePlan,
+  workflowStageProblems,
 } from "../bridge/index.js";
 
 type Task = WorkflowDraft["tasks"][number];
@@ -64,9 +65,11 @@ export function workflowWizardBlocker(
       return workflowHasTaskContent(state.tasks) ? null : "";
     case 2:
       if (!state.tasks.length) return "Add at least one task.";
-      return state.tasks.every(workflowTaskComplete)
-        ? null
-        : "Every task needs a name, instructions and verification criteria.";
+      if (!state.tasks.every(workflowTaskComplete))
+        return "Every task needs a name, instructions and verification criteria.";
+      return workflowStageProblems(state.tasks).length
+        ? "Fix the stage problems shown on the tasks to continue."
+        : null;
     case 3:
       return null;
   }

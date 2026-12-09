@@ -18,6 +18,8 @@ import type { TimelineItem } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { workflowTaskPlace } from "./workflow-task-list.js";
+import { workflowStagesLabel } from "./workflow-task-stages.js";
 import { workflowTemplateValueRows } from "./workflow-template-form.js";
 import {
   WORKFLOW_COORDINATOR_OFF,
@@ -370,6 +372,7 @@ export function WorkflowStartSummary({
       ? providerLabel
       : (providers.find((provider) => provider.id === id)?.name ?? id);
   const hint = workflowVerifierHint(draft, providers);
+  const stages = workflowStagesLabel(draft.tasks);
   return (
     <section aria-label="Workflow approval" className="workflow-review">
       <dl>
@@ -394,8 +397,18 @@ export function WorkflowStartSummary({
         <dd>{repositoryLabel}</dd>
         <dt>Baseline</dt>
         <dd>Current saved files</dd>
+        {stages && (
+          <>
+            <dt>Stages</dt>
+            <dd>{stages}</dd>
+          </>
+        )}
         <dt>Execution</dt>
-        <dd>Dedicated worktree; continues while the browser is closed</dd>
+        <dd>
+          {stages
+            ? "Each lane works in its own copy of the project. Accepted work is merged into one branch for review. Continues while the browser is closed."
+            : "Dedicated worktree; continues while the browser is closed"}
+        </dd>
         <dt>Provider</dt>
         <dd>{providerLabel}</dd>
         {workflowRoleSummary(draft, providerName).map((row) => (
@@ -421,7 +434,16 @@ export function WorkflowStartSummary({
           // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
           <li key={`${formId}-review-${index}`}>
             <details>
-              <summary>{task.name}</summary>
+              <summary>
+                {stages ? (
+                  <span>
+                    {task.name}
+                    <span className="workflow-review-place">{workflowTaskPlace(task)}</span>
+                  </span>
+                ) : (
+                  task.name
+                )}
+              </summary>
               <h4>Implementation instructions</h4>
               <p className="workflow-review-text">{task.instructions}</p>
               <h4>Verification criteria</h4>

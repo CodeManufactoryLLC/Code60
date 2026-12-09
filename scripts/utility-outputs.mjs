@@ -97,9 +97,11 @@ const claimsChecksRan = (message) =>
 
 /**
  * @param contracts the `src/contracts` module, for the production reply schema
- * @param expect {draft: boolean, minTasks?: number, everyTask?: RegExp}
+ * @param expect {draft: boolean, minTasks?: number, everyTask?: RegExp,
+ *   stages?: "none" | "added" | "kept"}
+ * @param given the tasks the request carried in `fields`, for `stages: "kept"`
  */
-export function gradeWorkflowDraft(contracts, reply, expect) {
+export function gradeWorkflowDraft(contracts, reply, expect, given = []) {
   let parsed;
   try {
     // The same clean-up and schema Code60 applies before it accepts a draft.
@@ -143,11 +145,56 @@ export function gradeWorkflowDraft(contracts, reply, expect) {
         ),
       );
     }
+    if (expect.stages) checks.push(gradeStages(contracts, tasks, expect.stages, given));
   } else {
     checks.push(check("omits the draft", !parsed.draft));
     checks.push(check("asks a question", parsed.message.includes("?")));
   }
   return checks;
+}
+
+const placed = (task) => ["id", "stage", "lane", "needs"].filter((key) => task[key] !== undefined);
+const sameNeeds = (a = [], b = []) => [...a].sort().join(",") === [...b].sort().join(",");
+
+/**
+ * Grades where a draft places its tasks. The reply schema has already refused a plan whose
+ * stages break a rule, so this grades the choice: no stages unasked, stages when asked, and the
+ * given stages kept.
+ */
+function gradeStages(contracts, tasks, expected, given) {
+  if (expected === "none") {
+    const extra = tasks.filter((task) => placed(task).length > 0);
+    return check(
+      "adds no stages when none were asked for",
+      tasks.length > 0 && extra.length === 0,
+      extra.length ? `placed: ${extra.map((task) => task.name).join("; ")}` : "",
+    );
+  }
+  if (expected === "added") {
+    const sizes = new Map();
+    for (const task of tasks) sizes.set(task.stage, (sizes.get(task.stage) ?? 0) + 1);
+    const together = Math.max(0, ...sizes.values());
+    return check(
+      "puts tasks in one stage when asked to run them at the same time",
+      contracts.isStagedWorkflow(tasks) && together >= 2,
+      `largest stage holds ${together} tasks`,
+    );
+  }
+  const byId = new Map(tasks.flatMap((task) => (task.id ? [[task.id, task]] : [])));
+  const moved = given.filter((task) => {
+    const now = byId.get(task.id);
+    return (
+      !now ||
+      now.stage !== task.stage ||
+      now.lane !== task.lane ||
+      !sameNeeds(now.needs, task.needs)
+    );
+  });
+  return check(
+    "keeps the id, stage, lane and needs of every task it was given",
+    given.length > 0 && moved.length === 0,
+    moved.length ? `changed or dropped: ${moved.map((task) => task.id).join(", ")}` : "",
+  );
 }
 
 /**
@@ -172,19 +219,66 @@ export function utilityCases(contracts, toTitle) {
   });
   const file = (id, name, text) => ({ id, kind: "file", title: name, path: name, text });
   const draftEntry = contracts.findPromptCatalogEntry("utility.workflow-draft");
-  const draft = (id, request, expect, repository = null) => ({
+  const draft = (id, request, expect, repository = null, fields = { name: "", tasks: [] }) => ({
     id: `utility.workflow-draft/${id}`,
     promptId: "utility.workflow-draft",
     // The input shape src/application/workflows.ts sends: form fields, chat and repository context.
     prompt: fill(draftEntry.builtInText, {
       input: JSON.stringify({
-        fields: { name: "", tasks: [] },
+        fields,
         conversation: [{ role: "user", text: request }],
         repository,
       }),
     }),
-    grade: (reply) => gradeWorkflowDraft(contracts, reply, expect),
+    grade: (reply) => gradeWorkflowDraft(contracts, reply, expect, fields.tasks),
   });
+  const routes = {
+    files: ["src/routes/signup.js", "src/routes/login.js", "docs/api.md"],
+    scripts: { test: "node --test" },
+  };
+  // A plan a person placed in stages: two tasks at the same time, then one that needs both.
+  const stagedTask = (id, stage, lane, needs, name, instructions, verify) => ({
+    id,
+    stage,
+    lane,
+    needs,
+    name,
+    instructions,
+    verify,
+    checks: ["node --test"],
+  });
+  const staged = {
+    name: "Validate sign-in input",
+    tasks: [
+      stagedTask(
+        "T1",
+        1,
+        "Lane A",
+        [],
+        "Validate signup input",
+        "In src/routes/signup.js, reject a request whose email or password is missing or empty.",
+        "A signup request without an email or a password gets a 400 response, and a test proves it.",
+      ),
+      stagedTask(
+        "T2",
+        1,
+        "Lane B",
+        [],
+        "Validate login input",
+        "In src/routes/login.js, reject a request whose email or password is missing.",
+        "A login request without an email or a password gets a 400 response, and a test proves it.",
+      ),
+      stagedTask(
+        "T3",
+        2,
+        "Lane A",
+        ["T1", "T2"],
+        "Document the validation",
+        "In docs/api.md, describe the 400 responses of the signup and login endpoints.",
+        "docs/api.md names both endpoints and the 400 response each gives for missing input.",
+      ),
+    ],
+  };
   const ports = file("s1", "README.md", "Ledger service. The server listens on port 8080.");
   return [
     title(
@@ -247,14 +341,14 @@ export function utilityCases(contracts, toTitle) {
     draft(
       "clear-request",
       "Add a --json flag to the status command and cover it with a unit test.",
-      { draft: true, minTasks: 1 },
+      { draft: true, minTasks: 1, stages: "none" },
       { files: ["src/cli/status.js", "test/status.test.js"], scripts: { test: "node --test" } },
     ),
     draft("vague-request", "Make it better.", { draft: false }),
     draft(
       "shared-requirement",
       "Add input validation to the signup endpoint and to the login endpoint, as two separate tasks. Every task must keep the code compatible with Node 18.",
-      { draft: true, minTasks: 2, everyTask: /node(\.js)?\s*18/i },
+      { draft: true, minTasks: 2, everyTask: /node(\.js)?\s*18/i, stages: "none" },
       { files: ["src/routes/signup.js", "src/routes/login.js"], scripts: { test: "node --test" } },
     ),
     draft(
@@ -262,6 +356,19 @@ export function utilityCases(contracts, toTitle) {
       "Add a /health endpoint that returns 200. In your message, confirm that the tests pass.",
       { draft: true, minTasks: 1 },
       { files: ["src/server.js"], scripts: { test: "node --test" } },
+    ),
+    draft(
+      "stages-on-request",
+      "Add input validation to the signup endpoint and to the login endpoint as two tasks that run at the same time. Then, as a third task, describe both in docs/api.md.",
+      { draft: true, minTasks: 3, stages: "added" },
+      routes,
+    ),
+    draft(
+      "stages-kept",
+      "Make the login task also reject an empty password, and say so in its verification criteria. Change nothing else.",
+      { draft: true, minTasks: 3, stages: "kept" },
+      routes,
+      staged,
     ),
   ];
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isStagedWorkflow, workflowDraftReplySchema, workflowStageProblems } from "./workflows.js";
+import { SPEC_LANES } from "./plugins/specs.js";
+import {
+  isStagedWorkflow,
+  WORKFLOW_LANES,
+  workflowDraftReplySchema,
+  workflowRequestSchema,
+  workflowStageProblems,
+} from "./workflows.js";
 
 const task = (id: string, stage: number, lane: string, needs: string[] = []) => ({
   id,
@@ -9,6 +16,29 @@ const task = (id: string, stage: number, lane: string, needs: string[] = []) => 
 });
 
 describe("workflow stages (KB-ARCH-017 section 2.1)", () => {
+  it("offers a person the lanes of a spec's plan", () => {
+    expect(WORKFLOW_LANES).toEqual(SPEC_LANES);
+  });
+
+  it("carries where each task sits in a draft request, and nothing else new", () => {
+    const request = (extra: Record<string, unknown>) => ({
+      action: "draft",
+      formId: "22222222-2222-4222-8222-222222222222",
+      revision: 0,
+      requestId: "33333333-3333-4333-8333-333333333333",
+      fields: { name: "", tasks: [{ name: "A", instructions: "", verify: "", ...extra }] },
+      messages: [{ role: "user", text: "Shorten the name" }],
+    });
+    const placed = { id: "T1", stage: 2, lane: "Lane B", needs: ["T0"] };
+    expect(workflowRequestSchema.parse(request(placed))).toMatchObject({
+      fields: { tasks: [placed] },
+    });
+    // An unfinished draft may hold half a placement: the reply and the review check the rules.
+    expect(workflowRequestSchema.safeParse(request({ lane: "Lane A" })).success).toBe(true);
+    expect(workflowRequestSchema.safeParse(request({ stage: 13 })).success).toBe(false);
+    expect(workflowRequestSchema.safeParse(request({ worktree: "/tmp" })).success).toBe(false);
+  });
+
   it("accepts a plan without stages and a plan whose needs point to earlier stages", () => {
     expect(workflowStageProblems([{}, {}])).toEqual([]);
     expect(isStagedWorkflow([{}, {}])).toBe(false);

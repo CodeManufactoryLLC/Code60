@@ -314,7 +314,9 @@ export function WorkflowForm({
             onProvider={onProvider}
           />
         )}
-        {step === 2 && <WorkflowTaskEditor tasks={draft.tasks} onChange={actions.setTasks} />}
+        {step === 2 && (
+          <WorkflowTaskEditor tasks={draft.tasks} stages onChange={actions.setTasks} />
+        )}
         {step === 3 && (
           <WorkflowStartSummary
             formId={formId}

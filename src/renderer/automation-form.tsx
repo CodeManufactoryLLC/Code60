@@ -535,6 +535,7 @@ export function AutomationForm({
                 <WorkflowTaskEditor
                   tasks={action.tasks}
                   disabled={busy}
+                  stages
                   onChange={(tasks) => setAction(editScheduledTasks(action, tasks))}
                 />
               </FormGroup>
