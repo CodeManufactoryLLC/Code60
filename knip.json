@@ -30,6 +30,7 @@
     "src/agents/mcp-adapter.ts",
     "src/commuter/index.ts",
     "test/commuter/fixtures/echo-mcp.mjs",
+    "test/commuter/fixtures/slow-mcp.mjs",
     "src/platform/credential-helper.ts",
     "test/fixtures/mcp-upstream.mjs",
     "test/fixtures/credential-helper.mjs",
