@@ -137,6 +137,14 @@ As built:
 
 ### Phase 7: Dogfood and freeze
 
+First real run, 2026-12-09: one task ("Add a farewell function") in a private scratch
+repository went from the board to Done with no manual step after the last spec
+approval. The spec assistant wrote three steps, a real agent built the task, the
+Factory pushed the branch, opened the pull request, had it reviewed (approved at the
+first review), squash merged it and followed the merge commit. The repository had no
+checks and no branch protection, so the wait for checks, a repair after findings and
+the merge queue have not run for real yet.
+
 - Run 5 to 10 real Code60 tasks through the loop on a pinned host.
 - Fix only what stops a task from reaching Done or Needs attention cleanly.
 

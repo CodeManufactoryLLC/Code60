@@ -208,9 +208,9 @@ export function FactoryView({
         ))}
       </ol>
       <p>
-        The Factory builds only while this project is open and Code60 is running. It does not open a
-        pull request yet: a built task waits in In review with its work on the branch{" "}
-        <code>code60/factory-</code> followed by the task's id.
+        The Factory works only while this project is open and Code60 is running. Each task is built
+        on the branch <code>code60/factory-</code> followed by the task's id, and that branch stays
+        on GitHub after the merge.
       </p>
     </section>
   );
