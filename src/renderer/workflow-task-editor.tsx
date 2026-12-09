@@ -49,7 +49,7 @@ export function WorkflowTaskEditor({
 }: {
   tasks: readonly WorkflowTaskDraft[];
   disabled?: boolean;
-  /** Offer "Run tasks in stages". Off where the tasks cannot hold a stage, as in a template. */
+  /** Offer "Run tasks in stages". A list that already has stages always shows the switch. */
   stages?: boolean;
   onChange(next: WorkflowTaskDraft[]): void;
 }) {

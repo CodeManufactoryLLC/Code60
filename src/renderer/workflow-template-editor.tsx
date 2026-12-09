@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
+  WORKFLOW_LANES,
   WORKFLOW_TEMPLATE_PARAMETER_LIMIT,
   type WorkflowTemplate,
   type WorkflowTemplateParameter,
@@ -20,6 +21,8 @@ import {
   workflowTemplateEditorActions,
   workflowTemplateLists,
 } from "./workflow-template-form.js";
+
+const WORKFLOW_TEMPLATE_COPIES_HELP = `At the same time, the copies share one stage, each in its own lane. A stage holds ${WORKFLOW_LANES.length} tasks; more copies fill the stages after it.`;
 
 /**
  * Write or change a workflow template: its name, the parameters a person fills in, and tasks
@@ -151,7 +154,7 @@ export function WorkflowTemplateEditor({
         )}
 
         <h2>Tasks</h2>
-        <WorkflowTaskEditor tasks={draft.tasks} onChange={actions.setTasks} />
+        <WorkflowTaskEditor tasks={draft.tasks} stages onChange={actions.setTasks} />
         {lists.length > 0 && (
           <>
             <h2>Repeated tasks</h2>
@@ -161,6 +164,7 @@ export function WorkflowTemplateEditor({
             </p>
             {draft.tasks.map((task, index) => (
               <div
+                className="workflow-template-repeat"
                 // biome-ignore lint/suspicious/noArrayIndexKey: A task has no identity but its position.
                 key={index}
               >
@@ -176,6 +180,26 @@ export function WorkflowTemplateEditor({
                     </option>
                   ))}
                 </CarbonSelect>
+                {task.repeat !== undefined && (
+                  <>
+                    <CarbonSelect
+                      labelText={`Copies of task ${index + 1} run`}
+                      value={task.repeatTogether ? "together" : ""}
+                      onChange={actions.setRepeatTogether(index)}
+                    >
+                      <option value="">One after another</option>
+                      <option value="together">At the same time</option>
+                    </CarbonSelect>
+                    <AppButton
+                      type="button"
+                      className="icon-button"
+                      aria-label={`About copies of task ${index + 1}`}
+                      data-tooltip={WORKFLOW_TEMPLATE_COPIES_HELP}
+                    >
+                      <Icon name="information" />
+                    </AppButton>
+                  </>
+                )}
               </div>
             ))}
           </>

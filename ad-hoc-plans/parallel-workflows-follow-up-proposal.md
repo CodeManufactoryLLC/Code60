@@ -2,8 +2,8 @@
 
 Status: Part A is implemented, with the recommended defaults of decisions 1, 2, 3 and 6 in
 section 8, and with the fixes of section 7. Part B is implemented, with the recommended
-default of decision 5. Part C is proposed, not accepted; its open decisions use the
-recommended defaults until the owner says otherwise.
+default of decision 5. Part C is implemented, with the recommended default of decision 4;
+section 3.3 says how its copies are placed.
 
 It builds on `KB-ARCH-017`
 ([parallel-workflows.md](../knowledge/architecture/decisions/parallel-workflows.md)) and
@@ -75,6 +75,17 @@ Findings from the code on `main` at `e6333bc5`:
 - Filling in a template runs `workflowStageProblems` on the result, so a template can
   never start a workflow the engine would refuse.
 - A scheduled job keeps the filled-in tasks with their placement, as it keeps tasks today.
+
+As built:
+
+- A template without stages that has a task repeating at the same time is filled in as a
+  workflow with stages: one stage for each other task, in list order.
+- In a template with stages, copies that run one after another take one stage each, and
+  later stages move down.
+- A copy's ID is the task's ID and its number (`T2-1`, `T2-2`). A task that needs a
+  repeating task needs every copy of it.
+- A filled-in template is refused, with the list named, when it would hold more than 12
+  stages or when a task would need more than 20 tasks.
 
 ## 4. What this proposal leaves out
 

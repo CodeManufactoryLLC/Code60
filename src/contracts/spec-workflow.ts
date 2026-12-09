@@ -5,7 +5,8 @@ import {
   type SpecPlanTask,
   specRequirementState,
 } from "./plugins/specs.js";
-import { type WorkflowDraft, workflowStageProblems } from "./workflows.js";
+import { workflowStageProblems } from "./workflow-stages.js";
+import type { WorkflowDraft } from "./workflows.js";
 
 /**
  * Running a spec's plan (KB-ARCH-017 section 2.8): an approved plan becomes the tasks of a
