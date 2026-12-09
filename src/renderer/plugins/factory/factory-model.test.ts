@@ -19,17 +19,14 @@ const factory = (fields: Partial<Factory> = {}): Factory => ({
 });
 
 describe("factory summary", () => {
-  it("says what turning it on does before the first time, and after", () => {
-    expect(factorySummary(factory())).toEqual({
+  it("says what turning it on does", () => {
+    expect(factorySummary(factory({ revision: 2 }))).toEqual({
       state: "The Factory is off for this project.",
       detail:
-        "Turning it on adds the columns Spec, Queued, Building, In review, Deploying and Needs attention to this project's board.",
+        "Turning it on adds the columns Spec, Queued, Building, In review, Deploying and Needs attention to this project's board, or locks them again if they are there. While it is off they are ordinary columns.",
       action: "Turn on",
       enable: true,
     });
-    expect(factorySummary(factory({ revision: 2 })).detail).toBe(
-      "The Factory columns stay on the board as ordinary columns. Turning it on locks them again.",
-    );
   });
 
   it("counts specs in progress and approved specs while it is on", () => {

@@ -31,10 +31,8 @@ export function factorySummary(factory: Factory): FactorySummary {
     };
   return {
     state: "The Factory is off for this project.",
-    detail:
-      factory.revision === 0
-        ? `Turning it on adds the columns ${COLUMN_LIST} to this project's board.`
-        : "The Factory columns stay on the board as ordinary columns. Turning it on locks them again.",
+    // Saved settings also raise the revision, so it does not say whether the columns exist.
+    detail: `Turning it on adds the columns ${COLUMN_LIST} to this project's board, or locks them again if they are there. While it is off they are ordinary columns.`,
     action: "Turn on",
     enable: true,
   };

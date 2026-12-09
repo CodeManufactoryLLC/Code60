@@ -1592,7 +1592,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     await heartbeat.start();
     missionControl.start();
     stopFactoryLoop = startFactoryLoop(() =>
-      application.plugins.factoryTick(readOpenProjectPaths()),
+      application.plugins.factoryTick(
+        readOpenProjectPaths(),
+        application.snapshot(true, true).databaseEpoch,
+      ),
     );
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     void pruneDeadLiveSockets(dirname(root)).catch(

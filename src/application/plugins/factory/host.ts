@@ -61,6 +61,8 @@ const STOPPED: Partial<Record<FactoryBuildState, string>> = {
  */
 export class HostFactory {
   private ticking = false;
+  /** The database epoch the running tick was given; its writes fail when the database changed. */
+  private epoch: number | undefined;
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -126,10 +128,11 @@ export class HostFactory {
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
    * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
    */
-  async tick(openProjects: readonly string[]): Promise<void> {
+  async tick(openProjects: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
     if (!builds || this.ticking) return;
     this.ticking = true;
+    this.epoch = epoch;
     try {
       let projects: string[];
       try {
@@ -272,7 +275,7 @@ export class HostFactory {
           });
           return;
         }
-        await this.ports.write(undefined, async () => {
+        await this.ports.write(this.epoch, async () => {
           this.factory().started(project, now);
           this.ports.changed();
         });
@@ -293,7 +296,7 @@ export class HostFactory {
     status: FactoryColumnId | null,
     patch: Partial<FactoryItem>,
   ): Promise<void> {
-    return this.ports.write(undefined, async () => {
+    return this.ports.write(this.epoch, async () => {
       const factory = this.factory();
       const item = factory.itemOfTask(project, taskId);
       if (!item) return;

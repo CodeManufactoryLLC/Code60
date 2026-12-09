@@ -42,6 +42,11 @@ export function factoryBuilds(
         });
       } catch (error) {
         if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        // Git's own words for a base branch that is not there help nobody.
+        if (error instanceof Error && error.message.includes("unknown revision"))
+          throw new Error(
+            `The base branch ${input.baseBranch} does not exist in this repository. Change it in the Factory's settings.`,
+          );
         throw error;
       }
       return "started";

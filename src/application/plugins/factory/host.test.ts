@@ -39,7 +39,11 @@ function host(saved: Record<string, boolean> = { factory: true }) {
   const ports: PluginHostPorts = {
     project: () => "/repo",
     assertDatabase: () => undefined,
-    write: (_epoch, operation) => operation(),
+    // As the application does for a remote-capable backend: a write names the database it is for.
+    write: (epoch, operation) =>
+      epoch === identity.databaseEpoch
+        ? operation()
+        : Promise.reject(new Error("This request needs the current database epoch")),
     storage: () => store,
     confirm: async () => true,
     now: () => new Date(Date.UTC(2026, 11, 9, 0, minutes, clock++)).toISOString(),
@@ -522,7 +526,7 @@ async function building(saved?: Partial<FactorySettings>) {
     const spec = await approveAll(context, specId);
     return { id: task.id, specId, revision: spec.revision };
   };
-  const tick = (open: string[] = ["/repo"]) => plugins.factoryTick(open);
+  const tick = (open: string[] = ["/repo"]) => plugins.factoryTick(open, identity.databaseEpoch);
   const item = async (taskId: string) =>
     (await factory()).items.find((entry) => entry.taskId === taskId);
   const finish = (state: FactoryBuildState) => {
@@ -762,6 +766,15 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBe(
       "The build could not start. Connect a verified provider first.",
     );
+  });
+
+  it("changes nothing when it is not told which database it works on", async () => {
+    const { plugins, started, queue, statusOf } = await building();
+    const task = await queue("Inbox alerts");
+    await plugins.factoryTick(["/repo"]);
+    await plugins.factoryTick(["/repo"], identity.databaseEpoch + 1);
+    expect(started).toEqual([]);
+    expect(await statusOf(task.id)).toBe("factory-queued");
   });
 
   it("does nothing without workflows, without its plugin, or for a card with no spec", async () => {

@@ -134,7 +134,9 @@ describe("Factory builds as workflows", () => {
       "Connect a verified provider first.",
     );
     const { builds, input } = await setup();
-    await expect(builds.start({ ...input(), baseBranch: "missing" })).rejects.toThrow();
+    await expect(builds.start({ ...input(), baseBranch: "missing" })).rejects.toThrow(
+      "The base branch missing does not exist in this repository. Change it in the Factory's settings.",
+    );
   });
 });
 

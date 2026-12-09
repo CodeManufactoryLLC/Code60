@@ -72,6 +72,7 @@ export function FactorySettingsForm({
   };
   return (
     <form
+      className="specs-changes"
       aria-label="Factory settings"
       onSubmit={(event) => {
         event.preventDefault();
@@ -96,15 +97,17 @@ export function FactorySettingsForm({
         />{" "}
         Let build agents edit files and run commands without asking
       </label>
-      <p>
+      <p className="specs-note">
         No one answers a Factory build. With this off, every permission an agent asks for is denied,
         and most builds will fail. With it on, agents work without asking in the build's own
         worktree.
       </p>
       {problem && <ErrorNotice message={problem} />}
-      <AppButton variant="secondary" type="submit" disabled={busy}>
-        Save settings
-      </AppButton>
+      <div>
+        <AppButton variant="secondary" type="submit" disabled={busy}>
+          Save settings
+        </AppButton>
+      </div>
     </form>
   );
 }
@@ -124,18 +127,21 @@ export function FactoryView({
   const summary = factorySummary(factory);
   const notes = factoryNotes(factory);
   return (
-    <section className="welcome" aria-label="Factory">
+    // Not the welcome screen's section: that one drags the window, and a form must not.
+    <section className="specs-changes" aria-label="Factory">
       <p>
         <strong>{summary.state}</strong>
       </p>
       <p>{summary.detail}</p>
-      <AppButton
-        variant={summary.enable ? "primary" : "secondary"}
-        disabled={busy}
-        onClick={() => onToggle(summary.enable)}
-      >
-        {summary.action}
-      </AppButton>
+      <div>
+        <AppButton
+          variant={summary.enable ? "primary" : "secondary"}
+          disabled={busy}
+          onClick={() => onToggle(summary.enable)}
+        >
+          {summary.action}
+        </AppButton>
+      </div>
       {notes.length > 0 && (
         <>
           <h2>What the Factory last did</h2>
@@ -249,7 +255,7 @@ export function FactoryPage({
       .finally(() => setBusy(false));
   };
   return (
-    <main className="specs-page" aria-label="Factory">
+    <main className="specs-page specs-page--scroll" aria-label="Factory">
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle
