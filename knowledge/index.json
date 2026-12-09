@@ -916,7 +916,7 @@
       "updated": "2026-12-09",
       "path": "knowledge/architecture/decisions/factory-loop.md",
       "lines": 133,
-      "bytes": 7905,
+      "bytes": 7992,
       "code_refs": [
         "SECURITY.md",
         "src/contracts/plugins/factory.ts",
@@ -1841,7 +1841,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 94,
-      "bytes": 10239,
+      "bytes": 10231,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

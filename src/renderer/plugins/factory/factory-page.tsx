@@ -50,6 +50,16 @@ const FIELDS: readonly {
     label: "Builds for one task",
     help: "After this many builds of one approved spec, the task moves to Needs attention.",
   },
+  {
+    key: "maxReviews",
+    label: "Reviews for one task",
+    help: "If the reviewer still asks for changes at this review, the task moves to Needs attention.",
+  },
+  {
+    key: "reviewNotes",
+    label: "Notes for the reviewer",
+    help: "Extra rules for the reviewer of every pull request, such as what a change must never touch. Leave empty for none.",
+  },
 ];
 
 /** The settings form. It keeps its own draft, so a Factory step does not undo what is typed. */

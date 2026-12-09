@@ -49,7 +49,7 @@ describe("factory summary", () => {
     expect(summary.detail).toContain(
       "1 task with a spec in progress, 2 tasks with an approved spec and 0 tasks building.",
     );
-    expect(FACTORY_STEPS).toHaveLength(8);
+    expect(FACTORY_STEPS).toHaveLength(9);
   });
 });
 
@@ -83,6 +83,8 @@ describe("factory settings draft", () => {
         baseBranch: " develop ",
         checkCommand: " npm run check ",
         everyMinutes: " 5 ",
+        maxReviews: " 2 ",
+        reviewNotes: " Never change the API. ",
         autoApprove: true,
       }),
     ).toEqual({
@@ -90,6 +92,8 @@ describe("factory settings draft", () => {
       baseBranch: "develop",
       checkCommand: "npm run check",
       everyMinutes: 5,
+      maxReviews: 2,
+      reviewNotes: "Never change the API.",
       autoApprove: true,
     });
   });
@@ -102,6 +106,11 @@ describe("factory settings draft", () => {
       [{ everyMinutes: "0" }, "Minutes between builds must be a whole number from 1 to 1440."],
       [{ maxMinutes: "1.5" }, "Minutes for one build must be a whole number from 1 to 10080."],
       [{ maxAttempts: "11" }, "Builds for one task must be a whole number from 1 to 10."],
+      [{ maxReviews: "0" }, "Reviews for one task must be a whole number from 1 to 10."],
+      [
+        { reviewNotes: "n".repeat(2001) },
+        "The notes for the reviewer can have at most 2000 characters.",
+      ],
     ] as const)
       expect(draftSettings({ ...draft, ...fields })).toBe(problem);
   });

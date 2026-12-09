@@ -37,6 +37,13 @@ const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const FACTORY_LIMITS = {
   /** Changes sent outside Code60 that are kept for one task. */
   sent: 20,
+  maxReviews: 10,
+  reviewNotes: 2_000,
+  reviewSummary: 1_000,
+  findings: 20,
+  finding: 1_000,
+  /** The findings of one review as saved text and as a pull request comment. */
+  findingsText: 12_000,
   branch: 200,
   check: 2_000,
   note: 500,
@@ -62,6 +69,10 @@ export const factorySettingsSchema = z.strictObject({
   maxAttempts: z.number().int().min(1).max(FACTORY_LIMITS.maxAttempts),
   /** Allow what agents ask for without a person; otherwise every ask is denied (SEC-2.3.3). */
   autoApprove: z.boolean(),
+  /** How many times the reviewer reads one task's pull request before the Factory stops. */
+  maxReviews: z.number().int().min(1).max(FACTORY_LIMITS.maxReviews),
+  /** Extra rules a person gives the reviewer; empty for none. */
+  reviewNotes: z.string().trim().max(FACTORY_LIMITS.reviewNotes),
 });
 export type FactorySettings = z.infer<typeof factorySettingsSchema>;
 export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
@@ -71,12 +82,43 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   maxMinutes: 120,
   maxAttempts: 3,
   autoApprove: false,
+  maxReviews: 3,
+  reviewNotes: "",
 };
+
+/** What the reviewer answers (utility.factory-review). Keys it adds are dropped. */
+export const factoryReviewSchema = z.object({
+  decision: z.enum(["approve", "changes"]),
+  summary: z.string().max(FACTORY_LIMITS.reviewSummary),
+  findings: z
+    .array(
+      z.object({
+        file: z.string().max(300).default(""),
+        problem: z.string().trim().min(1).max(FACTORY_LIMITS.finding),
+      }),
+    )
+    .max(FACTORY_LIMITS.findings)
+    .default([]),
+});
+export type FactoryReview = z.infer<typeof factoryReviewSchema>;
+
+/**
+ * Reads a reviewer's reply. An approval that still lists findings counts as a request for changes,
+ * and a request for changes with no finding is not a usable answer.
+ */
+export function parseFactoryReview(reply: string): FactoryReview {
+  const review = factoryReviewSchema.parse(
+    JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")),
+  );
+  if (review.decision === "changes" && review.findings.length === 0)
+    throw new Error("The reviewer asked for changes without naming one");
+  return review.findings.length ? { ...review, decision: "changes" } : review;
+}
 
 /** A task and the spec written for it, with the build the Factory last started for it. */
 /** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
 const factorySentSchema = z.strictObject({
-  kind: z.enum(["push", "pull-request"]),
+  kind: z.enum(["push", "pull-request", "comment"]),
   /** The commit sent; absent when a push failed before the commit was known. */
   commit: z
     .string()
@@ -113,6 +155,25 @@ export const factoryItemSchema = z.strictObject({
   /** The pull request the Factory opened, and the repository as owner/name. */
   pull: counter.min(1).optional(),
   repository: z.string().max(150).optional(),
+  /** What the Factory does next for a task in In review; absent when it does nothing more. */
+  stage: z.enum(["review", "repair"]).optional(),
+  /** The first workflow of this build; its starting commit is what a review compares against. */
+  buildWorkflowId: z.string().uuid().optional(),
+  /** The local branch that holds `commit`: the task's branch, or the branch of the last repair. */
+  headBranch: z.string().max(FACTORY_LIMITS.branch).optional(),
+  /** How many reviews the reviewer finished for this build. */
+  reviews: counter.optional(),
+  /** The commit the reviewer approved. Only this exact commit counts as reviewed (SEC-2.3.6). */
+  approvedCommit: z
+    .string()
+    .regex(/^[0-9a-f]{40,64}$/)
+    .optional(),
+  /** What the last review asked for, as the reviewer wrote it: untrusted text. */
+  findings: z.string().max(FACTORY_LIMITS.findingsText).optional(),
+  /** True from just before the findings are posted as a comment until the answer is saved. */
+  commenting: z.boolean().optional(),
+  /** True while a repair workflow runs. */
+  repairing: z.boolean().optional(),
   /** What the Factory sent outside Code60 for the task, oldest first. */
   sent: z.array(factorySentSchema).max(FACTORY_LIMITS.sent).optional(),
   /** Why the task is where it is, in words for the person. */
@@ -152,7 +213,7 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. With it on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and moves the task to In review, or to Needs attention with the reason.",
+      "Build a project's approved specs unattended. With it on, the board gains six columns, from Spec to Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and has a reviewer read it; findings are fixed and reviewed again. Failures go to Needs attention.",
     access:
       "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",

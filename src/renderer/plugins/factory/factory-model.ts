@@ -46,8 +46,9 @@ export const FACTORY_STEPS: readonly string[] = [
   "When you approve the last step, the task moves to Queued. A later change to the spec moves it back to Spec.",
   "On its schedule the Factory builds the first task in Queued in a worktree of its own, one task at a time. The task waits in Building.",
   "A finished build is pushed to origin with your own Git sign-in, and the Factory opens its pull request on GitHub. The task then waits in In review.",
+  "A reviewer that Code60 runs reads the change against the spec. If it asks for changes, the Factory posts them on the pull request, fixes them, pushes again and has it reviewed again, up to the limit you set. An approved task stays in In review; the Factory does not merge yet.",
   "A build that fails, is stopped, takes too long or cannot be sent moves the task to Needs attention with the reason.",
-  "To stop a build, move its task out of Building. To build a task in Needs attention again, choose Write spec on it.",
+  "To stop a build, move its task out of Building; to stop a review or a repair, move it out of In review. To build a task in Needs attention again, choose Write spec on it.",
 ];
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
@@ -57,6 +58,8 @@ export interface SettingsDraft {
   everyMinutes: string;
   maxMinutes: string;
   maxAttempts: string;
+  maxReviews: string;
+  reviewNotes: string;
   autoApprove: boolean;
 }
 
@@ -66,6 +69,8 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   everyMinutes: String(settings.everyMinutes),
   maxMinutes: String(settings.maxMinutes),
   maxAttempts: String(settings.maxAttempts),
+  maxReviews: String(settings.maxReviews),
+  reviewNotes: settings.reviewNotes,
   autoApprove: settings.autoApprove,
 });
 
@@ -95,12 +100,19 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | string {
   if (typeof maxMinutes === "string") return maxMinutes;
   const maxAttempts = whole(draft.maxAttempts, "Builds for one task", FACTORY_LIMITS.maxAttempts);
   if (typeof maxAttempts === "string") return maxAttempts;
+  const maxReviews = whole(draft.maxReviews, "Reviews for one task", FACTORY_LIMITS.maxReviews);
+  if (typeof maxReviews === "string") return maxReviews;
+  const reviewNotes = draft.reviewNotes.trim();
+  if (reviewNotes.length > FACTORY_LIMITS.reviewNotes)
+    return `The notes for the reviewer can have at most ${FACTORY_LIMITS.reviewNotes} characters.`;
   return {
     baseBranch,
     checkCommand,
     everyMinutes,
     maxMinutes,
     maxAttempts,
+    maxReviews,
+    reviewNotes,
     autoApprove: draft.autoApprove,
   };
 }

@@ -69,6 +69,8 @@ async function setup(defaultProvider: string | null = "claude") {
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
+    commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
+    review: vi.fn(),
   };
   const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({
@@ -119,6 +121,49 @@ describe("Factory builds as workflows", () => {
       definition: { autoApprove: false, workflowTimeoutMinutes: 90, repairs: 2, retries: 2 },
     });
     expect(git("branch", "--list", build.branch)).toContain(build.branch);
+
+    // A plain workflow leaves its changes uncommitted: the Factory commits them before it pushes.
+    await expect(workflows.commitScheduled(randomUUID(), "x")).rejects.toThrow("has not ended");
+    await fs.writeFile(join(record?.worktree ?? "", "inbox.ts"), "export const unread = 1;\n");
+    const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
+    expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(built);
+    expect(git("log", "-1", "--format=%s", built)).toBe("Inbox alerts");
+    expect(git("show", "--stat", "--format=", built)).toContain("inbox.ts");
+    // Nothing new to commit gives the same commit again.
+    expect(await workflows.commitScheduled(build.workflowId, "Again")).toBe(built);
+    const whole = await workflows.readScheduledDiffFrom(
+      build.workflowId,
+      build.workflowId,
+      150_000,
+    );
+    expect(whole).toMatchObject({ truncated: false, head: built, branch: build.branch });
+    expect(whole.text).toContain("+export const unread = 1;");
+    expect(
+      await workflows.readScheduledDiffFrom(build.workflowId, build.workflowId, 10),
+    ).toMatchObject({
+      truncated: true,
+    });
+    await expect(
+      workflows.readScheduledDiffFrom(build.workflowId, randomUUID(), 10),
+    ).rejects.toThrow("Unknown workflow");
+
+    // A repair starts from the build's branch, and its diff is read against the build's start.
+    const repair = { ...input(), baseBranch: build.branch };
+    expect(await builds.start(repair)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(repair.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const repaired = await workflows.readScheduledState(repair.workflowId);
+    await fs.writeFile(join(repaired?.worktree ?? "", "inbox.ts"), "export const unread = 2;\n");
+    const fixed = await workflows.commitScheduled(repair.workflowId, "Repair after review 1");
+    const both = await workflows.readScheduledDiffFrom(
+      repair.workflowId,
+      build.workflowId,
+      150_000,
+    );
+    expect(both.head).toBe(fixed);
+    expect(both.text).toContain("+export const unread = 2;");
+    expect(both.text).not.toContain("unread = 1;");
 
     // The branch a build leaves is one the Factory's push accepts (SEC-4.5.11).
     const origin = join(repo, "..", "origin.git");

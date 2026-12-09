@@ -1,4 +1,4 @@
-import type { specPlanWorkflow } from "../../../bridge/index.js";
+import type { FactoryReview, FactoryReviewInput, specPlanWorkflow } from "../../../bridge/index.js";
 
 /**
  * Where a Factory build stands. `waiting` means the workflow wants an answer from a person, which
@@ -39,12 +39,31 @@ export interface FactoryBuilds {
   state(workflowId: string): Promise<FactoryBuildState>;
   cancel(workflowId: string): Promise<void>;
   /**
-   * Pushes the tip of the build's branch to `origin` and returns the commit (SEC-4.5.11). Throws
-   * with words for the person when it cannot.
+   * Commits what the ended workflow left in its worktree, pushes the tip of `branch` to `target`
+   * on `origin`, and returns the commit (SEC-4.5.11). Throws with words for the person.
    */
-  push(repository: string, branch: string): Promise<string>;
+  push(input: FactoryPush): Promise<string>;
   /** Asks GitHub once for the build's pull request (SEC-4.5.4). Never throws. */
   openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
+  /** Everything `workflowId` holds against the commit the build `from` started at. */
+  diff(
+    workflowId: string,
+    from: string,
+  ): Promise<{ text: string; truncated: boolean; head: string }>;
+  /** One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person. */
+  review(input: FactoryReviewInput): Promise<FactoryReview>;
+  /** Posts one comment on the pull request the Factory opened, once. Never throws. */
+  comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
+}
+
+export interface FactoryPush {
+  repository: string;
+  workflowId: string;
+  /** The local branch of that workflow. */
+  branch: string;
+  /** The task's branch on `origin`. */
+  target: string;
+  message: string;
 }
 
 /** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.3.5). */

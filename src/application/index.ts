@@ -26,6 +26,7 @@ export { adoptDesktopPath } from "./environment.js";
 export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
+export { HelperDirectory } from "./helper-directory.js";
 export {
   collectRunIncidents,
   collectSchedulerIncidents,

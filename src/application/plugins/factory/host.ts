@@ -10,10 +10,12 @@ import {
   type FactoryColumnId,
   type FactoryIdentity,
   type FactoryItem,
+  type FactoryReview,
   isFactoryColumn,
   PROJECT_TASK_COLUMN_LIMIT,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
+  renderFactoryRepair,
   type SaveFactorySettings,
   type SetFactoryEnabled,
   SPEC_LIMITS,
@@ -63,12 +65,21 @@ function pullRequestBody(spec: Spec): string {
     .slice(0, PULL_BODY);
 }
 
+type Sent = NonNullable<FactoryItem["sent"]>[number];
+
 /** Why a build that ended, or that the Factory ended, puts its task in Needs attention. */
 const STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The build failed. Open Workflows to see why.",
   cancelled: "The build was cancelled.",
   missing: "The record of the build's workflow is missing.",
   waiting: "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
+};
+
+const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
+  failed: "The repair failed. Open Workflows to see why.",
+  cancelled: "The repair was cancelled.",
+  missing: "The record of the repair's workflow is missing.",
+  waiting: "The repair asked for an answer, and the Factory does not wait for one. It was stopped.",
 };
 
 /**
@@ -109,15 +120,18 @@ export class HostFactory {
         request.revision,
         at,
       );
-      // Turning the Factory off stops what it is building (SEC-2.3.7).
+      // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.3.7).
       if (!request.enabled)
-        for (const item of factory.items(project).filter((entry) => entry.building)) {
+        for (const item of factory
+          .items(project)
+          .filter((entry) => entry.building || entry.stage)) {
+          const { stage: _stage, repairing, commenting: _commenting, ...rest } = item;
           factory.saveItem(
             project,
-            { ...item, building: false, note: "Stopped: the Factory was turned off." },
+            { ...rest, building: false, note: "Stopped: the Factory was turned off." },
             at,
           );
-          await this.cancel(item);
+          if (item.building || repairing) await this.cancel(item);
         }
       this.ports.changed();
       // The board's locked columns follow the switch.
@@ -171,16 +185,21 @@ export class HostFactory {
   }
 
   private async step(project: string, builds: FactoryBuilds): Promise<void> {
+    const reviewing = this.factory()
+      .items(project)
+      .filter((entry) => entry.stage && !entry.building);
     for (const item of this.factory()
       .items(project)
       .filter((entry) => entry.building))
       await this.follow(project, item, builds);
+    // Read before this step's changes: a pull request opened now is reviewed at the next step.
+    for (const item of reviewing) await this.reviewStep(project, item, builds);
     if (!this.factory().state(project).enabled) return;
-    // One task at a time.
+    // One task at a time, until its review ends.
     if (
       this.factory()
         .items(project)
-        .some((entry) => entry.building)
+        .some((entry) => entry.building || entry.stage)
     )
       return;
     await this.startNext(project, builds);
@@ -221,13 +240,18 @@ export class HostFactory {
   private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
     const branch = `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
     const at = this.ports.now();
-    type Sent = NonNullable<FactoryItem["sent"]>[number];
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
     if (!item.commit) {
       let commit: string;
       try {
-        commit = await builds.push(project, branch);
+        commit = await builds.push({
+          repository: project,
+          workflowId: item.workflowId ?? "",
+          branch,
+          target: branch,
+          message: (this.specOf(project, item.specId)?.title || branch).slice(0, 200),
+        });
       } catch (error) {
         await this.change(project, item.taskId, "factory-attention", {
           sent: sent({ kind: "push", outcome: "failed" }),
@@ -267,6 +291,9 @@ export class HostFactory {
     if (answer.outcome === "done") {
       await this.change(project, item.taskId, "factory-review", {
         opening: false,
+        stage: "review",
+        buildWorkflowId: item.workflowId,
+        headBranch: branch,
         pull: answer.number,
         repository: answer.repository.slice(0, 150),
         sent: sent({ kind: "pull-request", commit, outcome: "done", number: answer.number }),
@@ -284,6 +311,262 @@ export class HostFactory {
         ? `GitHub did not answer when Code60 opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`
         : `Pushed ${branch}, but the pull request was not opened. ${answer.reason}`
       ).slice(0, FACTORY_LIMITS.note),
+    });
+  }
+
+  /** Ends the Factory's work on a task in Needs attention, with the reason. */
+  private attention(
+    project: string,
+    taskId: string,
+    note: string,
+    patch: Partial<FactoryItem> = {},
+  ): Promise<void> {
+    return this.change(project, taskId, "factory-attention", {
+      stage: undefined,
+      repairing: false,
+      commenting: false,
+      ...patch,
+      note: note.slice(0, FACTORY_LIMITS.note),
+    });
+  }
+
+  /**
+   * One step for a task whose pull request is open: a review, the start of a repair, or the
+   * push of a finished repair. Moving the task out of In review is Stop (SEC-2.3.7).
+   */
+  private async reviewStep(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<void> {
+    if (this.task(project, item.taskId)?.status !== "factory-review") {
+      if (item.repairing) await this.cancel(item);
+      await this.change(project, item.taskId, null, {
+        stage: undefined,
+        repairing: false,
+        commenting: false,
+        note: "Stopped: the task was moved out of In review.",
+      });
+      return;
+    }
+    if (!this.factory().state(project).enabled) return;
+    if (item.stage === "review") await this.review(project, item, builds);
+    else if (item.repairing) await this.followRepair(project, item, builds);
+    else await this.startRepair(project, item, builds);
+  }
+
+  /**
+   * Has the reviewer read the pushed commit against the build's starting point. Only that
+   * reviewer's answer for exactly that commit counts (SEC-2.3.6): a change Code60 could not read
+   * whole, a changed branch and an unreadable answer all end in Needs attention, never approval.
+   */
+  private async review(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
+    const { taskId, commit } = item;
+    const at = this.ports.now();
+    const settings = this.factory().state(project).settings;
+    const done = item.reviews ?? 0;
+    const sent = (entry: Omit<Sent, "at">): Sent[] =>
+      [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
+    if (item.commenting) {
+      // Code60 stopped between posting the findings and the answer. It never posts twice.
+      await this.change(project, taskId, "factory-review", {
+        commenting: false,
+        stage: "repair",
+        sent: sent({ kind: "comment", ...(commit ? { commit } : {}), outcome: "unknown" }),
+      });
+      return;
+    }
+    if (done >= settings.maxReviews) {
+      await this.attention(
+        project,
+        taskId,
+        `The reviewer still asked for changes after ${plural(done, "review")}, which is the limit.`,
+      );
+      return;
+    }
+    const spec = this.specOf(project, item.specId);
+    if (!spec || !commit || !item.workflowId) {
+      await this.attention(project, taskId, "The spec or the build of this task is gone.");
+      return;
+    }
+    let review: FactoryReview;
+    try {
+      const diff = await builds.diff(item.workflowId, item.buildWorkflowId ?? item.workflowId);
+      if (diff.head !== commit)
+        throw new Error("The branch changed after it was pushed, so it was not reviewed.");
+      if (diff.truncated)
+        throw new Error("The change is too large for the reviewer to read whole.");
+      review = await builds.review({
+        title: spec.title,
+        intent: spec.intent,
+        requirements: spec.requirements.map(
+          (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
+        ),
+        notes: settings.reviewNotes,
+        diff: diff.text,
+      });
+    } catch (error) {
+      await this.attention(project, taskId, `The review did not finish. ${message(error)}`);
+      return;
+    }
+    // A person may have stopped the Factory while the reviewer read.
+    const now = this.factory().itemOfTask(project, taskId);
+    if (
+      !this.factory().state(project).enabled ||
+      this.task(project, taskId)?.status !== "factory-review" ||
+      now?.stage !== "review" ||
+      now.commit !== commit
+    )
+      return;
+    const reviews = done + 1;
+    const short = commit.slice(0, 7);
+    if (review.decision === "approve") {
+      await this.change(project, taskId, "factory-review", {
+        stage: undefined,
+        reviews,
+        approvedCommit: commit,
+        findings: undefined,
+        note: `The reviewer approved commit ${short}. ${review.summary}`.slice(
+          0,
+          FACTORY_LIMITS.note,
+        ),
+      });
+      return;
+    }
+    const findings = [
+      review.summary,
+      review.findings
+        .map((finding) => `- ${finding.file ? `${finding.file}: ` : ""}${finding.problem}`)
+        .join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, FACTORY_LIMITS.findingsText);
+    // Saved before GitHub is asked, so a restart in between does not post again.
+    await this.change(project, taskId, "factory-review", {
+      reviews,
+      findings,
+      commenting: true,
+      approvedCommit: undefined,
+      note: `Review ${reviews} of commit ${short} asked for changes.`,
+    });
+    const outcome = item.pull
+      ? await builds.comment(
+          project,
+          item.pull,
+          `Code60's Factory reviewer read commit ${short} and asked for changes (review ${reviews}).\n\n${findings}`,
+        )
+      : "failed";
+    const record = { commenting: false, sent: sent({ kind: "comment", commit, outcome }) };
+    // The comment is for people; the repair goes on whether or not it arrived.
+    if (reviews >= settings.maxReviews)
+      await this.attention(
+        project,
+        taskId,
+        `The reviewer still asked for changes after ${plural(reviews, "review")}, which is the limit.`,
+        record,
+      );
+    else await this.change(project, taskId, "factory-review", { ...record, stage: "repair" });
+  }
+
+  /** Starts one workflow that fixes what the last review found, on a branch from the last commit. */
+  private async startRepair(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<void> {
+    const { taskId } = item;
+    const settings = this.factory().state(project).settings;
+    const spec = this.specOf(project, item.specId);
+    if (!spec || !item.findings || !item.headBranch || !item.builtRevision) {
+      await this.attention(project, taskId, "The spec or the review of this task is gone.");
+      return;
+    }
+    const previous = item.workflowId;
+    const workflowId = randomUUID();
+    const repair = renderFactoryRepair(item.findings);
+    // Saved before the workflow starts, so a restart in between finds the claim.
+    await this.change(project, taskId, "factory-review", {
+      repairing: true,
+      workflowId,
+      startedAt: this.ports.now(),
+    });
+    try {
+      const outcome = await builds.start({
+        workflowId,
+        taskId,
+        specId: spec.id,
+        specRevision: item.builtRevision,
+        name: `${spec.title}: repair ${item.reviews ?? 1}`.slice(0, 200),
+        repository: project,
+        baseBranch: item.headBranch,
+        branch: `${FACTORY_BRANCH_PREFIX}${workflowId}`,
+        tasks: [{ ...repair, checks: settings.checkCommand ? [settings.checkCommand] : [] }],
+        autoApprove: settings.autoApprove,
+        maxMinutes: settings.maxMinutes,
+      });
+      if (outcome === "busy")
+        await this.change(project, taskId, "factory-review", {
+          repairing: false,
+          workflowId: previous,
+          note: "Waiting to repair: another workflow is using this project's checkout.",
+        });
+    } catch (error) {
+      await this.attention(project, taskId, `The repair could not start. ${message(error)}`, {
+        workflowId: previous,
+      });
+    }
+  }
+
+  /** Pushes a finished repair to the task's branch and sends it back to the reviewer. */
+  private async followRepair(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<void> {
+    const { taskId, workflowId } = item;
+    if (!workflowId) return;
+    const state = await builds.state(workflowId);
+    const at = this.ports.now();
+    if (state !== "completed") {
+      const limit = this.factory().state(project).settings.maxMinutes;
+      const late = Date.parse(at) - Date.parse(item.startedAt ?? "") > limit * 60_000;
+      const note =
+        REPAIR_STOPPED[state] ?? (late ? `The repair took longer than ${limit} minutes.` : "");
+      if (!note) return;
+      if (state === "waiting" || state === "running") await this.cancel(item);
+      await this.attention(project, taskId, note);
+      return;
+    }
+    const sent = (entry: Omit<Sent, "at">): Sent[] =>
+      [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
+    const branch = `${FACTORY_BRANCH_PREFIX}${workflowId}`;
+    let commit: string;
+    try {
+      commit = await builds.push({
+        repository: project,
+        workflowId,
+        branch,
+        target: `${FACTORY_BRANCH_PREFIX}${taskId}`,
+        message: `Repair after review ${item.reviews ?? 1}`,
+      });
+    } catch (error) {
+      await this.attention(project, taskId, `The repair was not pushed. ${message(error)}`, {
+        sent: sent({ kind: "push", outcome: "failed" }),
+      });
+      return;
+    }
+    if (commit === item.commit) {
+      await this.attention(project, taskId, "The repair changed nothing.");
+      return;
+    }
+    await this.change(project, taskId, "factory-review", {
+      repairing: false,
+      stage: "review",
+      commit,
+      headBranch: branch,
+      sent: sent({ kind: "push", commit, outcome: "done" }),
+      note: `Pushed repair ${item.reviews ?? 1}. Waiting for the reviewer.`,
     });
   }
 
@@ -345,6 +628,14 @@ export class HostFactory {
         opening: undefined,
         pull: undefined,
         repository: undefined,
+        stage: undefined,
+        buildWorkflowId: undefined,
+        headBranch: undefined,
+        reviews: undefined,
+        approvedCommit: undefined,
+        findings: undefined,
+        commenting: undefined,
+        repairing: undefined,
       });
       try {
         const outcome = await builds.start({

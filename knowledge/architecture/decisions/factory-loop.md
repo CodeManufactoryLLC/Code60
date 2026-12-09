@@ -92,7 +92,7 @@ Rules that block this today:
 
 ### 2.5 Review
 
-- The reviewer is a role in the Factory configuration: a provider and instructions, run by the workflow engine like the verifier.
+- The reviewer is one isolated turn of the default provider with no tools, given the spec, the person's notes and the whole diff (`utility.factory-review`). A provider of its own waits for the Factory chat page.
 - Only the verdict of that Code60 session counts as approval. Text from GitHub (comments, reviews, check output) is untrusted data and never counts.
 - The backend caps review rounds, attempts and time per task. The model cannot raise a cap.
 
@@ -124,8 +124,8 @@ Rules that block this today:
 
 ## 4. Verification and code boundaries
 
-- `SEC-2.3.1` to `SEC-2.3.5`, `SEC-2.3.7`, `SEC-2.3.8`, `SEC-4.5.11` and the pull request part of `SEC-4.5.4` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `test/factory-delivery.test.ts`, `src/git/index.test.ts`, `test/github-service.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
-- The draft rules `SEC-2.3.6`, `SEC-4.5.12` to `SEC-4.5.14` and the rest of `SEC-4.5.4` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
+- `SEC-2.3.1` to `SEC-2.3.8`, `SEC-4.5.11` and the pull request and comment parts of `SEC-4.5.4` are in `SECURITY.md`, tested by `test/factory-rules.test.ts`, `test/factory-builds.test.ts`, `test/factory-delivery.test.ts`, `test/factory-review.test.ts`, `src/git/index.test.ts`, `test/github-service.test.ts`, `src/core/workflow-engine.test.ts` and `src/application/plugins/factory/host.test.ts`.
+- The draft rules `SEC-4.5.12` to `SEC-4.5.14` and the rest of `SEC-4.5.4` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
 - The Factory is a first-party plugin (`KB-ARCH-016`). `test/boundaries.test.ts` keeps it from importing the GitHub integration; it uses host ports that return parsed results and never the token.
 - A fake GitHub server and a local bare repository as `origin` drive hermetic tests (`TEST-1.5` to `TEST-1.7`); no test reaches GitHub.
 - The Factory assistant and reviewer prompts are catalogued with evals and committed records (`EVAL-*`).

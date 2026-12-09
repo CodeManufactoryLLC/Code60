@@ -467,6 +467,43 @@ export class DesktopWorkflows {
     });
   }
 
+  /**
+   * Factory (KB-ARCH-019): commits what an ended workflow left in its worktree, without hooks or
+   * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
+   */
+  async commitScheduled(workflowId: string, message: string): Promise<string> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record || !ended(record)) throw new Error("The workflow has not ended");
+    await this.target(record);
+    if (!this.deps.git.commitWorktree) throw new Error("This build of Code60 cannot commit");
+    return this.deps.git.commitWorktree(record.worktree, record.branch, message);
+  }
+
+  /**
+   * Factory: everything the workflow `workflowId` holds against the commit the workflow `from`
+   * started at, and the commit it is at. `from` is the first build; `workflowId` is that build or
+   * its latest repair.
+   */
+  async readScheduledDiffFrom(
+    workflowId: string,
+    from: string,
+    limit: number,
+  ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    const first = this.entries.find((entry) => entry.id === from);
+    if (!record || !first) throw new Error("Unknown workflow");
+    await this.target(record);
+    const text = await this.deps.git.diff(record.worktree, first.baseline);
+    return {
+      text: text.slice(0, limit),
+      truncated: text.length > limit,
+      head: await this.deps.git.resolveCommit(record.worktree, "HEAD"),
+      branch: record.branch,
+    };
+  }
+
   async readScheduledDiff(
     workflowId: string,
   ): Promise<{ runId: string; text: string; truncated: boolean }> {

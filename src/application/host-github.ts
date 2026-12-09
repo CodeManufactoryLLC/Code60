@@ -128,7 +128,7 @@ export class HostGithub {
    * person's own Git credentials, and returns the commit (SEC-4.5.11). Git's own words are not
    * passed on: they can carry the remote's URL.
    */
-  async pushFactoryBranch(directory: string, branch: string): Promise<string> {
+  async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
     const owner = this.openProject(directory);
     const git = this.ports.git;
     if (!git?.pushFactoryBranch) throw new Error("This build of Code60 cannot push.");
@@ -136,7 +136,7 @@ export class HostGithub {
     return this.ports.projects.run(owner, async () => {
       const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
       try {
-        await push(directory, branch, commit);
+        await push(directory, branch, commit, target);
       } catch {
         throw new Error(
           "Git could not push the branch to origin. Check that the project has an origin remote and that Git can sign in to it without asking.",
@@ -144,6 +144,26 @@ export class HostGithub {
       }
       return commit;
     });
+  }
+
+  /**
+   * The Factory's comment on the pull request it opened, sent once (SEC-4.5.4). The Factory keeps
+   * the number; nothing an agent wrote chooses it (SEC-2.3.5).
+   */
+  async commentFactoryPullRequest(
+    directory: string,
+    number: number,
+    body: string,
+  ): Promise<GithubWriteResult> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.write(directory, {
+        action: "comment",
+        target: "pull",
+        number,
+        body,
+      }),
+    );
   }
 
   /**

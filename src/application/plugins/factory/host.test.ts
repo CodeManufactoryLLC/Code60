@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   FACTORY_COLUMN_IDS,
+  type FactoryReview,
+  type FactoryReviewInput,
   type FactorySettings,
   type ProjectTaskBoard,
   type Spec,
@@ -20,7 +22,10 @@ import type {
   FactoryBuildState,
   FactoryPull,
   FactoryPullOutcome,
+  FactoryPush,
 } from "./builds.js";
+
+type Outcome = "done" | "failed" | "unknown";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 
@@ -165,6 +170,8 @@ const settings: FactorySettings = {
   maxMinutes: 120,
   maxAttempts: 3,
   autoApprove: false,
+  maxReviews: 3,
+  reviewNotes: "",
 };
 
 describe("Factory", () => {
@@ -515,7 +522,22 @@ async function building(saved?: Partial<FactorySettings>) {
     cancel: vi.fn(async (id: string) => {
       states.set(id, "cancelled");
     }),
-    push: vi.fn(async (_repository: string, _branch: string) => COMMIT),
+    push: vi.fn(async (_input: FactoryPush) => COMMIT),
+    diff: vi.fn(async (_workflowId: string, _from: string) => ({
+      text: "diff --git a/inbox.ts b/inbox.ts",
+      truncated: false,
+      head: COMMIT,
+    })),
+    review: vi.fn(
+      async (_input: FactoryReviewInput): Promise<FactoryReview> => ({
+        decision: "approve",
+        summary: "It does what the spec asks.",
+        findings: [],
+      }),
+    ),
+    comment: vi.fn(
+      async (_repository: string, _pull: number, _body: string): Promise<Outcome> => "done",
+    ),
     openPullRequest: vi.fn(
       async (_repository: string, _pull: FactoryPull): Promise<FactoryPullOutcome> => ({
         outcome: "done",
@@ -601,7 +623,11 @@ describe("Factory tick", () => {
     expect(await statusOf(first.id)).toBe("factory-review");
     expect((await item(first.id))?.note).toBe("Pull request 12 is open in acme/widgets.");
     expect((await item(first.id))?.building).toBeUndefined();
-    // The same tick starts the next one: the schedule counts from the last start.
+    // The next task waits until the review of this one ends.
+    expect(started).toHaveLength(1);
+    await tick();
+    expect((await item(first.id))?.approvedCommit).toBe(COMMIT);
+    // The tick that ends the review starts the next one: the schedule counts from the last start.
     expect(started.map((entry) => entry.taskId)).toEqual([first.id, second.id]);
     expect(builds.cancel).not.toHaveBeenCalled();
   });
@@ -612,6 +638,8 @@ describe("Factory tick", () => {
     await queue("Desktop alerts");
     await tick();
     finish("completed");
+    // The push, the pull request and the review each take a step.
+    for (let step = 0; step < 3; step++) await tick();
     wait(29);
     await tick();
     expect(started).toHaveLength(1);
@@ -809,6 +837,9 @@ describe("Factory tick", () => {
       cancel: vi.fn(),
       push: vi.fn(),
       openPullRequest: vi.fn(),
+      diff: vi.fn(),
+      review: vi.fn(),
+      comment: vi.fn(),
     });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
@@ -831,9 +862,17 @@ describe("Factory delivery", () => {
   };
 
   it("pushes the build, then opens its pull request, from saved state alone (SEC-2.3.5, SEC-2.3.8)", async () => {
-    const { builds, tick, item, statusOf, task, branch } = await built({ baseBranch: "develop" });
+    const { builds, started, tick, item, statusOf, task, branch } = await built({
+      baseBranch: "develop",
+    });
     await tick();
-    expect(builds.push).toHaveBeenCalledExactlyOnceWith("/repo", branch);
+    expect(builds.push).toHaveBeenCalledExactlyOnceWith({
+      repository: "/repo",
+      workflowId: started[0]?.workflowId,
+      branch,
+      target: branch,
+      message: "Inbox alerts",
+    });
     expect(builds.openPullRequest).not.toHaveBeenCalled();
     expect(await item(task.id)).toMatchObject({
       commit: COMMIT,
@@ -955,6 +994,298 @@ describe("Factory delivery", () => {
     expect(closed.builds.openPullRequest).not.toHaveBeenCalled();
     // What was already sent stays on record.
     expect((await closed.item(closed.task.id))?.sent).toMatchObject([{ kind: "push" }]);
+  });
+});
+
+describe("Factory review and repair", () => {
+  const FIXED = "d".repeat(40);
+  const CHANGES: FactoryReview = {
+    decision: "changes",
+    summary: "The unread count is wrong.",
+    findings: [{ file: "inbox.ts", problem: "The count includes read alerts." }],
+  };
+  /** A task whose pull request is open and waits for its first review. */
+  const opened = async (saved?: Partial<FactorySettings>) => {
+    const context = await building(saved);
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    await context.tick();
+    await context.tick();
+    return { ...context, task, branch: `code60/factory-${task.id}` };
+  };
+
+  it("has the reviewer read the pushed commit against the spec, and records its approval (SEC-2.3.6)", async () => {
+    const { builds, started, tick, item, statusOf, task } = await opened({
+      reviewNotes: "Never change the public API.",
+    });
+    expect(builds.review).not.toHaveBeenCalled();
+    expect(await item(task.id)).toMatchObject({ stage: "review", pull: 12 });
+    await tick();
+    const build = started[0]?.workflowId;
+    expect(builds.diff).toHaveBeenCalledExactlyOnceWith(build, build);
+    expect(builds.review).toHaveBeenCalledExactlyOnceWith({
+      title: "Inbox alerts",
+      intent: expect.any(String),
+      requirements: expect.any(Array),
+      notes: "Never change the public API.",
+      diff: "diff --git a/inbox.ts b/inbox.ts",
+    });
+    expect(await statusOf(task.id)).toBe("factory-review");
+    const approved = await item(task.id);
+    expect(approved).toMatchObject({
+      approvedCommit: COMMIT,
+      reviews: 1,
+      note: `The reviewer approved commit ${COMMIT.slice(0, 7)}. It does what the spec asks.`,
+    });
+    expect(approved).not.toHaveProperty("stage");
+    // Approval ends the Factory's work on the task for now: nothing is posted or merged.
+    await tick();
+    expect(builds.review).toHaveBeenCalledOnce();
+    expect(builds.comment).not.toHaveBeenCalled();
+  });
+
+  it("posts the findings once, repairs on a branch from the last commit, pushes and reviews again", async () => {
+    const { builds, started, tick, item, statusOf, finish, task, branch } = await opened({
+      checkCommand: "npm test",
+    });
+    builds.review.mockResolvedValueOnce(CHANGES);
+    await tick();
+    const findings = "The unread count is wrong.\n\n- inbox.ts: The count includes read alerts.";
+    expect(builds.comment).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      12,
+      `Code60's Factory reviewer read commit ${COMMIT.slice(0, 7)} and asked for changes (review 1).\n\n${findings}`,
+    );
+    expect(await item(task.id)).toMatchObject({ stage: "repair", reviews: 1, findings });
+    expect(await item(task.id)).not.toHaveProperty("approvedCommit");
+    expect(started).toHaveLength(1);
+
+    await tick();
+    expect(started).toHaveLength(2);
+    const repair = started[1];
+    expect(repair).toMatchObject({
+      taskId: task.id,
+      repository: "/repo",
+      baseBranch: branch,
+      branch: `code60/factory-${repair?.workflowId}`,
+      name: "Inbox alerts: repair 1",
+    });
+    expect(repair?.tasks).toEqual([
+      {
+        name: "Fix what the review found",
+        instructions: expect.stringContaining(findings),
+        verify: expect.stringContaining("Every problem listed in the task is fixed"),
+        checks: ["npm test"],
+      },
+    ]);
+    expect(await item(task.id)).toMatchObject({ repairing: true, workflowId: repair?.workflowId });
+
+    // Nothing happens while the repair runs.
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+    finish("completed");
+    builds.push.mockResolvedValueOnce(FIXED);
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    await tick();
+    expect(builds.push).toHaveBeenLastCalledWith({
+      repository: "/repo",
+      workflowId: repair?.workflowId,
+      branch: repair?.branch,
+      target: branch,
+      message: "Repair after review 1",
+    });
+    expect(await item(task.id)).toMatchObject({
+      stage: "review",
+      commit: FIXED,
+      headBranch: repair?.branch,
+    });
+    expect(await item(task.id)).not.toHaveProperty("repairing");
+
+    await tick();
+    // The second review compares the repair against where the first build started.
+    expect(builds.diff).toHaveBeenLastCalledWith(repair?.workflowId, started[0]?.workflowId);
+    expect(await statusOf(task.id)).toBe("factory-review");
+    const done = await item(task.id);
+    expect(done).toMatchObject({ approvedCommit: FIXED, reviews: 2 });
+    expect(done?.sent?.map((entry) => `${entry.kind}:${entry.outcome}`)).toEqual([
+      "push:done",
+      "pull-request:done",
+      "comment:done",
+      "push:done",
+    ]);
+  });
+
+  it("stops at the limit on reviews (SEC-2.3.4)", async () => {
+    const { builds, started, tick, item, statusOf, finish, task } = await opened({ maxReviews: 2 });
+    builds.review.mockResolvedValue(CHANGES);
+    await tick();
+    await tick();
+    finish("completed");
+    builds.push.mockResolvedValueOnce(FIXED);
+    builds.diff.mockResolvedValueOnce({ text: "diff", truncated: false, head: FIXED });
+    await tick();
+    await tick();
+    expect(builds.review).toHaveBeenCalledTimes(2);
+    expect(builds.comment).toHaveBeenCalledTimes(2);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toBe(
+      "The reviewer still asked for changes after 2 reviews, which is the limit.",
+    );
+    await tick();
+    expect(started).toHaveLength(2);
+  });
+
+  it("never counts a review it could not finish as approval (SEC-2.3.6)", async () => {
+    const cases: [string, (builds: Awaited<ReturnType<typeof opened>>["builds"]) => void][] = [
+      [
+        "The review did not finish. The reviewer's answer could not be read",
+        (builds) =>
+          builds.review.mockRejectedValueOnce(new Error("The reviewer's answer could not be read")),
+      ],
+      [
+        "The review did not finish. The change is too large for the reviewer to read whole.",
+        (builds) => builds.diff.mockResolvedValueOnce({ text: "x", truncated: true, head: COMMIT }),
+      ],
+      [
+        "The review did not finish. The branch changed after it was pushed, so it was not reviewed.",
+        (builds) => builds.diff.mockResolvedValueOnce({ text: "x", truncated: false, head: FIXED }),
+      ],
+      [
+        "The review did not finish. Unknown workflow",
+        (builds) => builds.diff.mockRejectedValueOnce(new Error("Unknown workflow")),
+      ],
+    ];
+    for (const [note, arrange] of cases) {
+      const { builds, tick, item, statusOf, task } = await opened();
+      arrange(builds);
+      await tick();
+      expect(await statusOf(task.id), note).toBe("factory-attention");
+      const ended = await item(task.id);
+      expect(ended?.note).toBe(note);
+      expect(ended).not.toHaveProperty("approvedCommit");
+      expect(ended).not.toHaveProperty("stage");
+    }
+  });
+
+  it("drops a verdict that arrives after a person stopped the Factory (SEC-2.3.7)", async () => {
+    const { plugins, builds, tick, item, statusOf, factory, task } = await opened();
+    builds.review.mockImplementationOnce(async () => {
+      // The person turns the Factory off while the reviewer reads.
+      await plugins.invoke("factory", "setEnabled", {
+        ...identity,
+        enabled: false,
+        revision: (await factory()).revision,
+      });
+      return CHANGES;
+    });
+    await tick();
+    expect(builds.comment).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    const stopped = await item(task.id);
+    expect(stopped?.note).toBe("Stopped: the Factory was turned off.");
+    expect(stopped).not.toHaveProperty("stage");
+    expect(stopped).not.toHaveProperty("findings");
+  });
+
+  it("stops the repair when a person moves the task out of In review (SEC-2.3.7)", async () => {
+    const { plugins, builds, started, tick, item, task } = await opened();
+    builds.review.mockResolvedValueOnce(CHANGES);
+    await tick();
+    await tick();
+    const card = taskNamed(await plugins.invoke("tasks", "list", identity), "Inbox alerts");
+    await plugins.invoke("tasks", "place", {
+      ...identity,
+      id: card.id,
+      revision: card.revision,
+      status: "backlog",
+      index: 0,
+    });
+    await tick();
+    expect(builds.cancel).toHaveBeenCalledWith(started[1]?.workflowId);
+    expect((await item(task.id))?.note).toBe("Stopped: the task was moved out of In review.");
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+  });
+
+  it("goes on to the repair whether or not the comment arrived, and never posts it twice", async () => {
+    const failed = await opened();
+    failed.builds.review.mockResolvedValueOnce(CHANGES);
+    failed.builds.comment.mockResolvedValueOnce("failed");
+    await failed.tick();
+    expect(await failed.item(failed.task.id)).toMatchObject({
+      stage: "repair",
+      sent: [{ kind: "push" }, { kind: "pull-request" }, { kind: "comment", outcome: "failed" }],
+    });
+
+    // Code60 ended between posting and the answer.
+    const cut = await opened();
+    cut.builds.review.mockResolvedValueOnce(CHANGES);
+    cut.builds.comment.mockRejectedValueOnce(new Error("stopped"));
+    await cut.tick();
+    expect((await cut.item(cut.task.id))?.commenting).toBe(true);
+    await cut.tick();
+    expect(cut.builds.comment).toHaveBeenCalledOnce();
+    expect(cut.builds.review).toHaveBeenCalledOnce();
+    const after = await cut.item(cut.task.id);
+    expect(after).toMatchObject({ stage: "repair" });
+    expect(after?.sent?.at(-1)).toMatchObject({ kind: "comment", outcome: "unknown" });
+    expect(after).not.toHaveProperty("commenting");
+  });
+
+  it("says why a repair ended badly", async () => {
+    const cases: [string, (context: Awaited<ReturnType<typeof opened>>) => void][] = [
+      ["The repair failed. Open Workflows to see why.", ({ finish }) => finish("failed")],
+      [
+        "The repair asked for an answer, and the Factory does not wait for one. It was stopped.",
+        ({ finish }) => finish("waiting"),
+      ],
+      ["The repair took longer than 120 minutes.", ({ wait }) => wait(121)],
+      [
+        "The repair was not pushed. Git could not push the branch to origin.",
+        ({ finish, builds }) => {
+          finish("completed");
+          builds.push.mockRejectedValueOnce(new Error("Git could not push the branch to origin."));
+        },
+      ],
+      ["The repair changed nothing.", ({ finish }) => finish("completed")],
+    ];
+    for (const [note, arrange] of cases) {
+      const context = await opened();
+      context.builds.review.mockResolvedValueOnce(CHANGES);
+      await context.tick();
+      await context.tick();
+      arrange(context);
+      await context.tick();
+      expect(await context.statusOf(context.task.id), note).toBe("factory-attention");
+      expect((await context.item(context.task.id))?.note).toBe(note);
+    }
+  });
+
+  it("waits for the checkout, and reports a repair that cannot start", async () => {
+    const busy = await opened();
+    busy.builds.review.mockResolvedValueOnce(CHANGES);
+    await busy.tick();
+    busy.builds.start.mockResolvedValueOnce("busy");
+    await busy.tick();
+    expect(await busy.item(busy.task.id)).toMatchObject({
+      stage: "repair",
+      workflowId: busy.started[0]?.workflowId,
+      note: "Waiting to repair: another workflow is using this project's checkout.",
+    });
+    expect(await busy.item(busy.task.id)).not.toHaveProperty("repairing");
+    await busy.tick();
+    expect(busy.started).toHaveLength(2);
+
+    const broken = await opened();
+    broken.builds.review.mockResolvedValueOnce(CHANGES);
+    await broken.tick();
+    broken.builds.start.mockRejectedValueOnce(new Error("Connect a verified provider first."));
+    await broken.tick();
+    expect(await broken.statusOf(broken.task.id)).toBe("factory-attention");
+    expect((await broken.item(broken.task.id))?.note).toBe(
+      "The repair could not start. Connect a verified provider first.",
+    );
   });
 });
 

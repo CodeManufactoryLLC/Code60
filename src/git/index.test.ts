@@ -109,6 +109,25 @@ describe("git", () => {
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
     });
 
+    it("sends a repair branch to its task's branch, only forward and only under the prefix", async () => {
+      await g.pushFactoryBranch?.(repo, branch, tip);
+      const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
+      git(repo, "checkout", "-q", "-b", repair, branch);
+      git(repo, "commit", "-q", "--allow-empty", "-m", "Repair");
+      const fixed = git(repo, "rev-parse", "HEAD").trim();
+      git(repo, "checkout", "-q", "main");
+      for (const target of ["main", "code60/work", `+${branch}`])
+        await expect(g.pushFactoryBranch?.(repo, repair, fixed, target)).rejects.toThrow(
+          /refusing to push/,
+        );
+      await g.pushFactoryBranch?.(repo, repair, fixed, branch);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(fixed);
+      expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
+        `refs/heads/${branch}`,
+        "refs/heads/main",
+      ]);
+    });
+
     it("does not overwrite a remote branch that moved: there is no force push", async () => {
       await g.pushFactoryBranch?.(repo, branch, tip);
       // Someone else pushed to the branch; the local branch is rebuilt from main.

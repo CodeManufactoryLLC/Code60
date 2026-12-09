@@ -87,7 +87,18 @@ pull request or short series, and each must pass `npm run check:pr`.
 - The backend posts one comment with the findings. Findings become one repair task
   on the same branch; the backend pushes the result and the reviewer runs again.
 - A cap on rounds ends the loop in Needs attention.
-- Lands `SEC-2.3.6`. The reviewer prompt gets an eval and a record (`EVAL-*`).
+- Landed `SEC-2.3.6`. The reviewer prompt has an eval and a record (`EVAL-*`).
+- As built: the step after the pull request opens runs the reviewer as one isolated
+  turn of the default provider (no tools, an empty private folder) on the diff
+  against the commit the build started from. Approval is saved for that exact
+  commit and the task stays in In review until Phase 5 merges. Findings are posted
+  as one comment and become one repair workflow on a branch from the last commit;
+  its result is committed, pushed to the task's branch and reviewed again. The
+  saved limit on reviews ends the loop in Needs attention.
+- Fixed here: a plain workflow leaves its changes uncommitted, so the Factory now
+  commits the worktree (`commitScheduled`) before every push.
+- Not done: the reviewer uses the default provider; a diff over 150,000 characters
+  is not reviewed and goes to Needs attention.
 
 ### Phase 5: Merge and follow the build
 

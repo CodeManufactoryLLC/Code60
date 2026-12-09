@@ -82,7 +82,7 @@ Schema version: 1
 
 - ID: `factory`
 - Status: experimental
-- Purpose: Build a project's approved specs unattended. With it on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and moves the task to In review, or to Needs attention with the reason.
+- Purpose: Build a project's approved specs unattended. With it on, the board gains six columns, from Spec to Needs attention. Write spec on a task creates its spec; approving the last step moves the task to Queued. On its schedule it builds the first queued task as a workflow on its own branch, one at a time, pushes it, opens a pull request and has a reviewer read it; findings are fixed and reviewed again. Failures go to Needs attention.
 - Access: Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec
 - Prerequisite: database
 - Agent access: human-only

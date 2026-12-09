@@ -69,6 +69,14 @@ type Build = Pick<
   | "pull"
   | "repository"
   | "sent"
+  | "stage"
+  | "buildWorkflowId"
+  | "headBranch"
+  | "reviews"
+  | "approvedCommit"
+  | "findings"
+  | "commenting"
+  | "repairing"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -102,7 +110,23 @@ const buildOf = ({
   pull,
   repository,
   sent,
+  stage,
+  buildWorkflowId,
+  headBranch,
+  reviews,
+  approvedCommit,
+  findings,
+  commenting,
+  repairing,
 }: FactoryItem): Build => ({
+  ...(stage ? { stage } : {}),
+  ...(buildWorkflowId ? { buildWorkflowId } : {}),
+  ...(headBranch ? { headBranch } : {}),
+  ...(reviews ? { reviews } : {}),
+  ...(approvedCommit ? { approvedCommit } : {}),
+  ...(findings ? { findings } : {}),
+  ...(commenting ? { commenting } : {}),
+  ...(repairing ? { repairing } : {}),
   ...(commit ? { commit } : {}),
   ...(opening ? { opening } : {}),
   ...(pull ? { pull } : {}),

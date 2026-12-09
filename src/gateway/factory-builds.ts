@@ -1,13 +1,23 @@
+import type { AgentSpec, Agents } from "../agents/index.js";
 import {
   type DesktopWorkflows,
   type FactoryBuildState,
   type FactoryBuilds,
+  HelperDirectory,
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
+import { FACTORY_REVIEW_DIFF_LIMIT } from "../contracts/index.js";
+import { reviewFactoryChange } from "../core/index.js";
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
-  pushFactoryBranch(directory: string, branch: string): Promise<string>;
+  pushFactoryBranch(directory: string, branch: string, target: string): Promise<string>;
+  commentFactoryPullRequest(
+    directory: string,
+    number: number,
+    body: string,
+  ): Promise<{ done: boolean; uncertain: boolean }>;
+  review: FactoryBuilds["review"];
   openFactoryPullRequest(
     directory: string,
     pull: Parameters<FactoryBuilds["openPullRequest"]>[1],
@@ -22,12 +32,39 @@ const ATTEMPTS = 2;
  * state; the origin marks the record so the engine never waits for a person (SEC-2.3.3).
  */
 export function factoryBuilds(
-  workflows: Pick<DesktopWorkflows, "startScheduled" | "readScheduledState" | "cancelScheduled">,
+  workflows: Pick<
+    DesktopWorkflows,
+    | "startScheduled"
+    | "readScheduledState"
+    | "cancelScheduled"
+    | "commitScheduled"
+    | "readScheduledDiffFrom"
+  >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
 ): FactoryBuilds {
   return {
-    push: (repository, branch) => delivery.pushFactoryBranch(repository, branch),
+    push: async ({ repository, workflowId, branch, target, message }) => {
+      await workflows.commitScheduled(workflowId, message);
+      return delivery.pushFactoryBranch(repository, branch, target);
+    },
+    diff: async (workflowId, from) => {
+      const { text, truncated, head } = await workflows.readScheduledDiffFrom(
+        workflowId,
+        from,
+        FACTORY_REVIEW_DIFF_LIMIT,
+      );
+      return { text, truncated, head };
+    },
+    review: (input) => delivery.review(input),
+    comment: async (repository, pull, body) => {
+      try {
+        const result = await delivery.commentFactoryPullRequest(repository, pull, body);
+        return result.done ? "done" : result.uncertain ? "unknown" : "failed";
+      } catch {
+        return "failed";
+      }
+    },
     openPullRequest: async (repository, pull) => {
       try {
         return { outcome: "done", ...(await delivery.openFactoryPullRequest(repository, pull)) };
@@ -99,4 +136,33 @@ export function startFactoryLoop(
   }, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/**
+ * The Factory's reviewer: one isolated turn of the default provider in an empty private folder,
+ * with no tools and no project (SEC-2.3.6). `stop` ends a review in flight and removes the folder.
+ */
+export function factoryReviewer(
+  agents: Agents,
+  resolve: (provider: string, cwd: string) => AgentSpec,
+  defaultProvider: () => string | null,
+): { review: FactoryBuilds["review"]; stop(): Promise<void> } {
+  const folder = new HelperDirectory();
+  const stopped = new AbortController();
+  return {
+    review: async (input) => {
+      const provider = defaultProvider();
+      if (!provider) throw new Error("Connect a verified provider first.");
+      return reviewFactoryChange(
+        agents,
+        resolve(provider, await folder.use()),
+        input,
+        stopped.signal,
+      );
+    },
+    stop: async () => {
+      stopped.abort(new Error("Code60 is closing"));
+      await folder.remove();
+    },
+  };
 }

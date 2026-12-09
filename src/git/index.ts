@@ -81,13 +81,15 @@ export interface Git {
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
   /**
    * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
-   * `branch`, to the same branch name on `origin`. Only a `code60/factory-*` branch, never a
-   * force push, a deletion or a tag. Git uses the person's own credentials and never prompts.
+   * `branch`, to the branch `target` on `origin` (the same name unless a repair is sent to its
+   * task's branch). Both are `code60/factory-*` branches; never a force push, a deletion or a
+   * tag. Git uses the person's own credentials and never prompts.
    */
   pushFactoryBranch?(
     repoDir: string,
     branch: string,
     commit: string,
+    target?: string,
     signal?: AbortSignal,
   ): Promise<void>;
   /**
@@ -513,8 +515,9 @@ export function createGit(): Git {
       return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
     },
 
-    async pushFactoryBranch(repoDir, branch, commit, signal) {
-      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to push branch '${branch}'`);
+    async pushFactoryBranch(repoDir, branch, commit, target = branch, signal) {
+      for (const name of [branch, target])
+        if (!FACTORY_BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
       if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
       const tip = (
         await runGit(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], repoDir)
@@ -522,7 +525,7 @@ export function createGit(): Git {
       if (tip !== commit) throw new Error(`refusing to push: '${branch}' is not at that commit`);
       // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
       await runGit(
-        ["push", "--quiet", "--no-follow-tags", "origin", `${commit}:refs/heads/${branch}`],
+        ["push", "--quiet", "--no-follow-tags", "origin", `${commit}:refs/heads/${target}`],
         repoDir,
         { env: PUSH_ENV, timeoutMs: PUSH_TIMEOUT_MS, signal },
       );

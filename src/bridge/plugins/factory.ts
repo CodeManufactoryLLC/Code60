@@ -14,8 +14,11 @@ export {
   type Factory,
   type FactoryColumnId,
   type FactoryItem,
+  type FactoryReview,
+  type FactoryReviewInput,
   type FactorySettings,
   isFactoryColumn,
+  renderFactoryRepair,
 } from "../../contracts/index.js";
 
 const id = z.string().uuid();
