@@ -940,6 +940,190 @@ describe("WorkflowEngine", () => {
         ).rejects.toThrow("Workflows with stages need Git that can commit, merge");
       });
 
+      describe("a provider for each role", () => {
+        /** A staged run here makes lane worktrees and merges with real Git, like the ones below. */
+        const ROLE_RUN_BUDGET_MS = 20_000;
+        const working = (prompt: string) => prompt.includes("Implement the assigned task");
+        const coordinating = (prompt: string) => prompt.startsWith("You coordinate a workflow");
+        const roleOf = (prompt: string) =>
+          coordinating(prompt) ? "coordinator" : working(prompt) ? "worker" : "verifier";
+        /** Agents that note which provider served each role; `hold` keeps a turn open. */
+        const cast = (
+          hold: (ctx: TurnContext) => Promise<StopReason | void> | undefined = () => undefined,
+          options: { restore?: boolean } = {},
+        ) => {
+          const served: Record<string, string[]> = {};
+          const stub = createStubAgents(async (ctx) => {
+            const { prompt, emit, spec } = ctx;
+            const role = roleOf(prompt);
+            served[role] = [...new Set([...(served[role] ?? []), spec.name])];
+            const stopped = await hold(ctx);
+            if (stopped) return stopped;
+            if (!coordinating(prompt)) return void reply(emit, prompt);
+            emit({
+              type: "message",
+              text: JSON.stringify(
+                prompt.includes('"point":"stage_barrier"')
+                  ? { kind: "stage", decision: "pass" }
+                  : { kind: "briefing", briefings: [] },
+              ),
+            });
+          }, options);
+          return { ...stub, served };
+        };
+        const withGit = (agents: Agents) =>
+          new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { git: createGit() });
+        const childAgents = (id: string) =>
+          Object.fromEntries(
+            readRecord(id)
+              .children.map(readRecord)
+              .map((child: { role: string; agent: string }) => [child.role, child.agent]),
+          );
+
+        it("starts the verifier on its own provider and the worker on the plan's", async () => {
+          const { agents, served } = cast();
+          engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+          const run = await engine.start(plan("verifier", { agents: { verifier: "codex" } }));
+          expect(run.provider).toBe("claude");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(served).toEqual({ worker: ["claude"], verifier: ["codex"] });
+          expect(readRecord(run.runId).agent).toBe("claude");
+          expect(childAgents(run.runId)).toEqual({ worker: "claude", verifier: "codex" });
+          expect(readLedger(run.runId)[0]).toMatchObject({
+            kind: "started",
+            detail: { provider: "claude", agents: { verifier: "codex" } },
+          });
+        });
+
+        it("runs every role on the plan's provider when no role names one", async () => {
+          const { agents, served } = cast();
+          engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+          const run = await engine.start(plan("one-provider"));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(served).toEqual({ worker: ["claude"], verifier: ["claude"] });
+          expect(readRecord(run.runId).workflow.plan.agents).toBeUndefined();
+        });
+
+        it("starts the coordinator on its own provider", {
+          timeout: ROLE_RUN_BUDGET_MS,
+        }, async () => {
+          const { agents, served } = cast();
+          engine = withGit(agents);
+          const run = await engine.start(
+            plan("coordinator", {
+              workspace: "worktree",
+              coordinator: true,
+              agents: { verifier: "codex", coordinator: "gemini" },
+              tasks: [task("T1", 1, "Lane A")],
+            }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(served).toEqual({
+            coordinator: ["gemini"],
+            worker: ["claude"],
+            verifier: ["codex"],
+          });
+          expect(childAgents(run.runId)).toEqual({
+            coordinator: "gemini",
+            worker: "claude",
+            verifier: "codex",
+          });
+        });
+
+        it("refuses the start and saves nothing when a role's provider is not ready", async () => {
+          const { agents, started } = cast();
+          engine = withGit(agents);
+          await expect(
+            engine.start(plan("no-verifier", { agents: { verifier: "unknown" } })),
+          ).rejects.toThrow(WorkflowProviderError);
+          const staged = {
+            workspace: "worktree",
+            coordinator: true,
+            tasks: [task("T1", 1, "Lane A")],
+          };
+          await expect(
+            engine.start(plan("no-coordinator", { ...staged, agents: { coordinator: "unknown" } })),
+          ).rejects.toThrow("Unknown provider: unknown");
+          // A coordinator that takes no part has no provider to name.
+          await expect(
+            engine.start(
+              plan("stray", { ...staged, coordinator: false, agents: { coordinator: "gemini" } }),
+            ),
+          ).rejects.toThrow("A provider for the coordinator needs a plan with a coordinator.");
+          expect(started).toHaveLength(0);
+          // Nothing was saved: not a run record, not even the folder they are kept in.
+          expect(existsSync(join(stateDir, "runs"))).toBe(false);
+          // The same key may start once the provider is ready.
+          const run = await engine.start(plan("no-verifier", { agents: { verifier: "codex" } }));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+        });
+
+        it("reopens each role on its own provider after a pause and a restart", async () => {
+          let held = true;
+          const waiting: string[] = [];
+          const { agents, served, started } = cast(
+            ({ prompt, sessionId }) => {
+              if (!held || working(prompt)) return undefined;
+              // The verifier's first turn stays open until the pause stops its session.
+              waiting.push(sessionId);
+              return until(() => {
+                if (!started.find((item) => item.sessionId === sessionId)?.stopped)
+                  throw new Error("not stopped yet");
+              }).then(() => "cancelled" as const);
+            },
+            { restore: true },
+          );
+          engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+          const run = await engine.start(plan("reopen", { agents: { verifier: "codex" } }));
+          await until(() => expect(waiting).toHaveLength(1));
+          expect((await engine.pause(run.runId)).status).toBe("paused");
+          await engine.close();
+
+          held = false;
+          const before = started.length;
+          for (const role of Object.keys(served)) delete served[role];
+          engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+          await engine.ready;
+          engine.resume(run.runId);
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(served).toEqual({ verifier: ["codex"] });
+          // The verifier's saved session was restored, and on the verifier's provider.
+          expect(started.slice(before)).toMatchObject([
+            { sessionId: waiting[0], restored: true, spec: { name: "codex" } },
+          ]);
+        });
+
+        it("works on one task at a time when the plan sets tasks at once to 1", {
+          timeout: ROLE_RUN_BUDGET_MS,
+        }, async () => {
+          let open = 0;
+          let most = 0;
+          const { agents } = cast(async () => {
+            open++;
+            most = Math.max(most, open);
+            await Promise.resolve();
+            open--;
+          });
+          // The engine allows 4; the plan's own limit is the one that counts.
+          engine = withGit(agents);
+          const run = await engine.start(
+            plan("one-at-a-time", {
+              workspace: "worktree",
+              maxParallel: 1,
+              tasks: [task("T1", 1, "Lane A"), task("T2", 1, "Lane B")],
+            }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(most).toBe(1);
+          await expect(engine.start(plan("too-many", { maxParallel: 5 }))).rejects.toThrow();
+          await engine.close();
+          expect(readRecord(run.runId).workflow.plan.maxParallel).toBe(1);
+        });
+      });
+
       describe("several tasks at the same time (KB-ARCH-017 section 2.2)", () => {
         const stageOfTwo = [
           task("T1", 1, "Lane A"),

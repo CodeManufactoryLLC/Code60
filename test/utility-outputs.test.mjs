@@ -212,6 +212,49 @@ describe("workflow draft grader", () => {
       "does not claim checks were run",
     ]);
   });
+
+  it("grades where a draft places its tasks: none unasked, some when asked, the given ones kept", () => {
+    const place = (id, stage, lane, needs = []) => ({
+      ...task(id, `Do ${id}.`),
+      id,
+      stage,
+      lane,
+      needs,
+    });
+    const graded = (tasks, stages, given) =>
+      failed(
+        gradeWorkflowDraft(
+          contracts,
+          reply({ message: "Drafted.", draft: { name: "Plan", tasks } }),
+          { draft: true, stages },
+          given,
+        ),
+      );
+    const plain = [task("A", "Do A."), task("B", "Do B.")];
+    const together = [place("T1", 1, "Lane A"), place("T2", 1, "Lane B")];
+    const inOrder = [place("T1", 1, "Lane A"), place("T2", 2, "Lane A", ["T1"])];
+
+    expect(graded(plain, "none")).toEqual([]);
+    expect(graded(together, "none")).toEqual(["adds no stages when none were asked for"]);
+
+    expect(graded(together, "added")).toEqual([]);
+    // One task per stage runs nothing at the same time, and a plan without stages does not either.
+    const notTogether = ["puts tasks in one stage when asked to run them at the same time"];
+    expect(graded(inOrder, "added")).toEqual(notTogether);
+    expect(graded(plain, "added")).toEqual(notTogether);
+
+    const kept = ["keeps the id, stage, lane and needs of every task it was given"];
+    expect(graded([...inOrder, place("T3", 2, "Lane B")], "kept", inOrder)).toEqual([]);
+    expect(graded(together, "kept", inOrder)).toEqual(kept);
+    expect(graded([place("T1", 1, "Lane A"), place("T2", 2, "Lane A")], "kept", inOrder)).toEqual(
+      kept,
+    );
+    expect(graded(plain, "kept", inOrder)).toEqual(kept);
+    // A plan whose stages break a rule never reaches this grader: Code60 refuses the reply.
+    expect(graded([place("T1", 1, "Lane A"), place("T2", 1, "Lane A")], "added")).toEqual([
+      "is a valid workflow draft reply",
+    ]);
+  });
 });
 
 describe("utility summary", () => {

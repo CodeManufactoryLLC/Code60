@@ -28,6 +28,9 @@ function toEditorAction(action: AutomationAction): RendererAutomationActionDraft
       repairs: action.repairs,
       retries: action.retries,
       autoApprove: action.autoApprove,
+      ...(action.agents ? { agents: { ...action.agents } } : {}),
+      ...(action.coordinator === undefined ? {} : { coordinator: action.coordinator }),
+      ...(action.maxParallel === undefined ? {} : { maxParallel: action.maxParallel }),
       ...(action.template ? { template: structuredClone(action.template) } : {}),
     };
   }
@@ -93,7 +96,11 @@ export class DesktopAutomations {
     previous: Automation | null,
   ): { resolved: AutomationActionDraft; consumedToken?: string } {
     const providerId = action.type === "prompt" ? action.agent : action.provider;
-    if (!this.providers().includes(providerId))
+    const roleProviders =
+      action.type === "workflow"
+        ? Object.values(action.agents ?? {}).filter((id) => id !== undefined)
+        : [];
+    if ([providerId, ...roleProviders].some((id) => !this.providers().includes(id)))
       throw new Error("Choose an enabled, verified provider.");
     const token = action.repositoryToken;
     const choice = token ? this.repositories.get(token) : undefined;

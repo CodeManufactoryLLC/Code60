@@ -44,6 +44,7 @@ import {
   workflowOriginLabel,
   workflowsPageActions,
 } from "./workflow-template-form.js";
+import { workflowRoleSummary } from "./workflow-wizard.js";
 
 export function WorkflowsPage({
   api,
@@ -326,6 +327,13 @@ export function WorkflowsPage({
             api={api}
             record={record}
             providerLabel={providerName(record.snapshot?.provider ?? record.definition.provider)}
+            roles={workflowRoleSummary(
+              {
+                ...record.definition,
+                provider: record.snapshot?.provider ?? record.definition.provider,
+              },
+              providerName,
+            )}
             active={active}
             polling={!paused}
             connected={!error}

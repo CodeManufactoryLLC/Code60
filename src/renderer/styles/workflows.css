@@ -47,6 +47,56 @@
   flex-direction: row;
   align-items: center;
 }
+.workflow-stage-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 0 16px;
+}
+/* The shared switch fills its box; this box is only as wide as the label and the switch. */
+.workflow-stage-switch-control {
+  flex: 0 0 auto;
+}
+.workflow-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-block: 24px 8px;
+}
+.workflow-stage-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.workflow-stage-head span,
+.workflow-task-lane,
+.workflow-review-place {
+  color: var(--cds-text-secondary);
+}
+.workflow-review-place {
+  margin-inline-start: 16px;
+}
+.workflow-task-place-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.workflow-task-place-fields > * {
+  flex: 1 1 0;
+  min-inline-size: 160px;
+}
+.workflow-task-place-needs {
+  margin: 24px 0 0;
+  padding: 0;
+  border: 0;
+}
+.workflow-task-place-needs legend {
+  margin-block-end: 8px;
+  padding: 0;
+  color: var(--cds-text-secondary);
+  font-size: 0.75rem;
+}
 .workflow-task-list-bar {
   display: flex;
   justify-content: flex-end;
@@ -494,4 +544,7 @@
 }
 .workflow-review-tasks summary {
   cursor: pointer;
+}
+.workflow-task-place-needs .workflow-task-needs {
+  margin: 0 0 8px 28px;
 }

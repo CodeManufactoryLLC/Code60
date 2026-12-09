@@ -1,5 +1,6 @@
 import {
   type ApplicationClient,
+  isStagedWorkflow,
   parameterizeWorkflowTemplate,
   type RendererAutomationActionDraft,
   renderWorkflowTemplate,
@@ -8,11 +9,13 @@ import {
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowRequest,
+  type WorkflowRoleSettings,
   type WorkflowTemplate,
   type WorkflowTemplateFields,
   type WorkflowTemplateParameter,
   type WorkflowTemplateUse,
   type WorkflowTemplateValues,
+  workflowRoleSettings,
   workflowTemplateDefaults,
   workflowTemplateFieldsSchema,
   workflowTemplateMatches,
@@ -49,6 +52,11 @@ export function workflowTemplateFromRecord(
   definition: WorkflowRecord["definition"],
 ): WorkflowTemplateDraft {
   const { turnTimeoutMinutes, workflowTimeoutMinutes } = definition;
+  const roles = workflowRoleSettings(
+    isStagedWorkflow(definition.tasks),
+    definition.provider,
+    definition,
+  );
   return {
     name: definition.name,
     description: "",
@@ -60,6 +68,7 @@ export function workflowTemplateFromRecord(
       autoApprove: definition.autoApprove,
       ...(turnTimeoutMinutes ? { turnTimeoutMinutes } : {}),
       ...(workflowTimeoutMinutes ? { workflowTimeoutMinutes } : {}),
+      ...roles,
     },
   };
 }
@@ -273,7 +282,8 @@ export type ScheduledTemplateFill =
       ok: true;
       tasks: WorkflowDraft["tasks"];
       template: WorkflowTemplateUse;
-      settings: Partial<Pick<WorkflowDraft, "repairs" | "retries" | "autoApprove">>;
+      settings: Partial<Pick<WorkflowDraft, "repairs" | "retries" | "autoApprove">> &
+        WorkflowRoleSettings;
     }
   | { ok: false; message: string };
 
@@ -285,7 +295,8 @@ export function fillScheduledTemplate(
   const result = renderWorkflowTemplate(template, values);
   if (!result.ok)
     return { ok: false, message: result.issues.map((issue) => issue.message).join(" ") };
-  const { repairs, retries, autoApprove } = template.settings ?? {};
+  const { repairs, retries, autoApprove, agents, coordinator, maxParallel } =
+    template.settings ?? {};
   return {
     ok: true,
     tasks: result.tasks,
@@ -300,6 +311,9 @@ export function fillScheduledTemplate(
       ...(repairs === undefined ? {} : { repairs }),
       ...(retries === undefined ? {} : { retries }),
       ...(autoApprove === undefined ? {} : { autoApprove }),
+      ...(agents === undefined ? {} : { agents: { ...agents } }),
+      ...(coordinator === undefined ? {} : { coordinator }),
+      ...(maxParallel === undefined ? {} : { maxParallel }),
     },
   };
 }

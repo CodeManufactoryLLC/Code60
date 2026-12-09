@@ -1,11 +1,13 @@
 import { ProgressIndicator, ProgressStep } from "@carbon/react";
-import type {
-  ApplicationClient,
-  WorkflowDraft,
-  WorkflowProviderOption,
-  WorkflowTemplate,
-  WorkflowTemplateParameter,
-  WorkflowTemplateValues,
+import {
+  type ApplicationClient,
+  isStagedWorkflow,
+  WORKFLOW_PARALLEL_LIMIT,
+  type WorkflowDraft,
+  type WorkflowProviderOption,
+  type WorkflowTemplate,
+  type WorkflowTemplateParameter,
+  type WorkflowTemplateValues,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
@@ -16,13 +18,19 @@ import type { TimelineItem } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { workflowTaskPlace } from "./workflow-task-list.js";
+import { workflowStagesLabel } from "./workflow-task-stages.js";
 import { workflowTemplateValueRows } from "./workflow-template-form.js";
 import {
+  WORKFLOW_COORDINATOR_OFF,
   type WorkflowWizardActions,
   type WorkflowWizardStep,
   workflowDisplayName,
+  workflowRoleChoice,
+  workflowRoleSummary,
   workflowTemplateWizardSteps,
   workflowTimeLimitLabel,
+  workflowVerifierHint,
   workflowWizardSteps,
 } from "./workflow-wizard.js";
 
@@ -347,15 +355,24 @@ export function WorkflowStartSummary({
   draft,
   repositoryLabel,
   providerLabel,
+  providers = [],
   template,
 }: {
   formId: string;
   draft: WorkflowDraft;
   repositoryLabel: string | undefined;
   providerLabel: string;
+  /** The providers a role may use; the names shown for the verifier and the coordinator. */
+  providers?: readonly WorkflowProviderOption[];
   template?: WorkflowTemplate | undefined;
 }) {
   const use = draft.template;
+  const providerName = (id: string | undefined) =>
+    id === draft.provider || !id
+      ? providerLabel
+      : (providers.find((provider) => provider.id === id)?.name ?? id);
+  const hint = workflowVerifierHint(draft, providers);
+  const stages = workflowStagesLabel(draft.tasks);
   return (
     <section aria-label="Workflow approval" className="workflow-review">
       <dl>
@@ -380,10 +397,26 @@ export function WorkflowStartSummary({
         <dd>{repositoryLabel}</dd>
         <dt>Baseline</dt>
         <dd>Current saved files</dd>
+        {stages && (
+          <>
+            <dt>Stages</dt>
+            <dd>{stages}</dd>
+          </>
+        )}
         <dt>Execution</dt>
-        <dd>Dedicated worktree; continues while the browser is closed</dd>
+        <dd>
+          {stages
+            ? "Each lane works in its own copy of the project. Accepted work is merged into one branch for review. Continues while the browser is closed."
+            : "Dedicated worktree; continues while the browser is closed"}
+        </dd>
         <dt>Provider</dt>
         <dd>{providerLabel}</dd>
+        {workflowRoleSummary(draft, providerName).map((row) => (
+          <div key={row.label} className="workflow-review-value">
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
         <dt>Automatic permission approvals</dt>
         <dd>{draft.autoApprove ? "Enabled" : "Disabled"}</dd>
         <dt>Repairs / retries</dt>
@@ -395,12 +428,22 @@ export function WorkflowStartSummary({
         <dt>Workflow time limit</dt>
         <dd>{workflowTimeLimitLabel(draft.workflowTimeoutMinutes)}</dd>
       </dl>
+      {hint && <p className="workflow-wizard-hint">{hint}</p>}
       <ol className="workflow-review-tasks">
         {draft.tasks.map((task, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
           <li key={`${formId}-review-${index}`}>
             <details>
-              <summary>{task.name}</summary>
+              <summary>
+                {stages ? (
+                  <span>
+                    {task.name}
+                    <span className="workflow-review-place">{workflowTaskPlace(task)}</span>
+                  </span>
+                ) : (
+                  task.name
+                )}
+              </summary>
               <h4>Implementation instructions</h4>
               <p className="workflow-review-text">{task.instructions}</p>
               <h4>Verification criteria</h4>
@@ -476,14 +519,31 @@ export function WorkflowWizardNav({
   );
 }
 
-/** Advanced settings: repair and retry allowances, time limits and automatic approvals. */
+/**
+ * Advanced settings: who verifies and coordinates, repair and retry allowances, time limits and
+ * automatic approvals.
+ */
 export function WorkflowAdvancedSettings({
+  formId = "workflow",
   draft,
+  providers = [],
   actions,
 }: {
+  formId?: string;
   draft: WorkflowDraft;
+  providers?: readonly WorkflowProviderOption[];
   actions: WorkflowWizardActions;
 }) {
+  const own = providers.find((provider) => provider.id === draft.provider)?.name;
+  const same = own ? `Same as the workflow (${own})` : "Same as the workflow";
+  // A role keeps showing its saved provider even when that provider is no longer ready.
+  const others = providers.filter((provider) => provider.id !== draft.provider);
+  const options = others.map((provider) => (
+    <option key={provider.id} value={provider.id} disabled={!provider.ready}>
+      {provider.ready ? provider.name : `${provider.name} (connect in Providers)`}
+    </option>
+  ));
+  const staged = isStagedWorkflow(draft.tasks);
   return (
     <Modal
       title="Advanced settings"
@@ -496,6 +556,44 @@ export function WorkflowAdvancedSettings({
         </AppButton>
       }
     >
+      <div className="workflow-actions">
+        <CarbonSelect
+          id={`${formId}-verifier`}
+          labelText="Verifier"
+          helperText="The provider that checks each task. The workflow's provider does the work."
+          value={workflowRoleChoice(draft, "verifier")}
+          onChange={actions.setVerifier}
+        >
+          <option value="">{same}</option>
+          {options}
+        </CarbonSelect>
+      </div>
+      {staged && (
+        <div className="workflow-actions">
+          <CarbonSelect
+            id={`${formId}-coordinator`}
+            labelText="Coordinator"
+            helperText="Briefs each stage, settles merge conflicts and checks each finished stage."
+            value={workflowRoleChoice(draft, "coordinator")}
+            onChange={actions.setCoordinator}
+          >
+            <option value="">{same}</option>
+            {options}
+            <option value={WORKFLOW_COORDINATOR_OFF}>Off</option>
+          </CarbonSelect>
+          <div>
+            <CarbonTextInput
+              labelText={<>Tasks at once</>}
+              helperText={`1 to ${WORKFLOW_PARALLEL_LIMIT}`}
+              type="number"
+              min={1}
+              max={WORKFLOW_PARALLEL_LIMIT}
+              value={draft.maxParallel ?? WORKFLOW_PARALLEL_LIMIT}
+              onChange={actions.setTasksAtOnce}
+            />
+          </div>
+        </div>
+      )}
       <div className="workflow-actions">
         <div>
           <CarbonTextInput

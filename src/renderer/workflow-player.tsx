@@ -357,6 +357,7 @@ export function WorkflowPlayer({
   api,
   record,
   providerLabel,
+  roles = [],
   active,
   polling,
   connected,
@@ -368,6 +369,8 @@ export function WorkflowPlayer({
   api: ApplicationClient;
   record: WorkflowRecord;
   providerLabel: string;
+  /** Who verifies and coordinates, and how many tasks run at once. */
+  roles?: readonly { label: string; value: string }[];
   active: boolean;
   polling: boolean;
   connected: boolean;
@@ -568,6 +571,12 @@ export function WorkflowPlayer({
         <dl>
           <dt>Provider</dt>
           <dd>{providerLabel}</dd>
+          {roles.map((row) => (
+            <div key={row.label} className="workflow-review-value">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
           <dt>Repository</dt>
           <dd>{record.repository}</dd>
           <dt>Execution worktree</dt>

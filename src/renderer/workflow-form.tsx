@@ -314,13 +314,16 @@ export function WorkflowForm({
             onProvider={onProvider}
           />
         )}
-        {step === 2 && <WorkflowTaskEditor tasks={draft.tasks} onChange={actions.setTasks} />}
+        {step === 2 && (
+          <WorkflowTaskEditor tasks={draft.tasks} stages onChange={actions.setTasks} />
+        )}
         {step === 3 && (
           <WorkflowStartSummary
             formId={formId}
             draft={review?.draft.template ? { ...draft, template: review.draft.template } : draft}
             repositoryLabel={repositoryLabel}
             providerLabel={providerLabel(draft.provider)}
+            providers={providers}
             template={template}
           />
         )}
@@ -335,7 +338,14 @@ export function WorkflowForm({
         actions={actions}
         onClose={onClose}
       />
-      {advanced && active && <WorkflowAdvancedSettings draft={draft} actions={actions} />}
+      {advanced && active && (
+        <WorkflowAdvancedSettings
+          formId={formId}
+          draft={draft}
+          providers={providers}
+          actions={actions}
+        />
+      )}
     </section>
   );
 }

@@ -177,7 +177,7 @@ Each phase is its own pull request and passes `npm run check:pr`.
 
 | PR  | Content                                                                                                         | Depends on |
 | --- | --------------------------------------------------------------------------------------------------------------- | ---------- |
-| 0   | ADR (`KB-ARCH-017`), this plan, rule changes, minimum Git version in `src/contracts/compatibility.ts`           | approval   |
+| 0   | ADR (next free `KB-ARCH` number; `KB-ARCH-017` is now parallel workflows), this plan, rule changes, minimum Git version in `src/contracts/compatibility.ts`           | approval   |
 | 1   | `src/git`: worker commit, `mergeTree`, compare-and-swap `updateOwnRef`, `isAncestor`; hermetic tests            | 0          |
 | 2   | Worker turn commits; review capture reads worker branches                                                       | 1          |
 | 3   | Chat branch without checkout; per-worker integration; ref-based Message Undo; behind a setting, default off     | 2          |

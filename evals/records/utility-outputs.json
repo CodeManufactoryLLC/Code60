@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "utility-outputs",
-  "recordedAt": "2026-12-04T22:39:05.696Z",
+  "recordedAt": "2026-12-09T00:47:29.863Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -11,7 +11,7 @@
   "prompts": {
     "utility.chat-title": "sha256:d5a70380e4f09f847023550eb557ea6e8f69f56b3ce270caaac691655ac49bd2",
     "utility.search-overview": "sha256:f985990a12e2239264f7c1d37f3c93892b57ce20945f531f6ed352804efb9e08",
-    "utility.workflow-draft": "sha256:2a9d2b57bb1828cbacafe6061541ae322b90efead1d6842206c47c54f51d387a"
+    "utility.workflow-draft": "sha256:02f61a69393435e0da652d9c84ac21eb5283c5651b672636caf65f3ac918f21e"
   },
   "cases": [
     {
@@ -106,18 +106,32 @@
       "errors": 0
     },
     {
+      "id": "utility.workflow-draft/stages-kept",
+      "promptId": "utility.workflow-draft",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "utility.workflow-draft/stages-on-request",
+      "promptId": "utility.workflow-draft",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "utility.workflow-draft/vague-request",
       "promptId": "utility.workflow-draft",
-      "passed": 2,
+      "passed": 3,
       "trials": 3,
       "errors": 0
     }
   ],
   "usage": {
-    "calls": 42,
-    "inputTokens": 168,
-    "outputTokens": 12242,
-    "totalTokens": 119585,
+    "calls": 48,
+    "inputTokens": 192,
+    "outputTokens": 17269,
+    "totalTokens": 143479,
     "cost": {}
   }
 }

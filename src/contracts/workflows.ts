@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import { workflowTemplateFieldsSchema, workflowTemplateUseSchema } from "./workflow-templates.js";
 
 z.config({ jitless: true });
@@ -8,6 +9,11 @@ const id = z.uuid();
 const providerIdSchema = z.string().trim().min(1).max(128);
 /** Limits of a staged plan (KB-ARCH-017 section 2.1). */
 export const WORKFLOW_STAGE_LIMITS = { stages: 12, lane: 40, id: 32, needs: 20 } as const;
+/** The lanes a person can choose: Lane A to Lane L, as in a spec's plan. */
+export const WORKFLOW_LANES: readonly string[] = Array.from(
+  { length: 12 },
+  (_, index) => `Lane ${String.fromCharCode(65 + index)}`,
+);
 const taskId = z
   .string()
   .max(WORKFLOW_STAGE_LIMITS.id)
@@ -111,6 +117,8 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
+  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  ...workflowRoleSettingsShape(providerIdSchema),
   /** The template and values the tasks came from; the backend decides `modified` at review. */
   template: workflowTemplateUseSchema.optional(),
 });
@@ -269,6 +277,15 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
             instructions: z.string().max(65_536),
             verify: z.string().max(65_536),
             checks: z.array(z.string().max(65_536)).max(30).optional(),
+            // Where the task sits, so the assistant sees the stages and can keep them. A draft
+            // may be unfinished, so the stage rules are checked on the reply and at review.
+            id: z.string().max(WORKFLOW_STAGE_LIMITS.id).optional(),
+            stage: z.number().int().min(1).max(WORKFLOW_STAGE_LIMITS.stages).optional(),
+            lane: z.string().max(WORKFLOW_STAGE_LIMITS.lane).optional(),
+            needs: z
+              .array(z.string().max(WORKFLOW_STAGE_LIMITS.id))
+              .max(WORKFLOW_STAGE_LIMITS.needs)
+              .optional(),
           }),
         )
         .max(100),

@@ -12,7 +12,7 @@ short series, and each must pass `npm run check:pr`.
 
 ## Status (2026-12-08)
 
-- Implemented, not yet merged: Phases 1 to 6.
+- Implemented and merged (CodeManufactoryLLC/Code60#574): Phases 1 to 6.
 - The eval for the two prompts of Phase 5 is recorded: 36 of 36 on the third run
   (`evals/records/workflow-coordinator.json`).
 
@@ -188,8 +188,8 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
   - The chat does not start the run: this repository has no workflow tools for chats. The
     spec tool result tells the chat to point the person to Run plan. The catalogued spec
     assistant rules did not change, so no eval was recorded again.
-  - Known limit: the wizard's assistant rewrites tasks without stages, so a plan changed
-    that way runs one task at a time.
+  - Lifted by Part B of the follow-up: the wizard's assistant now sees the stages and keeps
+    them unless asked to change them.
   - Known limit: nothing checks that the saved workflow id is a real workflow; only the
     Workflows page calls `linkRun`, with the workflow it just started.
   - Fixed a Phase 4 fault found here: the application rejected a workflow snapshot when
