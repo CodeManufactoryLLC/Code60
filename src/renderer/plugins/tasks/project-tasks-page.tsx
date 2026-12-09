@@ -1,6 +1,11 @@
 import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { ProjectTask, ProjectTaskColumn, Snapshot } from "../../../bridge/index.js";
+import type {
+  ProjectTask,
+  ProjectTaskColumn,
+  Snapshot,
+  StartFactorySpec,
+} from "../../../bridge/index.js";
 import { PROJECT_TASK_COLUMN_LIMIT, PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
 import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
@@ -39,11 +44,19 @@ const storage = () => {
   }
 };
 
+/** The Factory as the board uses it (KB-ARCH-019); absent while the Factory plugin is off. */
+export interface TaskFactory {
+  startSpec(request: StartFactorySpec): Promise<unknown>;
+  /** Shows the Specs page, where the newest spec opens first. */
+  openSpecs(): void;
+}
+
 /** Projects home: the selected open project's tasks as a kanban board or a list. */
 export function ProjectTasksPage({
   api,
   snapshot,
   active,
+  factory,
   onOpenProject,
   lines,
   density,
@@ -53,6 +66,7 @@ export function ProjectTasksPage({
   api: ProjectTasksApi;
   snapshot: Snapshot;
   active: boolean;
+  factory?: TaskFactory | undefined;
   onOpenProject(): void;
   lines: TableLines;
   density: RowDensity;
@@ -100,7 +114,7 @@ export function ProjectTasksPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
   useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
-  const { columns, tasks, busy, loaded } = session;
+  const { columns, tasks, locked, busy, loaded } = session;
   const shown = detailsTask(tasks, details?.id);
   // A deleted task closes its panel; moves and edits show through the live lookup.
   useEffect(() => changeDetails({ type: "tasks", tasks, loaded }), [tasks, loaded]);
@@ -134,11 +148,28 @@ export function ProjectTasksPage({
   };
   const columnLimit = columns.length >= PROJECT_TASK_COLUMN_LIMIT;
   const columnMenu = (column: ProjectTaskColumn) =>
-    columnActions(column, columns, busy, {
-      rename: openColumnEditor,
-      place: (entry, index) => identity && void session.placeColumn(identity, entry, index),
-      remove: (entry) => identity && void session.removeColumn(identity, entry),
-    });
+    columnActions(
+      column,
+      columns,
+      busy,
+      {
+        rename: openColumnEditor,
+        place: (entry, index) => identity && void session.placeColumn(identity, entry, index),
+        remove: (entry) => identity && void session.removeColumn(identity, entry),
+      },
+      locked.includes(column.id),
+    );
+  const writeSpec = (task: ProjectTask) => {
+    if (!identity || !factory) return;
+    void session
+      .act(identity, "Could not start the spec.", () =>
+        factory.startSpec({ ...identity, taskId: task.id }),
+      )
+      .then((started) => started && factory.openSpecs());
+  };
+  // A person cannot put a task in a Factory column, so the editor offers the others.
+  const editorColumns = (task?: ProjectTask) =>
+    columns.filter((column) => !locked.includes(column.id) || column.id === task?.status);
   const place = (entry: ProjectTask, status: ProjectTask["status"], index: number) =>
     identity && void session.place(identity, entry, status, index);
   // The board passes the card's column, which adds the reorder group; the list leaves it out.
@@ -151,9 +182,11 @@ export function ProjectTasksPage({
         edit: openEditor,
         place,
         remove: (entry) => identity && void session.remove(identity, entry),
+        ...(factory ? { spec: writeSpec } : {}),
       },
       columns,
       column,
+      locked,
     );
   const changeView = (next: TaskView) => {
     setView(next);
@@ -295,8 +328,8 @@ export function ProjectTasksPage({
       {editor && identity && (
         <ProjectTaskDialog
           editing={!!editor.task}
-          initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft(columns[0]?.id)}
-          columns={columns}
+          initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft(editorColumns()[0]?.id)}
+          columns={editorColumns(editor.task)}
           knownTags={projectTags(tasks)}
           busy={busy}
           error={session.error}

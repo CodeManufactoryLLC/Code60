@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec and Specs plugins.
+summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec, Specs and Factory plugins.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Lists every plugin that ships with this version of Code60 (Project Tasks, OpenSpec, Specs); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
+- Limits: Lists every plugin that ships with this version of Code60 (Project Tasks, OpenSpec, Specs, Factory); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
 - Pages: none
 - Settings sections: `plugins`
 - Tools: none
@@ -45,7 +45,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Deleting a task or a column requires browser confirmation.
-- Limits: Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted, and deleting a column moves its tasks to the bottom of the column before it (or after it, for the first column). Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. No agent or MCP access.
+- Limits: Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted, and deleting a column moves its tasks to the bottom of the column before it (or after it, for the first column). Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. While a project's Factory is on, only the Factory changes or fills its columns. No agent or MCP access.
 - Pages: `projects`
 - Settings sections: none
 - Tools: none
@@ -77,3 +77,17 @@ Schema version: 1
 - Pages: `specs`
 - Settings sections: none
 - Tools: `code60_create_spec`, `code60_list_specs`, `code60_read_spec`, `code60_update_spec`
+
+## Factory
+
+- ID: `factory`
+- Status: experimental
+- Purpose: Turn a project's task board into a queue of approved specs. With the Factory on, the board gains the columns Spec, Queued, Building, In review, Deploying and Needs attention. Write spec on a task creates a spec for it and moves the task to Spec; when you approve the last step of that spec, the task moves to Queued.
+- Access: Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on or Turn off; Sidebar → Projects → a task's More actions → Write spec
+- Prerequisite: database
+- Agent access: human-only
+- Confirmation: None.
+- Limits: One Factory per project, off by default, kept in the connected database by project path. It does not build yet: a queued task waits. Turning it on needs room for six columns within the board's limit of 12 and fails when a column already has one of their names. While it is on, these columns cannot be renamed or deleted, and a person cannot move or create a task in them but can move one out. Turning it off keeps them as ordinary columns. Write spec uses the task's name as the spec title and its description as the first intent; a task keeps one spec. Changing an approved spec moves its task back to Spec, and deleting the spec moves the task to the first ordinary column. No agent can turn the Factory on, queue a task or approve a spec step.
+- Pages: `factory`
+- Settings sections: none
+- Tools: none

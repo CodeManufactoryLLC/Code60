@@ -138,6 +138,13 @@ Scope: Code60 answers permission requests reported by an agent through ACP. This
 - `SEC-2.2.5` Saving a role default MUST derive confirmed selections in the backend and MUST NOT trust renderer-supplied values.
 - `SEC-2.2.6` Saved model and reasoning defaults MUST NOT alter approval policy or grant new worker authority.
 
+### 2.3 Project Factory
+
+Scope: a Factory belongs to one project (`KB-ARCH-019`). It adds its own columns to the project's task board, moves a task to Spec when a person starts a spec for it, and moves it to Queued when the spec is fully approved. Rationale: later parts of the Factory build queued tasks with nobody watching, so the queue holds only work that a person approved step by step, and no agent is able to switch a Factory on or fill its queue.
+
+- `SEC-2.3.1` The Factory plugin MUST default to off, and the Factory of each project MUST stay off until a person turns it on in the Factory page. No agent tool MAY turn a Factory on or off or change what it is allowed to do.
+- `SEC-2.3.2` The Factory MUST move a task to Queued only when a person has approved all four steps of the task's spec, MUST record the spec revision that was approved, and MUST move the task out of Queued when that spec changes, until a person approves it again. No agent tool MAY queue a task or approve a spec step, and while a Factory is on, a request from the page MUST NOT place or create a task in a Factory column.
+
 ## 3. Local data, transcripts, and diagnostic logs
 
 ### 3.1 Run records and transcripts

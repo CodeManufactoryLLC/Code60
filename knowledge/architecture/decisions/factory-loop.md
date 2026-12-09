@@ -8,6 +8,8 @@ summary: One Factory per project builds approved specs from a board queue unatte
 updated: 2026-12-09
 code_refs:
   - SECURITY.md
+  - src/contracts/plugins/factory.ts
+  - src/application/plugins/factory/host.ts
   - src/contracts/plugins/specs.ts
   - src/contracts/plugins/tasks.ts
   - src/contracts/spec-workflow.ts
@@ -32,7 +34,7 @@ tags:
 
 # ADR: Project Factory Loop
 
-Status: draft, proposed 2026-12-09. Not implemented. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also holds the draft `SEC-*` text.
+Status: draft, proposed 2026-12-09. Phase 1 is implemented (the plugin, the board columns and the spec link); nothing builds yet. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also holds the draft `SEC-*` text.
 
 ## 1. Context and motivation
 
@@ -121,7 +123,8 @@ Rules that block this today:
 
 ## 4. Verification and code boundaries
 
-- The draft rules `SEC-2.3.1` to `SEC-2.3.8` and `SEC-4.5.4`, `SEC-4.5.11` to `SEC-4.5.14` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
+- `SEC-2.3.1` and `SEC-2.3.2` are in `SECURITY.md`, tested by `test/factory-rules.test.ts` and `src/application/plugins/factory/host.test.ts`.
+- The draft rules `SEC-2.3.3` to `SEC-2.3.8` and `SEC-4.5.4`, `SEC-4.5.11` to `SEC-4.5.14` land in `SECURITY.md` with their tests, in the pull request that adds the code they govern (`CON-4.1.3`). The plan lists the tests for each rule.
 - The Factory is a first-party plugin (`KB-ARCH-016`). `test/boundaries.test.ts` keeps it from importing the GitHub integration; it uses host ports that return parsed results and never the token.
 - A fake GitHub server and a local bare repository as `origin` drive hermetic tests (`TEST-1.5` to `TEST-1.7`); no test reaches GitHub.
 - The Factory assistant and reviewer prompts are catalogued with evals and committed records (`EVAL-*`).

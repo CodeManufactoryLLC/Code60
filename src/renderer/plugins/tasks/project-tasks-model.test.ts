@@ -413,3 +413,70 @@ describe("project task board input", () => {
     expect(busy.flat().every((action) => action.disabled)).toBe(true);
   });
 });
+
+describe("Factory columns on the board", () => {
+  const board = [
+    ...columns,
+    { id: "factory-spec", name: "Spec" },
+    { id: "factory-queued", name: "Queued" },
+    { id: "factory-building", name: "Building" },
+  ];
+  const locked = ["factory-spec", "factory-queued", "factory-building"];
+  const labels = (task: ProjectTask) =>
+    taskMenuItems(task, board, undefined, locked).map((group) =>
+      group.map((item) => (item.disabled ? `${item.label} (disabled)` : item.label)),
+    );
+
+  it("offers Write spec and no move into a column only the Factory fills", () => {
+    expect(labels(projectTask())).toEqual([
+      ["Edit", "Write spec"],
+      ["Move to Ready", "Move to In-Progress", "Move to Done"],
+      ["Delete"],
+    ]);
+    // A task whose spec is in progress can be sent again; one being built cannot.
+    expect(labels(projectTask({ status: "factory-queued" }))[0]).toEqual(["Edit", "Write spec"]);
+    expect(labels(projectTask({ status: "factory-building" }))[0]).toEqual([
+      "Edit",
+      "Write spec (disabled)",
+    ]);
+    // Without locked columns the menu is the plain one.
+    expect(taskMenuItems(projectTask(), board)[0]).toHaveLength(1);
+  });
+
+  it("runs Write spec only where the Factory can be reached", () => {
+    const task = projectTask();
+    const calls: string[] = [];
+    const handlers = {
+      close: () => calls.push("close"),
+      edit: () => calls.push("edit"),
+      place: () => calls.push("place"),
+      remove: () => calls.push("remove"),
+    };
+    const find = (actions: { label: string; run(): void }[][]) =>
+      actions.flat().find((action) => action.label === "Write spec");
+    expect(find(taskActions(task, false, handlers, board, undefined, locked))).toBeUndefined();
+    find(
+      taskActions(
+        task,
+        false,
+        { ...handlers, spec: (entry) => calls.push(`spec ${entry.name}`) },
+        board,
+        undefined,
+        locked,
+      ),
+    )?.run();
+    expect(calls).toEqual(["close", "spec Write docs"]);
+  });
+
+  it("lets a Factory column move but not be renamed or deleted", () => {
+    const handlers = { rename() {}, place() {}, remove() {} };
+    const spec = board[4];
+    if (!spec) throw new Error("Missing column");
+    expect(
+      columnActions(spec, board, false, handlers, true)
+        .flat()
+        .filter((action) => action.disabled)
+        .map((action) => action.label),
+    ).toEqual(["Rename", "Delete"]);
+  });
+});

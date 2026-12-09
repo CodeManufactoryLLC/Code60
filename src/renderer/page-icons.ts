@@ -15,7 +15,7 @@ export const primaryItems = [
 // Groups run from everyday work to administration, with contributor and experimental
 // destinations last. Destinations inside a group are alphanumeric (UX-1.2.3).
 export const sidebarGroups = {
-  Automations: ["automations", "workflows"],
+  Automations: ["factory", "automations", "workflows"],
   Integrations: ["github", "mcp-servers", "providers"],
   Knowledge: ["vector-search", "memory", "openspec", "specs"],
   Prompts: ["commands", "prompts"],

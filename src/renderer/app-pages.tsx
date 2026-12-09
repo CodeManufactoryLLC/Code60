@@ -48,6 +48,8 @@ import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
 import {
+  FactoryPage,
+  factoryApi,
   OpenSpecPage,
   openSpecApi,
   ProjectTasksPage,
@@ -618,6 +620,20 @@ export function AppPages(props: AppPagesProps) {
           <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
         </section>
       ),
+    factory:
+      database && snapshot ? (
+        <FactoryPage
+          key={databaseKey}
+          api={factoryApi(api)}
+          snapshot={snapshot}
+          onOpenProject={() => void openProjectFolder()}
+        />
+      ) : (
+        <section className="welcome">
+          <p>Connect to a database to set up a project's Factory.</p>
+          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+        </section>
+      ),
     projects:
       database && snapshot ? (
         <ProjectTasksPage
@@ -625,6 +641,15 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
+          factory={
+            snapshot.plugins?.factory
+              ? {
+                  startSpec: (request) => factoryApi(api).startSpec(request),
+                  openSpecs: () =>
+                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" })),
+                }
+              : undefined
+          }
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}

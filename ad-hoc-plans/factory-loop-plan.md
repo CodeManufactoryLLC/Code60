@@ -22,7 +22,7 @@ pull request or short series, and each must pass `npm run check:pr`.
 
 ## Phases
 
-### Phase 1: Factory plugin, board columns and the spec link
+### Phase 1: Factory plugin, board columns and the spec link (done)
 
 - New first-party plugin `factory` (`KB-ARCH-016`): per-project configuration and
   one saved state per task, in the connected database.
@@ -33,8 +33,12 @@ pull request or short series, and each must pass `npm run check:pr`.
   assistant chat and moves the card to Spec.
 - Approving the last step of the spec moves the card to Queued. A later change to
   the spec moves it back to Spec.
-- Configuration is a plain form with defaults in this phase.
-- Lands `SEC-2.3.1` and `SEC-2.3.2`.
+- Configuration is one switch per project in this phase; later phases add fields.
+- Landed `SEC-2.3.1` and `SEC-2.3.2`.
+- As built: the Factory plugin is off by default in Settings → Plugins. The six
+  Factory columns join the board before Done; Backlog and Done stay ordinary
+  columns. A person can move a card out of a Factory column to any ordinary column,
+  and Write spec on the card brings it back.
 
 ### Phase 2: Scheduled tick and unattended build
 
@@ -87,6 +91,8 @@ pull request or short series, and each must pass `npm run check:pr`.
 
 These land in `SECURITY.md` as a new subsection 2.3 with their tests, in the phase
 named above. Wording can change in review. The test for each rule is in brackets.
+Rules 1 and 2 are in `SECURITY.md` since Phase 1, worded for what exists; the part
+of rule 1 about approving a configuration lands with Phase 6.
 
 1. The Factory MUST be off by default for every project. Only a person in the
    controlling page MAY turn it on or approve its configuration, and no agent tool

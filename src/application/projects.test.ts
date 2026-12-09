@@ -469,6 +469,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       check.prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%'").all(),
     ).toEqual([
       { key: "plugin:specs:schema", value: "1" },
+      { key: "plugin:factory:schema", value: "1" },
       { key: "plugin:tasks:schema", value: "2" },
     ]);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
