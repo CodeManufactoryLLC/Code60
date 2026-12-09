@@ -154,6 +154,15 @@ failing check. The run found and fixed two page faults: the Factory page showed 
 project's settings for another at the same revision, and Write spec opened the Specs
 page on whichever spec it last showed.
 
+Failing checks, 2026-12-09, same repository with two CI rules that fail on purpose.
+A check that failed on the pull request: the reviewer approved, the Factory did not
+merge, the task went to Needs attention and the pull request stayed open. A check
+that failed on the base branch after the merge: the Factory merged, waited in
+Deploying, moved the task to Needs attention and reverted nothing. When a task
+reaches Done the Factory now removes the worktrees and local branches of its builds;
+that step is tested against real Git and has not yet run in a real task. Still not
+run for real: a merge queue and branch protection.
+
 - Run 5 to 10 real Code60 tasks through the loop on a pinned host.
 - Fix only what stops a task from reaching Done or Needs attention cleanly.
 
