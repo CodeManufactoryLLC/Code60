@@ -3,7 +3,7 @@ id: KB-ARCH-019
 title: "ADR: Project Factory Loop"
 domain: architecture
 kind: adr
-status: draft
+status: active
 summary: One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.
 updated: 2026-12-09
 code_refs:
@@ -35,7 +35,7 @@ tags:
 
 # ADR: Project Factory Loop
 
-Status: draft, proposed 2026-12-09. Phases 1 and 2 are implemented: the plugin, the board columns, the spec link, and the tick that builds a queued task as a workflow on `code60/factory-<task id>`. Nothing is pushed yet. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also holds the draft `SEC-*` text.
+Status: accepted 2026-12-09 by the project owner. Phases 1 to 5 are implemented: the plugin, the board columns, the spec link, the tick that builds a queued task as a workflow on `code60/factory-<task id>`, the push and pull request, the reviewer and repair loop, and the merge with its build check. Phase 6 (setting a Factory up by chat, a provider per role) and Phase 7 (running Code60's own tasks) are not started. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also records what each real run showed.
 
 ## 1. Context and motivation
 
