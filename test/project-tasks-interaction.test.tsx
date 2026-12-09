@@ -901,7 +901,10 @@ describe("Factory on the board", () => {
       taskId: first.id,
     });
     await settle();
-    expect(page.factory.openSpecs).toHaveBeenCalledOnce();
+    expect(page.factory.openSpecs).toHaveBeenCalledExactlyOnceWith({
+      project: `open:${uuid(10)}`,
+      specId: uuid(50),
+    });
     expect(page.api.projectTasks).toHaveBeenCalledTimes(2);
   });
 

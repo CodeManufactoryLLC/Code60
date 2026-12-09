@@ -46,9 +46,10 @@ const storage = () => {
 
 /** The Factory as the board uses it (KB-ARCH-019); absent while the Factory plugin is off. */
 export interface TaskFactory {
-  startSpec(request: StartFactorySpec): Promise<unknown>;
+  startSpec(request: StartFactorySpec): Promise<{ specId: string }>;
   /** Shows the Specs page, where the newest spec opens first. */
-  openSpecs(): void;
+  /** Open the Specs page on one project's spec. */
+  openSpecs(spec: { project: string; specId: string }): void;
 }
 
 /** Projects home: the selected open project's tasks as a kanban board or a list. */
@@ -160,12 +161,13 @@ export function ProjectTasksPage({
       locked.includes(column.id),
     );
   const writeSpec = (task: ProjectTask) => {
-    if (!identity || !factory) return;
+    if (!identity || !factory || !project) return;
+    let specId: string | undefined;
     void session
-      .act(identity, "Could not start the spec.", () =>
-        factory.startSpec({ ...identity, taskId: task.id }),
-      )
-      .then((started) => started && factory.openSpecs());
+      .act(identity, "Could not start the spec.", async () => {
+        specId = (await factory.startSpec({ ...identity, taskId: task.id })).specId;
+      })
+      .then((started) => started && specId && factory.openSpecs({ project: project.key, specId }));
   };
   // A person cannot put a task in a Factory column, so the editor offers the others.
   const editorColumns = (task?: ProjectTask) =>

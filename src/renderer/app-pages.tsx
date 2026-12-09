@@ -182,6 +182,8 @@ export function AppPages(props: AppPagesProps) {
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
+  // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
+  const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
   useEffect(() => {
     if (!searchTarget) return;
     if (snapshot?.databaseEpoch !== searchTarget.databaseEpoch) {
@@ -597,6 +599,7 @@ export function AppPages(props: AppPagesProps) {
           api={specsApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "specs"}
+          focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
           chat={specChat(
@@ -645,8 +648,10 @@ export function AppPages(props: AppPagesProps) {
             snapshot.plugins?.factory
               ? {
                   startSpec: (request) => factoryApi(api).startSpec(request),
-                  openSpecs: () =>
-                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" })),
+                  openSpecs: (spec) => {
+                    setSpecFocus(spec);
+                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+                  },
                 }
               : undefined
           }

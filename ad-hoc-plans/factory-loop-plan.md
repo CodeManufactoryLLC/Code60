@@ -145,6 +145,15 @@ first review), squash merged it and followed the merge commit. The repository ha
 checks and no branch protection, so the wait for checks, a repair after findings and
 the merge queue have not run for real yet.
 
+Second real run, 2026-12-09: the same repository with a CI workflow, "at least one
+check ran" on, and a reviewer note the spec did not cover. The reviewer asked for
+changes at review 1, the Factory posted the findings on the pull request, repaired,
+pushed, was approved at review 2, waited for the check, squash merged and saw the merge
+commit's check pass. Still not run for real: a merge queue, branch protection and a
+failing check. The run found and fixed two page faults: the Factory page showed one
+project's settings for another at the same revision, and Write spec opened the Specs
+page on whichever spec it last showed.
+
 - Run 5 to 10 real Code60 tasks through the loop on a pinned host.
 - Fix only what stops a task from reaching Done or Needs attention cleanly.
 

@@ -1,3 +1,4 @@
+import { Checkbox } from "@carbon/react";
 import { useEffect, useState } from "react";
 import type { Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, errorMessage, PageTitle, TextInput } from "../../kit.js";
@@ -109,35 +110,29 @@ export function FactorySettingsForm({
           onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
         />
       ))}
-      <label>
-        <input
-          type="checkbox"
-          checked={draft.autoApprove}
-          onChange={(event) => setDraft({ ...draft, autoApprove: event.target.checked })}
-        />{" "}
-        Let build agents edit files and run commands without asking
-      </label>
+      <Checkbox
+        id="factory-auto-approve"
+        labelText="Let build agents edit files and run commands without asking"
+        checked={draft.autoApprove}
+        onChange={(_event, { checked }) => setDraft({ ...draft, autoApprove: checked })}
+      />
       <p className="specs-note">
         No one answers a Factory build. With this off, every permission an agent asks for is denied,
         and most builds will fail. With it on, agents work without asking in the build's own
         worktree.
       </p>
-      <label>
-        <input
-          type="checkbox"
-          checked={draft.autoMerge}
-          onChange={(event) => setDraft({ ...draft, autoMerge: event.target.checked })}
-        />{" "}
-        Merge an approved pull request without asking
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={draft.requireChecks}
-          onChange={(event) => setDraft({ ...draft, requireChecks: event.target.checked })}
-        />{" "}
-        Merge only when at least one check ran on the approved commit
-      </label>
+      <Checkbox
+        id="factory-auto-merge"
+        labelText="Merge an approved pull request without asking"
+        checked={draft.autoMerge}
+        onChange={(_event, { checked }) => setDraft({ ...draft, autoMerge: checked })}
+      />
+      <Checkbox
+        id="factory-require-checks"
+        labelText="Merge only when at least one check ran on the approved commit"
+        checked={draft.requireChecks}
+        onChange={(_event, { checked }) => setDraft({ ...draft, requireChecks: checked })}
+      />
       <p className="specs-note">
         With merging off, an approved pull request waits for you. With it on, the Factory merges
         when the pull request is still at the commit its reviewer approved, every check on that
@@ -227,13 +222,17 @@ export function FactoryPage({
   onOpenProject(): void;
 }) {
   const [chosen, setChosen] = useState<string>();
-  const [factory, setFactory] = useState<Factory>();
+  // The Factory that was read, with the project it belongs to: another project never shows it.
+  const [held, setHeld] = useState<{ path: string; factory: Factory }>();
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
   const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
+  const path = project?.path;
+  const factory = held && held.path === path ? held.factory : undefined;
+  const setFactory = (value: Factory) => path && setHeld({ path, factory: value });
   // A spec approval in any window changes what the Factory holds, so every page reads again.
   const revision = snapshot.pluginRevisions?.factory ?? 0;
   const key = identity && `${JSON.stringify(identity)}:${revision}`;
@@ -331,7 +330,9 @@ export function FactoryPage({
         ) : (
           <>
             {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
-            {loaded.state === "loading" && <p className="empty">Reading the Factory…</p>}
+            {(loaded.state === "loading" || (!factory && loaded.state === "ready")) && (
+              <p className="empty">Reading the Factory…</p>
+            )}
             {factory && loaded.state !== "loading" && (
               <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
             )}

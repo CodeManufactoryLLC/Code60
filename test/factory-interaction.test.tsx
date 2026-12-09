@@ -19,6 +19,7 @@ vi.mock("react", async (original) => {
 });
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { PageTitle } from "../src/renderer/kit.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import { FACTORY_STEPS } from "../src/renderer/plugins/factory/factory-model.js";
 import {
@@ -26,6 +27,7 @@ import {
   FactorySettingsForm,
   FactoryView,
 } from "../src/renderer/plugins/factory/factory-page.js";
+import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -59,7 +61,9 @@ const settings = FACTORY_DEFAULT_SETTINGS;
 const off: Factory = { enabled: false, revision: 0, settings, items: [] };
 const on: Factory = { enabled: true, revision: 1, settings, items: [] };
 
-function setup(result: Partial<FactoryApi> = {}, open = true) {
+const secondId = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+
+function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
   const api = {
     get: vi.fn(async () => off),
     setEnabled: vi.fn(async () => on),
@@ -70,7 +74,12 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   const snapshot = {
     databaseEpoch: 3,
     openProjects: open
-      ? [{ id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] }]
+      ? [
+          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
+          ...(second
+            ? [{ id: secondId, path: "/code/other", active: false, chatIds: [], workerIds: [] }]
+            : []),
+        ]
       : [],
     projects: [],
     pluginRevisions: { factory: 1 },
@@ -128,6 +137,24 @@ describe("Factory page", () => {
     await settle();
     page.render();
     expect(page.view()).toMatchObject({ factory: on, busy: false });
+  });
+
+  it("never shows one project's Factory for another, even at the same revision", async () => {
+    const page = setup({}, true, true);
+    const tree = await page.load();
+    expect(page.view()?.factory).toEqual(off);
+    const title = tree.find((node) => node.type === PageTitle);
+    const picker = elements(title?.props.actionBarItems).find(
+      (node) => node.type === ProjectPicker,
+    );
+    if (!picker) throw new Error("No project picker");
+    (picker.props as { onChoose(value: string): void }).onChoose(`open:${secondId}`);
+    page.render();
+    expect(page.view()).toBeUndefined();
+    await settle();
+    page.render();
+    expect(page.api.get).toHaveBeenLastCalledWith({ projectId: secondId, databaseEpoch: 3 });
+    expect(page.view()?.factory).toEqual(off);
   });
 
   it("says why the Factory could not be read", async () => {
@@ -205,9 +232,15 @@ describe("Factory settings on the page", () => {
 
     change(field(tree, "Minutes between builds"), { value: "30" });
     tree = form();
-    const box = tree.find((entry) => entry.type === "input" && entry.props.type === "checkbox");
-    expect(box?.props.checked).toBe(false);
-    change(box, { checked: true });
+    const box = tree.find((entry) => entry.props.id === "factory-auto-approve");
+    expect(box?.props).toMatchObject({
+      checked: false,
+      labelText: "Let build agents edit files and run commands without asking",
+    });
+    if (!box) throw new Error("No checkbox");
+    (box.props.onChange as (event: unknown, state: { checked: boolean }) => void)(undefined, {
+      checked: true,
+    });
     tree = form();
     submit(tree);
     expect(onSave).toHaveBeenCalledWith({ ...settings, everyMinutes: 30, autoApprove: true });
