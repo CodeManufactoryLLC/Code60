@@ -1,4 +1,4 @@
-import { CodemodeSandbox, type CodemodeTool } from "@earendil-works/pi-codemode";
+import { CodemodeSandbox, type CodemodeTool, renderToolSample } from "@earendil-works/pi-codemode";
 import {
   CODE_MODE_LIMITS,
   type CodeModeCall,
@@ -43,6 +43,25 @@ interface PendingCall {
   readonly started: number;
   status: CodeModeCall["status"] | null;
   durationMs: number;
+}
+
+/**
+ * What a model reads to call one tool from a script: the description, then the TypeScript
+ * signature under the name the script uses. A schema that is not an object renders as `unknown`.
+ */
+export function describeScriptTool(tool: {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+}): string {
+  const schema = tool.inputSchema;
+  return renderToolSample({
+    name: tool.name,
+    description: tool.description,
+    ...(typeof schema === "object" && schema !== null
+      ? { inputSchema: schema as Record<string, unknown> }
+      : {}),
+  });
 }
 
 const utf8 = new TextEncoder();

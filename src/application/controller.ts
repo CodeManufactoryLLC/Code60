@@ -640,7 +640,7 @@ export class ApplicationHost {
             }, warning);
           },
           this.codebase,
-          (cwd) => this.codebaseSessionResources(cwd),
+          (cwd) => this.codebase.workerResources(cwd, this.storage.mcpRuntime?.expose, this.env),
         )
       : undefined;
     this.rag = new RagService(modelRoot, storage.ragExecutor);
@@ -1043,7 +1043,8 @@ export class ApplicationHost {
       },
       revision: () => this.revision,
       connectorResources: (role, root) => this.connectorResources(role, root),
-      codebaseSessionResources: (path) => this.codebaseSessionResources(path),
+      codebaseSessionResources: (path) =>
+        this.codebase.workerResources(path, this.storage.mcpRuntime?.expose, this.env),
       exclusive: (operation) => this.exclusive(operation),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });

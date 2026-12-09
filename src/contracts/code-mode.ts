@@ -81,3 +81,96 @@ export const codeModeResultSchema = z.discriminatedUnion("ok", [
 ]);
 
 export type CodeModeResult = z.output<typeof codeModeResultSchema>;
+
+/** The provider-facing MCP server. Codebase search already owns the name `code60-code`. */
+export const CODE_MODE_SERVER_NAME = "code60-script";
+
+export const CODE_MODE_SEARCH_TOOL = "code60_search_tools";
+export const CODE_MODE_EXECUTE_TOOL = "code60_execute";
+
+export const CODE_MODE_SEARCH_LIMITS = { query: 256, limitDefault: 8, limitMax: 20 } as const;
+
+function parseCodeModeValue<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const result = schema.safeParse(value, { jitless: true });
+  if (!result.success) throw new Error(result.error.issues[0]?.message ?? "Invalid value");
+  return result.data;
+}
+
+const searchArgsSchema = z.strictObject({
+  query: z
+    .string({ error: "query must be a string" })
+    .max(CODE_MODE_SEARCH_LIMITS.query, "query is too long")
+    .default(""),
+  limit: z
+    .int({ error: "limit must be an integer" })
+    .min(1, "limit must be at least 1")
+    .max(CODE_MODE_SEARCH_LIMITS.limitMax, "limit is too large")
+    .default(CODE_MODE_SEARCH_LIMITS.limitDefault),
+});
+
+const executeArgsSchema = z.strictObject({
+  code: z.string({ error: "code must be a string" }).min(1, "code must not be empty"),
+});
+
+export const parseCodeModeSearchArgs = (value: unknown) =>
+  parseCodeModeValue(searchArgsSchema, value ?? {});
+export const parseCodeModeExecuteArgs = (value: unknown) =>
+  parseCodeModeValue(executeArgsSchema, value);
+
+interface CodeModeToolDefinition {
+  name: typeof CODE_MODE_SEARCH_TOOL | typeof CODE_MODE_EXECUTE_TOOL;
+  title: string;
+  description: string;
+  inputSchema: {
+    type: "object";
+    properties: Record<string, Record<string, unknown>>;
+    required?: string[];
+    additionalProperties: false;
+  };
+  readOnly: boolean;
+}
+
+/** The two tools a session with Code Mode sees. Their descriptions are read by the model. */
+export const CODE_MODE_TOOL_DEFINITIONS: readonly CodeModeToolDefinition[] = [
+  {
+    name: CODE_MODE_SEARCH_TOOL,
+    title: "Search script tools",
+    description: `Find the tools a ${CODE_MODE_EXECUTE_TOOL} script can call. Returns each matching tool's description and its TypeScript signature, where the name after "tools." is the exact name to call. Search before writing a script; never guess a tool name or its arguments. An empty query lists tools.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          maxLength: CODE_MODE_SEARCH_LIMITS.query,
+          description: "Words to match against tool names and descriptions. Empty lists tools.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: CODE_MODE_SEARCH_LIMITS.limitMax,
+          description: `Maximum number of tools to return. Defaults to ${CODE_MODE_SEARCH_LIMITS.limitDefault}.`,
+        },
+      },
+      additionalProperties: false,
+    },
+    readOnly: true,
+  },
+  {
+    name: CODE_MODE_EXECUTE_TOOL,
+    title: "Run a script",
+    description: `Run JavaScript that calls tools and returns a result. "code" is the body of an async function: call a tool with "await tools.<name>(args)" using a name from ${CODE_MODE_SEARCH_TOOL}, and "return" the value you need. Use one script to chain, loop over or filter tool results so only the final value comes back; run independent calls together with Promise.all. The script has no filesystem, network, timers, imports or Node.js APIs, and nothing is kept between runs. A failed tool call throws; do not retry a call that may already have had an effect. The answer is JSON with "ok", then "value" or "error", plus console output in "logs" and the tool calls made in "calls". A script may make at most ${CODE_MODE_LIMITS.calls} tool calls.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        code: {
+          type: "string",
+          minLength: 1,
+          description: "JavaScript source: the body of an async function.",
+        },
+      },
+      required: ["code"],
+      additionalProperties: false,
+    },
+    readOnly: false,
+  },
+];

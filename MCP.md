@@ -154,6 +154,26 @@ other isolated helpers receive no managed connectors. Invalid/unsafe/recovery-bl
 configuration blocks managed connections in that context and never falls back to a
 shadowed definition.
 
+## Code Mode (experiment)
+
+Code Mode lets an agent call tools by writing one short script, so only the script's
+final value returns to the model. It is being built in phases
+([plan](ad-hoc-plans/code-mode-plan.md)) and is off unless the backend starts with
+`CODE60_CODE_MODE=1`.
+
+With the switch on, a worker receives the `code60-script` server in place of
+`code60-code`. It has two tools: `code60_search_tools` returns the TypeScript
+signatures of the tools a script may call, and `code60_execute` runs JavaScript
+that calls them as `await tools.<name>(args)`. In this phase a script can reach
+only the read-only codebase search tools. Configured connectors, chats, Workflows
+and Scheduled Jobs are unchanged.
+
+A script runs in a new sandbox with no filesystem, network, timers or imports,
+only inside the worker's active turn, and within fixed limits on time, memory,
+tool calls and returned size. The answer lists every tool call the script made.
+Approving `code60_execute` approves the whole script; its inner calls are not
+asked about one by one.
+
 ## Credentials and trust
 
 Literal bindings are explicitly non-secret. Credential references remain unverified

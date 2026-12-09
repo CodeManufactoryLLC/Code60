@@ -27,6 +27,9 @@ import {
 } from "../src/application/index.js";
 import { createPromptActionHandler } from "../src/automation/executor.js";
 import {
+  CODE_MODE_EXECUTE_TOOL,
+  CODE_MODE_SEARCH_TOOL,
+  CODE_MODE_SERVER_NAME,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseSearchResult,
   mcpToolsForRole,
@@ -35,6 +38,8 @@ import { defaultDeps, WorkflowEngine } from "../src/core/index.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
 import { isBuiltinCodebaseSearchPermission, type RagEmbedder } from "../src/search/index.js";
 
+/** A turn long enough that only the test ends it. */
+const SCRIPT_TURN_MS = 60_000;
 const execFileAsync = promisify(execFile);
 const dirs: string[] = [];
 
@@ -141,10 +146,11 @@ async function callBrokerTool(
   spec: AgentSpec,
   toolName: string,
   args: Record<string, unknown>,
+  serverName: string = CODEBASE_SEARCH_SERVER_NAME,
 ): Promise<unknown> {
-  const server = spec.mcpServers?.find((item) => item.name === CODEBASE_SEARCH_SERVER_NAME);
+  const server = spec.mcpServers?.find((item) => item.name === serverName);
   if (!server || !("env" in server)) {
-    throw new Error(`Missing ${CODEBASE_SEARCH_SERVER_NAME} MCP server descriptor`);
+    throw new Error(`Missing ${serverName} MCP server descriptor`);
   }
   const env = Object.fromEntries(server.env.map((item) => [item.name, item.value]));
   const endpoint = env.CODE60_CONNECTOR_ENDPOINT;
@@ -254,6 +260,54 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
         expect(subagentHit.hits[0]?.path).toBe("engine.ts");
       } finally {
         await workerResource.close();
+      }
+
+      // 4b. With the Code Mode experiment on, a worker gets the script server in place of
+      // `code60-code` and reaches the same search from a script (KB-ARCH-018).
+      const context = {
+        runId: "worker-2",
+        provider: "fake",
+        cwd: repo,
+        controls: { idle: () => true, canRestore: () => false, reconnect: async () => {} },
+      };
+      const direct = await service.workerResources(repo, broker.expose, {})!(context, undefined);
+      expect(direct.servers.map((server) => server.name)).toEqual([CODEBASE_SEARCH_SERVER_NAME]);
+      await direct.close();
+      const scripted = await service.workerResources(repo, broker.expose, {
+        CODE60_CODE_MODE: "1",
+      })!(context, undefined);
+      try {
+        expect(scripted.servers.map((server) => server.name)).toEqual([CODE_MODE_SERVER_NAME]);
+        const spec: AgentSpec = {
+          name: "fake",
+          command: ["fake"],
+          cwd: repo,
+          mcpServers: scripted.servers,
+        };
+        const found = (await callBrokerTool(
+          spec,
+          CODE_MODE_SEARCH_TOOL,
+          { query: "search codebase" },
+          CODE_MODE_SERVER_NAME,
+        )) as { tools: string[] };
+        expect(found.tools.join("\n")).toContain("code60_code__code60_search_codebase(");
+        scripted.beginTurn(Date.now() + SCRIPT_TURN_MS);
+        const ran = await callBrokerTool(
+          spec,
+          CODE_MODE_EXECUTE_TOOL,
+          {
+            code: `const found = await tools.code60_code__code60_search_codebase({ query: "computeQuantumSimilarity" });
+                   return found.hits[0].path;`,
+          },
+          CODE_MODE_SERVER_NAME,
+        );
+        expect(ran).toMatchObject({
+          ok: true,
+          value: "engine.ts",
+          calls: [{ name: "code60_code__code60_search_codebase", status: "ok" }],
+        });
+      } finally {
+        await scripted.close();
       }
 
       // 5. Workflow Engine (worker & verifier sessions): receives `code60-code` bound to repo.
