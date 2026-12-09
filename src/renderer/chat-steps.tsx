@@ -1,7 +1,7 @@
 import { type TurnTiming, timingText } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { McpBadge } from "./mcp-badge.js";
-import type { Block } from "./transcript.js";
+import { type Block, scriptCallStatus } from "./transcript.js";
 
 const toolIcons: Record<string, IconName> = {
   read: "document",
@@ -25,6 +25,7 @@ function stepIcon(block: Block): IconName {
 
 const kinds: Partial<Record<Block["type"], string>> = {
   toolCall: "Tool",
+  scriptCall: "Script tool call",
   permission: "Permission",
   thought: "Thinking",
   prompt: "Automatic worker update",
@@ -87,7 +88,22 @@ export function ChatSteps({
               >
                 <Icon name={stepIcon(step)} aria-hidden="true" />
                 <span className="sr-only">{kinds[step.type] ?? "Session"}: </span>
-                {step.step ? (
+                {step.step && step.calls?.length ? (
+                  <div className="chat-step-text">
+                    <span className="chat-step-title">{step.step.title}</span>
+                    <span className="chat-step-meta">{step.step.meta}</span>
+                    <McpBadge mcp={step.mcp} />
+                    <ol className="chat-step-calls" aria-label="Tool calls this script made">
+                      {step.calls.map((call) => (
+                        <li key={call.key} className="chat-step-call">
+                          <span className="chat-step-title">{call.tool}</span>
+                          <span className="chat-step-meta">{scriptCallStatus(call.status)}</span>
+                          <McpBadge mcp={{ server: call.server }} />
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : step.step ? (
                   <span className="chat-step-text">
                     <span className="chat-step-title">{step.step.title}</span>
                     <span className="chat-step-meta">{step.step.meta}</span>

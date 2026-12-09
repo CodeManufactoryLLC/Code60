@@ -218,6 +218,17 @@ The Events table has a sortable, filterable **Server** column. An explicitly
 identified MCP call with no usable server name shows `Unknown`; other events
 leave the column blank.
 
+A Code Mode script's own tool calls are the exception to "provider-reported".
+The provider only sees one `code60_execute` call, so Code60 records each call the
+script makes itself, as a `scriptCall` event written when the call starts and
+again when it ends. It names the server and tool Code60 called and how the call
+ended, never its arguments or result. In chat and worker activity the calls are
+listed under the script's step, and in the Events table their **Server** column
+shows the server Code60 called. A call is listed under its script when Code60 can
+tell which `code60_execute` call ran it; when it cannot (two scripts open at once
+from a provider that does not send the script), the call still appears, as a step
+of its own. History saved before this change has no such events.
+
 ACP adapters do not all expose this information. Code60 supports structured
 programmatic names using Claude's `mcp__<server>__<tool>` convention (the ACP
 `name` field or `_meta.claudeCode.toolName`), the Claude adapter's

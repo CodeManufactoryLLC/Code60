@@ -1,4 +1,12 @@
 import type { RunEvent } from "../core/index.js";
+/** One tool call of a script, by the server and tool Code60 called. */
+export interface ScriptCall {
+  key: string;
+  server: string;
+  tool: string;
+  status: Extract<RunEvent, { type: "scriptCall" }>["status"];
+}
+
 export interface Block {
   type: RunEvent["type"];
   text: string;
@@ -12,12 +20,19 @@ export interface Block {
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
   /** Structured fields for one-line step rows; `text` stays the plain-text form. */
   step?: { title: string; meta: string };
+  /** The tool calls a Code Mode script made, in the order it made them. */
+  calls?: ScriptCall[];
 }
+
+/** How a script call's state reads in a step row. */
+export const scriptCallStatus = (status: ScriptCall["status"]): string =>
+  ({ in_progress: "running", ok: "done", error: "failed", cancelled: "cancelled" })[status];
 
 /** Chat blocks: the text of each event, without speaker, turn, or status labels. */
 export function transcript(events: readonly RunEvent[]): Block[] {
   const blocks: Block[] = [];
   const tools = new Map<string, Block>();
+  const loose = new Map<string, Block>();
   let open: Block | undefined;
   for (const [index, event] of events.entries()) {
     // Raw protocol records must not split the corresponding streamed text message.
@@ -66,6 +81,43 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           ...(event.mcp === undefined ? {} : { mcp: event.mcp }),
         };
         tools.set(event.toolCallId, block);
+        blocks.push(block);
+        continue;
+      }
+      case "scriptCall": {
+        // A call is written when it starts and when it ends; the later event replaces the earlier.
+        const key = `${event.script}:${event.index}`;
+        const call: ScriptCall = {
+          key,
+          server: event.server,
+          tool: event.tool,
+          status: event.status,
+        };
+        const parent = event.toolCallId === undefined ? undefined : tools.get(event.toolCallId);
+        if (parent) {
+          parent.calls ??= [];
+          const at = parent.calls.findIndex((entry) => entry.key === key);
+          if (at < 0) parent.calls.push(call);
+          else parent.calls[at] = call;
+          continue;
+        }
+        // A call whose script could not be tied to a tool call still shows, as a step of its own.
+        text = `${event.tool}\n${event.status}`;
+        const step = { title: event.tool, meta: scriptCallStatus(event.status) };
+        const existing = loose.get(key);
+        if (existing) {
+          existing.text = text;
+          existing.step = step;
+          continue;
+        }
+        const block: Block = {
+          key: String(index),
+          type: event.type,
+          text,
+          step,
+          mcp: { server: event.server },
+        };
+        loose.set(key, block);
         blocks.push(block);
         continue;
       }

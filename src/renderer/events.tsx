@@ -40,7 +40,7 @@ const columns = [
 const eventOutcome = (event: RunEvent): string =>
   event.type === "status"
     ? event.status
-    : event.type === "toolCall"
+    : event.type === "toolCall" || event.type === "scriptCall"
       ? event.status
       : event.type === "permission"
         ? event.decision
@@ -69,8 +69,14 @@ export function eventRows(
         status: eventOutcome(event),
         update: event.type === "acp" ? event.update : "",
         kind: "kind" in event ? (event.kind ?? "") : "",
-        server: event.type === "toolCall" && event.mcp ? (event.mcp.server ?? "Unknown") : "",
-        toolCallId: "toolCallId" in event ? event.toolCallId : "",
+        // A script call names the server Code60 called; a tool call names what the provider reported.
+        server:
+          event.type === "scriptCall"
+            ? event.server
+            : event.type === "toolCall" && event.mcp
+              ? (event.mcp.server ?? "Unknown")
+              : "",
+        toolCallId: "toolCallId" in event ? (event.toolCallId ?? "") : "",
         details: event.type === "acp" ? rawDetails(event) : JSON.stringify(details),
       };
     }),

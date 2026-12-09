@@ -9,6 +9,7 @@ import { openProjectDatabase } from "../src/application/projects.js";
 import type { CoreDeps } from "../src/core/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 
+const controls = { idle: () => true, canRestore: () => false, reconnect: async () => {} };
 const directories: string[] = [];
 const controllers: ApplicationHost[] = [];
 afterEach(async () => {
@@ -45,7 +46,7 @@ async function start(dir: string) {
   const service = (controller as unknown as { connectors: { codeMode: CodeModeService } })
     .connectors.codeMode;
   const applies = (provider: string) =>
-    service.exposeFor({ runId: "run", provider, cwd: dir } as never, direct) !== direct;
+    service.exposeFor({ runId: "run", provider, cwd: dir, controls } as never, direct) !== direct;
   return { controller, applies };
 }
 

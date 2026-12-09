@@ -59,6 +59,7 @@ import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 import { RunTelemetry } from "./run-telemetry.js";
+import { ScriptCalls } from "./script-calls.js";
 import type { SessionResourceFactory } from "./session-resources.js";
 import type {
   FinalRunStatus,
@@ -175,6 +176,7 @@ export class Run {
   private readonly telemetry: RunTelemetry;
   private readonly stream: EventStream<RunEvent>;
   private readonly resourceControls: SessionResourceControls;
+  private readonly scriptCalls = new ScriptCalls();
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
   private turnStarted = 0;
@@ -258,6 +260,7 @@ export class Run {
       canRestore: () =>
         this.session?.restoreSupported === true && this.deps.agents.restore !== undefined,
       reconnect: () => this.reconnect(),
+      scriptCall: (report) => this.emit(this.scriptCalls.event(report)),
     };
     this.memory =
       settings.mode === "interactive" ? deps.memory?.(record, settings.repoDir) : undefined;
@@ -1265,7 +1268,7 @@ export class Run {
           this.session === session &&
           (update.type !== "sessionState" || (!this.sessionExited && !this.ending))
         )
-          this.emit(update);
+          this.emit(update.type === "toolCall" ? this.scriptCalls.observe(update) : update);
       }),
     );
     this.gate.bind(session);

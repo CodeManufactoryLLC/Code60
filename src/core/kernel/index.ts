@@ -24,6 +24,7 @@ export {
   type PermissionPolicyLink,
 } from "./permissions.js";
 export {
+  type ScriptCallReport,
   type SessionResourceControls,
   type SessionResourceFactory,
   sessionResourceAgents,

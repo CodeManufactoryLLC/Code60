@@ -35,6 +35,19 @@ export function codeModeToolName(server: string, tool: string): string {
 }
 
 /**
+ * A short key for a script's text. The ACP client and the script server each derive it from the
+ * same script, which is how a run ties a script's tool calls to the `code60_execute` call that
+ * ran them without the script itself leaving memory. It tells scripts apart; it is not a secret
+ * and not a checksum to trust.
+ */
+export function codeModeScriptKey(code: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < code.length; index++)
+    hash = Math.imul(hash ^ code.charCodeAt(index), 0x01000193);
+  return `${code.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+}
+
+/**
  * How one tool call ended. `refused` never appears in a call log: calls beyond the budget are
  * rejected before they start and counted in `refusedCalls`.
  */

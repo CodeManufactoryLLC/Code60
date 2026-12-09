@@ -5,8 +5,9 @@ import {
   CODE_MODE_SERVER_NAME,
   CODE_MODE_SUPPORT,
   codeModeApplies,
+  codeModeScriptKey,
 } from "../bridge/index.js";
-import type { SessionResourceFactory } from "../core/index.js";
+import type { ScriptCallReport, SessionResourceFactory } from "../core/index.js";
 import { createCodeSandbox } from "./code-mode-sandbox.js";
 import { CodeModeService, createCodeMode } from "./code-mode-service.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
@@ -28,11 +29,16 @@ interface FakeServer {
 /** A turn deadline far enough away that only the behavior under test ends a script. */
 const TURN_MS = 30_000;
 const NOW = 1_000_000;
-const context = (provider = "fake"): Context => ({
+const context = (provider = "fake", scriptCall?: (report: ScriptCallReport) => void): Context => ({
   runId: "run-1",
   provider,
   cwd: "/repo",
-  controls: { idle: () => true, canRestore: () => false, reconnect: async () => {} },
+  controls: {
+    idle: () => true,
+    canRestore: () => false,
+    reconnect: async () => {},
+    ...(scriptCall ? { scriptCall } : {}),
+  },
 });
 /** Stands in for the compatibility matrix: the provider these tests use has passed its smoke run. */
 const tested = (provider: string) => provider === "fake";
@@ -122,6 +128,7 @@ async function open(
     now?: () => number;
     provider?: string;
     applies?: (provider: string) => boolean;
+    report?: (report: ScriptCallReport) => void;
   } = {},
 ) {
   const service = new CodeModeService({
@@ -133,7 +140,7 @@ async function open(
   const inner = offering(service, wire.expose, options.servers ?? [docs()]);
   const factory = service.wrap(inner.factory, wire.expose);
   if (!factory) throw new Error("expected a factory");
-  const resources = await factory(context(options.provider));
+  const resources = await factory(context(options.provider, options.report));
   const call = async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
     const script = wire.declared.find((entry) => entry.id === CODE_MODE_SERVER_NAME);
     if (!script) throw new Error("no script server was declared");
@@ -290,6 +297,89 @@ describe("code mode service", () => {
     expect(seen).toEqual([
       ["search", { q: "kernel" }],
       ["read-page", { id: 1 }],
+    ]);
+  });
+
+  it("records each tool call with the run when it starts and when it ends, by server and tool only", async () => {
+    const reports: ScriptCallReport[] = [];
+    let now = NOW;
+    const { run, resources } = await open({
+      now: () => now,
+      report: (report) => {
+        reports.push(report);
+        // The clock moves between a call's two records, so its duration is known.
+        now += 5;
+      },
+    });
+    resources.beginTurn(NOW + TURN_MS);
+    const code = `const hits = await tools.docs__search({ q: "secret phrase" });
+       try { await tools.docs__fail({}); } catch {}
+       return (await tools.docs__read_page({ id: hits[0].id })).body;`;
+    expect((await run(code)).isError).toBe(false);
+    expect(reports.map(({ index, server, tool, status }) => [index, server, tool, status])).toEqual(
+      [
+        [0, "docs", "search", "in_progress"],
+        [0, "docs", "search", "ok"],
+        [1, "docs", "fail", "in_progress"],
+        [1, "docs", "fail", "error"],
+        // The upstream's own tool name, not the name the script used for it.
+        [2, "docs", "read-page", "in_progress"],
+        [2, "docs", "read-page", "ok"],
+      ],
+    );
+    // One script run, named the same on every record and keyed by its text.
+    expect(new Set(reports.map((report) => report.script)).size).toBe(1);
+    expect(new Set(reports.map((report) => report.key))).toEqual(
+      new Set([codeModeScriptKey(code)]),
+    );
+    expect(reports.filter((report) => report.status !== "in_progress")).toSatisfy(
+      (ended: ScriptCallReport[]) => ended.every((report) => report.durationMs === 5),
+    );
+    // SEC-4.6.7: no argument and no result reaches the record.
+    expect(JSON.stringify(reports)).not.toContain("secret phrase");
+    expect(JSON.stringify(reports)).not.toContain("kernel");
+    // A second run of the same script is a different run with the same key.
+    const before = reports.length;
+    await run(code);
+    expect(reports[before]?.script).not.toBe(reports[0]?.script);
+    expect(reports[before]?.key).toBe(reports[0]?.key);
+  });
+
+  it("records a call the turn's end cancelled, and a failing record never fails the call", async () => {
+    const reports: ScriptCallReport[] = [];
+    const server = docs();
+    let started: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const call = server.call.bind(server);
+    server.call = (name, args, signal) => {
+      if (name === "wait") started?.();
+      return call(name, args, signal);
+    };
+    const { run, resources } = await open({
+      servers: [server],
+      report: (report) => {
+        reports.push(report);
+        throw new Error("the run is gone");
+      },
+    });
+    resources.beginTurn(NOW + TURN_MS);
+    expect((await run("return (await tools.docs__search({ q: 'a' })).length;")).body).toMatchObject(
+      {
+        ok: true,
+        value: 1,
+      },
+    );
+    const pending = run("return await tools.docs__wait();");
+    await waiting;
+    resources.endTurn();
+    await pending;
+    expect(reports.map(({ tool, status }) => [tool, status])).toEqual([
+      ["search", "in_progress"],
+      ["search", "ok"],
+      ["wait", "in_progress"],
+      ["wait", "cancelled"],
     ]);
   });
 

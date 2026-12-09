@@ -356,7 +356,7 @@ export class HostChatTools {
               session: record.id,
               type,
               status:
-                event.type === "status" || event.type === "toolCall"
+                event.type === "status" || event.type === "toolCall" || event.type === "scriptCall"
                   ? event.status
                   : event.type === "permission"
                     ? event.decision
@@ -365,7 +365,7 @@ export class HostChatTools {
                       : "",
               update: event.type === "acp" ? event.update : "",
               kind: "kind" in event ? (event.kind ?? "") : "",
-              toolCallId: "toolCallId" in event ? event.toolCallId : "",
+              toolCallId: "toolCallId" in event ? (event.toolCallId ?? "") : "",
               // Raw ACP updates keep their own JSON text; MCP clips long text with a marker.
               details:
                 event.type === "acp"

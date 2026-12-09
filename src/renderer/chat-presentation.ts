@@ -274,7 +274,7 @@ export function liveStatus({
   if (run?.status === "running")
     return latest === "message"
       ? host("responding", "Responding")
-      : latest === "toolCall" || latest === "permission"
+      : latest === "toolCall" || latest === "scriptCall" || latest === "permission"
         ? host("working", "Working")
         : host("working", "Thinking");
   return null;

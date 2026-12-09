@@ -230,6 +230,16 @@
     margin-inline-start: space.$spacing-03;
   }
 
+  // The tool calls a script made, indented under the script's own step.
+  .chat-step-calls {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: space.$spacing-02 0 0;
+    padding: 0 0 0 space.$spacing-05;
+    list-style: none;
+  }
+
   .chat-step.search-match,
   .chat-notice.search-match {
     outline: 2px solid var(--cds-focus);

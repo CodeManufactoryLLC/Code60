@@ -33,6 +33,11 @@ export type AgentUpdate =
       status: string;
       /** Provider-reported attribution, never a server definition or permission grant. */
       mcp?: { server?: string } | undefined;
+      /**
+       * Present on a Code Mode script call, with a key derived from the script when the provider
+       * sent it. For the run that owns the session only: it is removed before the update is saved.
+       */
+      codeMode?: { key?: string } | undefined;
     }
   | { type: "sessionState"; state: SessionState }
   | RawAcpUpdate;

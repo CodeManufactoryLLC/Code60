@@ -1,6 +1,6 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
-import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS } from "../contracts/index.js";
+import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS, codeModeScriptKey } from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -814,6 +814,13 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     const calls = updates.filter((update) => update.type === "toolCall");
     expect(calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(calls)).not.toContain("tools.docs__query");
+    // A script call is marked with a key of its script, on each update; no other call is.
+    const key = codeModeScriptKey("return await tools.docs__query({})");
+    expect(calls.map((update) => [update.toolCallId, update.codeMode])).toEqual([
+      ["script-1", { key }],
+      ["script-1", { key }],
+      ["other-1", undefined],
+    ]);
   } finally {
     session.close();
     agent.close();
