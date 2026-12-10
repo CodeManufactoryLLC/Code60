@@ -8,20 +8,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
-import {
-  renderMedia,
-  renderStill,
-  selectComposition,
-} from "@remotion/renderer";
+import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
 const capture = join(repo, "test-results/readme-media/capture");
 const output = join(repo, "docs/readme");
 const publicDir = join(here, "public");
-const only = process.argv.includes("--only")
-  ? process.argv[process.argv.indexOf("--only") + 1]
-  : "";
+const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : "";
 
 try {
   await stat(join(capture, "timeline.json"));
@@ -32,37 +26,24 @@ try {
 
 await rm(publicDir, { recursive: true, force: true });
 await mkdir(join(publicDir, "fonts"), { recursive: true });
-await cp(
-  join(capture, "timeline.json"),
-  join(publicDir, "capture/timeline.json"),
-);
+await cp(join(capture, "timeline.json"), join(publicDir, "capture/timeline.json"));
 await cp(join(capture, "app.mp4"), join(publicDir, "capture/app.mp4"));
-await cp(join(capture, "stills"), join(publicDir, "capture/stills"), {
-  recursive: true,
-});
+await cp(join(capture, "stills"), join(publicDir, "capture/stills"), { recursive: true });
 for (const weight of ["Regular", "Medium", "SemiBold"])
   await cp(
-    join(
-      repo,
-      `node_modules/@ibm/plex-sans/fonts/complete/woff2/IBMPlexSans-${weight}.woff2`,
-    ),
+    join(repo, `node_modules/@ibm/plex-sans/fonts/complete/woff2/IBMPlexSans-${weight}.woff2`),
     join(publicDir, `fonts/IBMPlexSans-${weight}.woff2`),
   );
 await cp(join(repo, "packaging/icon.png"), join(publicDir, "icon.png"));
 await mkdir(output, { recursive: true });
 
 console.log("Bundling…");
-const serveUrl = await bundle({
-  entryPoint: join(here, "src/index.ts"),
-  publicDir,
-});
+const serveUrl = await bundle({ entryPoint: join(here, "src/index.ts"), publicDir });
 
 if (only !== "stills") {
   const hero = await selectComposition({ serveUrl, id: "Hero" });
   let shown = 0;
-  console.log(
-    `Rendering hero.mp4 (${(hero.durationInFrames / hero.fps).toFixed(1)} s)…`,
-  );
+  console.log(`Rendering hero.mp4 (${(hero.durationInFrames / hero.fps).toFixed(1)} s)…`);
   await renderMedia({
     serveUrl,
     composition: hero,
@@ -87,26 +68,10 @@ if (only !== "stills") {
 }
 
 // The same list as STILL_NAMES in src/Stills.tsx.
-const STILLS = [
-  "factory",
-  "providers",
-  "workflow",
-  "workers",
-  "specs",
-  "code-mode",
-  "search",
-  "mission-control",
-];
+const STILLS = ["factory", "providers", "workflow", "workers", "specs", "code-mode", "search", "mission-control"];
 for (const name of STILLS) {
-  const composition = await selectComposition({
-    serveUrl,
-    id: `still-${name}`,
-  });
-  await renderStill({
-    serveUrl,
-    composition,
-    output: join(output, `${name}.png`),
-  });
+  const composition = await selectComposition({ serveUrl, id: `still-${name}` });
+  await renderStill({ serveUrl, composition, output: join(output, `${name}.png`) });
   console.log(`Rendered ${name}.png`);
 }
 
@@ -122,47 +87,20 @@ async function writeWebp(input, webp) {
   try {
     const extract = spawnSync(
       "ffmpeg",
-      [
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        input,
-        "-vf",
-        `fps=${fps},scale=1200:-2:flags=lanczos`,
-        join(frames, "%05d.png"),
-      ],
+      ["-loglevel", "error", "-y", "-i", input, "-vf", `fps=${fps},scale=1200:-2:flags=lanczos`, join(frames, "%05d.png")],
       { encoding: "utf8" },
     );
     if (extract.error || extract.status !== 0)
-      return console.warn(
-        `Skipped hero.webp: ffmpeg ${extract.error ? "not found" : `failed: ${extract.stderr}`}`,
-      );
-    const names = (await readdir(frames))
-      .filter((name) => name.endsWith(".png"))
-      .sort();
+      return console.warn(`Skipped hero.webp: ffmpeg ${extract.error ? "not found" : `failed: ${extract.stderr}`}`);
+    const names = (await readdir(frames)).filter((name) => name.endsWith(".png")).sort();
     const joined = spawnSync(
       "img2webp",
-      [
-        "-loop",
-        "0",
-        "-lossy",
-        "-q",
-        "60",
-        "-m",
-        "4",
-        "-d",
-        String(Math.round(1000 / fps)),
-        ...names.map((name) => join(frames, name)),
-        "-o",
-        webp,
-      ],
+      ["-loop", "0", "-lossy", "-q", "60", "-m", "4", "-d", String(Math.round(1000 / fps))]
+        .concat(names.map((name) => join(frames, name)), ["-o", webp]),
       { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     );
     if (joined.error || joined.status !== 0)
-      return console.warn(
-        `Skipped hero.webp: img2webp ${joined.error ? "not found" : `failed: ${joined.stderr}`}`,
-      );
+      return console.warn(`Skipped hero.webp: img2webp ${joined.error ? "not found" : `failed: ${joined.stderr}`}`);
     console.log("Wrote hero.webp");
   } finally {
     await rm(frames, { recursive: true, force: true });
