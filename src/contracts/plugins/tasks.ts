@@ -97,6 +97,11 @@ export const DEFAULT_PROJECT_TASK_COLUMNS: readonly ProjectTaskColumn[] = PROJEC
 export const projectTaskBoardSchema = z.strictObject({
   columns: z.array(projectTaskColumnSchema).min(1).max(PROJECT_TASK_COLUMN_LIMIT),
   tasks: z.array(projectTaskSchema).max(PROJECT_TASK_LIMIT),
+  /**
+   * Columns the project's Factory owns while it is on (KB-ARCH-019): a person cannot rename or
+   * delete them, or move or create a task in them. Absent when there are none.
+   */
+  locked: z.array(projectTaskStatusSchema).max(PROJECT_TASK_COLUMN_LIMIT).optional(),
 });
 export type ProjectTaskBoard = z.infer<typeof projectTaskBoardSchema>;
 
@@ -123,7 +128,7 @@ export const TASKS_PLUGIN = {
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted, and deleting a column moves its tasks to the bottom of the column before it (or after it, for the first column). Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. No agent or MCP access.",
+      "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted, and deleting a column moves its tasks to the bottom of the column before it (or after it, for the first column). Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. While a project's Factory is on, only the Factory changes or fills its columns. No agent or MCP access.",
     confirmation: "Deleting a task or a column requires browser confirmation.",
     status: "shipped",
   },

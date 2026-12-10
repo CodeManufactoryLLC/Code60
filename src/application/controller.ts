@@ -164,9 +164,8 @@ export class ApplicationHost {
   private readonly githubService: GithubService;
   /** Apps → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
-  codebaseSessionResources(repositoryPath: string) {
-    return this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);
-  }
+  codebaseSessionResources = (repositoryPath: string) =>
+    this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;
@@ -898,6 +897,7 @@ export class ApplicationHost {
     this.githubPage = new HostGithub({
       githubService: this.githubService,
       projects: this.projectHost,
+      git: this.deps.git,
     });
     this.memoryExtractions = new HostMemoryExtraction({
       agents: this.deps.agents,

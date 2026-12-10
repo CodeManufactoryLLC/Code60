@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCommand } from "../../src/commuter/commands.js";
 import { CODE60_SCRIPT_SERVER } from "../../src/commuter/mcp.js";
+import { isAuthErrorMessage } from "../../src/commuter/session.js";
 import { CODE_MODE_SERVER_NAME } from "../../src/contracts/index.js";
 import { syntheticSecret } from "../support/synthetic-secrets.js";
 import { createHarness, type Harness, tick } from "./harness.js";
@@ -532,6 +533,39 @@ describe("orchestration contract", () => {
       }),
     ]);
     await expect(h.prompt("hi")).rejects.toMatchObject({ code: -32000 });
+  });
+
+  it("shows a provider's refusal to spend as the provider wrote it, not as a sign-in failure", async () => {
+    h = await createHarness();
+    const refusals = [
+      '403 {"error":{"message":"Workspace lifetime budget of $50.00 exceeded. Contact your org admin.","code":403}}',
+      '402 {"type":"error","error":{"type":"billing_error","message":"This request would exceed your available credits."}}',
+      "403 Key limit exceeded. Manage it in your key settings.",
+    ];
+    for (const errorMessage of refusals) {
+      h.faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage })]);
+      const before = h.updates.length;
+      await expect(h.prompt("hi")).resolves.toMatchObject({ stopReason: "end_turn" });
+      await tick();
+      expect(JSON.stringify(h.updates.slice(before))).toContain(
+        JSON.stringify(`Model error: ${errorMessage}`).slice(1, -1),
+      );
+    }
+  });
+
+  it("still asks for sign-in when a 403 says nothing about spending", async () => {
+    h = await createHarness();
+    for (const errorMessage of [
+      "403 Forbidden",
+      "403 This key has been disabled.",
+      "401 No auth credentials found; check your billing page for a key",
+    ]) {
+      expect(isAuthErrorMessage(errorMessage)).toBe(true);
+      h.faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage })]);
+      await expect(h.prompt("hi")).rejects.toMatchObject({ code: -32000 });
+    }
+    expect(isAuthErrorMessage(undefined)).toBe(false);
+    expect(isAuthErrorMessage("500 upstream failed after 403 ms budget")).toBe(false);
   });
 
   it("keeps every session/update under 256 KiB", async () => {
