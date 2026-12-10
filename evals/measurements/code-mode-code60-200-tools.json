@@ -1,14 +1,18 @@
 {
-  "version": 1,
+  "version": 2,
   "measurement": "code-mode",
   "provider": "code60",
   "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
-  "trialsPerCase": 3,
+  "trialsPerCase": 5,
   "extraTools": 200,
-  "recordedAt": "2026-12-09T22:16:19.644Z",
+  "sets": [
+    "smoke",
+    "scenarios"
+  ],
+  "recordedAt": "2026-12-09T23:51:24.328Z",
   "rule": {
     "minTrials": 12,
     "successMargin": 0.1,
@@ -17,41 +21,59 @@
   "arms": [
     {
       "arm": "code-mode",
-      "trials": 12,
+      "trials": 45,
       "errors": 0,
-      "passed": 12,
+      "passed": 45,
       "successRate": 1,
-      "measured": 12,
+      "measured": 45,
       "exact": true,
-      "inputTokens": 9.166666666666666,
-      "outputTokens": 570.9166666666666,
-      "cachedReadTokens": 90105.75,
-      "cachedWriteTokens": 4574.333333333333,
-      "totalTokens": 95260.16666666667,
+      "inputTokens": 12.311111111111112,
+      "outputTokens": 877.4,
+      "cachedReadTokens": 128329.71111111112,
+      "cachedWriteTokens": 8020.066666666667,
+      "totalTokens": 137239.48888888888,
       "cost": {
-        "amount": 0.001401256666666667,
-        "currency": "USD"
+        "amount": 0.00218126,
+        "currency": "USD",
+        "variance": 0.000004813289046018181
       },
-      "toolCalls": 2.8333333333333335
+      "costByTurn": [
+        0.0013938577777777776,
+        0.0013200439999999998,
+        0.0016418280000000001,
+        0.00126298,
+        0.0014306800000000001,
+        0.001431088
+      ],
+      "toolCalls": 3.7111111111111112
     },
     {
       "arm": "direct",
-      "trials": 12,
+      "trials": 45,
       "errors": 0,
-      "passed": 12,
+      "passed": 45,
       "successRate": 1,
-      "measured": 12,
+      "measured": 45,
       "exact": true,
-      "inputTokens": 7,
-      "outputTokens": 245.16666666666666,
-      "cachedReadTokens": 72557.83333333333,
-      "cachedWriteTokens": 48568.166666666664,
-      "totalTokens": 121378.16666666667,
+      "inputTokens": 12.311111111111112,
+      "outputTokens": 782.4666666666667,
+      "cachedReadTokens": 462088.84444444446,
+      "cachedWriteTokens": 8724.422222222222,
+      "totalTokens": 471608.0444444445,
       "cost": {
-        "amount": 0.006364414999999999,
-        "currency": "USD"
+        "amount": 0.01207772911111111,
+        "currency": "USD",
+        "variance": 0.0008044037311486853
       },
-      "toolCalls": 1.75
+      "costByTurn": [
+        0.0020930568888888894,
+        0.006478256,
+        0.007950694,
+        0.021533180000000002,
+        0.039776118,
+        0.014123802
+      ],
+      "toolCalls": 7.377777777777778
     }
   ],
   "tasks": [
@@ -60,83 +82,44 @@
       "arms": [
         {
           "arm": "code-mode",
-          "trials": 3,
+          "trials": 5,
           "errors": 0,
-          "passed": 3,
+          "passed": 5,
           "successRate": 1,
-          "measured": 3,
-          "exact": true,
-          "inputTokens": 8.666666666666666,
-          "outputTokens": 434.6666666666667,
-          "cachedReadTokens": 83181.66666666667,
-          "cachedWriteTokens": 4321.333333333333,
-          "totalTokens": 87946.33333333333,
-          "cost": {
-            "amount": 0.0012433933333333333,
-            "currency": "USD"
-          },
-          "toolCalls": 2.3333333333333335
-        },
-        {
-          "arm": "direct",
-          "trials": 3,
-          "errors": 0,
-          "passed": 3,
-          "successRate": 1,
-          "measured": 3,
-          "exact": true,
-          "inputTokens": 6,
-          "outputTokens": 207.66666666666666,
-          "cachedReadTokens": 48333,
-          "cachedWriteTokens": 48610,
-          "totalTokens": 97156.66666666667,
-          "cost": {
-            "amount": 0.00610153,
-            "currency": "USD"
-          },
-          "toolCalls": 2
-        }
-      ]
-    },
-    {
-      "task": "script-reaches-connector",
-      "arms": [
-        {
-          "arm": "code-mode",
-          "trials": 3,
-          "errors": 0,
-          "passed": 3,
-          "successRate": 1,
-          "measured": 3,
-          "exact": true,
-          "inputTokens": 10,
-          "outputTokens": 493.3333333333333,
-          "cachedReadTokens": 101174.66666666667,
-          "cachedWriteTokens": 4533.666666666667,
-          "totalTokens": 106211.66666666667,
-          "cost": {
-            "amount": 0.0015057666666666667,
-            "currency": "USD"
-          },
-          "toolCalls": 3.6666666666666665
-        },
-        {
-          "arm": "direct",
-          "trials": 3,
-          "errors": 0,
-          "passed": 3,
-          "successRate": 1,
-          "measured": 3,
+          "measured": 5,
           "exact": true,
           "inputTokens": 8,
-          "outputTokens": 179.66666666666666,
-          "cachedReadTokens": 96753,
-          "cachedWriteTokens": 48543,
-          "totalTokens": 145483.66666666666,
+          "outputTokens": 429.8,
+          "cachedReadTokens": 75869.2,
+          "cachedWriteTokens": 5773.6,
+          "totalTokens": 82080.6,
           "cost": {
-            "amount": 0.0065997,
-            "currency": "USD"
+            "amount": 0.0013306379999999999,
+            "currency": "USD",
+            "variance": 3.169730306999999e-8
           },
+          "costByTurn": null,
+          "toolCalls": 2
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 6,
+          "outputTokens": 208.8,
+          "cachedReadTokens": 187218,
+          "cachedWriteTokens": 3863,
+          "totalTokens": 191295.8,
+          "cost": {
+            "amount": 0.00142631,
+            "currency": "USD",
+            "variance": 0
+          },
+          "costByTurn": null,
           "toolCalls": 2
         }
       ]
@@ -146,41 +129,92 @@
       "arms": [
         {
           "arm": "code-mode",
-          "trials": 3,
+          "trials": 5,
           "errors": 0,
-          "passed": 3,
+          "passed": 5,
           "successRate": 1,
-          "measured": 3,
+          "measured": 5,
           "exact": true,
-          "inputTokens": 8,
-          "outputTokens": 386,
-          "cachedReadTokens": 74908.33333333333,
-          "cachedWriteTokens": 4712.333333333333,
-          "totalTokens": 80014.66666666667,
+          "inputTokens": 8.8,
+          "outputTokens": 725.6,
+          "cachedReadTokens": 86619.2,
+          "cachedWriteTokens": 5707.2,
+          "totalTokens": 93060.8,
           "cost": {
-            "amount": 0.0012063633333333334,
-            "currency": "USD"
+            "amount": 0.001594628,
+            "currency": "USD",
+            "variance": 6.248651356999999e-8
           },
-          "toolCalls": 2.3333333333333335
+          "costByTurn": null,
+          "toolCalls": 6
         },
         {
           "arm": "direct",
-          "trials": 3,
+          "trials": 5,
           "errors": 0,
-          "passed": 3,
+          "passed": 5,
           "successRate": 1,
-          "measured": 3,
+          "measured": 5,
           "exact": true,
           "inputTokens": 6,
-          "outputTokens": 105.66666666666667,
-          "cachedReadTokens": 48315,
-          "cachedWriteTokens": 48422,
-          "totalTokens": 96848.66666666667,
+          "outputTokens": 106,
+          "cachedReadTokens": 187200,
+          "cachedWriteTokens": 3675,
+          "totalTokens": 190987,
           "cost": {
-            "amount": 0.00607077,
-            "currency": "USD"
+            "amount": 0.00139556,
+            "currency": "USD",
+            "variance": 0
           },
+          "costByTurn": null,
           "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "task": "script-reaches-connector",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 10,
+          "outputTokens": 484.2,
+          "cachedReadTokens": 101117.2,
+          "cachedWriteTokens": 4505.6,
+          "totalTokens": 106117,
+          "cost": {
+            "amount": 0.0014937840000000002,
+            "currency": "USD",
+            "variance": 2.6865707300000007e-9
+          },
+          "costByTurn": null,
+          "toolCalls": 3.4
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 8,
+          "outputTokens": 180.4,
+          "cachedReadTokens": 282708,
+          "cachedWriteTokens": 3797,
+          "totalTokens": 286693.4,
+          "cost": {
+            "amount": 0.0023958,
+            "currency": "USD",
+            "variance": 0
+          },
+          "costByTurn": null,
+          "toolCalls": 2
         }
       ]
     },
@@ -189,47 +223,306 @@
       "arms": [
         {
           "arm": "code-mode",
-          "trials": 3,
+          "trials": 5,
           "errors": 0,
-          "passed": 3,
+          "passed": 5,
           "successRate": 1,
-          "measured": 3,
+          "measured": 5,
           "exact": true,
           "inputTokens": 10,
-          "outputTokens": 969.6666666666666,
-          "cachedReadTokens": 101158.33333333333,
-          "cachedWriteTokens": 4730,
-          "totalTokens": 106868,
+          "outputTokens": 911.2,
+          "cachedReadTokens": 101459.8,
+          "cachedWriteTokens": 4822.4,
+          "totalTokens": 107203.4,
           "cost": {
-            "amount": 0.0016495033333333332,
-            "currency": "USD"
+            "amount": 0.00163003,
+            "currency": "USD",
+            "variance": 1.3301686500000002e-9
           },
+          "costByTurn": null,
           "toolCalls": 3
         },
         {
           "arm": "direct",
-          "trials": 3,
+          "trials": 5,
           "errors": 0,
-          "passed": 3,
+          "passed": 5,
           "successRate": 1,
-          "measured": 3,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 6.8,
+          "outputTokens": 428.4,
+          "cachedReadTokens": 225431.6,
+          "cachedWriteTokens": 3853,
+          "totalTokens": 229719.8,
+          "cost": {
+            "amount": 0.001858588,
+            "currency": "USD",
+            "variance": 3.4240083647000006e-7
+          },
+          "costByTurn": null,
+          "toolCalls": 1.4
+        }
+      ]
+    },
+    {
+      "task": "single-lookup",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 8.4,
+          "outputTokens": 593.2,
+          "cachedReadTokens": 80363.8,
+          "cachedWriteTokens": 4857.6,
+          "totalTokens": 85823,
+          "cost": {
+            "amount": 0.0013669860000000002,
+            "currency": "USD",
+            "variance": 7.525279673e-8
+          },
+          "costByTurn": null,
+          "toolCalls": 3.8
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 6,
+          "outputTokens": 259.2,
+          "cachedReadTokens": 187201,
+          "cachedWriteTokens": 3813.8,
+          "totalTokens": 191280,
+          "cost": {
+            "amount": 0.001460582,
+            "currency": "USD",
+            "variance": 1.768802000000001e-11
+          },
+          "costByTurn": null,
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "task": "long-chain",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 8.8,
+          "outputTokens": 864.2,
+          "cachedReadTokens": 86514,
+          "cachedWriteTokens": 6287.4,
+          "totalTokens": 93674.4,
+          "cost": {
+            "amount": 0.001616882,
+            "currency": "USD",
+            "variance": 1.1675234322000003e-7
+          },
+          "costByTurn": null,
+          "toolCalls": 2.6
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 14,
+          "outputTokens": 617.2,
+          "cachedReadTokens": 570341.4,
+          "cachedWriteTokens": 4238.4,
+          "totalTokens": 575211,
+          "cost": {
+            "amount": 0.005459298,
+            "currency": "USD",
+            "variance": 4.439802700000083e-10
+          },
+          "costByTurn": null,
+          "toolCalls": 5
+        }
+      ]
+    },
+    {
+      "task": "large-result",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
           "exact": true,
           "inputTokens": 8,
-          "outputTokens": 487.6666666666667,
-          "cachedReadTokens": 96830.33333333333,
-          "cachedWriteTokens": 48697.666666666664,
-          "totalTokens": 146023.66666666666,
+          "outputTokens": 716.2,
+          "cachedReadTokens": 74306.2,
+          "cachedWriteTokens": 11924,
+          "totalTokens": 86954.4,
           "cost": {
-            "amount": 0.0066856599999999995,
-            "currency": "USD"
+            "amount": 0.001100384,
+            "currency": "USD",
+            "variance": 1.7406282999999975e-10
           },
+          "costByTurn": null,
           "toolCalls": 2
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 6,
+          "outputTokens": 421.4,
+          "cachedReadTokens": 187223,
+          "cachedWriteTokens": 11555,
+          "totalTokens": 199205.4,
+          "cost": {
+            "amount": 0.00139493,
+            "currency": "USD",
+            "variance": 0
+          },
+          "costByTurn": null,
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "task": "fan-out",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 8,
+          "outputTokens": 553.8,
+          "cachedReadTokens": 74849.6,
+          "cachedWriteTokens": 6325.6,
+          "totalTokens": 81737,
+          "cost": {
+            "amount": 0.0012194760000000002,
+            "currency": "USD",
+            "variance": 3.3570983000000004e-10
+          },
+          "costByTurn": null,
+          "toolCalls": 2.2
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 6,
+          "outputTokens": 1348.2,
+          "cachedReadTokens": 187312,
+          "cachedWriteTokens": 6358.6,
+          "totalTokens": 195024.8,
+          "cost": {
+            "amount": 0.00198386,
+            "currency": "USD",
+            "variance": 3.2825000000000647e-11
+          },
+          "costByTurn": null,
+          "toolCalls": 20
+        }
+      ]
+    },
+    {
+      "task": "six-turn-session",
+      "arms": [
+        {
+          "arm": "code-mode",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 40.8,
+          "outputTokens": 2618.4,
+          "cachedReadTokens": 473868.4,
+          "cachedWriteTokens": 21977.2,
+          "totalTokens": 498504.8,
+          "cost": {
+            "amount": 0.008278532,
+            "currency": "USD",
+            "variance": 3.5733337870000085e-8
+          },
+          "costByTurn": [
+            0.001191912,
+            0.0013200439999999998,
+            0.0016418280000000001,
+            0.00126298,
+            0.0014306800000000001,
+            0.001431088
+          ],
+          "toolCalls": 8.4
+        },
+        {
+          "arm": "direct",
+          "trials": 5,
+          "errors": 0,
+          "passed": 5,
+          "successRate": 1,
+          "measured": 5,
+          "exact": true,
+          "inputTokens": 52,
+          "outputTokens": 3472.6,
+          "cachedReadTokens": 2144164.6,
+          "cachedWriteTokens": 37366,
+          "totalTokens": 2185055.2,
+          "cost": {
+            "amount": 0.09132463399999999,
+            "currency": "USD",
+            "variance": 1.7335922952999875e-7
+          },
+          "costByTurn": [
+            0.001462584,
+            0.006478256,
+            0.007950694,
+            0.021533180000000002,
+            0.039776118,
+            0.014123802
+          ],
+          "toolCalls": 33
         }
       ]
     }
   ],
+  "cost": {
+    "more": -0.8193981683201261,
+    "low": -0.8269517784174563,
+    "high": -0.8118445582227961
+  },
+  "byKind": null,
   "verdict": "not-worse",
   "reasons": [
-    "Code Mode cost 78% less per turn."
+    "Code Mode cost 82% less per session (between -83% and -81%)."
   ]
 }

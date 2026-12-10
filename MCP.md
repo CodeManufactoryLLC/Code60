@@ -170,19 +170,32 @@ Providers; the switch appears only for a provider that is **On**. A change appli
 sessions that start after it: a session keeps what it was given when it started.
 
 To see whether Code Mode helps or hurts one provider, run
-`npm run measure:code-mode:live -- --provider <id>`. It gives the provider the smoke
-run's four tasks twice, once with the script server and once with the connectors
-themselves, and both times with 40 filler tools so the tool list has a realistic
-size (`--extra-tools <n>` changes that). It prints how many tasks each way finished
-and, per turn, the cost the provider reported, the tool calls made and the tokens,
-with prompt-cache reads and writes apart. It calls Code Mode worse when it finishes
-more than 10 points fewer tasks, or costs more than 10% more while finishing no more.
-A raw token total is not judged: most of a turn's tokens are the cached prompt read
-again on each model request, which is charged at a fraction of fresh input. A provider
-that reports no cost is judged on task success alone. Each way needs 12 completed
-trials for a verdict. `--dry-run` lists the sessions without calling a provider; a
-real run is billed. `--record` writes the counts and averages, never prompt or reply
-text, to `evals/measurements/`.
+`npm run measure:code-mode:live -- --provider <id>`. It gives the provider each task
+twice, once with the script server and once with the connectors themselves, and both
+times with 40 filler tools so the tool list has a realistic size (`--extra-tools <n>`
+changes that). The tasks come in two sets (`--set <name>` runs one):
+
+- `smoke`: the smoke run's four requests, each one or two connector calls.
+- `scenarios`: a single lookup, a chain of five calls that depend on each other, a
+  search that returns 200 rows for a two-part answer, twenty independent calls whose
+  results are added up, and one session of six turns.
+
+It prints, for each way and each task, how many sessions finished and, per session,
+the cost the provider reported, the tool calls made and the tokens, with prompt-cache
+reads and writes apart. A session of several turns also shows its cost turn by turn.
+When the sessions pin down a price for each kind of token, the cost is also split by
+kind.
+
+It calls Code Mode worse when it finishes more than 10 points fewer tasks, or costs
+more than 10% more while finishing no more. Cost is compared task by task and the
+verdict needs the difference to be clear of chance: its interval (about 95%) is
+printed, and a difference more trials could reverse is reported without a "worse"
+verdict. A raw token total is not judged: most of a turn's tokens are the cached
+prompt read again on each model request, which is charged at a fraction of fresh
+input. A provider that reports no cost is judged on task success alone. Each way needs
+12 completed trials for a verdict. `--dry-run` lists the sessions without calling a
+provider; a real run is billed. `--record` writes the counts and averages, never
+prompt or reply text, to `evals/measurements/`.
 
 Where it is on, a chat or worker receives one `code60-script` server in place
 of its managed connectors, and a worker also in place of `code60-code`. It has two
