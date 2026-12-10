@@ -348,7 +348,7 @@ test("README capture", async ({ browser }) => {
       .first();
     await resize.focus();
     for (let step = 0; step < 30; step++) await resize.press("ArrowLeft");
-    await app.mark("diff", { diff });
+    await app.mark("diff", { diff, files: panel.locator(".review-files") });
     await still(page, "diff", diff, 8);
     await still(page, "review", panel, 0);
 

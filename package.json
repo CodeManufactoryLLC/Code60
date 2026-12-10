@@ -91,6 +91,7 @@
     "test:navigation:performance": "npm run build && playwright test test/navigation-performance.e2e.ts",
     "test:browser": "npm run build && playwright test",
     "readme:capture": "npm run build && playwright test -c scripts/readme-media/playwright.config.ts",
+    "readme:media": "npm run readme:capture && npm --prefix media/readme ci && npm --prefix media/readme run render",
     "test:mcp:credentials": "node scripts/test-mcp-credentials-native.mjs",
     "package:payload": "npm run build && node scripts/prepare-package.mjs && node scripts/package-payload.mjs",
     "package:docker": "node scripts/package-docker.mjs",
