@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the Code Mode eval (E16 in ad-hoc-plans/prompt-eval-claims.md): the requests, two
+// Pure parts of the Code Mode eval (E17 in ad-hoc-plans/prompt-eval-claims.md): the requests, two
 // canned connectors, and the graders. No provider calls, so the routine suite can test them.
 //
 // Each case is one orchestrator turn whose answer lives behind a connector. The session receives

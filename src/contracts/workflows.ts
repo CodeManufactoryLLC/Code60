@@ -23,13 +23,22 @@ const workflowFieldsSchema = z.strictObject({
   name: z.string().trim().min(1).max(160),
   tasks: z.array(workflowTaskSchema).min(1).max(100).superRefine(workflowStageIssues),
 });
-export const workflowOriginSchema = z.strictObject({
-  kind: z.literal("scheduled"),
-  automationId: id,
-  automationName: z.string().max(80),
-  executionId: id,
-  scheduledFor: z.iso.datetime().nullable(),
-});
+export const workflowOriginSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("scheduled"),
+    automationId: id,
+    automationName: z.string().max(80),
+    executionId: id,
+    scheduledFor: z.iso.datetime().nullable(),
+  }),
+  /** Started by a project's Factory for a task whose spec a person approved (KB-ARCH-019). */
+  z.strictObject({
+    kind: z.literal("factory"),
+    taskId: id,
+    specId: id,
+    specRevision: z.number().int().min(1),
+  }),
+]);
 export type WorkflowOrigin = z.infer<typeof workflowOriginSchema>;
 export const workflowDraftSchema = workflowFieldsSchema.extend({
   repositoryToken: id,

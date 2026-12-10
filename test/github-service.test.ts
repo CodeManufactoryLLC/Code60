@@ -744,6 +744,64 @@ describe("GithubService writes", () => {
     expect(reads()).toHaveLength(2);
   });
 
+  describe("the Factory's pull request (SEC-4.5.4)", () => {
+    const pull = {
+      head: "code60/factory-01900000-0000-4000-8000-000000000001",
+      base: "main",
+      title: "Inbox alerts",
+      body: "## Intent",
+    };
+    const changes = (github: ReturnType<typeof fakeGithub>) =>
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      );
+
+    it("opens it once in the project's own repository and drops the shared read", async () => {
+      const { github, service, reads } = writable();
+      github.state.routes["/repos/acme/widgets/pulls"] = () => json({ number: 12 }, 201);
+      await service.overview("/repo");
+      expect(await service.openFactoryPullRequest("/repo", pull)).toEqual({
+        repository: "acme/widgets",
+        number: 12,
+      });
+      expect(changes(github).map((request) => request.url.pathname)).toEqual([
+        "/repos/acme/widgets/pulls",
+      ]);
+      await service.overview("/repo");
+      expect(reads()).toHaveLength(2);
+    });
+
+    it("refuses any branch that is not a Factory branch, before any request", async () => {
+      const { github, service } = writable();
+      for (const head of [
+        "main",
+        "code60/workflow-01900000-0000-4000-8000-000000000001",
+        "code60/factory-x",
+        "someone:code60/factory-01900000-0000-4000-8000-000000000001",
+      ])
+        await expect(service.openFactoryPullRequest("/repo", { ...pull, head })).rejects.toThrow();
+      await expect(
+        service.openFactoryPullRequest("/repo", { ...pull, base: "-x" }),
+      ).rejects.toThrow();
+      expect(changes(github)).toEqual([]);
+    });
+
+    it("reports a refusal, and no answer as uncertain, without sending it again", async () => {
+      const { github, service } = writable();
+      github.state.routes["/repos/acme/widgets/pulls"] = () => json({ message: "exists" }, 422);
+      await expect(service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+        problem: "conflict",
+        uncertain: false,
+      });
+      github.state.offline = true;
+      await expect(service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+        problem: "network",
+        uncertain: true,
+      });
+      expect(changes(github)).toHaveLength(2);
+    });
+  });
+
   it("refuses without a token or a github.com repository, before any request", async () => {
     const github = fakeGithub(TOKEN, routes());
     const origin = { url: "https://gitlab.com/acme/widgets" as string | null };

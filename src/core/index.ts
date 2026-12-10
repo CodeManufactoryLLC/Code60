@@ -524,11 +524,11 @@ export async function prepareRecovery(
 
 export { generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
+export { reviewFactoryChange } from "./factory-review.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
 export { bindPermissions } from "./kernel/index.js";
 export { createRecordStore, directoryRunsDir } from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
-
 export { draftWorkflow } from "./workflow-draft.js";
 export {
   WorkflowEngine,

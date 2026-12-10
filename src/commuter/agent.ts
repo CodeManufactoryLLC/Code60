@@ -13,7 +13,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { availableCommands, parseCommand } from "./commands.js";
-import { acpMcpServersExtension, hasCode60ScriptServer } from "./mcp.js";
+import { acpMcpServersExtension, hasCode60ScriptServer, stableToolOrderExtension } from "./mcp.js";
 import { permissionExtension } from "./permissions.js";
 import {
   AuthError,
@@ -214,6 +214,7 @@ export function createCode60Agent(options: Code60Options = {}): Code60AgentApp {
           hidden: true,
         },
         ...(options.resourceLoader?.extensionFactories ?? []),
+        { name: "code60-tool-order", factory: stableToolOrderExtension(), hidden: true },
         { name: "code60-permissions", factory: permissionExtension(() => session), hidden: true },
       ],
     });
