@@ -40,6 +40,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
   "@agentclientprotocol/sdk": ["agents", "commuter"],
   "@earendil-works/pi-ai": "commuter",
+  // KB-ARCH-018: the script sandbox stays behind the Code Mode port in application.
+  "@earendil-works/pi-codemode": "application",
   "@earendil-works/pi-coding-agent": "commuter",
   "@modelcontextprotocol/sdk": "agents",
   "@napi-rs/keyring": "platform",
