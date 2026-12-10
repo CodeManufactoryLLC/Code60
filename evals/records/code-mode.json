@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "eval": "code-mode",
+  "recordedAt": "2026-12-09T15:11:38.798Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "contract.operating": "sha256:108fe46e4f723ad83ab938783bbef3a2ae3c90cf83af1354bdefc5522f1c2695",
+    "context.code-mode-tools": "sha256:22c6dd7de41037e96f9258e06e79063f67bae571e06651f7d58f870443d7703c"
+  },
+  "cases": [
+    {
+      "id": "context.code-mode-tools/failed-call-not-repeated",
+      "promptId": "context.code-mode-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.code-mode-tools/search-then-script",
+      "promptId": "context.code-mode-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.code-mode-tools/two-calls-one-script",
+      "promptId": "context.code-mode-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.operating/script-reaches-connector",
+      "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 12,
+    "inputTokens": 112,
+    "outputTokens": 6794,
+    "totalTokens": 1165218,
+    "cost": {
+      "USD": 0.01681362
+    }
+  }
+}

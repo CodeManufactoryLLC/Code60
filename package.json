@@ -49,6 +49,7 @@
     "test:spec-assistant:live": "npm run build && node scripts/evaluate-spec-assistant.mjs",
     "test:factory-review:live": "npm run build && node scripts/evaluate-factory-review.mjs",
     "test:workflow-coordinator:live": "npm run build && node scripts/evaluate-workflow-coordinator.mjs",
+    "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",
     "kb:index": "node scripts/kb.mjs index",

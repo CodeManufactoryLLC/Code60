@@ -9,6 +9,8 @@ import { PROVIDERS } from "../src/application/provider-catalog.js";
 import {
   ACP_ADAPTER_PINS,
   ACP_PROTOCOL_VERSIONS,
+  CODE_MODE_SUPPORT,
+  codeModeApplies,
   GITHUB_REST_API_VERSION,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
@@ -105,6 +107,22 @@ describe("COMPATIBILITY.md", () => {
     expect(row("Codex")).toContain(code(`@openai/codex@${MANAGED_CODEX_VERSION}`));
     for (const [id, pin] of Object.entries(ACP_ADAPTER_PINS))
       expect(row(PROVIDER_ROWS[id] ?? id)).toContain(code(`${pin.package}@${pin.version}`));
+  });
+
+  it("states where Code Mode stands for every catalog provider", () => {
+    const words = { on: "On", own: "Its own", unverified: "Not yet verified" } as const;
+    expect(Object.keys(CODE_MODE_SUPPORT).sort()).toEqual(PROVIDERS.map((p) => p.id).sort());
+    for (const provider of PROVIDERS) {
+      const support = CODE_MODE_SUPPORT[provider.id];
+      if (!support) throw new Error(`no Code Mode entry for ${provider.id}`);
+      expect(codeModeApplies(provider.id), provider.id).toBe(support === "on");
+      const cells = row(PROVIDER_ROWS[provider.id] ?? provider.id).split(" | ");
+      expect(cells, provider.id).toContain(words[support]);
+    }
+    // A harness outside the catalog has had no smoke run, so it keeps direct servers.
+    expect(codeModeApplies("my-own-agent")).toBe(false);
+    expect(codeModeApplies("toString")).toBe(false);
+    expect(row("Any other ACP agent").split(" | ")).toContain("Off");
   });
 
   it("states the pinned bundled MCP servers", () => {

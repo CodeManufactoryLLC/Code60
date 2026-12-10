@@ -8,6 +8,7 @@ import {
   CODE_MODE_SEARCH_TOOL,
   CODE_MODE_SERVER_NAME,
 } from "../bridge/index.js";
+import { CodeModeService } from "./code-mode-service.js";
 import { McpRuntime, type McpRuntimePorts, type McpRuntimeSnapshot } from "./mcp-runtime.js";
 
 const targetId = "a".repeat(64);
@@ -78,9 +79,16 @@ describe("MCP runtime with the Code Mode experiment on", () => {
         };
       },
     };
-    runtime = new McpRuntime(join(directory, "runtime"), ports, () => {}, {}, undefined, {
-      CODE60_CODE_MODE: "1",
-    });
+    runtime = new McpRuntime(
+      join(directory, "runtime"),
+      ports,
+      () => {},
+      {},
+      undefined,
+      {},
+      // Stands in for the compatibility matrix: every provider but OpenCode has passed.
+      new CodeModeService({ applies: (provider) => provider !== "opencode" }),
+    );
   });
   afterEach(async () => {
     await runtime.close();
@@ -110,10 +118,13 @@ describe("MCP runtime with the Code Mode experiment on", () => {
   };
   const run = (code: string) => script(CODE_MODE_EXECUTE_TOOL, { code });
 
-  it("is absent without the switch", () => {
-    const plain = new McpRuntime(join(directory, "plain"), ports, () => {}, {});
-    expect(plain.codeMode).toBeUndefined();
-    expect(runtime.codeMode).toBeDefined();
+  it("is present by default and absent when the backend turned it off", () => {
+    const usual = new McpRuntime(join(directory, "usual"), ports, () => {}, {});
+    expect(usual.codeMode).toBeDefined();
+    const off = new McpRuntime(join(directory, "off"), ports, () => {}, {}, undefined, {
+      CODE60_CODE_MODE: "0",
+    });
+    expect(off.codeMode).toBeUndefined();
     expect(runtime.expose).toBe(ports.expose);
   });
 

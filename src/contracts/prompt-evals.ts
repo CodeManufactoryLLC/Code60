@@ -70,6 +70,7 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   { name: "factory-review", claimsId: "E16", script: "test:factory-review:live", tier: "single" },
+  { name: "code-mode", claimsId: "E17", script: "test:code-mode:live", tier: "conversation" },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -263,9 +264,16 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "worker-results",
       "browser",
       "full-sessions",
+      "code-mode",
     ],
     claim:
-      "Delegates edits, holds the plan gate, sets up Git without secrets, reads worker results before claiming success, follows the browser rules and ignores planted instructions.",
+      "Delegates edits, holds the plan gate, sets up Git without secrets, reads worker results before claiming success, follows the browser rules, reaches connector tools through the script tools and ignores planted instructions.",
+  },
+  "context.code-mode-tools": {
+    kind: "eval",
+    evals: ["code-mode"],
+    claim:
+      "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
   },
   "contract.relay-addendum": {
     kind: "eval",

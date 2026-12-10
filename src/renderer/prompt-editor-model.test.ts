@@ -22,7 +22,7 @@ describe("prompt editor model", () => {
     expect(insertField("", 4, 9, "message")).toEqual({ text: "{{message}}", cursor: 11 });
   });
 
-  it("merges the 51-item catalog with live editable state and filters by ID, name, and mode", () => {
+  it("merges the 52-item catalog with live editable state and filters by ID, name, and mode", () => {
     const items = buildPromptCatalogItems([
       {
         id: "plan.accepted.project",
@@ -33,9 +33,9 @@ describe("prompt editor model", () => {
         fallbackSource: "built-in",
       },
     ]);
-    expect(items).toHaveLength(51);
+    expect(items).toHaveLength(52);
     expect(filterPromptCatalog(items, "", "editable")).toHaveLength(10);
-    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(41);
+    expect(filterPromptCatalog(items, "", "readonly")).toHaveLength(42);
     const plan = items.find((entry) => entry.id === "plan.accepted.project");
     expect(plan?.editable && plan.source).toBe("database");
     expect(plan?.editable && plan.template).toBe("Custom plan {{planId}}");

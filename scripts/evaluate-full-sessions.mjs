@@ -178,7 +178,7 @@ async function run(task, trial) {
     await until(() => controller.snapshot().chat.run?.status === "idle");
     const id = controller.snapshot().chat.run.id;
     began = Date.now();
-    await controller.orchestrationChatAction({ type: "send", id, text: task.prompt });
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: task.prompt });
     let stable;
     await until(() => {
       const state = controller.snapshot();

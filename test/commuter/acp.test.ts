@@ -9,7 +9,9 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCommand } from "../../src/commuter/commands.js";
+import { CODE60_SCRIPT_SERVER } from "../../src/commuter/mcp.js";
 import { isAuthErrorMessage } from "../../src/commuter/session.js";
+import { CODE_MODE_SERVER_NAME } from "../../src/contracts/index.js";
 import { syntheticSecret } from "../support/synthetic-secrets.js";
 import { createHarness, type Harness, tick } from "./harness.js";
 
@@ -562,6 +564,27 @@ describe("orchestration contract", () => {
     expect(done).toMatchObject({ name: "mcp__echo__say" });
     expect(JSON.stringify(done.content ?? done.rawOutput)).toContain("echo: hello");
     await h.agent.request("session/close", { sessionId: created.sessionId });
+  });
+
+  it("leaves out pi's script tool when Code60's script server is passed", async () => {
+    const harness = await createHarness();
+    h = harness;
+    h = await createHarness();
+    const tools = async (name: string) => {
+      const created = await harness.agent.request("session/new", {
+        cwd: harness.dir,
+        mcpServers: [{ name, command: process.execPath, args: [FIXTURE], env: [] }],
+      });
+      const listed = (await harness.agent.request("_code60/get_tools", {
+        sessionId: created.sessionId,
+      })) as { available: string[] };
+      await harness.agent.request("session/close", { sessionId: created.sessionId });
+      return listed.available;
+    };
+    const usual = await tools("echo");
+    expect(usual).toContain("codemode");
+    const scripted = await tools(CODE60_SCRIPT_SERVER);
+    expect(scripted).not.toContain("codemode");
   });
 
   it("exits cleanly on SIGTERM", async ({ skip }) => {

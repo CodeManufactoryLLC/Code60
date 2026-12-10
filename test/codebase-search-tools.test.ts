@@ -279,7 +279,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       await direct?.close();
       const scripted = await service.workerResources(repo, {
         expose: broker.expose,
-        codeMode: new CodeModeService(),
+        codeMode: new CodeModeService({ applies: () => true }),
       })?.(context, undefined);
       if (!scripted) throw new Error("expected worker resources");
       try {

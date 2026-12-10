@@ -158,7 +158,7 @@ export const CODE_MODE_TOOL_DEFINITIONS: readonly CodeModeToolDefinition[] = [
   {
     name: CODE_MODE_EXECUTE_TOOL,
     title: "Run a script",
-    description: `Run JavaScript that calls tools and returns a result. "code" is the body of an async function: call a tool with "await tools.<name>(args)" using a name from ${CODE_MODE_SEARCH_TOOL}, and "return" the value you need. Use one script to chain, loop over or filter tool results so only the final value comes back; run independent calls together with Promise.all. The script has no filesystem, network, timers, imports or Node.js APIs, and nothing is kept between runs. A failed tool call throws; do not retry a call that may already have had an effect. The answer is JSON with "ok", then "value" or "error", plus console output in "logs" and the tool calls made in "calls". A script may make at most ${CODE_MODE_LIMITS.calls} tool calls.`,
+    description: `Run JavaScript that calls tools and returns a result. "code" is the body of an async function: call a tool with "await tools.<name>(args)" using a name from ${CODE_MODE_SEARCH_TOOL}, and "return" the value you need. Do the whole task in one script, not one script per tool call: when one call's result decides the next call, make both in the same script and pick from the first result in code. Loop over or filter results in the script so only the final value comes back; run independent calls together with Promise.all. The script has no filesystem, network, timers, imports or Node.js APIs, and nothing is kept between runs. A failed tool call throws; do not retry a call that may already have had an effect. The answer is JSON with "ok", then "value" or "error", plus console output in "logs" and the tool calls made in "calls". A script may make at most ${CODE_MODE_LIMITS.calls} tool calls.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -174,3 +174,11 @@ export const CODE_MODE_TOOL_DEFINITIONS: readonly CodeModeToolDefinition[] = [
     readOnly: false,
   },
 ];
+
+/**
+ * The Code Mode tool descriptions as a provider's model reads them, one tool per line. This is
+ * the prompt catalog's text for them, so a changed description marks its eval record stale.
+ */
+export function renderCodeModeToolText(): string {
+  return CODE_MODE_TOOL_DEFINITIONS.map((tool) => `${tool.name}: ${tool.description}`).join("\n");
+}

@@ -56,3 +56,32 @@ export function migrateLegacyAdapterCommand(
  * it runs the user's own copy, so other releases may work but are not tested.
  */
 export const OPENSPEC_TESTED_VERSION = "1.14.2";
+
+/**
+ * Where Code Mode stands for one provider (`KB-ARCH-018`).
+ * - `on`: the provider passed the Code Mode smoke run (`npm run test:code-mode:live -- --provider
+ *   <id>`), so its chats and workers receive the script server in place of their connectors.
+ * - `own`: the harness already puts every server behind a Code Mode of its own, so it keeps
+ *   direct servers.
+ * - `unverified`: no passing smoke run is recorded yet, so it keeps direct servers.
+ */
+export type CodeModeSupport = "on" | "own" | "unverified";
+
+/**
+ * Code Mode per catalog provider. The compatibility matrix states these values and its test
+ * reads them; move a provider to `on` only with a passing smoke run for its pinned release.
+ */
+export const CODE_MODE_SUPPORT: Readonly<Record<string, CodeModeSupport>> = {
+  code60: "on",
+  antigravity: "unverified",
+  claude: "unverified",
+  codex: "unverified",
+  copilot: "unverified",
+  droid: "unverified",
+  kiro: "unverified",
+  opencode: "own",
+};
+
+/** Whether a provider's sessions get Code Mode. A provider outside the catalog never does. */
+export const codeModeApplies = (provider: string): boolean =>
+  Object.hasOwn(CODE_MODE_SUPPORT, provider) && CODE_MODE_SUPPORT[provider] === "on";
