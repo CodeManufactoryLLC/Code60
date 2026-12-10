@@ -98,6 +98,7 @@ export function SpecsPage({
   api,
   snapshot,
   active,
+  focus,
   onOpenProject,
   workflows,
   chat,
@@ -106,6 +107,8 @@ export function SpecsPage({
   snapshot: Snapshot;
   /** The page is shown; a hidden page closes its menus. */
   active: boolean;
+  /** A spec another page asks for: each new request selects its project and the spec. */
+  focus?: { project: string; specId: string } | undefined;
   onOpenProject(): void;
   /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
   workflows?: SpecWorkflows | undefined;
@@ -113,6 +116,11 @@ export function SpecsPage({
 }) {
   const [chosen, setChosen] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
+  useEffect(() => {
+    if (!focus) return;
+    setChosen(focus.project);
+    setSelectedId(focus.specId);
+  }, [focus]);
   const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
   // A project chat writes its specs into the project open in the app, so the page starts there.
   const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;

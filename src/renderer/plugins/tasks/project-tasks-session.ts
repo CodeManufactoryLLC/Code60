@@ -75,6 +75,8 @@ const defaultColumns = (): ProjectTaskColumn[] =>
 export class ProjectTasksSession {
   columns: ProjectTaskColumn[] = defaultColumns();
   tasks: ProjectTask[] = [];
+  /** Columns only the project's Factory fills; empty when it is off. */
+  locked: readonly string[] = [];
   loaded = false;
   busy = false;
   error = "";
@@ -96,6 +98,7 @@ export class ProjectTasksSession {
     this.generation++;
     this.columns = defaultColumns();
     this.tasks = [];
+    this.locked = [];
     this.loaded = false;
     this.busy = false;
     this.error = "";
@@ -148,7 +151,7 @@ export class ProjectTasksSession {
       )
     )
       return false;
-    const previous: ProjectTaskBoard = { columns: this.columns, tasks: this.tasks };
+    const previous = this.board();
     this.tasks = optimisticPlace(previous.tasks, this.columns, live.id, status, index);
     const placed = await this.mutate(
       identity,
@@ -202,7 +205,7 @@ export class ProjectTasksSession {
   /** Moves a column to `index`, showing the new order at once and restoring it on failure. */
   placeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn, index: number) {
     if (this.busy || identityKey(identity) !== this.key) return Promise.resolve(false);
-    const previous: ProjectTaskBoard = { columns: this.columns, tasks: this.tasks };
+    const previous = this.board();
     const others = this.columns.filter((entry) => entry.id !== column.id);
     const position = Math.min(Math.max(0, index), others.length);
     this.columns = others.toSpliced(position, 0, column);
@@ -236,9 +239,33 @@ export class ProjectTasksSession {
     return () => !this.disposed && generation === this.generation;
   }
 
+  /**
+   * Runs an action of another plugin on a task, such as the Factory's Write spec, then reads
+   * the board again. Resolves true when the action succeeded.
+   */
+  async act(
+    identity: ProjectTaskIdentity,
+    failure: string,
+    action: () => Promise<unknown>,
+  ): Promise<boolean> {
+    return this.mutate(identity, failure, async () => {
+      await action();
+      return this.api.projectTasks(identity);
+    });
+  }
+
+  private board(): ProjectTaskBoard {
+    return {
+      columns: this.columns,
+      tasks: this.tasks,
+      ...(this.locked.length ? { locked: [...this.locked] } : {}),
+    };
+  }
+
   private apply(board: ProjectTaskBoard): void {
     this.columns = board.columns;
     this.tasks = board.tasks;
+    this.locked = board.locked ?? [];
   }
 
   private async mutate(

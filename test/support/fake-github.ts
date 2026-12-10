@@ -1,4 +1,8 @@
-import { GITHUB_OVERVIEW_QUERY } from "../../src/application/github-octokit.js";
+import {
+  GITHUB_FACTORY_COMMIT_QUERY,
+  GITHUB_FACTORY_PULL_QUERY,
+  GITHUB_OVERVIEW_QUERY,
+} from "../../src/application/github-octokit.js";
 import type { CredentialStorePort } from "../../src/platform/index.js";
 
 /**
@@ -149,12 +153,18 @@ export function fakeGithub(validToken: string, routes: Record<string, Route> = {
   return { network, requests, state };
 }
 
-/** SEC-4.5.4: a REST `GET`, or the fixed overview query posted to `/graphql`. */
+const FIXED_READS: readonly string[] = [
+  GITHUB_OVERVIEW_QUERY,
+  GITHUB_FACTORY_PULL_QUERY,
+  GITHUB_FACTORY_COMMIT_QUERY,
+];
+
+/** SEC-4.5.4: a REST `GET`, or one of the fixed read queries posted to `/graphql`. */
 export const readOnlyRequest = (request: { method: string; url: URL; body: string | null }) =>
   request.method === "GET" ||
   (request.method === "POST" &&
     request.url.pathname === "/graphql" &&
-    (JSON.parse(request.body ?? "{}") as { query?: unknown }).query === GITHUB_OVERVIEW_QUERY);
+    FIXED_READS.includes((JSON.parse(request.body ?? "{}") as { query?: string }).query ?? ""));
 
 export const pullFixture = (number: number, extra: Record<string, unknown> = {}) => ({
   number,

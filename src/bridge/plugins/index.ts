@@ -5,11 +5,13 @@ import {
   type PluginSwitches,
   parseValue,
 } from "../../contracts/index.js";
+import { FACTORY_METHODS } from "./factory.js";
 import type { PluginMethod } from "./method.js";
 import { OPENSPEC_METHODS } from "./openspec.js";
 import { SPECS_METHODS } from "./specs.js";
 import { TASKS_METHODS } from "./tasks.js";
 
+export * from "./factory.js";
 export * from "./openspec.js";
 export type { PluginProjectRequest } from "./project.js";
 export * from "./specs.js";
@@ -23,6 +25,7 @@ const PLUGIN_METHODS = {
   tasks: TASKS_METHODS,
   openspec: OPENSPEC_METHODS,
   specs: SPECS_METHODS,
+  factory: FACTORY_METHODS,
 } as const satisfies Record<PluginId, Record<string, AnyMethod>>;
 
 export type PluginMethodName<P extends PluginId> = keyof (typeof PLUGIN_METHODS)[P] & string;

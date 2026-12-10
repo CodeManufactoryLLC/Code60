@@ -37,6 +37,136 @@ afterEach(async () => {
 describe("git", () => {
   const g = createGit();
 
+  it("lists every path between two commits, with both names of a renamed file (SEC-4.5.13)", async () => {
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    await mkdir(join(repo, ".github"));
+    git(repo, "mv", "a.txt", ".github/a.txt");
+    await writeFile(join(repo, "b.txt"), "changed\n");
+    await writeFile(join(repo, "new file.txt"), "new\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "Change");
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    expect((await g.changedPaths?.(repo, base, head))?.sort()).toEqual([
+      ".github/a.txt",
+      "a.txt",
+      "b.txt",
+      "new file.txt",
+    ]);
+    expect(await g.changedPaths?.(repo, head, head)).toEqual([]);
+    for (const revision of ["HEAD", "--output=/tmp/x", "main"])
+      await expect(g.changedPaths?.(repo, base, revision)).rejects.toThrow(
+        "A full commit hash is required",
+      );
+  });
+
+  describe("the Factory's push (SEC-4.5.11)", () => {
+    const branch = "code60/factory-01900000-0000-4000-8000-000000000001";
+    let origin: string;
+    let tip: string;
+
+    beforeEach(async () => {
+      origin = join(dir, "origin.git");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+      git(repo, "remote", "add", "origin", origin);
+      git(repo, "push", "-q", "origin", "main");
+      git(repo, "branch", branch);
+      git(repo, "checkout", "-q", branch);
+      await writeFile(join(repo, "built.txt"), "built\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "Built");
+      tip = git(repo, "rev-parse", "HEAD").trim();
+      git(repo, "checkout", "-q", "main");
+    });
+
+    it("pushes the built commit to the same branch on origin and nothing else", async () => {
+      git(repo, "tag", "v1");
+      await g.pushFactoryBranch?.(repo, branch, tip);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
+      expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
+        `refs/heads/${branch}`,
+        "refs/heads/main",
+      ]);
+      // Pushing the same commit again changes nothing and is not an error.
+      await g.pushFactoryBranch?.(repo, branch, tip);
+    });
+
+    it("sends fixed arguments, never prompts and keeps the GitHub token from Git", async () => {
+      vi.stubEnv("CODE60_GITHUB_TOKEN", "ghp_not_for_git");
+      const run = vi.spyOn(gitExec, "runGit");
+      // A hook sees the environment Git itself was given.
+      const seen = join(dir, "seen.txt");
+      await writeFile(
+        join(repo, ".git", "hooks", "pre-push"),
+        `#!/bin/sh\nprintf '%s|%s' "$CODE60_GITHUB_TOKEN" "$GIT_TERMINAL_PROMPT" > "${seen}"\n`,
+        { mode: 0o755 },
+      );
+      await g.pushFactoryBranch?.(repo, branch, tip);
+      expect(run.mock.calls.at(-1)?.[0]).toEqual([
+        "push",
+        "--quiet",
+        "--no-follow-tags",
+        "origin",
+        `${tip}:refs/heads/${branch}`,
+      ]);
+      expect(await readFile(seen, "utf8")).toBe("|0");
+      vi.unstubAllEnvs();
+    });
+
+    it("refuses every other branch, a moved branch and anything that is not a commit", async () => {
+      const head = git(repo, "rev-parse", "main").trim();
+      for (const other of [
+        "main",
+        "code60/workflow-01900000-0000-4000-8000-000000000001",
+        "code60/factory-x",
+        `+${branch}`,
+        `${branch}:main`,
+      ])
+        await expect(g.pushFactoryBranch?.(repo, other, head)).rejects.toThrow(/refusing to push/);
+      await expect(g.pushFactoryBranch?.(repo, branch, "main")).rejects.toThrow(
+        /not a full commit hash/,
+      );
+      await expect(g.pushFactoryBranch?.(repo, branch, head)).rejects.toThrow(
+        /is not at that commit/,
+      );
+      expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
+    });
+
+    it("sends a repair branch to its task's branch, only forward and only under the prefix", async () => {
+      await g.pushFactoryBranch?.(repo, branch, tip);
+      const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
+      git(repo, "checkout", "-q", "-b", repair, branch);
+      git(repo, "commit", "-q", "--allow-empty", "-m", "Repair");
+      const fixed = git(repo, "rev-parse", "HEAD").trim();
+      git(repo, "checkout", "-q", "main");
+      for (const target of ["main", "code60/work", `+${branch}`])
+        await expect(g.pushFactoryBranch?.(repo, repair, fixed, target)).rejects.toThrow(
+          /refusing to push/,
+        );
+      await g.pushFactoryBranch?.(repo, repair, fixed, branch);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(fixed);
+      expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
+        `refs/heads/${branch}`,
+        "refs/heads/main",
+      ]);
+    });
+
+    it("does not overwrite a remote branch that moved: there is no force push", async () => {
+      await g.pushFactoryBranch?.(repo, branch, tip);
+      // Someone else pushed to the branch; the local branch is rebuilt from main.
+      const other = join(dir, "other");
+      execFileSync("git", ["clone", "-q", "-b", branch, origin, other]);
+      git(other, "config", "user.email", "test@example.com");
+      git(other, "config", "user.name", "Test");
+      git(other, "commit", "-q", "--allow-empty", "-m", "Theirs");
+      git(other, "push", "-q", "origin", branch);
+      const theirs = git(other, "rev-parse", "HEAD").trim();
+      git(repo, "branch", "-f", branch, "main");
+      const rebuilt = git(repo, "rev-parse", "main").trim();
+      await expect(g.pushFactoryBranch?.(repo, branch, rebuilt)).rejects.toThrow();
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(theirs);
+    });
+  });
+
   it("reports the repository's top level and common directory", async () => {
     expect(await g.repoInfo(repo)).toEqual({ topLevel: repo, commonDir: join(repo, ".git") });
     await expect(g.repoInfo(dir)).rejects.toThrow(/not inside a Git working tree/);

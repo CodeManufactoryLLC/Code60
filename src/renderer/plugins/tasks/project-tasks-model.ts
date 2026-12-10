@@ -1,4 +1,5 @@
 import {
+  FACTORY_RESTART_COLUMNS,
   type ProjectTask,
   type ProjectTaskColumn,
   type ProjectTaskIdentity,
@@ -302,7 +303,7 @@ export interface TaskMenuItem {
   label: string;
   danger?: boolean;
   disabled?: boolean;
-  kind: "edit" | "place" | "delete";
+  kind: "edit" | "place" | "delete" | "spec";
   status?: ProjectTaskStatus;
   index?: number;
 }
@@ -317,13 +318,30 @@ const REORDER_ITEMS: { kind: ReorderKind; label: string }[] = [
 /**
  * Grouped menu items: [Edit], [Move up, Move down, Move to top, Move to bottom] when the card's
  * column is given (the board), [Move to <status> for every other status], [Delete]. Reorder
- * items that can't apply at the card's position are disabled.
+ * items that can't apply at the card's position are disabled. `locked` names the columns only
+ * the Factory fills: they are not offered as a move. With `writeSpec`, Write spec joins the first
+ * group, disabled while the Factory is working on the task.
  */
 export function taskMenuItems(
   task: ProjectTask,
   columns: readonly ProjectTaskColumn[],
   column?: readonly ProjectTask[],
+  locked: readonly string[] = [],
+  writeSpec = locked.length > 0,
 ): TaskMenuItem[][] {
+  const spec: TaskMenuItem[] = writeSpec
+    ? [
+        {
+          id: `project-task-spec-${task.id}`,
+          label: "Write spec",
+          kind: "spec",
+          ...(locked.includes(task.status) &&
+          !FACTORY_RESTART_COLUMNS.some((id) => id === task.status)
+            ? { disabled: true }
+            : {}),
+        },
+      ]
+    : [];
   const reorder = column
     ? [
         REORDER_ITEMS.map(({ kind, label }): TaskMenuItem => {
@@ -339,10 +357,10 @@ export function taskMenuItems(
       ]
     : [];
   return [
-    [{ id: `project-task-edit-${task.id}`, label: "Edit", kind: "edit" }],
+    [{ id: `project-task-edit-${task.id}`, label: "Edit", kind: "edit" }, ...spec],
     ...reorder,
     columns
-      .filter((entry) => entry.id !== task.status)
+      .filter((entry) => entry.id !== task.status && !locked.includes(entry.id))
       .map((entry) => ({
         id: `project-task-move-${entry.id}-${task.id}`,
         label: `Move to ${entry.name}`,
@@ -359,6 +377,8 @@ export interface TaskActionHandlers {
   edit(task: ProjectTask): void;
   place(task: ProjectTask, status: ProjectTaskStatus, index: number): void;
   remove(task: ProjectTask): void;
+  /** Write spec; absent where the Factory cannot be reached. */
+  spec?(task: ProjectTask): void;
 }
 
 /** A menu action; `places` marks the ones that move the card, so the board can keep its focus. */
@@ -378,8 +398,9 @@ export function taskActions(
   handlers: TaskActionHandlers,
   columns: readonly ProjectTaskColumn[],
   column?: readonly ProjectTask[],
+  locked: readonly string[] = [],
 ): TaskAction[][] {
-  return taskMenuItems(task, columns, column)
+  return taskMenuItems(task, columns, column, locked, locked.length > 0 && !!handlers.spec)
     .filter((group) => group.length > 0)
     .map((group) =>
       group.map((item) => ({
@@ -392,6 +413,7 @@ export function taskActions(
           handlers.close();
           if (item.kind === "edit") handlers.edit(task);
           else if (item.kind === "delete") handlers.remove(task);
+          else if (item.kind === "spec") handlers.spec?.(task);
           else if (item.status && item.index !== undefined)
             handlers.place(task, item.status, item.index);
         },
@@ -454,12 +476,16 @@ export interface ColumnActionHandlers {
   remove(column: ProjectTaskColumn): void;
 }
 
-/** A column's More actions: [Rename], [Move left, Move right], [Delete]. */
+/**
+ * A column's More actions: [Rename], [Move left, Move right], [Delete]. A column the Factory
+ * owns (`locked`) can be moved but not renamed or deleted.
+ */
 export function columnActions(
   column: ProjectTaskColumn,
   columns: readonly ProjectTaskColumn[],
   busy: boolean,
   handlers: ColumnActionHandlers,
+  locked = false,
 ): TaskAction[][] {
   const index = columns.findIndex((entry) => entry.id === column.id);
   const move = (label: string, to: number, allowed: boolean): TaskAction => ({
@@ -473,7 +499,7 @@ export function columnActions(
       {
         id: `project-task-column-rename-${column.id}`,
         label: "Rename",
-        disabled: busy,
+        disabled: busy || locked,
         run: () => handlers.rename(column),
       },
     ],
@@ -486,7 +512,7 @@ export function columnActions(
         id: `project-task-column-delete-${column.id}`,
         label: "Delete",
         danger: true,
-        disabled: busy || columns.length < 2,
+        disabled: busy || locked || columns.length < 2,
         run: () => handlers.remove(column),
       },
     ],

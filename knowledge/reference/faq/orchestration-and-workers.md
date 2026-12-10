@@ -91,7 +91,7 @@ Yes. Code60 has a built-in GitHub connection for the `github.com` repositories o
 - **Token permissions:** A fine-grained token needs read access to **Metadata**, **Pull requests**, **Issues**, and **Checks**. Changes also need write access to **Pull requests**, **Issues**, **Contents**, and **Actions**. A classic token needs the `repo` scope for private repositories.
 - **Token from the environment:** An operator can instead set `CODE60_GITHUB_TOKEN` in the backend environment. Code60 keeps that token in memory only.
 - **Token storage:** The token stays in macOS Keychain or Linux Secret Service, or in backend memory with consent. Code60 sends the token only to `api.github.com`, never to an agent.
-- **Current limits:** Code60 cannot push, open pull requests, review, or label. Code60 does not support GitHub Enterprise Server or more than one GitHub account.
+- **Current limits:** Only a Factory pushes, opens pull requests and merges unasked. Code60 cannot review or label. Code60 does not support GitHub Enterprise Server or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 

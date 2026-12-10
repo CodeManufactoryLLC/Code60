@@ -40,10 +40,21 @@ export class AuthError extends Error {}
 
 /** Provider error messages that mean the credentials are missing or rejected. */
 const AUTH_ERROR =
-  /\b(401|403)\b|unauthori[sz]ed|authentication|invalid[ _-]?(x-)?api[ _-]?key|no api key|api key (is )?(missing|not (set|found|configured))|credentials? (missing|not found)/i;
+  /\b401\b|unauthori[sz]ed|authentication|invalid[ _-]?(x-)?api[ _-]?key|no api key|api key (is )?(missing|not (set|found|configured))|credentials? (missing|not found)/i;
+/** A provider answers 403 for a rejected key, and also when the key is fine but may not spend. */
+const FORBIDDEN = /\b403\b/;
+/** Refusals over money or allowance. Signing in again does not help with these. */
+const SPEND_REFUSAL =
+  /budget|quota|\bcredits?\b|billing|payment|insufficient (funds|balance)|\blimit\b/i;
 
-function isAuthErrorMessage(message: string | undefined): boolean {
-  return !!message && AUTH_ERROR.test(message);
+/**
+ * Whether a provider's error means the person must sign in again. A 403 about a budget, a
+ * limit or credits does not: it is shown as the provider wrote it, so the person can see what
+ * to fix.
+ */
+export function isAuthErrorMessage(message: string | undefined): boolean {
+  if (!message) return false;
+  return AUTH_ERROR.test(message) || (FORBIDDEN.test(message) && !SPEND_REFUSAL.test(message));
 }
 
 /**

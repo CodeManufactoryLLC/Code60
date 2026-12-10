@@ -1,0 +1,118 @@
+import type { FactoryReview, FactoryReviewInput, specPlanWorkflow } from "../../../bridge/index.js";
+
+/**
+ * Where a Factory build stands. `waiting` means the workflow wants an answer from a person, which
+ * the Factory never gives (SEC-2.3.3). `missing` means no record of the workflow was found.
+ */
+export type FactoryBuildState =
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "missing";
+
+/** Everything a build is started with. The Factory takes each value from its own saved state. */
+export interface FactoryBuildStart {
+  workflowId: string;
+  taskId: string;
+  specId: string;
+  specRevision: number;
+  name: string;
+  /** The project's repository root. */
+  repository: string;
+  baseBranch: string;
+  branch: string;
+  tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
+  autoApprove: boolean;
+  /** Minutes of running time before the workflow stops itself (SEC-2.3.4). */
+  maxMinutes: number;
+}
+
+/**
+ * The workflows a Factory builds with (KB-ARCH-019). The gateway provides it once the workflow
+ * service exists; until then the Factory starts nothing.
+ */
+export interface FactoryBuilds {
+  /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
+  start(input: FactoryBuildStart): Promise<"started" | "busy">;
+  state(workflowId: string): Promise<FactoryBuildState>;
+  cancel(workflowId: string): Promise<void>;
+  /**
+   * Commits what the ended workflow left in its worktree, pushes the tip of `branch` to `target`
+   * on `origin`, and returns the commit (SEC-4.5.11). Throws with words for the person.
+   */
+  push(input: FactoryPush): Promise<string>;
+  /** Asks GitHub once for the build's pull request (SEC-4.5.4). Never throws. */
+  openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
+  /** Everything `workflowId` holds against the commit the build `from` started at. */
+  diff(
+    workflowId: string,
+    from: string,
+  ): Promise<{ text: string; truncated: boolean; head: string }>;
+  /** One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person. */
+  review(input: FactoryReviewInput): Promise<FactoryReview>;
+  /** Posts one comment on the pull request the Factory opened, once. Never throws. */
+  comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
+  /** Every path `commit` changes against the commit the build `from` started at. */
+  paths(workflowId: string, from: string, commit: string): Promise<string[]>;
+  /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
+  pull(repository: string, number: number): Promise<FactoryPullRead>;
+  /**
+   * Asks GitHub once to merge the pull request at exactly `head`, or to queue it (SEC-4.5.12).
+   * `refused`: it was not ready, so nothing was sent. Never throws.
+   */
+  merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
+  /** The checks of one commit. Throws when GitHub cannot be read. */
+  checks(repository: string, commit: string): Promise<FactoryChecks>;
+  /**
+   * Removes the worktrees and local branches the task's builds left on this computer, once its
+   * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
+   */
+  tidy(taskId: string): Promise<void>;
+}
+
+/** All checks of a commit together: `none` when nothing reported on it. */
+export type FactoryChecks = "success" | "failure" | "pending" | "none";
+
+export interface FactoryPullRead {
+  state: "open" | "closed" | "merged";
+  head: string;
+  inQueue: boolean;
+  mergeCommit: string | null;
+  checks: FactoryChecks;
+}
+
+export interface FactoryMerge {
+  number: number;
+  head: string;
+  method: "merge" | "squash" | "rebase";
+  requireChecks: boolean;
+}
+
+export type FactoryMergeOutcome =
+  | { outcome: "merged" | "queued" }
+  | { outcome: "refused" | "failed" | "unknown"; reason: string };
+
+export interface FactoryPush {
+  repository: string;
+  workflowId: string;
+  /** The local branch of that workflow. */
+  branch: string;
+  /** The task's branch on `origin`. */
+  target: string;
+  message: string;
+}
+
+/** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.3.5). */
+export interface FactoryPull {
+  head: string;
+  base: string;
+  title: string;
+  body: string;
+}
+
+/** `unknown`: GitHub did not answer, so the pull request may or may not exist. */
+export type FactoryPullOutcome =
+  | { outcome: "done"; repository: string; number: number }
+  | { outcome: "failed" | "unknown"; reason: string };

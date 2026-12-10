@@ -547,6 +547,44 @@ describe("WorkflowEngine", () => {
     );
   });
 
+  it("denies instead of asking when nobody attends the workflow (SEC-2.3.3)", async () => {
+    const answers: string[] = [];
+    const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+      if (prompt.startsWith("Implement")) {
+        answers.push(
+          await askPermission({
+            toolCallId: "p-unattended",
+            title: "Run linter",
+            kind: "execute",
+            options: [{ optionId: "allow-1", name: "Allow", kind: "allow_once" }],
+          }),
+        );
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "went on" }) });
+      } else {
+        emit({
+          type: "message",
+          text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+        });
+      }
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "perm-unattended",
+      autoApprove: false,
+      unattended: true,
+      tasks: [{ name: "Unattended task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    expect(answers).toEqual(["deny"]);
+    // The workflow never showed a decision for a person to answer.
+    expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
+  });
+
   describe("on run records (KB-ARCH-013 section 2.3)", () => {
     const reply = (emit: TurnContext["emit"], prompt: string, summary = "ok") =>
       emit({
