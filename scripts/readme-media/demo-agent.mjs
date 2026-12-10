@@ -4,7 +4,7 @@
 // script), a spec written one step per turn, and a staged workflow whose first check fails and is
 // repaired. It never calls a model and never leaves its working folder. Not used by tests; see
 // capture.spec.ts.
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
@@ -23,12 +23,6 @@ const option = (name) => {
 };
 const pace = Number(option("--pace") ?? process.env.CODE60_DEMO_PACE ?? "2");
 const project = option("--project");
-/** With --log <file>, notes each session and prompt, for debugging a capture. */
-const logFile = option("--log");
-const note = (value) =>
-  logFile && appendFileSync(logFile, `${new Date().toISOString()} ${value}\n`);
-process.on("uncaughtException", (error) => note(`crash ${error.stack}`));
-process.on("unhandledRejection", (error) => note(`rejection ${error?.stack ?? error}`));
 
 let cwd = process.cwd();
 let gateway = {};
@@ -124,10 +118,6 @@ agent({ name: "demo-agent" })
   .onRequest(methods.agent.session.new, async ({ params, client }) => {
     cwd = params.cwd;
     const servers = params.mcpServers ?? [];
-    note(`session ${params.cwd} servers=${servers.map((server) => server.name).join(",")}`);
-    note(
-      `shapes ${JSON.stringify(servers.map((server) => ({ ...server, env: (server.env ?? []).map((entry) => entry.name), headers: (server.headers ?? []).map((entry) => entry.name) })))}`,
-    );
     const script = servers.find((server) => server.name === SCRIPT_SERVER);
     scriptServer = script ? envOf(script) : undefined;
     gateway = envOf(
@@ -150,7 +140,6 @@ agent({ name: "demo-agent" })
     const sessionId = params.sessionId;
     const text = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
     const request = text.split("--- User request ---\n").at(-1) ?? "";
-    note(`prompt ${JSON.stringify(text.slice(-300))}`);
     const update = (value) =>
       client.notify(methods.client.session.update, { sessionId, update: value });
     const say = (value) =>
@@ -333,10 +322,7 @@ agent({ name: "demo-agent" })
             _meta: { claudeCode: { toolName: `mcp__${SCRIPT_SERVER}__code60_execute` } },
           });
           // The run itself goes through Code60, which records each tool call the script makes.
-          await connectorCall(scriptServer, "code60_execute", { code }).then(
-            (result) => note(`script ${JSON.stringify(result).slice(0, 600)}`),
-            (error) => note(`script failed ${error.message}`),
-          );
+          await connectorCall(scriptServer, "code60_execute", { code }).catch(() => undefined);
           await sleep((step.script.ms ?? 500) * pace);
           await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
         }

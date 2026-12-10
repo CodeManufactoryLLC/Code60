@@ -235,7 +235,6 @@ test("README capture", async ({ browser }) => {
             join(root, DEMO_PROJECT),
             "--pace",
             PACE,
-            ...(DEBUG ? ["--log", join(OUTPUT, "agent.log")] : []),
           ],
         },
       },
