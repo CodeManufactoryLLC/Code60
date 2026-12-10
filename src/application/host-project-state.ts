@@ -13,6 +13,7 @@ import type { ChatStore } from "./chat-store.js";
 import type { ConversationCoordinator } from "./conversation-coordinator.js";
 import type { ConversationReplies } from "./conversation-replies.js";
 import type { GitSetup } from "./git-setup.js";
+import type { MessageQueueState } from "./message-queue.js";
 import type { ProjectHost, ProjectRuntime } from "./project-host.js";
 import type { ReviewStore } from "./reviews.js";
 
@@ -57,6 +58,8 @@ export interface ProjectState {
   planDeliveryChanged: boolean;
   reviewCaptures: Map<string, boolean>;
   conversations: ConversationCoordinator;
+  /** Human replies waiting for each project worker's turn to end, by run ID. */
+  workerQueues: Map<string, MessageQueueState>;
   launchEpoch: number;
   detailRevision: number;
 }

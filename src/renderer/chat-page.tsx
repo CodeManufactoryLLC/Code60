@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import {
   type ApplicationClient,
   asSentence,
+  type ChatDelivery,
   type Command,
   type DesktopRun,
   isSignInRequired,
   type OrchestrationChat,
+  type QueuedMessage,
   type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
@@ -36,6 +38,7 @@ import { errorMessage } from "./error-message.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
+import { QueuedMessages } from "./queued-messages.js";
 import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
@@ -155,6 +158,9 @@ export function ChatPage({
     !run.stopping &&
     !run.modeChanging;
   const ended = run && !["queued", "running", "waiting", "idle"].includes(run.status);
+  // A turn is running: a new message waits in the backend queue or interrupts the turn.
+  const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
+  const queued = chat?.queued ?? [];
   const initialized = Boolean(
     available && run && (run.turns > 0 || run.status === "idle" || chat?.restored || ended),
   );
@@ -303,9 +309,9 @@ export function ChatPage({
     }
     setFileNotices(notices);
   }
-  async function send(submitted: string) {
+  async function send(submitted: string, delivery?: ChatDelivery) {
     if (busy || !run || (!submitted.trim() && !draftState.attachments.length)) return false;
-    if (!ready) {
+    if (!ready && !turnRunning) {
       if (connecting && !chat?.restored) setQueuedSend(submitted);
       return false;
     }
@@ -313,16 +319,21 @@ export function ChatPage({
     const sent = draftState.sent();
     const text = sent.text.trim() === submitted ? sent.text : submitted;
     const command = relay ? undefined : invokedCommand(commands, text);
-    echo.begin(text);
-    setFollow((count) => count + 1);
+    // A queued message is not a prompt yet: it shows in the queue tray, never as a sent bubble.
+    const queueing = turnRunning && delivery !== "interrupt";
+    if (!queueing) {
+      echo.begin(text);
+      setFollow((count) => count + 1);
+    }
     const accepted = await action({
       type: "send",
       id: run.id,
       text,
       ...attachmentFields(sent.attachments),
       ...(command ? { command: command.name } : {}),
+      ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
-    echo.settle(accepted);
+    if (!queueing) echo.settle(accepted);
     if (accepted) {
       draftState.clear(sent);
       setFileNotices([]);
@@ -366,10 +377,21 @@ export function ChatPage({
         replacesDraft: !!sent.text || sent.attachments.length > 0,
       },
       (result) => {
+        if (result.type !== "rewound") return;
         if (!draftState.restore(sent, result.text, result.references, result.files))
           setError("Undo finished, but a newer draft was preserved.");
       },
     );
+  }
+  function editQueued(item: QueuedMessage) {
+    if (!run) return;
+    const sent = draftState.sent();
+    void action({ type: "edit-queued", id: run.id, itemId: item.id }, (result) => {
+      if (result.type !== "queue-edited") return;
+      const { text, references, files } = result.item;
+      if (!draftState.restore(sent, text, references, files))
+        setError(`A newer draft was kept. The queued message you took out was: ${text}`);
+    });
   }
   const switchTargetId = run?.id ?? (relay ? chat?.conversationId : undefined);
   const providerEditable =
@@ -412,8 +434,27 @@ export function ChatPage({
   const unknownCommand = !relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft);
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
-    queuedSend || draftState.attachments.length > 0 || fileNotices.length > 0 || unknownCommand ? (
+    queued.length ||
+    queuedSend ||
+    draftState.attachments.length > 0 ||
+    fileNotices.length > 0 ||
+    unknownCommand ? (
       <>
+        {run && (
+          <QueuedMessages
+            items={queued}
+            held={!!chat?.queueHeld}
+            disabled={busy || !available}
+            draftDirty={!!draft.trim() || draftState.attachments.length > 0}
+            onEdit={editQueued}
+            onRemove={(item) => void action({ type: "remove-queued", id: run.id, itemId: item.id })}
+            onSendNow={(item) =>
+              void action({ type: "send-queued-now", id: run.id, itemId: item.id })
+            }
+            onClear={() => void action({ type: "clear-queue", id: run.id })}
+            onResume={() => void action({ type: "resume-queue", id: run.id })}
+          />
+        )}
         {queuedSend && (
           <p className="composer-connecting-status" role="status">
             Your message will send once connected.{" "}
@@ -455,10 +496,10 @@ export function ChatPage({
           <Button
             type="button"
             className="chat-attachments-send"
-            disabled={!available || !run || busy || !ready}
-            onClick={() => void send("")}
+            disabled={!available || !run || busy || (!ready && !turnRunning)}
+            onClick={() => void send("", turnRunning ? "queue" : undefined)}
           >
-            Send attachments
+            {turnRunning ? "Queue attachments" : "Send attachments"}
           </Button>
         )}
         {unknownCommand && (
@@ -668,7 +709,13 @@ export function ChatPage({
           label="Message to orchestrator"
           draft={draft}
           focus={composerFocus || undefined}
-          canSend={!!available && !!run && !busy && (!!ready || (!!connecting && !chat?.restored))}
+          canSend={
+            !!available &&
+            !!run &&
+            !busy &&
+            (!!ready || turnRunning || (!!connecting && !chat?.restored))
+          }
+          busy={turnRunning}
           disabled={!available || !run || pending === "undo-request"}
           commands={relay ? undefined : commands}
           onEdit={draftState.edit}

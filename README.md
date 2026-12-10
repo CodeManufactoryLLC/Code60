@@ -122,7 +122,7 @@ Unsigned desktop previews for macOS, Windows and Linux are attached to each [Git
 <details>
 <summary><b>Chat and Relay</b></summary>
 
-Relay, project chats, custom assistants and interactive workers share one chat window: the conversation in order, one "Worked for" summary per turn that expands to the agent's steps, and the live status as the last row. Errors, warnings and approvals appear in the conversation, and the composer stays at the bottom. Enter sends and Shift+Enter adds a line. Stop acts on the current conversation. You can switch chats while a turn is running and return to its messages, draft and pending approvals.
+Relay, project chats, custom assistants and interactive workers share one chat window: the conversation in order, one "Worked for" summary per turn that expands to the agent's steps, and the live status as the last row. Errors, warnings and approvals appear in the conversation, and the composer stays at the bottom. Enter sends and Shift+Enter adds a line. Stop acts on the current conversation. While a turn runs you can keep typing: Enter queues the message (Queue) and Cmd+Enter, or Ctrl+Enter on Windows and Linux, stops the turn and sends it (Send now). Queued messages wait above the draft, send one per turn and can be edited, removed, sent now or cleared. After Stop or a restart the queue is held until you resume it or send a new message. You can switch chats while a turn is running and return to its messages, draft and pending approvals.
 
 In a project chat, type `/` or `$` to browse commands. Select a suggestion and add arguments, or type the full `$name` directly. Use the adjacent Files and Changes panels to attach code.
 
