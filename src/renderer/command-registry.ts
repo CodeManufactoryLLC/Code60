@@ -300,7 +300,11 @@ export function desktopOnly(keys: string): boolean {
  * complete but not rebindable (plan principle 7).
  */
 export const widgetKeys: readonly { keys: string; action: string }[] = [
-  { keys: "Enter", action: "Send a message, or open the focused row" },
+  { keys: "Enter", action: "Send a message (queue it while a turn runs), or open the focused row" },
+  {
+    keys: "Cmd+Enter or Ctrl+Enter",
+    action: "While a turn runs, stop it and send the message now",
+  },
   { keys: "Shift+Enter", action: "Start a new line in the message box" },
   { keys: "Escape", action: "Close a dialog, menu or pending shortcut" },
   { keys: "Arrow keys", action: "Move through lists, menus and tabs" },

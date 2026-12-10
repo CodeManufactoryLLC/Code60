@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type {
   ApplicationClient,
-  ChatUndoResult,
   OrchestrationChatAction,
+  OrchestrationChatResult,
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
@@ -43,7 +43,7 @@ export class OrchestratorActions extends ScopeLifetime {
   };
   action = async (
     request: OrchestrationChatAction,
-    receive?: (result: ChatUndoResult) => void,
+    receive?: (result: NonNullable<OrchestrationChatResult>) => void,
   ): Promise<boolean> => {
     const current = this.capture();
     if (!this.enabled || !current() || this.state.pending !== null) return false;
