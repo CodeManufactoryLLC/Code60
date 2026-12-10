@@ -25,6 +25,7 @@ import type {
 } from "../core/index.js";
 import { diagnosticText, hostPlatform } from "../platform/index.js";
 import { CODEBASE_LIMITS, detectCodeLanguage, isIndexableCodeFile } from "../search/index.js";
+import { CodeModeService, codeModeEnabled, type ScriptTool } from "./code-mode-service.js";
 import {
   CODEBASE_CHUNKER_IDENTITY,
   CODEBASE_MODEL_IDENTITY,
@@ -358,6 +359,8 @@ export class CodebaseIndexService {
   private lastProgressNotify = 0;
   private refreshTimer: ReturnType<typeof setInterval> | undefined;
   private closed = false;
+
+  private codeMode: CodeModeService | undefined;
 
   constructor(
     stateRoot: string,
@@ -1102,6 +1105,36 @@ export class CodebaseIndexService {
         close: () => exposed.revoke(),
       };
     };
+  }
+
+  /**
+   * The same read-only tools as `sessionResources`, bound to `repositoryPath`, in the form a
+   * Code Mode script calls them (`KB-ARCH-018`).
+   */
+  scriptTools(repositoryPath: string): ScriptTool[] {
+    this.trackRepository(repositoryPath);
+    return codebaseSearchToolsForRole("bound").map((tool) => ({
+      server: CODEBASE_SEARCH_SERVER_NAME,
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      call: (args, signal) => this.callTool("bound", tool.name, args, repositoryPath, signal),
+    }));
+  }
+
+  /**
+   * What a worker session receives. With the Code Mode experiment on, the worker gets the script
+   * server in place of the direct `code60-code` server; otherwise this is `sessionResources`.
+   * Workflow and scheduled sessions keep calling `sessionResources` and never get Code Mode.
+   */
+  workerResources(
+    repositoryPath: string,
+    expose: McpRuntimePorts["expose"] | undefined,
+    env: Readonly<Record<string, string | undefined>>,
+  ): SessionResourceFactory | undefined {
+    if (!codeModeEnabled(env)) return this.sessionResources(repositoryPath, expose);
+    this.codeMode ??= new CodeModeService();
+    return this.codeMode.sessionResources(() => this.scriptTools(repositoryPath), expose);
   }
 
   async close(): Promise<void> {
