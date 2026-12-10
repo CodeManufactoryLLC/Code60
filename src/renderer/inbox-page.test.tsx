@@ -98,6 +98,38 @@ describe("InboxPage", () => {
     expect(html.indexOf("Needs you")).toBeLessThan(html.indexOf("For your info"));
   });
 
+  it("shows a script approval's script and what the answer covers", () => {
+    const [chat] = snapshot.chats;
+    const pending = chat?.run?.pending[0];
+    if (!chat?.run || !pending) throw new Error("expected the pending approval");
+    const scripted = {
+      ...snapshot,
+      chats: [
+        {
+          ...chat,
+          run: {
+            ...chat.run,
+            pending: [{ ...pending, kind: "other", script: "return await tools.docs__query({})" }],
+          },
+        } as unknown as OrchestrationChat,
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <InboxPage
+        api={api}
+        snapshot={scripted}
+        alerts={alertsState([approvalAlert])}
+        active
+        onOpenAlert={() => {}}
+        initialSelected={approvalAlert.id}
+      />,
+    );
+    expect(html).toContain("Approval needed / script and every tool call it makes");
+    expect(html).toContain("return await tools.docs__query({})");
+    expect(html).not.toContain("npm test -- --run");
+    expect(html).toContain(">Allow once</button>");
+  });
+
   it("falls back to the stored detail when the approval is no longer live", () => {
     const html = renderToStaticMarkup(
       <InboxPage

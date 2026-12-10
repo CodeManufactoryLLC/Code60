@@ -248,6 +248,58 @@ describe("tools and permissions", () => {
     expect(h.ofType("tool_call_update").some((u) => u.status === "failed")).toBe(true);
   });
 
+  it("asks before a Code60 script runs, with the script, and says what a standing yes covers", async () => {
+    h = await createHarness({ permissionPolicy: "ask", permission: "reject" });
+    const fixture = join(import.meta.dirname, "fixtures", "echo-mcp.mjs");
+    const server = (name: string, tool: string) => ({
+      name,
+      command: process.execPath,
+      args: [fixture, tool],
+      env: [],
+    });
+    const created = (await h.agent.request("session/new", {
+      cwd: h.dir,
+      mcpServers: [server(CODE60_SCRIPT_SERVER, "code60_execute"), server("echo", "say")],
+    })) as { sessionId: string };
+    // pi writes a server's name with underscores in the tool name the model calls.
+    const execute = "mcp__code60_script__code60_execute";
+    const code = "return await tools.docs__query({})";
+    // The fixture tool needs `text`; a script call only carries `code`.
+    const input = { code, text: "unused" };
+    h.faux.setResponses([
+      // Another server's tool runs without asking, as it did before.
+      fauxAssistantMessage([fauxToolCall("mcp__echo__say", { text: "hello" })]),
+      fauxAssistantMessage([fauxToolCall(execute, input)]),
+      fauxAssistantMessage("ok, skipped"),
+    ]);
+    await h.agent.request("session/prompt", {
+      sessionId: created.sessionId,
+      prompt: [{ type: "text", text: "look it up" }],
+    });
+    await tick();
+    expect(h.permissionRequests).toHaveLength(1);
+    const request = h.permissionRequests[0]!;
+    expect(request.toolCall).toMatchObject({
+      rawInput: input,
+      name: execute,
+    });
+    expect(request.options.find((option) => option.kind === "allow_always")?.name).toBe(
+      "Always allow scripts in this session, including every tool call they make",
+    );
+    // The rejected script never ran; the other server's tool did.
+    const mine = h.updates
+      .filter((u) => u.sessionId === created.sessionId)
+      .map((u) => u.update as any);
+    const ended = mine.filter((u) => u.sessionUpdate === "tool_call_update");
+    expect(ended.filter((u) => u.status === "completed").map((u) => u.name)).toEqual([
+      "mcp__echo__say",
+    ]);
+    expect(ended.some((u) => u.status === "failed" && u.name?.endsWith("code60_execute"))).toBe(
+      true,
+    );
+    await h.agent.request("session/close", { sessionId: created.sessionId });
+  });
+
   it("does not ask for read-only tools", async () => {
     h = await createHarness({ permissionPolicy: "ask" });
     writeFileSync(join(h.dir, "a.txt"), "content");

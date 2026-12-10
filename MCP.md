@@ -189,8 +189,13 @@ order, including after a failure. A failed call throws inside the script; nothin
 is run a second time. Disconnecting a connector, a failed connection or revoked
 credentials withdraw that connector's tools from scripts at once, and Reconnect
 works as before. Approving `code60_execute` approves the whole script; its inner
-calls are not asked about one by one. The rules are `SEC-4.6.*` in
-[SECURITY.md](SECURITY.md).
+calls are not asked about one by one. When Code60 asks a person, the request shows
+the script in full, in the chat and in the Inbox, under a heading that says the
+answer covers every tool call the script makes. The script is held in memory for
+that request only: after a restart a request that is still waiting shows the
+tool's name instead. The Code60 Agent asks before each script unless its
+permission policy is `auto`; its other connector tools run without asking, as
+before. The rules are `SEC-4.6.*` in [SECURITY.md](SECURITY.md).
 
 ## Credentials and trust
 

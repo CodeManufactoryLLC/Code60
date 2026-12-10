@@ -1,6 +1,6 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
-import { ACP_PROTOCOL_VERSIONS } from "../contracts/index.js";
+import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS } from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -737,6 +737,83 @@ it("inherits known toolCall kind and honors cleared MCP attribution on requestPe
     await expect.poll(() => seen.length).toBe(2);
     expect(seen[0]).toEqual({ toolCallId: "exec-1", kind: "execute", mcp: undefined });
     expect(seen[1]).toEqual({ toolCallId: "mcp-1", kind: "fetch", mcp: undefined });
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("carries a Code Mode script on its permission request and on nothing else", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const seen: Array<{ toolCallId: string; script: string | undefined }> = [];
+  const updates: AgentUpdate[] = [];
+  session.onUpdate((update) => updates.push(update));
+  session.onPermission(async (request) => {
+    seen.push({ toolCallId: request.toolCallId, script: request.script });
+    return "deny";
+  });
+  const options = [{ optionId: "deny", name: "Deny", kind: "reject_once" as const }];
+  const execute = { name: "mcp__code60-script__code60_execute" } as Record<string, unknown>;
+  try {
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "script-1",
+      title: "code60_execute",
+      kind: "other",
+      rawInput: { code: "return await tools.docs__query({})" },
+      ...execute,
+    });
+    // A later update without arguments keeps the script the call announced.
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "script-1",
+      status: "in_progress",
+    });
+    await agent.requestPermission(301, { toolCall: { toolCallId: "script-1" }, options });
+    // A request that names its own script is believed over the earlier announcement.
+    await agent.requestPermission(302, {
+      toolCall: { toolCallId: "script-1", rawInput: { code: "return 2" } },
+      options,
+    });
+    // Longer than a script may be: only the part the sandbox would accept is carried.
+    await agent.requestPermission(303, {
+      toolCall: {
+        toolCallId: "script-2",
+        rawInput: { code: "x".repeat(CODE_MODE_LIMITS.scriptBytes + 5) },
+        ...execute,
+      },
+      options,
+    });
+    // No other tool's arguments are carried, whatever they are called.
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "other-1",
+      title: "Docs query",
+      kind: "fetch",
+      rawInput: { code: "not a script" },
+      ...({ name: "mcp__docs__query" } as Record<string, unknown>),
+    });
+    await agent.requestPermission(304, {
+      toolCall: { toolCallId: "other-1", rawInput: { code: "not a script" } },
+      options,
+    });
+    await agent.requestPermission(305, {
+      toolCall: { toolCallId: "script-3", rawInput: { code: 7 }, ...execute },
+      options,
+    });
+    await expect.poll(() => seen.length).toBe(5);
+    expect(seen).toEqual([
+      { toolCallId: "script-1", script: "return await tools.docs__query({})" },
+      { toolCallId: "script-1", script: "return 2" },
+      { toolCallId: "script-2", script: "x".repeat(CODE_MODE_LIMITS.scriptBytes) },
+      { toolCallId: "other-1", script: undefined },
+      { toolCallId: "script-3", script: undefined },
+    ]);
+    // The typed updates that become run events never hold the script.
+    const calls = updates.filter((update) => update.type === "toolCall");
+    expect(calls.length).toBeGreaterThan(0);
+    expect(JSON.stringify(calls)).not.toContain("tools.docs__query");
   } finally {
     session.close();
     agent.close();

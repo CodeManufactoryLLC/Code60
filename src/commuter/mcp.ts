@@ -61,6 +61,15 @@ export function acpMcpServersExtension(servers: readonly acp.McpServer[]): Exten
 export const CODE60_SCRIPT_SERVER = "code60-script";
 
 /**
+ * Whether a pi tool name is the script tool of Code60's script server (`code60_execute`). A
+ * script can call every tool its session holds, so the permission gate asks before one runs, as
+ * it does for a command. pi writes the server's name with underscores in a tool name.
+ */
+export const isCode60ScriptTool = (toolName: string): boolean =>
+  toolName.replaceAll("-", "_") ===
+  `mcp__${CODE60_SCRIPT_SERVER.replaceAll("-", "_")}__code60_execute`;
+
+/**
  * Whether the ACP client gave this session Code60's script server. Such a session already has
  * one tool that runs scripts, so pi's own is left out: a model offered two would have to choose
  * between them, and a person's own pi servers would hide behind the second one.

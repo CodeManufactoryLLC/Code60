@@ -1,4 +1,5 @@
-// Minimal stdio MCP server for tests: one tool, `say`, that echoes its `text` argument.
+// Minimal stdio MCP server for tests: one tool that echoes its `text` argument. The tool is `say`
+// unless a name is given as the first argument.
 import { createInterface } from "node:readline";
 
 const send = (msg) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
@@ -23,7 +24,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         result: {
           tools: [
             {
-              name: "say",
+              name: process.argv[2] ?? "say",
               description: "Echo the text back",
               inputSchema: {
                 type: "object",
