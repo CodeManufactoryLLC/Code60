@@ -36,6 +36,24 @@ it("retains native submit, disabled, ref and source escaping while Carbon owns p
   expect(html).not.toContain("nb:");
 });
 
+it("renders text actions without a variant as borderless links, never outlined tertiary buttons", () => {
+  const html = renderToStaticMarkup(
+    <section>
+      <Button className="file-open-link">Open Files</Button>
+      <Button variant="neutral">Apply</Button>
+      <Button variant="secondary">Cancel</Button>
+      <Button className="icon-button" aria-label="Close" />
+    </section>,
+  );
+  expect(html).not.toContain("cds--btn--tertiary");
+  const link = (label: string) =>
+    new RegExp(`class="(?=[^"]*cds--btn--ghost)(?=[^"]*carbon-link-button)[^"]*"[^>]*>${label}<`);
+  expect(html).toMatch(link("Open Files"));
+  expect(html).toMatch(link("Apply"));
+  expect(html).toMatch(/class="[^"]*cds--btn--secondary[^"]*"[^>]*>Cancel</);
+  expect(html.match(/carbon-link-button/g)).toHaveLength(2);
+});
+
 it("preserves a retained region's landmark, refs, inertness and hidden state without nested frames", () => {
   const html = renderToStaticMarkup(
     <Surface as="aside" id="files" aria-label="Files panel" inert hidden>

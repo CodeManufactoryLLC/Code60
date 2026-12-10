@@ -94,7 +94,8 @@ export function AutomationTemplateFill({
         <div>
           <Button
             type="button"
-            kind="tertiary"
+            kind="ghost"
+            className="carbon-link-button"
             size="md"
             disabled={disabled}
             onClick={() => {

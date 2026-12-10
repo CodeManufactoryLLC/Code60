@@ -1358,30 +1358,30 @@ export function UsagePage({
             <section className="usage-section" aria-label="Export usage report">
               <div className="usage-export-grid">
                 <Button
-                  kind="tertiary"
-                  className="usage-export-button"
+                  kind="ghost"
+                  className="usage-export-button carbon-link-button"
                   disabled={exporting !== null}
                   onClick={() => void handleExport("markdown")}
                 >
-                  <Download size={24} aria-hidden="true" />
+                  <Download size={16} aria-hidden="true" />
                   <span>{exporting === "markdown" ? "Exporting…" : "Markdown"}</span>
                 </Button>
                 <Button
-                  kind="tertiary"
-                  className="usage-export-button"
+                  kind="ghost"
+                  className="usage-export-button carbon-link-button"
                   disabled={exporting !== null}
                   onClick={() => void handleExport("json")}
                 >
-                  <Download size={24} aria-hidden="true" />
+                  <Download size={16} aria-hidden="true" />
                   <span>{exporting === "json" ? "Exporting…" : "JSON"}</span>
                 </Button>
                 <Button
-                  kind="tertiary"
-                  className="usage-export-button"
+                  kind="ghost"
+                  className="usage-export-button carbon-link-button"
                   disabled={exporting !== null}
                   onClick={() => void handleExport("csv")}
                 >
-                  <Download size={24} aria-hidden="true" />
+                  <Download size={16} aria-hidden="true" />
                   <span>{exporting === "csv" ? "Exporting…" : "CSV"}</span>
                 </Button>
               </div>

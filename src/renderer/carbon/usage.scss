@@ -46,18 +46,11 @@
       gap: space.$spacing-05;
     }
 
+    // Export formats are download links: a glyph before the format name.
     .usage-export-button {
       display: inline-flex;
-      flex-direction: column;
       align-items: center;
-      justify-content: center;
       gap: space.$spacing-03;
-      inline-size: 7.5rem;
-      block-size: 7.5rem;
-      min-inline-size: 7.5rem;
-      min-block-size: 7.5rem;
-      padding: space.$spacing-04;
-      text-align: center;
     }
 
     .usage-section {
