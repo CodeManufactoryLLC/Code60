@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A scripted ACP agent for README screenshots. It plays a believable Relay run on the demo
-// project from demo-project.mjs: a three-task plan, then one worker per accepted task that
+// project from demo-content.mjs: a three-task plan, then one worker per accepted task that
 // streams tool calls and writes real files. It never calls a model and never leaves its
 // worktree. Not used by tests; see capture.spec.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,11 +10,14 @@ import { agent, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprot
 import { DEMO_REQUEST, WORKER_SCRIPTS } from "./demo-content.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const pace = Number(process.env.CODE60_DEMO_PACE ?? "2");
+const option = (name) => {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+};
+const pace = Number(option("--pace") ?? process.env.CODE60_DEMO_PACE ?? "2");
+const project = option("--project");
 
 let cwd = process.cwd();
-const projectIndex = process.argv.indexOf("--project");
-const project = projectIndex >= 0 ? process.argv[projectIndex + 1] : undefined;
 let gateway = {};
 let planId;
 let checked = 0;
@@ -32,6 +35,12 @@ const tool = async (name, args = {}) => {
   if (!response.ok) throw new Error(result.error);
   return result.result;
 };
+
+/** Fixed token counts per turn, reported the standard ACP way, so Mission Control has spend to plot. */
+const done = (inputTokens, outputTokens) => ({
+  stopReason: "end_turn",
+  usage: { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens },
+});
 
 let model = "balanced";
 const configOptions = () => [
@@ -82,7 +91,7 @@ agent({ name: "demo-agent" })
 
     if (text.includes("Write a descriptive chat title")) {
       await say("API rate limits");
-      return { stopReason: "end_turn" };
+      return done(900, 12);
     }
 
     if (request.trim() === DEMO_REQUEST && gateway.CODE60_MCP_GATEWAY_URL) {
@@ -105,7 +114,7 @@ agent({ name: "demo-agent" })
       await say(
         "I drafted a three-part plan: the limiter itself, its tests and the API guide. Each part runs in its own worktree, so they cannot collide. Accept the plan to start.",
       );
-      return { stopReason: "end_turn" };
+      return done(18_400, 1_150);
     }
 
     if (planId && text.includes("Human accepted plan ")) {
@@ -124,7 +133,7 @@ agent({ name: "demo-agent" })
         });
       }
       await say("Dispatched three workers. I will check each result against the plan.");
-      return { stopReason: "end_turn" };
+      return done(21_000, 420);
     }
 
     const worker = WORKER_SCRIPTS.findIndex((script) => request.trim() === script.task);
@@ -158,7 +167,7 @@ agent({ name: "demo-agent" })
         }
         if (step.sleep) await sleep(step.sleep * pace);
       }
-      return { stopReason: "end_turn" };
+      return done(42_000 + 9_000 * worker, 3_800);
     }
 
     if (planId && checked < WORKER_SCRIPTS.length) {
@@ -181,9 +190,9 @@ agent({ name: "demo-agent" })
           ? `Checked ${checked} of ${WORKER_SCRIPTS.length}: ${WORKER_SCRIPTS[checked - 1].checked}`
           : "All three tasks are done and checked. Open the changes to review them, then choose Apply to project.",
       );
-      return { stopReason: "end_turn" };
+      return done(24_000 + 2_000 * checked, 600);
     }
     await say("Tell me what you would like to change, and I will propose a plan first.");
-    return { stopReason: "end_turn" };
+    return done(1_200, 40);
   })
   .connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
