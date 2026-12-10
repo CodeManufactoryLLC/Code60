@@ -159,8 +159,8 @@ export class ApplicationHost {
   private readonly githubService: GithubService;
   /** Apps → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
-  codebaseSessionResources = (path: string) =>
-    this.codebase.sessionResources(path, this.storage.mcpRuntime?.expose);
+  codebaseSessionResources = (repositoryPath: string) =>
+    this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;
@@ -573,7 +573,6 @@ export class ApplicationHost {
         ),
       ),
       this.authentication,
-      env,
     );
     this.mcpOperations = new McpOperations(this.mcp, this.connectors, this.authentication, {
       serialize: (operation) =>
@@ -640,7 +639,7 @@ export class ApplicationHost {
             }, warning);
           },
           this.codebase,
-          (cwd) => this.codebase.workerResources(cwd, this.connectors),
+          (cwd) => this.codebase.workerResources(cwd, this.storage.mcpRuntime?.expose, this.env),
         )
       : undefined;
     this.rag = new RagService(modelRoot, storage.ragExecutor);
@@ -1044,7 +1043,8 @@ export class ApplicationHost {
       },
       revision: () => this.revision,
       connectorResources: (role, root) => this.connectorResources(role, root),
-      codebaseSessionResources: (path) => this.codebase.workerResources(path, this.connectors),
+      codebaseSessionResources: (path) =>
+        this.codebase.workerResources(path, this.storage.mcpRuntime?.expose, this.env),
       exclusive: (operation) => this.exclusive(operation),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
