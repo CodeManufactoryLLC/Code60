@@ -17,18 +17,29 @@ import {
   comparisonLines,
   measurementPath,
   measurementRecord,
+  providerError,
+  SETS,
 } from "./code-mode-measure.mjs";
 import { liveOptions, openLive, runPool, selectCases } from "./eval-live.mjs";
 import { sumUsage, usageLine } from "./eval-support.mjs";
 
 // Opt-in live measurement (phase 6 of ad-hoc-plans/code-mode-plan.md): does one provider do the
 // same connector tasks as well, and for as few tokens, with Code Mode as with direct connectors?
-// Each case of the Code Mode eval runs in two arms that differ only in how the connectors reach
-// the model. Pass `--provider <id>` to measure another harness, `--extra-tools <n>` to change
-// how many filler tools both arms also offer, and `--record` to write the comparison (counts and
+// Each task runs in two arms that differ only in how the connectors reach the model. The tasks
+// come in two sets: `smoke`, the four requests of the Code Mode eval, and `scenarios`, tasks of
+// other shapes and a session of several turns (code-mode-scenarios.mjs). Pass `--provider <id>`
+// to measure another harness, `--set <name>` to run one set, `--extra-tools <n>` to change how
+// many filler tools both arms also offer, and `--record` to write the comparison (counts and
 // token averages only) to evals/measurements. Other flags: see eval-live.mjs. A run is billed.
 
-const options = liveOptions({ "extra-tools": { type: "string", default: "40" } });
+const options = liveOptions({
+  "extra-tools": { type: "string", default: "40" },
+  set: { type: "string", multiple: true, default: [] },
+});
+const unknown = options.set.filter((name) => !SETS.includes(name));
+if (unknown.length)
+  throw new Error(`Unknown --set ${unknown.join(", ")}. Sets: ${SETS.join(", ")}`);
+const sets = options.set.length ? options.set : SETS;
 const extraTools = Number(options["extra-tools"]);
 if (!Number.isInteger(extraTools) || extraTools < 0 || extraTools > 400)
   throw new Error("--extra-tools must be a whole number from 0 to 400");
@@ -66,14 +77,14 @@ async function measure() {
   const cases = selectCases(
     comparisonCases(
       { contracts, tools, arms: { "code-mode": arm(true), direct: arm(false) } },
-      { extraTools },
+      { extraTools, sets },
     ),
     options.only,
   );
   if (options["dry-run"]) {
     for (const item of cases) console.log(item.id);
     console.log(
-      `\nDry run: no provider was called. A live run would make ${cases.length * options.trials} sessions of one turn each (cases: ${cases.length}, trials: ${options.trials}, filler tools: ${extraTools}).`,
+      `\nDry run: no provider was called. A live run would make ${cases.length * options.trials} sessions and ${cases.reduce((total, item) => total + item.turns.length, 0) * options.trials} turns (cases: ${cases.length}, trials: ${options.trials}, sets: ${sets.join(", ")}, filler tools: ${extraTools}).`,
     );
     return;
   }
@@ -100,6 +111,8 @@ async function measure() {
       const result = { id: item.id, arm: item.arm, task: item.task, trial };
       try {
         const run = await live.converse(item.turns, `call-${index}`, item.tools);
+        const failure = providerError(run.turns);
+        if (failure) throw new Error(failure);
         Object.assign(result, {
           checks: item.grade(run.turns),
           toolCalls: run.turns.reduce((total, turn) => total + turn.tools.length, 0),
@@ -129,12 +142,13 @@ async function measure() {
       models,
       trials: options.trials,
       extraTools,
+      sets,
       comparison,
       recordedAt: new Date().toISOString(),
     });
     const file = await live.finish({ ...record, usage, results });
     console.log(
-      `\nProvider: ${live.provider}; model: ${models.join(", ") || "not reported"}; filler tools: ${extraTools}.\n`,
+      `\nProvider: ${live.provider}; model: ${models.join(", ") || "not reported"}; sets: ${sets.join(", ")}; filler tools: ${extraTools}.\n`,
     );
     for (const line of comparisonLines(comparison)) console.log(line);
     console.log(`\n${usageLine(usage)}`);
