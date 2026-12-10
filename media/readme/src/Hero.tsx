@@ -72,7 +72,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={{ video: t("composer"), rate: 1 }}
           to={pad(box(timeline, "composer", "composer"), 40)}
-          step="01 · Ask"
           title="Ask for a change in plain words"
         />
       ),
@@ -85,7 +84,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={{ video: planFrom, rate: planRate }}
           to={pad(planTop, 24)}
-          step="02 · Plan"
           title="Relay drafts a plan. Nothing runs until you accept."
           overlay={(at) => {
             const target = at(accept);
@@ -113,7 +111,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={span(t("workers") - 0.1, t("mission-control-open") - 0.1, 3.4)}
           to={pad(workers, 30)}
-          step="03 · Run in parallel"
           title="Three agents, three isolated Git worktrees"
           overlay={(at) => (
             <Callout box={at(workers)} label="One worktree each" side="below" delay={s(1.1)} />
@@ -130,7 +127,6 @@ export function scenes(timeline: Timeline): Scene[] {
           source={span(t("mission-control-open") + 0.3, t("mission-control-busy") + 0.2, 5.6)}
           to={pad(trends, 12)}
           then={{ to: pad(events, 12), at: s(3.0) }}
-          step="04 · Watch"
           title="Watch every agent live in Mission Control"
           overlay={(at) => {
             const chart = at(trends);
@@ -147,7 +143,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={span(t("worker-steps") - 0.2, t("worker-steps") + 0.2, 4)}
           to={pad(steps, 16)}
-          step="05 · Inspect"
           title="Every file read, edit and test is visible"
           overlay={(at) => (
             <Callout box={at(testRow)} label="Tests run inside the worktree" side="right" delay={s(1.2)} />
@@ -163,7 +158,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={span(t("checked"), t("checked") + 0.3, 4)}
           to={pad(checks, 20)}
-          step="06 · Verify"
           title="Each result is checked against the plan"
           overlay={(at) => (
             <Callout box={at(changed)} label="Ready to review" side="right" delay={s(1.2)} />
@@ -179,7 +173,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={{ still: timeline.stills.review?.frame ?? "stills/review.png" }}
           to={pad(union(files, diff), 16)}
-          step="07 · Review"
           title="Review the diff before it touches your project"
           overlay={(at) => (
             <Callout box={at(files)} label="Every changed file" side="below" delay={s(1.2)} />
@@ -195,7 +188,6 @@ export function scenes(timeline: Timeline): Scene[] {
           {...shot}
           source={{ still: timeline.stills.providers?.frame ?? "stills/providers.png" }}
           to={pad(crop(dialog, { height: 540 }), 20)}
-          step="08 · Connect"
           title="Works with the agents you already use"
         />
       ),

@@ -1,15 +1,12 @@
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { theme } from "../theme";
 
-/** The step label and one-line headline that say what the viewer is looking at. */
+/** The one-line headline that says what the viewer is looking at. */
 export function Headline({
-  step,
   title,
   top,
   left,
   size = 56,
 }: {
-  step: string;
   title: string;
   top: number;
   left: number;
@@ -28,18 +25,6 @@ export function Headline({
         transform: `translateY(${interpolate(enter, [0, 1], [18, 0])}px)`,
       }}
     >
-      <div
-        style={{
-          fontSize: size * 0.36,
-          fontWeight: 600,
-          letterSpacing: "0.14em",
-          textTransform: "uppercase",
-          color: theme.accent,
-          marginBottom: size * 0.18,
-        }}
-      >
-        {step}
-      </div>
       <div style={{ fontSize: size, fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.01em" }}>
         {title}
       </div>

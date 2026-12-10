@@ -10,7 +10,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { type Camera, focus, mix, overview, project } from "../camera";
-import { CROSSFADE, VIEWPORT } from "../layout";
+import { CROSSFADE, HEADLINE, VIEWPORT } from "../layout";
 import { theme } from "../theme";
 import type { Box, Timeline } from "../timeline";
 import { Headline } from "./Headline";
@@ -27,7 +27,6 @@ export type ShotProps = {
   settle?: number;
   /** An optional second move: the box to pan to and the frame it starts on. */
   then?: { to: Box; at: number };
-  step: string;
   title: string;
   /** Drawn over the viewport, in viewport pixels; `at` maps a window box to the screen. */
   overlay?: (at: (b: Box) => Box, camera: Camera) => ReactNode;
@@ -41,7 +40,6 @@ export function Shot({
   to,
   settle = 36,
   then,
-  step,
   title,
   overlay,
 }: ShotProps) {
@@ -84,7 +82,7 @@ export function Shot({
   );
   return (
     <AbsoluteFill style={{ opacity }}>
-      <Headline step={step} title={title} {...{ top: 62, left: 100 }} />
+      <Headline title={title} {...HEADLINE} />
       <div
         style={{
           position: "absolute",
