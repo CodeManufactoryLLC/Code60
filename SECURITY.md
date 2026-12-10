@@ -9,7 +9,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 1. [Runtime safeguards and trust boundaries](#1-runtime-safeguards-and-trust-boundaries)
 2. [Agent permissions and execution policy](#2-agent-permissions-and-execution-policy)
 3. [Local data, transcripts, and diagnostic logs](#3-local-data-transcripts-and-diagnostic-logs)
-4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`)
+4. [External providers, MCP connectors, and updates](#4-external-providers-mcp-connectors-and-updates) (including the GitHub integration, `SEC-4.5.*`, and Code Mode, `SEC-4.6.*`)
 5. [Security governance and vulnerability reporting](#5-security-governance-and-vulnerability-reporting)
 
 ## 1. Runtime safeguards and trust boundaries
@@ -294,6 +294,18 @@ The GitHub integration is a backend-owned connection to `github.com` for the `or
 - `SEC-4.5.12` The Factory MAY merge without a confirmation in the page only when a person turned merging on for that project's Factory, a setting that MUST default off and that no agent MAY change (`SEC-2.3.1`). It MAY merge only a pull request that it opened from a branch under the fixed prefix `code60/factory-`, only while GitHub reports that pull request open with its head at exactly the commit the Code60 reviewer approved (`SEC-2.3.6`), and only when every check run and commit status GitHub reports for that commit has ended and none of them failed; a commit with no check MUST NOT be merged unless a person saved that no check is needed. The backend MUST read that state from GitHub immediately before it asks, MUST name the approved commit in the request so that GitHub refuses a head that moved, MUST ask at most once per pull request, either for the merge or for the merge queue where the base branch has one, MUST NOT bypass or change branch protection, and MUST move the task to Needs attention when GitHub refuses, when the outcome is unknown, or when a queued pull request leaves the queue without a merge.
 - `SEC-4.5.13` The Factory MUST NOT merge a pull request that changes a protected path, and MUST leave it for a person to merge. The backend MUST compute the changed paths itself with Git, between the commit the build started from and the approved commit, counting both the old and the new path of a renamed file, and MUST NOT merge when it cannot compute them. The protected paths MUST always include everything under `.github/` and every file named `CODEOWNERS`, `SECURITY.md` or `CONSTITUTION.md`, compared without regard to case; a person MAY add patterns in the Factory's settings, and no setting MAY remove the fixed ones.
 - `SEC-4.5.14` After a pull request of the Factory is merged, by the Factory or by a person, the Factory MUST only read the checks of the merge commit, and MUST move the task to Done when they have all ended and none failed and to Needs attention when one fails or they do not complete within the saved limit. It MUST NOT revert, deploy, push, comment or send any other change for that task after the merge.
+
+### 4.6 Code Mode
+
+Code Mode gives a session one MCP server whose `code60_execute` tool runs a script that calls the session's other tools, so that only the script's final value returns to the model. It is an experiment, off unless the backend starts with `CODE60_CODE_MODE=1`. A script is written by a model and may be shaped by untrusted text that the model read, so it is treated as untrusted code. Rationale: the sandbox removes every capability except the tools the session already held, and those tools keep their own turn, revocation and health checks, so a script can do nothing its session could not already do one call at a time. See [MCP configuration](MCP.md#code-mode-experiment).
+
+- `SEC-4.6.1` Code Mode MUST run each script in a new sandbox that has no filesystem, network, process, module or timer access, and whose only capability is calling the tools offered to it.
+- `SEC-4.6.2` Code Mode MUST offer a script only tools that the same session would otherwise receive as managed connectors or read-only codebase search, MUST NOT offer a Code60 tool that changes Code60 state or requires its own confirmation, and MUST NOT also declare an offered server to the provider.
+- `SEC-4.6.3` Code Mode MUST enforce limits on a script's run time, memory, number of tool calls and returned size, MUST run a script only during its session's active turn, and MUST end the script and its in-flight tool calls when that turn ends or the session closes. A connector that is disconnected, fails, or loses its credentials MUST be withdrawn from scripts at once.
+- `SEC-4.6.4` Code Mode MUST NOT run a script or one of its tool calls a second time on its own, and MUST return the ordered list of tool calls a script made, including after a failure.
+- `SEC-4.6.5` A permission request for a script MUST be decided as an `execute` request whatever tool kind the provider reports for it, and one decision MAY cover every tool call that script makes.
+- `SEC-4.6.6` Workflow, scheduler and helper sessions MUST NOT receive Code Mode.
+- `SEC-4.6.7` Code Mode MUST NOT write scripts, their results or tool arguments to diagnostic logs or the console.
 
 ## 5. Security governance and vulnerability reporting
 

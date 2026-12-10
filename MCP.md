@@ -161,18 +161,28 @@ final value returns to the model. It is being built in phases
 ([plan](ad-hoc-plans/code-mode-plan.md)) and is off unless the backend starts with
 `CODE60_CODE_MODE=1`.
 
-With the switch on, a worker receives the `code60-script` server in place of
-`code60-code`. It has two tools: `code60_search_tools` returns the TypeScript
-signatures of the tools a script may call, and `code60_execute` runs JavaScript
-that calls them as `await tools.<name>(args)`. In this phase a script can reach
-only the read-only codebase search tools. Configured connectors, chats, Workflows
-and Scheduled Jobs are unchanged.
+With the switch on, a chat or worker receives one `code60-script` server in place
+of its managed connectors, and a worker also in place of `code60-code`. It has two
+tools: `code60_search_tools` returns the TypeScript signatures of the tools a script
+may call, and `code60_execute` runs JavaScript that calls them as
+`await tools.<server>__<tool>(args)`. A script reaches exactly the connectors the
+session would otherwise have received (see "Which sessions receive servers?") and,
+for a worker, the read-only codebase search tools. Tools that change Code60 state,
+such as worker dispatch, stay direct calls.
+
+Workflows and Scheduled Jobs never receive Code Mode. Neither does an OpenCode
+session, because OpenCode already puts every server behind its own Code Mode; it
+keeps direct servers.
 
 A script runs in a new sandbox with no filesystem, network, timers or imports,
-only inside the worker's active turn, and within fixed limits on time, memory,
-tool calls and returned size. The answer lists every tool call the script made.
-Approving `code60_execute` approves the whole script; its inner calls are not
-asked about one by one.
+only inside the session's active turn, and within fixed limits on time, memory,
+tool calls and returned size. The answer lists every tool call the script made, in
+order, including after a failure. A failed call throws inside the script; nothing
+is run a second time. Disconnecting a connector, a failed connection or revoked
+credentials withdraw that connector's tools from scripts at once, and Reconnect
+works as before. Approving `code60_execute` approves the whole script; its inner
+calls are not asked about one by one. The rules are `SEC-4.6.*` in
+[SECURITY.md](SECURITY.md).
 
 ## Credentials and trust
 
@@ -183,6 +193,9 @@ connector capabilities, never upstream commands, URLs or credentials. Browser de
 cancels page-owned tests/decisions but preserves approved work; Stop/replacement and
 backend shutdown revoke capabilities and drain owned cleanup. Reconnect creates
 fresh authority. A failed or uncertain call must be reviewed, never silently replayed.
+With Code Mode on, the provider receives one capability for the script server and
+none for the connectors behind it; a script's calls pass the same session, turn and
+connection checks as direct calls.
 
 ## MCP activity attribution
 

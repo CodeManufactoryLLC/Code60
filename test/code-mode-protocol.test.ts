@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CodeModeService, type ScriptTool } from "../src/application/code-mode-service.js";
+import { CodeModeService } from "../src/application/code-mode-service.js";
 import {
   CODE_MODE_EXECUTE_TOOL,
   CODE_MODE_SEARCH_TOOL,
@@ -16,22 +16,35 @@ const adapter = fileURLToPath(new URL("../src/agents/mcp-adapter.ts", import.met
 /** A turn long enough that only the test ends it. */
 const TURN_MS = 60_000;
 
-const tools: ScriptTool[] = [
-  {
-    server: "docs",
-    name: "search",
-    description: "Search the documentation for a phrase.",
-    inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
-    call: async (args) => [{ id: 7, title: `about ${(args as { q: string }).q}` }],
-  },
-  {
-    server: "docs",
-    name: "read",
-    description: "Read one page by id.",
-    inputSchema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
-    call: async (args) => ({ id: (args as { id: number }).id, body: "page text" }),
-  },
-];
+/** A server as the connector runtime would offer it. */
+const docs = {
+  id: "docs",
+  owner: "fixture",
+  tools: [
+    {
+      name: "search",
+      description: "Search the documentation for a phrase.",
+      inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+    },
+    {
+      name: "read",
+      description: "Read one page by id.",
+      inputSchema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    },
+  ],
+  call: async (name: string, args: Record<string, unknown>) => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(
+          name === "search"
+            ? [{ id: 7, title: `about ${String(args.q)}` }]
+            : { id: args.id, body: "page text" },
+        ),
+      },
+    ],
+  }),
+};
 
 /**
  * The provider-facing path a harness uses: an MCP client over stdio to the fixed adapter, which
@@ -50,7 +63,16 @@ describe("code mode through the production broker and adapter (supporting integr
   });
 
   async function connect() {
-    const factory = new CodeModeService().sessionResources(() => tools, broker.expose);
+    const service = new CodeModeService();
+    const factory = service.wrap(async (session) => {
+      const offered = await service.exposeFor(session, broker.expose)(docs);
+      return {
+        servers: [offered.descriptor],
+        beginTurn() {},
+        endTurn() {},
+        close: () => offered.revoke(),
+      };
+    }, broker.expose);
     if (!factory) throw new Error("expected a factory");
     const resources = await factory({
       runId: randomUUID(),

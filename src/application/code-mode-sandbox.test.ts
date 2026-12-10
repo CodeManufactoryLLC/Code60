@@ -224,6 +224,7 @@ describe("code mode sandbox", () => {
     expect(result.error.message).toHaveLength(20);
   });
 
+  // SEC-4.6.1
   it("gives a script no ambient authority", async () => {
     const names = [
       "process",

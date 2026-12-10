@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostPlatform } from "../platform/index.js";
 import { configPath, DEFAULT_CONFIG, loadConfig, parseConfig, parseDuration } from "./config.js";
-import { decide, parseToolKinds } from "./policy.js";
+import { basePolicy, decide, parseToolKinds } from "./policy.js";
 import { createRecordStore, directoryRunsDir, type RecordFs, runsDir } from "./records.js";
 import type { RunRecord } from "./types.js";
 
@@ -146,6 +146,22 @@ describe("policy", () => {
       "allow",
     );
     expect(decide("fetch", policy, "headless", { allow: ["execute"] })).toBe("deny");
+  });
+
+  it("judges a Code Mode script as execute whatever kind the provider reports", () => {
+    // SEC-4.6.5: a manual run allows `read`, so a script reported as `read` must still ask.
+    const chain = basePolicy(policy, "interactive");
+    const request = { toolCallId: "t", title: "Run a script", kind: "read" as const };
+    expect(chain(request)).toBe("allow");
+    const script = { ...request, mcp: { server: "code60-script", tool: "code60_execute" } };
+    expect(chain(script)).toBe("ask");
+    expect(basePolicy(policy, "headless")(script)).toBe("deny");
+    // Another tool of the same server keeps its reported kind, and explicit grants still apply.
+    expect(chain({ ...request, mcp: { tool: "code60_search_tools" } })).toBe("allow");
+    expect(basePolicy(policy, "headless", { allow: ["execute"] })(script)).toBe("allow");
+    expect(
+      basePolicy(policy, "interactive", { orchestrationAutoApproval: () => true })(script),
+    ).toBe("allow");
   });
 
   it("validates --allow kinds", () => {

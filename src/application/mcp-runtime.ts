@@ -19,6 +19,7 @@ import {
   readPrivateJson,
   writePrivateJson,
 } from "../platform/index.js";
+import { CodeModeService, codeModeEnabled } from "./code-mode-service.js";
 import type { McpAuthentication } from "./mcp-authentication.js";
 import { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 import { CredentialFailure } from "./mcp-credentials.js";
@@ -218,7 +219,16 @@ export class McpRuntime {
     private readonly changed: () => void,
     private readonly baseEnvironment: Readonly<Record<string, string>>,
     private readonly authentication?: Pick<McpAuthentication, "prepare">,
-  ) {}
+    env: Readonly<Record<string, string | undefined>> = {},
+  ) {
+    this.codeMode = codeModeEnabled(env) ? new CodeModeService() : undefined;
+  }
+  /** Present while the Code Mode experiment is on; shared by every factory of a session. */
+  readonly codeMode: CodeModeService | undefined;
+  /** The capability broker port, for other owners of session resources. */
+  get expose() {
+    return this.ports?.expose;
+  }
   private open() {
     this.opening ??= (async () => {
       this.release = await lockPrivateState(this.root);
@@ -430,6 +440,14 @@ export class McpRuntime {
     capture: () => Promise<McpRuntimeSnapshot>,
     warning: (message: string) => void,
   ): SessionResourceFactory {
+    const direct = this.connect(capture, warning);
+    // With Code Mode, connectors are offered to scripts and never declared to the provider.
+    return this.codeMode?.wrap(direct, this.ports?.expose) ?? direct;
+  }
+  private connect(
+    capture: () => Promise<McpRuntimeSnapshot>,
+    warning: (message: string) => void,
+  ): SessionResourceFactory {
     return async (context, signal) => {
       const session: Session = {
         capture,
@@ -555,7 +573,8 @@ export class McpRuntime {
                 instance.cleanup = undefined;
                 throw new Error("MCP session revoked during initialization");
               }
-              const exposure = await this.ports!.expose({
+              const direct = this.ports!.expose;
+              const exposure = await (this.codeMode?.exposeFor(context, direct) ?? direct)({
                 id: status.id,
                 owner: session.generation,
                 tools: upstream.tools,

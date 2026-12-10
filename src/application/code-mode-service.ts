@@ -14,18 +14,34 @@ import { diagnosticText } from "../platform/index.js";
 import { type CodeSandbox, createCodeSandbox, describeScriptTool } from "./code-mode-sandbox.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
 
-/**
- * A tool offered to scripts. Only tools the session would also receive directly belong here
- * (`KB-ARCH-018` section 2.9); a tool that changes Code60 state is never offered.
- */
-export interface ScriptTool {
-  readonly server: string;
-  readonly name: string;
-  readonly description: string;
-  readonly inputSchema: unknown;
-  /** Resolves with a JSON-serializable value. A rejection reaches the script as a thrown error. */
-  call(args: unknown, signal: AbortSignal): Promise<unknown>;
+type Expose = McpRuntimePorts["expose"];
+type Exposure = Awaited<ReturnType<Expose>>;
+type SessionContext = Parameters<SessionResourceFactory>[0];
+
+/** One server's tools as the session would have received them directly. */
+interface OfferedServer {
+  readonly id: string;
+  readonly tools: readonly Record<string, unknown>[];
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
 }
+
+/** Code Mode state shared by every resource factory of one session. */
+interface ScriptSession {
+  readonly servers: Set<OfferedServer>;
+  readonly running: Set<AbortController>;
+  deadline: number;
+  active: boolean;
+  /** Factories of this session that are still open. The script server goes with the last one. */
+  holders: number;
+  exposed: boolean;
+  exposure?: Exposure;
+}
+
+/**
+ * Harnesses that put every server passed over ACP behind their own Code Mode. Adding Code60's
+ * would nest a script inside a script, so their sessions keep direct servers (`KB-ARCH-018`).
+ */
+const OWN_CODE_MODE: readonly string[] = ["opencode"];
 
 interface CodeModeServiceOptions {
   readonly sandbox?: CodeSandbox;
@@ -81,108 +97,234 @@ function rank<T extends { name: string; description: string }>(tools: readonly T
     .map((entry) => entry.tool);
 }
 
+const object = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
- * Code Mode for one backend (`KB-ARCH-018`): gives a session one MCP server with a tool that
- * finds script tools and a tool that runs a script against them. A script runs only inside the
- * session's active turn and ends with it.
+ * Turns one MCP tool result into the value a script receives: structured content when present,
+ * else the text content parsed as JSON when it parses. A result marked as an error is thrown.
+ */
+function scriptValue(result: unknown): unknown {
+  if (!object(result) || !Array.isArray(result.content)) return result;
+  const parts: unknown[] = result.content;
+  const texts = parts.flatMap((part) =>
+    object(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+  );
+  const joined = texts.join("\n");
+  if (result.isError === true) throw new Error(joined || "The tool reported an error.");
+  if (result.structuredContent !== undefined) return result.structuredContent;
+  if (texts.length !== parts.length) return parts;
+  try {
+    return JSON.parse(joined) as unknown;
+  } catch {
+    return joined;
+  }
+}
+
+/** The script-callable tools of a session right now, under the names scripts use. */
+function offeredTools(session: ScriptSession) {
+  const tools = new Map<
+    string,
+    {
+      name: string;
+      description: string;
+      inputSchema: unknown;
+      call(args: unknown, signal: AbortSignal): Promise<unknown>;
+    }
+  >();
+  for (const server of session.servers)
+    for (const tool of server.tools) {
+      if (typeof tool.name !== "string") continue;
+      const original = tool.name;
+      const name = codeModeToolName(server.id, original);
+      // Two tools that sanitize to one name: the first keeps it, so a name never changes owner.
+      if (tools.has(name)) continue;
+      tools.set(name, {
+        name,
+        description: typeof tool.description === "string" ? tool.description : "",
+        inputSchema: tool.inputSchema,
+        call: async (args, signal) => {
+          if (args !== undefined && !object(args))
+            throw new Error("Tool arguments must be an object.");
+          return scriptValue(await server.call(original, args ?? {}, signal));
+        },
+      });
+    }
+  return [...tools.values()];
+}
+
+const DEFINITIONS = CODE_MODE_TOOL_DEFINITIONS.map((tool) => ({
+  name: tool.name,
+  title: tool.title,
+  description: tool.description,
+  inputSchema: tool.inputSchema,
+  annotations: {
+    readOnlyHint: tool.readOnly,
+    destructiveHint: !tool.readOnly,
+    idempotentHint: tool.readOnly,
+    openWorldHint: !tool.readOnly,
+  },
+}));
+
+/**
+ * Code Mode for one backend (`KB-ARCH-018`, `SEC-4.6.1` to `SEC-4.6.7`). A session's resource
+ * factories hand their servers to `exposeFor` in place of the capability broker, and `wrap`
+ * gives the session one server with a tool that finds those servers' tools and a tool that runs
+ * a script against them. The servers keep their own turn, revocation and health checks, because
+ * a script reaches a tool through the same `call` the broker would have used.
  */
 export class CodeModeService {
   private readonly sandbox: CodeSandbox;
   private readonly now: () => number;
+  private readonly sessions = new WeakMap<SessionContext, ScriptSession>();
 
   constructor(options: CodeModeServiceOptions = {}) {
     this.sandbox = options.sandbox ?? createCodeSandbox();
     this.now = options.now ?? Date.now;
   }
 
-  /** `tools` is read once per session, when the session opens. */
-  sessionResources(
-    tools: () => readonly ScriptTool[],
-    expose: McpRuntimePorts["expose"] | undefined,
-  ): SessionResourceFactory | undefined {
-    if (!expose) return undefined;
-    const definitions = CODE_MODE_TOOL_DEFINITIONS.map((tool) => ({
-      name: tool.name,
-      title: tool.title,
-      description: tool.description,
-      inputSchema: tool.inputSchema,
-      annotations: {
-        readOnlyHint: tool.readOnly,
-        destructiveHint: !tool.readOnly,
-        idempotentHint: tool.readOnly,
-        openWorldHint: !tool.readOnly,
-      },
-    }));
-    return async () => {
-      const offered = tools().map((tool) => ({
-        ...tool,
-        name: codeModeToolName(tool.server, tool.name),
-      }));
-      const running = new Set<AbortController>();
-      let deadline = 0;
-      let active = false;
-      const endTurn = () => {
-        active = false;
-        for (const script of running) script.abort();
-        running.clear();
-      };
+  private applies(context: SessionContext) {
+    return !OWN_CODE_MODE.includes(context.provider);
+  }
 
-      const search = (args: unknown) => {
-        const { query, limit } = parseCodeModeSearchArgs(args);
-        const matches = rank(offered, query);
-        return {
-          total: matches.length,
-          tools: matches.slice(0, limit).map((tool) => describeScriptTool(tool)),
-        };
+  private session(context: SessionContext) {
+    let session = this.sessions.get(context);
+    if (!session) {
+      session = {
+        servers: new Set(),
+        running: new Set(),
+        deadline: 0,
+        active: false,
+        holders: 0,
+        exposed: false,
       };
+      this.sessions.set(context, session);
+    }
+    return session;
+  }
 
-      const execute = async (args: unknown, signal: AbortSignal) => {
-        const { code } = parseCodeModeExecuteArgs(args);
-        const timeMs = deadline - this.now();
-        if (!active || timeMs <= 0) throw new Error("A script can run only during an active turn");
-        const script = new AbortController();
-        running.add(script);
-        try {
-          return await this.sandbox.run({
-            code,
-            tools: offered.map((tool) => ({ name: tool.name, call: tool.call })),
-            timeMs,
-            signal: AbortSignal.any([signal, script.signal]),
-          });
-        } finally {
-          running.delete(script);
-        }
-      };
-
-      const exposed = await expose({
-        id: CODE_MODE_SERVER_NAME,
-        owner: randomUUID(),
-        tools: definitions,
-        call: async (name, args, signal) => {
-          try {
-            if (name === CODE_MODE_SEARCH_TOOL) return text(search(args), false);
-            if (name === CODE_MODE_EXECUTE_TOOL) {
-              const result = await execute(args, signal);
-              return text(report(result), !result.ok);
-            }
-            throw new Error("Unknown Code Mode tool");
-          } catch (error) {
-            const reason =
-              error instanceof Error ? diagnosticText(error.message) : "Code Mode request failed";
-            return text({ ok: false, error: { kind: "request", message: reason } }, true);
-          }
-        },
-      });
+  /**
+   * The port a factory uses to offer a server in this session. With Code Mode the server is kept
+   * for scripts and never declared to the provider; revoking it withdraws its tools at once.
+   */
+  exposeFor(context: SessionContext, direct: Expose): Expose {
+    if (!this.applies(context)) return direct;
+    const session = this.session(context);
+    return async (input) => {
+      const server: OfferedServer = { id: input.id, tools: input.tools, call: input.call };
+      session.servers.add(server);
       return {
-        servers: [exposed.descriptor],
-        beginTurn(turnDeadline: number) {
-          deadline = turnDeadline;
-          active = true;
+        // Never sent to a provider: `wrap` drops the wrapped factory's descriptors.
+        descriptor: { name: input.id, command: "", args: [], env: [] },
+        revoke: async () => void session.servers.delete(server),
+      };
+    };
+  }
+
+  private search(session: ScriptSession, args: unknown) {
+    const { query, limit } = parseCodeModeSearchArgs(args);
+    const matches = rank(offeredTools(session), query);
+    return {
+      total: matches.length,
+      tools: matches.slice(0, limit).map((tool) => describeScriptTool(tool)),
+    };
+  }
+
+  /** Runs once. Nothing here or below repeats a script or one of its calls (`SEC-4.6.4`). */
+  private async execute(session: ScriptSession, args: unknown, signal: AbortSignal) {
+    const { code } = parseCodeModeExecuteArgs(args);
+    const timeMs = session.deadline - this.now();
+    if (!session.active || timeMs <= 0)
+      throw new Error("A script can run only during an active turn");
+    const script = new AbortController();
+    session.running.add(script);
+    try {
+      return await this.sandbox.run({
+        code,
+        tools: offeredTools(session).map((tool) => ({ name: tool.name, call: tool.call })),
+        timeMs,
+        signal: AbortSignal.any([signal, script.signal]),
+      });
+    } finally {
+      session.running.delete(script);
+    }
+  }
+
+  private end(session: ScriptSession) {
+    session.active = false;
+    for (const script of session.running) script.abort();
+    session.running.clear();
+  }
+
+  /**
+   * Wraps a factory whose servers go through `exposeFor`. Several wrapped factories of one
+   * session share one script server, declared by the first that has tools to offer.
+   */
+  wrap(
+    inner: SessionResourceFactory | undefined,
+    direct: Expose | undefined,
+  ): SessionResourceFactory | undefined {
+    if (!inner || !direct) return inner;
+    return async (context, signal) => {
+      if (!this.applies(context)) return inner(context, signal);
+      const session = this.session(context);
+      const resources = await inner(context, signal);
+      session.holders++;
+      let declared: Exposure | undefined;
+      if (!session.exposed && session.servers.size > 0) {
+        session.exposed = true;
+        try {
+          declared = await direct({
+            id: CODE_MODE_SERVER_NAME,
+            owner: randomUUID(),
+            tools: DEFINITIONS,
+            call: async (name, args, callSignal) => {
+              try {
+                if (name === CODE_MODE_SEARCH_TOOL) return text(this.search(session, args), false);
+                if (name === CODE_MODE_EXECUTE_TOOL) {
+                  const result = await this.execute(session, args, callSignal);
+                  return text(report(result), !result.ok);
+                }
+                throw new Error("Unknown Code Mode tool");
+              } catch (error) {
+                const reason =
+                  error instanceof Error
+                    ? diagnosticText(error.message)
+                    : "Code Mode request failed";
+                return text({ ok: false, error: { kind: "request", message: reason } }, true);
+              }
+            },
+          });
+          session.exposure = declared;
+        } catch (error) {
+          session.exposed = false;
+          session.holders--;
+          await resources.close().catch(() => {});
+          throw error;
+        }
+      }
+      let closed = false;
+      return {
+        servers: declared ? [declared.descriptor] : [],
+        beginTurn: (deadline) => {
+          resources.beginTurn(deadline);
+          session.deadline = deadline;
+          session.active = true;
         },
-        endTurn,
-        async close() {
-          endTurn();
-          await exposed.revoke();
+        endTurn: () => {
+          this.end(session);
+          resources.endTurn();
+        },
+        close: async () => {
+          const last = !closed && --session.holders === 0;
+          closed = true;
+          // Stop scripts and withdraw the script server before waiting on upstream cleanup.
+          if (last) this.end(session);
+          try {
+            if (last) await session.exposure?.revoke();
+          } finally {
+            await resources.close();
+          }
         },
       };
     };

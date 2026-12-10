@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentSession, AgentSpec, Agents, PermissionHandler } from "../src/agents/index.js";
+import { CodeModeService } from "../src/application/code-mode-service.js";
 import {
   CodebaseIndexService,
   type CodebaseWorkerClient,
@@ -270,12 +271,17 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
         cwd: repo,
         controls: { idle: () => true, canRestore: () => false, reconnect: async () => {} },
       };
-      const direct = await service.workerResources(repo, broker.expose, {})!(context, undefined);
-      expect(direct.servers.map((server) => server.name)).toEqual([CODEBASE_SEARCH_SERVER_NAME]);
-      await direct.close();
-      const scripted = await service.workerResources(repo, broker.expose, {
-        CODE60_CODE_MODE: "1",
-      })!(context, undefined);
+      const direct = await service.workerResources(repo, {
+        expose: broker.expose,
+        codeMode: undefined,
+      })?.(context, undefined);
+      expect(direct?.servers.map((server) => server.name)).toEqual([CODEBASE_SEARCH_SERVER_NAME]);
+      await direct?.close();
+      const scripted = await service.workerResources(repo, {
+        expose: broker.expose,
+        codeMode: new CodeModeService(),
+      })?.(context, undefined);
+      if (!scripted) throw new Error("expected worker resources");
       try {
         expect(scripted.servers.map((server) => server.name)).toEqual([CODE_MODE_SERVER_NAME]);
         const spec: AgentSpec = {
@@ -311,6 +317,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       }
 
       // 5. Workflow Engine (worker & verifier sessions): receives `code60-code` bound to repo.
+      // SEC-4.6.6: workflow and scheduled sessions take the direct server, never Code Mode.
       const workflowStateDir = await makeTempDir("code60-wf-engine-");
       const seenSpecs: AgentSpec[] = [];
       let workflowToolResult: CodebaseSearchResult | undefined;
