@@ -36,9 +36,11 @@ const turnText = (text, cwd) => (typeof text === "function" ? text({ cwd }) : te
 const REFUSED_KINDS = new Set(["edit", "delete", "move", "execute"]);
 const MCP_SERVER = fileURLToPath(new URL("../dist/application/mcp-server.js", import.meta.url));
 
-export function liveOptions() {
+/** @param extra further flags one script takes, as `parseArgs` options */
+export function liveOptions(extra = {}) {
   const { values } = parseArgs({
     options: {
+      ...extra,
       "dry-run": { type: "boolean", default: false },
       trials: { type: "string", default: "3" },
       only: { type: "string", multiple: true, default: [] },
