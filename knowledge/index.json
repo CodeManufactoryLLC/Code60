@@ -55,6 +55,7 @@
     "knowledge/governance/INDEX.md",
     "knowledge/operations/INDEX.md",
     "knowledge/operations/distribution/INDEX.md",
+    "knowledge/operations/getting-started/INDEX.md",
     "knowledge/operations/runbooks/INDEX.md",
     "knowledge/reference/INDEX.md",
     "knowledge/reference/capabilities/INDEX.md",
@@ -1348,6 +1349,88 @@
         "diagnostics",
         "telemetry",
         "performance"
+      ]
+    },
+    {
+      "id": "KB-OPS-019",
+      "title": "Install, Open, and Update Code60",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Run the Docker image or a desktop preview, open the browser interface, control pairing and browser sessions, stop the backend, and update to a newer release.",
+      "updated": "2026-12-09",
+      "path": "knowledge/operations/getting-started/install-and-open.md",
+      "lines": 88,
+      "bytes": 4095,
+      "code_refs": [
+        "src/management/cli.ts",
+        "src/gateway/pairing.ts",
+        "docker/compose.yaml"
+      ],
+      "related": [
+        "KB-OPS-012",
+        "KB-REF-009",
+        "KB-OPS-020"
+      ],
+      "tags": [
+        "getting-started",
+        "install",
+        "pairing",
+        "updates"
+      ]
+    },
+    {
+      "id": "KB-OPS-020",
+      "title": "First Provider and Project",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Connect and manage coding-agent providers, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.",
+      "updated": "2026-12-09",
+      "path": "knowledge/operations/getting-started/first-provider-and-project.md",
+      "lines": 92,
+      "bytes": 5892,
+      "code_refs": [
+        "src/renderer/providers-page.tsx",
+        "src/application/provider-setup-policy.ts",
+        "src/renderer/host-picker.tsx",
+        "src/gateway/settings.ts"
+      ],
+      "related": [
+        "KB-OPS-019",
+        "KB-REF-019",
+        "KB-REF-010"
+      ],
+      "tags": [
+        "getting-started",
+        "providers",
+        "workspaces"
+      ]
+    },
+    {
+      "id": "KB-OPS-021",
+      "title": "Remote Access (Beta)",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Turn on private-LAN access, pair another device with a single-use code, transfer control, and understand the trust and network limits of Remote Access (Beta).",
+      "updated": "2026-12-09",
+      "path": "knowledge/operations/getting-started/remote-access.md",
+      "lines": 49,
+      "bytes": 2388,
+      "code_refs": [
+        "src/gateway/lan-publisher.ts",
+        "src/gateway/pairing.ts"
+      ],
+      "related": [
+        "KB-OPS-019",
+        "KB-REF-009"
+      ],
+      "tags": [
+        "getting-started",
+        "remote-access",
+        "lan",
+        "pairing"
       ]
     },
     {
