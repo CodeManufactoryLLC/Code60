@@ -94,6 +94,11 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { UsageStore } from "../usage/index.js";
+import {
+  factoryReviewer as createFactoryReviewer,
+  factoryBuilds,
+  startFactoryLoop,
+} from "./factory-builds.js";
 import { Interactions } from "./interactions.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { GatewayLifecycle } from "./lifecycle.js";
@@ -447,11 +452,12 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).
   const globalRules = () => application.providers.globalRules.text();
   const workflowBaseDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
+  const workflowAgents = providerAgents(workflowBaseDeps.agents, env, openRouterKeys);
   const workflows = new DesktopWorkflows(
     env,
     {
       ...workflowBaseDeps,
-      agents: providerAgents(workflowBaseDeps.agents, env, openRouterKeys),
+      agents: workflowAgents,
       globalRules,
     },
     () => interactions.pick("repository"),
@@ -466,6 +472,24 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
     (name) => interactions.confirm("delete-workflow-template", name),
   );
+  const factoryReviewer = createFactoryReviewer(
+    workflowAgents,
+    (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
+    () => application.workflowProviders().defaultProvider,
+  );
+  application.plugins.attachFactoryBuilds(
+    factoryBuilds(workflows, () => application.workflowProviders().defaultProvider, {
+      pushFactoryBranch: (...input) => application.githubPage.pushFactoryBranch(...input),
+      openFactoryPullRequest: (...input) => application.githubPage.openFactoryPullRequest(...input),
+      commentFactoryPullRequest: (...input) =>
+        application.githubPage.commentFactoryPullRequest(...input),
+      review: factoryReviewer.review,
+      factoryPull: (...input) => application.githubPage.factoryPull(...input),
+      factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
+      factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
+    }),
+  );
+  let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {
     resolveAppReady = resolve;
@@ -1491,6 +1515,9 @@ export async function startGateway(options: GatewayOptions = {}) {
       await heartbeat.stop();
       await debuggerService.stop();
       missionControl.stop();
+      stopFactoryLoop();
+      void factoryReviewer.stop();
+      void factoryReviewer.stop();
       healthCheck.dispose();
       automations.reset();
       for (const session of [...streams.keys()]) closeStream(session, "end");
@@ -1585,6 +1612,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
+    stopFactoryLoop = startFactoryLoop(() =>
+      application.plugins.factoryTick(
+        readOpenProjectPaths(),
+        application.snapshot(true, true).databaseEpoch,
+      ),
+    );
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     void pruneDeadLiveSockets(dirname(root)).catch(
       devTelemetry().swallowed("gateway.prune_live_sockets"),
@@ -1605,6 +1638,8 @@ export async function startGateway(options: GatewayOptions = {}) {
     await heartbeat.stop().catch(() => {});
     await debuggerService.stop().catch(() => {});
     missionControl.stop();
+    stopFactoryLoop();
+    void factoryReviewer.stop();
     healthCheck.dispose();
     resolveAppReady();
     await Promise.allSettled([scheduler?.stop()]);

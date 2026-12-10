@@ -12,14 +12,18 @@ import {
   pluginStates,
   type SpecTool,
 } from "../../bridge/index.js";
+import type { FactoryBuilds } from "./factory/builds.js";
+import { HostFactory } from "./factory/host.js";
+import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { HostOpenSpec } from "./openspec/host.js";
 import type { PluginHostPorts } from "./ports.js";
 import { HostSpecs, type SpecToolScope } from "./specs/host.js";
 import { SPECS_MIGRATIONS } from "./specs/store.js";
 import type { PluginMigrations } from "./store.js";
-import { HostProjectTasks } from "./tasks/host.js";
+import { HostProjectTasks, type ProjectTaskGuard } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
+export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export type { SpecToolScope } from "./specs/host.js";
 export {
@@ -32,7 +36,11 @@ export {
 export { projectTaskStore } from "./tasks/store.js";
 
 /** Every plugin's table migrations, applied when a database is opened. */
-export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [TASKS_MIGRATIONS, SPECS_MIGRATIONS];
+export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
+  TASKS_MIGRATIONS,
+  SPECS_MIGRATIONS,
+  FACTORY_MIGRATIONS,
+];
 
 type Handlers<P extends PluginId> = {
   [M in PluginMethodName<P>]: (
@@ -40,8 +48,8 @@ type Handlers<P extends PluginId> = {
   ) => PluginResult<P, M> | Promise<PluginResult<P, M>>;
 };
 
-function tasksHandlers(ports: PluginHostPorts): Handlers<"tasks"> {
-  const host = new HostProjectTasks(ports);
+function tasksHandlers(ports: PluginHostPorts, guard: ProjectTaskGuard): Handlers<"tasks"> {
+  const host = new HostProjectTasks(ports, guard);
   return {
     list: (input) => host.list(input),
     save: (input) => host.save(input),
@@ -76,6 +84,15 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
   };
 }
 
+function factoryHandlers(host: HostFactory): Handlers<"factory"> {
+  return {
+    get: (input) => host.get(input),
+    setEnabled: (input) => host.setEnabled(input),
+    saveSettings: (input) => host.saveSettings(input),
+    startSpec: (input) => host.startSpec(input),
+  };
+}
+
 /** Where Settings → Plugins choices are kept (the desktop preferences, not a database). */
 export interface PluginSwitchesStore {
   read(): Promise<PluginSwitches>;
@@ -104,6 +121,8 @@ export class HostPlugins {
   readonly #revisions: Partial<Record<PluginId, number>> = {};
   readonly #handlers: { [P in PluginId]: Handlers<P> };
   readonly #specs: HostSpecs;
+  readonly #factory: HostFactory;
+  #builds: FactoryBuilds | undefined;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
   #saved: PluginSwitches = {};
@@ -134,12 +153,49 @@ export class HostPlugins {
         ports.changed();
       },
     });
-    this.#specs = new HostSpecs(scoped("specs"));
+    const tasks = scoped("tasks");
+    const specs = scoped("specs");
+    const factory = new HostFactory(
+      scoped("factory"),
+      { tasks: () => tasks.changed(), specs: () => specs.changed() },
+      () => this.#builds,
+    );
+    this.#factory = factory;
+    // The Factory acts only while its plugin is on. A failure in it must not undo a spec write
+    // that is already saved: Write spec on the task settles the task again.
+    const whileOn = (act: () => void) => {
+      if (!this.states().factory) return;
+      try {
+        act();
+      } catch {
+        // The task stays where it is.
+      }
+    };
+    this.#specs = new HostSpecs(specs, {
+      changed: (project, spec) => whileOn(() => factory.specChanged(project, spec)),
+      deleted: (project, id) => whileOn(() => factory.specDeleted(project, id)),
+    });
     this.#handlers = {
-      tasks: tasksHandlers(scoped("tasks")),
+      tasks: tasksHandlers(tasks, {
+        locked: (project) => (this.states().factory ? factory.lockedColumns(project) : []),
+      }),
       openspec: openSpecHandlers(scoped("openspec")),
       specs: specsHandlers(this.#specs),
+      factory: factoryHandlers(factory),
     };
+  }
+
+  /** The gateway provides the workflows the Factory builds with once they exist. */
+  attachFactoryBuilds(builds: FactoryBuilds): void {
+    this.#builds = builds;
+  }
+
+  /**
+   * One Factory step for each open project, against the database of `databaseEpoch`; does nothing
+   * while the Factory plugin is off.
+   */
+  async factoryTick(openProjects: readonly string[], databaseEpoch?: number): Promise<void> {
+    if (this.states().factory) await this.#factory.tick(openProjects, databaseEpoch);
   }
 
   /** One counter per plugin that has written since the application started. */

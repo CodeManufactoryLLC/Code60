@@ -534,6 +534,56 @@ describe("octokitGithub writes", () => {
   });
 });
 
+describe("octokitGithub opens a Factory pull request", () => {
+  const pull = {
+    head: "code60/factory-01900000-0000-4000-8000-000000000001",
+    base: "main",
+    title: "Inbox alerts",
+    body: "## Intent",
+  };
+
+  it("sends one fixed request and returns the number", async () => {
+    const sent: { method: string; path: string; body: unknown }[] = [];
+    const client = octokitGithub(async (input, init) => {
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+      sent.push({
+        method: init?.method ?? "GET",
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      });
+      return json({ number: 12, html_url: "https://example.com/SECRET-TEXT" }, 201);
+    });
+    expect(await client.openPullRequest(TOKEN, repository, pull)).toEqual({ number: 12 });
+    expect(sent).toEqual([{ method: "POST", path: "/repos/acme/widgets/pulls", body: pull }]);
+  });
+
+  it("never sends it again, and marks an outcome nobody knows", async () => {
+    const cases: [Response | Error, string, boolean][] = [
+      [json({ message: "A pull request already exists SECRET-TEXT" }, 422), "conflict", false],
+      [json({ message: "Not Found" }, 404), "not-found", false],
+      [json({ message: "Server Error" }, 502), "network", true],
+      [new Error("Network request failed"), "network", true],
+      // GitHub accepted something, but did not say which pull request.
+      [json({ unexpected: true }, 201), "invalid-response", true],
+    ];
+    for (const [answer, expected, uncertain] of cases) {
+      let calls = 0;
+      const client = octokitGithub(async () => {
+        calls++;
+        if (answer instanceof Error) throw answer;
+        return answer.clone();
+      });
+      const error = await client
+        .openPullRequest(TOKEN, repository, pull)
+        .catch((cause: unknown) => cause);
+      expect(calls, expected).toBe(1);
+      expect((error as GithubError).problem, expected).toBe(expected);
+      expect((error as GithubError).uncertain, expected).toBe(uncertain);
+      expect((error as GithubError).message).not.toContain("SECRET-TEXT");
+    }
+  });
+});
+
 describe("token expiry", () => {
   const read = async (headers: Record<string, string>) => {
     const github = fakeGithub(TOKEN, {

@@ -27,6 +27,12 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
+  // A page of the same kind whose content is one long column, such as the Factory: the page is
+  // its one scroll.
+  .specs-page--scroll {
+    overflow-y: auto;
+  }
+
   .specs-path,
   .specs-note,
   .specs-covers {

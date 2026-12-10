@@ -836,3 +836,122 @@ describe("page details wiring", () => {
     await settle();
   });
 });
+
+describe("Factory on the board", () => {
+  const first = task();
+  const factoryColumns = [
+    ...columns,
+    { id: "factory-spec", name: "Spec" },
+    { id: "factory-queued", name: "Queued" },
+  ];
+  const board = {
+    columns: factoryColumns,
+    tasks: [first],
+    locked: ["factory-spec", "factory-queued"],
+  };
+  function setup(withFactory = true) {
+    stored[TASK_VIEW_STORAGE_KEY] = "board";
+    const api = { projectTasks: vi.fn(async () => board) };
+    const factory = {
+      startSpec: vi.fn(async () => ({ specId: uuid(50) })),
+      openSpecs: vi.fn(),
+    };
+    const snapshot = {
+      databaseEpoch: 1,
+      pluginRevisions: { tasks: 0 },
+      openProjects: [{ id: uuid(10), path: "/code/app", active: true, chatIds: [], workerIds: [] }],
+    } as unknown as Snapshot;
+    let tree: Node[] = [];
+    const render = () => {
+      tree = elements(
+        harness().render(() =>
+          ProjectTasksPage({
+            api: api as unknown as ProjectTasksApi,
+            snapshot,
+            active: true,
+            factory: withFactory ? factory : undefined,
+            onOpenProject() {},
+            lines: { horizontal: true, vertical: false, heading: true },
+            density: "medium",
+            fit: false,
+            textStyles: defaultTextStyles,
+          }),
+        ),
+      );
+      return tree;
+    };
+    const find = (type: unknown) => tree.find((node) => node.type === type)?.props as Props;
+    const menu = () =>
+      (call(find(ProjectTaskBoard), "actions", first, [first]) as TaskAction[][]).flat();
+    return { api, factory, render, find, menu };
+  }
+
+  it("starts a task's spec from its menu and then shows Specs", async () => {
+    const page = setup();
+    page.render();
+    await settle();
+    page.render();
+    page
+      .menu()
+      .find((action) => action.label === "Write spec")
+      ?.run();
+    expect(page.factory.startSpec).toHaveBeenCalledWith({
+      projectId: uuid(10),
+      databaseEpoch: 1,
+      taskId: first.id,
+    });
+    await settle();
+    expect(page.factory.openSpecs).toHaveBeenCalledExactlyOnceWith({
+      project: `open:${uuid(10)}`,
+      specId: uuid(50),
+    });
+    expect(page.api.projectTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays on the board when the spec cannot be started", async () => {
+    const page = setup();
+    page.factory.startSpec.mockRejectedValue(new Error("Turn on the Factory first."));
+    page.render();
+    await settle();
+    page.render();
+    page
+      .menu()
+      .find((action) => action.label === "Write spec")
+      ?.run();
+    await settle();
+    expect(page.factory.openSpecs).not.toHaveBeenCalled();
+  });
+
+  it("locks the Factory columns and offers only the others for a new task", async () => {
+    const page = setup(false);
+    page.render();
+    await settle();
+    page.render();
+    // Without the Factory plugin there is no Write spec, and no move into its columns.
+    expect(page.menu().map((action) => action.label)).toEqual([
+      "Edit",
+      "Move up",
+      "Move down",
+      "Move to top",
+      "Move to bottom",
+      "Move to Ready",
+      "Move to In-Progress",
+      "Move to Done",
+      "Delete",
+    ]);
+    const spec = factoryColumns[4];
+    const disabled = (call(page.find(ProjectTaskBoard), "columnActions", spec) as TaskAction[][])
+      .flat()
+      .filter((action) => action.disabled)
+      .map((action) => action.label);
+    expect(disabled).toEqual(["Rename", "Delete"]);
+    page
+      .menu()
+      .find((action) => action.label === "Edit")
+      ?.run();
+    page.render();
+    expect(
+      (page.find(ProjectTaskDialog).columns as { id: string }[]).map((column) => column.id),
+    ).toEqual(["backlog", "ready", "in-progress", "done"]);
+  });
+});

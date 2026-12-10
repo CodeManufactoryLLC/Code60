@@ -4,6 +4,7 @@ import {
   assembleOperatingContract,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
   DEFAULT_PROMPT_TEMPLATES,
+  FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE,
   findPromptCatalogEntry,
   GLOBAL_RULES_LIMIT,
   GLOBAL_RULES_TEMPLATE,
@@ -23,6 +24,7 @@ import {
   RESUME_NOTICE_PARTS,
   RESUME_NOTICE_TEMPLATE,
   renderCustomAssistantInstructions,
+  renderFactoryRepair,
   renderGlobalRules,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
@@ -38,12 +40,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(10);
-    expect(READONLY_PROMPT_IDS).toHaveLength(39);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(49);
-    expect(PROMPT_CATALOG).toHaveLength(49);
+    expect(READONLY_PROMPT_IDS).toHaveLength(41);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(51);
+    expect(PROMPT_CATALOG).toHaveLength(51);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(49);
+    expect(unique.size).toBe(51);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -160,6 +162,23 @@ describe("resume notice", () => {
     expect(
       renderResumeNotice({ pausedAt: "t", turnCutShort: false, restored: true, changed: [] }),
     ).toContain(RESUME_NOTICE_PARTS.none);
+  });
+});
+
+describe("Factory repair task", () => {
+  it("renders workflow.factory-repair with the catalog's two texts", () => {
+    const entry = findPromptCatalogEntry("workflow.factory-repair");
+    if (entry?.editable !== false) throw new Error("workflow.factory-repair must be read-only");
+    const task = renderFactoryRepair("- inbox.ts: Counts read alerts.");
+    expect(entry.builtInText).toBe(
+      `Instructions, to the worker: ${FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE}\n\nVerification, to the verifier: ${task.verify}`,
+    );
+    expect(task.instructions).toBe(
+      FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE.replace(
+        "{{findings}}",
+        "- inbox.ts: Counts read alerts.",
+      ),
+    );
   });
 });
 
