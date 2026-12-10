@@ -1,11 +1,60 @@
-import { describe, expect, it } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 import type {
   CustomAgentSummary,
   DesktopRun,
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
+import CarbonChatHistory, { type CarbonChatHistoryProps } from "./carbon-chat-history.js";
 import { buildChatHistorySections, filterChatHistoryItems } from "./chat-history-model.js";
+import type { NavigationActions } from "./navigation-actions.js";
+
+// Carbon's history web components need a DOM, which renderer unit tests do not have. Plain
+// stand-ins keep each item's props in the tree; the browser journey covers the real elements.
+const historyStub = vi.hoisted(() => {
+  const named = (name: string) =>
+    Object.assign((props: { children?: unknown }) => props.children ?? null, {
+      displayName: name,
+    });
+  return {
+    HistoryContent: named("HistoryContent"),
+    HistoryHeader: named("HistoryHeader"),
+    HistoryPanel: named("HistoryPanel"),
+    HistoryPanelItem: named("HistoryPanelItem"),
+    HistoryPanelItems: named("HistoryPanelItems"),
+    HistoryPanelMenu: named("HistoryPanelMenu"),
+    HistorySearchItem: named("HistorySearchItem"),
+    HistoryShell: named("HistoryShell"),
+    HistoryToolbar: named("HistoryToolbar"),
+  };
+});
+vi.mock("@carbon/ai-chat-components/es/react/history/index.js", () => historyStub);
+
+// Calls the component as a function with stand-in hooks so a search can be typed into the
+// toolbar and the next render read back, without a DOM.
+const hookState = vi.hoisted(() => ({ slots: [] as unknown[], index: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useState: (initial: unknown) => {
+    const index = hookState.index++;
+    if (!(index in hookState.slots)) hookState.slots[index] = initial;
+    return [
+      hookState.slots[index],
+      (value: unknown) => {
+        hookState.slots[index] = value;
+      },
+    ];
+  },
+  useMemo: (compute: () => unknown) => {
+    hookState.index++;
+    return compute();
+  },
+  useContext: () => ({ register: () => () => {} }),
+  useEffect: () => {},
+  useLayoutEffect: () => {},
+  useRef: (current: unknown) => ({ current }),
+}));
 
 const projectA: OpenProject = {
   id: "proj-a",
@@ -222,5 +271,94 @@ describe("chat history model", () => {
     expect(sections[0]?.items.every((item) => !item.disabled)).toBe(true);
     expect(sections[1]?.items.every((item) => !item.disabled)).toBe(true);
     expect(sections[2]?.items.every((item) => item.disabled && !item.canManage)).toBe(true);
+  });
+});
+
+function elements(node: ReactNode, out: ReactElement<Record<string, unknown>>[] = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) elements(child, out);
+  } else if (isValidElement<Record<string, unknown>>(node)) {
+    out.push(node);
+    elements(node.props.children as ReactNode, out);
+  }
+  return out;
+}
+
+function historyItems(tree: ReactNode, component: "HistoryPanelItem" | "HistorySearchItem") {
+  const stub = historyStub[component];
+  return new Map(
+    elements(tree)
+      .filter((element) => element.type === stub)
+      .map((element) => {
+        const id = String(element.props["data-conversation-id"] ?? element.props.id);
+        return [id, element.props] as const;
+      }),
+  );
+}
+
+describe("Carbon chat history provider marks", () => {
+  // Give Relay a run so its orchestrator row has a provider to show.
+  const relayRun = { id: "relay-1", agent: "claude", status: "idle", turns: 1, pending: [] };
+  const sections = buildChatHistorySections({
+    chats: chats.map((chat, index) =>
+      index === 0 ? ({ ...chat, run: relayRun } as unknown as OrchestrationChat) : chat,
+    ),
+    runs,
+    openProjects: [projectA],
+    customAgents,
+    selectedId: "relay-1",
+    chatOpen: true,
+    database: "default",
+    pending: false,
+  });
+  const props: CarbonChatHistoryProps = {
+    sections,
+    collapsedGroups: new Set(),
+    openProjects: [projectA],
+    database: "default",
+    navigation: { pending: false, error: "" } as unknown as NavigationActions,
+    onClose: () => {},
+    onOpenProject: () => {},
+    onConnectDatabase: () => {},
+  };
+  const render = () => {
+    hookState.index = 0;
+    return CarbonChatHistory(props) as ReactNode;
+  };
+
+  it("paints the provider mark on orchestrator rows only in the history list", () => {
+    hookState.slots = [];
+    const items = historyItems(render(), "HistoryPanelItem");
+
+    expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("custom-run-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
+    for (const worker of ["relay-worker", "worker-1"]) {
+      expect(items.get(worker)).toBeDefined();
+      expect(items.get(worker)).not.toHaveProperty("data-agent");
+      expect(items.get(worker)).not.toHaveProperty("style");
+      // The working ring still spins in the worker's empty gutter.
+      expect(items.get(worker)?.["data-working"]).toBe("");
+    }
+  });
+
+  it("paints the provider mark on orchestrator rows only in search results", () => {
+    hookState.slots = [];
+    const toolbar = elements(render()).find(
+      (element) => element.type === historyStub.HistoryToolbar,
+    );
+    const onSearchInput = toolbar?.props.onSearchInput as (event: Event) => void;
+    onSearchInput(new CustomEvent("input", { detail: { value: "r" } }));
+    const items = historyItems(render(), "HistorySearchItem");
+
+    expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
+    for (const worker of ["relay-worker", "worker-1"]) {
+      expect(items.get(worker)).toBeDefined();
+      expect(items.get(worker)).not.toHaveProperty("data-agent");
+      expect(items.get(worker)).not.toHaveProperty("style");
+      expect(items.get(worker)?.["data-working"]).toBe("");
+    }
   });
 });

@@ -1190,11 +1190,13 @@ chat's decorative artwork gutter. Unknown providers use AgentLogo's terminal
 fallback. Preserve bounded artwork sizing, saved monochrome/color/contrast,
 Light/Dark rendering, labels, selection, worker disclosure and read ownership.
 Relay, custom-assistant and individual worker artwork remain unchanged. The Carbon
-Chats history rail and its search results show the same per-conversation provider
-mark before each label (`agentLogoPartProps`, painted on the item's `name` part);
-rows without a run yet keep an empty, aligned gutter. While a row's run is queued or
-taking a turn (not while it waits on an approval), a loading ring spins around that
-mark; reduced motion stops the spin. No new
+Chats history rail and its search results show the per-conversation provider mark
+before the label of orchestrator rows only (project chats, Relay and Custom
+Assistants; `agentLogoPartProps`, painted on the item's `name` part). Worker rows
+show no provider mark and keep an empty, aligned gutter, as do rows without a run
+yet. While a row's run is queued or taking a turn (not while it waits on an
+approval), a loading ring spins in that gutter, around the mark when there is one,
+so a running worker still shows it; reduced motion stops the spin. No new
 capability, availability rule, preference or bridge/persistence behavior is added;
 this presentation-only change needs no capability catalog regeneration.
 

@@ -226,7 +226,8 @@ export function HostPickerView({
               Cancel
             </Button>
             <Button
-              kind="tertiary"
+              kind="ghost"
+              className="carbon-link-button"
               size="sm"
               type="submit"
               disabled={locked || !validName(folderName)}

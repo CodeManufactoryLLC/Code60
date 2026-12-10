@@ -1,6 +1,9 @@
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/basic-languages/monaco.contribution.js";
 import "monaco-editor/editor/contrib/find/browser/findController.js";
+// Monaco ships its codicon stylesheet as an opt-in feature. Without it every Monaco icon
+// (diff gutter +/-, find widget) falls back to the editor font and renders as an empty box.
+import "monaco-editor/features/codicon/register.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker.js?worker";
 import { useEffect } from "react";

@@ -321,7 +321,12 @@ export function InboxRow({
             >
               {alert.read ? "Mark unread" : "Mark read"}
             </Button>
-            <Button size="sm" kind="tertiary" onClick={() => onEffect({ type: "dismiss", item })}>
+            <Button
+              size="sm"
+              kind="ghost"
+              className="carbon-link-button"
+              onClick={() => onEffect({ type: "dismiss", item })}
+            >
               Done
             </Button>
           </>
