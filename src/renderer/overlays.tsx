@@ -213,7 +213,13 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           <div className="command-palette-empty">
             <p>No matching commands.</p>
             {searching && (
-              <CarbonButton type="button" kind="tertiary" size="sm" onClick={clearQuery}>
+              <CarbonButton
+                type="button"
+                kind="ghost"
+                size="sm"
+                className="carbon-link-button"
+                onClick={clearQuery}
+              >
                 Clear search
               </CarbonButton>
             )}

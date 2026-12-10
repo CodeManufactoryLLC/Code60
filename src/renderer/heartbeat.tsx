@@ -574,7 +574,8 @@ export function HeartbeatPage({
                     )}
                     {link && onNavigate ? (
                       <Button
-                        kind="tertiary"
+                        kind="ghost"
+                        className="carbon-link-button"
                         size="sm"
                         renderIcon={Launch}
                         onClick={() =>
@@ -591,7 +592,8 @@ export function HeartbeatPage({
                     ) : (
                       displayedRun?.mode === "inspect" && (
                         <Button
-                          kind="tertiary"
+                          kind="ghost"
+                          className="carbon-link-button"
                           size="sm"
                           renderIcon={Play}
                           disabled={isRunning}
@@ -795,7 +797,8 @@ export function HeartbeatPage({
                               {action.deepLink && onNavigate && (
                                 <div className="heartbeat-action-link">
                                   <Button
-                                    kind="tertiary"
+                                    kind="ghost"
+                                    className="carbon-link-button"
                                     size="sm"
                                     renderIcon={Launch}
                                     onClick={() => onNavigate(action.deepLink!)}

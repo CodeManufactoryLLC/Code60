@@ -355,7 +355,8 @@ export function AutomationForm({
                 <div className="carbon-job-repository">
                   <Button
                     type="button"
-                    kind="tertiary"
+                    kind="ghost"
+                    className="carbon-link-button"
                     size="md"
                     disabled={busy}
                     onClick={() => void pick()}
@@ -478,7 +479,8 @@ export function AutomationForm({
                 <div className="carbon-job-repository">
                   <Button
                     type="button"
-                    kind="tertiary"
+                    kind="ghost"
+                    className="carbon-link-button"
                     size="md"
                     disabled={busy}
                     onClick={() => void pick()}
