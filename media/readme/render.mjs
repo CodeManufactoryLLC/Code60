@@ -76,18 +76,19 @@ for (const name of STILLS) {
 }
 
 /**
- * The README hero: a looping animated WebP at the video's 30 fps, 1200 px wide. GitHub does not play
- * repository MP4 files inline, and a GIF small enough for a README is too choppy. Frames come from
- * ffmpeg and are joined by img2webp (Homebrew `webp`, Debian `webp`), since ffmpeg builds often lack
- * a WebP encoder.
+ * The README hero: a looping animated WebP at 20 fps, 960 px wide. GitHub does not play repository
+ * MP4 files inline, and a GIF small enough for a README is too choppy. Frames come from ffmpeg and are
+ * joined by img2webp (Homebrew `webp`, Debian `webp`), since ffmpeg builds often lack a WebP encoder.
+ * Every frame is a whole key frame (`-kmax 1`): lossy frames that store only the changed area drift
+ * from the true picture, and the error builds up into blocks of stale pixels.
  */
 async function writeWebp(input, webp) {
-  const fps = 30;
+  const fps = 20;
   const frames = await mkdtemp(join(tmpdir(), "code60-hero-"));
   try {
     const extract = spawnSync(
       "ffmpeg",
-      ["-loglevel", "error", "-y", "-i", input, "-vf", `fps=${fps},scale=1200:-2:flags=lanczos`, join(frames, "%05d.png")],
+      ["-loglevel", "error", "-y", "-i", input, "-vf", `fps=${fps},scale=960:-2:flags=lanczos`, join(frames, "%05d.png")],
       { encoding: "utf8" },
     );
     if (extract.error || extract.status !== 0)
@@ -95,7 +96,7 @@ async function writeWebp(input, webp) {
     const names = (await readdir(frames)).filter((name) => name.endsWith(".png")).sort();
     const joined = spawnSync(
       "img2webp",
-      ["-loop", "0", "-lossy", "-q", "60", "-m", "4", "-d", String(Math.round(1000 / fps))]
+      ["-loop", "0", "-kmin", "0", "-kmax", "1", "-lossy", "-q", "55", "-m", "6", "-d", String(1000 / fps)]
         .concat(names.map((name) => join(frames, name)), ["-o", webp]),
       { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     );
