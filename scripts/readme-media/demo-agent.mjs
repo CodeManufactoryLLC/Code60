@@ -179,7 +179,7 @@ agent({ name: "demo-agent" })
       await say(
         checked < WORKER_SCRIPTS.length
           ? `Checked ${checked} of ${WORKER_SCRIPTS.length}: ${WORKER_SCRIPTS[checked - 1].checked}`
-          : "All three tasks are done and checked. Open the changes to review them, then choose Apply to project.",
+          : "All three tasks are done and checked. Open the changes tag above the message box to review them.",
       );
       return { stopReason: "end_turn" };
     }

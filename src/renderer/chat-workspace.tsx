@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Surface as Card } from "./carbon/surfaces.js";
+import { ChangedFilesStores } from "./changed-files.js";
+import { openChanges } from "./changes-tag.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
@@ -132,6 +134,17 @@ export function ChatWorkspace({
   const recallSource = selectedRecallSource(state, workerId, transcripts, scope.viewKey);
   const terminalSource = selectedTerminalSource(state, workerId);
   const reviewSummaries = snapshot?.reviews ?? [];
+  const retainedPanelIds = project.retainedScopes.flatMap((owner) =>
+    [...owner.panels.values()].map((panel) => panel.identity),
+  );
+  // The Changes tab and the chat's changes tag read one store per session panel.
+  const changedFilesStores = useMemo(() => new ChangedFilesStores(api), [api]);
+  useEffect(() => () => changedFilesStores.dispose(), [changedFilesStores]);
+  const retainedPanelKey = JSON.stringify([...retainedPanelIds, filePanel.identity]);
+  useEffect(() => {
+    changedFilesStores.retain(JSON.parse(retainedPanelKey) as string[]);
+  }, [changedFilesStores, retainedPanelKey]);
+  const changedFiles = changedFilesStores.get(filePanel.identity);
   const projectFiles =
     showsProjectFiles(snapshot, workerId) ||
     (project.explicitProjectFiles === true && !relayWorkerActive);
@@ -289,6 +302,15 @@ export function ChatWorkspace({
               isSelectedConversation(chat, snapshot?.chat)
             }
             onCopied={() => notify("Copied.")}
+            changes={
+              chat?.kind !== "relay" && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                ? {
+                    store: changedFiles,
+                    project: directory ?? "",
+                    onOpen: () => openChanges(fileAction, setExplorerOpen),
+                  }
+                : undefined
+            }
           />
         ))}
         {workerViews.map(({ id, key, events, run, current }) => {
@@ -323,12 +345,7 @@ export function ChatWorkspace({
         })}
       </Card>
       <section className="project-file-panel-scope" hidden={!projectFiles}>
-        <RetainedProjectPanels
-          id={filePanel.identity}
-          liveIds={project.retainedScopes.flatMap((owner) =>
-            [...owner.panels.values()].map((panel) => panel.identity),
-          )}
-        >
+        <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
           <FilePanel
             disabled={!database}
             plans={plans}
@@ -345,6 +362,7 @@ export function ChatWorkspace({
                 : undefined
             }
             api={api}
+            changedFiles={changedFiles}
             recallSource={recallSource}
             terminalSource={terminalSource}
             reviews={reviewSummaries}

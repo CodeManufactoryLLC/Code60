@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Connect and manage coding-agent providers, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.
-updated: 2026-12-09
+updated: 2026-12-10
 code_refs:
   - src/renderer/providers-page.tsx
   - src/application/provider-setup-policy.ts
@@ -82,10 +82,10 @@ Create or select a database and open a project through the host-side chooser. Pr
 - Code60 internal state and `.git` directories are blocked; sensitive system or credential folders need explicit confirmation.
 - To create a database, browse to its destination (starting in the default Code60 databases folder) and enter the filename.
 
-## 7. Apply or undo a chat's changes
+## 7. Review or undo a chat's changes
 
 Accept the displayed plan to dispatch work and inspect the changes. Each project chat merges its workers into its own Git working tree, so chats running at the same time do not collide.
 
-- Select **Apply to project** in the chat to copy those changes into the project folder.
+- Select the changes tag above the message box (for example `3 files +40 −12`) to open the **Changes** tab. The chat has no action that copies its changes into the project folder.
 - Use message **Undo** to restore covered files and return the request unsent. Undo does not reverse external website effects.
 - In the chat File Explorer, click a row to select it, use the chevron or Left and Right to collapse or expand folders, and double-click or press Enter on a file to open its read-only preview tab.

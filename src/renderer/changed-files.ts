@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ApplicationClient, Review, ReviewFile, ReviewSummary } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { errorMessage } from "./error-message.js";
@@ -99,6 +100,43 @@ export function changedFileLabel(row: ChangedFileRow): string {
   return parts.join(", ");
 }
 
+export interface ChangeTotals {
+  files: number;
+  additions: number;
+  deletions: number;
+  /** Whether any change has line counts; otherwise the line totals mean nothing. */
+  counted: boolean;
+  /** Files with at least one change whose line counts could not be computed. */
+  uncountedFiles: number;
+}
+
+/** The conversation's whole change set, as the Changes tab lists it: one file per path. */
+export function changeTotals(rows: readonly ChangedFileRow[]): ChangeTotals {
+  let additions = 0;
+  let deletions = 0;
+  let counted = false;
+  let uncountedFiles = 0;
+  for (const row of rows) {
+    additions += row.additions;
+    deletions += row.deletions;
+    if (row.changes.length > row.uncounted) counted = true;
+    if (row.uncounted) uncountedFiles += 1;
+  }
+  return { files: rows.length, additions, deletions, counted, uncountedFiles };
+}
+
+export const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+
+/** Accessible name of the chat's changes tag; the visible +N and −N are symbols only. */
+export function changesTagLabel(totals: ChangeTotals): string {
+  const parts = [fileCount(totals.files)];
+  if (totals.counted)
+    parts.push(lines(totals.additions, "added"), lines(totals.deletions, "removed"));
+  if (totals.uncountedFiles)
+    parts.push(`line counts unavailable for ${fileCount(totals.uncountedFiles)}`);
+  return `View changes: ${parts.join(", ")}`;
+}
+
 type Entry = { review: Review } | { error: string } | { pending: true };
 export interface ChangedFilesState {
   entries: ReadonlyMap<string, Entry>;
@@ -186,5 +224,75 @@ export class ChangedFilesStore {
     } catch (cause) {
       return { error: errorMessage(cause) };
     }
+  }
+}
+
+/**
+ * The rows the Changes tab lists for `reviews`, read through the shared `store` while `active`.
+ * The Changes tab and the chat's changes tag both read here, so their counts always agree.
+ */
+export function useChangedFileRows(
+  store: ChangedFilesStore,
+  reviews: readonly ReviewSummary[],
+  project: string,
+  active: boolean,
+) {
+  const sources = useMemo(() => changeSources(reviews), [reviews]);
+  const identity = sources.map((source) => source.key).join("\n");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Source keys are the identity; summaries change on every capture.
+  useEffect(() => {
+    if (active) store.sync(project, sources);
+  }, [store, project, identity, active]);
+  const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  const rows = useMemo(
+    () =>
+      changedFileRows(
+        sources.flatMap((source) => {
+          const entry = state.entries.get(source.key);
+          return entry && "review" in entry
+            ? [{ review: entry.review, revisionId: source.revisionId }]
+            : [];
+        }),
+      ),
+    [sources, state.entries],
+  );
+  const entries = sources.map((source) => state.entries.get(source.key));
+  return {
+    rows,
+    open: state.open,
+    loading: entries.some((entry) => !entry || "pending" in entry),
+    errors: entries.flatMap((entry) => (entry && "error" in entry ? [entry.error] : [])),
+  };
+}
+
+/**
+ * One ChangedFilesStore per session panel, so a chat's Changes tab and its changes tag share
+ * reads and expanded rows. Stores of panels that are no longer retained are disposed.
+ */
+export class ChangedFilesStores {
+  private readonly stores = new Map<string, ChangedFilesStore>();
+  private disposed = false;
+  constructor(private readonly api: Pick<ApplicationClient, "readReview">) {}
+  get(identity: string): ChangedFilesStore {
+    let store = this.stores.get(identity);
+    if (!store) {
+      store = new ChangedFilesStore(this.api);
+      if (this.disposed) store.dispose();
+      else this.stores.set(identity, store);
+    }
+    return store;
+  }
+  /** Disposes every store whose panel identity is not in `identities`. */
+  retain(identities: Iterable<string>): void {
+    const live = new Set(identities);
+    for (const [identity, store] of this.stores)
+      if (!live.has(identity)) {
+        store.dispose();
+        this.stores.delete(identity);
+      }
+  }
+  dispose(): void {
+    this.disposed = true;
+    this.retain([]);
   }
 }
