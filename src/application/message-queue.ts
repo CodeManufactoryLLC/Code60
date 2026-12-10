@@ -248,4 +248,9 @@ export class QueueFile {
     this.tail = write.catch(() => {});
     return write;
   }
+
+  /** Resolves once every save started so far has finished, whether or not it failed. */
+  settled(): Promise<void> {
+    return this.tail.then(() => {});
+  }
 }

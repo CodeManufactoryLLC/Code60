@@ -2159,6 +2159,7 @@ export class ApplicationHost {
       Promise.resolve().then(() => this.decisions.close()),
       this.shutdownAgents(force),
     ]);
+    await this.runs.settleQueueWrites();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",

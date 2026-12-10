@@ -171,6 +171,11 @@ export class HostRuns {
       });
   }
 
+  /** Waits for worker queue saves already started, so shutdown never leaves one writing. */
+  async settleQueueWrites(): Promise<void> {
+    await Promise.all([...this.queueFiles.values()].map((file) => file.settled()));
+  }
+
   /** A human reply to an idle project worker. Call inside the action queue. */
   private async sendReply(id: string, text: string): Promise<void> {
     this.ports.requireWorkspace();
