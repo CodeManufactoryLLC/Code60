@@ -27,6 +27,7 @@ import {
 } from "../core/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
+import { queueView } from "./chat-messages.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { DetailSubscriptions } from "./detail-subscriptions.js";
 import type { Projects } from "./host-project-state.js";
@@ -336,6 +337,7 @@ export class HostSnapshots {
               ) !== false,
           ),
       updates: { paused: session.updatesPaused, pending: session.inbox.length },
+      ...queueView(session, summary),
       activity: session.activity.snapshot(
         session.chat?.runs()[0] ?? null,
         session.chatError,
@@ -379,7 +381,11 @@ export class HostSnapshots {
                 view,
               };
         const replies = this.ports.projects.current.state.replies.get(run.record.id)?.snapshot();
-        const result = { ...current, ...(replies ? { replies } : {}) };
+        const result = {
+          ...current,
+          ...(replies ? { replies } : {}),
+          ...queueView(this.ports.projects.current.state.workerQueues.get(run.record.id), summary),
+        };
         return summary ? summarizeRun(result) : result;
       }),
       liveIds: [...views.keys()],

@@ -1,0 +1,22 @@
+{
+  "name": "code60-readme-media",
+  "private": true,
+  "type": "module",
+  "description": "Renders the README video and framed stills from the raw capture. Kept out of Code60's own dependencies.",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "typescript": "5.9.3"
+  }
+}

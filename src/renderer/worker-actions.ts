@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { Action, ApplicationClient } from "../bridge/index.js";
+import type { Action, ActionResult, ApplicationClient } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
@@ -33,12 +33,13 @@ export class WorkerActions extends ScopeLifetime {
     super.dispose();
     this.publish({ ...this.state, busy: false });
   }
-  act = async (action: Action): Promise<boolean> => {
+  act = async (action: Action, receive?: (result: ActionResult) => void): Promise<boolean> => {
     const current = this.capture();
     if (!current() || this.state.busy) return false;
     this.publish({ busy: true, error: "" });
     try {
-      await this.api.action(action);
+      const result = await this.api.action(action);
+      if (current() && result !== undefined) receive?.(result);
       return current();
     } catch (cause) {
       if (current()) this.publish({ busy: true, error: errorMessage(cause) });

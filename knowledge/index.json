@@ -150,10 +150,10 @@
       "kind": "normative",
       "status": "active",
       "summary": "Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.",
-      "updated": "2026-12-02",
+      "updated": "2026-12-10",
       "path": "knowledge/governance/ui-ux-standards.md",
       "lines": 113,
-      "bytes": 10211,
+      "bytes": 10237,
       "rule_prefix": "UX",
       "code_refs": [
         "src/renderer/app.tsx",
@@ -1443,7 +1443,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 9919,
+      "bytes": 10043,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1757,7 +1757,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 107,
-      "bytes": 9748,
+      "bytes": 9807,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",

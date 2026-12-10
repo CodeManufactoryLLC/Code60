@@ -291,7 +291,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "relay",
     "Relay",
-    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.",
+    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.",
     "Sidebar → Chat (also available from Home and Chat History)",
     "provider",
     "existing-tools",
@@ -339,7 +339,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "workers",
     "Workers",
-    "Delegate and follow up with owned coding agents.",
+    "Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.",
     "Chat and existing worker tools",
     "capacity",
     "existing-tools",

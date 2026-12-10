@@ -100,3 +100,34 @@ it("still rejects late results after conversation or transport replacement", asy
   finish();
   expect(await pending).toBe(false);
 });
+
+it("hands an edited queued message back to the caller, but not to a replaced conversation", async () => {
+  const item = {
+    id: "00000000-0000-4000-8000-000000000001",
+    text: "Queued",
+    queuedAt: 1,
+    state: "waiting" as const,
+  };
+  const orchestrationChatAction = vi.fn(async () => ({ type: "queue-edited" as const, item }));
+  const api = { orchestrationChatAction } as unknown as ApplicationClient;
+  const receive = vi.fn();
+  const actions = useOrchestratorActions(api, null, "queue", true);
+  const request = { type: "edit-queued" as const, id: "run", itemId: item.id };
+  expect(await actions.action(request, receive)).toBe(true);
+  expect(orchestrationChatAction).toHaveBeenCalledWith(request);
+  expect(receive).toHaveBeenCalledExactlyOnceWith({ type: "queue-edited", item });
+
+  let finish!: () => void;
+  orchestrationChatAction.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ type: "queue-edited", item });
+      }),
+  );
+  const late = vi.fn();
+  const pending = actions.action(request, late);
+  useOrchestratorActions(api, null, "other", true);
+  finish();
+  expect(await pending).toBe(false);
+  expect(late).not.toHaveBeenCalled();
+});

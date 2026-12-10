@@ -196,6 +196,7 @@ export class ApplicationHost {
     return {
       workspace: undefined,
       batches: new Map(),
+      workerQueues: new Map(),
       history: [],
       events: [],
       pending: [],
@@ -418,6 +419,7 @@ export class ApplicationHost {
         renderPrompt("worker.updates.project", this.activePrompts()["worker.updates.project"], {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
+      drainQueue: (session) => this.chats.messages.drain(session),
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
@@ -1714,6 +1716,7 @@ export class ApplicationHost {
     }
     await this.setConfig(config);
     this.history = history;
+    await this.runs.loadWorkerQueues();
     this.poller.context(this.active);
     try {
       database.record(workspace.dir, this.deps.clock.now().toISOString());
@@ -1792,6 +1795,7 @@ export class ApplicationHost {
       this.workspace = workspace;
       this.codebase.trackRepository(dir);
       this.history = history;
+      await this.runs.loadWorkerQueues();
       this.gitState = await this.git.probeGit(dir);
       try {
         this.reviews = await ReviewStore.open(
@@ -2155,6 +2159,7 @@ export class ApplicationHost {
       Promise.resolve().then(() => this.decisions.close()),
       this.shutdownAgents(force),
     ]);
+    await this.runs.settleQueueWrites();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
