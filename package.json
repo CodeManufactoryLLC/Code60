@@ -90,7 +90,7 @@
     "test:memory:performance": "npm run build && node scripts/benchmark-memory.mjs",
     "test:navigation:performance": "npm run build && playwright test test/navigation-performance.e2e.ts",
     "test:browser": "npm run build && playwright test",
-    "readme:media": "npm run build && playwright test -c scripts/readme-media/playwright.config.ts",
+    "readme:capture": "npm run build && playwright test -c scripts/readme-media/playwright.config.ts",
     "test:mcp:credentials": "node scripts/test-mcp-credentials-native.mjs",
     "package:payload": "npm run build && node scripts/prepare-package.mjs && node scripts/package-payload.mjs",
     "package:docker": "node scripts/package-docker.mjs",

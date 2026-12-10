@@ -46,5 +46,5 @@
     "test/**/*.{ts,tsx,mjs}",
     "*config*.ts"
   ],
-  "ignoreBinaries": ["mkfifo", "gdbus", "gnome-keyring-daemon", "ffmpeg"]
+  "ignoreBinaries": ["mkfifo", "gdbus", "gnome-keyring-daemon"]
 }
