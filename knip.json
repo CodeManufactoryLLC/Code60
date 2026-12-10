@@ -36,6 +36,7 @@
     "test/fixtures/credential-helper.mjs",
     "scripts/distribution/probe-native.mjs",
     "test/fixtures/carbon-tables.tsx",
+    "test/fixtures/monaco-diff.tsx",
     "test/support/windows-waits.ts"
   ],
   "project": [
