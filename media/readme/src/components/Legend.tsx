@@ -3,10 +3,10 @@ import { theme } from "../theme";
 
 /** Mission Control's own series colours (G100), so the chart's lines can be named. */
 export const SERIES = [
-  { label: "Agents running", color: "#a56eff" },
-  { label: "Agents working", color: "#42be65" },
-  { label: "Tool calls", color: "#ff832b" },
   { label: "Token spend", color: "#4589ff" },
+  { label: "Agents working", color: "#42be65" },
+  { label: "Host CPU", color: "#08bdba" },
+  { label: "Tool calls", color: "#ff832b" },
 ];
 
 /** A row of named swatches at a screen position, shown between two frames. */

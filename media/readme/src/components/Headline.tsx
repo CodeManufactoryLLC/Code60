@@ -1,13 +1,16 @@
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { theme } from "../theme";
 
-/** The one-line headline that says what the viewer is looking at. */
+/** The one-line headline that says what the viewer is looking at, with an optional subline. */
 export function Headline({
   title,
+  subtitle,
   top,
   left,
   size = 56,
 }: {
   title: string;
+  subtitle?: string | undefined;
   top: number;
   left: number;
   size?: number;
@@ -28,6 +31,9 @@ export function Headline({
       <div style={{ fontSize: size, fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.01em" }}>
         {title}
       </div>
+      {subtitle && (
+        <div style={{ fontSize: size * 0.5, marginTop: 14, color: theme.muted }}>{subtitle}</div>
+      )}
     </div>
   );
 }

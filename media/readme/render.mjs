@@ -59,13 +59,15 @@ if (only !== "stills") {
   await renderStill({
     serveUrl,
     composition: hero,
-    frame: Math.round(hero.fps * 9.6),
+    frame: Math.round(hero.fps * 6.2),
     output: join(output, "hero-poster.png"),
   });
   writeGif(join(output, "hero.mp4"), join(output, "hero.gif"));
 }
 
-for (const name of ["plan", "workers", "mission-control", "review"]) {
+// The same list as STILL_NAMES in src/Stills.tsx.
+const STILLS = ["factory", "providers", "workflow", "workers", "specs", "code-mode", "search", "mission-control"];
+for (const name of STILLS) {
   const composition = await selectComposition({ serveUrl, id: `still-${name}` });
   await renderStill({ serveUrl, composition, output: join(output, `${name}.png`) });
   console.log(`Rendered ${name}.png`);

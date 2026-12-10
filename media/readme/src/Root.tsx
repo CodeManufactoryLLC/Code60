@@ -1,7 +1,7 @@
 import { Composition, Still, staticFile } from "remotion";
 import "./fonts";
 import { FPS, Hero, heroFrames } from "./Hero";
-import { FramedStill, STILL_SIZE, stillSpecs } from "./Stills";
+import { FramedStill, STILL_NAMES, STILL_SIZE, stillSpecs } from "./Stills";
 import { STAGE } from "./layout";
 import type { Timeline } from "./timeline";
 
@@ -14,7 +14,6 @@ async function loadTimeline(): Promise<Timeline> {
   return (await response.json()) as Timeline;
 }
 
-const STILL_NAMES = ["plan", "workers", "mission-control", "review"] as const;
 
 export function Root() {
   return (

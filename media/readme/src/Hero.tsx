@@ -1,11 +1,10 @@
-// The README hero video: a title, eight close-up scenes of one real Relay run, and an end card.
+// The README hero video: a title card, one scene for each of Code60's main points, and an end card.
 // Scene timing comes from the capture's marks, so a fresh capture lines up without edits.
 import type { ReactNode } from "react";
 import { Sequence } from "remotion";
 import { Backdrop } from "./components/Backdrop";
 import { Callout } from "./components/Callout";
 import { Card } from "./components/Card";
-import { Cursor } from "./components/Cursor";
 import { Legend } from "./components/Legend";
 import { Shot } from "./components/Shot";
 import { CROSSFADE } from "./layout";
@@ -19,176 +18,196 @@ const s = (seconds: number) => Math.round(seconds * FPS);
 
 export function scenes(timeline: Timeline): Scene[] {
   const t = (name: string) => mark(timeline, name).t;
-  const plan = box(timeline, "plan-ready", "plan");
-  const accept = box(timeline, "plan-ready", "accept");
-  const planTop = crop(plan, { height: 330 });
-  const workers = box(timeline, "workers", "workers");
-  const trends = box(timeline, "mission-control-busy", "trends");
-  const events = box(timeline, "mission-control-busy", "events");
-  const worker = box(timeline, "worker-steps", "worker");
-  const testRun = box(timeline, "worker-steps", "test");
-  const steps = { x: worker.x, y: testRun.y - 190, width: worker.width, height: 240 };
-  // The step's row, with its "execute / completed" status, so a label beside it covers nothing.
-  const testRow = { ...testRun, width: testRun.width + 150 };
-  const checks = box(timeline, "checked", "checks");
-  const changed = box(timeline, "checked", "changed");
-  const diff = box(timeline, "diff", "diff");
-  // The list runs to the bottom of the panel; keep the ring around the four files.
-  const files = crop(box(timeline, "diff", "files"), {
-    height: Math.min(box(timeline, "diff", "files").height, 262),
-  });
-  const dialog = box(timeline, "providers", "dialog");
   const shot = { timeline };
-
+  const still = (name: string) => timeline.stills[name]?.frame ?? `stills/${name}.png`;
   // Plays a stretch of the clip over the scene's length, so held moments read slowly.
   const span = (from: number, to: number, seconds: number) => ({
     video: from,
     rate: (to - from) / seconds,
   });
-  const planScene = 4.6;
-  const planFrom = t("plan-ready") - 0.3;
-  const planRate = 0.23;
-  const clickAt = s((t("plan-accepted") - planFrom) / planRate);
+
+  const board = box(timeline, "factory", "board");
+  const review = box(timeline, "factory", "review");
+  // The Building column's card sits one column left of the In review card.
+  const building = { ...review, x: review.x - (review.width + 45) };
+  const agent = box(timeline, "providers-page", "agent");
+  const key = box(timeline, "providers-page", "key");
+  // The dialog's box includes the space above its panel; frame the panel itself.
+  const dialogBox = box(timeline, "providers", "dialog");
+  const dialog = { ...dialogBox, y: dialogBox.y + 64, height: 250 };
+  const repair = box(timeline, "workflow-repair", "tasks");
+  const activity = box(timeline, "workflow-repair", "activity");
+  const repairRow = crop(repair, { height: 52 });
+  const progress = { x: 96, y: 298, width: 280, height: 284 };
+  const workflowView = { x: 96, y: 120, width: 736, height: 600 };
+  const workers = box(timeline, "workers", "workers");
+  const requirements = box(timeline, "spec-requirements", "requirements");
+  const specPlan = box(timeline, "spec-plan", "plan");
+  const script = box(timeline, "code-mode", "script");
+  const calls = box(timeline, "code-mode", "calls");
+  const worker = box(timeline, "worker-steps", "worker");
+  const scriptView = { x: worker.x, y: script.y - 90, width: worker.width, height: 300 };
+  const index = box(timeline, "search-index", "table");
+  const query = box(timeline, "search", "query");
+  const hits = box(timeline, "search", "hits");
+  const searchView = union(query, crop(hits, { height: 300 }));
+  const trends = box(timeline, "mission-control-host", "trends");
+  const usage = box(timeline, "usage", "table");
 
   return [
     {
       id: "title",
       seconds: 3,
       render: () => (
-        <Card
-          title="Code60"
-          lines={[
-            "Run a team of coding agents. Approve every change.",
-            "Plans you accept, workers in isolated Git worktrees, every result checked.",
-          ]}
+        <Card title="Code60" lines={["The open-source software factory", "Specs in. Reviewed pull requests out."]} />
+      ),
+    },
+    {
+      id: "factory",
+      seconds: 4.6,
+      render: () => (
+        <Shot
+          {...shot}
+          source={{ still: still("factory") }}
+          to={pad(crop(board, { height: 300 }), 16)}
+          title="An open-source software factory for your repos"
+          overlay={(at) => (
+            <>
+              <Callout box={at(building)} label="Builds approved specs unattended" side="below" delay={s(0.9)} until={s(2.7)} />
+              <Callout box={at(review)} label="Opens a reviewed pull request" side="below" delay={s(2.6)} />
+            </>
+          )}
         />
       ),
     },
     {
-      id: "ask",
+      id: "bring-your-own",
+      seconds: 5,
+      render: () => (
+        <Shot
+          {...shot}
+          source={{ still: still("providers-page") }}
+          to={pad(union(agent, key), 40)}
+          then={{ to: pad(dialog, 16), at: s(2.6), still: still("providers") }}
+          title="Bring your own key, or your own harness"
+          overlay={(at) => (
+            <>
+              <Callout box={at(key)} label="Your own OpenRouter key" side="below" delay={s(0.9)} until={s(2.5)} />
+              <Callout box={at(dialog)} label="Any agent that speaks ACP" side="below" delay={s(3.4)} />
+            </>
+          )}
+        />
+      ),
+    },
+    {
+      id: "long-horizon",
+      seconds: 6,
+      render: () => (
+        <Shot
+          {...shot}
+          source={{ still: still("workflow-repair") }}
+          to={pad(workflowView, 8)}
+          then={{ to: pad(workflowView, 8), at: s(3.1), still: still("workflow-done") }}
+          title="Built for work that runs for hours, not minutes"
+          overlay={(at) => (
+            <>
+              <Callout box={at(repairRow)} label="Failures are repaired, then re-checked" side="above" delay={s(0.8)} until={s(3.2)} />
+              <Callout box={at(activity)} label="Every task has its own check" side="below" delay={s(3.4)} />
+            </>
+          )}
+        />
+      ),
+    },
+    {
+      id: "parallel",
       seconds: 3.8,
       render: () => (
         <Shot
           {...shot}
-          source={{ video: t("composer"), rate: 1 }}
-          to={pad(box(timeline, "composer", "composer"), 40)}
-          title="Ask for a change in plain words"
-        />
-      ),
-    },
-    {
-      id: "plan",
-      seconds: planScene,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ video: planFrom, rate: planRate }}
-          to={pad(planTop, 24)}
-          title="Relay drafts a plan. Nothing runs until you accept."
-          overlay={(at) => {
-            const target = at(accept);
-            const centre = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
-            return (
-              <>
-                <Callout box={target} label="You approve every plan" side="left" delay={s(0.9)} />
-                <Cursor
-                  from={{ x: centre.x - 420, y: centre.y + 260 }}
-                  to={centre}
-                  moveStart={s(1.2)}
-                  clickAt={clickAt}
-                />
-              </>
-            );
-          }}
-        />
-      ),
-    },
-    {
-      id: "fan-out",
-      seconds: 3.4,
-      render: () => (
-        <Shot
-          {...shot}
-          source={span(t("workers") - 0.1, t("mission-control-open") - 0.1, 3.4)}
+          source={span(t("workers") - 0.1, t("mission-control-open") - 0.1, 3.8)}
           to={pad(workers, 30)}
-          title="Three agents, three isolated Git worktrees"
+          title="Parallel agents, each in its own Git worktree"
           overlay={(at) => (
-            <Callout box={at(workers)} label="One worktree each" side="below" delay={s(1.1)} />
+            <Callout box={at(workers)} label="Nothing touches your checkout until you apply it" side="below" delay={s(1.1)} />
           )}
         />
       ),
     },
     {
-      id: "mission-control",
+      id: "specs",
       seconds: 5.6,
       render: () => (
         <Shot
           {...shot}
-          source={span(t("mission-control-open") + 0.3, t("mission-control-busy") + 0.2, 5.6)}
+          source={{ still: still("spec-requirements") }}
+          to={pad(requirements, 70)}
+          then={{ to: pad(specPlan, 24), at: s(2.8), still: still("spec-plan") }}
+          title="Spec first: intent, requirements, design, plan"
+          overlay={(at) => (
+            <>
+              <Callout box={at(requirements)} label="Requirements in EARS form" side="below" delay={s(0.9)} until={s(2.7)} />
+              <Callout box={at(specPlan)} label="A plan in stages and lanes" side="below" delay={s(3.6)} />
+            </>
+          )}
+        />
+      ),
+    },
+    {
+      id: "code-mode",
+      seconds: 4.6,
+      render: () => (
+        <Shot
+          {...shot}
+          source={span(t("code-mode") - 0.1, t("code-mode") + 0.3, 4.6)}
+          to={pad(scriptView, 12)}
+          title="Code Mode: one script instead of twenty tool calls"
+          subtitle="Only the result goes back to the model"
+          overlay={(at) => (
+            <Callout box={at(union(script, calls))} label="Fewer tokens, fewer round trips" side="below" delay={s(1.2)} />
+          )}
+        />
+      ),
+    },
+    {
+      id: "search",
+      seconds: 5,
+      render: () => (
+        <Shot
+          {...shot}
+          source={{ still: still("search-index") }}
+          to={pad(crop(index, { width: 900 }), 16)}
+          then={{ to: pad(searchView, 16), at: s(2.2), still: still("search") }}
+          title="Index every repository"
+          subtitle="Hybrid vector and keyword search, embedded offline"
+        />
+      ),
+    },
+    {
+      id: "observability",
+      seconds: 4.6,
+      render: () => (
+        <Shot
+          {...shot}
+          source={span(t("mission-control-host") - 0.1, t("mission-control-host") + 0.3, 4.6)}
           to={pad(trends, 12)}
-          then={{ to: pad(events, 12), at: s(3.0) }}
-          title="Watch every agent live in Mission Control"
+          title="See every token, agent and core"
+          subtitle="Live host monitoring beside every agent's work"
           overlay={(at) => {
             const chart = at(trends);
-            return <Legend x={chart.x + 28} y={chart.y + 90} from={s(0.8)} to={s(3.2)} />;
+            return <Legend x={chart.x + 28} y={chart.y + 90} from={s(0.8)} to={s(4.4)} />;
           }}
         />
       ),
     },
     {
-      id: "worker",
-      seconds: 4,
+      id: "usage",
+      seconds: 3.6,
       render: () => (
         <Shot
           {...shot}
-          source={span(t("worker-steps") - 0.2, t("worker-steps") + 0.2, 4)}
-          to={pad(steps, 16)}
-          title="Every file read, edit and test is visible"
-          overlay={(at) => (
-            <Callout box={at(testRow)} label="Tests run inside the worktree" side="right" delay={s(1.2)} />
-          )}
-        />
-      ),
-    },
-    {
-      id: "checked",
-      seconds: 4,
-      render: () => (
-        <Shot
-          {...shot}
-          source={span(t("checked"), t("checked") + 0.3, 4)}
-          to={pad(checks, 20)}
-          title="Each result is checked against the plan"
-          overlay={(at) => (
-            <Callout box={at(changed)} label="Ready to review" side="right" delay={s(1.2)} />
-          )}
-        />
-      ),
-    },
-    {
-      id: "review",
-      seconds: 4.4,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ still: timeline.stills.review?.frame ?? "stills/review.png" }}
-          to={pad(union(files, diff), 16)}
-          title="Review the diff before it touches your project"
-          overlay={(at) => (
-            <Callout box={at(files)} label="Every changed file" side="below" delay={s(1.2)} />
-          )}
-        />
-      ),
-    },
-    {
-      id: "providers",
-      seconds: 3.2,
-      render: () => (
-        <Shot
-          {...shot}
-          source={{ still: timeline.stills.providers?.frame ?? "stills/providers.png" }}
-          to={pad(crop(dialog, { height: 540 }), 20)}
-          title="Works with the agents you already use"
+          source={{ still: still("usage") }}
+          to={pad(crop(usage, { width: 700 }), 16)}
+          title="Tokens by provider, model and chat"
         />
       ),
     },
@@ -198,10 +217,7 @@ export function scenes(timeline: Timeline): Scene[] {
       render: () => (
         <Card
           title="Code60"
-          lines={[
-            "Plan it. Run it in parallel. Review every change.",
-            "Open source under Apache 2.0 · macOS, Linux and Windows",
-          ]}
+          lines={["The open-source software factory", "Apache 2.0 · macOS, Linux and Windows"]}
           footer="github.com/CodeManufactoryLLC/Code60"
         />
       ),

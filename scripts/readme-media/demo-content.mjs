@@ -167,7 +167,21 @@ export const WORKER_SCRIPTS = [
     label: "Rate limiter",
     checked: "the limiter runs before routing and existing tests pass.",
     steps: [
-      { thought: "Read the server entry point before adding middleware." },
+      { thought: "Find where requests enter the app before adding middleware." },
+      {
+        // One Code Mode script runs several codebase tools; only its result reaches the model.
+        script: {
+          id: "r0",
+          title: "Find the request entry points",
+          code: [
+            'const entry = await tools.code60_code__code60_search_codebase({ query: "createServer request handler" });',
+            'const routing = await tools.code60_code__code60_search_codebase({ query: "route matches request" });',
+            "const index = await tools.code60_code__code60_codebase_index_status({});",
+            "return { files: [...new Set([...(entry.hits ?? []), ...(routing.hits ?? [])].map((hit) => hit.path))], index };",
+          ].join("\n"),
+          ms: 900,
+        },
+      },
       {
         tool: {
           id: "r1",
@@ -275,4 +289,233 @@ export const WORKER_SCRIPTS = [
       },
     ],
   },
+];
+
+/** Two more small repositories, so the Codebase Index lists several. */
+export const EXTRA_REPOSITORIES = {
+  "orchard-web": {
+    "package.json": `${JSON.stringify({ name: "orchard-web", version: "1.2.0", private: true, type: "module" }, null, 2)}\n`,
+    "src/api-client.js": `const BASE = "/api";
+
+/** Fetches harvest records for one orchard, page by page. */
+export async function listHarvests(orchardId, { page = 1, key } = {}) {
+  const response = await fetch(\`\${BASE}/orchards/\${orchardId}/harvests?page=\${page}\`, {
+    headers: { "x-api-key": key },
+  });
+  if (response.status === 429) throw new Error("Rate limited: try again in a minute");
+  if (!response.ok) throw new Error(\`Request failed: \${response.status}\`);
+  return response.json();
+}
+`,
+    "src/harvest-table.js": `import { listHarvests } from "./api-client.js";
+
+/** Renders a harvest table row for each record. */
+export async function renderHarvestTable(element, orchardId, key) {
+  const { records } = await listHarvests(orchardId, { key });
+  element.replaceChildren(
+    ...records.map((record) => {
+      const row = document.createElement("tr");
+      row.append(cell(record.variety), cell(\`\${record.weightKg} kg\`), cell(record.pickedOn));
+      return row;
+    }),
+  );
+}
+
+const cell = (text) => Object.assign(document.createElement("td"), { textContent: text });
+`,
+  },
+  "orchard-billing": {
+    "package.json": `${JSON.stringify({ name: "orchard-billing", version: "0.9.1", private: true, type: "module" }, null, 2)}\n`,
+    "src/invoices.js": `/** Builds a monthly invoice from metered API requests per key. */
+export function invoiceFor(key, requests, { pricePerThousand = 0.4 } = {}) {
+  const billable = Math.max(0, requests - 10_000);
+  return { key, requests, amount: Math.round((billable / 1000) * pricePerThousand * 100) / 100 };
+}
+`,
+    "src/meter.js": `/** Counts API requests per key for billing, reset at the start of each month. */
+export function createMeter() {
+  const counts = new Map();
+  return {
+    record(key) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    },
+    total(key) {
+      return counts.get(key) ?? 0;
+    },
+    reset() {
+      counts.clear();
+    },
+  };
+}
+`,
+  },
+};
+
+/** What the Search scene asks of each repository. */
+export const SEARCH_QUERY = "count requests per API key";
+
+/** The spec the Specs scene writes, one step per turn of the spec assistant. */
+export const SPEC_IDEA =
+  "Let API customers export their harvest records as CSV, filtered by orchard and date range.";
+export const SPEC = {
+  title: "CSV export for harvest records",
+  intent:
+    "API customers want their harvest records in spreadsheets. Add a CSV export for one orchard's harvests, filtered by date range, that streams large results and respects the rate limit.",
+  requirements: [
+    {
+      id: "REQ-1",
+      title: "Export endpoint",
+      section: "API",
+      text: "When a client requests /orchards/{id}/harvests.csv, the API shall respond with text/csv and one row per harvest record.",
+    },
+    {
+      id: "REQ-2",
+      title: "Date filter",
+      section: "API",
+      text: "When the request has from and to dates, the API shall include only records picked within that range.",
+    },
+    {
+      id: "REQ-3",
+      title: "Streaming",
+      section: "Performance",
+      text: "While an export holds more than 1,000 rows, the API shall stream rows instead of buffering the whole file.",
+    },
+    {
+      id: "REQ-4",
+      title: "Rate limit",
+      section: "API",
+      text: "If the client's key has used its allowance, then the API shall respond 429 before reading any records.",
+    },
+  ],
+  design: {
+    summary:
+      "A new route streams rows from the records store through a small CSV encoder, behind the existing rate limiter.",
+    sections: [
+      {
+        title: "Route and filter",
+        requirementIds: ["REQ-1", "REQ-2"],
+        body: "Add GET /orchards/:id/harvests.csv to routes.js. Parse from and to as ISO dates and pass them to the store query.",
+      },
+      {
+        title: "Streaming encoder",
+        requirementIds: ["REQ-3"],
+        body: "src/csv.js turns an async iterator of records into CSV lines, quoting fields that hold commas or quotes.",
+      },
+      {
+        title: "Limits",
+        requirementIds: ["REQ-4"],
+        body: "The route sits after the rate limiter, so a 429 is sent before the store is touched.",
+      },
+    ],
+  },
+  plan: {
+    stages: [
+      {
+        name: "Build",
+        tasks: [
+          {
+            id: "T1",
+            title: "CSV encoder with quoting",
+            lane: "Lane A",
+            requirementIds: ["REQ-3"],
+            needs: [],
+            details: "Write src/csv.js and its unit tests.",
+          },
+          {
+            id: "T2",
+            title: "Export route and date filter",
+            lane: "Lane B",
+            requirementIds: ["REQ-1", "REQ-2", "REQ-4"],
+            needs: [],
+            details: "Add the route behind the limiter and parse the date range.",
+          },
+        ],
+      },
+      {
+        name: "Prove",
+        tasks: [
+          {
+            id: "T3",
+            title: "End-to-end export test",
+            lane: "Lane A",
+            requirementIds: ["REQ-1", "REQ-2", "REQ-3", "REQ-4"],
+            needs: ["T1", "T2"],
+            details: "Request a 5,000-row export and check rows, filter and the 429 path.",
+          },
+        ],
+      },
+    ],
+  },
+};
+
+/** The workflow the long-horizon scene runs: two lanes, then a stage that depends on both. */
+export const WORKFLOW_REQUEST =
+  "Harden the public API: validate request bodies, add request IDs to every response, then document the error codes.";
+export const WORKFLOW_DRAFT = {
+  name: "Harden the public API",
+  tasks: [
+    {
+      id: "T1",
+      stage: 1,
+      lane: "Lane A",
+      needs: [],
+      name: "Validate request bodies",
+      instructions: "Reject malformed JSON bodies with 400 and a clear error.",
+      verify: "Send empty, malformed and valid bodies to every POST route.",
+      checks: ["node --test"],
+    },
+    {
+      id: "T2",
+      stage: 1,
+      lane: "Lane B",
+      needs: [],
+      name: "Add request IDs",
+      instructions: "Give every response an x-request-id header and log it.",
+      verify: "Every response carries a unique x-request-id.",
+      checks: ["node --test"],
+    },
+    {
+      id: "T3",
+      stage: 2,
+      lane: "Lane A",
+      needs: ["T1", "T2"],
+      name: "Document error codes",
+      instructions: "List every error status and body in docs/api.md.",
+      verify: "Each documented status matches the code.",
+      checks: [],
+    },
+  ],
+};
+/** The verifier's first verdict on T1, so the run shows a repair. */
+export const WORKFLOW_REJECTION = "An empty body returns 500, not 400. Add the empty-body case.";
+
+/** Cards for the Factory board: column id, name, description and tags. */
+export const FACTORY_TASKS = [
+  [
+    "done",
+    "Request IDs in every response",
+    "Merged after review and green checks.",
+    ["PR #124", "Merged"],
+  ],
+  [
+    "factory-deploying",
+    "Webhooks for new harvests",
+    "Merged; following the deploy checks.",
+    ["PR #126"],
+  ],
+  [
+    "factory-review",
+    "Validate request bodies",
+    "Reviewer approved; checks running.",
+    ["PR #128", "Approved"],
+  ],
+  ["factory-building", "Per-key rate limits", "Stage 2 of 2: tests and API guide.", ["Building"]],
+  [
+    "factory-queued",
+    "Paginate the orchards list",
+    "Spec approved. Next in line.",
+    ["Spec approved"],
+  ],
+  ["factory-queued", "Retry failed uploads", "Spec approved.", ["Spec approved"]],
+  ["factory-spec", "CSV export for harvest records", "Spec: plan waiting for approval.", ["Spec"]],
 ];

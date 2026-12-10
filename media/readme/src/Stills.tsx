@@ -19,45 +19,79 @@ type StillSpec = {
   legend?: Box;
 };
 
+/** The framed stills, one per point the README makes. render.mjs keeps the same list. */
+export const STILL_NAMES = [
+  "factory",
+  "providers",
+  "workflow",
+  "workers",
+  "specs",
+  "code-mode",
+  "search",
+  "mission-control",
+] as const;
+
 export function stillSpecs(timeline: Timeline): Record<string, StillSpec> {
-  const plan = box(timeline, "plan-ready", "plan");
-  const accept = box(timeline, "plan-ready", "accept");
+  const board = box(timeline, "factory", "board");
+  const review = box(timeline, "factory", "review");
+  const agent = box(timeline, "providers-page", "agent");
+  const key = box(timeline, "providers-page", "key");
+  const dialog = box(timeline, "providers", "dialog");
+  const repair = box(timeline, "workflow-repair", "tasks");
+  const activity = box(timeline, "workflow-repair", "activity");
   const workers = box(timeline, "workers", "workers");
   const testRun = box(timeline, "worker-steps", "test");
-  const trends = box(timeline, "mission-control-busy", "trends");
-  const events = box(timeline, "mission-control-busy", "events");
-  const files = crop(box(timeline, "diff", "files"), {
-    height: Math.min(box(timeline, "diff", "files").height, 262),
-  });
-  const diff = box(timeline, "diff", "diff");
+  const requirements = box(timeline, "spec-requirements", "requirements");
+  const specPlan = box(timeline, "spec-plan", "plan");
+  const specChat = box(timeline, "spec-plan", "chat");
+  const script = box(timeline, "code-mode", "script");
+  const calls = box(timeline, "code-mode", "calls");
+  const worker = box(timeline, "worker-steps", "worker");
+  const query = box(timeline, "search", "query");
+  const hits = box(timeline, "search", "hits");
+  const trends = box(timeline, "mission-control-host", "trends");
+  const events = box(timeline, "mission-control-host", "events");
   return {
-    plan: {
-      still: "stills/plan.png",
-      focus: pad(union(crop(plan, { height: 340 }), { x: plan.x - 580, y: plan.y, width: 1, height: 1 }), 20),
-      callouts: [{ box: accept, label: "Nothing runs until you accept", side: "left" }],
+    factory: {
+      still: "stills/factory.png",
+      focus: pad(crop(board, { height: 420 }), 12),
+      callouts: [{ box: review, label: "A reviewed pull request", side: "below" }],
+    },
+    providers: {
+      still: "stills/providers-page.png",
+      focus: pad(union(agent, key, { x: 96, y: 120, width: 960, height: 200 }), 24),
+      callouts: [{ box: key, label: "Your own OpenRouter key", side: "below" }],
+    },
+    workflow: {
+      still: "stills/workflow-repair.png",
+      focus: pad({ x: 96, y: 150, width: 736, height: 600 }, 8),
+      callouts: [{ box: crop(repair, { height: 52 }), label: "Repaired, then re-checked", side: "above" }],
     },
     workers: {
       still: "stills/worker.png",
       focus: pad(union(workers, { ...testRun, x: testRun.x + 420 }), 40),
-      callouts: [
-        { box: workers, label: "One isolated worktree per task", side: "below" },
-        {
-          box: { ...testRun, width: testRun.width + 150 },
-          label: "Every step, including the tests",
-          side: "right",
-        },
-      ],
+      callouts: [{ box: workers, label: "One isolated worktree per task", side: "below" }],
+    },
+    specs: {
+      still: "stills/spec-plan.png",
+      focus: pad(union(specPlan, { ...specChat, height: 1, y: specPlan.y }), 24),
+      callouts: [{ box: specPlan, label: "A plan in stages and lanes", side: "below" }],
+    },
+    "code-mode": {
+      still: "stills/code-mode.png",
+      focus: pad({ x: worker.x, y: script.y - 90, width: worker.width, height: 320 }, 12),
+      callouts: [{ box: union(script, calls), label: "One script, every call recorded", side: "below" }],
+    },
+    search: {
+      still: "stills/search.png",
+      focus: pad(union(query, crop(hits, { height: 360 })), 16),
+      callouts: [],
     },
     "mission-control": {
-      still: "stills/mission-control.png",
+      still: "stills/mission-control-host.png",
       focus: pad(union(trends, events), 8),
       callouts: [],
       legend: trends,
-    },
-    review: {
-      still: "stills/review.png",
-      focus: pad(union(files, diff), 16),
-      callouts: [{ box: files, label: "Every changed file, with its diff", side: "below" }],
     },
   };
 }

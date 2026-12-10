@@ -13,6 +13,7 @@ export function Callout({
   label,
   side = "below",
   delay = 0,
+  until,
   radius = 10,
   scale = 1,
 }: {
@@ -20,6 +21,8 @@ export function Callout({
   label?: string;
   side?: Side;
   delay?: number;
+  /** The frame it has faded out by, when another callout takes its place. */
+  until?: number;
   radius?: number;
   scale?: number;
 }) {
@@ -33,6 +36,11 @@ export function Callout({
     width: box.width + gap * 2,
     height: box.height + gap * 2,
   };
+  const fade =
+    until === undefined
+      ? 1
+      : interpolate(frame, [until - 8, until], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  if (fade === 0) return null;
   const grow = interpolate(enter, [0, 1], [1.08, 1]);
   const labelStyle: React.CSSProperties = {
     position: "absolute",
@@ -56,7 +64,7 @@ export function Callout({
     left: { right: `calc(100% - ${ring.left - offset}px)`, top: ring.top + ring.height / 2, translate: "0 -50%" },
   };
   return (
-    <>
+    <div style={{ opacity: fade }}>
       <div
         style={{
           position: "absolute",
@@ -69,6 +77,6 @@ export function Callout({
         }}
       />
       {label && <div style={{ ...labelStyle, ...place[side] }}>{label}</div>}
-    </>
+    </div>
   );
 }

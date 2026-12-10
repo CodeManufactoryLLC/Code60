@@ -1,11 +1,12 @@
 // Drives a real Code60 build with the scripted demo agent and records the raw material for the
-// README video and stills: sharp 2x clips of Relay and of Mission Control, full-frame and
-// cropped stills, and timeline.json, which says when each moment happens and where its
-// elements sit so scenes can zoom straight to them. Output goes to the ignored
+// README video and stills: one sharp 2x clip of the whole run (Providers, Specs, the Factory
+// board, a Relay run with a Code Mode script, Mission Control, Usage, a staged workflow with a
+// repair, and the Codebase Index), full-frame and cropped stills, and timeline.json, which says
+// when each moment happens and where its elements sit so scenes can zoom straight to them. Output goes to the ignored
 // test-results/readme-media/capture/. Run with `npm run readme:capture`. The run gets a fresh,
 // private HOME so it never reads or writes the user's Code60 data. Dark (G100) theme only.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,10 +15,23 @@ import type { startGateway as GatewayFactory } from "../../src/gateway/index.js"
 import {
   createDatabase,
   expandNavigation,
-  onboard,
+  openNavigation,
   openProject,
+  pickerLabel,
 } from "../../test/fixtures/browser-actions.js";
-import { DEMO_PROJECT, DEMO_REQUEST, PROJECT_FILES, WORKER_SCRIPTS } from "./demo-content.mjs";
+import {
+  DEMO_PROJECT,
+  DEMO_REQUEST,
+  EXTRA_REPOSITORIES,
+  FACTORY_TASKS,
+  PROJECT_FILES,
+  SEARCH_QUERY,
+  SPEC,
+  SPEC_IDEA,
+  WORKER_SCRIPTS,
+  WORKFLOW_DRAFT,
+  WORKFLOW_REQUEST,
+} from "./demo-content.mjs";
 import { type Box, boxOf, Recorder } from "./recorder.js";
 
 const { startGateway } = (await import(pathToFileURL(resolve("dist/gateway/index.js")).href)) as {
@@ -33,6 +47,8 @@ const SCALE = 2;
 const PACE = "3";
 const DEBUG = process.env.CODE60_DEMO_DEBUG === "1";
 const log = (message: string) => DEBUG && console.log(`[capture] ${message}`);
+/** Debug aid: CODE60_DEMO_SKIP=providers,specs,factory leaves those scenes out of a run. */
+const SKIP = new Set((process.env.CODE60_DEMO_SKIP ?? "").split(",").filter(Boolean));
 
 /** A fixed, short root keeps paths in the shots readable and identical between runs. */
 async function demoRoot() {
@@ -47,8 +63,8 @@ async function demoRoot() {
   return realpath(root);
 }
 
-async function writeProject(root: string) {
-  const repo = join(root, DEMO_PROJECT);
+async function writeProject(root: string, name: string, files: Record<string, string>) {
+  const repo = join(root, name);
   const git = (...args: string[]) =>
     execFileSync("git", args, {
       cwd: repo,
@@ -65,12 +81,12 @@ async function writeProject(root: string) {
     });
   await mkdir(repo);
   git("init", "-q", "-b", "main");
-  for (const [path, content] of Object.entries(PROJECT_FILES)) {
+  for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(repo, path)), { recursive: true });
     await writeFile(join(repo, path), content);
   }
   git("add", ".");
-  git("commit", "-q", "-m", "Harvest records API");
+  git("commit", "-q", "-m", "First version");
 }
 
 /** Closes transient notifications so they never cover a shot. */
@@ -128,7 +144,7 @@ const MISSION_CONTROL_LAYOUT = {
       id: "trends-1",
       kind: "trends",
       config: {
-        metrics: ["running-agents", "working-agents", "event-tool-calls", "estimated-token-spend"],
+        metrics: ["estimated-token-spend", "working-agents", "cpu-utilization", "event-tool-calls"],
         curve: "monotone",
         smoothing: "ema-noisy",
       },
@@ -153,6 +169,47 @@ async function openMissionControl(page: Page) {
   await dismissToasts(page);
 }
 
+/** First run: connect the built-in Code60 Agent, which the demo agent stands in for. */
+async function onboardCode60(page: Page) {
+  const wizard = page.locator(".agent-setup-dialog");
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole("button", { name: "Code60 Agent", exact: true }).click();
+  await expect(wizard.getByRole("status")).toHaveText(/Code60 Agent connected/);
+  await wizard.getByRole("button", { name: "Close provider setup", exact: true }).click();
+}
+
+/** Opens Integrations → Providers. */
+async function openProviders(page: Page) {
+  await expandNavigation(page, "Integrations");
+  await page
+    .getByRole("tablist", { name: "Integrations", exact: true })
+    .getByRole("tab", { name: "Providers", exact: true })
+    .click();
+  await dismissToasts(page);
+}
+
+/** Opens Specs (Knowledge) or the Factory (Automations) from the product navigation. */
+async function openApp(page: Page, id: "specs" | "factory") {
+  await expandNavigation(page, id === "specs" ? "Knowledge" : "Automations");
+  await page.locator(`#tab-${id}`).click();
+  await dismissToasts(page);
+}
+
+/** Runs one plugin call from the page, the way the plugin's own page would. */
+async function pluginCall(page: Page, plugin: string, method: string, input: object) {
+  return page.evaluate(
+    async ([plugin, method, input]) => {
+      const snapshot = await window.code60.snapshot();
+      return window.code60.pluginCall(plugin, method, {
+        projectId: snapshot.projectInstanceId,
+        databaseEpoch: snapshot.databaseEpoch,
+        ...input,
+      } as never);
+    },
+    [plugin, method, input] as const,
+  );
+}
+
 /** Returns to Relay from the product navigation. */
 async function openRelay(page: Page) {
   await page.getByRole("banner").getByRole("link", { name: "Code60" }).click();
@@ -170,7 +227,7 @@ test("README capture", async ({ browser }) => {
     join(config, "config.json"),
     JSON.stringify({
       agents: {
-        claude: {
+        code60: {
           command: [
             process.execPath,
             resolve("scripts/readme-media/demo-agent.mjs"),
@@ -178,12 +235,15 @@ test("README capture", async ({ browser }) => {
             join(root, DEMO_PROJECT),
             "--pace",
             PACE,
+            ...(DEBUG ? ["--log", join(OUTPUT, "agent.log")] : []),
           ],
         },
       },
     }),
   );
-  await writeProject(root);
+  await writeProject(root, DEMO_PROJECT, PROJECT_FILES);
+  for (const [name, files] of Object.entries(EXTRA_REPOSITORIES))
+    await writeProject(root, name, files);
   // Only node on PATH, so locally installed provider CLIs never show up in the shots.
   const bin = join(root, "bin");
   await mkdir(bin);
@@ -197,6 +257,8 @@ test("README capture", async ({ browser }) => {
       XDG_DATA_HOME: join(root, "data"),
       XDG_CONFIG_HOME: join(root, "config"),
       XDG_STATE_HOME: join(root, "state"),
+      // A placeholder key: the Providers page shows it is set, and nothing ever sends it.
+      OPENROUTER_API_KEY: "sk-or-v1-readme-demo-placeholder",
     },
     roots: [root],
     assets: resolve("dist/renderer"),
@@ -210,6 +272,7 @@ test("README capture", async ({ browser }) => {
   };
   const context = await browser.newContext(contextOptions);
   const recorders: Recorder[] = [];
+  let failed = true;
   try {
     // Written before the app starts, so Mission Control loads this layout instead of its own.
     await context.addInitScript(
@@ -220,13 +283,28 @@ test("README capture", async ({ browser }) => {
     );
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
-    if (DEBUG)
+    if (DEBUG) {
       page.on("response", (response) => {
-        if (response.status() >= 400) console.log(`[page] ${response.status()} ${response.url()}`);
+        if (response.status() >= 400)
+          void response
+            .text()
+            .then((body) =>
+              console.log(
+                `[page] ${response.status()} ${response.url()} ${response.request().postData()?.slice(0, 300)} => ${body.slice(0, 600)}`,
+              ),
+            );
       });
+      page.on("console", (message) => {
+        if (message.type() === "error" || message.type() === "warning")
+          console.log(`[console] ${message.text().slice(0, 400)}`);
+      });
+      page.on("pageerror", (error) => console.log(`[pageerror] ${error.message}`));
+    }
     await page.goto(gateway.origin);
-    await onboard(page);
+    await onboardCode60(page);
     await createDatabase(page, root);
+    // Opening a project indexes it, so the Codebase Index ends with all three.
+    for (const name of Object.keys(EXTRA_REPOSITORIES)) await openProject(page, root, name);
     await openProject(page, root, DEMO_PROJECT);
 
     // Code60 lets one window control it at a time, so the run visits Mission Control in the
@@ -253,6 +331,8 @@ test("README capture", async ({ browser }) => {
     await app.start();
 
     // 1. The ask: type the request so the video can show it being written.
+    await openRelay(page);
+    await expect(composer).toBeEditable();
     log("typing the request");
     await app.mark("composer", { composer });
     await expect(async () => {
@@ -311,6 +391,11 @@ test("README capture", async ({ browser }) => {
     await expect(testRun).toBeVisible({ timeout: 30_000 });
     await app.mark("worker-steps", { worker, test: testRun });
     await still(page, "worker", worker);
+    const script = worker.getByText("Find the request entry points").first();
+    const scriptCalls = worker.getByRole("list", { name: "Tool calls this script made" }).first();
+    await expect(scriptCalls).toBeVisible();
+    await app.mark("code-mode", { script, calls: scriptCalls });
+    await still(page, "code-mode", worker);
 
     // 6. Relay checks each result against the plan.
     log("waiting for the checks");
@@ -352,18 +437,178 @@ test("README capture", async ({ browser }) => {
     await still(page, "diff", diff, 8);
     await still(page, "review", panel, 0);
 
-    // 9. The provider catalog for the closing scene.
-    log("opening the provider catalog");
-    await expandNavigation(page, "Integrations");
+    // 9. Usage: tokens by provider, model and chat.
+    log("usage");
+    await expandNavigation(page, "System");
+    await page.locator("#tab-usage").click();
+    const usage = page.locator("section.usage-page");
+    const byProvider = usage.locator("table[aria-label='Usage by provider']");
+    await expect(byProvider).toContainText(/Code60 Agent|code60/, { timeout: 30_000 });
+    await app.mark("usage", { table: byProvider });
+    await still(page, "usage", usage, 0);
+
+    // 10. A staged workflow: two lanes, a failed check, a repair, then the docs stage.
+    log("workflow");
+    await expandNavigation(page, "Automations");
+    await page.locator("#tab-workflows").click();
+    const workflows = page.locator(".workflows-page");
     await page
-      .getByRole("tablist", { name: "Integrations", exact: true })
-      .getByRole("tab", { name: "Providers", exact: true })
+      .locator("#panel-workflows")
+      .getByRole("button", { name: "New workflow", exact: true })
       .click();
-    await page.getByRole("button", { name: "Add Provider", exact: true }).click();
-    const dialog = page.locator(".agent-setup-dialog");
-    await expect(dialog).toBeVisible();
-    await app.mark("providers", { dialog });
-    await still(page, "providers", dialog);
+    const form = workflows.getByRole("region", { name: "New workflow", exact: true });
+    const next = form.getByRole("button", { name: "Next", exact: true });
+    await form.getByRole("button", { name: "Choose repository", exact: true }).click();
+    const chooser = page.getByRole("dialog", { name: "Choose repository", exact: true });
+    await pickerLabel(chooser, DEMO_PROJECT).click();
+    await chooser.getByRole("button", { name: "Choose repository", exact: true }).click();
+    await next.click();
+    const describe = form.getByRole("textbox", { name: "Describe the workflow", exact: true });
+    await describe.pressSequentially(WORKFLOW_REQUEST, { delay: 8 });
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(form).toContainText("two lanes run at once", { timeout: 30_000 });
+    await next.click();
+    await expect(form.getByRole("button", { name: /^Edit task \d+ name$/ })).toHaveCount(
+      WORKFLOW_DRAFT.tasks.length,
+    );
+    await app.mark("workflow-tasks", { form });
+    await still(page, "workflow-tasks", form, 0);
+    await next.click();
+    await form.getByRole("button", { name: "Start workflow", exact: true }).click();
+    const tasks = workflows.locator(".workflow-task-list");
+    const status = workflows.getByRole("region", { name: "Workflow status" });
+    const activity = workflows.getByRole("log", { name: "Workflow activity" });
+    await expect(tasks.locator("summary").first()).toContainText("Repairing", { timeout: 90_000 });
+    await app.mark("workflow-repair", { tasks, activity });
+    await still(page, "workflow-repair", workflows, 0);
+    await expect(status.getByRole("img", { name: /100% complete/ })).toBeVisible({
+      timeout: 180_000,
+    });
+    await app.mark("workflow-done", { tasks, status, activity });
+    await still(page, "workflow-done", workflows, 0);
+
+    // 11. Mission Control after all of it: spend, agents and the host's CPU.
+    log("Mission Control after the workflow");
+    await openMissionControl(page);
+    await setTimeWindow(page, "Last 5m");
+    await app.mark("mission-control-host", { trends, events });
+    await still(page, "mission-control-host", workbench, 0);
+
+    // 12. The Codebase Index: every opened repository indexed offline, then a hybrid search.
+    log("codebase index");
+    await expandNavigation(page, "Knowledge");
+    await page.locator("#tab-vector-search").click();
+    const index = page.locator("section.vector-search-page");
+    const rows = index.locator("tbody tr");
+    for (const name of [DEMO_PROJECT, ...Object.keys(EXTRA_REPOSITORIES)])
+      await expect(rows.filter({ hasText: name }).first()).toContainText("Ready", {
+        timeout: 120_000,
+      });
+    const table = index.locator("table").first();
+    await app.mark("search-index", { table });
+    await still(page, "search-index", index, 0);
+    await index.getByRole("tab", { name: "Query", exact: true }).click();
+    // A Carbon dropdown: open it, then pick the repository from its list.
+    await index.getByRole("combobox", { name: "Repository" }).click();
+    await page.getByRole("option", { name: /^orchard-billing/ }).click();
+    const query = index.getByRole("textbox", { name: "Query", exact: true });
+    await query.pressSequentially(SEARCH_QUERY, { delay: 12 });
+    await index.getByRole("button", { name: "Search", exact: true }).click();
+    const hits = index.locator(".vector-search-hit");
+    await expect(hits.first()).toBeVisible({ timeout: 60_000 });
+    await app.mark("search", { query, hits });
+    await still(page, "search", index, 0);
+
+    // These scenes record last: they leave the app in states (the Factory on, a spec chat open)
+    // that the Relay scenes above do not expect. The video orders scenes by mark, not by time.
+    // A. Bring your own: the built-in agent with its key, Code Mode, and the ACP catalog.
+    if (!SKIP.has("providers")) {
+      log("providers");
+      await openProviders(page);
+      const providers = page.getByRole("main", { name: "Providers" });
+      const keyRow = providers.locator(".openrouter-key").first();
+      await expect(keyRow).toBeVisible();
+      const codeMode = providers.getByRole("switch", { name: "Code Mode" }).first();
+      const agentRow = providers.getByRole("heading", { name: /Code60 Agent/ }).first();
+      await app.mark("providers-page", { agent: agentRow, key: keyRow, codeMode });
+      await still(page, "providers-page", providers, 0);
+      await page.getByRole("button", { name: "Add Provider", exact: true }).click();
+      const catalog = page.locator(".agent-setup-dialog");
+      await expect(catalog).toBeVisible();
+      await app.mark("providers", { dialog: catalog });
+      await still(page, "providers", catalog);
+      await page.keyboard.press("Escape");
+      await expect(catalog).toHaveCount(0);
+    }
+
+    // B. Spec-driven development: the spec assistant writes each step; a person approves it.
+    if (!SKIP.has("specs")) {
+      log("specs");
+      await openApp(page, "specs");
+      const specs = page.locator(".specs-page").first();
+      await page.getByRole("button", { name: "Start spec chat", exact: true }).click();
+      const idea = specs.getByRole("textbox", { name: "What do you want to build?" });
+      await idea.pressSequentially(SPEC_IDEA, { delay: 8 });
+      await app.mark("spec-idea", { idea });
+      await specs.getByRole("button", { name: "Write intent", exact: true }).click();
+      await expect(specs.getByText(SPEC.intent)).toBeVisible({ timeout: 30_000 });
+      for (const step of ["requirements", "design", "plan"] as const) {
+        await specs.getByRole("button", { name: "Approve", exact: true }).click();
+        await specs.getByRole("button", { name: `Write ${step}`, exact: true }).click();
+        await specs.locator(`#specs-tab-${step}`).click().catch(() => undefined);
+        if (step === "requirements") {
+          const table = specs.locator(".specs-table").first();
+          await expect(table).toContainText("REQ-4", { timeout: 30_000 });
+          await app.mark("spec-requirements", { requirements: table });
+          await still(page, "spec-requirements", specs, 0);
+        }
+        if (step === "design") await expect(specs).toContainText(SPEC.design.sections[2].title, {
+          timeout: 30_000,
+        });
+      }
+      const planGrid = specs.getByRole("table", { name: "Plan by stage and lane" });
+      await expect(planGrid).toContainText(SPEC.plan.stages[1].tasks[0].title, { timeout: 30_000 });
+      const specChat = specs.locator(".specs-chat");
+      await app.mark("spec-plan", { plan: planGrid, chat: specChat });
+      await still(page, "spec-plan", specs, 0);
+    }
+
+    // C. The Factory board: approved specs move through build, review and merge on their own.
+    if (!SKIP.has("factory")) {
+      log("factory");
+      await page.evaluate(() =>
+        window.code60.setPluginEnabled({ plugin: "factory", enabled: true } as never),
+      );
+      await pluginCall(page, "factory", "setEnabled", { enabled: true, revision: 0 });
+      await pluginCall(page, "factory", "setEnabled", { enabled: false, revision: 1 });
+      for (const [status, name, description, tags] of FACTORY_TASKS)
+        await pluginCall(page, "tasks", "save", { name, description, status, tags });
+      // Only the Factory's columns and Done, so the board fits the window. Deleted after the cards
+      // are saved: until then the default columns are not stored, and deleting them does nothing.
+      const board = (await pluginCall(page, "tasks", "list", {})) as {
+        columns: { id: string; name: string }[];
+      };
+      for (const column of board.columns)
+        if (!column.id.startsWith("factory-") && column.id !== "done")
+        {
+        // The app asks before deleting a column; answer its dialog.
+        const deleted = pluginCall(page, "tasks", "deleteColumn", { id: column.id });
+        await page.getByRole("button", { name: "Delete column", exact: true }).click();
+        await deleted;
+      }
+      await pluginCall(page, "factory", "setEnabled", { enabled: true, revision: 2 });
+      await openNavigation(page);
+      await page.locator("#navigation-sidebar").getByRole("tab", { name: "Projects" }).click();
+      // The board opens on the first open project; show the one the seeds went to.
+      await page.getByLabel("Project", { exact: true }).filter({ visible: true }).selectOption({ label: DEMO_PROJECT });
+      const boardView = page.locator(".project-task-board").first();
+      await expect(boardView.locator(".project-task-card")).toHaveCount(FACTORY_TASKS.length);
+      const review = boardView
+        .locator(".project-task-card")
+        .filter({ hasText: "Validate request bodies" });
+      await app.mark("factory", { board: boardView, review });
+      await still(page, "factory", boardView, 0);
+    }
 
     for (const recorder of recorders) await recorder.stop();
     const clips: Record<string, ReturnType<Recorder["describe"]>> = {};
@@ -383,7 +628,26 @@ test("README capture", async ({ browser }) => {
         2,
       )}\n`,
     );
+    failed = false;
   } finally {
+    // In a debug run, keep what the window showed when a step gave up.
+    if (failed && DEBUG)
+{
+      const failedPage = context.pages()[0];
+      await failedPage?.screenshot({ path: join(OUTPUT, "failure.png") }).catch(() => {});
+      const runs = join(root, DEMO_PROJECT, ".git", "code60", "runs");
+      for (const id of existsSync(runs) ? readdirSync(runs) : [])
+        console.log(
+          `[events] ${id}`,
+          await failedPage
+            ?.evaluate(
+              async (run) =>
+                JSON.stringify(await window.code60.action({ type: "events", id: run } as never)).slice(0, 300),
+              id,
+            )
+            .catch((error: Error) => `error ${error.message}`),
+        );
+    }
     for (const recorder of recorders) await recorder.stop();
     await context.close();
     await gateway.stop();

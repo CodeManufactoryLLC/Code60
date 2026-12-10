@@ -25,9 +25,13 @@ export type ShotProps = {
   to: Box;
   /** Frames from the start of the shot until the camera has settled. */
   settle?: number;
-  /** An optional second move: the box to pan to and the frame it starts on. */
-  then?: { to: Box; at: number };
+  /**
+   * An optional second move: the box to pan to, the frame it starts on, and a still that fades
+   * in over the pan when the first source has moved on by then.
+   */
+  then?: { to: Box; at: number; still?: string };
   title: string;
+  subtitle?: string;
   /** Drawn over the viewport, in viewport pixels; `at` maps a window box to the screen. */
   overlay?: (at: (b: Box) => Box, camera: Camera) => ReactNode;
 };
@@ -41,6 +45,7 @@ export function Shot({
   settle = 36,
   then,
   title,
+  subtitle,
   overlay,
 }: ShotProps) {
   const frame = useCurrentFrame();
@@ -55,8 +60,9 @@ export function Shot({
     easing: Easing.bezier(0.45, 0, 0.2, 1),
   });
   let settled = mix(start, end, progress);
+  let pan = 0;
   if (then) {
-    const pan = interpolate(frame, [then.at, then.at + 30], [0, 1], {
+    pan = interpolate(frame, [then.at, then.at + 30], [0, 1], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.45, 0, 0.2, 1),
@@ -82,7 +88,7 @@ export function Shot({
   );
   return (
     <AbsoluteFill style={{ opacity }}>
-      <Headline title={title} {...HEADLINE} />
+      <Headline title={title} subtitle={subtitle} {...HEADLINE} />
       <div
         style={{
           position: "absolute",
@@ -107,6 +113,9 @@ export function Shot({
           />
         ) : (
           <Img src={staticFile(`capture/${source.still}`)} style={media} />
+        )}
+        {then?.still && pan > 0 && (
+          <Img src={staticFile(`capture/${then.still}`)} style={{ ...media, opacity: pan }} />
         )}
         {overlay?.(at, camera)}
       </div>
