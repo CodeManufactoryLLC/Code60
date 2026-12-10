@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Command } from "../bridge/index.js";
-import { ChatComposer, composerKey, insertCommand, matchingCommands } from "./chat-composer.js";
+import {
+  ChatComposer,
+  composerKey,
+  insertCommand,
+  matchingCommands,
+  sendNowShortcut,
+} from "./chat-composer.js";
 
 const commands = [
   { id: "1", name: "review", title: "Review changes", content: "x", enabled: true },
@@ -32,6 +38,29 @@ describe("composer keys", () => {
     expect(key("ArrowDown", 2, { selected: 1 })).toEqual({ type: "select", index: 0 });
     expect(key("ArrowUp", 2)).toEqual({ type: "select", index: 1 });
     expect(key("Enter", 2, { shiftKey: true })).toBeNull();
+  });
+});
+
+describe("composer keys while a turn runs", () => {
+  it("queues on Enter and sends now on Cmd/Ctrl+Enter, keeping Shift+Enter a line break", () => {
+    expect(key("Enter", 0, { busy: true })).toEqual({ type: "send", delivery: "queue" });
+    expect(key("Enter", 0, { busy: true, modifier: true })).toEqual({
+      type: "send",
+      delivery: "interrupt",
+    });
+    expect(key("Enter", 0, { busy: true, shiftKey: true })).toBeNull();
+    expect(key("Enter", 0, { busy: true, composing: true })).toBeNull();
+  });
+
+  it("leaves idle sending unchanged and lets an open command list take Enter first", () => {
+    expect(key("Enter", 0, { modifier: true })).toEqual({ type: "send" });
+    expect(key("Enter", 2, { busy: true })).toEqual({ type: "insert" });
+    expect(key("Enter", 2, { busy: true, modifier: true })).toEqual({ type: "insert" });
+  });
+
+  it("names the Send now shortcut for the platform", () => {
+    expect(sendNowShortcut("mac")).toBe("⌘Enter");
+    expect(sendNowShortcut("other")).toBe("Ctrl+Enter");
   });
 });
 
@@ -112,6 +141,24 @@ describe("composer dock", () => {
     expect(working).toContain('aria-label="Stop"');
     expect(working).not.toContain('aria-label="Send"');
     expect(render({ disabled: true })).toMatch(/<textarea[^>]*disabled=""/);
+  });
+
+  it("keeps the field editable during a turn and offers Stop, Queue and Send now", () => {
+    const html = render({ draft: "Next", busy: true, stop: vi.fn() });
+    expect(html).not.toMatch(/<textarea[^>]*disabled=""/);
+    const buttons = [...html.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]);
+    expect(buttons.slice(-3)).toEqual(["Stop", "Queue", "Send now"]);
+    expect(html).not.toContain('aria-label="Send"');
+    expect(html).toContain('data-tooltip="Queue: send when this turn ends (Enter)"');
+    expect(html).toMatch(
+      /data-tooltip="Send now: stop this turn and send \((⌘Enter|Ctrl\+Enter)\)"/,
+    );
+    const queue = html.match(/<button[^>]*aria-label="Queue"[^>]*>/)?.[0] ?? "";
+    expect(queue).not.toContain("disabled");
+    // Nothing to queue yet: both stay disabled until there is text.
+    const empty = render({ busy: true });
+    expect(empty.match(/<button[^>]*aria-label="Queue"[^>]*>/)?.[0]).toContain('disabled=""');
+    expect(empty.match(/<button[^>]*aria-label="Send now"[^>]*>/)?.[0]).toContain('disabled=""');
   });
 
   it("uses the label as the placeholder without commands and can hide text entry", () => {

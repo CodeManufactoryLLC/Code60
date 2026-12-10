@@ -3,6 +3,7 @@ import {
   type ApplicationClient,
   type DesktopRun,
   type OrchestrationChat,
+  type QueuedMessage,
   signInRequiredMessage,
 } from "../src/bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../src/core/index.js";
@@ -24,6 +25,7 @@ import { ChatPage } from "../src/renderer/chat-page.js";
 import type { SessionNotice, TimelineItem } from "../src/renderer/chat-timeline.js";
 import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
 import { OpenPageContext } from "../src/renderer/open-page.js";
+import { QueuedMessages, type QueuedMessagesProps } from "../src/renderer/queued-messages.js";
 import { WorkerChat } from "../src/renderer/worker-chat.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -82,6 +84,24 @@ async function withOpenPage(body: (openPage: (page: string) => void) => unknown)
 }
 const button = (node: unknown, label: string) =>
   elements(node).find((element) => element.props.children === label);
+const queuedItem = (text: string, changes: Partial<QueuedMessage> = {}): QueuedMessage => ({
+  id: `00000000-0000-4000-8000-00000000000${text.length}`,
+  text,
+  queuedAt: 1,
+  state: "waiting",
+  ...changes,
+});
+/** The queue tray a composer shows, as the props its owner passed. */
+const tray = (composer: ChatComposerProps) =>
+  elements(composer.tray).find((element) => element.type === QueuedMessages)?.props as
+    | QueuedMessagesProps
+    | undefined;
+/** One of the tray's handlers, as its owner wired it. */
+function trayAction(composer: ChatComposerProps, name: keyof QueuedMessagesProps) {
+  const handler = tray(composer)?.[name];
+  if (typeof handler !== "function") throw new Error(`No tray handler ${name}`);
+  return handler as (item?: unknown) => void;
+}
 
 beforeEach(() => {
   vi.stubGlobal("document", {
@@ -242,6 +262,81 @@ describe("orchestrator chat flows", () => {
     expect(page.action).toHaveBeenCalledWith(expect.objectContaining({ type: "undo-request" }));
   });
 
+  it("queues a message during a turn without echoing it, and echoes Send now", async () => {
+    const page = setup({}, "running");
+    const composer = page.render().composer;
+    expect(composer.busy).toBe(true);
+    expect(composer.disabled).toBe(false);
+    expect(composer.canSend).toBe(true);
+    const before = kinds(page.render().transcript.items);
+    const queued = composer.onSend("Later", "queue");
+    expect(page.action).toHaveBeenCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Later",
+      delivery: "queue",
+    });
+    // A queued message is not a sent prompt: no echo and no transcript bubble.
+    expect(kinds(page.render().transcript.items)).toEqual(before);
+    expect(page.render().transcript.follow).toBe(0);
+    page.finish();
+    expect(await queued).toBe(true);
+    const now = page.render().composer.onSend("Now", "interrupt");
+    expect(page.action).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Now",
+      delivery: "interrupt",
+    });
+    expect(kinds(page.render().transcript.items)).toContain("echo");
+    page.fail(new Error("Send now is already stopping the current turn."));
+    expect(await now).toBe(false);
+    page.render();
+    expect(page.render().transcript.items).toContainEqual(
+      expect.objectContaining({
+        notice: expect.objectContaining({
+          tone: "error",
+          text: "Send now is already stopping the current turn.",
+        }),
+      }),
+    );
+  });
+
+  it("shows the backend queue in the tray and sends each tray action to the backend", async () => {
+    const held = queuedItem("held", { state: "held", command: "review" });
+    const failed = queuedItem("failed one", {
+      state: "failed",
+      error: "Command $x no longer exists",
+      files: [{ name: "a.md", text: "x" }],
+    });
+    const page = setup({ queued: [failed, held], queueHeld: true }, "running");
+    const props = tray(page.render().composer);
+    expect(props).toMatchObject({ items: [failed, held], held: true, draftDirty: false });
+    const calls: [keyof QueuedMessagesProps, unknown, object][] = [
+      ["onRemove", held, { type: "remove-queued", id: "chat", itemId: held.id }],
+      ["onSendNow", failed, { type: "send-queued-now", id: "chat", itemId: failed.id }],
+      ["onClear", undefined, { type: "clear-queue", id: "chat" }],
+      ["onResume", undefined, { type: "resume-queue", id: "chat" }],
+    ];
+    for (const [name, item, request] of calls) {
+      trayAction(page.render().composer, name)(item);
+      expect(page.action).toHaveBeenLastCalledWith(request);
+      page.finish();
+      await settle();
+    }
+    // Edit takes the message out of the queue and puts it back in the composer.
+    tray(page.render().composer)?.onEdit(failed);
+    expect(page.action).toHaveBeenLastCalledWith({
+      type: "edit-queued",
+      id: "chat",
+      itemId: failed.id,
+    });
+    page.finish({ type: "queue-edited", item: failed });
+    await settle();
+    expect(page.render().composer.draft).toBe("failed one");
+    expect(tray(page.render().composer)?.draftDirty).toBe(true);
+  });
+
   it("answers an approval for this conversation", () => {
     const page = setup();
     void page.render().transcript.onAnswer?.("permission", "allow");
@@ -266,7 +361,11 @@ describe("orchestrator chat flows", () => {
 });
 
 describe("worker chat flows", () => {
-  function setup(status: RunStatus = "idle", historyError?: string) {
+  function setup(
+    status: RunStatus = "idle",
+    historyError?: string,
+    runChanges: Partial<DesktopRun> = {},
+  ) {
     let finish: () => void = () => {};
     let fail: (cause: Error) => void = () => {};
     const action = vi.fn(
@@ -280,6 +379,7 @@ describe("worker chat flows", () => {
     const run = {
       record: { id: "worker", agent: "fake", status, turns: 1, worktree: "/w", branch: "b" },
       view: view("worker", status),
+      ...runChanges,
     } as unknown as DesktopRun;
     const state = { events: [event({ type: "prompt", turn: 1, text: "Task" }, "worker")] };
     const onRetry = vi.fn();
@@ -342,6 +442,49 @@ describe("worker chat flows", () => {
     transcript.onShowEarlier?.();
   });
 
+  it("keeps the field editable during a turn, queues replies without an echo, and sends now", async () => {
+    const worker = setup("running");
+    const composer = worker.render().composer;
+    expect(composer).toMatchObject({ busy: true, disabled: false, canSend: true });
+    const queued = composer.onSend("Later", "queue");
+    expect(worker.action).toHaveBeenCalledWith({
+      type: "reply",
+      id: "worker",
+      text: "Later",
+      delivery: "queue",
+    });
+    expect(kinds(worker.render().transcript.items)).not.toContain("echo");
+    worker.finish();
+    expect(await queued).toBe(true);
+    void worker.render().composer.onSend("Now", "interrupt");
+    expect(worker.action).toHaveBeenLastCalledWith({
+      type: "reply",
+      id: "worker",
+      text: "Now",
+      delivery: "interrupt",
+    });
+    expect(kinds(worker.render().transcript.items)).toContain("echo");
+  });
+
+  it("shows a worker's queued replies and sends each tray action as a worker action", async () => {
+    const item = queuedItem("later", { state: "failed", error: "Provider disabled" });
+    const worker = setup("running", undefined, { queued: [item], queueHeld: true });
+    expect(tray(worker.render().composer)).toMatchObject({ items: [item], held: true });
+    const calls: [keyof QueuedMessagesProps, object][] = [
+      ["onRemove", { type: "remove-queued", id: "worker", itemId: item.id }],
+      ["onSendNow", { type: "send-queued-now", id: "worker", itemId: item.id }],
+      ["onClear", { type: "clear-queue", id: "worker" }],
+      ["onResume", { type: "resume-queue", id: "worker" }],
+      ["onEdit", { type: "edit-queued", id: "worker", itemId: item.id }],
+    ];
+    for (const [name, request] of calls) {
+      trayAction(worker.render().composer, name)(item);
+      expect(worker.action).toHaveBeenLastCalledWith(request);
+      worker.finish();
+      await settle();
+    }
+  });
+
   it("leads a sign-in failure to the Providers page", () =>
     withOpenPage((openPage) => {
       const worker = setup("failed");
@@ -349,4 +492,56 @@ describe("worker chat flows", () => {
       expect(openPage).toHaveBeenCalledWith("providers");
       expect(worker.render().transcript.noticeActions?.(notice("failure"))).toBeNull();
     }));
+});
+
+describe("queued messages tray", () => {
+  const props = (changes: Partial<QueuedMessagesProps> = {}): QueuedMessagesProps => ({
+    items: [queuedItem("one"), queuedItem("second")],
+    held: false,
+    disabled: false,
+    draftDirty: false,
+    onEdit: vi.fn(),
+    onRemove: vi.fn(),
+    onSendNow: vi.fn(),
+    onClear: vi.fn(),
+    onResume: vi.fn(),
+    ...changes,
+  });
+  const render = (input: QueuedMessagesProps) => harness().render(() => QueuedMessages(input));
+  const labelled = (tree: unknown, label: string) =>
+    elements(tree).find((element) => element.props["aria-label"] === label);
+  /** The confirmation's own buttons sit in its footer. */
+  const footer = (tree: unknown) =>
+    elements(tree).find((element) => element.props.footer)?.props.footer;
+
+  it("confirms Clear all for several messages, and asks before Edit replaces a draft", () => {
+    const input = props({ draftDirty: true });
+    click(button(render(input), "Clear all"));
+    expect(input.onClear).not.toHaveBeenCalled();
+    click(button(footer(render(input)), "Clear 2 messages"));
+    expect(input.onClear).toHaveBeenCalledOnce();
+    click(labelled(render(input), "Edit queued message 2"));
+    expect(input.onEdit).not.toHaveBeenCalled();
+    click(button(footer(render(input)), "Cancel"));
+    expect(footer(render(input))).toBeUndefined();
+    click(labelled(render(input), "Edit queued message 2"));
+    click(button(footer(render(input)), "Replace draft"));
+    expect(input.onEdit).toHaveBeenCalledWith(input.items[1]);
+  });
+
+  it("clears a single message and edits into an empty composer without asking", () => {
+    const input = props({ items: [queuedItem("only")] });
+    click(button(render(input), "Clear all"));
+    expect(input.onClear).toHaveBeenCalledOnce();
+    click(labelled(render(input), "Edit queued message 1"));
+    expect(input.onEdit).toHaveBeenCalledOnce();
+    click(labelled(render(input), "Remove queued message 1"));
+    expect(input.onRemove).toHaveBeenCalledWith(input.items[0]);
+    click(labelled(render(input), "Send queued message 1 now"));
+    expect(input.onSendNow).toHaveBeenCalledWith(input.items[0]);
+    expect(button(render(input), "Resume queue")).toBeUndefined();
+    click(button(render({ ...input, held: true }), "Resume queue"));
+    expect(input.onResume).toHaveBeenCalledOnce();
+    expect(render({ ...input, items: [] })).toBeNull();
+  });
 });

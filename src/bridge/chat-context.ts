@@ -47,3 +47,22 @@ export const chatFileSchema = z.strictObject({
     .refine((text) => !text.includes("\0"), "Attached files must be text"),
 });
 export type ChatFile = z.infer<typeof chatFileSchema>;
+
+/**
+ * How a message sent while a turn runs is delivered: `queue` waits for the turn to end, and
+ * `interrupt` cancels the turn first. Ignored while the chat is idle; a busy chat defaults to
+ * `queue`.
+ */
+export const chatDeliverySchema = z.enum(["queue", "interrupt"]);
+export type ChatDelivery = z.infer<typeof chatDeliverySchema>;
+
+/** Actions on a chat's queued messages, shared by project chats, Relay and worker replies. */
+export const CHAT_QUEUE_ITEM_ACTIONS = ["remove-queued", "edit-queued", "send-queued-now"] as const;
+const CHAT_QUEUE_ACTIONS = [...CHAT_QUEUE_ITEM_ACTIONS, "clear-queue", "resume-queue"] as const;
+export type ChatQueueActionType = (typeof CHAT_QUEUE_ACTIONS)[number];
+
+export function isChatQueueAction<T extends { type: string }>(
+  request: T,
+): request is Extract<T, { type: ChatQueueActionType }> {
+  return (CHAT_QUEUE_ACTIONS as readonly string[]).includes(request.type);
+}
