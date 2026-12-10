@@ -27,10 +27,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/readme/hero.mp4"><img src="docs/readme/hero.gif" width="100%" alt="A tour of Code60: the Factory board moving tasks from spec to pull request, provider settings with your own key, a workflow repairing a failed check, workers in parallel worktrees, a spec plan, a Code Mode script, hybrid code search and Mission Control charting tokens and host CPU"></a>
+  <a href="docs/readme/hero.mp4"><img src="docs/readme/hero.webp" width="100%" alt="A tour of Code60: the Factory board moving tasks from spec to pull request, provider settings with your own key, a workflow repairing a failed check, workers in parallel worktrees, a spec plan, a Code Mode script, hybrid code search and Mission Control charting tokens and host CPU"></a>
 </p>
 
-<p align="center"><sub>Click the animation for the full-quality video.</sub></p>
+<p align="center"><sub>Click the animation for the full video.</sub></p>
 
 ## What Code60 does
 
