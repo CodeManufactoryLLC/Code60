@@ -47,6 +47,7 @@
     "test:handoff:live": "npm run build && node scripts/evaluate-handoff.mjs",
     "test:relay-targeting:live": "npm run build && node scripts/evaluate-relay-targeting.mjs",
     "test:spec-assistant:live": "npm run build && node scripts/evaluate-spec-assistant.mjs",
+    "test:factory-review:live": "npm run build && node scripts/evaluate-factory-review.mjs",
     "test:workflow-coordinator:live": "npm run build && node scripts/evaluate-workflow-coordinator.mjs",
     "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
     "check:unused": "knip",

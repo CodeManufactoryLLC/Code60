@@ -5,8 +5,13 @@ import {
   GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
+  type GithubChecks,
   type GithubConnectionAction,
   type GithubConnectionState,
+  type GithubFactoryMerge,
+  type GithubFactoryMergeResult,
+  type GithubFactoryPull,
+  type GithubFactoryPullState,
   type GithubOverview,
   type GithubProblem,
   type GithubRepository,
@@ -16,6 +21,7 @@ import {
   type GithubTool,
   type GithubWrite,
   type GithubWriteResult,
+  githubFactoryPullSchema,
   parseGithubTool,
 } from "../bridge/index.js";
 import type { CredentialStorePort } from "../platform/index.js";
@@ -676,6 +682,112 @@ export class GithubService {
         "GitHub did not answer, so this change may or may not have happened. Read the item again before trying again.",
       );
     throw new GithubError(result.problem ?? "invalid-response");
+  }
+
+  /**
+   * Opens the pull request of a Factory build in the project's own repository (SEC-4.5.4): from a branch under the Factory's fixed prefix, sent once. Only the Factory of
+   * that project reaches this; no page request and no agent tool does. A failure is a
+   * `GithubError`; one marked `uncertain` may have opened the pull request.
+   */
+  async openFactoryPullRequest(
+    directory: string,
+    pull: GithubFactoryPull,
+    signal?: AbortSignal,
+  ): Promise<{ repository: string; number: number }> {
+    const checked = githubFactoryPullSchema.parse(pull);
+    const { token, repository } = await this.target(directory, signal);
+    const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+    const changed = () => {
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      const { number } = await this.call(token, () =>
+        this.client.openPullRequest(token, repository, checked, signal),
+      );
+      changed();
+      return { repository: `${repository.owner}/${repository.name}`, number };
+    } catch (error) {
+      if (error instanceof GithubError && error.uncertain) changed();
+      throw error;
+    }
+  }
+
+  /** A Factory pull request as it stands on GitHub now; never answered from memory. */
+  async factoryPull(
+    directory: string,
+    number: number,
+    signal?: AbortSignal,
+  ): Promise<GithubFactoryPullState> {
+    const { token, repository } = await this.target(directory, signal);
+    return this.call(token, () => this.client.factoryPull(token, repository, number, signal));
+  }
+
+  /** The checks of one commit of the project's repository, for the build after a merge. */
+  async factoryCommitChecks(
+    directory: string,
+    commit: string,
+    signal?: AbortSignal,
+  ): Promise<GithubChecks> {
+    const { token, repository } = await this.target(directory, signal);
+    return this.call(token, () => this.client.commitChecks(token, repository, commit, signal));
+  }
+
+  /**
+   * The Factory's merge (SEC-4.5.12), without a confirmation in the page. It reads the pull
+   * request first and sends nothing unless it is open, on a branch under the Factory's prefix,
+   * at exactly `head`, with every check on that commit complete and successful. It then merges
+   * once, or adds the pull request to its merge queue once where the base branch has one; GitHub
+   * refuses either if the head moved meanwhile. Branch protection is never bypassed.
+   */
+  async factoryMerge(
+    directory: string,
+    merge: GithubFactoryMerge,
+    signal?: AbortSignal,
+  ): Promise<GithubFactoryMergeResult> {
+    const { token, repository } = await this.target(directory, signal);
+    const pull = await this.call(token, () =>
+      this.client.factoryPull(token, repository, merge.number, signal),
+    );
+    const refuse = (reason: string): GithubFactoryMergeResult => ({
+      done: false,
+      problem: "conflict",
+      uncertain: false,
+      queued: false,
+      reason,
+    });
+    if (!githubFactoryPullSchema.shape.head.safeParse(pull.branch).success)
+      return refuse("This pull request is not one the Factory opened.");
+    if (pull.state !== "open") return refuse("The pull request is not open.");
+    if (pull.head !== merge.head)
+      return refuse("The pull request changed after the reviewer approved it.");
+    const { state } = pull.checks;
+    if (state !== "success" && !(state === "none" && !merge.requireChecks))
+      return refuse("Not every check on the approved commit has passed.");
+    if (!pull.queue)
+      return {
+        ...(await this.send(
+          token,
+          repository,
+          { action: "merge", number: merge.number, method: merge.method, head: merge.head },
+          signal,
+        )),
+        queued: false,
+      };
+    const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+    const changed = () => {
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      await this.call(token, () => this.client.enqueue(token, pull.id, merge.head, signal));
+      changed();
+      return { done: true, problem: null, uncertain: false, queued: true };
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      if (error.uncertain) changed();
+      return { done: false, problem: error.problem, uncertain: error.uncertain, queued: true };
+    }
   }
 
   private async send(

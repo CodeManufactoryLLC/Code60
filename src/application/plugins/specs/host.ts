@@ -65,6 +65,26 @@ const emptySteps = (): SpecSteps => ({
   plan: { status: "empty" },
 });
 
+/** A spec as it starts: the intent is a draft and the other steps are empty. */
+export const newSpec = (title: string, intent: string, at: string): Spec => ({
+  id: randomUUID(),
+  title,
+  intent,
+  requirements: [],
+  design: null,
+  plan: null,
+  steps: emptySteps(),
+  revision: 1,
+  createdAt: at,
+  updatedAt: at,
+});
+
+/** Told after a spec is saved or deleted, inside the same write (KB-ARCH-019). */
+export interface SpecHooks {
+  changed(project: string, spec: Spec): void;
+  deleted(project: string, id: string): void;
+}
+
 /**
  * What the design and the plan leave out, for the chat to fix or explain, and the open questions
  * left in draft requirements. Out-of-date steps are skipped: the chat is about to write them
@@ -108,7 +128,10 @@ function assertReferences(spec: Spec, step: SpecStep): void {
  * a project chat creates and writes them through `tool`. No path here lets an agent approve.
  */
 export class HostSpecs {
-  constructor(private readonly ports: PluginHostPorts) {}
+  constructor(
+    private readonly ports: PluginHostPorts,
+    private readonly hooks?: SpecHooks,
+  ) {}
 
   list(request: SpecIdentity): SpecList {
     this.ports.assertDatabase(request.databaseEpoch);
@@ -139,6 +162,7 @@ export class HostSpecs {
         updatedAt: at,
       };
       specs.save(project, next);
+      this.hooks?.changed(project, next);
       this.ports.changed();
       return next;
     });
@@ -182,7 +206,8 @@ export class HostSpecs {
       )
         return null;
       // The project may have closed while the confirmation was open.
-      this.specs().delete(this.ports.project(request), request.id);
+      const project = this.ports.project(request);
+      if (this.specs().delete(project, request.id)) this.hooks?.deleted(project, request.id);
       this.ports.changed();
       return { deleted: true };
     });
@@ -216,19 +241,7 @@ export class HostSpecs {
     scope: SpecToolScope,
   ): Promise<SpecToolResult> {
     return this.ports.write(scope.epoch, async () => {
-      const at = this.ports.now();
-      const spec: Spec = {
-        id: randomUUID(),
-        title: request.title,
-        intent: request.intent,
-        requirements: [],
-        design: null,
-        plan: null,
-        steps: emptySteps(),
-        revision: 1,
-        createdAt: at,
-        updatedAt: at,
-      };
+      const spec = newSpec(request.title, request.intent, this.ports.now());
       this.specs().create(scope.project, spec);
       this.ports.changed();
       return { spec, next: nextSpecAction(spec) };
@@ -280,6 +293,7 @@ export class HostSpecs {
       // Only the written step must be consistent now; approval checks later drafts again.
       assertReferences(next, step);
       specs.save(scope.project, next);
+      this.hooks?.changed(scope.project, next);
       this.ports.changed();
       const resync = resyncHint(next);
       return {

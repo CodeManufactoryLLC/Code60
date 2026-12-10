@@ -20,6 +20,7 @@ describe("Apps home", () => {
       "Commands",
       "Data Viewer",
       "Debugger",
+      "Factory",
       "GitHub",
       "Health Check",
       "Maintenance",
