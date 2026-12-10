@@ -1,13 +1,20 @@
 #!/usr/bin/env node
-// A scripted ACP agent for README screenshots. It plays a believable Relay run on the demo
-// project from demo-content.mjs: a three-task plan, then one worker per accepted task that
-// streams tool calls and writes real files. It never calls a model and never leaves its
-// worktree. Not used by tests; see capture.spec.ts.
+// A scripted ACP agent for README screenshots. It plays believable runs on the demo project from
+// demo-content.mjs: a Relay plan with one worker per accepted task (the first runs a Code Mode
+// script), a spec written one step per turn, and a staged workflow whose first check fails and is
+// repaired. It never calls a model and never leaves its working folder. Not used by tests; see
+// capture.spec.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
-import { DEMO_REQUEST, WORKER_SCRIPTS } from "./demo-content.mjs";
+import {
+  DEMO_REQUEST,
+  SPEC,
+  WORKER_SCRIPTS,
+  WORKFLOW_DRAFT,
+  WORKFLOW_REJECTION,
+} from "./demo-content.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const option = (name) => {
@@ -19,14 +26,20 @@ const project = option("--project");
 
 let cwd = process.cwd();
 let gateway = {};
+/** Code60's Code Mode server, offered in place of the codebase tools when Code Mode is on. */
+let scriptServer;
 let planId;
 let checked = 0;
 
-const tool = async (name, args = {}) => {
-  const response = await fetch(gateway.CODE60_MCP_GATEWAY_URL, {
+const SCRIPT_SERVER = "code60-script";
+const envOf = (server) =>
+  Object.fromEntries((server?.env ?? []).map((entry) => [entry.name, entry.value]));
+
+const call = async (server, name, args = {}) => {
+  const response = await fetch(server.CODE60_MCP_GATEWAY_URL, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${gateway.CODE60_MCP_GATEWAY_TOKEN}`,
+      authorization: `Bearer ${server.CODE60_MCP_GATEWAY_TOKEN}`,
       "content-type": "application/json",
     },
     body: JSON.stringify({ name, arguments: args }),
@@ -35,6 +48,46 @@ const tool = async (name, args = {}) => {
   if (!response.ok) throw new Error(result.error);
   return result.result;
 };
+const tool = (name, args) => call(gateway, name, args);
+
+/**
+ * Calls a tool on a connector server, the way Code60's MCP adapter does: a lease held open for
+ * the session authorizes each request, and closing it revokes the capability.
+ */
+const leases = new Map();
+const connectorCall = async (server, name, args = {}) => {
+  const endpoint = server.CODE60_CONNECTOR_ENDPOINT;
+  const headers = {
+    authorization: `Bearer ${server.CODE60_CONNECTOR_CAPABILITY}`,
+    "content-type": "application/json",
+    "x-code60-owner": server.CODE60_CONNECTOR_OWNER,
+  };
+  if (!leases.has(endpoint)) {
+    const lease = await fetch(`${endpoint}/lease`, { headers });
+    if (!lease.ok || !lease.body) throw new Error(`lease refused (${lease.status})`);
+    const reader = lease.body.getReader();
+    void (async () => {
+      while (!(await reader.read().catch(() => ({ done: true }))).done) {}
+    })();
+    leases.set(endpoint, reader);
+  }
+  const response = await fetch(`${endpoint}/request`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      owner: server.CODE60_CONNECTOR_OWNER,
+      method: "tools/call",
+      name,
+      arguments: args,
+    }),
+  });
+  if (!response.ok) throw new Error(`request refused (${response.status})`);
+  return response.json();
+};
+
+/** The JSON data line a workflow turn ends with. */
+const turnData = (text) => JSON.parse(text.trim().split("\n").at(-1));
+const reply = (value) => JSON.stringify(value);
 
 /** Fixed token counts per turn, reported the standard ACP way, so Mission Control has spend to plot. */
 const done = (inputTokens, outputTokens) => ({
@@ -64,8 +117,13 @@ agent({ name: "demo-agent" })
   }))
   .onRequest(methods.agent.session.new, async ({ params, client }) => {
     cwd = params.cwd;
-    gateway = Object.fromEntries(
-      (params.mcpServers?.[0]?.env ?? []).map((entry) => [entry.name, entry.value]),
+    const servers = params.mcpServers ?? [];
+    const script = servers.find((server) => server.name === SCRIPT_SERVER);
+    scriptServer = script ? envOf(script) : undefined;
+    gateway = envOf(
+      servers.find(
+        (server) => server.name !== SCRIPT_SERVER && envOf(server).CODE60_MCP_GATEWAY_URL,
+      ),
     );
     await client.notify(methods.client.session.update, {
       sessionId: "demo-session",
@@ -88,6 +146,117 @@ agent({ name: "demo-agent" })
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
     const think = (value) =>
       update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: value } });
+
+    if (text.includes("Draft an ordered coding workflow, never execute it.")) {
+      await sleep(900 * pace);
+      await say(
+        reply({
+          message: "Three tasks in two stages: two lanes run at once, then the docs.",
+          draft: WORKFLOW_DRAFT,
+        }),
+      );
+      return done(9_000, 900);
+    }
+
+    if (text.includes("You coordinate a workflow")) {
+      const { point } = turnData(text);
+      await sleep(300 * pace);
+      await say(
+        point === "stage_start"
+          ? reply({ kind: "briefing", briefings: [] })
+          : reply({ kind: "stage", decision: "pass" }),
+      );
+      return done(6_000, 120);
+    }
+
+    if (text.includes("Implement the assigned task")) {
+      const data = turnData(text);
+      const task = WORKFLOW_DRAFT.tasks.find((candidate) => candidate.name === data.task?.name);
+      const repair = String(data.feedback ?? "").length > 0;
+      const file = { T1: "src/validate.js", T2: "src/request-id.js", T3: "docs/errors.md" }[
+        task?.id ?? "T3"
+      ];
+      const step = async (id, title, kind, ms) => {
+        await update({
+          sessionUpdate: "tool_call",
+          toolCallId: id,
+          title,
+          kind,
+          status: "in_progress",
+        });
+        await sleep(ms * pace);
+        await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+      };
+      await step(`${task?.id}-read`, "Read src/routes.js", "read", 600);
+      await step(`${task?.id}-edit`, `${repair ? "Edit" : "Create"} ${file}`, "edit", 1200);
+      mkdirSync(dirname(join(cwd, file)), { recursive: true });
+      writeFileSync(join(cwd, file), `// ${task?.name}${repair ? " (empty body handled)" : ""}\n`);
+      await step(`${task?.id}-test`, "Run node --test", "execute", 1000);
+      await say(
+        reply({
+          kind: "result",
+          summary: repair
+            ? "Repaired: an empty body now returns 400; added the case to the tests."
+            : `Done: ${task?.instructions ?? "task complete"}`,
+        }),
+      );
+      return done(30_000, 2_400);
+    }
+
+    if (text.includes("Independently verify the candidate")) {
+      const data = turnData(text);
+      const checks = data.task?.checks ?? [];
+      const reject =
+        data.task?.name === WORKFLOW_DRAFT.tasks[0].name &&
+        !String(data.candidate?.summary ?? "").startsWith("Repaired");
+      await sleep(1200 * pace);
+      await say(
+        reply(
+          reject
+            ? {
+                kind: "verdict",
+                decision: "reject",
+                reason: WORKFLOW_REJECTION,
+                checks: checks.map((command) => ({
+                  command,
+                  passed: false,
+                  evidence: "1 failing: POST /harvests with an empty body returned 500",
+                })),
+              }
+            : {
+                kind: "verdict",
+                decision: "accept",
+                reason: "Checks pass and the change matches the task.",
+                checks: checks.map((command) => ({
+                  command,
+                  passed: true,
+                  evidence: "all tests pass",
+                })),
+              },
+        ),
+      );
+      return done(16_000, 500);
+    }
+
+    if (text.includes("--- Spec assistant ---") && gateway.CODE60_MCP_GATEWAY_URL) {
+      const step = /Write the (requirements|design|plan) for spec ([\w-]+)/.exec(request);
+      await think("Read the routes and the records store before writing this step.");
+      await sleep(900 * pace);
+      if (!step) {
+        await tool("code60_create_spec", { title: SPEC.title, intent: SPEC.intent });
+        await say("I wrote the intent. Review it on the Specs page, then approve it to continue.");
+        return done(12_000, 700);
+      }
+      const [, name, specId] = step;
+      const spec = await tool("code60_read_spec", { specId });
+      await tool("code60_update_spec", {
+        specId,
+        revision: spec.revision ?? spec.spec?.revision,
+        [name]: SPEC[name],
+      });
+      await say(`I wrote the ${name}. Review it on the Specs page, then approve it to continue.`);
+      return done(14_000, 1_400);
+    }
 
     if (text.includes("Write a descriptive chat title")) {
       await say("API rate limits");
@@ -141,6 +310,22 @@ agent({ name: "demo-agent" })
       for (const step of WORKER_SCRIPTS[worker].steps) {
         if (step.thought) await think(step.thought);
         if (step.message) await say(step.message);
+        if (step.script && scriptServer) {
+          const { id, title, code } = step.script;
+          await update({
+            sessionUpdate: "tool_call",
+            toolCallId: id,
+            title,
+            kind: "execute",
+            status: "in_progress",
+            rawInput: { code },
+            _meta: { claudeCode: { toolName: `mcp__${SCRIPT_SERVER}__code60_execute` } },
+          });
+          // The run itself goes through Code60, which records each tool call the script makes.
+          await connectorCall(scriptServer, "code60_execute", { code }).catch(() => undefined);
+          await sleep((step.script.ms ?? 500) * pace);
+          await update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+        }
         if (step.tool) {
           const { id, title, kind, locations } = step.tool;
           await update({

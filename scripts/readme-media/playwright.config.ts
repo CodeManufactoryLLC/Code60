@@ -6,7 +6,7 @@ export default defineConfig({
   testMatch: "capture.spec.ts",
   outputDir: "../../test-results/readme-media",
   workers: 1,
-  timeout: 120_000,
+  timeout: 600_000,
   reporter: "list",
   // README screenshots use the dark (G100) theme only.
   use: { colorScheme: "dark" },
