@@ -58,6 +58,7 @@ describe("navigation tree", () => {
       "commands",
       "tables",
       "debugger",
+      "factory",
       "github",
       "health-check",
       "heartbeat",

@@ -27,6 +27,7 @@ const USAGE_HELPER_KINDS = [
   "episodic-memory",
   "search-summary",
   "workflow-draft",
+  "factory-review",
 ] as const;
 const usageHelperKindSchema = z.enum(USAGE_HELPER_KINDS);
 export type UsageHelperKind = z.infer<typeof usageHelperKindSchema>;

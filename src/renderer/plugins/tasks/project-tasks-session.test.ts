@@ -238,6 +238,52 @@ describe("project task session", () => {
   });
 });
 
+describe("Factory columns in the session", () => {
+  const locked = ["factory-spec", "factory-queued"];
+  const factoryColumns = [
+    ...columns,
+    { id: "factory-spec", name: "Spec" },
+    { id: "factory-queued", name: "Queued" },
+  ];
+  const lockedBoard = (tasks: ProjectTask[]): ProjectTaskBoard => ({
+    ...boardOf(tasks, factoryColumns),
+    locked,
+  });
+
+  it("keeps the locked columns through a failed move and drops them with the project", async () => {
+    const fake = api();
+    fake.projectTasks.mockResolvedValue(lockedBoard([projectTask()]));
+    fake.placeProjectTask.mockRejectedValue(new Error("Only the Factory moves tasks into Queued."));
+    const session = new ProjectTasksSession(fake, () => undefined);
+    await session.load(identity);
+    expect(session.locked).toEqual(locked);
+    expect(await session.place(identity, projectTask(), "factory-queued", 0)).toBe(false);
+    expect(session.locked).toEqual(locked);
+    expect(session.error).toBe("Could not move task. Only the Factory moves tasks into Queued.");
+    session.show(undefined);
+    expect(session.locked).toEqual([]);
+  });
+
+  it("runs another plugin's action on a task and reads the board again", async () => {
+    const fake = api();
+    const session = new ProjectTasksSession(fake, () => undefined);
+    await session.load(identity);
+    fake.projectTasks.mockResolvedValue(
+      lockedBoard([projectTask({ status: "factory-spec", revision: 2 })]),
+    );
+    const action = vi.fn(async () => ({ specId: uuid(5) }));
+    expect(await session.act(identity, "Could not start the spec.", action)).toBe(true);
+    expect(action).toHaveBeenCalledOnce();
+    expect(session.tasks[0]?.status).toBe("factory-spec");
+
+    action.mockRejectedValue(new Error("Turn on the Factory for this project first."));
+    expect(await session.act(identity, "Could not start the spec.", action)).toBe(false);
+    expect(session.error).toBe(
+      "Could not start the spec. Turn on the Factory for this project first.",
+    );
+  });
+});
+
 describe("projectTasksApi", () => {
   it("sends each task request through plugin-call and keeps one adapter per client", async () => {
     const pluginCall = vi.fn(async (_plugin: string, _method: string, _input: unknown) =>

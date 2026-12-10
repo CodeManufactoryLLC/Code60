@@ -116,6 +116,7 @@ function setup(
   open = true,
   snapshotFields: Partial<Snapshot> = {},
   chat?: ReturnType<typeof chatPort>,
+  focus?: { project: string; specId: string },
 ) {
   const api = {
     list: vi.fn(async (): Promise<SpecList> => ({ specs: [summary(first), summary(second)] })),
@@ -139,7 +140,7 @@ function setup(
   const render = () => {
     tree = elements(
       harness().render(() =>
-        SpecsPage({ api: api as SpecsApi, snapshot, active: true, onOpenProject, chat }),
+        SpecsPage({ api: api as SpecsApi, snapshot, active: true, focus, onOpenProject, chat }),
       ),
     );
     return tree;
@@ -189,6 +190,26 @@ describe("Specs page", () => {
     invoke(page.picker()?.onChange, { target: { value: second.id } });
     await page.load();
     expect(page.api.get).toHaveBeenLastCalledWith({ ...identity, id: second.id });
+    expect(page.find(SpecView)).toMatchObject({ spec: second });
+  });
+
+  it("opens the project and spec another page asks for", async () => {
+    const other = "01900000-0000-4000-8000-000000000021";
+    const page = setup(
+      {},
+      true,
+      {
+        openProjects: [
+          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
+          { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
+        ],
+      },
+      undefined,
+      { project: `open:${other}`, specId: second.id },
+    );
+    await page.load();
+    expect(page.api.list).toHaveBeenLastCalledWith({ projectId: other, databaseEpoch: 3 });
+    expect(page.picker()?.value).toBe(second.id);
     expect(page.find(SpecView)).toMatchObject({ spec: second });
   });
 

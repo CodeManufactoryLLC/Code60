@@ -108,6 +108,8 @@ const planSchema = z
     repairs: z.number().int().min(0).max(30).default(2),
     retries: z.number().int().min(0).max(30).default(2),
     autoApprove: z.boolean().default(true),
+    /** Nobody answers: a permission the plan does not allow is denied, never asked. */
+    unattended: z.boolean().default(false),
     /** Minutes one worker or verifier turn may run; 0 means no limit. */
     turnTimeoutMinutes: z.number().int().min(0).max(1_440).default(0),
     /** Minutes of active running time for the whole workflow; 0 means no limit. */
@@ -2127,7 +2129,7 @@ export class WorkflowEngine {
           if (!mayDecide()) return "deny";
           if (r.plan.autoApprove || this.allowPermission(request)) return "allow";
           // The coordinator never puts a permission before the person (section 2.6).
-          return coordinator ? "deny" : "ask";
+          return coordinator || r.plan.unattended ? "deny" : "ask";
         },
       ],
       headless: false,

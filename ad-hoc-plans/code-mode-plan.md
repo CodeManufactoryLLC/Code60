@@ -1,6 +1,6 @@
 # Code Mode Plan
 
-Status: proposed outline, 2026-12-08. Not started.
+Status: phase 0 complete, 2026-12-09; see [code-mode-phase-0-findings.md](code-mode-phase-0-findings.md) and the decision record [code-mode.md](../knowledge/architecture/decisions/code-mode.md) (`KB-ARCH-018`). Phase 1 not started.
 
 Decided by the owner on 2026-12-08:
 
@@ -26,8 +26,10 @@ With Code Mode on for a session, the harness receives one Code60 MCP server, `co
 
 | Tool | Does |
 | --- | --- |
-| `search` | Takes a query, returns matching tool signatures as TypeScript declarations with their descriptions. |
-| `execute` | Takes `{ code }`. Runs it in a sandbox where `tools.<server>.<tool>(args)` returns a promise. Returns the script's return value, captured logs and a list of the calls it made. |
+| `code60_search_tools` | Takes a query, returns matching tool signatures as TypeScript declarations with their descriptions. |
+| `code60_execute` | Takes `{ code }`. Runs it in a sandbox where `tools.<server>__<tool>(args)` returns a promise. Returns the script's return value, captured logs and a list of the calls it made. |
+
+The rest of this plan calls them `search` and `execute` for short. The longer names follow Code60's other tools and avoid OpenCode's reserved tool name `execute`.
 
 The same two tools, the same call syntax and the same prompt text apply in every harness. Nothing in the design is specific to one harness, because it only uses what all of them already support: an MCP server passed over ACP.
 
@@ -43,9 +45,11 @@ Code Mode is one more exposed server on that path. The broker, the adapter and `
 
 The adapter stays a fixed relay. The script runs in a sandbox owned by the application layer, which already holds the session's connector clients.
 
-Recommended engine: QuickJS compiled to WebAssembly, in a worker. Reasons: no native build (matters for the Electron packaging in `KB-ARCH-008` to `KB-ARCH-014`), the same behavior on macOS, Linux and Windows, and hard memory and time limits. The script gets no filesystem, network, process, timers beyond its deadline, or module loading. Its only capability is `tools.*`, and each call crosses to the host as a message.
+Engine, confirmed by the phase 0 spike: QuickJS compiled to WebAssembly, one worker thread and one VM per call. Reasons: no native build (matters for the Electron packaging in `KB-ARCH-008` to `KB-ARCH-014`), the same behavior on macOS, Linux and Windows, and hard memory and time limits. The script gets no filesystem, network, process, timers or module loading. Its only capability is `tools.*`, and each call crosses to the host as a message.
 
-Rejected: `node:vm` (not a security boundary) and `isolated-vm` (native addon per platform and Electron ABI). Phase 0 confirms the choice with a spike.
+The sandbox is not written from scratch. `@earendil-works/pi-codemode` already ships with the built-in agent and provides the worker, the limits and the TypeScript declaration renderer. Code60 uses it behind its own small port and adds a call budget, a memory limit and the turn deadline.
+
+Rejected: `node:vm` (not a security boundary) and `isolated-vm` (native addon per platform and Electron ABI).
 
 ### 3.3 Which tools appear under `tools.*`
 
@@ -67,11 +71,12 @@ Decided: the unit of approval is the `execute` call. This matches common practic
 
 Consequences to accept and document:
 
-- A session that auto-approves tool calls (unattended workers, permissive modes) runs scripts with no person reading them. The script's reach is then exactly the session's connector set.
-- "Always allow" for `execute` covers every tool behind it. Today "always allow" covers one tool. The approval text must say so.
+- Auto-approval is on by default for orchestration chats and their workers (`SEC-2.1.4`), so by default no person reads a script. The script's reach is then exactly the session's connector set. A person reads scripts only with auto-approve off or in a manual run.
+- Code60 never grants an always-allow option (`SEC-2.2.1`), so one decision covers one script, never all later scripts.
+- With auto-approve off, one decision covers every call in that script, where today each connector call is a separate decision.
 - The call log (3.5) and nested events (3.7) are the record of what a script did, so they are required, not optional.
 
-This changes what an approval means, so it needs a review against `SEC-*` in [SECURITY.md](../SECURITY.md) and an update to MCP.md's "Credentials and trust" section before phase 3.
+The phase 0 review found this compatible with `SEC-*` under seven conditions and drafted `SEC-4.6.1` to `SEC-4.6.7`; see the findings, section 5. Those stipulations and an update to MCP.md's "Credentials and trust" section land with tests in phase 3.
 
 ### 3.5 Partial effects and replay
 
@@ -89,8 +94,8 @@ Each inner call emits a typed run event with the true server and tool, parented 
 
 ### 3.8 Harnesses that already have a Code Mode
 
-- **Built-in agent:** when Code60 Code Mode is on, drop pi's `createCodemodeExtension` (it is registered `replaceable`) so there is one wrapper, not two.
-- **OpenCode:** it will wrap `code60_code` inside its own `execute`. Phase 0 checks whether OpenCode can turn its wrapper off per session; if not, the prompt text covers the nested call and the smoke test proves it works.
+- **Built-in agent:** no nesting. Servers passed over ACP are already declared `direct` there, so `search` and `execute` are ordinary top-level tools. pi's own `codemode` tool can still switch on if the person's pi `mcp.json` lists servers; if the phase 2 smoke test shows two script tools, stop registering `createCodemodeExtension` while Code60 Code Mode is on.
+- **OpenCode:** it always wraps servers passed over ACP in its own Code Mode, so Code60's tools would be nested: a script as a string inside another script. Phase 0 recommends leaving Code60 Code Mode off for OpenCode in the first release, because its own Code Mode already serves the same connectors, and testing an injected `execute` deny (which makes tools direct) in phase 2. Owner decision pending; see the findings, section 4.
 
 ### 3.9 Setting
 
@@ -104,10 +109,10 @@ The `search` and `execute` descriptions, the generated TypeScript declarations a
 
 | Module | Holds |
 | --- | --- |
-| `src/contracts` | Mode setting, limits, `execute` and `search` schemas, call-log schema, prompt text, the pure JSON Schema to TypeScript declaration generator |
-| `src/application` | Code Mode service: session resource factory, tool catalog per session, sandbox host, inner-call dispatch, permission and event emission |
+| `src/contracts` | Mode setting, limits, `execute` and `search` schemas, call-log schema, prompt text |
+| `src/application` | Code Mode service: session resource factory, tool catalog per session, the sandbox port over `pi-codemode`, inner-call dispatch and event emission |
 | `src/core` | Event types for nested calls; permission path if the kernel needs a new request kind |
-| `src/commuter` | Conditional removal of pi's codemode extension |
+| `src/commuter` | No change expected; conditional removal of pi's codemode extension only if the smoke test requires it |
 | `src/bridge`, `src/renderer` | Setting, nested transcript rendering, Events table |
 | `src/gateway`, `src/agents` | No change expected |
 
@@ -119,11 +124,11 @@ Each phase is one or more small pull requests.
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 0. Decisions | Sandbox spike, OpenCode and built-in agent findings, decision record under `knowledge/architecture/decisions/` | Decision record accepted; security review of 3.4 complete |
-| 1. Core, no sessions | Contracts, declaration generator, sandbox with limits and cancellation | Hermetic tests with fake tools cover success, throw, timeout, memory limit, cancel, call log, truncation, and no state shared between two calls |
+| 0. Decisions (done) | Sandbox spike, OpenCode and built-in agent findings, decision record `KB-ARCH-018` | Decision record accepted by the owner: `KB-ARCH-018` status flipped from `draft` to `active` and `npm run kb:index` rerun, before the phase 1 pull request merges |
+| 1. Core, no sessions | Contracts, the sandbox port over `pi-codemode` with limits, call budget and cancellation | Hermetic tests with fake tools cover success, throw, timeout, memory limit, cancel, call log, truncation, and no state shared between two calls |
 | 2. Wiring, read-only | `code60_code` exposed to sessions behind the experiment switch, with codebase search only; nested events | A scripted ACP fake calls `search` then `execute`; one manual smoke per harness |
 | 3. Connectors | Managed connectors under `tools.*`, `execute` approval carrying the script, replay rules, direct servers withheld | Approve, deny and revoke tests for `execute`; partial-failure test; connector reconnect still works |
-| 4. Prompts, matrix, default on | Harness-neutral contract text, evals and records, per-harness smoke matrix, built-in agent unification, experiment switch removed | `npm run evals:status` clean; matrix recorded in COMPATIBILITY.md; on for every harness that passes |
+| 4. Prompts, matrix, default on | Harness-neutral contract text, evals and records, per-harness smoke matrix, built-in agent unification, experiment switch removed | A live OpenCode test of the injected `execute` deny (the 2.4.2 binary was only read, never run); `npm run evals:status` clean; matrix recorded in COMPATIBILITY.md; on for every harness that passes |
 | 5. Product surface | Per-provider `off` override, approval text, transcript nesting, docs, capability catalog | UX standards check (`UX-*`); `npm run kb:check` |
 | 6. Measure | Compare tokens per turn and task success against the pre-Code Mode baseline, per harness | A harness that is measurably worse gets its provider override set to `off` by default |
 
@@ -133,7 +138,7 @@ Later, not in this plan: scripts saved as reusable commands, workflow tasks that
 
 - **Weaker models write worse scripts than tool calls.** Default on means everyone gets this at once. Phase 6 measures per harness and model; the per-provider override is the remedy.
 - **One approval covers many calls.** A person who approves a script without reading it, or a session that auto-approves, lets the script use every connector the session has. Mitigations: the approval shows the script, the call log records every call, and connectors can still be disabled or disconnected.
-- **Double wrapping in OpenCode** may confuse models. Covered by the smoke test and prompt text; set OpenCode's override to `off` if it fails.
+- **OpenCode is an exception.** If the owner accepts the phase 0 recommendation, OpenCode keeps its own Code Mode at first, so its call log and attribution stay as they are today.
 - **Sandbox escape.** The sandbox holds no secrets and no ambient authority; its only power is the session's already-granted tools.
 - **Harness permission prompts differ** in how well they show a long `code` argument. Phase 2 smoke records this per harness. A harness that hides the script weakens decision 3 for its users.
 

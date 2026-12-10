@@ -124,7 +124,7 @@ Each phase is one small pull request from `origin/main`, running `npm run check`
 
 ### Phase 0: decision records
 
-- ADR `KB-ARCH-018` "Readiness reports" with the decisions in section 3.
+- ADR "Readiness reports" (next free `KB-ARCH` number; `KB-ARCH-018` is now Code Mode) with the decisions in section 3.
 - `SECURITY.md` section 1.7 (section 6 of this plan), with the tests that will enforce each line listed as pending.
 - A reference page for the ORR criteria set version Code60 implements, under `knowledge/reference/`, within KB size limits.
 - Done when `npm run kb:check` passes and the ADR is accepted.
