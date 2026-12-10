@@ -28,7 +28,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.12` · **Last update:** `2026-12-04`
+> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-09`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -77,6 +77,7 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 - **Orchestration tools:** In Code60's Two-Layer Architecture, orchestrators receive Code60's MCP tools for worker control, planning, reviews, and browser automation. Workers never receive those tools.
 - **Codebase search tools:** Orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive Code60's read-only Vector Codebase Search tools (`code60_search_codebase` and `code60_codebase_index_status`).
 - **External MCP servers:** Under **Integrations → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
+- **Code Mode:** Code60 Agent, the default provider, reaches external MCP servers through one script tool. Only the script's final value returns to the model. The **Code Mode** switch beside a provider in **Integrations → Providers** turns it off, and [COMPATIBILITY.md](../../../COMPATIBILITY.md) lists each provider's state.
 - **Transports and scope:** Code60 supports `stdio` and Streamable HTTP transports for tools only. It omits legacy Server-Sent Events (SSE), resources, prompts, sampling, and elicitation.
 - **Secrets and limits:** MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary memory, with S256 PKCE OAuth support. **Scheduled Jobs**, setup probes, and internal helpers receive no external MCP servers.
 

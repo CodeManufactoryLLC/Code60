@@ -183,7 +183,7 @@ export function ContentPageHeader({
             <MenuButton
               key={ownerKey}
               label="Actions"
-              kind="tertiary"
+              kind="ghost"
               size="md"
               menuAlignment="bottom-end"
               disabled={pending}

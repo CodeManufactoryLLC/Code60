@@ -13,6 +13,8 @@ export function Button({
   const quiet = variant === "quiet" || icon || names.has("ghost") || props.role === "tab";
   const destructive = names.has("destructive") || names.has("danger-text");
   const primary = variant === "primary" || names.has("primary") || names.has("splash-enter");
+  // Without an explicit variant a text action is a link, not an outlined (tertiary) button.
+  const link = !destructive && !primary && !quiet && variant !== "secondary";
   return (
     <CarbonButton
       type={type}
@@ -24,13 +26,11 @@ export function Button({
             : "danger"
           : primary
             ? "primary"
-            : quiet
+            : quiet || link
               ? "ghost"
-              : variant === "secondary"
-                ? "secondary"
-                : "tertiary"
+              : "secondary"
       }
-      className={`${className}${icon ? " carbon-icon-control" : ""}`}
+      className={`${className}${icon ? " carbon-icon-control" : ""}${link ? " carbon-link-button" : ""}`}
       {...props}
     />
   );
