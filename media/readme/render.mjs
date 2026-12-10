@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Renders the README media from the raw capture (`npm run readme:capture`) into docs/readme/:
-// hero.mp4, hero.gif, hero-poster.png and the framed stills. Run from the repository root with
+// hero.mp4, hero.webp, hero-poster.png and the framed stills. Run from the repository root with
 // `npm run readme:media`, or here with `npm run render -- --only stills` to skip the video.
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
@@ -62,7 +63,8 @@ if (only !== "stills") {
     frame: Math.round(hero.fps * 6.2),
     output: join(output, "hero-poster.png"),
   });
-  writeGif(join(output, "hero.mp4"), join(output, "hero.gif"));
+  await rm(join(output, "hero.gif"), { force: true });
+  await writeWebp(join(output, "hero.mp4"), join(output, "hero.webp"));
 }
 
 // The same list as STILL_NAMES in src/Stills.tsx.
@@ -73,26 +75,34 @@ for (const name of STILLS) {
   console.log(`Rendered ${name}.png`);
 }
 
-/** A smaller looping GIF for the README itself, with a palette built from the whole video. */
-function writeGif(input, gif) {
-  const filters = "fps=10,scale=800:-1:flags=lanczos";
-  const result = spawnSync(
-    "ffmpeg",
-    [
-      "-loglevel",
-      "error",
-      "-y",
-      "-i",
-      input,
-      "-vf",
-      `${filters},split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
-      "-loop",
-      "0",
-      gif,
-    ],
-    { encoding: "utf8" },
-  );
-  if (result.error || result.status !== 0)
-    console.warn(`Skipped hero.gif: ffmpeg ${result.error ? "not found" : `failed: ${result.stderr}`}`);
-  else console.log("Wrote hero.gif");
+/**
+ * The README hero: a looping animated WebP at the video's 30 fps, 1200 px wide. GitHub does not play
+ * repository MP4 files inline, and a GIF small enough for a README is too choppy. Frames come from
+ * ffmpeg and are joined by img2webp (Homebrew `webp`, Debian `webp`), since ffmpeg builds often lack
+ * a WebP encoder.
+ */
+async function writeWebp(input, webp) {
+  const fps = 30;
+  const frames = await mkdtemp(join(tmpdir(), "code60-hero-"));
+  try {
+    const extract = spawnSync(
+      "ffmpeg",
+      ["-loglevel", "error", "-y", "-i", input, "-vf", `fps=${fps},scale=1200:-2:flags=lanczos`, join(frames, "%05d.png")],
+      { encoding: "utf8" },
+    );
+    if (extract.error || extract.status !== 0)
+      return console.warn(`Skipped hero.webp: ffmpeg ${extract.error ? "not found" : `failed: ${extract.stderr}`}`);
+    const names = (await readdir(frames)).filter((name) => name.endsWith(".png")).sort();
+    const joined = spawnSync(
+      "img2webp",
+      ["-loop", "0", "-lossy", "-q", "60", "-m", "4", "-d", String(Math.round(1000 / fps))]
+        .concat(names.map((name) => join(frames, name)), ["-o", webp]),
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (joined.error || joined.status !== 0)
+      return console.warn(`Skipped hero.webp: img2webp ${joined.error ? "not found" : `failed: ${joined.stderr}`}`);
+    console.log("Wrote hero.webp");
+  } finally {
+    await rm(frames, { recursive: true, force: true });
+  }
 }
