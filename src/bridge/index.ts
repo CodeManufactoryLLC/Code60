@@ -37,6 +37,7 @@ export {
   codebaseSearchToolsForRole,
   codeModeApplies,
   codeModeResultSchema,
+  codeModeScriptKey,
   codeModeToolName,
   commandChord,
   commandIdSchema,

@@ -218,3 +218,59 @@ it("cancels reconnect cleanly when shutdown(false) arrives while stopping the pr
   expect(f.orch.runs()[0]?.status).toBe("finished");
   expect(f.agents.sessions).toHaveLength(1);
 });
+it("saves a script's tool calls under the call that ran it, without the mark that ties them", async () => {
+  const f = await fixture();
+  try {
+    const session = f.agents.sessions[0]!;
+    session.update({
+      type: "toolCall",
+      toolCallId: "t1",
+      title: "code60_execute",
+      kind: "other",
+      status: "in_progress",
+      mcp: { server: "code60_script" },
+      codeMode: { key: "k1" },
+    });
+    const call = { script: "s1", key: "k1", index: 0, server: "docs", tool: "search" };
+    f.controls.scriptCall?.({ ...call, status: "in_progress" });
+    f.controls.scriptCall?.({ ...call, status: "ok", durationMs: 7 });
+    const saved = await vi.waitFor(() => {
+      const events = f.records.events.filter(
+        (event) => event.type === "toolCall" || event.type === "scriptCall",
+      );
+      expect(events).toHaveLength(3);
+      return events;
+    });
+    expect(saved.map(({ runId: _run, at: _at, seq: _seq, ...body }) => body)).toEqual([
+      {
+        type: "toolCall",
+        toolCallId: "t1",
+        title: "code60_execute",
+        kind: "other",
+        status: "in_progress",
+        mcp: { server: "code60_script" },
+      },
+      {
+        type: "scriptCall",
+        script: "s1",
+        index: 0,
+        toolCallId: "t1",
+        ...serverTool,
+        status: "in_progress",
+      },
+      {
+        type: "scriptCall",
+        script: "s1",
+        index: 0,
+        toolCallId: "t1",
+        ...serverTool,
+        status: "ok",
+        durationMs: 7,
+      },
+    ]);
+    expect(JSON.stringify(f.records.events)).not.toContain("codeMode");
+  } finally {
+    await f.orch.shutdown();
+  }
+});
+const serverTool = { server: "docs", tool: "search" };

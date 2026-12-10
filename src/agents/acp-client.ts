@@ -13,6 +13,7 @@ import {
   ACP_PROTOCOL_VERSIONS,
   CODE_MODE_EXECUTE_TOOL,
   CODE_MODE_LIMITS,
+  codeModeScriptKey,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
@@ -192,6 +193,16 @@ function scriptOf(tool: string | undefined, rawInput: unknown): string | undefin
     : undefined;
 }
 
+/**
+ * Marks a typed tool call update as a Code Mode script call, with a key derived from its script
+ * when the provider sent one. The run uses the mark to tie the script's own tool calls to this
+ * call and removes it before the update is saved.
+ */
+function scriptCallMark(call: KnownToolCall): { codeMode?: { key?: string } } {
+  if (call.mcpTool !== CODE_MODE_EXECUTE_TOOL) return {};
+  return { codeMode: call.script === undefined ? {} : { key: codeModeScriptKey(call.script) } };
+}
+
 /** Upper bound on one raw update's stored JSON text, in UTF-8 bytes. */
 export const RAW_UPDATE_LIMIT = 256 * 1024;
 
@@ -242,7 +253,8 @@ export function mapUpdate(
       if (script !== undefined) call.script = script;
       toolCalls.set(update.toolCallId, call);
       const { mcpTool: _tool, script: _script, ...emitted } = call;
-      return { type: "toolCall", toolCallId: update.toolCallId, ...emitted };
+      const codeMode = scriptCallMark(call);
+      return { type: "toolCall", toolCallId: update.toolCallId, ...emitted, ...codeMode };
     }
     case "tool_call_update": {
       const known = toolCalls.get(update.toolCallId);
@@ -262,7 +274,8 @@ export function mapUpdate(
       if (script !== undefined) call.script = script;
       toolCalls.set(update.toolCallId, call);
       const { mcpTool: _tool, script: _script, ...emitted } = call;
-      return { type: "toolCall", toolCallId: update.toolCallId, ...emitted };
+      const codeMode = scriptCallMark(call);
+      return { type: "toolCall", toolCallId: update.toolCallId, ...emitted, ...codeMode };
     }
     default:
       return undefined;

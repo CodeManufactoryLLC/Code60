@@ -60,7 +60,10 @@ export interface TimelineInput {
 /** Steps are collapsed into their turn's summary; everything else is read in place. */
 function isStep(block: Block): boolean {
   if (block.type === "note") return block.kind !== "handoff";
-  return block.automatic === true || ["thought", "toolCall", "permission"].includes(block.type);
+  return (
+    block.automatic === true ||
+    ["thought", "toolCall", "scriptCall", "permission"].includes(block.type)
+  );
 }
 
 /** The newest user-written turn in the record. */

@@ -6,11 +6,12 @@ import {
   CODE_MODE_TOOL_DEFINITIONS,
   type CodeModeResult,
   codeModeApplies,
+  codeModeScriptKey,
   codeModeToolName,
   parseCodeModeExecuteArgs,
   parseCodeModeSearchArgs,
 } from "../bridge/index.js";
-import type { SessionResourceFactory } from "../core/index.js";
+import type { ScriptCallReport, SessionResourceFactory } from "../core/index.js";
 import { diagnosticText } from "../platform/index.js";
 import { type CodeSandbox, createCodeSandbox, describeScriptTool } from "./code-mode-sandbox.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
@@ -35,6 +36,8 @@ interface ScriptSession {
   /** Factories of this session that are still open. The script server goes with the last one. */
   holders: number;
   exposed: boolean;
+  /** Records one script tool call with the run that owns the session. */
+  report: ((report: ScriptCallReport) => void) | undefined;
   exposure?: Exposure;
 }
 
@@ -130,6 +133,9 @@ function offeredTools(session: ScriptSession) {
       name: string;
       description: string;
       inputSchema: unknown;
+      /** The server and tool as Code60 knows them, for the record of a script's calls. */
+      server: string;
+      tool: string;
       call(args: unknown, signal: AbortSignal): Promise<unknown>;
     }
   >();
@@ -144,6 +150,8 @@ function offeredTools(session: ScriptSession) {
         name,
         description: typeof tool.description === "string" ? tool.description : "",
         inputSchema: tool.inputSchema,
+        server: server.id,
+        tool: original,
         call: async (args, signal) => {
           if (args !== undefined && !object(args))
             throw new Error("Tool arguments must be an object.");
@@ -200,6 +208,7 @@ export class CodeModeService {
         active: false,
         holders: 0,
         exposed: false,
+        report: context.controls.scriptCall,
       };
       this.sessions.set(context, session);
     }
@@ -241,10 +250,39 @@ export class CodeModeService {
       throw new Error("A script can run only during an active turn");
     const script = new AbortController();
     session.running.add(script);
+    // Each call is recorded with the run when it starts and when it ends, by server and tool
+    // only (`SEC-4.6.7`). Recording never changes what the script sees.
+    const run = { script: randomUUID(), key: codeModeScriptKey(code) };
+    let made = 0;
+    const record = (report: Omit<ScriptCallReport, "script" | "key">) => {
+      try {
+        session.report?.({ ...run, ...report });
+      } catch {
+        /* A record that cannot be written must not fail the call it describes. */
+      }
+    };
     try {
       return await this.sandbox.run({
         code,
-        tools: offeredTools(session).map((tool) => ({ name: tool.name, call: tool.call })),
+        tools: offeredTools(session).map((tool) => ({
+          name: tool.name,
+          call: async (args: unknown, callSignal: AbortSignal) => {
+            const call = { index: made++, server: tool.server, tool: tool.tool };
+            const started = this.now();
+            record({ ...call, status: "in_progress" });
+            let status: ScriptCallReport["status"] = "error";
+            try {
+              const value = await tool.call(args, callSignal);
+              status = "ok";
+              return value;
+            } catch (error) {
+              if (callSignal.aborted) status = "cancelled";
+              throw error;
+            } finally {
+              record({ ...call, status, durationMs: Math.max(0, this.now() - started) });
+            }
+          },
+        })),
         timeMs,
         signal: AbortSignal.any([signal, script.signal]),
       });

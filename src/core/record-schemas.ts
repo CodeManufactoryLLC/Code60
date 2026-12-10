@@ -126,6 +126,23 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       })
       .optional(),
   }),
+  /**
+   * One tool call a Code Mode script made, written when it starts and again when it ends. The
+   * server and tool are the ones Code60 called, not what a provider reported. It never holds
+   * arguments or results (`SEC-4.6.7`).
+   */
+  z.object({
+    type: z.literal("scriptCall"),
+    /** One run of one script; with `index` it names the call across its two events. */
+    script: z.string().min(1).max(64),
+    index: z.number().int().nonnegative(),
+    /** The `code60_execute` call that ran the script. Absent when the run could not tell. */
+    toolCallId: z.string().optional(),
+    server: z.string().min(1).max(256),
+    tool: z.string().min(1).max(256),
+    status: z.enum(["in_progress", "ok", "error", "cancelled"]),
+    durationMs: z.number().nonnegative().optional(),
+  }),
   z.object({
     type: z.literal("permission"),
     toolCallId: z.string(),

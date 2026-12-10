@@ -6,6 +6,7 @@ import { createCodeMode } from "./code-mode-service.js";
 import { CodeModeSettings } from "./code-mode-settings.js";
 import { filePreferences } from "./preferences.js";
 
+const controls = { idle: () => true, canRestore: () => false, reconnect: async () => {} };
 let root: string;
 let file: string;
 beforeEach(async () => {
@@ -79,7 +80,8 @@ describe("code mode settings", () => {
       throw new Error("not called");
     }) as never;
     const applies = (provider: string) =>
-      service.exposeFor({ runId: "run", provider, cwd: root } as never, direct) !== direct;
+      service.exposeFor({ runId: "run", provider, cwd: root, controls } as never, direct) !==
+      direct;
     expect(applies("code60")).toBe(true);
     await settings.set({ provider: "code60", off: true });
     expect(applies("code60")).toBe(false);

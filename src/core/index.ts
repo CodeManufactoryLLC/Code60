@@ -86,6 +86,7 @@ export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
 export type {
+  ScriptCallReport,
   SessionResourceControls,
   SessionResourceFactory,
 } from "./session-resources.js";

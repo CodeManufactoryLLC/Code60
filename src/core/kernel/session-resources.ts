@@ -1,10 +1,29 @@
 import type { AgentMcpServer, AgentSession, AgentSpec, Agents } from "../../agents/index.js";
 
+/**
+ * One tool call a Code Mode script made, reported when it starts and again when it ends. It
+ * names the server and tool as Code60 knows them, never arguments or results (`SEC-4.6.7`).
+ */
+export interface ScriptCallReport {
+  /** One run of one script. */
+  script: string;
+  /** Derived from the script's text, to find the `code60_execute` call that ran it. */
+  key: string;
+  /** The call's position among that script's calls, from 0. */
+  index: number;
+  server: string;
+  tool: string;
+  status: "in_progress" | "ok" | "error" | "cancelled";
+  durationMs?: number;
+}
+
 /** Ephemeral desktop resources. Never serialize these into a run record. */
 export interface SessionResourceControls {
   idle(): boolean;
   canRestore(): boolean;
   reconnect(): Promise<void>;
+  /** Records a script's tool call with the run. Absent where nothing keeps a record of it. */
+  scriptCall?(report: ScriptCallReport): void;
 }
 interface SessionResources {
   servers: readonly AgentMcpServer[];
