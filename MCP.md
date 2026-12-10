@@ -164,9 +164,10 @@ It is on for a provider once that provider has passed the Code Mode smoke run
 (`npm run test:code-mode:live -- --provider <id>`). The **Code Mode** column of the
 provider table in [COMPATIBILITY.md](COMPATIBILITY.md) says where each provider
 stands: **On**, **Not yet verified** (it keeps direct servers) or **Its own**. A
-provider that is not in the catalog keeps direct servers. Starting the backend with
-`CODE60_CODE_MODE=0` turns Code Mode off for every session; there is no per-provider
-setting yet. A session keeps what it was given when it started.
+provider that is not in the catalog keeps direct servers. To turn it off for one
+provider, use the **Code Mode** switch beside that provider in Integrations →
+Providers; the switch appears only for a provider that is **On**. A change applies to
+sessions that start after it: a session keeps what it was given when it started.
 
 Where it is on, a chat or worker receives one `code60-script` server in place
 of its managed connectors, and a worker also in place of `code60-code`. It has two

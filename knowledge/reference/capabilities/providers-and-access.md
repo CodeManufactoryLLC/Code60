@@ -37,6 +37,20 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
+## Code Mode
+
+- ID: `code-mode`
+- Status: shipped
+- Purpose: Let agents reach connector tools by writing a short script, so only its result returns to the model; turn it off per provider.
+- Access: Integrations → Providers → Code Mode beside a provider
+- Prerequisite: provider
+- Agent access: human-only
+- Confirmation: Approving a script approves every tool call in it. Only a person can change the switch.
+- Limits: On by default for each provider marked On in COMPATIBILITY.md; other providers keep direct connector tools and show no switch. Chats and workers only, never workflows or scheduled jobs. A change applies to sessions that start after it. Scripts run in a sandbox with no network, files or environment and reach only the tools their session already held. Code60's own state-changing tools stay direct.
+- Pages: none
+- Settings sections: none
+- Tools: none
+
 ## Decision Model
 
 - ID: `decision-model`

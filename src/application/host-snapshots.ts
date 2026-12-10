@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type {
+  CodeModeOff,
   Command,
   DetailPayload,
   DetailScope,
@@ -46,6 +47,8 @@ export interface HostSnapshotsPorts {
   poller: Pick<ScopedPoller, "snapshot">;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
+  /** Providers the person turned Code Mode off for. */
+  codeModeOff(): CodeModeOff;
   closing(): boolean;
   /** True while the Relay view, not a project, is selected. */
   relaySelected(): boolean;
@@ -475,6 +478,7 @@ export class HostSnapshots {
         },
       },
       modelDefaults: this.ports.modelDefaults.snapshot(),
+      codeModeOff: this.ports.codeModeOff(),
       revision: this.ports.revision(),
       database: this.ports.database()?.path ?? null,
       databaseError: this.ports.databaseError(),

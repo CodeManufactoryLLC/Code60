@@ -98,7 +98,12 @@ import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
 import { McpManagement } from "./mcp-management.js";
 import { McpOperations } from "./mcp-operations.js";
-import { McpRuntime, type McpRuntimePorts } from "./mcp-runtime.js";
+import {
+  connectorEnvironment,
+  createCodeMode,
+  McpRuntime,
+  type McpRuntimePorts,
+} from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
 import { HostPlugins, type PluginProjectIdentity, preferenceSwitches } from "./plugins/index.js";
@@ -556,24 +561,9 @@ export class ApplicationHost {
       code60Paths(env).mcpRuntime,
       storage.mcpRuntime,
       () => this.mcp.notifyRuntime(),
-      Object.fromEntries(
-        Object.entries(env).filter(
-          (entry): entry is [string, string] =>
-            [
-              "PATH",
-              "HOME",
-              "USER",
-              "LOGNAME",
-              "TMPDIR",
-              "LANG",
-              "LC_ALL",
-              "SHELL",
-              "SYSTEMROOT",
-            ].includes(entry[0]) && entry[1] !== undefined,
-        ),
-      ),
+      connectorEnvironment(env),
       this.authentication,
-      env,
+      createCodeMode((provider) => this.providers.codeMode.allowed(provider)),
     );
     this.mcpOperations = new McpOperations(this.mcp, this.connectors, this.authentication, {
       serialize: (operation) =>
@@ -770,6 +760,7 @@ export class ApplicationHost {
       poller: { snapshot: () => this.poller.snapshot() },
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
+      codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
       relaySelected: () => this.relaySelected,
       providerMutation: () => this.providers.providerMutation,

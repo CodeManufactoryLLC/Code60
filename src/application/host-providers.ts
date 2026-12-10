@@ -1,4 +1,5 @@
 import {
+  type CodeModeOffAction,
   type CodexSetupIdentity,
   type OrchestrationProvider,
   type ProviderAction,
@@ -15,6 +16,7 @@ import type { Config, CoreDeps } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import type { AgentSetup } from "./agent-setup.js";
+import { CodeModeSettings } from "./code-mode-settings.js";
 import { GlobalRules } from "./global-rules.js";
 import { Keybindings } from "./keybindings.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -49,10 +51,13 @@ export class HostProviders {
   readonly globalRules: GlobalRules;
   /** Settings → Keyboard Shortcuts: the user's keymap, shared by every window. */
   readonly keybindings: Keybindings;
+  /** Settings → Providers: the providers Code Mode is turned off for. */
+  readonly codeMode: CodeModeSettings;
 
   constructor(private readonly ports: HostProvidersPorts) {
     this.globalRules = new GlobalRules(ports.preferences);
     this.keybindings = new Keybindings(ports.preferences);
+    this.codeMode = new CodeModeSettings(ports.preferences);
   }
 
   /** Reads saved auto-approval and global rules at startup; a failed read becomes a warning. */
@@ -80,6 +85,13 @@ export class HostProviders {
     } catch {
       warnings.push(
         "Could not read the saved global rules, so agents do not receive them. The saved file was preserved.",
+      );
+    }
+    try {
+      await this.codeMode.load();
+    } catch {
+      warnings.push(
+        "Could not read the saved Code Mode choices, so every provider uses its default. The saved file was preserved.",
       );
     }
     try {
@@ -227,6 +239,12 @@ export class HostProviders {
       this.ports.setOrchestration({ ...this.ports.orchestration(), githubAutoApproval: enabled });
       this.ports.changed();
     });
+  }
+
+  /** Settings → Providers: turns Code Mode off or back on for one provider's new sessions. */
+  async setCodeModeOff(action: CodeModeOffAction): Promise<void> {
+    await this.codeMode.set(action);
+    this.ports.changed();
   }
 
   /** The project trust dialog's choice: every auto-approval off, so each action asks. */

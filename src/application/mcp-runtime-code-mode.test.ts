@@ -85,7 +85,6 @@ describe("MCP runtime with the Code Mode experiment on", () => {
       () => {},
       {},
       undefined,
-      {},
       // Stands in for the compatibility matrix: every provider but OpenCode has passed.
       new CodeModeService({ applies: (provider) => provider !== "opencode" }),
     );
@@ -118,13 +117,9 @@ describe("MCP runtime with the Code Mode experiment on", () => {
   };
   const run = (code: string) => script(CODE_MODE_EXECUTE_TOOL, { code });
 
-  it("is present by default and absent when the backend turned it off", () => {
+  it("has a service by default, which follows the compatibility matrix", () => {
     const usual = new McpRuntime(join(directory, "usual"), ports, () => {}, {});
-    expect(usual.codeMode).toBeDefined();
-    const off = new McpRuntime(join(directory, "off"), ports, () => {}, {}, undefined, {
-      CODE60_CODE_MODE: "0",
-    });
-    expect(off.codeMode).toBeUndefined();
+    expect(usual.codeMode).toBeInstanceOf(CodeModeService);
     expect(runtime.expose).toBe(ports.expose);
   });
 

@@ -33,6 +33,7 @@ const management: ProviderManagement = {
   act: vi.fn(async () => {}),
   signIn: vi.fn(),
   clearDefault: vi.fn(async () => {}),
+  setCodeMode: vi.fn(async () => {}),
   add: vi.fn(),
   closeSetup: vi.fn(),
 };
@@ -52,6 +53,43 @@ it("lists enabled providers in membership order with their menus, defaults and o
   expect(rows[1]).toContain("Codex model");
   expect(rows[1]).toContain('aria-label="Clear codex orchestrator model default"');
   expect(html).not.toContain('aria-label="Open ');
+});
+
+it("offers the Code Mode switch only on providers that have Code Mode, showing the saved choice", () => {
+  const setup = snapshot.agentSetup;
+  if (!setup) throw new Error("Missing setup");
+  const withBuiltIn = (codeModeOff: Snapshot["codeModeOff"]) =>
+    ({
+      ...snapshot,
+      codeModeOff,
+      agentSetup: {
+        ...setup,
+        enabled: ["code60", "claude"],
+        providers: [...setup.providers, { id: "code60", name: "Code60", logo: "code60" }],
+      },
+    }) as Snapshot;
+  const client = {
+    ...api,
+    setCodeModeOff: async () => {},
+    openRouterKey: async () => ({ source: "none" }),
+  } as unknown as ApplicationClient;
+  const rows = (value: Snapshot, using = client) =>
+    [
+      ...renderToStaticMarkup(
+        <ProvidersPage snapshot={value} api={using} management={management} />,
+      ).matchAll(/<li\b[^>]*>(.*?)<\/li>/gs),
+    ].map((match) => match[1] ?? "");
+  const [builtIn, claude] = rows(withBuiltIn({}));
+  expect(builtIn).toContain('id="code-mode-code60-label">Code Mode</span>');
+  expect(builtIn).toMatch(/aria-checked="true"/);
+  expect(builtIn).toContain("Approving a script approves every tool call in it.");
+  // A provider the compatibility matrix has not verified gets no switch: it is already off.
+  expect(claude).not.toContain("Code Mode");
+  expect(rows(withBuiltIn({ code60: true }))[0]).toMatch(/aria-checked="false"/);
+  // Without a backend that can save it, the switch shows but cannot be changed.
+  expect(rows(withBuiltIn({}), api)[0]).toMatch(
+    /role="switch"[^>]*disabled=""|disabled=""[^>]*role="switch"/,
+  );
 });
 
 it("keeps Add Provider present and disabled when all providers are added and shares errors", () => {

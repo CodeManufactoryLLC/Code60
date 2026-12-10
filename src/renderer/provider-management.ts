@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type {
   AgentSetupSnapshot,
   ApplicationClient,
+  CodeModeOffAction,
   ModelDefaultAction,
   ProviderAction,
   SetupBegin,
@@ -96,6 +97,12 @@ export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot
       if (request.type === "disconnect" ? reasons.disconnect : reasons.primary) return;
       return run(() => api.providerAction(request));
     },
+    /** Turns Code Mode off or back on for one provider's new sessions. */
+    setCodeMode: (request: CodeModeOffAction) =>
+      run(async () => {
+        if (!api.setCodeModeOff) throw new Error("Could not save Code Mode. Try again.");
+        await api.setCodeModeOff(request);
+      }),
     clearDefault: (request: ModelDefaultAction) =>
       run(async () => {
         if (!api.modelDefault) throw new Error("Model defaults are unavailable");

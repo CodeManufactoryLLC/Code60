@@ -519,6 +519,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.",
   ),
   feature(
+    "code-mode",
+    "Code Mode",
+    "Let agents reach connector tools by writing a short script, so only its result returns to the model; turn it off per provider.",
+    "Integrations → Providers → Code Mode beside a provider",
+    "provider",
+    "human-only",
+    "On by default for each provider marked On in COMPATIBILITY.md; other providers keep direct connector tools and show no switch. Chats and workers only, never workflows or scheduled jobs. A change applies to sessions that start after it. Scripts run in a sandbox with no network, files or environment and reach only the tools their session already held. Code60's own state-changing tools stay direct.",
+    "Approving a script approves every tool call in it. Only a person can change the switch.",
+  ),
+  feature(
     "model-settings",
     "Model and reasoning",
     "Switch connector-advertised model and reasoning settings between turns and save confirmed role defaults for new sessions.",
@@ -990,7 +1000,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     summary:
       "Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
     tags: ["capabilities", "providers", "models", "lan", "reference"],
-    capabilities: ["providers", "decision-model", "web-server", "container-preview"],
+    capabilities: ["providers", "code-mode", "decision-model", "web-server", "container-preview"],
   },
   {
     id: "runtime",

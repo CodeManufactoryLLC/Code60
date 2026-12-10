@@ -180,6 +180,7 @@ export function applicationOperations(
     "terminal-list": () => controller.terminals.list(),
 
     "model-default": (action) => controller.runs.modelDefault(action),
+    "code-mode-off": (action) => controller.providers.setCodeModeOff(action),
     "openrouter-key": (action) => controller.openRouterKey(action),
     "github-connection": (action) => controller.githubPage.github(action),
     "github-overview": (request) => controller.githubPage.githubOverview(request),

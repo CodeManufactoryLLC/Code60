@@ -1471,8 +1471,8 @@
       "summary": "Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
-      "lines": 81,
-      "bytes": 8870,
+      "lines": 95,
+      "bytes": 9747,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

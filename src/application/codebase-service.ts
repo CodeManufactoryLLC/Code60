@@ -1107,7 +1107,7 @@ export class CodebaseIndexService {
   }
 
   /**
-   * What a worker session receives. With Code Mode on, the search tools are offered to scripts
+   * What a worker session receives. Where Code Mode applies, the search tools are offered to scripts
    * through the runtime's shared script server; otherwise this is `sessionResources`. Workflow
    * and scheduled sessions keep calling `sessionResources` and never get Code Mode (`SEC-4.6.6`).
    */
@@ -1116,9 +1116,7 @@ export class CodebaseIndexService {
     runtime: Pick<McpRuntime, "expose" | "codeMode">,
   ): SessionResourceFactory | undefined {
     const { expose, codeMode } = runtime;
-    return codeMode
-      ? codeMode.wrap(this.sessionResources(repositoryPath, expose, codeMode), expose)
-      : this.sessionResources(repositoryPath, expose);
+    return codeMode.wrap(this.sessionResources(repositoryPath, expose, codeMode), expose);
   }
 
   async close(): Promise<void> {

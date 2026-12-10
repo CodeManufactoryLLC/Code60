@@ -19,7 +19,7 @@ import {
   readPrivateJson,
   writePrivateJson,
 } from "../platform/index.js";
-import { type CodeModeService, createCodeMode } from "./code-mode-service.js";
+import { CodeModeService } from "./code-mode-service.js";
 import type { McpAuthentication } from "./mcp-authentication.js";
 import { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration.js";
 import { CredentialFailure } from "./mcp-credentials.js";
@@ -118,6 +118,30 @@ function pendingCleanup(error: unknown): (() => Promise<void>) | undefined {
   return undefined;
 }
 
+export { createCodeMode } from "./code-mode-service.js";
+
+const CONNECTOR_ENVIRONMENT = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "SHELL",
+  "SYSTEMROOT",
+];
+
+/** The few variables of the backend's environment that every connector process starts with. */
+export const connectorEnvironment = (
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        CONNECTOR_ENVIRONMENT.includes(entry[0]) && entry[1] !== undefined,
+    ),
+  );
 /** Configuration trust and call authority are independent from observed connection health. */
 export class McpRuntime {
   private opening: Promise<void> | undefined;
@@ -219,9 +243,8 @@ export class McpRuntime {
     private readonly changed: () => void,
     private readonly baseEnvironment: Readonly<Record<string, string>>,
     private readonly authentication?: Pick<McpAuthentication, "prepare">,
-    env: Readonly<Record<string, string | undefined>> = {},
-    /** Shared by every factory of a session. Absent only when the backend turned Code Mode off. */
-    readonly codeMode: CodeModeService | undefined = createCodeMode(env),
+    /** Shared by every factory of a session. It decides per provider whether Code Mode applies. */
+    readonly codeMode: CodeModeService = new CodeModeService(),
   ) {}
   /** The capability broker port, for other owners of session resources. */
   get expose() {
