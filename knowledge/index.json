@@ -1756,8 +1756,8 @@
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
       "updated": "2026-12-08",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 106,
-      "bytes": 9685,
+      "lines": 107,
+      "bytes": 10010,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
