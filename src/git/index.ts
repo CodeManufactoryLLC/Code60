@@ -69,6 +69,11 @@ export interface Git {
   listWorktrees(repoDir: string, options?: WorktreeReadOptions): Promise<GitWorktree[]>;
   /** Resolves a revision to a full commit hash. */
   resolveCommit(repoDir: string, rev: string): Promise<string>;
+  /**
+   * Every path that differs between two commits. A rename gives both its old and its new path,
+   * so a rule about a path cannot be passed by moving the file.
+   */
+  changedPaths?(repoDir: string, base: string, head: string): Promise<string[]>;
   addWorktree(spec: WorktreeSpec, signal?: AbortSignal): Promise<void>;
   /** Removes the worktree, then deletes its branch. */
   removeWorktree(repoDir: string, path: string, branch: string): Promise<void>;
@@ -79,6 +84,19 @@ export interface Git {
    * checked out there. Resolves with the branch tip, which is unchanged when nothing differed.
    */
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
+  /**
+   * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
+   * `branch`, to the branch `target` on `origin` (the same name unless a repair is sent to its
+   * task's branch). Both are `code60/factory-*` branches; never a force push, a deletion or a
+   * tag. Git uses the person's own credentials and never prompts.
+   */
+  pushFactoryBranch?(
+    repoDir: string,
+    branch: string,
+    commit: string,
+    target?: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
   /**
    * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
    * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
@@ -102,6 +120,17 @@ export interface Git {
 type BranchMerge = { commit: string } | { conflicts: string[] };
 
 const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** The only branches Code60 ever pushes: those a Factory created (SEC-4.5.11). */
+const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
+const COMMIT_RE = /^[0-9a-f]{40,64}$/;
+const PUSH_TIMEOUT_MS = 120_000;
+/** Git must fail instead of asking, and must not see Code60's own GitHub token (SEC-4.5.3). */
+const PUSH_ENV: Readonly<Record<string, string>> = {
+  GIT_TERMINAL_PROMPT: "0",
+  GCM_INTERACTIVE: "never",
+  CODE60_GITHUB_TOKEN: "",
+};
 
 function assertOwnBranch(branch: string): void {
   if (!BRANCH_RE.test(branch)) throw new Error(`refusing to touch branch '${branch}'`);
@@ -418,6 +447,16 @@ export function createGit(): Git {
       return summaries.filter((worktree): worktree is GitWorktree => worktree !== undefined);
     },
 
+    async changedPaths(repoDir, base, head) {
+      for (const commit of [base, head])
+        if (!COMMIT_RE.test(commit)) throw new Error("A full commit hash is required");
+      const out = await runGit(
+        ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", base, head, "--"],
+        repoDir,
+      );
+      return out.split("\0").filter((path) => path !== "");
+    },
+
     async resolveCommit(repoDir, rev) {
       if (rev === "" || rev.startsWith("-")) throw new Error(`invalid revision '${rev}'`);
       try {
@@ -489,6 +528,22 @@ export function createGit(): Git {
           },
         );
       return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+    },
+
+    async pushFactoryBranch(repoDir, branch, commit, target = branch, signal) {
+      for (const name of [branch, target])
+        if (!FACTORY_BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
+      if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
+      const tip = (
+        await runGit(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], repoDir)
+      ).trim();
+      if (tip !== commit) throw new Error(`refusing to push: '${branch}' is not at that commit`);
+      // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
+      await runGit(
+        ["push", "--quiet", "--no-follow-tags", "origin", `${commit}:refs/heads/${target}`],
+        repoDir,
+        { env: PUSH_ENV, timeoutMs: PUSH_TIMEOUT_MS, signal },
+      );
     },
 
     async mergeBranch(worktree, into, from, message) {

@@ -26,6 +26,7 @@ export { adoptDesktopPath } from "./environment.js";
 export { takeGithubEnvironmentToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
+export { HelperDirectory } from "./helper-directory.js";
 export {
   collectRunIncidents,
   collectSchedulerIncidents,
@@ -39,6 +40,7 @@ export { type McpConnectorRole, resolveMcpConnectors } from "./mcp-configuration
 export { McpConfigurationStore, McpStorageError } from "./mcp-configuration-store.js";
 export type { McpRuntimePorts } from "./mcp-runtime.js";
 export { MissionControlService } from "./mission-control.js";
+export type { FactoryBuildState, FactoryBuilds } from "./plugins/index.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";

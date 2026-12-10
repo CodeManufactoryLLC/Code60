@@ -76,3 +76,45 @@ export const isCode60ScriptTool = (toolName: string): boolean =>
  */
 export const hasCode60ScriptServer = (servers: readonly acp.McpServer[]): boolean =>
   servers.some((server) => server.name === CODE60_SCRIPT_SERVER);
+
+/** pi's prefix on the name of a tool that comes from an MCP server. */
+const MCP_TOOL_PREFIX = "mcp__";
+
+/**
+ * The same tools with the MCP servers' tools moved to the end in name order; the agent's own
+ * tools keep their places. Names compare by code unit, so the order is the same on every machine.
+ */
+export function stableToolOrder(names: readonly string[]): string[] {
+  const connectors = names.filter((name) => name.startsWith(MCP_TOOL_PREFIX));
+  return [
+    ...names.filter((name) => !name.startsWith(MCP_TOOL_PREFIX)),
+    ...connectors.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  ];
+}
+
+/**
+ * Inline pi extension that keeps the tool list in one order from session to session. pi adds an
+ * MCP server's tools when that server finishes connecting, so two sessions with the same servers
+ * can declare the same tools in different orders. A provider caches a prompt up to the first
+ * difference and the tool list comes first, so a session whose order differs pays to write the
+ * whole prompt again.
+ *
+ * The order is settled once, before a new session's first prompt. After that the transcript has
+ * declared the tools, so a session that already holds a message is left alone: reordering then
+ * would change a prompt the provider has cached, and a server that connects later is added at
+ * the end, as pi does.
+ */
+export function stableToolOrderExtension(): ExtensionFactory {
+  return (pi) => {
+    pi.on("before_agent_start", (_event, ctx) => {
+      if (ctx.sessionManager.getEntries().some((entry) => entry.type === "message")) return;
+      const active = pi.getActiveTools();
+      const ordered = stableToolOrder(active);
+      if (!ordered.some((name, index) => name !== active[index])) return;
+      // pi keeps the tools that stay active in their old places, so the connectors' tools are
+      // taken out and put back in order.
+      pi.setActiveTools(active.filter((name) => !name.startsWith(MCP_TOOL_PREFIX)));
+      pi.setActiveTools(ordered);
+    });
+  };
+}
