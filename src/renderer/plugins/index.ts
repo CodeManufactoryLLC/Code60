@@ -1,4 +1,6 @@
 /** First-party plugin views (KB-ARCH-016); the rest of the renderer imports them only here. */
+export { factoryApi } from "./factory/factory-api.js";
+export { FactoryPage } from "./factory/factory-page.js";
 export { openSpecApi } from "./openspec/openspec-api.js";
 export { OpenSpecPage } from "./openspec/openspec-page.js";
 export { specsApi } from "./specs/specs-api.js";

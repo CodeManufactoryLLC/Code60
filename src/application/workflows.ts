@@ -52,7 +52,8 @@ const recordSchema = z.strictObject({
   name: z.string().max(160),
   repository: z.string().max(32_768),
   worktree: z.string().max(32_768),
-  branch: z.string().regex(/^code60\/workflow-[a-f0-9-]{36}$/),
+  // A workflow's own branch, or the branch of the task a Factory builds (KB-ARCH-019).
+  branch: z.string().regex(/^code60\/(workflow|factory)-[a-f0-9-]{36}$/),
   baseBranch: branchNameSchema.optional(),
   baseline: z.string().regex(/^[a-f0-9]{40,64}$/),
   repositoryIdentity: z.string().max(40_000),
@@ -109,6 +110,10 @@ export interface ScheduledWorkflowStartInput {
   name: string;
   repository: string;
   baseBranch: string;
+  /** The branch the workflow works on; `code60/workflow-<id>` when absent. */
+  branch?: string;
+  /** Minutes of running time for the whole workflow; absent for no limit. */
+  workflowTimeoutMinutes?: number;
   provider: string;
   tasks: WorkflowDraft["tasks"];
   repairs: number;
@@ -363,6 +368,9 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.workflowTimeoutMinutes
+          ? { workflowTimeoutMinutes: input.workflowTimeoutMinutes }
+          : {}),
         ...roles,
         ...(input.template ? { template: structuredClone(input.template) } : {}),
       };
@@ -377,7 +385,7 @@ export class DesktopWorkflows {
         origin: structuredClone(input.origin),
         worktree: join(`${path}.worktrees`, `workflow-${input.workflowId}`),
         worktreeIdentity: "",
-        branch: `code60/workflow-${input.workflowId}`,
+        branch: input.branch ?? `code60/workflow-${input.workflowId}`,
         baseline,
         key: randomUUID(),
         createdAt: new Date().toISOString(),
@@ -457,6 +465,84 @@ export class DesktopWorkflows {
       this.notifyWorkflowObservers(record.id, record.snapshot);
       return structuredClone(record);
     });
+  }
+
+  /**
+   * Factory (KB-ARCH-019): commits what an ended workflow left in its worktree, without hooks or
+   * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
+   */
+  async commitScheduled(workflowId: string, message: string): Promise<string> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record || !ended(record)) throw new Error("The workflow has not ended");
+    await this.target(record);
+    if (!this.deps.git.commitWorktree) throw new Error("This build of Code60 cannot commit");
+    return this.deps.git.commitWorktree(record.worktree, record.branch, message);
+  }
+
+  /**
+   * Factory: removes the worktree and the local branch of every ended build of one task, once its
+   * work is merged. A worktree that changed hands since the build is left alone. Returns how many
+   * were removed.
+   */
+  async removeScheduled(taskId: string): Promise<number> {
+    await this.load();
+    let removed = 0;
+    for (const record of this.entries) {
+      if (record.origin?.kind !== "factory" || record.origin.taskId !== taskId || !ended(record))
+        continue;
+      try {
+        await this.target(record);
+        await this.deps.git.removeWorktree(record.repository, record.worktree, record.branch);
+        removed++;
+      } catch {
+        /* Already gone, or no longer the build's own: nothing here is the Factory's to remove. */
+      }
+    }
+    return removed;
+  }
+
+  /**
+   * Factory: everything the workflow `workflowId` holds against the commit the workflow `from`
+   * started at, and the commit it is at. `from` is the first build; `workflowId` is that build or
+   * its latest repair.
+   */
+  async readScheduledDiffFrom(
+    workflowId: string,
+    from: string,
+    limit: number,
+  ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    const first = this.entries.find((entry) => entry.id === from);
+    if (!record || !first) throw new Error("Unknown workflow");
+    await this.target(record);
+    const text = await this.deps.git.diff(record.worktree, first.baseline);
+    return {
+      text: text.slice(0, limit),
+      truncated: text.length > limit,
+      head: await this.deps.git.resolveCommit(record.worktree, "HEAD"),
+      branch: record.branch,
+    };
+  }
+
+  /** Every path `commit` changes against the commit the workflow `from` started at. */
+  async readScheduledPathsFrom(
+    workflowId: string,
+    from: string,
+    commit: string,
+  ): Promise<string[]> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    const first = this.entries.find((entry) => entry.id === from);
+    if (!record || !first) throw new Error("Unknown workflow");
+    await this.target(record);
+    if (!this.deps.git.changedPaths) throw new Error("This Git cannot list changed paths");
+    return this.deps.git.changedPaths(
+      record.worktree,
+      await this.deps.git.resolveCommit(record.worktree, first.baseline),
+      commit,
+    );
   }
 
   async readScheduledDiff(
@@ -729,6 +815,8 @@ export class DesktopWorkflows {
         repairs: record.definition.repairs,
         retries: record.definition.retries,
         autoApprove: record.definition.autoApprove,
+        // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
+        ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
         // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).

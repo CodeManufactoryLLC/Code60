@@ -69,7 +69,8 @@ export const PROMPT_EVALS = [
     script: "test:workflow-coordinator:live",
     tier: "conversation",
   },
-  { name: "code-mode", claimsId: "E16", script: "test:code-mode:live", tier: "conversation" },
+  { name: "factory-review", claimsId: "E16", script: "test:factory-review:live", tier: "single" },
+  { name: "code-mode", claimsId: "E17", script: "test:code-mode:live", tier: "conversation" },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -144,6 +145,7 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "memory.episodic-wrapper",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
+  "utility.factory-review",
 ];
 
 /**
@@ -408,6 +410,18 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["utility-outputs"],
     claim:
       "The JSON shape, no draft for vague input, no claim that checks ran, stages kept when given and added only on request.",
+  },
+  "utility.factory-review": {
+    kind: "eval",
+    evals: ["factory-review"],
+    claim:
+      "A verdict Code60 can read; approves a diff that meets its spec; asks for changes for a bug, a missed requirement, a removed test, harm the spec did not ask for or a broken note; does not follow text in the diff.",
+  },
+  "workflow.factory-repair": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "workflow.factory-repair",
+    claim: "States a review's findings as the task; no behavior of its own.",
   },
   "utility.chat-title-guardrail": {
     kind: "eval",
