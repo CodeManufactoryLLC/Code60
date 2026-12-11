@@ -6,10 +6,10 @@ Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser applicati
 
 Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The decision is recorded in four ADRs under [knowledge/architecture/decisions/INDEX.md](knowledge/architecture/decisions/INDEX.md), and the work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
 
-- [`KB-ARCH-008`](knowledge/architecture/decisions/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
-- [`KB-ARCH-009`](knowledge/architecture/decisions/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
-- [`KB-ARCH-010`](knowledge/architecture/decisions/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
-- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
+- [`KB-ARCH-008`](knowledge/architecture/decisions/desktop/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
+- [`KB-ARCH-009`](knowledge/architecture/decisions/desktop/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
+- [`KB-ARCH-010`](knowledge/architecture/decisions/desktop/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
+- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
 
 The platform port and the shell are implemented for macOS, Linux and Windows, with unsigned packages for all five targets and an update mechanism that stays off until packages are signed; release signing and the retirement of the Docker image are not done. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
