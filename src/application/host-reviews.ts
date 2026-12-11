@@ -304,8 +304,22 @@ export class HostReviews {
           .list()
           .find((review) => review.workers.some((worker) => worker.runId === request.runId));
         if (!review) {
+          // Never the chat that happens to be shown: the one the request names, or the chat
+          // that dispatched the worker; a review with neither waits to be reconnected.
+          const conversations = this.ports.projects.current.state.conversations;
+          const chat =
+            request.chatId === undefined
+              ? conversations.workerOwner(
+                  request.runId,
+                  this.ports.projects.current.state.workspace?.dir,
+                )
+              : conversations.sessions.find(
+                  (session) => session.chat?.runs()[0]?.id === request.chatId,
+                );
+          if (request.chatId !== undefined && !chat)
+            throw new Error("That conversation is not open in this project");
           review = await store.create(
-            this.ports.projects.current.state.conversations.current.chat?.runs()[0]?.id ?? null,
+            chat?.chat?.runs()[0]?.id ?? null,
             0,
             `${run.record.agent} changes`,
           );

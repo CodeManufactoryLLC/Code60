@@ -235,25 +235,22 @@ export class HostPolling {
     const context = parseFileContext(value);
     if (context && context.projectId === undefined)
       throw new Error("File context requires the project instance and database epoch");
-    // Only clearing the file view may omit the project: it clears the view that is shown.
+    // Any open project's file view, whichever project is shown. Only clearing may omit the
+    // project, and then only outside a project (a project's view is cleared by its identity).
     const owner = context?.projectId
       ? this.ports.projects.byId(context.projectId)
-      : this.ports.projects.scopeOrSelected;
+      : (this.ports.projects.scope ?? this.ports.projects.fallback);
     if (context?.databaseEpoch !== undefined && context.databaseEpoch !== owner.epoch)
       throw new Error("The file context database changed");
     return this.ports.projects.run(owner, async () => {
       this.ports.projects.assertCurrent(owner);
       if (context === null && this.ports.projects.current.state.workspace)
         throw new Error("Deactivate a file context using its project identity");
-      if (context?.active !== false && owner !== this.ports.projects.selected)
-        throw new Error("This project file view is inactive");
       const workspace = this.ports.projects.current.state.workspace;
       if (context) await this.validateFileRoot(context);
       this.ports.projects.assertCurrent(owner);
       if (this.ports.projects.current.state.workspace !== workspace)
         throw new Error("The open project has changed.");
-      if (context?.active !== false && owner !== this.ports.projects.selected)
-        throw new Error("This project file view is inactive");
       const active = context?.active === false ? null : context;
       if (JSON.stringify(active) === JSON.stringify(this.ports.projects.current.state.fileContext))
         return;

@@ -2152,7 +2152,7 @@ describe("retained project runtimes", {
     expect(controller.snapshot().gitReadiness?.status).toBe("not_repository");
   });
 
-  it("fences file activation and inactive cleanup by project instance and database epoch", async () => {
+  it("fences file activation and cleanup by project instance and database epoch, not by the project shown", async () => {
     await prepareRelay();
     const a = await project("a");
     const epoch = controller.snapshot().databaseEpoch as number;
@@ -2172,7 +2172,15 @@ describe("retained project runtimes", {
     const b = await project("b");
     const second = { ...context, project: b.path, root: b.path, projectId: b.id };
     await controller.polling.setFileContext(second);
-    await expect(controller.polling.setFileContext(context)).rejects.toThrow("inactive");
+    // A project that is not shown keeps its own file view, and the shown one is untouched.
+    await controller.polling.setFileContext({ ...context, directories: ["", "src"] });
+    expect(controller.snapshot().files?.context.projectId).toBe(b.id);
+    await controller.projectAction({ type: "select", projectId: a.id });
+    expect(controller.snapshot().files?.context).toMatchObject({
+      projectId: a.id,
+      directories: ["", "src"],
+    });
+    await controller.projectAction({ type: "select", projectId: b.id });
     await controller.polling.setFileContext({ ...context, active: false });
     expect(controller.snapshot().files?.context.projectId).toBe(b.id);
     await controller.projectAction({ type: "close", projectId: a.id });
@@ -2219,7 +2227,7 @@ describe("retained project runtimes", {
     expect(controller.snapshot().files).toBeNull();
     read.mockRestore();
   });
-  it("rejects file activation when navigation changes during filesystem validation", async () => {
+  it("keeps a file activation in its own project when navigation changes during filesystem validation", async () => {
     await prepareRelay();
     const a = await project("a");
     const context = {
@@ -2243,15 +2251,15 @@ describe("retained project runtimes", {
     });
     try {
       const pending = controller.polling.setFileContext(context);
-      const rejected = expect(pending).rejects.toThrow("inactive");
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       const b = await project("b");
       release();
-      await rejected;
+      await pending;
+      // The project shown meanwhile is untouched; the activation belongs to its own project.
       expect(controller.snapshot().directory).toBe(b.path);
       expect(controller.snapshot().files).toBeNull();
       await controller.projectAction({ type: "select", projectId: a.id });
-      expect(controller.snapshot().files).toBeNull();
+      expect(controller.snapshot().files?.context.projectId).toBe(a.id);
     } finally {
       release();
       read.mockRestore();
@@ -3215,8 +3223,9 @@ describe("desktop orchestration", () => {
     expect(controller.snapshot().files?.preview?.text).toBe("worker");
     await controller.open(worktree);
     expect(controller.snapshot().files).toBeNull();
-    // The earlier project stays open, but its file view is no longer the one shown.
-    await expect(controller.polling.setFileContext(context)).rejects.toThrow(/inactive/);
+    // The earlier project stays open and keeps its own file view; the one shown is untouched.
+    await controller.polling.setFileContext(context);
+    expect(controller.snapshot().files).toBeNull();
   });
 
   it("lists the open repository's worktrees and propagates inventory errors", async () => {
@@ -6792,6 +6801,43 @@ describe("orchestrated workers over ACP", {
       return { identity, revisionId, tasks, call, scope, worker, worktree };
     }
 
+    it("reports a session's review to the chat the request names, never the chat shown", async () => {
+      await setup();
+      const shownChat = controller.snapshot().chat.run?.id as string;
+      const project = await realOf(directory);
+      const started = async () => {
+        const [worker] = await controller.runs.start({ ...request, ...shown(), prompt: "by hand" });
+        await vi.waitFor(() =>
+          expect(
+            controller.snapshot().runs.find((run) => run.record.id === worker)?.view?.status,
+          ).toBe("idle"),
+        );
+        return worker as string;
+      };
+      const open = (runId: string, chatId?: string) =>
+        controller.reviewing.reviewAction({
+          type: "open-run",
+          project,
+          ...shown(),
+          runId,
+          ...(chatId ? { chatId } : {}),
+        });
+      const chatOf = async (reviewId: string) =>
+        (
+          await controller.reviewing.readReview({
+            project,
+            reviewId,
+            ...shown(),
+            requestId: randomUUID(),
+          })
+        ).chatId;
+      const first = await started();
+      await expect(open(first, "missing-chat")).rejects.toThrow("not open in this project");
+      // No chat dispatched it and none is named: the review waits to be reconnected.
+      expect(await chatOf(await open(first))).toBeNull();
+      expect(await chatOf(await open(await started(), shownChat))).toBe(shownChat);
+    });
+
     it("keeps a busy worker and its settled sibling read-only until every captured turn settles", async () => {
       const { identity, call, scope, worker, worktree } = await taskFixture(
         Buffer.from("after\n"),
@@ -8153,7 +8199,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       ).rejects.toThrow(/expired/);
     },
   );
-  it("confirms a closed source before changing navigation, reuses its owner and reads duplicate IDs in that owner", async () => {
+  it("confirms a closed source before changing navigation, reuses its owner and reads duplicate IDs only by project", async () => {
     const { roots, identity } = await fixture();
     const result = await controller.search.searchProjects({
       ...identity,
@@ -8165,6 +8211,8 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const first = matches.find((s) => s.kind === "message" && s.project?.path === roots[0]);
     const second = matches.find((s) => s.kind === "message" && s.project?.path === roots[1]);
     if (!first || !second) throw new Error("Missing project-qualified history");
+    const projectIdOf = (path: string | undefined) =>
+      controller.snapshot().openProjects?.find((project) => project.path === path)?.id;
     const denied = vi.fn(async () => false);
     const initial = controller.snapshot();
     expect(
@@ -8181,11 +8229,24 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       expect(target?.revision).toBe(controller.snapshot().revision);
       expect(target?.source.project.path).toBe(source.project?.path);
       expect(controller.snapshot().directory).toBe(source.project?.path);
-      expect(await controller.runs.action({ type: "events", id: "duplicate-id" })).toEqual(
-        expect.arrayContaining([expect.objectContaining({ text: source.text })]),
-      );
+      const projectId = controller
+        .snapshot()
+        .runs.find((run) => run.record.id === "duplicate-id")?.projectId;
+      expect(projectId).toBe(projectIdOf(source.project?.path));
+      expect(
+        await controller.runs.action({ type: "events", id: "duplicate-id", projectId }),
+      ).toEqual(expect.arrayContaining([expect.objectContaining({ text: source.text })]));
     }
     expect(accept).toHaveBeenCalledTimes(2);
+    // Naming a project reads its copy of the id even while another project is shown.
+    expect(controller.snapshot().directory).toBe(roots[0]);
+    expect(
+      await controller.runs.action({
+        type: "events",
+        id: "duplicate-id",
+        projectId: projectIdOf(roots[1]),
+      }),
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ text: second.text })]));
   });
   it("rechecks the database after confirmation and keeps new registry members for the next submission", async () => {
     const { database, identity } = await fixture();

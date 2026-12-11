@@ -187,7 +187,14 @@ export interface ReviewContent {
 const identity = { project, reviewId: uuid, ...projectRequestFields };
 const reviewActionSchema = z
   .discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("open-run"), project, runId: run, ...projectRequestFields }),
+    z.strictObject({
+      type: z.literal("open-run"),
+      project,
+      runId: run,
+      /** The conversation the review reports to; by default, the chat that dispatched the worker. */
+      chatId: run.optional(),
+      ...projectRequestFields,
+    }),
     z.strictObject({ type: z.literal("reconnect"), ...identity, chatId: run }),
     z.strictObject({
       type: z.literal("comment"),

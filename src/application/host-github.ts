@@ -84,10 +84,8 @@ export class HostGithub {
    * no project to read, except the caller's own project scope.
    */
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
-    if (!request)
-      return this.ports.githubService.overview(
-        this.ports.projects.scope?.state.workspace?.dir ?? null,
-      );
+    // A read that names no project reads none: it reports only whether GitHub is connected.
+    if (!request) return this.ports.githubService.overview(null);
     const owner = this.ports.projects.byId(request.projectId);
     const directory = owner.state.workspace?.dir;
     // The application context (no project) shares the registry but is never a project.
