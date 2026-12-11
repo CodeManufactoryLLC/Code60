@@ -1424,6 +1424,95 @@ test("browser: concurrent project conversations retain their own streaming respo
   }
 });
 
+test("browser: chats and workers of different projects open without moving the backend's project", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  const names = ["alpha", "beta"];
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    for (const name of names) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      await writeFile(join(repo, `${name}-notes.txt`), name);
+      execFileSync("git", ["add", "."], { cwd: repo });
+      commitFixture(repo);
+      await openProject(page, fixture.directory, name);
+      await newProjectSession(page, name);
+    }
+    // Beta opened last, so it is the backend's selected project; nothing below may move it.
+    const backend = async () => {
+      const snapshot = await page.evaluate(() => window.code60.snapshot());
+      return snapshot.directory;
+    };
+    const beta = join(fixture.directory, "beta");
+    expect(await backend()).toBe(beta);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const select = async (name: string) => {
+      const entry = page
+        .locator(
+          `cds-aichat-history-panel-menu[data-history-group="${name}"] cds-aichat-history-panel-item`,
+        )
+        .first();
+      await entry.click();
+      await expect(entry).toHaveAttribute("selected", "");
+      await expect(chat).not.toHaveAttribute("inert", "");
+    };
+    // The File Explorer lists the shown chat's own project.
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const files = async (shown: string, hidden: string) => {
+      const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
+      const view = page.getByRole("combobox", { name: "Files view", exact: true });
+      if (!(await view.isVisible())) await toggle.click();
+      await view.click();
+      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+      await expect(tree.getByRole("treeitem", { name: `${shown}-notes.txt` })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: `${hidden}-notes.txt` })).toHaveCount(0);
+    };
+    await select("alpha");
+    await files("alpha", "beta");
+    const alpha = join(fixture.directory, "alpha");
+    await composer.fill(
+      "Relay target: " +
+        JSON.stringify({
+          label: "Alpha worker",
+          prompt: JSON.stringify([{ message: "Alpha worker reporting." }]),
+        }),
+    );
+    await composer.press("Enter");
+    await expect(chat.getByText(/^Dispatched /)).toBeVisible();
+    expect(await backend()).toBe(beta);
+    await select("beta");
+    await files("beta", "alpha");
+    expect(await backend()).toBe(beta);
+    // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
+    await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "Alpha worker reporting.",
+    );
+    expect(await backend()).toBe(beta);
+    // The opened worker belongs to alpha's runtime, not to the backend's selected project.
+    const owners = await page.evaluate(async () =>
+      ((await window.code60.snapshot()).openProjects ?? []).map((project) => ({
+        path: project.path,
+        workers: project.workerIds.length,
+      })),
+    );
+    expect(owners).toEqual(
+      expect.arrayContaining([
+        { path: alpha, workers: 1 },
+        { path: beta, workers: 0 },
+      ]),
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: pages retained diagnostic records through the gateway", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
