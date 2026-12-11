@@ -58,6 +58,7 @@ import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
 import { useResumeDestination } from "./resume-destination.js";
+import { bindRunProjects } from "./run-project.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
 import { createSessionCommands } from "./session-commands.js";
@@ -116,8 +117,11 @@ export function App({
   showPlugins(snapshot?.plugins);
   const backendReady = snapshot !== undefined;
   const updates = useUpdates(transport, snapshot?.versions.code60);
+  const runs = useRef(snapshot?.runs);
+  runs.current = snapshot?.runs;
   const api = useMemo(
-    () => bindDatabaseWrites(transport, snapshot?.databaseEpoch),
+    () =>
+      bindRunProjects(bindDatabaseWrites(transport, snapshot?.databaseEpoch), () => runs.current),
     [transport, snapshot?.databaseEpoch],
   );
   const providerManagement = useProviderManagement(api, snapshot);

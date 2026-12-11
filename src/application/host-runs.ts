@@ -707,40 +707,48 @@ export class HostRuns {
     await Promise.allSettled([this.ports.diffReads.cancel(), this.ports.relay.cancelReviewReads()]);
   }
 
+  /**
+   * The owner of a run action, never the project shown: the project the action names, the
+   * caller's own scope when it holds the run, Relay for its workers, or the one open project
+   * that holds the run. Historical ids can repeat across projects; an ambiguous id must name
+   * its project.
+   */
+  private actionOwner(action: Action): ProjectOwner | "relay" {
+    if (action.projectId !== undefined) return this.ports.projects.byId(action.projectId);
+    const holds = (owner: ProjectOwner) =>
+      action.type === "permission"
+        ? [...owner.state.batches.keys()].some((batch) =>
+            batch.runs().some((run) => run.pending.some((pending) => pending.id === action.id)),
+          )
+        : owner.state.history.some((run) => run.record.id === action.id);
+    const scope = this.ports.projects.scope;
+    if (scope && holds(scope)) return scope;
+    if (this.ports.relay.handlesWorkerAction(action)) return "relay";
+    const holders = this.ports.projects.all().filter(holds);
+    if (holders.length > 1)
+      throw new Error(
+        "This session ID is used in more than one open project. Choose it from its project.",
+      );
+    return (
+      holders[0] ??
+      this.ports.projects.implied(
+        action.type === "permission"
+          ? "This approval request is no longer pending"
+          : "This session is no longer open",
+      )
+    );
+  }
+
   cancelProjectDiffReads(): Promise<void> {
     return this.ports.diffReads.cancel(undefined, undefined, this.ports.projects.current.id);
   }
 
   action(action: Action): Promise<ActionResult> {
-    // Historical IDs can repeat across projects. The caller's scope, or outside one the
-    // project shown, owns its read; Relay and background-owner routing remain the fallback.
-    const shown = this.ports.projects.scopeOrSelected;
-    const localRead =
-      action.type === "events" && shown.state.history.some((run) => run.record.id === action.id);
-    if (!localRead && this.ports.relay.handlesWorkerAction(action))
-      return this.ports.relay.workerAction(action);
-    const found = localRead
-      ? shown
-      : this.ports.projects
-          .all()
-          .find((owner) =>
-            action.type === "permission"
-              ? [...owner.state.batches.keys()].some((batch) =>
-                  batch
-                    .runs()
-                    .some((run) => run.pending.some((pending) => pending.id === action.id)),
-                )
-              : owner.state.history.some((run) => run.record.id === action.id),
-          );
     let owner: ProjectOwner;
     try {
-      owner =
-        found ??
-        this.ports.projects.implied(
-          action.type === "permission"
-            ? "This approval request is no longer pending"
-            : "This session is no longer open",
-        );
+      const target = this.actionOwner(action);
+      if (target === "relay") return this.ports.relay.workerAction(action);
+      owner = target;
     } catch (cause) {
       return Promise.reject(cause);
     }

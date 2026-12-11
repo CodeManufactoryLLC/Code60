@@ -158,6 +158,7 @@ export function answerInboxApproval(
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">,
   approval: InboxApproval,
   answer: "allow" | "deny",
+  projectId?: string,
 ): Promise<unknown> {
   return approval.route === "chat"
     ? api.orchestrationChatAction({
@@ -166,7 +167,12 @@ export function answerInboxApproval(
         permissionId: approval.permission.id,
         answer,
       })
-    : api.action({ type: "permission", id: approval.permission.id, answer });
+    : api.action({
+        type: "permission",
+        id: approval.permission.id,
+        answer,
+        ...(projectId ? { projectId } : {}),
+      });
 }
 
 const OTHER_GROUP = "other";
@@ -440,7 +446,7 @@ export async function answerWithStatus(
   const id = item.alert.id;
   status.start(id);
   try {
-    await answerInboxApproval(api, item.approval, answer);
+    await answerInboxApproval(api, item.approval, answer, item.projectId);
   } catch (cause) {
     status.fail(errorMessage(cause, "Could not answer the approval."));
   } finally {

@@ -39,16 +39,20 @@ export function LogsPage({
   api,
   active,
   project,
+  projectId,
   ...table
 }: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> & {
   api: ApplicationClient;
   active: boolean;
   project: string | null;
+  /** The opaque instance ID of `project`, which the "Current project" scope names. */
+  projectId: string | null;
 }) {
   const [viewer] = useState(() => new LogViewer(api));
   const root = useRef<HTMLElement>(null);
   const state = useSyncExternalStore(viewer.subscribe, viewer.snapshot);
   const [scope, setScope] = useState<"current" | "all">("current");
+  const scopedProject = scope === "current" && project ? (projectId ?? undefined) : undefined;
   const [launchOnly, setLaunchOnly] = useState(false);
   const [appLaunchId, setAppLaunchId] = useState<string>();
   const [detailError, setDetailError] = useState("");
@@ -67,17 +71,26 @@ export function LogsPage({
   useEffect(() => {
     viewer.activate(false);
     viewer.setContext(scope === "current" ? (project ?? "app-only") : "all");
-    viewer.configure({ scope, appLaunchId: launchOnly ? appLaunchId : undefined });
-    // Project identity is main-owned; force a requery without sending a path.
+    viewer.configure({
+      scope,
+      project: scopedProject,
+      appLaunchId: launchOnly ? appLaunchId : undefined,
+    });
+    // The project goes by its opaque instance ID, never its path; force a requery.
     viewer.notice();
     viewer.activate(active);
     return () => viewer.activate(false);
-  }, [viewer, active, scope, launchOnly, appLaunchId, project]);
+  }, [viewer, active, scope, scopedProject, launchOnly, appLaunchId, project]);
   const queryChanged = useCallback(
     (query: RetainedTableQuery) => {
       try {
         viewer.configure(
-          parseLogQuery({ ...query, scope, appLaunchId: launchOnly ? appLaunchId : undefined }),
+          parseLogQuery({
+            ...query,
+            scope,
+            project: scopedProject,
+            appLaunchId: launchOnly ? appLaunchId : undefined,
+          }),
         );
         setFilterError("");
       } catch {
@@ -86,7 +99,7 @@ export function LogsPage({
         );
       }
     },
-    [viewer, scope, launchOnly, appLaunchId],
+    [viewer, scope, scopedProject, launchOnly, appLaunchId],
   );
   const clear = async () => {
     setClearing(true);

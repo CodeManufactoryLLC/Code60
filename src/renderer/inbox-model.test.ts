@@ -173,6 +173,20 @@ describe("approval lookup", () => {
       "deny",
     );
     expect(api.action).toHaveBeenCalledWith({ type: "permission", id: "w#2", answer: "deny" });
+    // A worker approval in a known project names it, so the backend never guesses.
+    const project = "4f8c1b2e-0d3a-4c5b-9e6f-7a8b9c0d1e2f";
+    await answerInboxApproval(
+      api,
+      { route: "worker", runId: "w", permission: permission("w#3", "w") },
+      "allow",
+      project,
+    );
+    expect(api.action).toHaveBeenLastCalledWith({
+      type: "permission",
+      id: "w#3",
+      answer: "allow",
+      projectId: project,
+    });
   });
 });
 

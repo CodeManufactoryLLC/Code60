@@ -685,6 +685,7 @@ export function AppPages(props: AppPagesProps) {
           api={api}
           active={tabs.active === "logs"}
           project={directory ?? null}
+          projectId={snapshot?.projectInstanceId ?? null}
           lines={lines}
           density={density}
           fit={fit}

@@ -325,6 +325,8 @@ export interface PromptTemplateState {
 }
 
 export interface DesktopRun extends ListedRun {
+  /** The open project that holds this run; absent for Relay workers, which the app owns. */
+  projectId?: string;
   view?: RunView;
   /** Replies waiting to be sent to this worker, oldest first; absent when none are queued. */
   queued?: QueuedMessage[];
@@ -1207,11 +1209,21 @@ const savePromptTemplateSchema = z
     if (problem) ctx.addIssue({ code: "custom", message: `Template ${problem}` });
   });
 
+/**
+ * The open project that holds a run. Run ids are unique in practice but not across projects, so
+ * an action may name the project; it must when the id exists in more than one open project.
+ */
+const runProject = { projectId: z.string().uuid().optional() };
 const actionSchema = z.discriminatedUnion(
   "type",
   [
-    z.strictObject({ type: z.literal("set-mode"), id: runIdSchema, change: modeChangeSchema }),
-    z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema }),
+    z.strictObject({
+      type: z.literal("set-mode"),
+      id: runIdSchema,
+      change: modeChangeSchema,
+      ...runProject,
+    }),
+    z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema, ...runProject }),
     z.strictObject(
       {
         type: z.literal("reply"),
@@ -1219,11 +1231,17 @@ const actionSchema = z.discriminatedUnion(
         text: boundedString("prompt", 1_000_000),
         /** Used only while a turn runs; a busy worker defaults to `queue`. */
         delivery: chatDeliverySchema.optional(),
+        ...runProject,
       },
       { error: objectError },
     ),
     z.strictObject(
-      { type: z.literal("continue"), id: runIdSchema, text: boundedString("prompt", 1_000_000) },
+      {
+        type: z.literal("continue"),
+        id: runIdSchema,
+        text: boundedString("prompt", 1_000_000),
+        ...runProject,
+      },
       { error: objectError },
     ),
     z.strictObject(
@@ -1231,17 +1249,19 @@ const actionSchema = z.discriminatedUnion(
         type: z.enum(CHAT_QUEUE_ITEM_ACTIONS),
         id: runIdSchema,
         itemId: z.string().uuid(),
+        ...runProject,
       },
       { error: objectError },
     ),
     z.strictObject(
-      { type: z.enum(["clear-queue", "resume-queue"]), id: runIdSchema },
+      { type: z.enum(["clear-queue", "resume-queue"]), id: runIdSchema, ...runProject },
       { error: objectError },
     ),
     z.strictObject(
       {
         type: z.enum(["finish", "cancel", "diff", "discard", "stop", "events"]),
         id: runIdSchema,
+        ...runProject,
       },
       { error: objectError },
     ),
@@ -1250,6 +1270,7 @@ const actionSchema = z.discriminatedUnion(
         type: z.literal("permission"),
         id: permissionIdSchema,
         answer: permissionAnswerSchema,
+        ...runProject,
       },
       { error: objectError },
     ),

@@ -379,6 +379,7 @@ export class HostSnapshots {
         const replies = this.ports.projects.current.state.replies.get(run.record.id)?.snapshot();
         const result = {
           ...current,
+          projectId: this.ports.projects.current.id,
           ...(replies ? { replies } : {}),
           ...queueView(this.ports.projects.current.state.workerQueues.get(run.record.id), summary),
         };

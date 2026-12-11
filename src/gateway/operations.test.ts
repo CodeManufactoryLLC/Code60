@@ -148,6 +148,50 @@ describe("application operation handlers", () => {
   });
 });
 
+describe("logs-query", () => {
+  function logsHandlers(openProjects: { id: string; path: string }[]) {
+    const query = vi.fn((value: unknown) => value);
+    const all = applicationOperations(
+      ...([
+        { snapshot: () => ({ directory: "/shown", openProjects }) },
+        { query },
+      ] as unknown as Parameters<typeof applicationOperations>),
+    );
+    return { all, query };
+  }
+  const base = {
+    limit: 100,
+    search: "",
+    conditions: [],
+    match: "all" as const,
+    columnConditions: [],
+  };
+
+  it("reads the project a current-scope query names, never the one shown", async () => {
+    const id = randomUUID();
+    const { all, query } = logsHandlers([{ id, path: "/named" }]);
+    await all["logs-query"]({ ...base, scope: "current", project: id }, context);
+    const shown = logsHandlers([{ id, path: "/shown" }]);
+    await shown.all["logs-query"]({ ...base, scope: "current", project: id }, context);
+    const named = query.mock.calls[0]?.[0] as { projectId: string; project?: string };
+    const other = shown.query.mock.calls[0]?.[0] as { projectId: string };
+    expect(named.projectId).toMatch(/^[a-f0-9]{16}$/);
+    expect(named.projectId).not.toBe(other.projectId);
+    expect(named).not.toHaveProperty("project");
+  });
+
+  it("reads only app records without a project and refuses a closed one", async () => {
+    const { all, query } = logsHandlers([]);
+    await all["logs-query"]({ ...base, scope: "current" }, context);
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ projectId: "0000000000000000" }));
+    expect(() =>
+      all["logs-query"]({ ...base, scope: "current", project: randomUUID() }, context),
+    ).toThrow(/no longer open/);
+    await all["logs-query"]({ ...base, scope: "all" }, context);
+    expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "all" }));
+  });
+});
+
 describe("bindOperations", () => {
   function bound() {
     const received: Array<{ name: string; argument: unknown; context: OperationContext }> = [];
