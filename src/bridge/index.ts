@@ -356,6 +356,8 @@ export interface SequencedEvent {
 export interface ProjectEntry {
   path: string;
   openedAt: string;
+  /** The project's stored opaque ID: stable while the project is known, new after forgetting. */
+  id: string;
 }
 
 export interface WorktreeListing {
@@ -479,6 +481,8 @@ export interface Snapshot {
   /** At most 128 active subscription UUIDs, with their last publication revisions. */
   detailRevisions?: Record<string, number>;
   openProjects?: import("./projects.js").OpenProject[];
+  /** Every project the database knows, loaded or not, with its stored ID. */
+  knownProjects?: import("./projects.js").KnownProject[];
   projectInstanceId?: string | null;
   databaseEpoch?: number;
   gitReadiness?: import("./git-setup.js").GitReadiness;

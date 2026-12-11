@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -68,7 +69,7 @@ async function setup(
     text: record.firstPrompt,
   });
 
-  const projects: { path: string; openedAt: string }[] = [];
+  const projects: { path: string; openedAt: string; id: string }[] = [];
   const database: ProjectDatabase = {
     path: join(dir, "db.sqlite"),
     list: () => [...projects],
@@ -76,7 +77,7 @@ async function setup(
     record(path, openedAt) {
       const existing = projects.find((entry) => entry.path === path);
       if (existing) existing.openedAt = openedAt;
-      else projects.push({ path, openedAt });
+      else projects.push({ path, openedAt, id: randomUUID() });
     },
     remove(path) {
       const index = projects.findIndex((entry) => entry.path === path);

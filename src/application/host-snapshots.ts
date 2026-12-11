@@ -65,6 +65,8 @@ export interface HostSnapshotsPorts {
   databaseError(): string | null;
   /** Recent projects of the connected database. */
   projectEntries(): ProjectEntry[];
+  /** Every known project, for `knownProjects`; `projectEntries` is only the recent ones. */
+  knownProjects(): readonly ProjectEntry[];
   /** The plugin host: which plugins are on, and each plugin's data revision. */
   plugins(): {
     revisions(): Partial<Record<PluginId, number>>;
@@ -420,6 +422,11 @@ export class HostSnapshots {
     const project = this.projectSnapshot(allEvents, summaries);
     const relayWorkers = this.ports.relay.workerSnapshot(summaries);
     const session = this.ports.projects.current.state.conversations.current;
+    const known = this.ports.knownProjects();
+    const knownId = (path: string) => {
+      const id = known.find((entry) => entry.path === path)?.id;
+      return id ? { knownId: id } : {};
+    };
     const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
     return {
       ...project,
@@ -489,6 +496,7 @@ export class HostSnapshots {
           ? [
               {
                 id: owner.id,
+                ...knownId(owner.state.workspace.dir),
                 path: owner.state.workspace.dir,
                 active: [...owner.state.batches.values()].some((batch) => batch.active),
                 chatIds: owner.state.conversations.sessions.flatMap((session) =>
@@ -508,6 +516,12 @@ export class HostSnapshots {
             ]
           : [],
       ),
+      knownProjects: known.map((entry) => {
+        const owner = this.ports.projects
+          .all()
+          .find((candidate) => candidate.key && candidate.state.workspace?.dir === entry.path);
+        return { ...entry, ...(owner ? { instanceId: owner.id } : {}) };
+      }),
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
