@@ -392,7 +392,6 @@ export function applicationOperations(
     "relay-history": (value) => controller.readRelayHistory(value),
     "relay-review": (value) => controller.relayReview(value),
     "task-action": (action) => controller.reviewing.taskAction(action),
-    "chat-changes": (action) => controller.changes.chatChanges(action),
     "review-action": (action) => controller.reviewing.reviewAction(action),
     "review-read": (request) => controller.reviewing.readReview(request),
     "review-capture": (request) => controller.reviewing.captureReview(request),

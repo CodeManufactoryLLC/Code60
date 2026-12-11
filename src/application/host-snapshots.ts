@@ -290,22 +290,6 @@ export class HostSnapshots {
           }
         : {}),
       generation: session.chatGeneration,
-      ...(session.integration && this.ports.projects.current.state.workspace
-        ? {
-            integration: {
-              project: this.ports.projects.current.state.workspace.dir,
-              ...(this.ports.relay
-                ? {
-                    projectId: this.ports.projects.current.id,
-                    databaseEpoch: this.ports.projects.current.epoch,
-                  }
-                : {}),
-              worktree: session.integration.path,
-              branch: session.integration.branch,
-              revision: session.integrationRevision,
-            },
-          }
-        : {}),
       replies: session.replies.snapshot(),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),

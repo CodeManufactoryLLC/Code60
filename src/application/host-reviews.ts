@@ -26,10 +26,10 @@ import {
   type Workspace,
 } from "../core/index.js";
 import { diagnosticMessage, samePath } from "../platform/index.js";
+import { IntegrationConflict } from "./chat-checkpoints.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import { prepareUnlessAborted } from "./diff-reads.js";
-import type { HostChatChanges } from "./host-chat-changes.js";
 import type { Projects } from "./host-project-state.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
@@ -46,8 +46,6 @@ export interface HostReviewsPorts {
   requireWorkspace(): Workspace;
   liveView(id: string): RunView | undefined;
   taskLoop(store: ReviewStore): TaskLoop | undefined;
-  /** Where a review's journals live: its conversation's working tree, else the project. */
-  changes: Pick<HostChatChanges, "reviewLoop" | "integrationLoop">;
   /** Runs an operation in the open project instance a request addresses. */
   projectRequest<T>(
     request: ProjectRequestIdentity & { project: string },
@@ -90,7 +88,7 @@ export class HostReviews {
 
   private async projectTaskAction(request: TaskAction): Promise<TaskView> {
     const store = this.reviewStore(request.project);
-    const loop = this.ports.changes.reviewLoop(store, request.reviewId);
+    const loop = this.ports.taskLoop(store);
     const git = this.ports.deps.git.tasks;
     if (!loop || !git) {
       if (request.type === "status")
@@ -464,14 +462,12 @@ export class HostReviews {
           (entry) => entry.run?.id === review.chatId,
         );
         const revision = review.revisions.at(-1);
-        // Workers merge into their conversation's own working tree, never the project folder.
-        const target = session && this.ports.changes.integrationLoop(session, store);
         if (
           session?.checkpoints?.latest?.phase === "active" &&
           checkpointId !== undefined &&
           session.writableReviews.has(review.id) &&
           !session.rewinding &&
-          target &&
+          loop &&
           revision?.sources?.length === review.workers.length &&
           targets.every((target) => target.settled) &&
           review.workers.every(
@@ -504,26 +500,74 @@ export class HostReviews {
           };
           valid();
           const revisionSources = revision.sources;
-          await session.checkpoints.integrate(
-            target,
-            (availableBytes, reserve) =>
-              target.prepare(
-                review.id,
-                revision.id,
-                revisionSources,
-                signal,
-                availableBytes,
-                reserve,
-              ),
-            valid,
-          );
-          session.integrationRevision++;
+          let prepared: TaskProposal | undefined;
+          try {
+            await session.checkpoints.integrate(
+              loop,
+              async (availableBytes, reserve) => {
+                prepared = await loop.prepare(
+                  review.id,
+                  revision.id,
+                  revisionSources,
+                  signal,
+                  availableBytes,
+                  reserve,
+                );
+                return prepared;
+              },
+              valid,
+            );
+          } catch (cause) {
+            if (!(cause instanceof IntegrationConflict) || !prepared) throw cause;
+            // Nothing was written. The conflict goes back to the orchestrator, as a coding agent
+            // whose file changed underneath it would read the new text and redo its edit.
+            await this.handBackConflicts(store, session, loop, prepared, signal);
+          }
         }
         signal.throwIfAborted();
         this.ports.changed();
       },
       this.ports.projects.current.id,
     );
+  }
+
+  /** Asks the conversation to revise conflicting worker files against the project's current text. */
+  private async handBackConflicts(
+    store: ReviewStore,
+    session: ChatSession,
+    loop: TaskLoop,
+    proposal: TaskProposal,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const review = store.get(proposal.taskId);
+    // Files already handed back and not yet revised are not asked about again.
+    if (proposal.conflicts.every(({ reason }) => reason.startsWith("Revise this conflicting")))
+      return;
+    // One request at a time: a later capture waits until the orchestrator has this one.
+    if (review.submissions.some((batch) => ["pending", "delivering"].includes(batch.state))) return;
+    const lines = proposal.conflicts.map(
+      ({ path, reason }) => `${JSON.stringify(path)}: ${reason}`,
+    );
+    const render = (shown: string[]) =>
+      renderPrompt(
+        "review.conflict-revision.project",
+        this.ports.activePrompts()["review.conflict-revision.project"],
+        {
+          conflicts: [
+            ...shown,
+            ...(shown.length < lines.length ? [`and ${lines.length - shown.length} more`] : []),
+          ].join("\n"),
+          project: JSON.stringify(store.project),
+        },
+      );
+    let shown = lines.length;
+    while (shown > 1 && render(lines.slice(0, shown)).length > 8_000) shown = Math.ceil(shown / 2);
+    await loop.requestRevision(review.id, proposal.id);
+    signal.throwIfAborted();
+    await this.ports.chatExclusive(session, () =>
+      store.requestRevision(review.id, proposal.revisionId, render(lines.slice(0, shown))),
+    );
+    this.scheduleFeedback();
   }
 
   readReviewFile(value: ReviewFileRead): Promise<ReviewContent> {

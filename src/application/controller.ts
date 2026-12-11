@@ -278,7 +278,7 @@ export class ApplicationHost {
   readonly planning: HostPlans;
   /** Task acceptance, structured review capture and review feedback delivery. */
   readonly reviewing: HostReviews;
-  /** Conversation working trees and their application to the project folder. */
+  /** The project folder's change journals, which every project chat merges into. */
   readonly changes: HostChatChanges;
   /** Manual conversation index (RAG) operations. */
   readonly ragIndex: HostRag;
@@ -815,19 +815,13 @@ export class ApplicationHost {
     });
     this.changes = new HostChatChanges({
       deps: this.deps,
-      env: this.env,
       projects: this.projectHost,
       poller: { invalidate: (keys) => this.poller.invalidate(keys) },
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
-      enabledConfig: () => this.enabledConfig(),
       databasePath: () => this.database?.path,
-      reviewStore: (project) => this.reviewing.reviewStore(project),
       saveChat: (session) => this.chats.saveChat(session),
-      sendToChat: (action) => this.chats.orchestrationChatAction(action),
-      projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
-      activePrompts: () => this.activePrompts(),
       changed: () => this.changed(),
     });
     this.reviewing = new HostReviews({
@@ -840,7 +834,6 @@ export class ApplicationHost {
       requireWorkspace: () => this.requireWorkspace(),
       liveView: (id) => this.runs.liveView(id),
       taskLoop: (store) => this.changes.taskLoop(store),
-      changes: this.changes,
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
@@ -990,8 +983,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
-      chatIntegration: (session, store, workspace) =>
-        this.changes.chatIntegration(session, store, workspace),
+      taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
       continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
@@ -1055,6 +1047,7 @@ export class ApplicationHost {
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
+      changes: this.changes,
       ragIndex: this.ragIndex,
       closing: () => this.closing,
       forceClosing: () => this.forceClosing,

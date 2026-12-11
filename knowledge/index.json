@@ -1389,7 +1389,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/operations/getting-started/first-provider-and-project.md",
       "lines": 92,
-      "bytes": 5986,
+      "bytes": 5949,
       "code_refs": [
         "src/renderer/providers-page.tsx",
         "src/application/provider-setup-policy.ts",
@@ -1465,7 +1465,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10140,
+      "bytes": 10161,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1756,8 +1756,8 @@
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
       "updated": "2026-12-10",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 107,
-      "bytes": 9807,
+      "lines": 109,
+      "bytes": 9873,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
