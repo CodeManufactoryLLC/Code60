@@ -127,7 +127,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     );
     raw.close();
     const upgraded = openProjectDatabase(path, false);
-    expect(upgraded.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
+    expect(upgraded.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
     expect(upgraded.promptTemplates()).toEqual({
       templates: { "handoff.summary": "Summary {{agent}}" },
       skipped: [],
@@ -208,7 +208,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     );
     old.close();
     const db = openProjectDatabase(path, false);
-    expect(db.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
+    expect(db.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
     expect(db.configurations()).toEqual([]);
     expect(db.promptTemplates()).toEqual({ templates: {}, skipped: [] });
     const settings = {
@@ -247,7 +247,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     );
     old.close();
     const db = openProjectDatabase(path, false);
-    expect(db.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
+    expect(db.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
     expect(db.promptTemplates()).toEqual({ templates: {}, skipped: [] });
     db.savePromptTemplate("handoff.first-turn", "Hi {{message}}", "2026-02-01");
     db.savePromptTemplate("handoff.first-turn", "Again {{message}}", "2026-02-02");
@@ -299,13 +299,15 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     first.close();
     await expectPrivate(path, 0o600);
     const second = openProjectDatabase(path, false);
-    expect(second.list()).toEqual([
+    expect(second.list()).toMatchObject([
       { path: "/repos/a", openedAt: "2026-01-03T00:00:00.000Z" },
       { path: "/repos/b", openedAt: "2026-01-02T00:00:00.000Z" },
     ]);
     second.remove("/repos/a");
     second.remove("/repos/unknown");
-    expect(second.list()).toEqual([{ path: "/repos/b", openedAt: "2026-01-02T00:00:00.000Z" }]);
+    expect(second.list()).toMatchObject([
+      { path: "/repos/b", openedAt: "2026-01-02T00:00:00.000Z" },
+    ]);
     second.clear();
     expect(second.list()).toEqual([]);
     second.close();
@@ -336,7 +338,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     const again = openProjectDatabase(path, false);
     try {
       expect((await stat(workspace)).isDirectory()).toBe(true);
-      expect(again.list()).toEqual([{ path: "/repos/keep", openedAt: "2026-01-01" }]);
+      expect(again.list()).toMatchObject([{ path: "/repos/keep", openedAt: "2026-01-01" }]);
     } finally {
       again.close();
     }
@@ -412,13 +414,57 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
     expect(raw.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
-      value: "7",
+      value: "8",
     });
     expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_project_tasks").get()).toEqual({
       count: 0,
     });
     raw.close();
-    expect(SCHEMA).toBe(7);
+    expect(SCHEMA).toBe(8);
+  });
+
+  it("keeps a project's stored ID while it is known and mints a new one after forgetting", () => {
+    const db = openProjectDatabase(join(directory, "ids.sqlite"), true);
+    db.record("/a", "2026-01-01");
+    db.record("/b", "2026-01-02");
+    const a = db.all().find((entry) => entry.path === "/a");
+    const b = db.all().find((entry) => entry.path === "/b");
+    expect(a?.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(a?.id).not.toBe(b?.id);
+    db.record("/a", "2026-01-03");
+    expect(db.list()[0]).toEqual({ path: "/a", openedAt: "2026-01-03", id: a?.id });
+    db.remove("/a");
+    db.record("/a", "2026-01-04");
+    expect(db.list()[0]).toMatchObject({ path: "/a" });
+    expect(db.list()[0]?.id).not.toBe(a?.id);
+    db.close();
+  });
+
+  it("upgrades schema 7 by giving every known project a stored ID", () => {
+    const path = join(directory, "v7.sqlite");
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec(
+      "CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
+        "CREATE TABLE code60_projects (path TEXT PRIMARY KEY, opened_at TEXT NOT NULL);" +
+        "INSERT INTO code60_meta VALUES ('app', 'code60'), ('schema', '7');" +
+        "INSERT INTO code60_projects VALUES ('/a', '2026-01-01'), ('/b', '2026-01-02');",
+    );
+    raw.close();
+    const upgraded = openProjectDatabase(path, false);
+    const ids = upgraded.all().map((entry) => entry.id);
+    expect(ids).toHaveLength(2);
+    expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+    upgraded.close();
+    // Reopening keeps the IDs the upgrade stored.
+    const again = openProjectDatabase(path, false);
+    expect(again.all().map((entry) => entry.id)).toEqual(ids);
+    again.close();
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(() =>
+      check.prepare("UPDATE code60_projects SET id = ? WHERE path = '/b'").run(ids[0] ?? ""),
+    ).toThrow(/UNIQUE/);
+    check.close();
   });
 
   it("upgrades schema 6 by adding an empty task table and keeping existing data", () => {
@@ -433,7 +479,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     );
     raw.close();
     const upgraded = openProjectDatabase(path, false);
-    expect(upgraded.list()).toEqual([{ path: "/repo", openedAt: "2026-01-01" }]);
+    expect(upgraded.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
     expect(taskStore(upgraded).projectTasks("/repo")).toEqual([]);
     taskStore(upgraded).createProjectTask("/repo", task("First"), "2026-01-02");
     expect(

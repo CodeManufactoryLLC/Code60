@@ -185,7 +185,10 @@ export class ApplicationHost {
       },
     );
   }
-  private readonly projectHost: Projects = new ProjectHost(() => this.makeProjectState());
+  private readonly projectHost: Projects = new ProjectHost(
+    () => this.makeProjectState(),
+    (id) => this.knownProjects.find((entry) => entry.id === id)?.path,
+  );
   private makeProjectState(): ProjectState {
     return {
       workspace: undefined,
@@ -336,6 +339,8 @@ export class ApplicationHost {
   private database: ProjectDatabase | undefined;
   private databaseError: string | null = null;
   private projects: ProjectEntry[] = [];
+  /** Every known project with its stored ID, beyond the recent-history limit of `projects`. */
+  private knownProjects: ProjectEntry[] = [];
   private configurations: RunConfiguration[] = [];
   /** Template edits saved in the connected database. */
   private savedPrompts: Partial<PromptTemplates> = {};
@@ -503,6 +508,12 @@ export class ApplicationHost {
     }
     if (identity.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
+    // A plugin needs only the folder, so a stored ID names a known project loaded or not.
+    const stored = this.knownProjects.find((entry) => entry.id === identity.projectId);
+    if (stored) {
+      this.assertDatabaseRequest(identity.databaseEpoch);
+      return stored.path;
+    }
     const owner = this.projectHost.resolve(identity);
     const path = owner.key ? owner.state.workspace?.dir : undefined;
     if (!path) throw new Error("Open the project first");
@@ -763,6 +774,7 @@ export class ApplicationHost {
       database: () => this.database,
       databaseError: () => this.databaseError,
       projectEntries: () => this.projects,
+      knownProjects: () => this.knownProjects,
       plugins: () => this.plugins,
       configurations: () => this.configurations,
       commands: () => this.commands,
@@ -1611,7 +1623,7 @@ export class ApplicationHost {
         throw new Error("This project is not in the database's history");
       await this.search.clearSearch();
       database.remove(path);
-      this.projects = database.list();
+      this.refreshProjects(database);
       this.changed();
     });
   }
@@ -1628,7 +1640,7 @@ export class ApplicationHost {
       if (!confirmed) return false;
       await this.search.clearSearch();
       database.clear();
-      this.projects = database.list();
+      this.refreshProjects(database);
       this.changed();
       return true;
     });
@@ -1732,7 +1744,7 @@ export class ApplicationHost {
     if (!restoring) {
       try {
         database.record(dir, this.deps.clock.now().toISOString());
-        this.projects = database.list();
+        this.refreshProjects(database);
       } catch (cause) {
         owner.state.warnings.push(`Could not save this project to the database: ${message(cause)}`);
       }
@@ -1863,7 +1875,7 @@ export class ApplicationHost {
           if (request.type === "remove" && this.database) {
             await this.search.clearSearch();
             this.database.remove(folder);
-            this.projects = this.database.list();
+            this.refreshProjects(this.database);
           }
           this.poller.invalidate(["history", "files", "worktrees"]);
           this.changed();
@@ -1897,12 +1909,19 @@ export class ApplicationHost {
       throw new Error("Some project-owned work could not be stopped");
   }
 
+  private refreshProjects(database: ProjectDatabase): void {
+    this.projects = database.list();
+    this.knownProjects = database.all();
+  }
+
   private attach(database: ProjectDatabase): void {
     const projects = database.list();
+    const known = database.all();
     const configurations = database.configurations();
     const prompts = this.readPrompts(database);
     const commands = database.commands();
     this.projects = projects;
+    this.knownProjects = known;
     this.configurations = configurations;
     this.savedPrompts = prompts;
     this.commands = commands;

@@ -40,7 +40,14 @@ export class ProjectHost<State> {
   private defaultRuntime: ProjectRuntime<State>;
   private selectedRuntime: ProjectRuntime<State>;
 
-  constructor(private readonly makeState: () => State) {
+  /**
+   * @param knownPath The folder of a known project by its stored ID, so a request may name a
+   * project by that ID as well as by the instance ID of its runtime.
+   */
+  constructor(
+    private readonly makeState: () => State,
+    private readonly knownPath: (id: string) => string | undefined = () => undefined,
+  ) {
     this.defaultRuntime = this.make(null);
     this.selectedRuntime = this.defaultRuntime;
   }
@@ -118,9 +125,18 @@ export class ProjectHost<State> {
     return this.projects.get(key);
   }
 
+  /** The open project by the instance ID of its runtime or by its stored ID. */
   byId(id: string): ProjectRuntime<State> {
-    const runtime = this.all().find((entry) => entry.id === id);
-    if (!runtime) throw new Error("This project instance is no longer open");
+    const known = this.knownPath(id);
+    const runtime = this.all().find(
+      (entry) => entry.id === id || (known !== undefined && entry.key === known),
+    );
+    if (!runtime)
+      throw new Error(
+        known === undefined
+          ? "This project instance is no longer open"
+          : "Open this project before using it",
+      );
     this.assertCurrent(runtime);
     return runtime;
   }
