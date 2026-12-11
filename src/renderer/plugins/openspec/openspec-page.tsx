@@ -88,7 +88,7 @@ export function OpenSpecPage({
     if (active && !shown.current) setRefreshes((count) => count + 1);
     shown.current = active;
   }, [active]);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
+  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
   const project = selectedPluginProject(projects, chosen);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   // A command action in any window bumps the plugin's revision, so every OpenSpec page re-reads.

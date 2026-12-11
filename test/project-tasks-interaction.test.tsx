@@ -674,7 +674,17 @@ describe("page details wiring", () => {
     const snapshot = {
       databaseEpoch: 1,
       pluginRevisions: { tasks: 0 },
-      openProjects: [{ id: uuid(10), path: "/code/app", active: true, chatIds: [], workerIds: [] }],
+      openProjects: [
+        {
+          id: uuid(10),
+          knownId: uuid(10),
+          path: "/code/app",
+          active: true,
+          chatIds: [],
+          workerIds: [],
+        },
+      ],
+      projects: [{ id: uuid(10), path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" }],
     } as unknown as Snapshot;
     let tree: Node[] = [];
     const render = () => {
@@ -859,7 +869,17 @@ describe("Factory on the board", () => {
     const snapshot = {
       databaseEpoch: 1,
       pluginRevisions: { tasks: 0 },
-      openProjects: [{ id: uuid(10), path: "/code/app", active: true, chatIds: [], workerIds: [] }],
+      openProjects: [
+        {
+          id: uuid(10),
+          knownId: uuid(10),
+          path: "/code/app",
+          active: true,
+          chatIds: [],
+          workerIds: [],
+        },
+      ],
+      projects: [{ id: uuid(10), path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" }],
     } as unknown as Snapshot;
     let tree: Node[] = [];
     const render = () => {
@@ -902,7 +922,7 @@ describe("Factory on the board", () => {
     });
     await settle();
     expect(page.factory.openSpecs).toHaveBeenCalledExactlyOnceWith({
-      project: `open:${uuid(10)}`,
+      project: uuid(10),
       specId: uuid(50),
     });
     expect(page.api.projectTasks).toHaveBeenCalledTimes(2);

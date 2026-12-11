@@ -126,14 +126,25 @@ function setup(
     openWebLink: vi.fn(async () => true),
     ...result,
   };
-  const snapshot = {
+  const fields = {
     databaseEpoch: 3,
     openProjects: open
       ? [{ id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] }]
       : [],
-    projects: [],
     pluginRevisions: { specs: 2 },
     ...snapshotFields,
+  };
+  // Each loaded test project runs under a runtime ID equal to its stored one, for short fixtures.
+  const loaded = (fields.openProjects ?? []).map((project) => ({
+    knownId: project.id,
+    ...project,
+  }));
+  const snapshot = {
+    ...fields,
+    openProjects: loaded,
+    projects:
+      snapshotFields.projects ??
+      loaded.map(({ id, path }) => ({ id, path, openedAt: "2026-12-01T00:00:00.000Z" })),
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
@@ -205,7 +216,7 @@ describe("Specs page", () => {
         ],
       },
       undefined,
-      { project: `open:${other}`, specId: second.id },
+      { project: other, specId: second.id },
     );
     await page.load();
     expect(page.api.list).toHaveBeenLastCalledWith({ projectId: other, databaseEpoch: 3 });
@@ -499,9 +510,14 @@ describe("Specs page with the spec assistant", () => {
     expect(page.find(SpecView)?.request).toMatchObject({ status: "ready" });
   });
 
-  it("asks to open a recent project before its specs can have a chat", async () => {
+  it("asks to open a project that is not loaded before its specs can have a chat", async () => {
     const chat = chatPort();
-    const page = setup({}, false, { projects: [{ path: "/code/app" }] as never }, chat);
+    const page = setup(
+      {},
+      false,
+      { projects: [{ id: projectId, path: "/code/app" }] as never },
+      chat,
+    );
     const tree = await page.load();
     expect(text(tree.find((node) => node.props.className === "specs-chat-note"))).toBe(
       "Open app to chat about its specs.",

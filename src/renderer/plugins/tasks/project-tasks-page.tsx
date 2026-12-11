@@ -49,6 +49,7 @@ export interface TaskFactory {
   startSpec(request: StartFactorySpec): Promise<{ specId: string }>;
   /** Shows the Specs page, where the newest spec opens first. */
   /** Open the Specs page on one project's spec. */
+  /** Shows the spec on the Specs page, in its project named by stored ID. */
   openSpecs(spec: { project: string; specId: string }): void;
 }
 
@@ -85,7 +86,7 @@ export function ProjectTasksPage({
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
   const opener = useRef<Element | null>(null);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
+  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
   const project = selectedPluginProject(projects, chosen);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const revision = snapshot.pluginRevisions?.tasks;
@@ -99,19 +100,10 @@ export function ProjectTasksPage({
     }
     session.show(identity);
     if (active) void session.load(identity);
-  }, [
-    session,
-    active,
-    identity?.projectId,
-    identity?.projectPath,
-    identity?.databaseEpoch,
-    revision,
-  ]);
+  }, [session, active, identity?.projectId, identity?.databaseEpoch, revision]);
 
   // A project or database switch closes the details panel.
-  const shownKey = identity
-    ? `${identity.projectId ?? identity.projectPath}:${identity.databaseEpoch}`
-    : "";
+  const shownKey = identity ? `${identity.projectId}:${identity.databaseEpoch}` : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
   useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
@@ -167,7 +159,7 @@ export function ProjectTasksPage({
       .act(identity, "Could not start the spec.", async () => {
         specId = (await factory.startSpec({ ...identity, taskId: task.id })).specId;
       })
-      .then((started) => started && specId && factory.openSpecs({ project: project.key, specId }));
+      .then((started) => started && specId && factory.openSpecs({ project: project.id, specId }));
   };
   // A person cannot put a task in a Factory column, so the editor offers the others.
   const editorColumns = (task?: ProjectTask) =>

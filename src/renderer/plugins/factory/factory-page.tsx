@@ -8,6 +8,7 @@ import {
   pluginProjects,
   projectLabel,
   selectedPluginProject,
+  storedProjectId,
 } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
 import {
@@ -229,8 +230,8 @@ export function FactoryPage({
   const [held, setHeld] = useState<{ path: string; factory: Factory }>();
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [busy, setBusy] = useState(false);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const current = snapshot.projectId ? `open:${snapshot.projectId}` : undefined;
+  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
+  const current = storedProjectId(snapshot.openProjects ?? [], snapshot.projectId);
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const path = project?.path;

@@ -71,17 +71,19 @@ function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
     startSpec: vi.fn(),
     ...result,
   };
+  // Each test project is loaded under a runtime ID equal to its stored one, for short fixtures.
+  const loaded = open
+    ? [
+        { id: projectId, knownId: projectId, path: "/code/app", active: true },
+        ...(second
+          ? [{ id: secondId, knownId: secondId, path: "/code/other", active: false }]
+          : []),
+      ].map((project) => ({ ...project, chatIds: [], workerIds: [] }))
+    : [];
   const snapshot = {
     databaseEpoch: 3,
-    openProjects: open
-      ? [
-          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
-          ...(second
-            ? [{ id: secondId, path: "/code/other", active: false, chatIds: [], workerIds: [] }]
-            : []),
-        ]
-      : [],
-    projects: [],
+    openProjects: loaded,
+    projects: loaded.map(({ id, path }) => ({ id, path, openedAt: "2026-12-01T00:00:00.000Z" })),
     pluginRevisions: { factory: 1 },
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
@@ -148,7 +150,7 @@ describe("Factory page", () => {
       (node) => node.type === ProjectPicker,
     );
     if (!picker) throw new Error("No project picker");
-    (picker.props as { onChoose(value: string): void }).onChoose(`open:${secondId}`);
+    (picker.props as { onChoose(value: string): void }).onChoose(secondId);
     page.render();
     expect(page.view()).toBeUndefined();
     await settle();

@@ -27,8 +27,16 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
-const project = (id: number, path: string, active = false) => ({
+/** A known project, by its stored ID. */
+const known = (id: number, path: string) => ({
   id: uuid(id),
+  path,
+  openedAt: `2026-12-0${id % 9}T00:00:00.000Z`,
+});
+/** The runtime of the loaded known project `id`. */
+const loaded = (id: number, path: string, active = false) => ({
+  id: uuid(id + 100),
+  knownId: uuid(id),
   path,
   active,
   chatIds: [],
@@ -49,16 +57,17 @@ const page = (snapshot: Partial<Snapshot>) =>
   );
 
 describe("Projects page", () => {
-  it("asks for a project when none is open", () => {
-    const html = page({ openProjects: [] });
+  it("asks for a project when none is known", () => {
+    const html = page({ projects: [], openProjects: [] });
     expect(html).toContain("Open a project to track its tasks.");
     expect(html).toContain(">Open Project</button>");
     expect(html).not.toContain("New task");
   });
 
-  it("shows the kanban view, project picker and view switcher for open projects", () => {
+  it("shows the kanban view, project picker and view switcher for known projects", () => {
     const html = page({
-      openProjects: [project(10, "/code/app", true), project(11, "/code/api")],
+      projects: [known(1, "/code/app"), known(2, "/code/api")],
+      openProjects: [loaded(1, "/code/app", true)],
     });
     expect(html).toContain("New task");
     expect(html).toContain('aria-label="Task view"');
@@ -71,30 +80,27 @@ describe("Projects page", () => {
     expect(html).toContain("Loading tasks");
   });
 
-  it("groups open and recent projects in the picker and shows tasks of a recent project", () => {
+  it("lists every known project once in one picker and shows tasks of an unloaded one", () => {
     const both = page({
-      openProjects: [project(10, "/code/app", true)],
-      projects: [
-        { path: "/code/app", openedAt: "2026-12-02T00:00:00.000Z", id: "id/code/app" },
-        { path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z", id: "id/code/old" },
-      ],
+      projects: [known(1, "/code/app"), known(2, "/code/old")],
+      openProjects: [loaded(1, "/code/app", true)],
     });
-    expect(both).toContain('label="Open"');
-    expect(both).toContain('label="Recent"');
+    expect(both).not.toContain('label="Open"');
+    expect(both).not.toContain('label="Recent"');
     expect(both).toContain(">old<");
     expect(both.match(/>app</g)).toHaveLength(1);
 
-    const recentOnly = page({
-      openProjects: [],
-      projects: [{ path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z", id: "id/code/old" }],
-    });
-    expect(recentOnly).toContain("New task");
-    expect(recentOnly).not.toContain(">Open Project</button>");
-    expect(recentOnly).toContain('class="project-tasks-path" title="/code/old">old</p>');
+    const unloaded = page({ projects: [known(2, "/code/old")], openProjects: [] });
+    expect(unloaded).toContain("New task");
+    expect(unloaded).not.toContain(">Open Project</button>");
+    expect(unloaded).toContain('class="project-tasks-path" title="/code/old">old</p>');
   });
 
-  it("hides the project picker with one open project", () => {
-    const html = page({ openProjects: [project(10, "/code/app", true)] });
+  it("hides the project picker with one known project", () => {
+    const html = page({
+      projects: [known(1, "/code/app")],
+      openProjects: [loaded(1, "/code/app", true)],
+    });
     expect(html).not.toContain(">Project<");
     expect(html).toContain('class="project-tasks-path" title="/code/app">app</p>');
   });
@@ -228,7 +234,7 @@ describe("Task details on the Projects page", () => {
   });
 
   it("keeps the board and list in a layout without the panel until a task is opened", () => {
-    const html = page({ openProjects: [project(10, "/code/app", true)] });
+    const html = page({ projects: [known(1, "/code/app")], openProjects: [] });
     expect(html).not.toContain("project-task-details");
     expect(html).not.toContain("project-tasks-body-details");
   });

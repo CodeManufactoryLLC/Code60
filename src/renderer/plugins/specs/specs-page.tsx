@@ -27,11 +27,13 @@ import {
   Textarea,
 } from "../../kit.js";
 import {
+  loadedProjectId,
   ProjectPicker,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
   selectedPluginProject,
+  storedProjectId,
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
@@ -122,9 +124,9 @@ export function SpecsPage({
     setChosen(focus.project);
     setSelectedId(focus.specId);
   }, [focus]);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
+  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
   // A project chat writes its specs into the project open in the app, so the page starts there.
-  const current = snapshot.projectId ? `open:${snapshot.projectId}` : undefined;
+  const current = storedProjectId(snapshot.openProjects ?? [], snapshot.projectId);
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.
@@ -150,8 +152,8 @@ export function SpecsPage({
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  // Spec chats run in an open project; a recent project has none until it is opened.
-  const chatProject = chat ? project?.projectId : undefined;
+  // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
+  const chatProject = chat ? loadedProjectId(snapshot.openProjects ?? [], project?.id) : undefined;
   const target = selected?.id;
 
   // A new spec's chat belongs to the spec it creates: open that spec once it is listed. The page

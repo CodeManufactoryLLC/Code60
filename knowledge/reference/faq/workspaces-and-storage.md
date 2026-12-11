@@ -50,7 +50,7 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 
 Each task belongs to one project folder. Code60 saves tasks in the connected database, not in your repository, so adding a task never changes repository files.
 
-- **Which projects you can use:** The **Projects** page shows tasks for open projects and for recent projects that are not open. You do not need to open a recent project to edit its tasks.
+- **Which projects you can use:** The **Projects** page shows tasks for every project Code60 knows, whether or not it is open. You do not need to open a project to edit its tasks.
 - **Closing or removing a project:** Tasks stay when you close a project or remove it from recent projects. A removed project's tasks come back when you open that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
 

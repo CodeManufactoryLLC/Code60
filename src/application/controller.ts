@@ -524,20 +524,8 @@ export class ApplicationHost {
     });
   }
 
-  /** Resolves the canonical path of the open or recent project a task request addresses. */
+  /** Resolves the canonical path of the known project a plugin request addresses. */
   private taskProject(identity: PluginProjectIdentity): string {
-    if (identity.projectPath !== undefined) {
-      // Recent projects are addressed by path; only paths this database already knows are valid.
-      this.assertDatabaseRequest(identity.databaseEpoch);
-      const path = identity.projectPath;
-      const known =
-        this.requireDatabase()
-          .all()
-          .some((entry) => entry.path === path) ||
-        this.projectHost.all().some((owner) => owner.key && owner.state.workspace?.dir === path);
-      if (!known) throw new Error("This project is no longer in your recent projects");
-      return path;
-    }
     if (identity.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
     // A plugin needs only the folder, so a stored ID names a known project loaded or not.

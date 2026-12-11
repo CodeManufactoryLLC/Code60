@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseValue, SPEC_STEPS, specListSchema, specSchema } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 export {
   canApproveSpecStep,
@@ -46,21 +46,18 @@ export {
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
-const specRequestSchema = z
-  .strictObject({ ...pluginProjectFields, id })
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+const specRequestSchema = z.strictObject({ ...pluginProjectFields, id });
 /** Approves one draft step of the spec at `revision`; a newer revision means the chat changed it. */
-const approveSchema = z
-  .strictObject({ ...pluginProjectFields, id, revision, step: z.enum(SPEC_STEPS) })
-  .refine(validPluginProject, "Invalid project identity");
+const approveSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  step: z.enum(SPEC_STEPS),
+});
 
 /** Saves the workflow a person started from the plan of the spec at `revision`. */
-const linkRunSchema = z
-  .strictObject({ ...pluginProjectFields, id, revision, workflowId: id })
-  .refine(validPluginProject, "Invalid project identity");
+const linkRunSchema = z.strictObject({ ...pluginProjectFields, id, revision, workflowId: id });
 
 export type SpecIdentity = z.infer<typeof identitySchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;

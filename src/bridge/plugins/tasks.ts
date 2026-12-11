@@ -10,14 +10,12 @@ import {
   projectTaskStatusSchema,
 } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
 const saveSchema = z
   .strictObject({
     ...pluginProjectFields,
@@ -25,44 +23,33 @@ const saveSchema = z
     id: id.optional(),
     revision: revision.optional(),
   })
-  .refine(validPluginProject, "Invalid project identity")
   .refine(
     (value) => (value.id === undefined) === (value.revision === undefined),
     "Edits need the task revision",
   );
 /** Puts a task at `index` of the `status` column: a reorder, a column change, or both. */
-const placeSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id,
-    status: projectTaskStatusSchema,
-    revision,
-    // A column never holds more than the project's task limit; a larger index lands at the end.
-    index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const deleteSchema = z
-  .strictObject({ ...pluginProjectFields, id })
-  .refine(validPluginProject, "Invalid project identity");
+const placeSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  status: projectTaskStatusSchema,
+  revision,
+  // A column never holds more than the project's task limit; a larger index lands at the end.
+  index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
+});
+const deleteSchema = z.strictObject({ ...pluginProjectFields, id });
 /** Adds a column at the end of the board (no id) or renames one. */
-const saveColumnSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id: projectTaskStatusSchema.optional(),
-    name: projectTaskColumnNameSchema,
-  })
-  .refine(validPluginProject, "Invalid project identity");
+const saveColumnSchema = z.strictObject({
+  ...pluginProjectFields,
+  id: projectTaskStatusSchema.optional(),
+  name: projectTaskColumnNameSchema,
+});
 /** Puts a column at `index` of the board, clamped to its end. */
-const placeColumnSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id: projectTaskStatusSchema,
-    index: z.number().int().min(0).max(PROJECT_TASK_COLUMN_LIMIT),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const deleteColumnSchema = z
-  .strictObject({ ...pluginProjectFields, id: projectTaskStatusSchema })
-  .refine(validPluginProject, "Invalid project identity");
+const placeColumnSchema = z.strictObject({
+  ...pluginProjectFields,
+  id: projectTaskStatusSchema,
+  index: z.number().int().min(0).max(PROJECT_TASK_COLUMN_LIMIT),
+});
+const deleteColumnSchema = z.strictObject({ ...pluginProjectFields, id: projectTaskStatusSchema });
 
 export type ProjectTaskIdentity = z.infer<typeof identitySchema>;
 export type SaveProjectTask = z.input<typeof saveSchema>;

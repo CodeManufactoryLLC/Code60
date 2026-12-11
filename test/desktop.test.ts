@@ -2087,9 +2087,9 @@ describe("retained project runtimes", {
       controller.plugins.invoke("tasks", method, input);
     const taskList = async (input: unknown) => (await tasks("list", input)).tasks;
     const epoch = controller.snapshot().databaseEpoch as number;
-    // Relay mode requires the paired project identity on every task request.
+    // Every task request names its project and database epoch; none is implied.
     await expect(tasks("save", { name: "No project", status: "backlog" })).rejects.toThrow(
-      "needs the current database epoch",
+      "Invalid input",
     );
     const a = await project("tasks-a");
     const b = await project("tasks-b");
@@ -2161,37 +2161,28 @@ describe("retained project runtimes", {
     await expect(tasks("list", { projectId: b.id, databaseEpoch: epoch })).rejects.toThrow(
       "no longer open",
     );
-    // A closed project stays reachable by path while it is a recent project of this database.
-    const recent = { projectPath: b.path, databaseEpoch: epoch };
+    // A closed project stays reachable by its stored ID, which needs no runtime.
     expect(controller.snapshot().projects.map((entry) => entry.path)).toContain(b.path);
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
+    expect(stored?.instanceId).toBeUndefined();
+    const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
     const {
       tasks: [later],
     } = await tasks("save", {
-      ...recent,
+      ...byStored,
       name: "Later",
       status: "ready",
     });
     expect(later).toMatchObject({ name: "Later", status: "ready" });
-    expect(await taskList(recent)).toEqual([later]);
-    // So it is by its stored ID, which needs no runtime.
-    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
-    expect(stored?.instanceId).toBeUndefined();
-    const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
     expect(await taskList(byStored)).toEqual([later]);
     await expect(tasks("list", { ...byStored, databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,
     );
-    await expect(
-      tasks("list", {
-        projectPath: join(b.path, "elsewhere"),
-        databaseEpoch: epoch,
-      }),
-    ).rejects.toThrow("no longer in your recent projects");
-    await expect(tasks("list", { ...recent, databaseEpoch: epoch + 1 })).rejects.toThrow(
-      /instance changed/,
-    );
+    // A path never names a project.
+    await expect(tasks("list", { projectPath: b.path, databaseEpoch: epoch })).rejects.toThrow();
+    // Forgetting the project ends its stored ID.
     await controller.removeProject(b.path, epoch);
-    await expect(tasks("list", recent)).rejects.toThrow("no longer in your recent projects");
+    await expect(taskList(byStored)).rejects.toThrow("no longer open");
   });
 
   it("fences database writes after replacement without changing Relay or either saved database", async () => {

@@ -63,7 +63,7 @@ const failureText = (failure: string, cause: unknown) =>
   `${failure} ${errorMessage(cause, "Try again.")}`;
 
 const identityKey = (identity: ProjectTaskIdentity) =>
-  `${identity.projectId ?? ""}:${identity.projectPath ?? ""}:${identity.databaseEpoch ?? ""}`;
+  `${identity.projectId ?? ""}:${identity.databaseEpoch ?? ""}`;
 
 const defaultColumns = (): ProjectTaskColumn[] =>
   DEFAULT_PROJECT_TASK_COLUMNS.map((column) => ({ ...column }));
