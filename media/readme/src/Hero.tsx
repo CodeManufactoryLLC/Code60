@@ -14,7 +14,14 @@ export const FPS = 30;
 
 type Scene = { id: string; seconds: number; render: () => ReactNode };
 
-const s = (seconds: number) => Math.round(seconds * FPS);
+/**
+ * How much longer every hold lasts than the times written below: scene lengths, callout cues and
+ * camera pans all stretch by it. Motion (the camera settling, springs, fades) keeps its own speed in
+ * frames, so a slower pace reads calmer rather than in slow motion.
+ */
+const PACE = 1.7;
+
+const s = (seconds: number) => Math.round(seconds * PACE * FPS);
 
 export function scenes(timeline: Timeline): Scene[] {
   const t = (name: string) => mark(timeline, name).t;
@@ -23,7 +30,7 @@ export function scenes(timeline: Timeline): Scene[] {
   // Plays a stretch of the clip over the scene's length, so held moments read slowly.
   const span = (from: number, to: number, seconds: number) => ({
     video: from,
-    rate: (to - from) / seconds,
+    rate: (to - from) / (seconds * PACE),
   });
 
   const board = box(timeline, "factory", "board");
