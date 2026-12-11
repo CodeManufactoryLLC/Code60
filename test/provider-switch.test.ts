@@ -127,12 +127,12 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     });
 
     const snap = controller.snapshot();
-    expect(snap.chat.run?.agent).toBe("codex");
-    expect(snap.chat.run?.status).toBe("idle");
+    expect(shownChat(controller).run?.agent).toBe("codex");
+    expect(shownChat(controller).run?.status).toBe("idle");
     expect(snap.orchestration.provider).toBe("claude");
     expect(snap.agentSetup?.primary).toBe("claude");
-    const handoffNotes = snap.chat.events
-      .map((entry) => entry.event)
+    const handoffNotes = shownChat(controller)
+      .events.map((entry) => entry.event)
       .filter((event) => event.type === "note" && event.kind === "handoff");
     expect(handoffNotes).toHaveLength(1);
     expect(handoffNotes[0]).toMatchObject({
@@ -179,11 +179,11 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     });
 
     const switchedSnap = controller.snapshot();
-    expect(switchedSnap.chat.run?.agent).toBe("codex");
-    expect(switchedSnap.chat.run?.status).toBe("idle");
+    expect(shownChat(controller).run?.agent).toBe("codex");
+    expect(shownChat(controller).run?.status).toBe("idle");
     expect(switchedSnap.orchestration.provider).toBe("claude");
-    const handoffNote = switchedSnap.chat.events
-      .map((entry) => entry.event)
+    const handoffNote = shownChat(controller)
+      .events.map((entry) => entry.event)
       .find((event) => event.type === "note" && event.kind === "handoff");
     expect(handoffNote).toMatchObject({
       type: "note",

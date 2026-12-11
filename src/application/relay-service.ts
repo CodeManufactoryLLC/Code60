@@ -1400,7 +1400,6 @@ export class RelayService {
         this.systemHeld = false;
         return this.connect();
       }
-      if (request.type === "select") return;
       if (request.type === "history") {
         if (!this.store) throw new Error("Relay history is unavailable");
         const before = request.before ? this.historyCursors.get(request.before) : undefined;

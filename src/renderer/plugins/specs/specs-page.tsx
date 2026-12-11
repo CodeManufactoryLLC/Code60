@@ -104,7 +104,8 @@ export function SpecsPage({
   chat,
 }: {
   api: SpecsApi;
-  snapshot: Snapshot;
+  /** The app snapshot, with the project this window shows. */
+  snapshot: Snapshot & { projectId: string | null };
   /** The page is shown; a hidden page closes its menus. */
   active: boolean;
   /** A spec another page asks for: each new request selects its project and the spec. */
@@ -123,7 +124,7 @@ export function SpecsPage({
   }, [focus]);
   const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
   // A project chat writes its specs into the project open in the app, so the page starts there.
-  const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
+  const current = snapshot.projectId ? `open:${snapshot.projectId}` : undefined;
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.

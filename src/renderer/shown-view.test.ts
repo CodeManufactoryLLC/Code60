@@ -20,6 +20,7 @@ import {
 import { applyDetails, requestedDetails } from "./scoped-details.js";
 import {
   initialProject,
+  type ShownState,
   shownGeneration,
   shownProjectId,
   shownView,
@@ -64,17 +65,10 @@ const snapshot = {
   revision: 100,
   database: "/db",
   databaseEpoch: 2,
-  projectInstanceId: a,
-  directory: "/a",
   active: true,
-  runs: [run("worker-a"), run("relay-worker", true)],
-  liveIds: ["worker-a", "relay-worker"],
+  runs: [run("relay-worker", true)],
+  liveIds: ["relay-worker"],
   events: [],
-  files: { root: "/a" },
-  worktrees: { repository: "a", worktrees: [] },
-  reviews: [],
-  gitReadiness: { status: "missing" },
-  chat: chatA,
   chats: [chatA, chatB],
   openProjects: [
     {
@@ -129,9 +123,9 @@ it("shows the last opened project's chat until the window shows one of its own",
   expect(initialProject(state)).toBe(b);
   expect(shownView(state, undefined)?.snapshot).toMatchObject({
     chat: chatB,
-    projectInstanceId: b,
+    projectId: b,
   });
-  expect(shownView(state, "no-such-chat")?.snapshot.projectInstanceId).toBe(b);
+  expect(shownView(state, "no-such-chat")?.snapshot.projectId).toBe(b);
   // Relay's chat keeps the project the window showed last.
   expect(shownProjectId(state, relayChatKey(), a)).toBe(a);
   expect(shownProjectId(state, relayChatKey(), "closed")).toBe(b);
@@ -149,7 +143,7 @@ it("shows the last opened project's chat until the window shows one of its own",
   expect(initialProject(undefined)).toBeUndefined();
   // The backend's own project's data comes only from that project's views, never its fields.
   const sameProject = shownView(state, chatEventKey(chatA));
-  expect(sameProject?.snapshot.projectInstanceId).toBe(a);
+  expect(sameProject?.snapshot.projectId).toBe(a);
   expect(sameProject?.snapshot.runs.map((entry) => entry.record.id)).toEqual([
     "worker-a",
     "relay-worker",
@@ -195,7 +189,7 @@ it("shows another project's chat with that project's own details, never the back
   const waiting = shownView(state, key)?.snapshot;
   expect(waiting).toMatchObject({
     chat: chatB,
-    projectInstanceId: b,
+    projectId: b,
     directory: "/b",
     active: false,
     files: null,
@@ -220,7 +214,7 @@ it("shows another project's chat with that project's own details, never the back
   expect(shownView(later, key)?.snapshot.worktrees?.repository).toBe("b");
 });
 
-type Seen = { view?: DesktopState | undefined };
+type Seen = { view?: ShownState | undefined };
 function Probe({ state, shown, seen }: { state: DesktopState; shown: string; seen: Seen }) {
   seen.view = useShownView(state, shown);
   return null;
@@ -238,7 +232,7 @@ it("moves the project generation when the shown project changes, and only then",
   const state = applyUpdate(undefined, snapshot);
   const seen: Seen = {};
   renderToStaticMarkup(createElement(Probe, { state, shown: chatEventKey(chatB), seen }));
-  expect(seen.view?.snapshot.projectInstanceId).toBe(b);
+  expect(seen.view?.snapshot.projectId).toBe(b);
   expect(seen.view?.projectGeneration).toBe(state.projectGeneration + 1);
 });
 
@@ -279,7 +273,7 @@ it("shows a Relay chat by its assistant, connected or not, with the backend's pr
   expect(shownChatKey(reviewer)).toBe(relayChatKey("reviewer"));
   const shown = shownView(state, relayChatKey("reviewer"));
   expect(shown?.snapshot.chat.conversationId).toBe("reviewer-conversation");
-  expect(shown?.snapshot.projectInstanceId).toBe(a);
+  expect(shown?.snapshot.projectId).toBe(a);
   expect(shown?.snapshot.runs.map((entry) => entry.record.id)).toEqual([
     "worker-a",
     "relay-worker",
@@ -315,15 +309,15 @@ it("shows a project with no chat beside Relay's own chat, with that project's de
   });
   const shown = shownView(applyDetails(state, { [detailScopeKey(frameB.scope)]: frameB }), key);
   expect(shown?.snapshot.chat.conversationId).toBe("relay-conversation");
-  expect(shown?.snapshot.projectInstanceId).toBe(b);
+  expect(shown?.snapshot.projectId).toBe(b);
   expect(shown?.snapshot.worktrees?.repository).toBe("b");
   expect(shown?.snapshot.runs.map((entry) => entry.record.id)).toEqual([
     "worker-b",
     "relay-worker",
   ]);
   // A project this window cannot reach falls back to the one opened last.
-  expect(shownView(state, projectViewKey("gone"))?.snapshot.projectInstanceId).toBe(a);
+  expect(shownView(state, projectViewKey("gone"))?.snapshot.projectId).toBe(a);
   // With no Relay chat to show beside it, the project's own chat shows.
   const noRelay = applyUpdate(undefined, snapshot);
-  expect(shownView(noRelay, key)?.snapshot).toMatchObject({ chat: chatB, projectInstanceId: b });
+  expect(shownView(noRelay, key)?.snapshot).toMatchObject({ chat: chatB, projectId: b });
 });

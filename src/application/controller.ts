@@ -233,7 +233,6 @@ export class ApplicationHost {
     return this.projectState.conversations;
   }
   private readonly relay: ApplicationAgents;
-  private relaySelected = true;
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
@@ -797,7 +796,6 @@ export class ApplicationHost {
       modelDefaults: this.modelDefaults,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       providerMutation: () => this.providers.providerMutation,
       orchestration: () => this.orchestration,
       hasActiveWork: () => this.hasActiveWork,
@@ -825,7 +823,6 @@ export class ApplicationHost {
       memory: this.memory,
       agentSetup: this.agentSetup,
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       chatOwner: (id) => this.snapshots.chatOwner(id),
       database: () => this.database,
       commands: () => this.commands,
@@ -1105,10 +1102,6 @@ export class ApplicationHost {
         return host.orchestration;
       },
       orchestrationAutoApproval: this.orchestrationAutoApproval,
-      relaySelected: () => this.relaySelected,
-      setRelaySelected: (value) => {
-        this.relaySelected = value;
-      },
       activePrompts: () => this.activePrompts(),
       revision: () => this.revision,
       nextRevision: () => ++this.revision,
@@ -1658,7 +1651,6 @@ export class ApplicationHost {
       }
       this.projectHost.replaceDatabase();
       this.forgetLoadsOnDemand();
-      this.relaySelected = true;
       await this.projectHost.run(this.projectHost.fallback, async () => {
         // `attach()` ran in a project that was just replaced, so its skipped-prompt warnings
         // went with it; record them in the new database's application context.
@@ -1785,7 +1777,7 @@ export class ApplicationHost {
     const previous =
       this.projectHost.find(dir) ?? (await this.loading.get(dir)?.catch(() => undefined));
     if (previous && !this.onDemand.has(previous)) {
-      if (!restoring) await this.selectProject(previous.id);
+      if (!restoring) this.openedLast(previous);
       this.projectSessionPaths = paths;
       if (!restoring) await this.saveOpenProjects();
       return previous.id;
@@ -1800,7 +1792,7 @@ export class ApplicationHost {
       } catch (cause) {
         owner.state.warnings.push(`Could not save this project to the database: ${message(cause)}`);
       }
-      await this.selectProject(owner.id);
+      this.openedLast(owner);
       await this.saveOpenProjects();
     }
     return owner.id;
@@ -1865,21 +1857,13 @@ export class ApplicationHost {
     return owner;
   }
 
-  private async selectProject(id: string): Promise<void> {
-    const owner = this.projectHost.byId(id);
+  /**
+   * Records the project a person opened last. The Polling page and the warnings still follow
+   * it until those pages list every project; nothing a window shows depends on it.
+   */
+  private openedLast(owner: ProjectOwner): void {
     this.projectHost.select(owner);
-    this.relaySelected = !owner.state.conversations.current.run;
-    await this.projectHost.run(owner, () =>
-      this.chats.loadChatHistory(this.conversations.current).catch(() => {
-        this.conversations.current.chatError =
-          "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-      }),
-    );
-    owner.state.pending = [...owner.state.events];
-    for (const session of owner.state.conversations.sessions)
-      session.chatPending = [...session.chatEvents];
     this.projectHost.run(owner, () => this.poller.context(this.active));
-    // Bump the selected project's detail revision, not whichever owner the caller ran in.
     this.changed(owner.id);
   }
 
@@ -1968,7 +1952,6 @@ export class ApplicationHost {
     return this.projectHost
       .run(owner, () =>
         this.exclusive(async () => {
-          if (request.type === "select") return this.selectProject(owner.id);
           if (!this.workspace) throw new Error("This project is no longer open");
           const folder = this.workspace.dir;
           if (!(await this.dialogs.confirm(...projectActionConfirmation(request.type, folder))))
@@ -1981,7 +1964,6 @@ export class ApplicationHost {
             throw new Error("Some project work could not be stopped. The project was kept open.");
           if (request.type !== "stop-folder") {
             await this.terminals.closeByProject(owner.id);
-            if (this.projectHost.selected === owner) this.relaySelected = true;
             this.onDemand.keep(owner);
             this.projectHost.remove(owner);
             this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);

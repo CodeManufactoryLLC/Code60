@@ -37,7 +37,6 @@ export interface KnowledgeRuntime {
   version: string;
   database: { id: string; epoch: number } | null;
   selectedProjectId: string | null;
-  selectedConversationId: string | null;
   projects: Record<string, unknown>[];
   conversations: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
@@ -498,7 +497,6 @@ export class DesktopKnowledge {
               version: runtime.version,
               database: runtime.database,
               selectedProjectId: runtime.selectedProjectId,
-              selectedConversationId: runtime.selectedConversationId,
               ui: this.navigation,
               counts: {
                 projects: runtime.projects.length,

@@ -121,7 +121,7 @@ export function AppMenus({
                 run: () =>
                   void attempt(() =>
                     api.poll([menuSource.key], {
-                      projectId: snapshot?.projectInstanceId ?? undefined,
+                      projectId: snapshot?.projectId ?? undefined,
                       databaseEpoch: snapshot?.databaseEpoch,
                     }),
                   ),

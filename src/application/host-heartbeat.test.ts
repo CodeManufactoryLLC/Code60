@@ -21,8 +21,7 @@ function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHea
     retireSidecar: vi.fn(async () => {}),
   };
   const ports: HostHeartbeatPorts = {
-    summary: () =>
-      ({ liveIds: [], runs: [], chat: { kind: "project" }, ...snapshot }) as unknown as Snapshot,
+    summary: () => ({ liveIds: [], runs: [], chats: [], ...snapshot }) as unknown as Snapshot,
     stopRun: vi.fn(async () => {}),
     isClosing: () => false,
     memory: memory as unknown as MemoryService,
@@ -50,6 +49,18 @@ describe("HostHeartbeat", () => {
     expect([...pins.worktrees]).toEqual(["/wt/busy"]);
   });
 
+  it("pins and inspects every open project's workers, not only Relay's", () => {
+    const stuck = { ...run("stuck", "/wt/s", "running", { stopping: true }), agentAlive: true };
+    const { host } = heartbeat({
+      openProjects: [{ path: "/repo/a", workerSummaries: [run("busy", "/wt/busy", "running")] }],
+      runs: [stuck] as never,
+    });
+    const pins = host.pinnedWorktreesAndRuns();
+    expect([...pins.runIds].sort()).toEqual(["busy", "stuck"]);
+    expect([...pins.worktrees].sort()).toEqual(["/wt/busy", "/wt/s"]);
+    expect(host.inspectWedgedRuns().map((entry) => entry.runId)).toEqual(["stuck"]);
+  });
+
   it("reports runs stuck stopping with a live agent", () => {
     const stuck = { ...run("stuck", "/wt/s", "running", { stopping: true }), agentAlive: true };
     const { host } = heartbeat({ runs: [stuck, run("ok", "/wt/o", "running")] as never });
@@ -71,7 +82,7 @@ describe("HostHeartbeat", () => {
   });
 
   it("retires an unresponsive memory sidecar only in maintain mode", async () => {
-    const { host, memory } = heartbeat({ chat: { kind: "relay", error: "offline" } as never });
+    const { host, memory } = heartbeat({ chats: [{ kind: "relay", error: "offline" }] as never });
     memory.snapshot.mockRejectedValueOnce(new Error("no reply"));
     await expect(host.healRuntime({ canRestartSidecar: true, mode: "maintain" })).resolves.toEqual({
       restartedSidecars: 1,

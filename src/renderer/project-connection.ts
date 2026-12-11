@@ -75,29 +75,24 @@ export function useProjectConnection({
     );
   };
 
-  const projectOpened = async (current: () => boolean, path?: string) => {
+  /** Shows the project an open just made, by the ID the open resolved to. */
+  const projectOpened = async (current: () => boolean, projectId: string | null) => {
+    if (!projectId) return;
     const latest = await api.snapshot();
-    if (!current() || latest.database !== database || (path && latest.directory !== path)) return;
+    if (!current() || latest.database !== database) return;
     const live = observed.current?.snapshot;
-    if (
-      live &&
-      live.revision > latest.revision &&
-      (live.database !== latest.database || live.directory !== latest.directory)
-    )
-      return;
-    if (!latest.directory) {
+    if (live && live.revision > latest.revision && live.database !== latest.database) return;
+    const opened = latest.openProjects?.find((project) => project.id === projectId);
+    if (!opened) {
+      // Closed again before this read.
       accept(latest);
       return;
     }
     enterApp();
-    const projectId = latest.projectInstanceId;
-    const hasProjectChat =
-      projectId !== null &&
-      projectId !== undefined &&
-      latest.chats.some(
-        (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
-      );
-    if (projectId && !hasProjectChat && orchestratorConfigured) {
+    const hasProjectChat = latest.chats.some(
+      (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+    );
+    if (!hasProjectChat && orchestratorConfigured) {
       try {
         const created = openedChat(await api.orchestrationChatAction({ type: "new", projectId }));
         if (current()) {
@@ -108,19 +103,17 @@ export function useProjectConnection({
         // Keep the opened project active even if creating its first chat fails, and say so.
         if (current()) accept(latest);
         notify(
-          `Opened ${pathLabel(latest.directory)}, but could not start its first chat. Use New Session on the project home.`,
+          `Opened ${pathLabel(opened.path)}, but could not start its first chat. Use New Session on the project home.`,
           "error",
         );
         return;
       }
     } else {
       accept(latest);
-      // The opened project's chat, as the backend last left it, else the project itself.
-      showChat?.(
-        projectId ? projectShownKey(latest.chats, projectId, latest.chat?.run?.id) : undefined,
-      );
+      // The opened project's chat opened most recently, else the project itself.
+      showChat?.(projectShownKey(latest.chats, projectId));
     }
-    notify(`Opened ${pathLabel(latest.directory)}.`);
+    notify(`Opened ${pathLabel(opened.path)}.`);
   };
 
   const projectCurrent = (target?: string) => {
@@ -147,7 +140,8 @@ export function useProjectConnection({
     const current = projectCurrent();
     void attempt(
       reported(async () => {
-        if ((await api.chooseFolder()) && current()) await projectOpened(current);
+        const projectId = await api.chooseFolder();
+        if (current()) await projectOpened(current, projectId);
       }),
       current,
     );
@@ -160,8 +154,8 @@ export function useProjectConnection({
     const current = projectCurrent(path);
     void attempt(
       reported(async () => {
-        await api.openProject(path);
-        if (current()) await projectOpened(current, path);
+        const projectId = await api.openProject(path);
+        if (current()) await projectOpened(current, projectId);
       }),
       current,
     );

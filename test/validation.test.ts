@@ -37,16 +37,21 @@ it("uses the same duration rules for CLI config and saved desktop settings", asy
 it("validates multi-chat actions without accepting paths or unrecognized fields", async () => {
   const { parseOrchestrationChatAction } = await import("../src/bridge/index.js");
   expect(parseOrchestrationChatAction({ type: "new" })).toEqual({ type: "new" });
-  expect(parseOrchestrationChatAction({ type: "select", id: "chat-1" })).toEqual({
-    type: "select",
+  const projectId = "0b7c2c86-8a2e-4f53-9b55-3f4c1f0f6b21";
+  expect(parseOrchestrationChatAction({ type: "open", projectId, id: "chat-1" })).toEqual({
+    type: "open",
+    projectId,
     id: "chat-1",
   });
   for (const action of [
     { type: "new", directory: "/tmp/chat" },
     { type: "new", id: "chat-1" },
-    { type: "select", id: null },
-    { type: "select", id: "../outside" },
-    { type: "select", id: "chat-1", command: ["bad"] },
+    // A window shows a chat on its own; there is no backend selection to change.
+    { type: "select", id: "chat-1" },
+    { type: "open", projectId, id: null },
+    { type: "open", projectId, id: "../outside" },
+    { type: "open", projectId: "../outside", id: "chat-1" },
+    { type: "open", projectId, id: "chat-1", command: ["bad"] },
   ])
     expect(() => parseOrchestrationChatAction(action)).toThrow();
 });

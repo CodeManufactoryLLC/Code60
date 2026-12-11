@@ -1,4 +1,15 @@
-import type { DesktopRun, OrchestrationChat, OrchestrationChatResult } from "../bridge/index.js";
+import type {
+  DesktopRun,
+  OrchestrationChat,
+  OrchestrationChatAction,
+  OrchestrationChatResult,
+} from "../bridge/index.js";
+
+/**
+ * A chat request as the window makes it: a backend chat action, or `show`, which opens a chat in
+ * this window. Showing a project chat loads its history first; the backend keeps no selection.
+ */
+export type ChatRequest = OrchestrationChatAction | { type: "show"; id: string };
 
 /** Renderer event ownership; historical run IDs alone need not be globally unique. */
 export const chatEventKey = (chat: OrchestrationChat): string =>

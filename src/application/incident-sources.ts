@@ -4,6 +4,7 @@ import {
   type Snapshot,
   type WorkflowSnapshot,
 } from "../bridge/index.js";
+import { everyRun } from "./run-summary.js";
 
 /**
  * Failure sources for the Supervisor: what the scheduler, a workflow and the run list report as
@@ -128,11 +129,11 @@ const RUN_CODES = {
  * are left out: Relay already receives their results. Continuing or discarding a run clears it.
  */
 export function collectRunIncidents(
-  snapshot: Pick<Snapshot, "runs">,
+  snapshot: Pick<Snapshot, "runs" | "openProjects">,
   since: string,
 ): IncidentEvent[] {
   const events: IncidentEvent[] = [];
-  for (const run of snapshot.runs) {
+  for (const run of everyRun(snapshot)) {
     const status = run.view?.status ?? run.record.status;
     const code = RUN_CODES[status as keyof typeof RUN_CODES];
     const endedAt = run.record.endedAt;

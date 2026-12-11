@@ -154,7 +154,7 @@ export function ChatWorkspace({
     Boolean(directory) &&
     Boolean(snapshot?.gitReadiness) &&
     snapshot?.gitReadiness?.status !== "ready";
-  const gitProjectId = snapshot?.projectInstanceId ?? undefined;
+  const gitProjectId = snapshot?.projectId ?? undefined;
   const gitDatabaseEpoch = snapshot?.databaseEpoch;
   useEffect(() => {
     if (!needsGitCheck || !directory) return;
@@ -188,8 +188,8 @@ export function ChatWorkspace({
           void api
             .checkGit({
               project: directory,
-              ...(snapshot?.projectInstanceId
-                ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+              ...(snapshot?.projectId
+                ? { projectId: snapshot.projectId, databaseEpoch: snapshot.databaseEpoch }
                 : {}),
             })
             .catch((cause) => {
@@ -237,10 +237,10 @@ export function ChatWorkspace({
         <div id="workspace-panel-actions" />
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
-            key={`${snapshot?.projectInstanceId}:${snapshot?.databaseEpoch}`}
+            key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
             api={api}
             project={gitSetupProject}
-            projectId={snapshot?.projectInstanceId ?? undefined}
+            projectId={snapshot?.projectId ?? undefined}
             databaseEpoch={snapshot?.databaseEpoch}
             onClose={() => setGitSetupProject(undefined)}
             onReady={() => {
@@ -267,7 +267,7 @@ export function ChatWorkspace({
             }
             selectionPending={selectionPending}
             events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
-            request={chat?.projectId === snapshot?.projectInstanceId ? chatRequest : undefined}
+            request={chat?.projectId === snapshot?.projectId ? chatRequest : undefined}
             database={chat?.kind === "relay" ? null : database}
             commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
             runs={snapshot?.runs ?? []}
@@ -374,10 +374,10 @@ export function ChatWorkspace({
             }
             currentChat={workerId ? undefined : snapshot?.chat.run?.id}
             knowledgeOwner={
-              snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
+              snapshot?.projectId && snapshot.databaseEpoch !== undefined
                 ? {
                     kind: "project",
-                    projectId: snapshot.projectInstanceId,
+                    projectId: snapshot.projectId,
                     databaseEpoch: snapshot.databaseEpoch,
                   }
                 : undefined

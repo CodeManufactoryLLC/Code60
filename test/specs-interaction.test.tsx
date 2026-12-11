@@ -4,7 +4,6 @@ import {
   renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
-  type Snapshot,
   type Spec,
   type SpecList,
 } from "../src/bridge/index.js";
@@ -29,6 +28,7 @@ import {
   SpecsPage,
   SpecView,
 } from "../src/renderer/plugins/specs/specs-page.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -114,7 +114,7 @@ function chatPort(status: SpecChatStatus = "ready") {
 function setup(
   result: Partial<SpecsApi> = {},
   open = true,
-  snapshotFields: Partial<Snapshot> = {},
+  snapshotFields: Partial<ShownSnapshot> = {},
   chat?: ReturnType<typeof chatPort>,
   focus?: { project: string; specId: string },
 ) {
@@ -134,7 +134,7 @@ function setup(
     projects: [],
     pluginRevisions: { specs: 2 },
     ...snapshotFields,
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
   const render = () => {
@@ -216,7 +216,7 @@ describe("Specs page", () => {
   it("starts on the project open in the app, where the chat writes its specs", async () => {
     const other = "01900000-0000-4000-8000-000000000021";
     const page = setup({}, true, {
-      projectInstanceId: other,
+      projectId: other,
       openProjects: [
         { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
         { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },

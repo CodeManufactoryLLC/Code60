@@ -4,6 +4,7 @@ import { pageCommands } from "./navigation.js";
 import type { Command } from "./overlays.js";
 import { pathLabel } from "./path-label.js";
 import type { useProjectConnection } from "./project-connection.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { updateTabs } from "./tabs.js";
 import type { TerminalSource } from "./terminal-source.js";
 
@@ -20,7 +21,7 @@ type CommandContext = Pick<
   | "notify"
 > & {
   connection: ReturnType<typeof useProjectConnection>;
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   database: string | null;
   directory: string | null | undefined;
   run: DesktopRun | undefined;
@@ -186,7 +187,7 @@ export function appCommands({
       run: () =>
         void attempt(() =>
           api.poll(["history", "config", "configurations"], {
-            projectId: snapshot?.projectInstanceId ?? undefined,
+            projectId: snapshot?.projectId ?? undefined,
             databaseEpoch: snapshot?.databaseEpoch,
           }),
         ).then((ok) => {

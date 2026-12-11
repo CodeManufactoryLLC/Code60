@@ -2,16 +2,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
 import { useProjectConnection } from "./project-connection.js";
-import type { DesktopState } from "./snapshot-state.js";
+import type { ShownState } from "./shown-view.js";
 
 type Options = {
   busy?: boolean;
   database?: string | null;
   orchestratorConfigured?: boolean;
   latest?: Partial<Snapshot>[];
-  liveRevision?: number;
-  liveDirectory?: string;
 };
+
+const API = { id: "p1", path: "/work/api" } as NonNullable<Snapshot["openProjects"]>[number];
 
 function Probe({
   input,
@@ -29,25 +29,23 @@ function connection({
   busy = false,
   database = "/db",
   orchestratorConfigured = true,
-  latest = [{ database: "/db", directory: "/work/api", projectInstanceId: "p1", chats: [] }],
-  liveRevision = 1,
-  liveDirectory = "/work/old",
+  latest = [{ database: "/db", openProjects: [API], chats: [] }],
 }: Options = {}) {
   const snapshots = [...latest];
   const api = {
     connectDatabase: vi.fn(async () => true),
-    chooseFolder: vi.fn(async () => true),
-    openProject: vi.fn(async () => {}),
+    chooseFolder: vi.fn(async (): Promise<string | null> => "p1"),
+    openProject: vi.fn(async (_path: string) => "p1"),
     removeProject: vi.fn(async () => {}),
     clearProjects: vi.fn(async () => true),
     orchestrationChatAction: vi.fn(async () => {}),
     snapshot: vi.fn(async () => ({ revision: 1, ...(snapshots.shift() ?? latest.at(-1)) })),
   };
   const state = {
-    snapshot: { database, directory: liveDirectory, revision: liveRevision } as Snapshot,
+    snapshot: { database, revision: 1 } as Snapshot,
     databaseGeneration: 0,
     projectGeneration: 0,
-  } as unknown as DesktopState;
+  } as unknown as ShownState;
   const notify = vi.fn();
   const accept = vi.fn();
   const setError = vi.fn();
@@ -135,14 +133,8 @@ describe("useProjectConnection", () => {
   it("opens the chosen folder, starts its first chat and says so", async () => {
     const { actions, api, accept, enterApp, notify, done, showChat } = connection({
       latest: [
-        { database: "/db", directory: "/work/api", projectInstanceId: "p1", chats: [] },
-        {
-          database: "/db",
-          directory: "/work/api",
-          projectInstanceId: "p1",
-          chats: [],
-          revision: 3,
-        },
+        { database: "/db", openProjects: [API], chats: [] },
+        { database: "/db", openProjects: [API], chats: [], revision: 3 },
       ],
     });
     api.orchestrationChatAction.mockResolvedValueOnce({
@@ -166,9 +158,7 @@ describe("useProjectConnection", () => {
     failing.api.orchestrationChatAction.mockRejectedValueOnce(new Error("no provider"));
     failing.actions.openProjectFolder();
     await failing.done();
-    expect(failing.accept).toHaveBeenCalledWith(
-      expect.objectContaining({ directory: "/work/api" }),
-    );
+    expect(failing.accept).toHaveBeenCalledWith(expect.objectContaining({ openProjects: [API] }));
     expect(failing.notify).toHaveBeenCalledWith(
       "Opened api, but could not start its first chat. Use New Session on the project home.",
       "error",
@@ -179,12 +169,22 @@ describe("useProjectConnection", () => {
       latest: [
         {
           database: "/db",
-          directory: "/work/api",
-          projectInstanceId: "p1",
-          chat: { kind: "project", projectId: "p1", run: { id: "last" } } as never,
+          openProjects: [API],
           chats: [
-            { kind: "project", projectId: "p1", archived: false, run: { id: "first" } },
-            { kind: "project", projectId: "p1", archived: false, run: { id: "last" } },
+            {
+              kind: "project",
+              projectId: "p1",
+              archived: false,
+              run: { id: "first" },
+              selectedAt: 1,
+            },
+            {
+              kind: "project",
+              projectId: "p1",
+              archived: false,
+              run: { id: "last" },
+              selectedAt: 2,
+            },
           ] as unknown as Snapshot["chats"],
         },
       ],
@@ -206,26 +206,24 @@ describe("useProjectConnection", () => {
 
   it("does nothing more when the chooser is cancelled or the app moved on", async () => {
     const cancelled = connection();
-    cancelled.api.chooseFolder.mockResolvedValueOnce(false);
+    cancelled.api.chooseFolder.mockResolvedValueOnce(null);
     cancelled.actions.openProjectFolder();
     await cancelled.done();
     expect(cancelled.api.snapshot).not.toHaveBeenCalled();
 
-    const noFolder = connection({ latest: [{ database: "/db", directory: null }] });
-    noFolder.actions.openProjectFolder();
-    await noFolder.done();
-    expect(noFolder.accept).toHaveBeenCalledWith(expect.objectContaining({ directory: null }));
-    expect(noFolder.enterApp).not.toHaveBeenCalled();
+    // Closed again before the read: the window takes the update and shows nothing new.
+    const closed = connection({ latest: [{ database: "/db", openProjects: [], chats: [] }] });
+    closed.actions.openProjectFolder();
+    await closed.done();
+    expect(closed.accept).toHaveBeenCalledWith(expect.objectContaining({ openProjects: [] }));
+    expect(closed.enterApp).not.toHaveBeenCalled();
 
-    const otherDatabase = connection({ latest: [{ database: "/other", directory: "/work/api" }] });
+    const otherDatabase = connection({
+      latest: [{ database: "/other", openProjects: [API], chats: [] }],
+    });
     otherDatabase.actions.openProjectFolder();
     await otherDatabase.done();
     expect(otherDatabase.accept).not.toHaveBeenCalled();
-
-    const newer = connection({ liveRevision: 9, liveDirectory: "/work/elsewhere" });
-    newer.actions.openProjectFolder();
-    await newer.done();
-    expect(newer.accept).not.toHaveBeenCalled();
   });
 
   it("opens a recent project by path", async () => {
@@ -235,10 +233,13 @@ describe("useProjectConnection", () => {
     expect(api.openProject).toHaveBeenCalledWith("/work/api");
     expect(notify).toHaveBeenCalledWith("Opened api.");
 
+    // A project the read does not list is not announced as opened.
     const mismatch = connection();
+    mismatch.api.openProject.mockResolvedValueOnce("p2");
     mismatch.actions.openRecentProject("/work/web");
     await mismatch.done();
-    expect(mismatch.accept).not.toHaveBeenCalled();
+    expect(mismatch.enterApp).not.toHaveBeenCalled();
+    expect(mismatch.notify).not.toHaveBeenCalled();
 
     const unconfigured = connection({ orchestratorConfigured: false });
     unconfigured.actions.openRecentProject("/work/api");

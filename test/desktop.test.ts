@@ -949,7 +949,6 @@ describe("retained project runtimes", {
     try {
       await prepareRelay(); // A new controller and Relay using the same private state.
       const restored = controller.snapshot();
-      expect(restored.chat.kind).toBe("relay");
       expect(restored.openProjects?.map((entry) => entry.path)).toEqual([a.path, b.path]);
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(a.id);
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(b.id);
@@ -974,7 +973,9 @@ describe("retained project runtimes", {
         true,
       );
       expect(restored.chats.filter((entry) => entry.kind === "project")).toHaveLength(2);
-      expect(agents.specs.slice(starts).map((spec) => spec.cwd)).toEqual([restored.chat.directory]);
+      expect(agents.specs.slice(starts).map((spec) => spec.cwd)).toEqual([
+        relayChat(restored).directory,
+      ]);
       expect(readHistory.mock.calls.every(([, , path]) => !path.endsWith("events.jsonl"))).toBe(
         true,
       );
@@ -1011,7 +1012,7 @@ describe("retained project runtimes", {
     expect(controller.snapshot().openProjects?.map((entry) => entry.path)).toEqual([a.path]);
     expect(shownChat().kind).toBe("relay");
     expect(await new ProjectSessionStore(other).load()).toEqual([c.path]);
-    expect(() => controller.projectAction({ type: "select", projectId: a.id })).toThrow(
+    expect(() => controller.projectAction({ type: "close", projectId: a.id })).toThrow(
       "no longer open",
     );
     const current = controller.snapshot().openProjects?.[0];
@@ -1146,7 +1147,11 @@ describe("retained project runtimes", {
     const opening = controller.open(path);
     try {
       await vi.waitFor(() =>
-        expect(updates.some((snapshot) => snapshot.directory === canonical)).toBe(true),
+        expect(
+          updates.some((snapshot) =>
+            snapshot.openProjects?.some((project) => project.path === canonical),
+          ),
+        ).toBe(true),
       );
       release();
       await opening;
@@ -1713,13 +1718,7 @@ describe("retained project runtimes", {
         replies: { count: 1, lastTurn: 1 },
       });
       show(a.id);
-      expect(controller.snapshot(true, true)).toMatchObject({
-        summaryOnly: true,
-        events: [],
-        files: null,
-        worktrees: null,
-        reviews: [],
-      });
+      expect(controller.snapshot(true, true)).toMatchObject({ summaryOnly: true, events: [] });
       expect(
         controller.snapshot(true, true).chats.find((chat) => chat.run?.id === chatA.run?.id),
       ).toMatchObject({ events: [], replies: { count: 1 } });
@@ -3155,7 +3154,7 @@ describe("retained project runtimes", {
     expect(shownChat().run?.id).toBe(relayId);
     expect(agents.sessions[0]?.stops).toEqual([]);
     expect(projectSessions.every((session) => session.stops.length > 0)).toBe(true);
-    expect(() => controller.projectAction({ type: "select", projectId: a.id })).toThrow(
+    expect(() => controller.projectAction({ type: "close", projectId: a.id })).toThrow(
       "no longer open",
     );
   });
@@ -4347,10 +4346,10 @@ describe("project database", () => {
     await controller.connect(join(directory, "second.sqlite"), true);
     expect(controller.snapshot()).toMatchObject({
       database: join(directory, "second.sqlite"),
-      directory: null,
       projects: [],
       runs: [],
     });
+    expect(controller.snapshot().openProjects ?? []).toEqual([]);
     expect(stored).toBe(join(directory, "second.sqlite"));
     await controller.connect(join(directory, "first.sqlite"), false);
     expect(controller.snapshot().projects).toHaveLength(1);
@@ -4367,7 +4366,7 @@ describe("project database", () => {
     );
     expect(controller.snapshot()).toMatchObject({
       database: join(directory, "first.sqlite"),
-      directory: await realOf(directory),
+      openProjects: [expect.objectContaining({ path: await realOf(directory) })],
     });
     expect(stored).toBe(join(directory, "first.sqlite"));
   });
@@ -5202,6 +5201,9 @@ describe("app-wide orchestration chat", {
       prompt: "Project hello",
     });
     await vi.waitFor(() => expect(shownRuns()[0]?.view?.status).toBe("idle"));
+    // The health check counts the project's live worker and listed worktree, not only Relay's.
+    // biome-ignore lint/complexity/useLiteralKeys: Read the health check's workload port directly.
+    expect(controller["snapshots"].workload()).toEqual({ liveWorkers: 1, worktrees: 1 });
     expect(chatSpecs()[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
     chatAgents()[1]?.update({ type: "message", text: "Streamed " });
     chatAgents()[1]?.update({ type: "message", text: "reply" });
@@ -7950,10 +7952,8 @@ describe("orchestrated workers over ACP", {
       const request = { toolCallId: "inspect", title: "Inspect file", kind: "read" as const };
       const first = parent.requestPermission(request);
       const second = worker.requestPermission(request);
-      const snapshot = controller.snapshot();
-      const chatRequest = snapshot.chat.run?.pending[0];
-      const workerRequest = snapshot.runs.find((run) => run.record.id === workerId)?.view
-        ?.pending[0];
+      const chatRequest = shownChat().run?.pending[0];
+      const workerRequest = shownRuns().find((run) => run.record.id === workerId)?.view?.pending[0];
       if (!chatRequest || !workerRequest) throw new Error("Missing pending permission");
       await chatAction({ type: "archive", id: chat.id });
       await chatAction({ type: "show", id: chat.id });
@@ -8209,7 +8209,7 @@ describe("episodic memory controller", () => {
     const request = await prepare();
     expect(request.runs[0]?.count).toBeGreaterThan(2);
     request.runs = request.runs.map((run) => ({ ...run, count: 2 }));
-    const before = controller.snapshot();
+    const before = { runs: shownRuns(), chat: shownChat() };
     agents.script = (_, session) => {
       session.update({ type: "message", text: '{"statements":["The project uses npm."]}' });
       return "end_turn";
@@ -8362,7 +8362,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
         return fs.readFile(join(workspace.store.dir, "duplicate-id", "run.json"));
       }),
     );
-    const initial = controller.snapshot();
+    const initial = { ...controller.snapshot(), directory: shownDirectory() };
     const starts = agents.sessions.length;
     const result = await controller.search.searchProjects({
       ...identity,
@@ -8893,7 +8893,7 @@ describe("controller terminals", () => {
     );
     const projectDir = join(directory, "proj");
     await fs.mkdir(projectDir);
-    await openProject(projectDir, controller.snapshot().databaseEpoch);
+    const projectId = await openProject(projectDir, controller.snapshot().databaseEpoch);
     const snap = controller.snapshot();
 
     const relayTerm = await controller.openTerminal({
@@ -8907,7 +8907,7 @@ describe("controller terminals", () => {
     const projectTerm = await controller.openTerminal({
       target: {
         kind: "project",
-        projectId: snap.projectInstanceId ?? undefined,
+        projectId,
         databaseEpoch: snap.databaseEpoch,
       },
       cols: 80,
@@ -8919,17 +8919,17 @@ describe("controller terminals", () => {
     // Closing the project closes only its terminal and preserves Relay's terminal.
     await controller.projectAction({
       type: "close",
-      projectId: snap.projectInstanceId as string,
+      projectId,
     });
     expect(controller.terminals.list().map((entry) => entry.id)).toEqual([relayTerm.id]);
 
     // Opening project again and replacing the database preserves Relay's terminal.
-    await openProject(projectDir, controller.snapshot().databaseEpoch);
+    const reopenedId = await openProject(projectDir, controller.snapshot().databaseEpoch);
     const reopened = controller.snapshot();
     const projectTerm2 = await controller.openTerminal({
       target: {
         kind: "project",
-        projectId: reopened.projectInstanceId ?? undefined,
+        projectId: reopenedId,
         databaseEpoch: reopened.databaseEpoch,
       },
       cols: 80,
@@ -9019,7 +9019,9 @@ describe("controller terminals", () => {
           agentAlive: true,
         } as never,
       ],
-      chat: { ...realSnap.chat, kind: "relay", error: "Relay disconnected" } as never,
+      chats: realSnap.chats.map((chat) =>
+        chat === relayChat(realSnap) ? { ...chat, error: "Relay disconnected" } : chat,
+      ),
     });
 
     const pins = controller.heartbeat.pinnedWorktreesAndRuns();

@@ -100,8 +100,8 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   const repo = join(directory, "project with spaces");
   await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
   await expect
-    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-    .toBe(repo);
+    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+    .toContainEqual(expect.objectContaining({ path: repo }));
   await openChat(page);
   await expect(
     page
@@ -155,9 +155,9 @@ export async function openProject(page: Page, directory: string, name: string) {
   await expect
     .poll(async () => {
       const current = await page.evaluate(() => window.code60.snapshot());
-      if (current.directory !== target) return false;
+      const projectId = current.openProjects?.find((project) => project.path === target)?.id;
+      if (!projectId) return false;
       if (!current.agentSetup?.primary) return true;
-      const projectId = current.projectInstanceId;
       return Boolean(
         projectId &&
           current.chats.some(

@@ -3,7 +3,6 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
   type FactorySettings,
-  type Snapshot,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -28,6 +27,7 @@ import {
   FactoryView,
 } from "../src/renderer/plugins/factory/factory-page.js";
 import { ProjectPicker } from "../src/renderer/plugins/projects.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -83,7 +83,7 @@ function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
       : [],
     projects: [],
     pluginRevisions: { factory: 1 },
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
   const render = () => {

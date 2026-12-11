@@ -136,7 +136,7 @@ describe("shared navigation actions", () => {
     expect(context.onPage).toHaveBeenCalledWith("chat");
     reveal.mockClear();
     vi.mocked(context.api.orchestrationChatAction).mockRejectedValueOnce(new Error("Unavailable."));
-    expect(await actions.chatAction({ type: "select", id: "chat" })).toBe(false);
+    expect(await actions.chatAction({ type: "show", id: "chat" })).toBe(false);
     expect(status).toHaveBeenCalledWith(true, "Unavailable.", false, false);
     expect(reveal).not.toHaveBeenCalled();
   });

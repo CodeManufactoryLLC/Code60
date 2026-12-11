@@ -132,7 +132,6 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
     snapshot: {
       ...update,
       events: [],
-      chat: { ...update.chat, events: [] },
       chats: update.chats.map((chat) => ({ ...chat, events: [] })),
     },
     events,

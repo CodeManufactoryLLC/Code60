@@ -143,14 +143,16 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     }
     await page.keyboard.press("Escape");
     await expect(chooser).toHaveCount(0);
-    expect((await page.evaluate(() => window.code60.snapshot())).directory).not.toBe(repo);
+    expect(
+      (await page.evaluate(() => window.code60.snapshot())).openProjects ?? [],
+    ).not.toContainEqual(expect.objectContaining({ path: repo }));
     await page.setViewportSize({ width: 375, height: 667 });
     await launch.click();
     await pickerLabel(chooser, name).click();
     await choose.click();
     await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-      .toBe(repo);
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+      .toContainEqual(expect.objectContaining({ path: repo }));
     expect(execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" })).toBe(
       "",
     );
@@ -326,8 +328,8 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
     await choose.click();
     await expect(chooser).toHaveCount(0);
     await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-      .toBe(apiRepo);
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+      .toContainEqual(expect.objectContaining({ path: apiRepo }));
 
     // Project 2 (web): Add Project opens the tree again, with the parent (acme) expanded.
     await addProject.click();
@@ -335,16 +337,16 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
     await pickerLabel(chooser, "web").click();
     await choose.click();
     await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-      .toBe(webRepo);
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+      .toContainEqual(expect.objectContaining({ path: webRepo }));
 
     // Project 3 (scratch, non-Git with .env): Git setup leaves .env unchecked.
     await addProject.click();
     await pickerLabel(chooser, "scratch").click();
     await choose.click();
     await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-      .toBe(scratch);
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+      .toContainEqual(expect.objectContaining({ path: scratch }));
 
     await page.getByRole("button", { name: "Set up Git", exact: true }).click();
     const gitDialog = page.getByRole("dialog", { name: "Set up Git", exact: true });
@@ -373,9 +375,9 @@ test("browser: choosing a restricted folder asks for confirmation first", async 
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);
     await expect(chooser).toBeVisible();
-    expect((await page.evaluate(() => window.code60.snapshot())).directory).not.toBe(
-      fixture.directory,
-    );
+    expect(
+      (await page.evaluate(() => window.code60.snapshot())).openProjects ?? [],
+    ).not.toContainEqual(expect.objectContaining({ path: fixture.directory }));
     await choose.click();
     await page
       .getByRole("dialog", { name: "Open this folder?", exact: true })
@@ -383,8 +385,8 @@ test("browser: choosing a restricted folder asks for confirmation first", async 
       .click();
     await expect(chooser).toHaveCount(0);
     await expect
-      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-      .toBe(fixture.directory);
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).openProjects)
+      .toContainEqual(expect.objectContaining({ path: fixture.directory }));
   } finally {
     await fixture.close();
   }

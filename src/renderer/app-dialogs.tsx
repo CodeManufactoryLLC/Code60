@@ -87,9 +87,9 @@ export function AppDialogs({
             await attempt(async () => {
               const ids = await api.start({
                 ...request,
-                ...(snapshot.projectInstanceId
+                ...(snapshot.projectId
                   ? {
-                      projectId: snapshot.projectInstanceId,
+                      projectId: snapshot.projectId,
                       databaseEpoch: snapshot.databaseEpoch ?? 0,
                     }
                   : {}),

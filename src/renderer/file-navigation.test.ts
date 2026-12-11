@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { type FileContext, parseFileContext, type Snapshot } from "../bridge/index.js";
 import { prepareFileNavigation, sameFileContext, showsProjectFiles } from "./file-navigation.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const scope = { database: "/db", directory: "/project" };
 const open = (id: string, path: string) => ({ openProjects: [{ id, path }] }) as Partial<Snapshot>;
@@ -39,7 +40,7 @@ describe("project-root file navigation", () => {
         { record: { id: "project-worker" } },
         { record: { id: "relay-worker" }, relay: { targetId: "elsewhere" } },
       ],
-    } as Snapshot;
+    } as unknown as ShownSnapshot;
     expect(showsProjectFiles(undefined, undefined)).toBe(false);
     expect(showsProjectFiles(state, undefined)).toBe(false);
     expect(showsProjectFiles(state, "relay-worker")).toBe(false);
@@ -74,7 +75,7 @@ describe("project-root file navigation", () => {
     await expect(prepareFileNavigation(api, scope)).rejects.toThrow("Unavailable");
   });
   it("rejects a reopened project instance or database even when their paths are unchanged", async () => {
-    const captured = { ...scope, projectInstanceId: "instance-a", databaseEpoch: 2 };
+    const captured = { ...scope, projectId: "instance-a", databaseEpoch: 2 };
     // The project is told apart by its open instance, not by which project the backend selected.
     for (const changed of [open("instance-b", "/project"), { databaseEpoch: 3 }]) {
       const api = {

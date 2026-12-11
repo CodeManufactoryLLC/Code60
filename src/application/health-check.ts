@@ -123,6 +123,8 @@ export interface HealthCheckPorts {
   now?: () => Date;
   gateway(): HealthGatewayInfo;
   appSnapshot(): Snapshot;
+  /** Live workers and listed worktrees across Relay and every loaded project. */
+  workload(): { liveWorkers: number; worktrees: number };
   schedulerStatus(): Promise<HealthSchedulerSnapshot>;
   providers(): HealthProviderDescriptor[];
   refreshPath(signal: AbortSignal): Promise<boolean>;
@@ -1459,8 +1461,7 @@ export class HealthCheckService {
           { maxEntries: 4_000, maxDepth: 4 },
           signal,
         );
-        const worktreeCount = app.worktrees?.worktrees.length ?? 0;
-        const activeWorkers = app.liveIds.length;
+        const { worktrees: worktreeCount, liveWorkers: activeWorkers } = this.ports.workload();
         const maxParallel = app.maxParallel;
         const nearCheckpointCap = checkpointsSize.bytes >= CHECKPOINT_QUOTA_BYTES * 0.85;
         const nearLogCap = logsSize.bytes >= DIAGNOSTIC_LOG_QUOTA_BYTES * 0.9;

@@ -917,9 +917,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     }[];
     expect(history).toHaveLength(1);
     expect(history[0]?.status).toBe("finished");
-    const worker = fixture.gateway.application
-      .snapshot()
-      .runs.find((run) => run.record.id === history[0]?.runId);
+    const current = fixture.gateway.application.snapshot();
+    const worker = [
+      ...current.runs,
+      ...(current.openProjects ?? []).flatMap((project) => project.workerSummaries ?? []),
+    ].find((run) => run.record.id === history[0]?.runId);
     // Scheduled runs belong to the scheduler, rather than interactive application runs.
     expect(worker).toBeUndefined();
     const worktreeLines = git("worktree", "list", "--porcelain")
@@ -1442,13 +1444,7 @@ test("browser: chats and workers of different projects open without moving the b
       await openProject(page, fixture.directory, name);
       await newProjectSession(page, name);
     }
-    // Beta opened last, so it is the backend's selected project; nothing below may move it.
-    const backend = async () => {
-      const snapshot = await page.evaluate(() => window.code60.snapshot());
-      return snapshot.directory;
-    };
     const beta = join(fixture.directory, "beta");
-    expect(await backend()).toBe(beta);
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
     const select = async (name: string) => {
@@ -1484,18 +1480,15 @@ test("browser: chats and workers of different projects open without moving the b
     );
     await composer.press("Enter");
     await expect(chat.getByText(/^Dispatched /)).toBeVisible();
-    expect(await backend()).toBe(beta);
     await select("beta");
     await files("beta", "alpha");
-    expect(await backend()).toBe(beta);
     // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
     await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
     const worker = page.locator(".worker-chat-page:visible");
     await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
       "Alpha worker reporting.",
     );
-    expect(await backend()).toBe(beta);
-    // The opened worker belongs to alpha's runtime, not to the backend's selected project.
+    // The opened worker belongs to alpha's runtime.
     const owners = await page.evaluate(async () =>
       ((await window.code60.snapshot()).openProjects ?? []).map((project) => ({
         path: project.path,
@@ -1508,16 +1501,11 @@ test("browser: chats and workers of different projects open without moving the b
         { path: beta, workers: 0 },
       ]),
     );
-    // Relay shows in this window too, and the backend keeps reporting beta's chat.
-    const backendChat = async () =>
-      page.evaluate(async () => (await window.code60.snapshot()).chat.kind);
+    // Relay shows in this window too.
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
-    expect(await backendChat()).toBe("project");
     await select("alpha");
     await files("alpha", "beta");
-    expect(await backend()).toBe(beta);
-    expect(await backendChat()).toBe("project");
   } finally {
     await fixture.close();
   }
@@ -1768,9 +1756,6 @@ test("browser: GitHub page switches between the open projects' repositories", as
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);
-    // The sidebar selection did not move: the page read another project without selecting it.
-    const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.directory).toBe(join(fixture.directory, "beta"));
   } finally {
     await fixture.close();
   }
@@ -1838,7 +1823,10 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
       await page.getByRole("button", { name: "Commands", exact: true }).click();
       await palette.getByRole("combobox").fill(query);
     };
-    const directory = async () => (await page.evaluate(() => window.code60.snapshot())).directory;
+    const openPaths = async () =>
+      ((await page.evaluate(() => window.code60.snapshot())).openProjects ?? []).map(
+        (project) => project.path,
+      );
     const recentCount = async () =>
       (await page.evaluate(() => window.code60.snapshot())).projects.length;
 
@@ -1849,7 +1837,7 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
     await openProject(page, fixture.directory, "second-project");
 
     // Recent projects are commands, with the full path beside each name.
@@ -1864,7 +1852,7 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await palette.screenshot({ path: test.info().outputPath("recent-375.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRepo.click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
 
     // Remove one project from the list without touching its folder.
     await search("Remove from recent");

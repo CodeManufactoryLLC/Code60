@@ -146,5 +146,16 @@ describe("run incidents", () => {
     const capped = collectRunIncidents(many, since);
     expect(capped).toHaveLength(10);
     expect(capped[0]?.key).toBe("run:r13");
+
+    // A project's workers come in its worker summaries; the app's run list is Relay's alone.
+    const project = {
+      runs: [],
+      openProjects: [
+        { workerSummaries: [run("project-worker", "failed", "2026-12-03T10:09:00.000Z")] },
+      ],
+    } as unknown as Pick<Snapshot, "runs" | "openProjects">;
+    expect(collectRunIncidents(project, since).map((event) => event.key)).toEqual([
+      "run:project-worker",
+    ]);
   });
 });

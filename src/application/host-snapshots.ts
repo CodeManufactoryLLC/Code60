@@ -8,6 +8,7 @@ import type {
   OrchestrationProvider,
   PluginId,
   ProjectEntry,
+  ProjectView,
   PromptTemplates,
   RunConfiguration,
   Snapshot,
@@ -52,7 +53,6 @@ export interface HostSnapshotsPorts {
   codeModeOff(): CodeModeOff;
   closing(): boolean;
   /** True while the Relay view, not a project, is selected. */
-  relaySelected(): boolean;
   /** True while a provider change is being applied. */
   providerMutation(): boolean;
   orchestration(): OrchestrationProvider;
@@ -140,6 +140,21 @@ export class HostSnapshots {
       count += activeWorkers.size;
     }
     return count;
+  }
+
+  /** Live workers and listed worktrees across Relay and every loaded project. */
+  workload(): { liveWorkers: number; worktrees: number } {
+    let liveWorkers = this.ports.relay.workerSnapshot(true)?.liveIds.length ?? 0;
+    let worktrees = 0;
+    for (const owner of this.ports.projects.all()) {
+      if (!owner.state.workspace) continue;
+      const live = new Set<string>();
+      for (const batch of owner.state.batches.keys())
+        for (const run of batch.runs()) live.add(run.id);
+      liveWorkers += live.size;
+      worktrees += owner.state.worktrees?.worktrees.length ?? 0;
+    }
+    return { liveWorkers, worktrees };
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
@@ -355,13 +370,8 @@ export class HostSnapshots {
     };
   }
 
-  projectSnapshot(
-    allEvents: boolean,
-    summary = false,
-  ): Pick<
-    Snapshot,
-    "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"
-  > {
+  /** The current project's own view, as its detail stream sends it. */
+  projectSnapshot(allEvents: boolean, summary = false): ProjectView {
     const views = new Map(
       [...this.ports.projects.current.state.batches.keys()].flatMap((batch) =>
         batch.runs().map((view) => [view.id, view] as const),
@@ -425,9 +435,7 @@ export class HostSnapshots {
   }
 
   currentSnapshot(allEvents = true, summaries = false): Snapshot {
-    const project = this.projectSnapshot(allEvents, summaries);
     const relayWorkers = this.ports.relay.workerSnapshot(summaries);
-    const session = this.ports.projects.current.state.conversations.current;
     const known = this.ports.knownProjects();
     const knownId = (path: string) => {
       const id = known.find((entry) => entry.path === path)?.id;
@@ -435,7 +443,6 @@ export class HostSnapshots {
     };
     const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
     return {
-      ...project,
       customAgents: this.ports.relay.summaries() ?? [],
       customAgentError: this.ports.relay.error,
       ...(summaries
@@ -452,12 +459,6 @@ export class HostSnapshots {
         chromium: process.versions.chrome ?? null,
         node: process.versions.node,
       },
-      ...(this.ports.projects.current.state.gitState
-        ? { gitReadiness: this.ports.projects.current.state.gitState }
-        : {}),
-      chat: this.ports.relaySelected()
-        ? this.ports.relay.snapshot(summaries)
-        : chatSnapshot(session),
       chats: [
         ...this.ports.relay.snapshots(summaries),
         ...this.ports.projects
@@ -472,7 +473,9 @@ export class HostSnapshots {
           ),
       ],
       workers: [
-        ...this.ports.projects.current.state.conversations.workers.keys(),
+        ...this.ports.projects
+          .all()
+          .flatMap((owner) => [...owner.state.conversations.workers.keys()]),
         ...(relayWorkers?.runs.map((run) => run.record.id) ?? []),
       ],
       orchestration: { ...this.ports.orchestration() },
@@ -494,9 +497,6 @@ export class HostSnapshots {
       database: this.ports.database()?.path ?? null,
       databaseError: this.ports.databaseError(),
       databaseEpoch: this.ports.projects.databaseEpoch,
-      projectInstanceId: this.ports.projects.current.state.workspace
-        ? this.ports.projects.current.id
-        : null,
       openProjects: this.ports.projects.all().flatMap((owner) =>
         owner.key && owner.state.workspace
           ? [
@@ -510,7 +510,6 @@ export class HostSnapshots {
                   session.run ? [session.run.id] : [],
                 ),
                 workerIds: owner.state.history.map((run) => run.record.id),
-                // Every project, the selected one too: windows show projects without selecting.
                 workerSummaries: this.ports.projects.run(
                   owner,
                   () => this.projectSnapshot(false, true).runs,
@@ -540,8 +539,8 @@ export class HostSnapshots {
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
       maxParallel: this.ports.config()?.maxParallel ?? 4,
       turnTimeout: this.ports.config()?.turnTimeout ?? "30m",
-      runs: [...project.runs, ...(relayWorkers?.runs ?? [])],
-      liveIds: [...project.liveIds, ...(relayWorkers?.liveIds ?? [])],
+      runs: relayWorkers?.runs ?? [],
+      liveIds: relayWorkers?.liveIds ?? [],
       active: this.ports.active(),
       warnings: [
         ...this.ports.projects.current.state.warnings,
@@ -552,7 +551,7 @@ export class HostSnapshots {
             ]
           : []),
       ],
-      events: [...project.events, ...(relayWorkers?.events ?? [])],
+      events: relayWorkers?.events ?? [],
       polling: this.ports.poller.snapshot(),
       prompts: promptStates(
         this.ports.config()?.prompts ?? DEFAULT_PROMPT_TEMPLATES,

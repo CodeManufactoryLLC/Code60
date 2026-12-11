@@ -4,20 +4,19 @@ import {
   type DesktopRun,
   encodeSnapshotRead,
   encodeSnapshotUpdate,
+  type OrchestrationChat,
   RunDeltaEncoder,
   type Snapshot,
 } from "../bridge/index.js";
 import { SnapshotStore } from "./desktop-snapshot.js";
 
-const frame = (revision: number, directory = "/a"): Snapshot =>
+const frame = (revision: number): Snapshot =>
   ({
     revision,
-    directory,
     database: "/db",
     events: [],
     runs: [],
     chats: [],
-    chat: { run: null, events: [] },
   }) as unknown as Snapshot;
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -61,7 +60,7 @@ const withEvents = (snapshot: Snapshot, revisions: number[]): Snapshot => ({
           at: "2026-11-02T12:00:00.000Z",
         },
       })),
-    } as unknown as Snapshot["chat"],
+    } as unknown as OrchestrationChat,
   ],
 });
 describe("snapshot startup lifecycle", () => {
@@ -198,9 +197,8 @@ describe("snapshot startup lifecycle", () => {
     const store = new SnapshotStore();
     store.accept(frame(1));
     const first = store.snapshot();
-    store.accept(frame(2, "/b"));
-    store.accept(frame(3, "/a"));
-    expect(store.snapshot()?.snapshot.directory).toBe(first?.snapshot.directory);
+    store.accept(frame(2));
+    store.accept(frame(3));
     // The backend's project does not move the window's project generation; the shown one does.
     expect(store.snapshot()?.projectGeneration).toBe(first?.projectGeneration);
     expect(store.snapshot()?.databaseGeneration).toBe(first?.databaseGeneration);
@@ -209,7 +207,7 @@ describe("snapshot startup lifecycle", () => {
     expect(store.snapshot()?.databaseGeneration).toBe((first?.databaseGeneration ?? 0) + 2);
     expect(store.snapshot()?.projectGeneration).toBe((first?.projectGeneration ?? 0) + 2);
     const latest = store.snapshot();
-    store.accept(frame(2, "/stale"));
+    store.accept(frame(2));
     expect(store.snapshot()).toBe(latest);
   });
   it("subscribes first and publishes the buffered revision merge atomically", async () => {
@@ -280,8 +278,8 @@ describe("snapshot startup lifecycle", () => {
   });
   it("replaces bounded Relay worker windows independently of project and event revisions", () => {
     const store = new SnapshotStore();
-    const relayFrame = (revision: number, texts: string[], directory = "/a"): Snapshot => ({
-      ...frame(revision, directory),
+    const relayFrame = (revision: number, texts: string[]): Snapshot => ({
+      ...frame(revision),
       runs: [
         {
           record: { id: "relay-worker" } as Snapshot["runs"][number]["record"],
@@ -304,7 +302,7 @@ describe("snapshot startup lifecycle", () => {
     store.accept(relayFrame(100, ["old", "recent"]));
     store.accept(relayFrame(101, ["recent"]));
     expect(store.snapshot()?.events["relay-worker"]).toHaveLength(1);
-    store.accept(relayFrame(102, ["recent", "new"], "/b"));
+    store.accept(relayFrame(102, ["recent", "new"]));
     expect(store.snapshot()?.events["relay-worker"]).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ text: "recent" }),

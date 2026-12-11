@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { DesktopRun, OrchestrationChat, Snapshot } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
 import { chatEventKey } from "./chats.js";
@@ -26,7 +26,34 @@ import {
   typefaces,
 } from "./typography.js";
 
-const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
+/**
+ * An app snapshot as these tests describe it: with the chat a window shows and the shown
+ * project's folder, which `wire` drops before the update, as the backend no longer sends them.
+ */
+type Fixture = Snapshot & {
+  chat: OrchestrationChat;
+  directory: string | null;
+  worktrees: null;
+  files: null;
+};
+const wire = (fixture: Fixture): Snapshot => {
+  const {
+    chat: _chat,
+    directory: _directory,
+    worktrees: _worktrees,
+    files: _files,
+    ...rest
+  } = fixture;
+  return rest;
+};
+/** The chat each state's update showed, which `eventsOf` reads. */
+const shownBy = new WeakMap<DesktopState, OrchestrationChat>();
+const apply = (state: DesktopState | undefined, update: Fixture) => {
+  const next = applyUpdate(state, wire(update));
+  shownBy.set(next, update.chat);
+  return next;
+};
+const snapshot = (revision: number, directory = "/repo"): Fixture => ({
   versions: {
     code60: "0.0.0-test",
     databaseSchema: 3,
@@ -70,9 +97,11 @@ const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
 });
 /** The events of the chat the update reports, as the shown view reads them. */
 /** A snapshot that lists its chat among `chats`, as the backend's always do. */
-const listed = (value: Snapshot): Snapshot => ({ ...value, chats: [value.chat] });
-const eventsOf = (state: DesktopState) =>
-  state.chatEventsByRun[chatEventKey(state.snapshot.chat)] ?? [];
+const listed = (value: Fixture): Fixture => ({ ...value, chats: [value.chat] });
+const eventsOf = (state: DesktopState) => {
+  const chat = shownBy.get(state);
+  return chat ? (state.chatEventsByRun[chatEventKey(chat)] ?? []) : [];
+};
 const entry = (revision: number, text: string) => ({
   revision,
   event: { runId: "r1", at: "t", type: "message" as const, text },
@@ -83,15 +112,15 @@ it("retains submitted project-chat evidence separately when saved run IDs repeat
     ...snapshot(1).chat,
     kind: "project" as const,
     projectId,
-    run: { id: "r1" } as NonNullable<Snapshot["chat"]["run"]>,
+    run: { id: "r1" } as NonNullable<OrchestrationChat["run"]>,
     events: [entry(1, text)],
   });
   const a = makeChat("project-a", "A reply");
   const b = makeChat("project-b", "B reply");
-  const state = applyUpdate(undefined, { ...snapshot(1), chat: a, chats: [a, b] });
+  const state = apply(undefined, { ...snapshot(1), chat: a, chats: [a, b] });
   expect(state.chatEventsByRun["project-a:r1"]).toMatchObject([{ text: "A reply" }]);
   expect(state.chatEventsByRun["project-b:r1"]).toMatchObject([{ text: "B reply" }]);
-  const changed = applyUpdate(state, {
+  const changed = apply(state, {
     ...snapshot(2),
     chat: { ...b, events: [] },
     chats: [
@@ -148,29 +177,27 @@ describe("desktop stream state", () => {
       };
       initial.chat = chat;
       initial.chats = [chat];
-      const first = applyUpdate(undefined, initial);
-      const summary: Snapshot = {
+      const first = apply(undefined, initial);
+      const summary: Fixture = {
         ...initial,
         revision: 11,
         summaryOnly: true,
         chat: { ...chat, rewindRevision: 1, events: [] },
       };
       summary.chats = [summary.chat];
-      const rewound = applyUpdate(first, summary);
+      const rewound = apply(first, summary);
       expect(eventsOf(rewound)).toEqual([]);
       expect(rewound.chatEventRevisions?.r1).toBe(-1);
-      const detail: Snapshot = {
+      const detail: Fixture = {
         ...summary,
         revision: 12,
         chat: { ...summary.chat, events: [entry(2, "surviving prefix")] },
       };
       delete detail.summaryOnly;
       detail.chats = [detail.chat];
-      const restored = applyUpdate(rewound, detail);
+      const restored = apply(rewound, detail);
       expect(eventsOf(restored)).toEqual([entry(2, "surviving prefix").event]);
-      expect(eventsOf(applyUpdate(restored, { ...detail, revision: 13 }))).toEqual(
-        eventsOf(restored),
-      );
+      expect(eventsOf(apply(restored, { ...detail, revision: 13 }))).toEqual(eventsOf(restored));
     },
   );
   it("merges background chat events once and preserves them when selecting another chat", () => {
@@ -192,7 +219,7 @@ describe("desktop stream state", () => {
     const second = makeChat("r2");
     initial.chat = first;
     initial.chats = [first, second];
-    const state = applyUpdate(undefined, initial);
+    const state = apply(undefined, initial);
     const next = snapshot(3, "/another-project");
     next.chat = second;
     next.chats = [
@@ -204,18 +231,18 @@ describe("desktop stream state", () => {
         ],
       },
     ];
-    const merged = applyUpdate(state, next);
+    const merged = apply(state, next);
     expect(merged.chatEventsByRun.r1).toEqual([entry(2, "background").event]);
     expect(eventsOf(merged).map((event) => ("text" in event ? event.text : ""))).toEqual([
       "selected",
     ]);
     const selected = { ...next, revision: 4, chat: first };
-    const switched = applyUpdate(merged, selected);
+    const switched = apply(merged, selected);
     expect(eventsOf(switched)).toEqual([entry(2, "background").event]);
     expect(switched.chatEventsByRun.r2).toHaveLength(1);
-    expect(applyUpdate(undefined, next).chatEventsByRun).toEqual(merged.chatEventsByRun);
+    expect(apply(undefined, next).chatEventsByRun).toEqual(merged.chatEventsByRun);
     const replaced = { ...selected, revision: 5, chats: [second], chat: second };
-    expect(applyUpdate(switched, replaced).chatEventsByRun.r1).toBeUndefined();
+    expect(apply(switched, replaced).chatEventsByRun.r1).toBeUndefined();
   });
 
   it("retains orchestration messages across project changes, deduplicates reloads, and resets for replacement sessions", () => {
@@ -235,28 +262,26 @@ describe("desktop stream state", () => {
       event: { type: "message" as const, runId, at: "t", text },
     });
     initial.chat.events = [event(2, "one")];
-    const first = applyUpdate(undefined, listed(initial));
+    const first = apply(undefined, listed(initial));
     const switched = snapshot(3, "/other-project");
     switched.chat.run = initial.chat.run;
     switched.chat.events = [event(2, "one"), event(3, "two")];
-    const next = applyUpdate(first, listed(switched));
+    const next = apply(first, listed(switched));
     expect(eventsOf(next).map((entry) => (entry.type === "message" ? entry.text : ""))).toEqual([
       "one",
       "two",
     ]);
-    expect(applyUpdate(next, listed(switched))).toBe(next);
+    expect(apply(next, listed(switched))).toBe(next);
     const reloaded = {
       ...switched,
       chat: { ...switched.chat, events: [event(2, "one"), event(3, "two")] },
     };
-    expect(eventsOf(applyUpdate(undefined, listed(reloaded)))).toEqual(eventsOf(next));
+    expect(eventsOf(apply(undefined, listed(reloaded)))).toEqual(eventsOf(next));
     const replaced = snapshot(4);
     if (!initial.chat.run) throw new Error("Missing initial chat fixture");
     replaced.chat.run = { ...initial.chat.run, id: "chat-2" };
     replaced.chat.events = [event(3, "old"), event(4, "fresh", "chat-2")];
-    expect(eventsOf(applyUpdate(next, listed(replaced)))).toEqual([
-      event(4, "fresh", "chat-2").event,
-    ]);
+    expect(eventsOf(apply(next, listed(replaced)))).toEqual([event(4, "fresh", "chat-2").event]);
   });
   it("requires a saved, available orchestrator for splash entry", () => {
     const current = snapshot(1);
@@ -521,9 +546,9 @@ describe("desktop stream state", () => {
   });
   it("keeps only Relay workers' events from app snapshots; a project's come from its details", () => {
     const relay = { record: { id: "r1" }, relay: { targetId: "t" } } as unknown as DesktopRun;
-    let state = applyUpdate(undefined, { ...snapshot(5), events: [entry(1, "a"), entry(4, "b")] });
+    let state = apply(undefined, { ...snapshot(5), events: [entry(1, "a"), entry(4, "b")] });
     expect(state.events.r1).toBeUndefined();
-    state = applyUpdate(state, {
+    state = apply(state, {
       ...snapshot(7),
       runs: [relay],
       events: [entry(4, "b"), entry(6, "c")],
@@ -532,13 +557,13 @@ describe("desktop stream state", () => {
       "b",
       "c",
     ]);
-    expect(applyUpdate(state, snapshot(5))).toBe(state);
-    expect(applyUpdate(state, snapshot(7))).toBe(state);
+    expect(apply(state, snapshot(5))).toBe(state);
+    expect(apply(state, snapshot(7))).toBe(state);
   });
 
   it("clears transcripts when switching workspaces", () => {
-    const state = applyUpdate(undefined, { ...snapshot(2), events: [entry(1, "private")] });
-    expect(applyUpdate(state, snapshot(3, "/other")).events).toEqual({});
+    const state = apply(undefined, { ...snapshot(2), events: [entry(1, "private")] });
+    expect(apply(state, snapshot(3, "/other")).events).toEqual({});
   });
 
   it("joins message chunks and updates tools without creating duplicate cards", () => {

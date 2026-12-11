@@ -5,7 +5,7 @@ import { useFiles } from "./files.js";
 import { ProjectScope, useProjectScope } from "./project-scope.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { sessionPanelId } from "./session-panel.js";
-import type { DesktopState } from "./snapshot-state.js";
+import type { ShownSnapshot, ShownState } from "./shown-view.js";
 import { initialTabs, type PageId } from "./tabs.js";
 import { useTranscripts } from "./transcripts.js";
 
@@ -24,12 +24,12 @@ const snapshot = {
   database: "/db",
   directory: "/project",
   databaseEpoch: 1,
-  projectInstanceId: "project",
+  projectId: "project",
   openProjects: [{ id: "project", path: "/project", workerIds: ["worker"] }],
   chat: { kind: "project", projectId: "project", plans: [] },
   runs: [{ record: { id: "worker", status: "finished" } }],
   liveIds: [],
-} as unknown as Snapshot;
+} as unknown as ShownSnapshot;
 let scope: ProjectScope;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,7 +50,7 @@ beforeEach(() => {
 function Probe({ active, pending, splash }: { active: PageId; pending: boolean; splash: boolean }) {
   const workspace = useProjectWorkspace({
     api,
-    state: { snapshot, events: {}, projectGeneration: 1 } as DesktopState,
+    state: { snapshot, events: {}, projectGeneration: 1 } as unknown as ShownState,
     tabs: { ...initialTabs, active },
     splash,
     navigationPending: pending,
@@ -120,7 +120,7 @@ function ReviewProbe({
         },
         events: {},
         projectGeneration: 1,
-      } as unknown as DesktopState,
+      } as unknown as unknown as ShownState,
       tabs: { ...initialTabs, active: "chat" },
       splash: false,
       navigationPending: false,
@@ -240,7 +240,7 @@ function WorkerProbe({
         },
         events: {},
         projectGeneration: 1,
-      } as unknown as DesktopState,
+      } as unknown as unknown as ShownState,
       tabs: { ...initialTabs, active: "chat" },
       splash: false,
       navigationPending: false,

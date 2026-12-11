@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, FileDirectory, FileSnapshot, Snapshot } from "../bridge/index.js";
 import { type FileBrowser, FilesPage, fileTreeItems, useFiles } from "./files.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const context = { project: "/project", root: "/project", directories: [""], preview: "a.ts" };
 const files: FileSnapshot = {
@@ -16,7 +17,7 @@ function Probe({
   active,
   capture,
 }: {
-  snapshot: Snapshot;
+  snapshot: ShownSnapshot;
   preview: string | null;
   active: boolean;
   capture(browser: FileBrowser): void;
@@ -31,7 +32,7 @@ function read(current: FileSnapshot, preview: string | null, active = true, proj
     directory: project,
     files: current,
     polling: { sources: [] },
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   renderToStaticMarkup(
     <Probe
       snapshot={snapshot}

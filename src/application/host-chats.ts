@@ -97,8 +97,6 @@ export interface HostChatsPorts {
   readonly orchestration: OrchestrationProvider;
   orchestrationAutoApproval(): boolean;
   /** True while the Relay view, not a project, is selected. */
-  relaySelected(): boolean;
-  setRelaySelected(value: boolean): void;
   activePrompts(): PromptTemplates;
   revision(): number;
   /** Advances and returns the snapshot revision. */
@@ -401,12 +399,10 @@ export class HostChats {
     // Application-wide: every open project's chat is synchronized, and a restart applies to
     // the caller's project or, outside a scope, the one shown.
     const current = this.ports.projects.scopeOrSelected;
+    // A window loads a chat's history when it opens the chat.
     for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
-        this.syncProjectChat(
-          restart && owner === current,
-          !this.ports.relaySelected() && owner === this.ports.projects.selected,
-        ),
+        this.syncProjectChat(restart && owner === current, false),
       );
   }
 
@@ -1150,7 +1146,6 @@ export class HostChats {
 
   async customAgent(value: unknown) {
     const response = await this.ports.relay.manage(value);
-    if (response.conversationId) this.ports.setRelaySelected(true);
     this.ports.changed();
     return response;
   }
@@ -1206,8 +1201,6 @@ export class HostChats {
         }
       }
       return this.ports.relay.action(request).then((result) => {
-        // Select only once Relay accepted the action, so a rejected request changes nothing.
-        if (request.type === "select") this.ports.setRelaySelected(true);
         this.ports.changed();
         return result;
       });
@@ -1279,15 +1272,6 @@ export class HostChats {
       if (request.type === "open") {
         // An archived chat stays read-only history until it is restored.
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
-        await this.loadChatHistory(session).catch(() => {
-          session.chatError =
-            "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-        });
-        session.selectedAt = Date.now();
-        await this.saveChat(session);
-      } else if (request.type === "select") {
-        if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
-        this.ports.projects.current.state.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {
           session.chatError =
             "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
@@ -1367,15 +1351,7 @@ export class HostChats {
       }
       this.ports.changed();
     });
-    if (request.type !== "select" && request.type !== "new") return action;
-    // Switch the visible project and leave Relay only after the chat action succeeded.
-    return action.then((result) => {
-      if (target.closed) return result;
-      this.ports.projects.select(target);
-      this.ports.setRelaySelected(false);
-      this.ports.changed(target.id);
-      return result;
-    });
+    return action;
   }
 
   titleChat(session: ChatSession): void {

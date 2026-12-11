@@ -32,7 +32,6 @@ export interface HostKnowledgePorts {
   agentSetup: AgentSetup;
   closing(): boolean;
   /** True while the Relay view, not a project, is selected. */
-  relaySelected(): boolean;
   /** The open project instance that owns a chat, if any. */
   chatOwner(id: string): ProjectOwner | undefined;
   database(): ProjectDatabase | undefined;
@@ -158,7 +157,6 @@ export class HostKnowledge {
     const projects: Record<string, unknown>[] = [];
     const conversations: Record<string, unknown>[] = [];
     const sessions: Record<string, unknown>[] = [];
-    const relay = this.ports.relay.snapshot(true);
     for (const applicationChat of this.ports.relay.snapshots(true) ?? [])
       conversations.push({
         id: applicationChat.conversationId,
@@ -167,8 +165,6 @@ export class HostKnowledge {
         title: applicationChat.title,
         status: applicationChat.run?.status ?? "disconnected",
         historical: false,
-        selected:
-          this.ports.relaySelected() && relay?.conversationId === applicationChat.conversationId,
       });
     for (const owner of this.ports.projects.all()) {
       const state = owner.state;
@@ -192,10 +188,6 @@ export class HostKnowledge {
           archived: session.archived,
           status: session.run.status,
           historical: session.restored || !session.chat,
-          selected:
-            !this.ports.relaySelected() &&
-            owner === this.ports.projects.selected &&
-            session === state.conversations.current,
         });
       }
       if (!workspace) continue;
@@ -301,9 +293,6 @@ export class HostKnowledge {
       selectedProjectId: this.ports.projects.selected.state.workspace
         ? this.ports.projects.selected.id
         : null,
-      selectedConversationId: this.ports.relaySelected()
-        ? (relay?.conversationId ?? null)
-        : (this.ports.projects.selected.state.conversations.current.run?.id ?? null),
       projects,
       conversations,
       sessions,

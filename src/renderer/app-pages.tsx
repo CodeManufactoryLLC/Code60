@@ -284,7 +284,7 @@ export function AppPages(props: AppPagesProps) {
         api={api}
         active={!splash && tabs.active === "github"}
         contextKey={projectsKey}
-        selectedProjectId={snapshot?.projectInstanceId ?? null}
+        selectedProjectId={snapshot?.projectId ?? null}
         pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),
@@ -690,7 +690,7 @@ export function AppPages(props: AppPagesProps) {
           api={api}
           active={tabs.active === "logs"}
           project={directory ?? null}
-          projectId={snapshot?.projectInstanceId ?? null}
+          projectId={snapshot?.projectId ?? null}
           lines={lines}
           density={density}
           fit={fit}
@@ -804,8 +804,8 @@ export function AppPages(props: AppPagesProps) {
           key={scope.viewKey}
           api={api}
           project={
-            snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
-              ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+            snapshot?.projectId && snapshot.databaseEpoch !== undefined
+              ? { projectId: snapshot.projectId, databaseEpoch: snapshot.databaseEpoch }
               : undefined
           }
           directory={directory ?? null}

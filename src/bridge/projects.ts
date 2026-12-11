@@ -3,7 +3,7 @@ import { parseValue } from "../contracts/index.js";
 
 const projectActionSchema = z.strictObject({
   /** `index-chats` lists a known project's saved chats, by its stored ID, without loading it. */
-  type: z.enum(["select", "close", "remove", "stop-folder", "index-chats"]),
+  type: z.enum(["close", "remove", "stop-folder", "index-chats"]),
   projectId: z.string().uuid(),
 });
 export type ProjectAction = z.infer<typeof projectActionSchema>;

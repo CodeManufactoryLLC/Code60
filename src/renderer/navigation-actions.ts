@@ -4,10 +4,16 @@ import type {
   DesktopRun,
   OpenProject,
   OrchestrationChat,
-  OrchestrationChatAction,
   ProjectAction,
 } from "../bridge/index.js";
-import { canOpenChat, conversationId, openedChat, relayChatKey, shownChatKey } from "./chats.js";
+import {
+  type ChatRequest,
+  canOpenChat,
+  conversationId,
+  openedChat,
+  relayChatKey,
+  shownChatKey,
+} from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
@@ -86,7 +92,7 @@ export function createNavigationActions(
       status(false, "", false);
     }
   }
-  const chatAction = (request: OrchestrationChatAction, options?: NavigationOptions) => {
+  const chatAction = (request: ChatRequest, options?: NavigationOptions) => {
     const stayOnPage = options?.stayOnPage === true;
     const before = read();
     const relay = before.chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
@@ -104,7 +110,7 @@ export function createNavigationActions(
     // A chat opens in this window without moving any selection in the backend: a project chat
     // loads its history first, and Relay's chats have nothing to load.
     const opened =
-      request.type === "select"
+      request.type === "show"
         ? before.chats.find(
             (chat) => (chat.kind === "relay" || chat.projectId) && canOpenChat(chat, request.id),
           )
@@ -113,7 +119,8 @@ export function createNavigationActions(
     let created: ShownChat;
     return run(
       async () => {
-        if (opened && request.type === "select") {
+        if (request.type === "show") {
+          if (!opened) throw new Error("This chat can no longer be opened");
           if (opened.kind !== "relay" && opened.projectId)
             await before.api.orchestrationChatAction({
               type: "open",
@@ -130,7 +137,7 @@ export function createNavigationActions(
           read().selectWorker(undefined, null);
           if (relayId) reveal({ kind: "conversation", id: relayId });
           if (!stayOnPage) read().onPage("chat");
-        } else if (request.type === "select" || request.type === "new") {
+        } else if (request.type === "show" || request.type === "new") {
           const projectId =
             request.type === "new"
               ? request.projectId
@@ -138,22 +145,22 @@ export function createNavigationActions(
           read().selectWorker(undefined, projectId ?? null);
           // A new chat that has no run yet is the one the backend reports.
           read().showChat?.(opened ? shownChatKey(opened) : created);
-          if (request.type === "select") reveal({ kind: "conversation", id: request.id });
+          if (request.type === "show") reveal({ kind: "conversation", id: request.id });
           if (!stayOnPage) read().onPage("chat");
         }
       },
       false,
       () => {
-        if (request.type === "select")
+        if (request.type === "show")
           return read().chats.some((chat) => canOpenChat(chat, request.id));
         if (request.type === "new" && request.projectId)
           return read().projects.some((project) => project.id === request.projectId);
         return true;
       },
-      request.type !== "select",
+      request.type !== "show",
       stayOnPage
         ? undefined
-        : request.type === "select"
+        : request.type === "show"
           ? { kind: "conversation", id: request.id }
           : request.type === "new"
             ? { kind: "new-conversation" }
@@ -193,7 +200,7 @@ export function createNavigationActions(
         return true;
       case "conversation":
         if (context.chats.some((chat) => canOpenChat(chat, target.id)))
-          return chatAction({ type: "select", id: target.id }, options);
+          return chatAction({ type: "show", id: target.id }, options);
         if (!pending && context.runs.some((run) => run.record.id === target.id)) {
           const worker = context.runs.find((run) => run.record.id === target.id);
           if (!worker?.relay && !context.database) return false;

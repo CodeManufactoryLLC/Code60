@@ -7,6 +7,7 @@ import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationTitle, isSelectedConversation } from "./chats.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import type { SpecChat } from "./plugins/index.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 export type SpecChatContext = Pick<
   AppPagesProps,
@@ -25,7 +26,7 @@ const isSpecChat = (chat: OrchestrationChat | undefined, projectId: string) =>
  * listed. For `specId` undefined, a chat started from New spec that has not created its spec yet.
  */
 export function specChatFor(
-  snapshot: Pick<Snapshot, "chat" | "chats"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat" | "chats"> | undefined,
   projectId: string,
   specId: string | undefined,
 ): OrchestrationChat | undefined {
@@ -37,7 +38,7 @@ export function specChatFor(
 
 /** The current chat's spec when it is a spec chat of the project: its id, or "new" before it has one. */
 export function currentSpecChat(
-  snapshot: Pick<Snapshot, "chat"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat"> | undefined,
   projectId: string,
 ): string | null {
   const chat = snapshot?.chat;
@@ -52,7 +53,7 @@ export function currentSpecChat(
  */
 export function specChatReady(
   chat: OrchestrationChat | undefined,
-  snapshot: Pick<Snapshot, "chat"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat"> | undefined,
 ): boolean {
   const run = chat?.run;
   return (
@@ -131,7 +132,7 @@ function SpecChatBar({
     if (!active || selected || !chatId || asked.current === chatId) return;
     asked.current = chatId;
     void navigation
-      .chatAction({ type: "select", id: chatId }, { stayOnPage: true })
+      .chatAction({ type: "show", id: chatId }, { stayOnPage: true })
       .then((opened) => setFailed(!opened));
   }, [active, selected, chatId, navigation]);
 
@@ -173,7 +174,7 @@ function SpecChatBar({
         selectionPending={selectionPending}
         compact
         events={state?.chatEventsByRun[chatEventKey(chat)] ?? []}
-        request={chat.projectId === snapshot.projectInstanceId ? project.chatRequest : undefined}
+        request={chat.projectId === snapshot.projectId ? project.chatRequest : undefined}
         database={project.scope.database}
         commands={snapshot.commands ?? []}
         runs={snapshot.runs}

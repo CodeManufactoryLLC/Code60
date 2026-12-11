@@ -195,18 +195,21 @@ async function openApp(page: Page, id: "specs" | "factory") {
   await dismissToasts(page);
 }
 
-/** Runs one plugin call from the page, the way the plugin's own page would. */
+/** Runs one plugin call in the demo project, the way the plugin's own page would. */
 async function pluginCall(page: Page, plugin: string, method: string, input: object) {
   return page.evaluate(
-    async ([plugin, method, input]) => {
+    async ([plugin, method, input, project]) => {
       const snapshot = await window.code60.snapshot();
+      const projectId = snapshot.openProjects?.find((entry) =>
+        entry.path.endsWith(`/${project}`),
+      )?.id;
       return window.code60.pluginCall(plugin, method, {
-        projectId: snapshot.projectInstanceId,
+        projectId,
         databaseEpoch: snapshot.databaseEpoch,
         ...input,
       } as never);
     },
-    [plugin, method, input] as const,
+    [plugin, method, input, DEMO_PROJECT] as const,
   );
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OrchestrationChat, Snapshot } from "../src/bridge/index.js";
+import type { OrchestrationChat } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -14,6 +14,7 @@ vi.mock("react", async (original) => {
 });
 
 import { ChatPage } from "../src/renderer/chat-page.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import {
   currentSpecChat,
   newSpecChat,
@@ -126,7 +127,7 @@ describe("finding a spec's chat", () => {
   });
 });
 
-function context(snapshot: Partial<Snapshot>, opened = true) {
+function context(snapshot: Partial<ShownSnapshot>, opened = true) {
   const api = { orchestrationChatAction: vi.fn(async () => undefined) };
   const navigation = {
     pending: false,
@@ -216,7 +217,7 @@ describe("the chat bar", () => {
     let tree = bar(value, specId);
     expect(text(tree.find((node) => node.type === "p"))).toBe("Opening the spec's chat…");
     expect(navigation.chatAction).toHaveBeenCalledWith(
-      { type: "select", id: "run-bound" },
+      { type: "show", id: "run-bound" },
       { stayOnPage: true },
     );
     await settle();
@@ -232,7 +233,7 @@ describe("the chat bar", () => {
   });
 
   it("shows the spec's chat once it is current", () => {
-    const { value } = context({ chat: bound, chats: [bound], projectInstanceId: projectId });
+    const { value } = context({ chat: bound, chats: [bound], projectId: projectId });
     const page = bar(value, specId).find((node) => node.type === ChatPage)?.props;
     expect(page).toMatchObject({ compact: true, database: "db", active: true });
     handler(page, "onCopied")();

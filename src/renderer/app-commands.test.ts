@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
 import { appCommands } from "./app-commands.js";
 import type { useAppPreferences } from "./app-preferences.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { initialTabs } from "./tabs.js";
 
 function makeContext(
-  snapshot: Partial<Snapshot> | undefined,
+  snapshot: Partial<ShownSnapshot> | undefined,
   { database = "/data/default.sqlite" as string | null, busy = false } = {},
 ) {
   const connection = {
@@ -33,7 +34,7 @@ function makeContext(
     connection,
     attempt: async () => true,
     notify: () => {},
-    snapshot: snapshot as Snapshot | undefined,
+    snapshot: snapshot as ShownSnapshot | undefined,
     database,
     directory: "/work/project-1",
     run: undefined,
@@ -45,7 +46,7 @@ function makeContext(
   return { commands, connection, find };
 }
 
-const recent = [{ path: "/work/api" }, { path: "/work/web app" }] as Snapshot["projects"];
+const recent = [{ path: "/work/api" }, { path: "/work/web app" }] as ShownSnapshot["projects"];
 
 describe("appCommands project and database commands", () => {
   it("opens the folder tree directly, even while runs are active", () => {

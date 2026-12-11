@@ -484,6 +484,22 @@ export interface Versions {
   onnxRuntime?: { name: string; version: string | null; execution: string };
 }
 
+/** One project's own view: what its detail stream sends to a window showing it. */
+export interface ProjectView {
+  directory: string | null;
+  runs: DesktopRun[];
+  events: SequencedEvent[];
+  liveIds: string[];
+  files: FileSnapshot | null;
+  worktrees: WorktreeListing | null;
+  reviews?: import("./reviews.js").ReviewSummary[];
+  gitReadiness?: import("./git-setup.js").GitReadiness;
+}
+
+/**
+ * What every window shares: application state, Relay's chats and workers, and summaries of every
+ * project. A project's own runs, files and reviews come from its detail stream (`ProjectView`).
+ */
 export interface Snapshot {
   customAgentError?: string | undefined;
   customAgents?: import("./custom-agents.js").CustomAgentSummary[];
@@ -494,16 +510,12 @@ export interface Snapshot {
   openProjects?: import("./projects.js").OpenProject[];
   /** Every project the database knows, loaded or not, with its stored ID. */
   knownProjects?: import("./projects.js").KnownProject[];
-  projectInstanceId?: string | null;
   databaseEpoch?: number;
-  gitReadiness?: import("./git-setup.js").GitReadiness;
-  reviews?: import("./reviews.js").ReviewSummary[];
   agentSetup?: AgentSetupSnapshot;
   modelDefaults?: import("./model-defaults.js").ModelDefaultsRecord;
   /** Providers the person turned Code Mode off for. */
   codeModeOff?: import("./code-mode-settings.js").CodeModeOff;
   versions: Versions;
-  chat: OrchestrationChat;
   chats: OrchestrationChat[];
   orchestration: OrchestrationProvider;
   revision: number;
@@ -521,18 +533,18 @@ export interface Snapshot {
   plugins?: Record<import("../contracts/index.js").PluginId, boolean>;
   /** One counter per plugin, bumped after each of its writes so open views reload. */
   pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
-  directory: string | null;
   agents: string[];
   defaultAgent: string;
   maxParallel: number;
   turnTimeout: string;
+  /** Relay's workers; a project's workers come from its detail stream and `workerSummaries`. */
   runs: DesktopRun[];
+  /** Relay's workers that are running. */
   liveIds: string[];
   active: boolean;
   warnings: string[];
+  /** Relay's workers' events. */
   events: SequencedEvent[];
-  worktrees: WorktreeListing | null;
-  files: FileSnapshot | null;
   polling: Polling;
   prompts: PromptTemplateState[];
   /** Runs dispatched by the orchestration chat this launch. */
@@ -822,9 +834,10 @@ export interface ApplicationClient {
   appSummary?(): Promise<Snapshot>;
   /** Resolves false when the native picker is cancelled. */
   connectDatabase(mode: DatabaseMode, databaseEpoch?: number): Promise<boolean>;
-  /** Resolves false when the native picker is cancelled. */
-  chooseFolder(databaseEpoch?: number): Promise<boolean>;
-  openProject(path: string, databaseEpoch?: number): Promise<void>;
+  /** Resolves to the opened project's runtime ID, or null when the native picker is cancelled. */
+  chooseFolder(databaseEpoch?: number): Promise<string | null>;
+  /** Resolves to the opened project's runtime ID. */
+  openProject(path: string, databaseEpoch?: number): Promise<string>;
   removeProject(path: string, databaseEpoch?: number): Promise<void>;
   /** Asks for confirmation first; resolves false when declined. */
   clearProjects(databaseEpoch?: number): Promise<boolean>;
@@ -1042,7 +1055,6 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     /** Starts a spec chat: for the spec `id`, or for a spec the chat will create. */
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
   }),
-  z.strictObject({ type: z.literal("select"), id: configurationIdSchema }),
   /**
    * Reads a chat's history and marks it recently shown, loading its project when needed,
    * without changing what is shown.

@@ -211,12 +211,11 @@ const projectRuns = (id: string) => `project:${id}`;
 const projectIds = (id: string) => `ids:${id}`;
 
 function snapshotInput(snapshot: Snapshot): RunDeltaInput {
-  const selected = snapshot.projectInstanceId ?? "";
   const projects = snapshot.openProjects ?? [];
   return {
     lists: [
-      // Relay workers are application-owned; every other run belongs to the selected project.
-      { name: RUNS, runs: snapshot.runs, scope: (run) => (run.relay ? "relay" : selected) },
+      // The app's own runs are Relay's workers; a project's runs are listed by project.
+      { name: RUNS, runs: snapshot.runs, scope: () => "relay" },
       ...projects.flatMap((project) =>
         project.workerSummaries
           ? [

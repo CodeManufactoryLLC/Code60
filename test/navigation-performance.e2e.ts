@@ -357,9 +357,9 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     await expect
       .poll(
         async () =>
-          (await page.evaluate(() => window.code60.snapshot())).runs.filter((run) =>
-            run.record.id.startsWith("seed-"),
-          ).length,
+          ((await page.evaluate(() => window.code60.snapshot())).openProjects ?? [])
+            .flatMap((project) => project.workerSummaries ?? [])
+            .filter((run) => run.record.id.startsWith("seed-")).length,
         { timeout: NAVIGATION_SETTLE_BUDGET_MS },
       )
       .toBe(SEEDED_RUNS);

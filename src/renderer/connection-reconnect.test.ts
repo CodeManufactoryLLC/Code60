@@ -13,6 +13,7 @@ import { emptyFileTabs } from "./file-tabs.js";
 import { useKnowledgeNavigation, useKnowledgePanel } from "./knowledge-report.js";
 import { useRelayFiles } from "./relay-files.js";
 import { useScopedDetails } from "./scoped-details.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { applyUpdate } from "./snapshot-state.js";
 
 type Slot = {
@@ -155,7 +156,7 @@ const baseSnapshot = {
   revision: 10,
   database: "/db",
   databaseEpoch: 1,
-  projectInstanceId: projectId,
+  projectId,
   directory: "/repo",
   runs: [],
   events: [],
@@ -291,7 +292,17 @@ describe("renderer SSE reconnect recovery (#374)", () => {
 
     const setRoot = vi.fn();
     const render = () =>
-      renderHook(() => useRelayFiles(api, baseSnapshot, "workspace", true, true, null, setRoot));
+      renderHook(() =>
+        useRelayFiles(
+          api,
+          baseSnapshot as unknown as ShownSnapshot,
+          "workspace",
+          true,
+          true,
+          null,
+          setRoot,
+        ),
+      );
 
     render();
     await vi.waitFor(() => {

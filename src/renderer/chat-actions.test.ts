@@ -17,10 +17,10 @@ describe("separate chat action owners", () => {
     const pending = deferred();
     const api = { orchestrationChatAction: vi.fn(() => pending.promise) };
     const owner = new OrchestratorActions(api, "db/chat", true);
-    const request = { type: "select", id: "chat-a" } as const;
+    const request = { type: "archive", id: "chat-a" } as const;
     const result = owner.action(request);
-    expect(owner.snapshot().pending).toBe("select");
-    expect(await owner.action({ type: "select", id: "chat-b" })).toBe(false);
+    expect(owner.snapshot().pending).toBe("archive");
+    expect(await owner.action({ type: "archive", id: "chat-b" })).toBe(false);
     expect(api.orchestrationChatAction).toHaveBeenCalledExactlyOnceWith(request);
     pending.reject(new Error("Retry selection."));
     expect(await result).toBe(false);
@@ -29,10 +29,10 @@ describe("separate chat action owners", () => {
   it("does not send disconnected or disposed conversations", async () => {
     const api = { orchestrationChatAction: vi.fn(async () => undefined) };
     const disconnected = new OrchestratorActions(api, "none", false);
-    expect(await disconnected.action({ type: "select", id: "chat" })).toBe(false);
+    expect(await disconnected.action({ type: "archive", id: "chat" })).toBe(false);
     const disposed = new OrchestratorActions(api, "db/chat", true);
     disposed.dispose();
-    expect(await disposed.action({ type: "select", id: "chat" })).toBe(false);
+    expect(await disposed.action({ type: "archive", id: "chat" })).toBe(false);
     expect(api.orchestrationChatAction).not.toHaveBeenCalled();
   });
   it("restores a request only from a successful current Undo result, not a declined confirmation", async () => {
@@ -67,10 +67,10 @@ describe("separate chat action owners", () => {
         .mockResolvedValue(undefined),
     };
     const owner = new OrchestratorActions(api, "db/chat-a", true);
-    const stale = owner.action({ type: "select", id: "chat-a" });
+    const stale = owner.action({ type: "archive", id: "chat-a" });
     owner.dispose();
     owner.activate();
-    expect(await owner.action({ type: "select", id: "chat-b" })).toBe(true);
+    expect(await owner.action({ type: "archive", id: "chat-b" })).toBe(true);
     pending.reject(new Error("Old failure"));
     expect(await stale).toBe(false);
     expect(owner.snapshot()).toEqual({ pending: null, error: "" });

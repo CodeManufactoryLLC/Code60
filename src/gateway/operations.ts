@@ -249,15 +249,16 @@ export function applicationOperations(
       if (!controller.connected) throw new Error("Connect to a database first");
       const picked = await interactions.pickFolder();
       controller.assertDatabaseRequest(epoch);
-      if (!picked) return false;
+      if (!picked) return null;
       if (picked.disableAutoApprove) await controller.providers.disableAutoApproval();
-      await controller.open(picked.path, epoch);
+      const projectId = await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
-      return true;
+      return projectId;
     },
     project: async ({ request: path, databaseEpoch }) => {
-      await controller.openProject(path, databaseEpoch);
+      const projectId = await controller.openProject(path, databaseEpoch);
       interactions.rememberFolderParent(path);
+      return projectId;
     },
     "project-action": (action) => controller.projectAction(action),
     "project-remove": ({ request: path, databaseEpoch }) =>

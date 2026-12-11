@@ -220,7 +220,8 @@ export function FactoryPage({
   onOpenProject,
 }: {
   api: FactoryApi;
-  snapshot: Snapshot;
+  /** The app snapshot, with the project this window shows. */
+  snapshot: Snapshot & { projectId: string | null };
   onOpenProject(): void;
 }) {
   const [chosen, setChosen] = useState<string>();
@@ -229,7 +230,7 @@ export function FactoryPage({
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
+  const current = snapshot.projectId ? `open:${snapshot.projectId}` : undefined;
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const path = project?.path;
