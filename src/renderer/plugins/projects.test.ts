@@ -86,7 +86,7 @@ describe("plugin project filter", () => {
     });
     expect(filter?.props).toMatchObject({ labelText: "Project", inline: true, value: "" });
     expect(filter?.props.className).toBe("filter");
-    const options = (filter?.props.children as [Option, Option[]]).flat();
+    const options = ((filter?.props.children ?? []) as [Option, Option[]]).flat();
     expect(options.map((option) => [option.props.value, option.props.text])).toEqual([
       ["", "All projects"],
       [uuid(1), "app"],
