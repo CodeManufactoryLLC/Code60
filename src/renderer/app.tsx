@@ -108,6 +108,8 @@ export function App({
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
+  // The project this window showed last, which Relay's chats keep showing.
+  const lastProject = useRef<string>(undefined);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -116,8 +118,10 @@ export function App({
       detailWorkerId,
       !isNavigationHome(tabs.active) && !projectNavigationPending.current,
       shownChatKey,
+      lastProject.current,
     ),
     shownChatKey,
+    lastProject,
   );
   const snapshot = state?.snapshot;
   // Settings → Plugins: navigation reads plugin states while this render builds it.

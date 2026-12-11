@@ -39,12 +39,15 @@ export async function prepareFileNavigation(
 ): Promise<Snapshot | null> {
   if (!scope.directory) throw new Error("Open a project to browse files.");
   const latest = await api.snapshot();
-  // A delayed read must not navigate a different project or database.
+  // A delayed read must not navigate a project that closed since, or another database.
+  const open = latest.openProjects?.find((project) =>
+    scope.projectInstanceId
+      ? project.id === scope.projectInstanceId
+      : project.path === scope.directory,
+  );
   if (
     latest.database !== scope.database ||
-    latest.directory !== scope.directory ||
-    (scope.projectInstanceId !== undefined &&
-      latest.projectInstanceId !== scope.projectInstanceId) ||
+    open?.path !== scope.directory ||
     (scope.databaseEpoch !== undefined && latest.databaseEpoch !== scope.databaseEpoch)
   )
     return null;

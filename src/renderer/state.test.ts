@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { DesktopRun, Snapshot } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
+import { chatEventKey } from "./chats.js";
 import { sessionRows } from "./session-presentation.js";
-import { applyUpdate, hasOrchestrationProvider } from "./snapshot-state.js";
+import { applyUpdate, type DesktopState, hasOrchestrationProvider } from "./snapshot-state.js";
 import {
   parseFitColumns,
   parseRowDensity,
@@ -67,6 +68,11 @@ const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
   prompts: [],
   workers: [],
 });
+/** The events of the chat the update reports, as the shown view reads them. */
+/** A snapshot that lists its chat among `chats`, as the backend's always do. */
+const listed = (value: Snapshot): Snapshot => ({ ...value, chats: [value.chat] });
+const eventsOf = (state: DesktopState) =>
+  state.chatEventsByRun[chatEventKey(state.snapshot.chat)] ?? [];
 const entry = (revision: number, text: string) => ({
   revision,
   event: { runId: "r1", at: "t", type: "message" as const, text },
@@ -93,7 +99,7 @@ it("retains submitted project-chat evidence separately when saved run IDs repeat
       { ...b, events: [] },
     ],
   });
-  expect(changed.chatEvents).toMatchObject([{ text: "B reply" }]);
+  expect(eventsOf(changed)).toMatchObject([{ text: "B reply" }]);
   expect(changed.chatEventsByRun["project-a:r1"]).toMatchObject([{ text: "A reply" }]);
 });
 
@@ -151,7 +157,7 @@ describe("desktop stream state", () => {
       };
       summary.chats = [summary.chat];
       const rewound = applyUpdate(first, summary);
-      expect(rewound.chatEvents).toEqual([]);
+      expect(eventsOf(rewound)).toEqual([]);
       expect(rewound.chatEventRevisions?.r1).toBe(-1);
       const detail: Snapshot = {
         ...summary,
@@ -161,9 +167,9 @@ describe("desktop stream state", () => {
       delete detail.summaryOnly;
       detail.chats = [detail.chat];
       const restored = applyUpdate(rewound, detail);
-      expect(restored.chatEvents).toEqual([entry(2, "surviving prefix").event]);
-      expect(applyUpdate(restored, { ...detail, revision: 13 }).chatEvents).toEqual(
-        restored.chatEvents,
+      expect(eventsOf(restored)).toEqual([entry(2, "surviving prefix").event]);
+      expect(eventsOf(applyUpdate(restored, { ...detail, revision: 13 }))).toEqual(
+        eventsOf(restored),
       );
     },
   );
@@ -200,12 +206,12 @@ describe("desktop stream state", () => {
     ];
     const merged = applyUpdate(state, next);
     expect(merged.chatEventsByRun.r1).toEqual([entry(2, "background").event]);
-    expect(merged.chatEvents.map((event) => ("text" in event ? event.text : ""))).toEqual([
+    expect(eventsOf(merged).map((event) => ("text" in event ? event.text : ""))).toEqual([
       "selected",
     ]);
     const selected = { ...next, revision: 4, chat: first };
     const switched = applyUpdate(merged, selected);
-    expect(switched.chatEvents).toEqual([entry(2, "background").event]);
+    expect(eventsOf(switched)).toEqual([entry(2, "background").event]);
     expect(switched.chatEventsByRun.r2).toHaveLength(1);
     expect(applyUpdate(undefined, next).chatEventsByRun).toEqual(merged.chatEventsByRun);
     const replaced = { ...selected, revision: 5, chats: [second], chat: second };
@@ -229,26 +235,28 @@ describe("desktop stream state", () => {
       event: { type: "message" as const, runId, at: "t", text },
     });
     initial.chat.events = [event(2, "one")];
-    const first = applyUpdate(undefined, initial);
+    const first = applyUpdate(undefined, listed(initial));
     const switched = snapshot(3, "/other-project");
     switched.chat.run = initial.chat.run;
     switched.chat.events = [event(2, "one"), event(3, "two")];
-    const next = applyUpdate(first, switched);
-    expect(next.chatEvents.map((entry) => (entry.type === "message" ? entry.text : ""))).toEqual([
+    const next = applyUpdate(first, listed(switched));
+    expect(eventsOf(next).map((entry) => (entry.type === "message" ? entry.text : ""))).toEqual([
       "one",
       "two",
     ]);
-    expect(applyUpdate(next, switched)).toBe(next);
+    expect(applyUpdate(next, listed(switched))).toBe(next);
     const reloaded = {
       ...switched,
       chat: { ...switched.chat, events: [event(2, "one"), event(3, "two")] },
     };
-    expect(applyUpdate(undefined, reloaded).chatEvents).toEqual(next.chatEvents);
+    expect(eventsOf(applyUpdate(undefined, listed(reloaded)))).toEqual(eventsOf(next));
     const replaced = snapshot(4);
     if (!initial.chat.run) throw new Error("Missing initial chat fixture");
     replaced.chat.run = { ...initial.chat.run, id: "chat-2" };
     replaced.chat.events = [event(3, "old"), event(4, "fresh", "chat-2")];
-    expect(applyUpdate(next, replaced).chatEvents).toEqual([event(4, "fresh", "chat-2").event]);
+    expect(eventsOf(applyUpdate(next, listed(replaced)))).toEqual([
+      event(4, "fresh", "chat-2").event,
+    ]);
   });
   it("requires a saved, available orchestrator for splash entry", () => {
     const current = snapshot(1);
@@ -511,11 +519,16 @@ describe("desktop stream state", () => {
     expect(textStyleProperties(preserveCase)["--heading-case"]).toBe("none");
     expect(applyCase("Agent ID", "none")).toBe("Agent ID");
   });
-  it("does not lose or duplicate events when a snapshot overlaps buffered updates", () => {
+  it("keeps only Relay workers' events from app snapshots; a project's come from its details", () => {
+    const relay = { record: { id: "r1" }, relay: { targetId: "t" } } as unknown as DesktopRun;
     let state = applyUpdate(undefined, { ...snapshot(5), events: [entry(1, "a"), entry(4, "b")] });
-    state = applyUpdate(state, { ...snapshot(7), events: [entry(4, "b"), entry(6, "c")] });
+    expect(state.events.r1).toBeUndefined();
+    state = applyUpdate(state, {
+      ...snapshot(7),
+      runs: [relay],
+      events: [entry(4, "b"), entry(6, "c")],
+    });
     expect(state.events.r1?.map((event) => event.type === "message" && event.text)).toEqual([
-      "a",
       "b",
       "c",
     ]);

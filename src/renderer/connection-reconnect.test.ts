@@ -256,7 +256,9 @@ describe("renderer SSE reconnect recovery (#374)", () => {
     // Post-recovery liveness: new detail frames from the reconnected stream update state.
     await vi.waitFor(() => {
       const latest = render();
-      expect(latest?.chatEvents.at(-1)).toMatchObject({ text: expect.stringMatching(/^msg-/) });
+      expect(latest?.chatEventsByRun["relay-run"]?.at(-1)).toMatchObject({
+        text: expect.stringMatching(/^msg-/),
+      });
     });
     expect(fail).not.toHaveBeenCalled();
   });

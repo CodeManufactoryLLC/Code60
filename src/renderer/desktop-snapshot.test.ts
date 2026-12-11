@@ -46,17 +46,23 @@ const delta = (revision: number, previousRevision: number): Snapshot => ({
   ...frame(revision),
   previousRevision,
 });
+/** A frame whose chat carries these revisions' events; chat events merge across frames. */
 const withEvents = (snapshot: Snapshot, revisions: number[]): Snapshot => ({
   ...snapshot,
-  events: revisions.map((revision) => ({
-    revision,
-    event: {
-      type: "message",
-      runId: "worker",
-      text: `Message ${revision}`,
-      at: "2026-11-02T12:00:00.000Z",
-    },
-  })),
+  chats: [
+    {
+      run: { id: "worker" },
+      events: revisions.map((revision) => ({
+        revision,
+        event: {
+          type: "message",
+          runId: "worker",
+          text: `Message ${revision}`,
+          at: "2026-11-02T12:00:00.000Z",
+        },
+      })),
+    } as unknown as Snapshot["chat"],
+  ],
 });
 describe("snapshot startup lifecycle", () => {
   it("uses summary reads for initial load and gap recovery without legacy snapshot reads", async () => {
@@ -80,7 +86,7 @@ describe("snapshot startup lifecycle", () => {
       sourceApi.push(withEvents(delta(revision, revision - 1), [revision]));
     sourceApi.initial.resolve(withEvents(frame(1), [1]));
     await sourceApi.initial.promise;
-    expect(store.snapshot()?.events.worker).toHaveLength(33);
+    expect(store.snapshot()?.chatEventsByRun.worker).toHaveLength(33);
     expect(sourceApi.read).toHaveBeenCalledTimes(1);
     stop();
   });
@@ -102,12 +108,9 @@ describe("snapshot startup lifecycle", () => {
     sourceApi.push(withEvents(delta(10_003, 10_002), [10_003]));
     fresh.resolve(withEvents(frame(10_002), [1, 5_000, 10_002]));
     await fresh.promise;
-    expect(store.snapshot()?.events.worker?.map((event) => "text" in event && event.text)).toEqual([
-      "Message 1",
-      "Message 5000",
-      "Message 10002",
-      "Message 10003",
-    ]);
+    expect(
+      store.snapshot()?.chatEventsByRun.worker?.map((event) => "text" in event && event.text),
+    ).toEqual(["Message 1", "Message 5000", "Message 10002", "Message 10003"]);
     expect(published).toHaveBeenCalledTimes(1);
     stop();
   });
@@ -126,7 +129,7 @@ describe("snapshot startup lifecycle", () => {
     expect(store.snapshot()?.snapshot.revision).toBe(1);
     fresh.resolve(withEvents(frame(5), [1, 3, 5]));
     await fresh.promise;
-    expect(store.snapshot()?.events.worker).toHaveLength(4);
+    expect(store.snapshot()?.chatEventsByRun.worker).toHaveLength(4);
     expect(store.snapshot()?.snapshot.revision).toBe(6);
     sourceApi.push(delta(4, 3));
     expect(sourceApi.read).toHaveBeenCalledTimes(2);
@@ -198,11 +201,13 @@ describe("snapshot startup lifecycle", () => {
     store.accept(frame(2, "/b"));
     store.accept(frame(3, "/a"));
     expect(store.snapshot()?.snapshot.directory).toBe(first?.snapshot.directory);
-    expect(store.snapshot()?.projectGeneration).toBe((first?.projectGeneration ?? 0) + 2);
+    // The backend's project does not move the window's project generation; the shown one does.
+    expect(store.snapshot()?.projectGeneration).toBe(first?.projectGeneration);
     expect(store.snapshot()?.databaseGeneration).toBe(first?.databaseGeneration);
     store.accept({ ...frame(4), database: "/other-db" });
     store.accept(frame(5));
     expect(store.snapshot()?.databaseGeneration).toBe((first?.databaseGeneration ?? 0) + 2);
+    expect(store.snapshot()?.projectGeneration).toBe((first?.projectGeneration ?? 0) + 2);
     const latest = store.snapshot();
     store.accept(frame(2, "/stale"));
     expect(store.snapshot()).toBe(latest);

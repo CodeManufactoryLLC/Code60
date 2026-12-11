@@ -1211,10 +1211,9 @@ describe("retained project runtimes", {
       );
     });
     expect(controller.snapshot().directory).toBe(b.path);
-    // The selected project's history is `runs`; repeating it would double every summary.
+    // The selected project lists its workers like any other: windows show projects themselves.
     const selected = controller.snapshot(false, true).openProjects?.find((o) => o.id === b.id);
-    expect(selected).toMatchObject({ workerIds: [] });
-    expect(selected).not.toHaveProperty("workerSummaries");
+    expect(selected).toMatchObject({ workerIds: [], workerSummaries: [] });
     expect(JSON.stringify(controller.snapshot(false, true))).not.toContain(
       "Not a summary transcript",
     );

@@ -3,7 +3,9 @@ import { type FileContext, parseFileContext, type Snapshot } from "../bridge/ind
 import { prepareFileNavigation, sameFileContext, showsProjectFiles } from "./file-navigation.js";
 
 const scope = { database: "/db", directory: "/project" };
-const snapshot = () => ({ ...scope, worktrees: null }) as Snapshot;
+const open = (id: string, path: string) => ({ openProjects: [{ id, path }] }) as Partial<Snapshot>;
+const snapshot = () =>
+  ({ database: scope.database, ...open("instance-a", "/project"), worktrees: null }) as Snapshot;
 describe("project-root file navigation", () => {
   it("matches validated file snapshots independently of object property order", () => {
     const context: FileContext = {
@@ -54,7 +56,7 @@ describe("project-root file navigation", () => {
     expect(api.poll).not.toHaveBeenCalled();
   });
   it("discards late navigation across project and database changes", async () => {
-    for (const changed of [{ directory: "/other" }, { database: "/other-db" }]) {
+    for (const changed of [open("instance-a", "/other"), { database: "/other-db" }]) {
       const api = { poll: vi.fn(), snapshot: vi.fn(async () => ({ ...snapshot(), ...changed })) };
       expect(await prepareFileNavigation(api, scope, "/private-chat")).toBeNull();
     }
@@ -73,11 +75,14 @@ describe("project-root file navigation", () => {
   });
   it("rejects a reopened project instance or database even when their paths are unchanged", async () => {
     const captured = { ...scope, projectInstanceId: "instance-a", databaseEpoch: 2 };
-    for (const changed of [{ projectInstanceId: "instance-b" }, { databaseEpoch: 3 }]) {
-      const api = { snapshot: vi.fn(async () => ({ ...snapshot(), ...captured, ...changed })) };
+    // The project is told apart by its open instance, not by which project the backend selected.
+    for (const changed of [open("instance-b", "/project"), { databaseEpoch: 3 }]) {
+      const api = {
+        snapshot: vi.fn(async () => ({ ...snapshot(), databaseEpoch: 2, ...changed })),
+      };
       expect(await prepareFileNavigation(api, captured)).toBeNull();
     }
-    const latest = { ...snapshot(), ...captured };
+    const latest = { ...snapshot(), databaseEpoch: 2 };
     expect(await prepareFileNavigation({ snapshot: async () => latest }, captured)).toBe(latest);
   });
 });

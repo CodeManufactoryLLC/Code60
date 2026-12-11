@@ -6,8 +6,14 @@ import {
   type OrchestrationChat,
   type Snapshot,
 } from "../bridge/index.js";
+import { chatEventKey } from "./chats.js";
 import { applyDetails, requestedDetails } from "./scoped-details.js";
-import { applyUpdate } from "./snapshot-state.js";
+import { shownView } from "./shown-view.js";
+import { applyUpdate, type DesktopState } from "./snapshot-state.js";
+
+/** The events of the chat the update reports, as the shown view reads them. */
+const eventsOf = (state: DesktopState | undefined) =>
+  state ? (state.chatEventsByRun[chatEventKey(state.snapshot.chat)] ?? []) : undefined;
 
 const projectId = "ecbf4965-efc3-48ea-bd30-02738cc2d2dc";
 const chat = {
@@ -28,6 +34,7 @@ const snapshot = {
   projectInstanceId: projectId,
   directory: "/a",
   runs: [],
+  liveIds: [],
   events: [],
   chat,
   chats: [chat],
@@ -77,7 +84,7 @@ it("keeps repeated saved conversation IDs and their detail overlays qualified by
   });
   expect(merged?.chatEventsByRun[`${projectId}:chat`]).toMatchObject([{ text: "A reply" }]);
   expect(merged?.chatEventsByRun[`${second.projectId}:chat`]).toMatchObject([{ text: "B reply" }]);
-  expect(merged?.chatEvents).toMatchObject([{ text: "A reply" }]);
+  expect(eventsOf(merged)).toMatchObject([{ text: "A reply" }]);
 });
 it("does not overlay a pre-Undo detail cache after the same project conversation rewinds", () => {
   const rewound = { ...chat, rewindRevision: 1 };
@@ -89,7 +96,7 @@ it("does not overlay a pre-Undo detail cache after the same project conversation
   });
   const old = detail();
   const result = applyDetails(state, { [detailScopeKey(old.scope)]: old });
-  expect(result?.chatEvents).toEqual([]);
+  expect(eventsOf(result)).toEqual([]);
   expect(result?.chatEventsByRun.chat).toEqual([]);
 });
 const relay = {
@@ -152,7 +159,6 @@ it("hydrates Relay history when provider startup failed without a run", () => {
     payload: { kind: "conversation", chat: { ...failed, history } },
   };
   const result = applyDetails(state, { [detailScopeKey(scope)]: frame });
-  expect(result?.snapshot.chat.history).toEqual(history);
   expect(result?.snapshot.chats[0]?.history).toEqual(history);
 });
 it("refreshes inactive worker metadata without letting cached detail frames rewind it", () => {
@@ -166,10 +172,11 @@ it("refreshes inactive worker metadata without letting cached detail frames rewi
     workerIds: ["background"],
     workerSummaries: [a],
   };
+  // The window shows the main project; the inactive one is open beside it.
   const initial = applyUpdate(undefined, {
     ...snapshot,
     summaryOnly: true,
-    openProjects: [inactive],
+    openProjects: [...(snapshot.openProjects ?? []), inactive],
   });
   const scope = { kind: "project" as const, projectId: inactive.id, databaseEpoch: 2 };
   const frame: DetailFrame = {
@@ -197,6 +204,7 @@ it("refreshes inactive worker metadata without letting cached detail frames rewi
     ...initial.snapshot,
     revision: 101,
     openProjects: [
+      ...(snapshot.openProjects ?? []),
       { ...inactive, workerIds: ["background", "new-worker"], workerSummaries: [complete, added] },
     ],
   });
@@ -307,9 +315,9 @@ it("does not let summary metadata advance a project detail fence or clear reques
     },
   };
   const frames = { [detailScopeKey(frame.scope)]: frame };
-  expect(state.projectViews?.[projectId]?.revision).toBe(-1);
+  expect(state.projectViews?.[projectId]?.revision ?? -1).toBe(-1);
   const advanced = applyUpdate(state, { ...snapshot, summaryOnly: true, revision: 200 });
-  const merged = applyDetails(advanced, frames);
+  const merged = shownView(applyDetails(advanced, frames), undefined);
   expect(merged?.events["project-worker"]).toMatchObject([{ text: "Project reply" }]);
   expect(merged?.snapshot.worktrees?.repository).toBe("/a");
   expect(merged?.snapshot.revision).toBe(200);
@@ -326,18 +334,15 @@ it("requests explicit selected project/conversation identities and never invents
   expect(
     requestedDetails({
       ...state,
-      snapshot: {
-        ...snapshot,
-        projectInstanceId: null,
-        chat: unbound,
-      },
+      // No open project to show, and a chat without its project's identity.
+      snapshot: { ...snapshot, openProjects: [], chat: unbound, chats: [unbound] },
     }),
   ).toEqual([]);
   const relay = { ...chat, kind: "relay", conversationId: "relay" } as OrchestrationChat;
   expect(
     requestedDetails({
       ...state,
-      snapshot: { ...snapshot, projectInstanceId: null, database: null, chat: relay },
+      snapshot: { ...snapshot, openProjects: [], database: null, chat: relay, chats: [relay] },
     }),
   ).toEqual([{ kind: "conversation", conversationId: "relay", generation: 1 }]);
 });
@@ -346,18 +351,23 @@ it("merges detail revisions independently of app revisions and refuses stale gen
   const frame = detail();
   const frames = { [detailScopeKey(frame.scope)]: frame };
   const merged = applyDetails(state, frames);
-  expect(merged?.chatEvents).toMatchObject([{ text: "A reply" }]);
+  expect(eventsOf(merged)).toMatchObject([{ text: "A reply" }]);
   expect(merged?.snapshot.revision).toBe(100);
   expect(
-    applyDetails({ ...state, snapshot: { ...snapshot, databaseEpoch: 3 } }, frames)?.chatEvents,
+    eventsOf(applyDetails({ ...state, snapshot: { ...snapshot, databaseEpoch: 3 } }, frames)),
   ).toEqual([]);
+  const replaced = { ...chat, generation: 2 };
   expect(
-    applyDetails({ ...state, snapshot: { ...snapshot, chat: { ...chat, generation: 2 } } }, frames)
-      ?.chatEvents,
+    eventsOf(
+      applyDetails(
+        { ...state, snapshot: { ...snapshot, chat: replaced, chats: [replaced] } },
+        frames,
+      ),
+    ),
   ).toEqual([]);
   expect(applyDetails(undefined, frames)).toBeUndefined();
   expect(
-    applyDetails(state, { [detailScopeKey(frame.scope)]: { ...frame, closed: true } })?.chatEvents,
+    eventsOf(applyDetails(state, { [detailScopeKey(frame.scope)]: { ...frame, closed: true } })),
   ).toEqual([]);
 });
 it("does not replace newer pushed conversation events with a cached pre-navigation detail", () => {
@@ -372,7 +382,7 @@ it("does not replace newer pushed conversation events with a cached pre-navigati
   };
   const state = applyUpdate(undefined, { ...snapshot, chat: newer, chats: [newer] });
   const frame = detail();
-  expect(applyDetails(state, { [detailScopeKey(frame.scope)]: frame })?.chatEvents).toMatchObject([
+  expect(eventsOf(applyDetails(state, { [detailScopeKey(frame.scope)]: frame }))).toMatchObject([
     { text: "New reply" },
   ]);
 });
@@ -388,7 +398,7 @@ it("retains inactive conversation details without changing selection and drops c
   const frames = { [detailScopeKey(frame.scope)]: frame };
   expect(applyDetails(state, frames)?.chatEventsByRun.chat).toMatchObject([{ text: "A reply" }]);
   expect(applyDetails(state, frames)?.snapshot.chat.run?.id).toBe("other-chat");
-  expect(applyDetails(state, frames)?.chatEvents).toEqual([]);
+  expect(eventsOf(applyDetails(state, frames))).toEqual([]);
   const closed = applyUpdate(state, {
     ...snapshot,
     revision: 101,
@@ -443,7 +453,7 @@ it("does not publish plan revisions ahead of the app's atomic selection/summary 
   ];
   const merged = applyDetails(state, { [detailScopeKey(frame.scope)]: frame });
   expect(merged?.snapshot.chat.plans).toEqual([]);
-  expect(merged?.chatEvents).toMatchObject([{ text: "A reply" }]);
+  expect(eventsOf(merged)).toMatchObject([{ text: "A reply" }]);
 });
 
 it("merges requested project details into only their owning retained view", () => {
@@ -473,7 +483,7 @@ it("merges requested project details into only their owning retained view", () =
     },
   };
   const frames = { [detailScopeKey(frame.scope)]: frame };
-  expect(applyDetails(state, frames)?.events["worker-a"]).toMatchObject([
+  expect(shownView(applyDetails(state, frames), undefined)?.events["worker-a"]).toMatchObject([
     { text: "A worker reply" },
   ]);
   const other = {

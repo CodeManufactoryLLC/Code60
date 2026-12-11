@@ -509,15 +509,11 @@ export class HostSnapshots {
                   session.run ? [session.run.id] : [],
                 ),
                 workerIds: owner.state.history.map((run) => run.record.id),
-                // `runs` already lists the selected project's history.
-                ...(owner === this.ports.projects.current
-                  ? {}
-                  : {
-                      workerSummaries: this.ports.projects.run(
-                        owner,
-                        () => this.projectSnapshot(false, true).runs,
-                      ),
-                    }),
+                // Every project, the selected one too: windows show projects without selecting.
+                workerSummaries: this.ports.projects.run(
+                  owner,
+                  () => this.projectSnapshot(false, true).runs,
+                ),
               },
             ]
           : [],
