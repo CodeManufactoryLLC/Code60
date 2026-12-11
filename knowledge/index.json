@@ -1648,8 +1648,8 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 92,
-      "bytes": 7622,
+      "lines": 93,
+      "bytes": 7633,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
