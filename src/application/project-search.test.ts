@@ -35,7 +35,7 @@ afterEach(async () => {
 async function project(name: string) {
   const path = join(root, name);
   await mkdir(path, { recursive: true });
-  return { path, openedAt: "2026-01-01" };
+  return { path, openedAt: "2026-01-01", id: `id-${path}` };
 }
 const reader: SearchEvidenceReader = async (_project, _query, _files, _signal, add) => {
   add({
@@ -132,7 +132,7 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
 
   it("uses bounded context for natural-language questions and keeps partial results usable", async () => {
     const a = await project("a");
-    const missing = { path: join(root, "missing"), openedAt: "" };
+    const missing = { path: join(root, "missing"), openedAt: "", id: "id-missing" };
     const input = request({ query: "What is the purpose?" });
     const read: SearchEvidenceReader = async (_p, _q, _f, _s, add, issue) => {
       issue("One transcript is corrupt");

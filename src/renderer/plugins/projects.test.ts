@@ -27,9 +27,9 @@ describe("plugin project picker", () => {
     const projects = pluginProjects(
       [open(uuid(1), "/a"), open(uuid(2), "/b", true)],
       [
-        { path: "/c", openedAt: "2026-12-03T00:00:00.000Z" },
-        { path: "/a", openedAt: "2026-12-02T00:00:00.000Z" },
-        { path: "/c", openedAt: "2026-12-01T00:00:00.000Z" },
+        { path: "/c", openedAt: "2026-12-03T00:00:00.000Z", id: "id/c" },
+        { path: "/a", openedAt: "2026-12-02T00:00:00.000Z", id: "id/a" },
+        { path: "/c", openedAt: "2026-12-01T00:00:00.000Z", id: "id/c" },
       ],
     );
     expect(projects).toEqual([
@@ -42,12 +42,15 @@ describe("plugin project picker", () => {
   it("selects the chosen project, then the active one, then the first", () => {
     const projects = pluginProjects(
       [open(uuid(1), "/a"), open(uuid(2), "/b", true)],
-      [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z" }],
+      [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z", id: "id/c" }],
     );
     expect(selectedPluginProject(projects, `open:${uuid(1)}`)?.path).toBe("/a");
     expect(selectedPluginProject(projects, "recent:/c")?.path).toBe("/c");
     expect(selectedPluginProject(projects, "recent:/gone")?.path).toBe("/b");
-    const recentOnly = pluginProjects([], [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z" }]);
+    const recentOnly = pluginProjects(
+      [],
+      [{ path: "/c", openedAt: "2026-12-03T00:00:00.000Z", id: "id/c" }],
+    );
     expect(selectedPluginProject(recentOnly, undefined)?.path).toBe("/c");
     expect(selectedPluginProject([], undefined)).toBeUndefined();
     expect(pluginProjectIdentity(projects[0], 4)).toEqual({ projectId: uuid(1), databaseEpoch: 4 });

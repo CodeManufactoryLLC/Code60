@@ -115,6 +115,8 @@ const databases = new Map<
   string,
   {
     entries: Map<string, string>;
+    /** Stored project IDs, minted on first read like schema 8 does on insert. */
+    ids: Map<string, string>;
     configurations: RunConfiguration[];
     prompts: Partial<PromptTemplates>;
     commands: Command[];
@@ -145,6 +147,7 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
     if (!create) throw new Error(`Database not found: ${path}`);
     data = {
       entries: new Map(),
+      ids: new Map(),
       configurations: [],
       prompts: {},
       commands: [],
@@ -155,13 +158,18 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
   }
   const shared = data;
   let open = true;
+  const idOf = (project: string) => {
+    const id = shared.ids.get(project) ?? randomUUID();
+    shared.ids.set(project, id);
+    return id;
+  };
   return {
     path,
-    all: () => [...shared.entries].map(([path, openedAt]) => ({ path, openedAt })),
+    all: () => [...shared.entries].map(([path, openedAt]) => ({ path, openedAt, id: idOf(path) })),
     list: () => {
       if (!open) throw new Error("closed");
       return [...shared.entries]
-        .map(([project, openedAt]) => ({ path: project, openedAt }))
+        .map(([project, openedAt]) => ({ path: project, openedAt, id: idOf(project) }))
         .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
     },
     record: (project, openedAt) => {
@@ -171,9 +179,11 @@ const openDatabase = vi.fn((path: string, create: boolean): ProjectDatabase => {
     },
     remove: (project) => {
       shared.entries.delete(project);
+      shared.ids.delete(project);
     },
     clear: () => {
       shared.entries.clear();
+      shared.ids.clear();
     },
     configurations: () => structuredClone(shared.configurations),
     commands: () => structuredClone(shared.commands).sort((a, b) => a.name.localeCompare(b.name)),
@@ -620,6 +630,40 @@ async function configureMcp(version = "first") {
 describe("retained project runtimes", {
   timeout: JOURNEY_BUDGET_MS,
 }, () => {
+  it("lists every known project with its stored ID and accepts that ID in requests", async () => {
+    await prepareRelay();
+    const a = await project("known-a");
+    await project("known-b");
+    const known = (path: string) =>
+      controller.snapshot().knownProjects?.find((entry) => entry.path === path);
+    const stored = known(a.path)?.id as string;
+    expect(stored).toMatch(/^[0-9a-f-]{36}$/);
+    expect(stored).not.toBe(a.id);
+    expect(known(a.path)?.instanceId).toBe(a.id);
+    expect(controller.snapshot().openProjects?.find((entry) => entry.id === a.id)?.knownId).toBe(
+      stored,
+    );
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const byStored = { project: a.path, projectId: stored, databaseEpoch: epoch };
+    expect(await controller.git.checkGit(byStored)).toEqual(
+      await controller.git.checkGit({ ...byStored, projectId: a.id }),
+    );
+    // Closing keeps the project known, without a runtime; requests by its ID wait for it.
+    await controller.projectAction({ type: "close", projectId: a.id });
+    expect(known(a.path)).toEqual({ path: a.path, openedAt: expect.any(String), id: stored });
+    await expect(controller.git.checkGit(byStored)).rejects.toThrow("Open this project");
+    await controller.open(a.path);
+    const reopened = known(a.path);
+    expect(reopened?.id).toBe(stored);
+    expect(reopened?.instanceId).not.toBe(a.id);
+    // Forgetting deletes the stored ID; adding the folder again mints a new one.
+    await controller.projectAction({ type: "remove", projectId: reopened?.instanceId as string });
+    expect(known(a.path)).toBeUndefined();
+    await expect(controller.git.checkGit(byStored)).rejects.toThrow("no longer open");
+    await controller.open(a.path);
+    expect(known(a.path)?.id).not.toBe(stored);
+  });
+
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {
     await prepareRelay();
     const a = await project("restart-a");
@@ -639,6 +683,9 @@ describe("retained project runtimes", {
     await controller.projectAction({ type: "close", projectId: closed.id });
     const database = controller.snapshot().database as string;
     const before = controller.snapshot().projects;
+    const stored = (snapshot: ReturnType<typeof controller.snapshot>) =>
+      snapshot.knownProjects?.map(({ id, path }) => ({ id, path }));
+    const knownBefore = stored(controller.snapshot());
     const starts = agents.specs.length;
     const readHistory = vi.spyOn(ChatStore.prototype, "readHistory");
     try {
@@ -649,6 +696,8 @@ describe("retained project runtimes", {
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(a.id);
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(b.id);
       expect(restored.projects).toEqual(before); // Startup is not a new human open.
+      // Stored IDs outlive the runtimes: the restored instances are new, the projects are not.
+      expect(stored(restored)).toEqual(knownBefore);
       expect(restored.chats.find((entry) => entry.run?.id === id)).toMatchObject({
         title: "Saved title",
         restored: true,
@@ -1858,6 +1907,14 @@ describe("retained project runtimes", {
     });
     expect(later).toMatchObject({ name: "Later", status: "ready" });
     expect(await taskList(recent)).toEqual([later]);
+    // So it is by its stored ID, which needs no runtime.
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
+    expect(stored?.instanceId).toBeUndefined();
+    const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
+    expect(await taskList(byStored)).toEqual([later]);
+    await expect(tasks("list", { ...byStored, databaseEpoch: epoch + 1 })).rejects.toThrow(
+      /instance changed/,
+    );
     await expect(
       tasks("list", {
         projectPath: join(b.path, "elsewhere"),

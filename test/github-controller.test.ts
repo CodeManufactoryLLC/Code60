@@ -277,10 +277,18 @@ it("refuses an identity that is not a currently open project without asking GitH
       databaseEpoch: databaseEpoch + 1,
     }),
   ).rejects.toThrow(refused);
+  const storedId = (instanceId: string) =>
+    controller.snapshot().knownProjects?.find((entry) => entry.instanceId === instanceId)
+      ?.id as string;
+  const stored = storedId(widgets.id);
   await controller.projectAction({ type: "close", projectId: widgets.id });
   await expect(
     controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch }),
   ).rejects.toThrow(refused);
+  // A stored ID names a known project, but only an open one is read.
+  await expect(
+    controller.githubPage.githubOverview({ projectId: stored, databaseEpoch }),
+  ).rejects.toThrow("Open this project");
   expect(github.requests).toEqual([]);
   expect((await controller.githubPage.githubRepositories()).repositories).toEqual([]);
   // Still live: a project opened afterwards is listed and readable.
@@ -289,6 +297,15 @@ it("refuses an identity that is not a currently open project without asking GitH
   expect(
     (await controller.githubPage.githubOverview({ projectId: reopened.id, databaseEpoch })).state,
   ).toBe("ready");
+  // An open project is read by its stored ID as well (SEC-4.5.8).
+  expect(
+    (
+      await controller.githubPage.githubOverview({
+        projectId: storedId(reopened.id),
+        databaseEpoch,
+      })
+    ).repository,
+  ).toEqual({ owner: "acme", name: "widgets" });
 });
 
 it("discards a read whose project closes or whose database is replaced before it answers", async () => {
