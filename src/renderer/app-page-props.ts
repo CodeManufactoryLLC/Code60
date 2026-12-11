@@ -56,6 +56,7 @@ export interface AppPagesProps {
   onDraftWorkflow(
     draft: import("./workflow-template-form.js").WorkflowDraftRequest["draft"],
     created: import("./workflow-template-form.js").WorkflowDraftRequest["created"],
+    project: import("./workflow-template-form.js").WorkflowDraftRequest["project"],
   ): void;
   chatHistoryOpen: boolean;
   onChatHistoryOpenChange(open: boolean): void;
