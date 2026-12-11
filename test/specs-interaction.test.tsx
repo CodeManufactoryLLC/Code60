@@ -7,6 +7,7 @@ import {
   type Snapshot,
   type Spec,
   type SpecList,
+  type WorkflowRecord,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -26,8 +27,10 @@ import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api
 import {
   NewSpec,
   type SpecChatStatus,
+  type SpecRunControls,
   SpecsPage,
   SpecView,
+  type SpecWorkflows,
 } from "../src/renderer/plugins/specs/specs-page.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -117,6 +120,7 @@ function setup(
   snapshotFields: Partial<Snapshot> = {},
   chat?: ReturnType<typeof chatPort>,
   focus?: { project: string; specId: string },
+  workflows?: SpecWorkflows,
 ) {
   const api = {
     list: vi.fn(async (): Promise<SpecList> => ({ specs: [summary(first), summary(second)] })),
@@ -140,7 +144,15 @@ function setup(
   const render = () => {
     tree = elements(
       harness().render(() =>
-        SpecsPage({ api: api as SpecsApi, snapshot, active: true, focus, onOpenProject, chat }),
+        SpecsPage({
+          api: api as SpecsApi,
+          snapshot,
+          active: true,
+          focus,
+          onOpenProject,
+          chat,
+          workflows,
+        }),
       ),
     );
     return tree;
@@ -225,6 +237,77 @@ describe("Specs page", () => {
     await page.load();
     expect(page.api.list).toHaveBeenCalledWith({ projectId: other, databaseEpoch: 3 });
     expect(page.api.list).not.toHaveBeenCalledWith(identity);
+  });
+
+  it("runs an approved plan in the spec's own project, not the one open in the app (#613)", async () => {
+    const at = "2026-12-06T12:00:00.000Z";
+    const runnable: Spec = {
+      ...first,
+      plan: {
+        stages: [
+          {
+            name: "Build",
+            tasks: [
+              {
+                id: "T1",
+                title: "List waiting runs",
+                lane: "Lane A",
+                requirementIds: ["REQ-1.1"],
+                needs: [],
+                details: "",
+              },
+            ],
+          },
+        ],
+      },
+      steps: {
+        intent: { status: "approved", approvedAt: at },
+        requirements: { status: "approved", approvedAt: at },
+        design: { status: "approved", approvedAt: at },
+        plan: { status: "approved", approvedAt: at },
+      },
+    };
+    const other = "01900000-0000-4000-8000-000000000021";
+    const workflows = {
+      open: vi.fn(),
+      start: vi.fn<SpecWorkflows["start"]>(),
+    };
+    const page = setup(
+      {
+        list: vi.fn(async (): Promise<SpecList> => ({ specs: [summary(runnable)] })),
+        get: vi.fn(async () => runnable),
+        linkRun: vi.fn(async () => runnable),
+      },
+      true,
+      {
+        projectInstanceId: other,
+        openProjects: [
+          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
+          { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
+        ],
+      },
+      undefined,
+      { project: `open:${projectId}`, specId: runnable.id },
+      workflows,
+    );
+    await page.load();
+    const run = page.find(SpecView)?.run as SpecRunControls | undefined;
+    expect(run).toBeDefined();
+    invoke(run?.start);
+    expect(workflows.start).toHaveBeenCalledWith(
+      expect.objectContaining({ name: runnable.title }),
+      expect.any(Function),
+      identity,
+    );
+    // The spec records the workflow that started, in its own project.
+    const workflowId = "33333333-3333-4333-8333-333333333333";
+    await workflows.start.mock.calls[0]?.[1]({ id: workflowId } as WorkflowRecord);
+    expect(page.api.linkRun).toHaveBeenCalledWith({
+      ...identity,
+      id: runnable.id,
+      revision: runnable.revision,
+      workflowId,
+    });
   });
 
   it("approves the open step at the revision the person saw", async () => {
