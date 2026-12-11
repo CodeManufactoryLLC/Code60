@@ -17,7 +17,12 @@ afterEach(async () => {
     directories.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
   );
 });
-async function fixture(relay = false, script?: TurnScript) {
+/** Relay starts when setup finishes; provider changes wait until its start settles. */
+async function relayIdle(controller: ApplicationHost) {
+  await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+}
+
+async function fixture(relay = true, script?: TurnScript) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-setup-controller-"));
   directories.push(dir);
   const agents = new FakeAgents(script);
@@ -233,7 +238,7 @@ it.runIf(sqliteAvailable())(
   "enforces enabled membership in manual dispatch, saved configurations and authenticated worker tools",
   async () => {
     let working = false;
-    const { dir, controller, agents, identity, attempt } = await fixture(false, () =>
+    const { dir, controller, agents, identity, attempt } = await fixture(true, () =>
       working ? "hang" : "end_turn",
     );
     await controller.providers.beginAgentSetup({ mode: "primary" });
@@ -242,13 +247,34 @@ it.runIf(sqliteAvailable())(
     await controller.connect(join(dir, "projects.sqlite"), true);
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.open(dir);
+    const shown = () => ({
+      projectId: controller.snapshot().projectInstanceId as string,
+      databaseEpoch: controller.snapshot().databaseEpoch as number,
+    });
     const request = { agents: ["codex"], allow: [], allowAll: false };
-    await expect(controller.runs.start(request)).rejects.toThrow("unknown agent");
+    await expect(controller.runs.start({ ...request, ...shown() })).rejects.toThrow(
+      "unknown agent",
+    );
     await expect(
-      controller.library.saveConfiguration({ name: "Unverified", settings: request }),
+      controller.library.saveConfiguration(
+        { name: "Unverified", settings: request },
+        shown().databaseEpoch,
+      ),
     ).rejects.toThrow("not enabled");
     expect(controller.snapshot().runs).toEqual([]);
-    const server = agents.specs.find((spec) => spec.mcpServers)?.mcpServers?.[0];
+    // A project chat, given a person's task, holds the worker tools.
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
+    await vi.waitFor(() => {
+      expect(controller.snapshot().chat.kind).toBe("project");
+      expect(controller.snapshot().chat.run?.status).toBe("idle");
+    });
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: controller.snapshot().chat.run?.id as string,
+      text: "Human task",
+    });
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    const server = agents.specs.findLast((spec) => spec.mcpServers)?.mcpServers?.[0];
     if (!server || !("env" in server)) throw new Error("Missing chat gateway");
     const env = Object.fromEntries(server.env.map((item) => [item.name, item.value]));
     const call = async (name: string, args = {}) => {
@@ -326,6 +352,7 @@ it("publishes management eligibility, saves membership changes and preserves it 
   await attempt("codex");
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toContain("setup");
   await controller.providers.finishAgentSetup(identity());
+  await relayIdle(controller);
   expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
   const defaults = {
     version: 1 as const,
@@ -337,7 +364,9 @@ it("publishes management eligibility, saves membership changes and preserves it 
   await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   expect(controller.snapshot().orchestration).toMatchObject({ provider: "codex", allowAll: false });
   expect(controller.snapshot().agents).toEqual(["claude", "codex"]);
-  expect(agents.specs).toHaveLength(probeCount);
+  // Changing the primary restarts Relay on it and probes nothing.
+  await relayIdle(controller);
+  expect(agents.specs.slice(probeCount).map((spec) => spec.name)).toEqual(["codex"]);
   await controller.providers.providerAction({ type: "disconnect", provider: "claude" });
   expect(await preferences.agentSetup?.()).toMatchObject({ primary: "codex", enabled: ["codex"] });
   const restored = create();
@@ -352,6 +381,7 @@ it("disconnects the only provider, keeps model defaults, and reconnects through 
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await controller.providers.finishAgentSetup(identity());
+  await relayIdle(controller);
   const defaults = {
     version: 1 as const,
     providers: { claude: { worker: [{ configId: "model", value: "saved", name: "Saved" }] } },
@@ -394,6 +424,7 @@ it("rejects duplicate queued management requests and retains state when persiste
   await attempt("claude");
   await attempt("codex");
   await controller.providers.finishAgentSetup(identity());
+  await relayIdle(controller);
   const save = vi
     .spyOn(preferences, "setAgentSetup")
     .mockRejectedValueOnce(new Error("Save failed. Retry."));

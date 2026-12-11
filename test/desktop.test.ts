@@ -290,18 +290,7 @@ const controllerDeps = (): CoreDeps => {
   };
 };
 
-/**
- * Suites still written for the single-project mode that Code60 is retiring (#618). They run
- * without Relay until they are converted; every other test runs as the app does.
- */
-const LEGACY_SUITES = new Set(["app-wide orchestration chat", "orchestrated workers over ACP"]);
-function inLegacySuite(task: { suite?: { name: string; suite?: unknown } | undefined }): boolean {
-  for (let suite = task.suite; suite; suite = suite.suite as typeof suite)
-    if (LEGACY_SUITES.has(suite.name)) return true;
-  return false;
-}
-
-beforeEach(async (context) => {
+beforeEach(async () => {
   // Project chat roots include a SHA-256 key, UUID and atomic-write suffix.
   // Keep those generated paths short, so they stay readable in failures.
   directory = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-")));
@@ -346,7 +335,7 @@ beforeEach(async (context) => {
         }),
       },
       ragExecutor,
-      relay: !inLegacySuite(context.task),
+      relay: true,
     },
   );
   // These controller scenarios start after onboarding; wizard integration has separate tests.
@@ -574,6 +563,18 @@ async function projectChats() {
 }
 
 /** Starts a chat in the project shown and waits until it is ready, as New chat does. */
+/** The chats of open projects, leaving out Relay's app-wide chat. */
+function projectChatViews() {
+  return controller.snapshot().chats.filter((chat) => chat.kind === "project");
+}
+const RELAY_WORKSPACE = /[\\/]relay[\\/]workspace$/;
+/** Agents other than Relay's, in start order, so a project's first chat comes first. */
+function chatAgents() {
+  return agents.sessions.filter((session) => !RELAY_WORKSPACE.test(session.spec?.cwd ?? ""));
+}
+function chatSpecs() {
+  return agents.specs.filter((spec) => !RELAY_WORKSPACE.test(spec.cwd));
+}
 async function newProjectChat() {
   await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
   await vi.waitFor(() => {
@@ -4119,16 +4120,14 @@ describe("app-wide orchestration chat", {
   timeout: JOURNEY_BUDGET_MS,
 }, () => {
   it("opens a chat saved with a tactic and drops the tactic", async () => {
-    await setProvider("claude");
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    const id = controller.snapshot().chat.run?.id as string;
+    const id = await ready();
     await controller.chats.orchestrationChatAction({
       type: "send",
       id,
       text: "Review the changes",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    const store = new ChatStore(join(directory, ".code60_workspace"));
+    const store = new ChatStore(await projectChats());
     await controller.shutdown(true);
     const saved = (await store.load()).chats[0];
     if (!saved) throw new Error("Missing saved chat");
@@ -4148,9 +4147,11 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences },
+      { openDatabase, preferences, relay: true },
     );
     await controller.restore();
+    // Restored chats are listed; showing one loads it without starting its agent.
+    await controller.chats.orchestrationChatAction({ type: "select", id });
     expect(controller.snapshot().chat).toMatchObject({ restored: true, run: { id } });
     expect(controller.snapshot().chat).not.toHaveProperty("tactic");
     await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Renamed" });
@@ -4168,9 +4169,7 @@ describe("app-wide orchestration chat", {
     "restores stopped chat context without execution and explicitly continues the frozen task (handoff=%s)",
     async (handoff) => {
       agents.script = () => "end_turn";
-      await setProvider("claude");
-      await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-      const id = controller.snapshot().chat.run?.id as string;
+      const id = await ready();
       await controller.chats.orchestrationChatAction({
         type: "send",
         id,
@@ -4186,9 +4185,10 @@ describe("app-wide orchestration chat", {
         controllerDeps(),
         { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
         { confirm },
-        { openDatabase, preferences },
+        { openDatabase, preferences, relay: true },
       );
       await controller.restore();
+      await controller.chats.orchestrationChatAction({ type: "select", id });
       expect(controller.snapshot().chat).toMatchObject({
         title: "Saved review",
         restored: true,
@@ -4197,26 +4197,28 @@ describe("app-wide orchestration chat", {
         workers: [],
         updates: { paused: true, pending: 0 },
       });
-      expect(agents.specs).toHaveLength(0);
+      expect(chatSpecs()).toHaveLength(0);
       expect(agents.restores).toHaveLength(0);
       await controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId });
-      await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
-      expect(agents.sessions[0]?.prompts[0]).toContain("Code60's orchestration assistant");
+      await vi.waitFor(() => expect(chatAgents()[0]?.prompts).toHaveLength(1));
+      expect(chatAgents()[0]?.prompts[0]).toContain("Code60's orchestration assistant");
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       await controller.chats.orchestrationChatAction({
         type: "send",
         id,
         text: "A new exploration request",
       });
-      await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
-      expect(agents.sessions[0]?.prompts[1]).toContain("A new exploration request");
+      await vi.waitFor(() => expect(chatAgents()[0]?.prompts).toHaveLength(2));
+      expect(chatAgents()[0]?.prompts[1]).toContain("A new exploration request");
     },
   );
 
+  /** A new project chat, idle and shown, with Relay running beside it. */
   async function ready() {
     await setProvider("claude");
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    return controller.snapshot().chat.run?.id as string;
+    await controller.open(directory);
+    return (await newProjectChat()).run?.id as string;
   }
 
   it.each([
@@ -4235,7 +4237,7 @@ describe("app-wide orchestration chat", {
     const taskId = controller.snapshot().chat.taskId as string;
     const chatDirectory = controller.snapshot().chat.directory as string;
     await controller.shutdown(true);
-    const store = new ChatStore(join(directory, ".code60_workspace"));
+    const store = new ChatStore(await projectChats());
     const saved = (await store.load()).chats.find((chat) => chat.runId === id);
     if (!saved) throw new Error("Expected a saved chat");
     const runFile = join(chatDirectory, ".code60", "runs", id, "run.json");
@@ -4270,15 +4272,16 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences },
+      { openDatabase, preferences, relay: true },
     );
     await controller.restore();
+    await controller.chats.orchestrationChatAction({ type: "select", id });
     expect(controller.snapshot().chat.restored).toBe(true);
-    expect(agents.specs).toHaveLength(0);
+    expect(chatSpecs()).toHaveLength(0);
     await expect(
       controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId }),
     ).rejects.toThrow();
-    expect(agents.specs).toHaveLength(0);
+    expect(chatSpecs()).toHaveLength(0);
     expect(agents.restores).toHaveLength(0);
     expect((await store.load()).chats.find((chat) => chat.runId === id)?.tasks).toEqual(
       saved.tasks,
@@ -4286,7 +4289,7 @@ describe("app-wide orchestration chat", {
   });
 
   function tableCaller(index = 0) {
-    const server = agents.specs[index]?.mcpServers?.find((server) => server.name === "code60");
+    const server = chatSpecs()[index]?.mcpServers?.find((server) => server.name === "code60");
     if (!server || !("env" in server)) throw new Error("Expected an orchestration MCP server");
     const environment = Object.fromEntries(server.env.map((entry) => [entry.name, entry.value]));
     const url = environment.CODE60_MCP_GATEWAY_URL as string;
@@ -4313,7 +4316,7 @@ describe("app-wide orchestration chat", {
       await expect(
         controller.chats.orchestrationChatAction({ type: "send", id, text: "Do not replay" }),
       ).rejects.toThrow("disk full");
-      expect(agents.sessions[0]?.prompts).toEqual([]);
+      expect(chatAgents()[0]?.prompts).toEqual([]);
       expect(controller.snapshot().chat.taskId).toBeUndefined();
     } finally {
       save.mockRestore();
@@ -4333,19 +4336,20 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences },
+      { openDatabase, preferences, relay: true },
     );
     await controller.restore();
+    await controller.chats.orchestrationChatAction({ type: "select", id });
     await expect(
       controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId }),
     ).rejects.toThrow("provider unavailable");
-    expect(agents.sessions).toHaveLength(0);
+    expect(chatAgents()).toHaveLength(0);
     expect(controller.snapshot().chat).toMatchObject({ restored: true, taskId });
     agents.startError = undefined;
     await controller.chats.orchestrationChatAction({ type: "continue-task", id, taskId });
-    await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
-    expect(agents.sessions[0]?.prompts[0]).toContain("Continue");
-    expect(agents.sessions[0]?.prompts[0]).not.toContain("Do not replay");
+    await vi.waitFor(() => expect(chatAgents()[0]?.prompts).toHaveLength(1));
+    expect(chatAgents()[0]?.prompts[0]).toContain("Continue");
+    expect(chatAgents()[0]?.prompts[0]).not.toContain("Do not replay");
   });
 
   it("defers the saved registry until provider setup completes instead of replacing stopped history", async () => {
@@ -4356,23 +4360,24 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences: { ...preferences, agentSetup: async () => null } },
+      { openDatabase, preferences: { ...preferences, agentSetup: async () => null }, relay: true },
     );
     await controller.restore();
-    expect(agents.specs).toHaveLength(0);
+    expect(chatSpecs()).toHaveLength(0);
     await setProvider("claude");
+    await controller.chats.orchestrationChatAction({ type: "select", id });
     expect(controller.snapshot().chat).toMatchObject({
       restored: true,
       run: { id },
       workers: [],
     });
-    expect(agents.specs).toHaveLength(0);
+    expect(chatSpecs()).toHaveLength(0);
   });
 
   it("keeps unavailable registry storage visible without automatically starting an agent", async () => {
     await ready();
     await controller.shutdown(true);
-    const metadata = join(directory, ".code60_workspace", "chats");
+    const metadata = join(await projectChats(), "chats");
     await fs.rename(metadata, `${metadata}.preserved`);
     await fs.writeFile(metadata, "not a directory");
     agents = new FakeAgents();
@@ -4380,11 +4385,17 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences },
+      { openDatabase, preferences, relay: true },
     );
     await controller.restore();
-    expect(controller.snapshot().chat.error).toContain("Saved chats");
-    expect(agents.specs).toHaveLength(0);
+    // The project reopens without chats and keeps the reason; Relay's own chat is unaffected.
+    expect(controller.snapshot().chat.kind).toBe("relay");
+    const [reopened] = controller.snapshot().openProjects ?? [];
+    expect(reopened?.chatIds).toEqual([]);
+    // biome-ignore lint/complexity/useLiteralKeys: Observe project state without a production accessor.
+    const owner = controller["projectHost"].all().find((entry) => entry.id === reopened?.id);
+    expect(owner?.state.warnings.join("\n")).toContain("Saved chats");
+    expect(chatSpecs()).toHaveLength(0);
     expect(await fs.readFile(metadata, "utf8")).toBe("not a directory");
   });
 
@@ -4424,7 +4435,7 @@ describe("app-wide orchestration chat", {
     );
     // Invalid display requests must not fail the agent's actual turn.
     expect(controller.snapshot().chat.run?.status).toBe("running");
-    agents.sessions[0]?.update({
+    chatAgents()[0]?.update({
       type: "toolCall",
       toolCallId: "command",
       title: "Tests passed",
@@ -4512,21 +4523,21 @@ describe("app-wide orchestration chat", {
     const first = await configureMcp();
     const id = await ready();
     await controller.open(directory);
-    const [manualId] = await controller.runs.start({ ...request, prompt: "hello" });
-    await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
-    expect(agents.specs[0]?.mcpServers).toEqual([
+    const [manualId] = await controller.runs.start({ ...request, ...shown(), prompt: "hello" });
+    await vi.waitFor(() => expect(chatSpecs()).toHaveLength(2));
+    expect(chatSpecs()[0]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...first,
     ]);
-    expect(agents.specs[1]?.mcpServers).toEqual([
+    expect(chatSpecs()[1]?.mcpServers).toEqual([
       ...first,
       expect.objectContaining({ name: "code60-code" }),
     ]);
-    const original = structuredClone(agents.specs);
+    const original = structuredClone(chatSpecs());
     const next = await configureMcp("next");
     expect(controller.snapshot().chat.run?.id).toBe(id);
-    expect(agents.specs).toEqual(original);
-    expect(agents.sessions.every((session) => session.stops.length === 0)).toBe(true);
+    expect(chatSpecs()).toEqual(original);
+    expect(chatAgents().every((session) => session.stops.length === 0)).toBe(true);
     await vi.waitFor(() =>
       expect(
         controller.snapshot().runs.find((run) => run.record.id === manualId)?.view?.status,
@@ -4538,22 +4549,22 @@ describe("app-wide orchestration chat", {
       id: manualId as string,
       text: "same manual session",
     });
-    expect(agents.specs).toHaveLength(2);
-    await controller.runs.start({ ...request, prompt: "new manual" });
-    await vi.waitFor(() => expect(agents.specs).toHaveLength(3));
-    expect(agents.specs[2]?.mcpServers).toEqual([
+    expect(chatSpecs()).toHaveLength(2);
+    await controller.runs.start({ ...request, ...shown(), prompt: "new manual" });
+    await vi.waitFor(() => expect(chatSpecs()).toHaveLength(3));
+    expect(chatSpecs()[2]?.mcpServers).toEqual([
       ...next,
       expect.objectContaining({ name: "code60-code" }),
     ]);
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.specs[3]?.mcpServers).toEqual([
+    expect(chatSpecs()[3]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
     ]);
     await controller.chats.orchestrationChatAction({ type: "restart", id });
-    await vi.waitFor(() => expect(agents.specs).toHaveLength(5));
-    expect(agents.specs[4]?.mcpServers).toEqual([
+    await vi.waitFor(() => expect(chatSpecs()).toHaveLength(5));
+    expect(chatSpecs()[4]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
     ]);
@@ -4562,6 +4573,8 @@ describe("app-wide orchestration chat", {
         input.definition.type === "stdio" ? input.definition.args : [],
       ),
     ).toEqual([
+      // Relay started first, with the configuration of the time.
+      ["/private/first.js"],
       ["/private/first.js"],
       ["/private/first.js"],
       ["/private/next.js"],
@@ -4576,8 +4589,8 @@ describe("app-wide orchestration chat", {
     await configureMcp();
     const id = await ready();
     await controller.open(directory);
-    const [manualId] = await controller.runs.start({ ...request, prompt: "hello" });
-    await vi.waitFor(() => expect(agents.specs).toHaveLength(2));
+    const [manualId] = await controller.runs.start({ ...request, ...shown(), prompt: "hello" });
+    await vi.waitFor(() => expect(chatSpecs()).toHaveLength(2));
     const target = (await controller.mcpOperations.targets()).targets.find(
       (entry) => entry.address.scope === "user",
     )?.address;
@@ -4589,7 +4602,11 @@ describe("app-wide orchestration chat", {
     );
     expect(status.sessions).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ runId: id, label: `${projectName}: Chat 1` }),
+        expect.objectContaining({ label: "Relay" }),
+        expect.objectContaining({
+          runId: id,
+          label: expect.stringMatching(new RegExp(`^${projectName}: Chat \\d+$`)),
+        }),
         expect.objectContaining({
           runId: manualId,
           label: `${projectName} worker: ${request.agents[0]}`,
@@ -4611,8 +4628,8 @@ describe("app-wide orchestration chat", {
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     };
     await send("first");
-    expect(agents.sessions[0]?.prompts[0]).toContain('"caller":{"kind":"project"');
-    expect(withoutAwareness(agents.sessions[0]?.prompts[0])).toBe(
+    expect(chatAgents()[0]?.prompts[0]).toContain('"caller":{"kind":"project"');
+    expect(withoutAwareness(chatAgents()[0]?.prompts[0])).toBe(
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nfirst`,
     );
     const edited = {
@@ -4620,17 +4637,20 @@ describe("app-wide orchestration chat", {
       role: "Edited Code60 role.",
       planning: "Make a plan before starting work.",
     };
-    await controller.library.savePromptTemplate({
-      id: "contract.operating",
-      template: edited,
-    });
+    await controller.library.savePromptTemplate(
+      {
+        id: "contract.operating",
+        template: edited,
+      },
+      currentEpoch(),
+    );
     await send("second");
-    expect(withoutAwareness(agents.sessions[0]?.prompts[1])).toBe(
+    expect(withoutAwareness(chatAgents()[0]?.prompts[1])).toBe(
       `${assembleOperatingContract(edited)}\n\n--- User request ---\nsecond`,
     );
-    await controller.library.resetPromptTemplate("contract.operating");
+    await controller.library.resetPromptTemplate("contract.operating", currentEpoch());
     await send("third");
-    expect(agents.sessions[0]?.prompts[2]).toContain(
+    expect(chatAgents()[0]?.prompts[2]).toContain(
       assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
     );
     expect(
@@ -4640,7 +4660,7 @@ describe("app-wide orchestration chat", {
         .filter((event) => event.type === "prompt")
         .map((event) => event.text),
     ).toEqual(["first", "second", "third"]);
-    expect(agents.specs).toHaveLength(1);
+    expect(chatSpecs()).toHaveLength(1);
   });
 
   it("expands the built-in create-command from a fresh database and keeps the typed transcript", async () => {
@@ -4654,9 +4674,9 @@ describe("app-wide orchestration chat", {
         command: "create-command",
       });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-      expect(agents.sessions[0]?.prompts.at(-1)).toContain("Use code60_create_command");
+      expect(chatAgents()[0]?.prompts.at(-1)).toContain("Use code60_create_command");
       if (text.includes("Review SQL"))
-        expect(agents.sessions[0]?.prompts.at(-1)).toContain(
+        expect(chatAgents()[0]?.prompts.at(-1)).toContain(
           "Additional instructions:\nReview SQL migrations for safety.",
         );
       expect(
@@ -4667,11 +4687,14 @@ describe("app-wide orchestration chat", {
       ).toMatchObject({ text });
       expect(controller.snapshot().commands).toEqual([]);
     }
-    await controller.library.saveCommand({
-      name: "create-command",
-      title: "My creator",
-      prompt: "User-defined creator.",
-    });
+    await controller.library.saveCommand(
+      {
+        name: "create-command",
+        title: "My creator",
+        prompt: "User-defined creator.",
+      },
+      currentEpoch(),
+    );
     await controller.chats.orchestrationChatAction({
       type: "send",
       id,
@@ -4679,8 +4702,8 @@ describe("app-wide orchestration chat", {
       command: "create-command",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions[0]?.prompts.at(-1)).toContain("User-defined creator.");
-    expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("User-defined creator.");
+    expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nCommand $create-command: My creator\nUser-defined creator.`,
     );
   });
@@ -4698,7 +4721,7 @@ describe("app-wide orchestration chat", {
         const text = `$${name}${suffix}`;
         await controller.chats.orchestrationChatAction({ type: "send", id, text, command: name });
         await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-        expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
+        expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
           `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nCommand $${name}: ${builtin.title}\n${builtin.prompt}${suffix ? `\n\nAdditional instructions:\n${suffix.trim()}` : ""}`,
         );
         expect(controller.snapshot().commands).toEqual([]);
@@ -4720,7 +4743,7 @@ describe("app-wide orchestration chat", {
       description: "",
       prompt: "Inspect the diff.",
     };
-    await controller.library.saveCommand(fields);
+    await controller.library.saveCommand(fields, currentEpoch());
     const command = controller.snapshot().commands[0];
     expect(command?.name).toBe("review");
     await expect(
@@ -4734,7 +4757,7 @@ describe("app-wide orchestration chat", {
     for (const text of ["/review", "/plan", "/tmp is full"]) {
       await controller.chats.orchestrationChatAction({ type: "send", id, text });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-      expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
+      expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
         `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\n${text}`,
       );
     }
@@ -4752,7 +4775,7 @@ describe("app-wide orchestration chat", {
         command: "review",
       });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-      expect(withoutAwareness(agents.sessions[0]?.prompts.at(-1))).toBe(
+      expect(withoutAwareness(chatAgents()[0]?.prompts.at(-1))).toBe(
         `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\n${expected}`,
       );
       const event = controller
@@ -4761,11 +4784,14 @@ describe("app-wide orchestration chat", {
         .findLast((event) => event.type === "prompt");
       expect(event).toMatchObject({ text });
     }
-    await controller.library.saveCommand({
-      ...fields,
-      id: command?.id as string,
-      prompt: "Updated instructions.",
-    });
+    await controller.library.saveCommand(
+      {
+        ...fields,
+        id: command?.id as string,
+        prompt: "Updated instructions.",
+      },
+      currentEpoch(),
+    );
     await controller.chats.orchestrationChatAction({
       type: "send",
       id,
@@ -4773,7 +4799,7 @@ describe("app-wide orchestration chat", {
       command: "review",
     });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions[0]?.prompts.at(-1)).toContain("Updated instructions.");
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("Updated instructions.");
     await expect(
       controller.chats.orchestrationChatAction({
         type: "send",
@@ -4783,9 +4809,13 @@ describe("app-wide orchestration chat", {
       }),
     ).rejects.toThrow(/beginning/);
     confirm.mockResolvedValueOnce(false);
-    expect(await controller.library.deleteCommand({ id: command?.id as string })).toBe(false);
+    expect(
+      await controller.library.deleteCommand({ id: command?.id as string }, currentEpoch()),
+    ).toBe(false);
     expect(controller.snapshot().commands).toHaveLength(1);
-    expect(await controller.library.deleteCommand({ id: command?.id as string })).toBe(true);
+    expect(
+      await controller.library.deleteCommand({ id: command?.id as string }, currentEpoch()),
+    ).toBe(true);
     const turns = controller.snapshot().chat.run?.turns;
     await expect(
       controller.chats.orchestrationChatAction({
@@ -4798,31 +4828,43 @@ describe("app-wide orchestration chat", {
     expect(controller.snapshot().chat.run?.turns).toBe(turns);
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "/tmp is full" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions[0]?.prompts.at(-1)).toContain("--- User request ---\n/tmp is full");
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("--- User request ---\n/tmp is full");
   });
 
   it("shares commands across project switches, not databases, and rejects invalid writes", async () => {
-    await controller.library.saveCommand({
-      name: "review",
-      title: "Review",
-      prompt: "Review code.",
-    });
+    await controller.library.saveCommand(
+      {
+        name: "review",
+        title: "Review",
+        prompt: "Review code.",
+      },
+      currentEpoch(),
+    );
     const command = controller.snapshot().commands[0] as Command;
     await controller.open(directory);
     expect(controller.snapshot().commands).toEqual([command]);
     await expect(
-      controller.library.saveCommand({ name: "review", title: "Duplicate", prompt: "Prompt" }),
+      controller.library.saveCommand(
+        { name: "review", title: "Duplicate", prompt: "Prompt" },
+        currentEpoch(),
+      ),
     ).rejects.toThrow(/already exists/);
     await expect(
-      controller.library.saveCommand({ name: "Bad Name", title: "Title", prompt: "Prompt" }),
+      controller.library.saveCommand(
+        { name: "Bad Name", title: "Title", prompt: "Prompt" },
+        currentEpoch(),
+      ),
     ).rejects.toThrow();
     await expect(
-      controller.library.saveCommand({
-        id: randomUUID(),
-        name: "gone",
-        title: "Gone",
-        prompt: "Prompt",
-      }),
+      controller.library.saveCommand(
+        {
+          id: randomUUID(),
+          name: "gone",
+          title: "Gone",
+          prompt: "Prompt",
+        },
+        currentEpoch(),
+      ),
     ).rejects.toThrow(/no longer exists/);
     await controller.connect(join(directory, "other.sqlite"), true);
     expect(controller.snapshot().commands).toEqual([]);
@@ -4830,22 +4872,29 @@ describe("app-wide orchestration chat", {
     expect(controller.snapshot().commands).toEqual([command]);
   });
 
-  it("provides read/search for every UI table, with current-project scope and no mutation tools", async () => {
+  it("provides read/search for every UI table, scoped to the chat's project, and no mutation tools", async () => {
     await ready();
     const call = tableCaller();
-    expect(agents.specs[0]?.mcpServers).toContainEqual(
+    expect(chatSpecs()[0]?.mcpServers).toContainEqual(
       expect.objectContaining({ name: "code60", command: process.execPath }),
     );
     expect((await call("code60_read_sessions")).body.result.rows).toEqual([]);
     await controller.open(directory);
-    await controller.library.saveConfiguration({ name: "Team Alpha", settings: request });
+    await controller.library.saveConfiguration(
+      { name: "Team Alpha", settings: request },
+      currentEpoch(),
+    );
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
     await controller.polling.poll(["worktrees"]);
-    const [runId] = await controller.runs.start({ ...request, prompt: "Project hello" });
+    const [runId] = await controller.runs.start({
+      ...request,
+      ...shown(),
+      prompt: "Project hello",
+    });
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
-    expect(agents.specs[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
-    agents.sessions[1]?.update({ type: "message", text: "Streamed " });
-    agents.sessions[1]?.update({ type: "message", text: "reply" });
+    expect(chatSpecs()[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
+    chatAgents()[1]?.update({ type: "message", text: "Streamed " });
+    chatAgents()[1]?.update({ type: "message", text: "reply" });
     const sessions = await call("code60_search_sessions", { query: runId });
     expect(sessions.body.result.rows).toEqual([
       expect.objectContaining({ id: runId, agent: "claude", turns: 1 }),
@@ -4898,12 +4947,13 @@ describe("app-wide orchestration chat", {
     const next = join(directory, "another");
     await fs.mkdir(next);
     git.repoInfo = async () => ({ topLevel: next, commonDir: join(next, ".git") });
+    // Opening another project leaves this chat's tables on its own project.
     await controller.open(next);
-    expect((await call("code60_read_sessions")).body.result.rows).toEqual([]);
-    expect((await call("code60_read_messages")).body.result.rows).toEqual([]);
-    expect((await call("code60_read_events")).body.result.rows).toEqual([]);
+    expect((await call("code60_read_sessions")).body.result.rows).not.toEqual([]);
+    expect((await call("code60_read_messages")).body.result.rows).not.toEqual([]);
+    expect((await call("code60_read_events")).body.result.rows).not.toEqual([]);
     expect((await call("code60_read_configurations")).body.result.total).toBe(1);
-    expect((await call("code60_read_worktrees")).status).toBe(400);
+    expect((await call("code60_read_worktrees")).status).toBe(200);
 
     await setProvider(null);
     await expect(call("code60_read_sessions")).rejects.toThrow();
@@ -5043,7 +5093,7 @@ describe("app-wide orchestration chat", {
       };
       const id = await ready();
       await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
-      await vi.waitFor(() => expect(agents.sessions[1]?.stops).toEqual([1_000]));
+      await vi.waitFor(() => expect(chatAgents()[1]?.stops).toEqual([1_000]));
       expect(controller.snapshot().chat.title).toBeUndefined();
       expect(controller.snapshot().chat.error).toBeNull();
       expect(controller.snapshot().chat.run?.status).toBe("idle");
@@ -5052,7 +5102,7 @@ describe("app-wide orchestration chat", {
       await controller.chats.orchestrationChatAction({ type: "send", id, text: "Next step" });
       await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
       expect(controller.snapshot().chat.title).toBe(title);
-      expect(agents.sessions).toHaveLength(2);
+      expect(chatAgents()).toHaveLength(2);
     },
   );
 
@@ -5064,13 +5114,13 @@ describe("app-wide orchestration chat", {
     const id = await ready();
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the parser" });
     await vi.waitFor(() => expect(controller.snapshot().chat.title).toBe("Parser validation"));
-    const count = agents.sessions.length;
+    const count = chatAgents().length;
     await controller.chats.orchestrationChatAction({ type: "rename", id, title: "My parser work" });
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "Next step" });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions).toHaveLength(count);
+    expect(chatAgents()).toHaveLength(count);
     const directory = controller.snapshot().chat.directory as string;
-    const chats = controller.snapshot().chats.length;
+    const chats = projectChatViews().length;
     const path = join(directory, ".code60", "runs", id, "run.json");
     // The snapshot turns idle before the record's own idle write lands; wait for the record.
     await vi.waitFor(async () =>
@@ -5078,9 +5128,9 @@ describe("app-wide orchestration chat", {
     );
     const record = await fs.readFile(path, "utf8");
     await controller.chats.orchestrationChatAction({ type: "archive", id });
-    expect(controller.snapshot().chats).toHaveLength(chats);
-    expect(agents.sessions).toHaveLength(count);
-    expect(controller.snapshot().chats.find((chat) => chat.run?.id === id)).toMatchObject({
+    expect(projectChatViews()).toHaveLength(chats);
+    expect(chatAgents()).toHaveLength(count);
+    expect(projectChatViews().find((chat) => chat.run?.id === id)).toMatchObject({
       title: "My parser work",
       archived: true,
       directory,
@@ -5099,9 +5149,9 @@ describe("app-wide orchestration chat", {
     };
     const id = await ready();
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "First exchange" });
-    await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
+    await vi.waitFor(() => expect(chatAgents()).toHaveLength(2));
     await controller.chats.orchestrationChatAction({ type: "rename", id, title: "Human title" });
-    await vi.waitFor(() => expect(agents.sessions[1]?.stops).toEqual([1_000]));
+    await vi.waitFor(() => expect(chatAgents()[1]?.stops).toEqual([1_000]));
     expect(controller.snapshot().chat.title).toBe("Human title");
   });
 
@@ -5115,12 +5165,12 @@ describe("app-wide orchestration chat", {
       };
       const id = await ready();
       await controller.chats.orchestrationChatAction({ type: "send", id, text: "First exchange" });
-      await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
-      const helperDirectory = agents.specs[1]?.cwd as string;
+      await vi.waitFor(() => expect(chatAgents()).toHaveLength(2));
+      const helperDirectory = chatSpecs()[1]?.cwd as string;
       if (action === "provider") await setProvider("codex");
       else if (action === "stop all") await controller.stopAll();
       else await controller.shutdown();
-      expect(agents.sessions[1]?.stops).toEqual([1_000]);
+      expect(chatAgents()[1]?.stops).toEqual([1_000]);
       // Helpers share one folder for the life of the controller; only shutdown removes it.
       if (action === "shutdown")
         await expect(fs.stat(helperDirectory)).rejects.toMatchObject({ code: "ENOENT" });
@@ -5131,28 +5181,28 @@ describe("app-wide orchestration chat", {
   it("archiving a background chat leaves its work running and selection unchanged", async () => {
     agents.script = () => "hang";
     const id = await ready();
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     const selected = controller.snapshot().chat.run?.id;
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "Keep working" });
     await controller.chats.orchestrationChatAction({ type: "archive", id });
     expect(controller.snapshot().chat.run?.id).toBe(selected);
-    expect(controller.snapshot().chats.find((chat) => chat.run?.id === id)).toMatchObject({
+    expect(projectChatViews().find((chat) => chat.run?.id === id)).toMatchObject({
       archived: true,
       run: { status: "running" },
     });
-    expect(agents.sessions[0]?.stops).toEqual([]);
+    expect(chatAgents()[0]?.stops).toEqual([]);
   });
 
   it("creates private chat folders, routes background turns, and retains independent transcripts", async () => {
     agents.script = () => "hang";
     const firstId = await ready();
     const first = controller.snapshot().chat;
-    const root = join(directory, ".code60_workspace");
+    const root = await projectChats();
     expect(first.directory).not.toBe(root);
     expect(first.directory?.startsWith(`${root}${sep}`)).toBe(true);
     await fs.writeFile(join(first.directory as string, "notes.txt"), "first chat");
     await controller.chats.orchestrationChatAction({ type: "send", id: firstId, text: "first" });
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const second = controller.snapshot().chat;
     const secondId = second.run?.id as string;
@@ -5163,13 +5213,13 @@ describe("app-wide orchestration chat", {
       "first chat",
     );
     expect(await fs.readdir(second.directory as string)).not.toContain("notes.txt");
-    expect(agents.sessions[0]?.stops).toEqual([]);
+    expect(chatAgents()[0]?.stops).toEqual([]);
     expect(controller.hasActiveWork).toBe(true);
-    expect(controller.snapshot().chats).toHaveLength(2);
+    expect(projectChatViews()).toHaveLength(2);
 
-    agents.sessions[0]?.update({ type: "message", text: "background reply" });
-    agents.sessions[0]?.endTurn("end_turn");
-    await vi.waitFor(() => expect(controller.snapshot().chats[0]?.run?.status).toBe("idle"));
+    chatAgents()[0]?.update({ type: "message", text: "background reply" });
+    chatAgents()[0]?.endTurn("end_turn");
+    await vi.waitFor(() => expect(projectChatViews()[0]?.run?.status).toBe("idle"));
     expect(controller.snapshot().chat.events.some(({ event }) => event.type === "message")).toBe(
       false,
     );
@@ -5187,19 +5237,17 @@ describe("app-wide orchestration chat", {
         expect.objectContaining({ event: expect.objectContaining({ text: "background reply" }) }),
       ]),
     );
-    expect(agents.sessions[0]?.prompts.at(-1)).toContain("first follow-up");
-    expect(agents.sessions[1]?.prompts.at(-1)).toContain("second");
+    expect(chatAgents()[0]?.prompts.at(-1)).toContain("first follow-up");
+    expect(chatAgents()[1]?.prompts.at(-1)).toContain("second");
     await controller.stopAll();
-    expect(controller.snapshot().chats.every((chat) => chat.run?.status === "cancelled")).toBe(
-      true,
-    );
+    expect(projectChatViews().every((chat) => chat.run?.status === "cancelled")).toBe(true);
     expect(
-      agents.sessions
-        .filter((_, index) => agents.specs[index]?.mcpServers?.length)
+      chatAgents()
+        .filter((_, index) => chatSpecs()[index]?.mcpServers?.length)
         .map((session) => session.stops.length),
     ).toEqual([1, 1]);
-    expect(agents.sessions.every((session) => session.stops.length === 1)).toBe(true);
-    for (const chat of controller.snapshot().chats) {
+    expect(chatAgents().every((session) => session.stops.length === 1)).toBe(true);
+    for (const chat of projectChatViews()) {
       const record = JSON.parse(
         await fs.readFile(
           join(chat.directory as string, ".code60", "runs", chat.run?.id as string, "run.json"),
@@ -5212,29 +5260,35 @@ describe("app-wide orchestration chat", {
 
   it.each([false, true])("shuts down all orchestrator chats (force=%s)", async (force) => {
     await ready();
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     await controller.shutdown(force);
-    expect(agents.sessions.every((session) => session.stops.length >= 1)).toBe(true);
-    expect(controller.snapshot().chats.every((chat) => chat.run?.status === "finished")).toBe(true);
+    expect(chatAgents().every((session) => session.stops.length >= 1)).toBe(true);
+    expect(projectChatViews().every((chat) => chat.run?.status === "finished")).toBe(true);
   });
 
-  it("replaces all chats on provider changes but retries only the selected chat", async () => {
+  it("stops all project chats on provider changes but retries only the selected chat", async () => {
     const firstId = await ready();
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
     const secondId = controller.snapshot().chat.run?.id as string;
     await controller.chats.orchestrationChatAction({ type: "restart", id: secondId });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(controller.snapshot().chats[0]?.run?.id).toBe(firstId);
-    expect(agents.sessions[0]?.stops).toEqual([]);
+    expect(projectChatViews()[0]?.run?.id).toBe(firstId);
+    expect(chatAgents()[0]?.stops).toEqual([]);
     await expect(
       controller.chats.orchestrationChatAction({ type: "select", id: secondId }),
     ).rejects.toThrow("no longer current");
+    // Relay restarts on the new provider; each project chat stops and stays listed.
     await setProvider("codex");
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(controller.snapshot().chats).toHaveLength(1);
-    expect(agents.sessions.slice(0, 3).map((session) => session.stops.length)).toEqual([1, 1, 1]);
+    await vi.waitFor(() =>
+      expect(projectChatViews().every((chat) => chat.run?.status === "finished")).toBe(true),
+    );
+    expect(
+      chatAgents()
+        .slice(0, 3)
+        .map((session) => session.stops.length),
+    ).toEqual([1, 1, 1]);
   });
 
   it("starts fresh at restore and streams replies with allow-all, independently of project changes", async () => {
@@ -5246,8 +5300,10 @@ describe("app-wide orchestration chat", {
       });
       return "end_turn";
     };
+    // Relay, the app-wide chat, starts at restore; project chats start only when asked for.
     await controller.restore();
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    expect(controller.snapshot().chat.kind).toBe("relay");
     const id = controller.snapshot().chat.run?.id as string;
     expect(agents.specs[0]?.cwd).toBe(controller.snapshot().chat.directory);
     expect(agents.sessions[0]?.prompts).toEqual([]);
@@ -5297,25 +5353,32 @@ describe("app-wide orchestration chat", {
     );
   });
 
-  it("replaces sessions on provider/database changes and refuses stale actions", async () => {
+  it("stops project chats on provider changes, closes them with the database, and refuses stale actions", async () => {
     const id = await ready();
     await setProvider("codex");
+    // Relay restarts on the new provider; the project chat stops and keeps its place.
+    await vi.waitFor(() =>
+      expect(controller.snapshot().chat.run).toMatchObject({
+        id,
+        status: "finished",
+        agent: "claude",
+      }),
+    );
+    expect(chatAgents()[0]?.stops).toHaveLength(1);
+    await controller.chats.orchestrationChatAction({ type: "restart", id });
     await vi.waitFor(() =>
       expect(controller.snapshot().chat.run).toMatchObject({ status: "idle", agent: "codex" }),
     );
-    expect(agents.sessions[0]?.stops).toHaveLength(1);
+    expect(controller.snapshot().chat.run?.id).not.toBe(id);
     await expect(
       controller.chats.orchestrationChatAction({ type: "send", id, text: "stale" }),
     ).rejects.toThrow("no longer current");
-    const providerId = controller.snapshot().chat.run?.id;
+    // A database switch closes the project and its chats; Relay keeps running.
     await controller.connect(join(directory, "second.sqlite"), true);
-    expect(controller.snapshot().chat.run?.id).not.toBe(providerId);
-    expect(controller.snapshot().chat.events.some((entry) => entry.event.type === "prompt")).toBe(
-      false,
-    );
+    expect(controller.snapshot().chat.kind).toBe("relay");
+    expect(projectChatViews()).toEqual([]);
     await setProvider(null);
     expect(controller.snapshot().chat.run).toBeNull();
-    expect(controller.snapshot().chat.events).toEqual([]);
   });
 
   it("cancels a turn, accepts another reply and includes chat in Stop all", async () => {
@@ -5326,20 +5389,20 @@ describe("app-wide orchestration chat", {
     expect(controller.hasActiveWork).toBe(true);
     await controller.chats.orchestrationChatAction({ type: "cancel", id });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
-    expect(agents.sessions[0]?.cancels).toBe(1);
+    expect(chatAgents()[0]?.cancels).toBe(1);
     agents.script = () => "end_turn";
     // The existing fake session retains its original hanging turn script.
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "again" });
-    expect(agents.sessions[0]?.prompts.map(withoutAwareness)).toEqual([
+    expect(chatAgents()[0]?.prompts.map(withoutAwareness)).toEqual([
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nworking`,
       `${assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"])}\n\n--- User request ---\nagain`,
     ]);
     await controller.stopAll();
     expect(controller.snapshot().chat.run?.status).toBe("cancelled");
-    expect(agents.sessions[0]?.stops).toHaveLength(1);
+    expect(chatAgents()[0]?.stops).toHaveLength(1);
     await controller.polling.poll(["config"]);
     expect(controller.snapshot().chat.run?.id).toBe(id);
-    expect(agents.specs).toHaveLength(1);
+    expect(chatSpecs()).toHaveLength(1);
   });
 
   it("surfaces startup failures and retries with a new ACP session", async () => {
@@ -5356,11 +5419,12 @@ describe("app-wide orchestration chat", {
 
   it("aborts ACP startup during shutdown", async () => {
     agents.startGate = new Promise(() => {});
+    // Relay is the chat that starts with the provider.
     await setProvider("claude");
     await vi.waitFor(() => expect(agents.specs).toHaveLength(1));
     expect(controller.hasActiveWork).toBe(true);
     await controller.shutdown(true);
-    expect(controller.snapshot().chat.run?.status).toBe("cancelled");
+    expect(controller.hasActiveWork).toBe(false);
     expect(agents.sessions).toEqual([]);
   });
 
@@ -5368,12 +5432,16 @@ describe("app-wide orchestration chat", {
     const folder = join(directory, ".code60_workspace");
     await fs.writeFile(folder, "preserve me");
     await setProvider("claude");
+    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    // Relay's folder is elsewhere; a new project chat reports the conflict.
+    await controller.open(directory);
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
+    expect(controller.snapshot().chat).toMatchObject({ kind: "project", run: null });
     expect(controller.snapshot().chat.error).toBeTruthy();
     expect(await fs.readFile(folder, "utf8")).toBe("preserve me");
     expect(controller.connected).toBe(true);
     await fs.rm(folder);
-    await controller.chats.orchestrationChatAction({ type: "restart", id: null });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await newProjectChat();
     await expectPrivateDirectory(folder);
   });
 });
@@ -5913,7 +5981,7 @@ describe("orchestrated workers over ACP", {
     expect(chatPrompts().at(-1)).toContain("Verifier unavailable");
     // Delivery precedes queued metadata writes; drain them before reading another store.
     await controller.shutdown(true);
-    const store = new ChatStore(join(directory, ".code60_workspace"));
+    const store = new ChatStore(await projectChats());
     const saved = (await store.load()).chats.find((chat) => chat.runId === chatId);
     expect(
       saved?.tasks.find((task) => task.id === taskId)?.workers.map((worker) => worker.turn),
@@ -5936,7 +6004,12 @@ describe("orchestrated workers over ACP", {
       };
     };
   }>;
-  function caller(index = 0): Call {
+  /** The Code60 tools of the agent at `index`, by default the newest chat agent that has them. */
+  function caller(
+    index = agents.specs.findLastIndex((spec) =>
+      spec.mcpServers?.some((server) => server.name === "code60"),
+    ),
+  ): Call {
     const server = agents.specs[index]?.mcpServers?.find((server) => server.name === "code60");
     if (!server || !("env" in server)) throw new Error("Expected an orchestration MCP server");
     const environment = Object.fromEntries(server.env.map((entry) => [entry.name, entry.value]));
@@ -5954,25 +6027,43 @@ describe("orchestrated workers over ACP", {
   }
   const session = (runId: string) =>
     agents.sessions[agents.specs.findIndex((spec) => spec.cwd.endsWith(runId))];
-  const chatPrompts = () => agents.sessions[0]?.prompts ?? [];
+  let chatSession: (typeof agents.sessions)[number] | undefined;
+  let setupPrompts = 0;
+  /** The project chat's prompts after setup's human task. */
+  const chatPrompts = () => chatSession?.prompts.slice(setupPrompts) ?? [];
   const chatStatus = () => controller.snapshot().chat.run?.status;
+  /** Gives the shown chat a person's task, so it may dispatch workers. */
+  async function humanTask(id = controller.snapshot().chat.run?.id as string) {
+    await controller.chats.orchestrationChatAction({ type: "send", id, text: "Human task" });
+    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+  }
 
-  async function setup(maxParallel = 4) {
+  async function setup(maxParallel = 4, provider = "claude") {
     agents.script = (text, current) => {
       if (text.includes("HANG")) return "hang";
       if (!text.includes("--- ")) current.update({ type: "message", text: `done: ${text}` });
       return "end_turn";
     };
-    await setProvider("claude");
+    await setProvider(provider);
     // Chat startup performs several helper-backed private writes on Windows.
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"), { timeout: 10_000 });
     await controller.open(directory);
+    const chat = await newProjectChat();
+    chatSession = agents.sessions.at(-1);
+    // A chat dispatches workers only for a task a person gave it.
+    await controller.chats.orchestrationChatAction({
+      type: "send",
+      id: chat.run?.id as string,
+      text: "Human task",
+    });
+    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+    setupPrompts = chatSession?.prompts.length ?? 0;
     const call = caller();
     const context = await call("code60_get_context");
     expect(context.body.result).toMatchObject({
       project: await realOf(directory),
       gitRepository: true,
-      defaultProvider: "claude",
+      defaultProvider: provider,
       maxParallel,
       liveWorkers: 0,
     });
@@ -6070,6 +6161,7 @@ describe("orchestrated workers over ACP", {
     const { scope } = (await call("code60_get_context")).body.result;
     const owned = await dispatch(call, scope, "HANG owned worker");
     const [unrelated] = await controller.runs.start({
+      ...shown(),
       ...request,
       prompt: "HANG unrelated worker",
     });
@@ -6103,7 +6195,7 @@ describe("orchestrated workers over ACP", {
       }),
     ).toEqual({ type: "rewound", checkpointId, text: discarded });
     expect(agents.sessions).toHaveLength(starts);
-    expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0);
+    expect(chatSession?.stops.length).toBeGreaterThan(0);
     expect(session(owned)?.stops.length).toBeGreaterThan(0);
     const workspace = await openWorkspace(controllerDeps(), directory, {
       XDG_STATE_HOME: join(directory, "state"),
@@ -6266,7 +6358,7 @@ describe("orchestrated workers over ACP", {
     );
     expect(markdown).toContain("- [x] Implement");
     expect(markdown).not.toContain("out of");
-    await controller.chats.orchestrationChatAction({ type: "new" });
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const other = caller(
       agents.specs.findIndex((spec) => spec.cwd === controller.snapshot().chat.directory),
@@ -6316,10 +6408,10 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(before + 1));
   });
 
-  it("pauses accepted plans on project changes and releases draft gates only on dismissal", async () => {
+  it("keeps an accepted plan running when another project opens", async () => {
     const { call } = await setup();
     const chatId = controller.snapshot().chat.run?.id as string;
-    let result = await call("code60_create_plan", {
+    const result = await call("code60_create_plan", {
       requestId: "scope-plan",
       title: "Scoped",
       description: "",
@@ -6336,47 +6428,11 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     const other = join(directory, "another-project");
     await fs.mkdir(other);
+    // The chat belongs to its own project, so opening another one leaves its plan alone.
     await controller.open(other);
     plan = await controller.planning.readPlan({ chatId, planId: plan.id });
-    expect(plan.state).toBe("paused");
-    await expect(
-      controller.planning.planAction({
-        type: "resume",
-        chatId,
-        planId: plan.id,
-        revision: plan.revision,
-      }),
-    ).rejects.toThrow("project");
-    await controller.planning.planAction({
-      type: "dismiss",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    result = await call("code60_create_plan", {
-      requestId: "new-scope-plan",
-      title: "New",
-      description: "",
-      tasks: [{ text: "Work" }],
-    });
-    expect(result.status).toBe(200);
-    plan = result.body.result as unknown as Plan;
-    await controller.planning.planAction({
-      type: "dismiss",
-      chatId,
-      planId: plan.id,
-      revision: plan.revision,
-    });
-    const context = await call("code60_get_context");
-    expect(
-      (
-        await call("code60_dispatch_agent", {
-          scope: context.body.result.scope,
-          requestId: "direct",
-          prompt: "Direct work",
-        })
-      ).status,
-    ).toBe(200);
+    expect(plan.state).toBe("running");
+    expect(plan.error).toBeUndefined();
   });
 
   it("pauses when a planned worker turn fails instead of automatically retrying", async () => {
@@ -6439,6 +6495,7 @@ describe("orchestrated workers over ACP", {
 
   it("reports readiness and rejects MCP dispatch before creating workers or reviews", async () => {
     const { call, scope } = await setup();
+    const starts = agents.specs.length;
     git.repoInfo = async () => {
       throw new Error("not a repository");
     };
@@ -6452,7 +6509,7 @@ describe("orchestrated workers over ACP", {
     expect(result.body.error).toContain("Set up Git");
     expect(controller.snapshot().runs).toHaveLength(0);
     expect(controller.snapshot().reviews).toHaveLength(0);
-    expect(agents.specs).toHaveLength(1);
+    expect(agents.specs).toHaveLength(starts);
   });
 
   it("lets the orchestrator inspect and initialize Git via code60_setup_git while excluding sensitive paths", async () => {
@@ -6604,7 +6661,17 @@ describe("orchestrated workers over ACP", {
   describe("desktop task application boundaries", () => {
     afterEach(() => vi.restoreAllMocks());
 
-    async function taskFixture(content = Buffer.from("after\n"), automatic = false) {
+    /**
+     * A captured task review. Under Relay a chat dispatches workers only for a person's request,
+     * so its workers' changes merge into the chat's working tree on their own, while the worker
+     * keeps working ("automatic") or once it settles ("chat"), unless they conflict ("conflict"). A session started by hand has no chat, so its review is
+     * prepared and applied to the project folder by hand ("manual").
+     */
+    async function taskFixture(
+      content = Buffer.from("after\n"),
+      mode: "automatic" | "chat" | "conflict" | "manual" = "manual",
+    ) {
+      const automatic = mode === "automatic";
       const project = await realOf(directory);
       const base = "a".repeat(40);
       const commit = "b".repeat(40);
@@ -6618,7 +6685,9 @@ describe("orchestrated workers over ACP", {
         await addWorktree(spec, signal);
         if (!spec.branch.startsWith("code60/chat-")) return;
         await fs.mkdir(join(spec.path, ".git"), { recursive: true });
-        await fs.copyFile(join(project, "task.txt"), join(spec.path, "task.txt"));
+        // A conflicting working tree already holds a person's edit when the worker's change arrives.
+        if (mode === "conflict") await fs.writeFile(join(spec.path, "task.txt"), "human edit\n");
+        else await fs.copyFile(join(project, "task.txt"), join(spec.path, "task.txt"));
       };
       const unchanged = async (path: string) =>
         (await fs.readFile(join(path, "task.txt"), "utf8").catch(() => "")) === "before\n";
@@ -6657,6 +6726,43 @@ describe("orchestrated workers over ACP", {
           truncated: false,
         }),
       });
+      if (mode === "manual") {
+        await controller.open(directory);
+        const [worker] = await controller.runs.start({ ...request, ...shown(), prompt: "task" });
+        await vi.waitFor(() =>
+          expect(
+            controller.snapshot().runs.find((run) => run.record.id === worker)?.view?.status,
+          ).toBe("idle"),
+        );
+        const reviewId = await controller.reviewing.reviewAction({
+          type: "open-run",
+          project,
+          ...shown(),
+          runId: worker as string,
+        });
+        const identity = { project, reviewId, ...shown() };
+        await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
+        const review = await controller.reviewing.readReview({
+          ...identity,
+          requestId: randomUUID(),
+        });
+        const revisionId = review.revisions.at(-1)?.id;
+        if (!revisionId) throw new Error("Missing task revision");
+        const call: Call = async () => {
+          throw new Error("A session started by hand has no chat tools");
+        };
+        return {
+          identity,
+          revisionId,
+          tasks,
+          call,
+          scope: "",
+          worker: worker as string,
+          worktree: project,
+        };
+      }
+      // Every merge conflicts, so the chat's working tree keeps its files until a person decides.
+      if (mode === "conflict") tasks.merge.mockResolvedValue(null);
       const { call, scope } = await setup();
       if (automatic) {
         await controller.chats.orchestrationChatAction({
@@ -6674,8 +6780,13 @@ describe("orchestrated workers over ACP", {
       );
       const reviewId = controller.snapshot().reviews?.[0]?.id;
       if (!reviewId) throw new Error("Missing task review");
-      const identity = { project, reviewId };
-      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
+      const identity = { project, reviewId, ...shown() };
+      // The worker's settled turn starts its own capture; let it finish so this one is the latest.
+      await vi.waitFor(() => expect(shownState().reviewCaptures.size).toBe(0));
+      const captured = controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
+      // The capture stops at the conflict and leaves it for the person to resolve.
+      if (mode === "conflict") await expect(captured).rejects.toThrow("conflict");
+      else await captured;
       const review = await controller.reviewing.readReview({
         ...identity,
         requestId: randomUUID(),
@@ -6690,7 +6801,7 @@ describe("orchestrated workers over ACP", {
     it("keeps a busy worker and its settled sibling read-only until every captured turn settles", async () => {
       const { identity, call, scope, worker, worktree } = await taskFixture(
         Buffer.from("after\n"),
-        true,
+        "automatic",
       );
       expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("before\n");
       const sibling = await dispatch(call, scope, "settled sibling", "sibling");
@@ -6708,9 +6819,12 @@ describe("orchestrated workers over ACP", {
     });
 
     it("reaches the project folder only through Apply, which Undo takes back", async () => {
-      const { identity, worker, worktree, tasks } = await taskFixture(Buffer.from("after\n"), true);
+      const { identity, worker, worktree, tasks } = await taskFixture(
+        Buffer.from("after\n"),
+        "automatic",
+      );
       const chatId = controller.snapshot().chat.run?.id as string;
-      const address = { project: identity.project, chatId };
+      const address = { ...shown(), project: identity.project, chatId };
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
       session(worker)?.endTurn("end_turn");
       await vi.waitFor(
@@ -6760,9 +6874,12 @@ describe("orchestrated workers over ACP", {
     });
 
     it("writes nothing on a project conflict and hands the revision to the orchestrator", async () => {
-      const { identity, worker, worktree, tasks } = await taskFixture(Buffer.from("after\n"), true);
+      const { identity, worker, worktree, tasks } = await taskFixture(
+        Buffer.from("after\n"),
+        "automatic",
+      );
       const chatId = controller.snapshot().chat.run?.id as string;
-      const address = { project: identity.project, chatId };
+      const address = { ...shown(), project: identity.project, chatId };
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
       const woken = chatPrompts().length;
       session(worker)?.endTurn("end_turn");
@@ -6794,14 +6911,20 @@ describe("orchestrated workers over ACP", {
     });
 
     it("gives each conversation its own working tree", async () => {
-      const { worktree, call } = await taskFixture();
+      const { worktree, call } = await taskFixture(undefined, "chat");
       const first = controller.snapshot().chat.run?.id as string;
-      await controller.chats.orchestrationChatAction({ type: "new" });
+      await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
       await vi.waitFor(() => {
         expect(controller.snapshot().chat.run?.id).not.toBe(first);
         expect(chatStatus()).toBe("idle");
       });
       expect(controller.snapshot().chat.integration).toBeUndefined();
+      await controller.chats.orchestrationChatAction({
+        type: "send",
+        id: controller.snapshot().chat.run?.id as string,
+        text: "Second human task",
+      });
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
       const other = caller(agents.specs.length - 1);
       const context = await other("code60_get_context");
       expect(context.body.result.worktree).toBeNull();
@@ -6823,7 +6946,7 @@ describe("orchestrated workers over ACP", {
       expect(await controller.reviewing.taskAction({ ...identity, type: "status" })).toMatchObject({
         available: true,
         canPrepare: true,
-        source: "Current saved files",
+        source: "Selected Git revision",
       });
       const prepared = await controller.reviewing.taskAction({
         ...identity,
@@ -6857,9 +6980,9 @@ describe("orchestrated workers over ACP", {
         operationId,
       });
       expect(applied).toMatchObject({ undoId: operationId, operation: { status: "applied" } });
-      // A review's journals belong to its conversation's working tree, not the project folder.
+      // A session started by hand has no conversation working tree: Apply writes the project.
+      expect(worktree).toBe(identity.project);
       expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n");
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       expect(
         (await controller.reviewing.taskAction({ ...identity, type: "apply", operationId }))
           .operation?.status,
@@ -6880,9 +7003,12 @@ describe("orchestrated workers over ACP", {
           operationId,
         }),
       ).rejects.toThrow("No interrupted operation");
-      expect(tasks.snapshot).toHaveBeenCalledWith(identity.project, {
-        exclude: expect.arrayContaining([join(directory, "first.sqlite")]),
-      });
+      // The review's baseline came from its capture, so Apply never snapshots the project folder.
+      // Any later snapshot of it must leave the database (kept inside this project) alone.
+      expect(tasks.snapshot).not.toHaveBeenCalledWith(identity.project, expect.anything());
+      expect((shownState().tasks as unknown as { excludedPaths: string[] }).excludedPaths).toEqual(
+        expect.arrayContaining([join(directory, "first.sqlite")]),
+      );
     });
 
     it.each([Buffer.from([0]), Buffer.from([255]), Buffer.alloc(1_048_577, 65)])(
@@ -6979,18 +7105,18 @@ describe("orchestrated workers over ACP", {
           await expect(
             controller.reviewing.taskAction({ ...identity, type: "prepare", revisionId }),
           ).rejects.toThrow("Wait for the current task operation");
-          await expect(controller.connect(join(directory, "other.sqlite"), true)).rejects.toThrow(
+          // A database switch asks first, since it would stop this project's task; declining keeps it.
+          confirm.mockResolvedValueOnce(false);
+          await controller.connect(join(directory, "other.sqlite"), true);
+          expect(confirm).toHaveBeenLastCalledWith("replace-database", expect.any(String));
+          // Opening the project again only shows it; it does not disturb the task.
+          await controller.open(directory);
+          await expect(controller.runs.start({ ...request, ...shown() })).rejects.toThrow(
             "Wait for the task operation",
           );
-          await expect(controller.open(directory)).rejects.toThrow(
-            "Finish or stop all runs before switching folders",
-          );
-          await expect(controller.runs.start(request)).rejects.toThrow(
-            "Wait for the task operation",
-          );
-          await expect(controller.git.beginGitSetup({ project: identity.project })).rejects.toThrow(
-            "Wait for the task operation",
-          );
+          await expect(
+            controller.git.beginGitSetup({ ...shown(), project: identity.project }),
+          ).rejects.toThrow("Wait for the task operation");
           await expect(controller.runs.action({ type: "discard", id: worker })).rejects.toThrow(
             "Wait for the task operation",
           );
@@ -6998,7 +7124,7 @@ describe("orchestrated workers over ACP", {
             controller.reviewing.reviewAction({
               ...identity,
               type: "reconnect",
-              chatId: controller.snapshot().chat.run?.id as string,
+              chatId: randomUUID(),
             }),
           ).rejects.toThrow("Wait for the task operation");
           const stopping =
@@ -7024,7 +7150,7 @@ describe("orchestrated workers over ACP", {
     );
 
     it("routes conflict revision requests only through the owning conversation", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture();
+      const { identity, revisionId, tasks, worktree } = await taskFixture(undefined, "conflict");
       await fs.writeFile(join(worktree, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
       const prepared = await controller.reviewing.taskAction({
@@ -7050,7 +7176,7 @@ describe("orchestrated workers over ACP", {
       expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("human edit\n");
     });
     it("settles project cleanup ahead of queued conflict feedback without later writing it", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture();
+      const { identity, revisionId, tasks, worktree } = await taskFixture(undefined, "conflict");
       await fs.writeFile(join(worktree, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
       const prepared = await controller.reviewing.taskAction({
@@ -7124,7 +7250,7 @@ describe("orchestrated workers over ACP", {
     expect(summary.workers.map((worker) => worker.runId)).toEqual([first, second]);
     expect(summary.title).toBe("Implement validation");
     const project = controller.snapshot().directory as string;
-    const identity = { project, reviewId: summary.id };
+    const identity = { project, reviewId: summary.id, ...shown() };
     const review = await controller.reviewing.readReview({ ...identity, requestId: randomUUID() });
     const revision = review.revisions.at(-1);
     if (!revision) throw new Error("Missing revision");
@@ -7186,9 +7312,9 @@ describe("orchestrated workers over ACP", {
     expect(
       (await controller.reviewing.readReview({ ...identity, requestId: randomUUID() })).comments[0],
     ).toMatchObject({ state: "sent", addressed: "Changed optional fields" });
-    await controller.chats.orchestrationChatAction({ type: "new" });
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    const other = caller(3);
+    await newProjectChat();
+    await humanTask();
+    const other = caller();
     expect((await other("code60_read_review", { reviewId: summary.id })).status).not.toBe(200);
     await controller.reviewing.reviewAction({
       type: "reconnect",
@@ -7254,11 +7380,8 @@ describe("orchestrated workers over ACP", {
   it.each(["droid", "codex"])(
     "defaults workers to the selected %s provider, not the CLI default",
     async (provider) => {
+      const { call } = await setup(4, provider);
       agents.script = () => "hang";
-      await setProvider(provider);
-      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-      await controller.open(directory);
-      const call = caller();
       const context = await call("code60_get_context");
       const scope = context.body.result.scope;
       const runId = await dispatch(call, scope, "HANG default worker");
@@ -7299,10 +7422,7 @@ describe("orchestrated workers over ACP", {
       JSON.stringify({ agents: { custom: { command: ["custom-agent", "acp"] } } }),
     );
     await controller.polling.poll(["config"]);
-    await setProvider("custom");
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    await controller.open(directory);
-    const call = caller();
+    const { call } = await setup(4, "custom");
     const context = await call("code60_get_context");
     expect(context.body.result.defaultProvider).toBe("custom");
     await fs.writeFile(configPath, "{}");
@@ -7326,9 +7446,10 @@ describe("orchestrated workers over ACP", {
     await controller.polling.poll(["config"]);
     const { call: firstCall, scope: firstScope } = await setup(1);
     const firstId = controller.snapshot().chat.run?.id as string;
-    await controller.chats.orchestrationChatAction({ type: "new" });
-    await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-    const secondCall = caller(1);
+    await newProjectChat();
+    const secondChat = agents.sessions.at(-1);
+    await humanTask();
+    const secondCall = caller();
     const secondScope = (await secondCall("code60_get_context")).body.result.scope;
     expect(secondScope).not.toBe(firstScope);
     const firstWorker = await dispatch(firstCall, firstScope, "HANG first", "shared-id");
@@ -7367,14 +7488,16 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(session(firstWorker)?.turnActive).toBe(true));
     session(firstWorker)?.update({ type: "message", text: "first worker reply" });
     session(firstWorker)?.endTurn("end_turn");
-    await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
-    expect(agents.sessions[0]?.prompts[0]).toContain("first worker reply");
-    expect(agents.sessions[1]?.prompts).toEqual([]);
+    // Each chat has its person's task first; worker updates come after it.
+    const firstChat = chatSession;
+    await vi.waitFor(() => expect(firstChat?.prompts).toHaveLength(2));
+    expect(firstChat?.prompts[1]).toContain("first worker reply");
+    expect(secondChat?.prompts).toHaveLength(1);
     await vi.waitFor(() => expect(session(secondWorker)?.turnActive).toBe(true));
     session(secondWorker)?.endTurn("end_turn");
-    await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(1));
-    expect(agents.sessions[1]?.prompts[0]).toContain(secondWorker);
-    expect(agents.sessions[1]?.prompts[0]).not.toContain(firstWorker);
+    await vi.waitFor(() => expect(secondChat?.prompts).toHaveLength(2));
+    expect(secondChat?.prompts[1]).toContain(secondWorker);
+    expect(secondChat?.prompts[1]).not.toContain(firstWorker);
 
     await controller.chats.orchestrationChatAction({ type: "select", id: firstId });
     expect((await secondCall("code60_list_agents")).status).toBe(200);
@@ -7386,7 +7509,7 @@ describe("orchestrated workers over ACP", {
   it("holds automatic worker updates during mode changes and keeps other actions responsive", async () => {
     const { call, scope } = await setup();
     const id = controller.snapshot().chat.run?.id as string;
-    const primary = agents.sessions[0];
+    const primary = chatSession;
     if (!primary) throw new Error("Missing chat");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -7424,7 +7547,7 @@ describe("orchestrated workers over ACP", {
         controller.chats.orchestrationChatAction({ type: "send", id, text: "race" }),
       ).rejects.toThrow(/idle/);
       await expect(controller.runs.action({ type: "set-mode", id, change })).rejects.toThrow(
-        /Unknown run/,
+        /no longer open/,
       );
       await expect(
         controller.chats.orchestrationChatAction({ type: "set-mode", id: worker, change }),
@@ -7467,7 +7590,9 @@ describe("orchestrated workers over ACP", {
       .snapshot()
       .chat.events.map(({ event }) => event)
       .filter((event) => event.type === "prompt");
-    expect(prompts).toEqual([expect.objectContaining({ origin: "automatic" })]);
+    // The person's task came first; the worker's update is the only automatic prompt after it.
+    expect(prompts).toHaveLength(2);
+    expect(prompts.at(-1)).toMatchObject({ origin: "automatic" });
 
     expect(
       await session(runId)?.requestPermission({ toolCallId: "t", title: "rm", kind: "execute" }),
@@ -7506,7 +7631,7 @@ describe("orchestrated workers over ACP", {
   it("reviews live project chat and worker permissions independently across setting changes", async () => {
     const { call, scope } = await setup();
     const chat = controller.snapshot().chat.run;
-    const parent = agents.sessions[0];
+    const parent = chatSession;
     if (!chat || !parent) throw new Error("Missing project chat");
     await controller.chats.orchestrationChatAction({
       type: "send",
@@ -7558,7 +7683,7 @@ describe("orchestrated workers over ACP", {
   });
   it("rejects stale scopes, unknown arguments, manual sessions, and the chat itself", async () => {
     const { call, scope } = await setup();
-    const [manual] = await controller.runs.start({ ...request, prompt: "manual" });
+    const [manual] = await controller.runs.start({ ...request, ...shown(), prompt: "manual" });
     const chatId = controller.snapshot().chat.run?.id;
     for (const runId of [manual, chatId, "20260101-000000-abcdef"]) {
       const result = await call("code60_send_agent", { scope, runId, prompt: "x" });
@@ -7593,12 +7718,18 @@ describe("orchestrated workers over ACP", {
     );
     await controller.runs.action({ type: "finish", id: manual as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
+    // Opening another project leaves this chat's scope alone; closing its own project ends it.
     const other = join(directory, "other");
     await fs.mkdir(other);
+    const projectId = shown().projectId;
     await controller.open(other);
     expect(
-      (await call("code60_dispatch_agent", { scope, requestId: "b", prompt: "x" })).body.error,
-    ).toContain("stale");
+      (await call("code60_dispatch_agent", { scope, requestId: "b", prompt: "x" })).status,
+    ).toBe(200);
+    await controller.projectAction({ type: "close", projectId });
+    await expect(
+      call("code60_dispatch_agent", { scope, requestId: "c", prompt: "x" }),
+    ).rejects.toThrow();
   });
 
   it("deduplicates request IDs and enforces the parallel limit until a worker is finished", async () => {
@@ -7626,10 +7757,10 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(controller.snapshot().runs[0]?.view?.status).toBe("idle"));
     expect((await call("code60_finish_agent", { scope, runId })).status).toBe(200);
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    expect(
-      (await call("code60_dispatch_agent", { scope, requestId: "r2", prompt: "two" })).status,
-    ).toBe(200);
-    await vi.waitFor(() => expect(agents.sessions).toHaveLength(3));
+    const second = await call("code60_dispatch_agent", { scope, requestId: "r2", prompt: "two" });
+    expect(second.status).toBe(200);
+    // Count the worker's own session: Relay and title helpers start agents of their own.
+    await vi.waitFor(() => expect(session(second.body.result.runId)).toBeDefined());
   });
 
   it("wakes the chat when a worker fails before its first turn", async () => {
@@ -7654,7 +7785,7 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() =>
       expect(controller.snapshot().chat.updates).toEqual({ paused: false, pending: 2 }),
     );
-    agents.sessions[0]?.endTurn("end_turn");
+    chatSession?.endTurn("end_turn");
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(2));
     expect(chatPrompts()[1]).toContain(`Worker ${one}`);
     expect(chatPrompts()[1]).toContain(`Worker ${two}`);
@@ -7745,10 +7876,12 @@ describe("orchestrated workers over ACP", {
       await restored?.requestPermission({ toolCallId: "t", title: "x", kind: "execute" }),
     ).toBe("allow");
 
-    await setProvider("codex");
+    // Restarting replaces the chat's agent and revokes the old one's tools.
+    const chatId = controller.snapshot().chat.run?.id as string;
+    await controller.chats.orchestrationChatAction({ type: "restart", id: chatId });
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     await expect(call("code60_list_agents")).rejects.toThrow();
-    const next = caller(agents.specs.findLastIndex((spec) => spec.mcpServers !== undefined));
+    const next = caller();
     const context = await next("code60_get_context");
     expect(context.body.result.scope).not.toBe(scope);
     expect(
