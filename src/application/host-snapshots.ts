@@ -30,7 +30,7 @@ import type { ApplicationAgents as RelayRuntime } from "./application-agents.js"
 import { queueView } from "./chat-messages.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { DetailSubscriptions } from "./detail-subscriptions.js";
-import type { Projects } from "./host-project-state.js";
+import type { ProjectOwner, Projects } from "./host-project-state.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { type ProjectDatabase, SCHEMA } from "./projects.js";
@@ -67,6 +67,8 @@ export interface HostSnapshotsPorts {
   projectEntries(): ProjectEntry[];
   /** Every known project, for `knownProjects`; `projectEntries` is only the recent ones. */
   knownProjects(): readonly ProjectEntry[];
+  /** Whether a request loaded this runtime rather than a person opening it. */
+  loadedOnDemand(owner: ProjectOwner): boolean;
   /** The plugin host: which plugins are on, and each plugin's data revision. */
   plugins(): {
     revisions(): Partial<Record<PluginId, number>>;
@@ -497,6 +499,7 @@ export class HostSnapshots {
               {
                 id: owner.id,
                 ...knownId(owner.state.workspace.dir),
+                ...(this.ports.loadedOnDemand(owner) ? { onDemand: true as const } : {}),
                 path: owner.state.workspace.dir,
                 active: [...owner.state.batches.values()].some((batch) => batch.active),
                 chatIds: owner.state.conversations.sessions.flatMap((session) =>
