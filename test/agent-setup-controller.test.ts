@@ -22,7 +22,7 @@ async function relayIdle(controller: ApplicationHost) {
   await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
 }
 
-async function fixture(relay = true, script?: TurnScript) {
+async function fixture(script?: TurnScript) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-setup-controller-"));
   directories.push(dir);
   const agents = new FakeAgents(script);
@@ -42,7 +42,7 @@ async function fixture(relay = true, script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase, detectAgent: detect, relay },
+      { preferences, openDatabase, detectAgent: detect },
     );
     controllers.push(controller);
     return controller;
@@ -238,7 +238,7 @@ it.runIf(sqliteAvailable())(
   "enforces enabled membership in manual dispatch, saved configurations and authenticated worker tools",
   async () => {
     let working = false;
-    const { dir, controller, agents, identity, attempt } = await fixture(true, () =>
+    const { dir, controller, agents, identity, attempt } = await fixture(() =>
       working ? "hang" : "end_turn",
     );
     await controller.providers.beginAgentSetup({ mode: "primary" });
@@ -442,7 +442,7 @@ it("rejects duplicate queued management requests and retains state when persiste
   expect(controller.snapshot().orchestration.provider).toBe("codex");
 });
 it("excludes Relay sends throughout a pending primary-provider write", async () => {
-  const { controller, preferences, identity, attempt } = await fixture(true);
+  const { controller, preferences, identity, attempt } = await fixture();
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
@@ -476,7 +476,7 @@ it("excludes Relay sends throughout a pending primary-provider write", async () 
   expect(controller.snapshot().orchestration.provider).toBe("codex");
 });
 it("counts Relay request preparation as active work before changing a provider", async () => {
-  const { controller, agents, identity, attempt } = await fixture(true);
+  const { controller, agents, identity, attempt } = await fixture();
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
   await attempt("codex");
@@ -515,7 +515,7 @@ it("counts Relay request preparation as active work before changing a provider",
 it.skipIf(!sqliteAvailable())(
   "retains every saved conversation when changing the primary in an open workspace",
   async () => {
-    const { dir, controller, identity, attempt } = await fixture(true);
+    const { dir, controller, identity, attempt } = await fixture();
     await controller.providers.beginAgentSetup({ mode: "primary" });
     await attempt("claude");
     await attempt("codex");

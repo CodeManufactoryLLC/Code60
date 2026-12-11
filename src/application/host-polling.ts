@@ -48,7 +48,6 @@ export interface HostPollingPorts {
   search: HostSearch;
   chats: HostChats;
   /** True when the application-owned Relay runtime is present. */
-  relayMode(): boolean;
   hasActiveWork(): boolean;
   /** True while the current project has a live batch. */
   active(): boolean;
@@ -234,7 +233,7 @@ export class HostPolling {
 
   async setFileContext(value: FileContext | null): Promise<void> {
     const context = parseFileContext(value);
-    if (this.ports.relayMode() && context && context.projectId === undefined)
+    if (context && context.projectId === undefined)
       throw new Error("File context requires the project instance and database epoch");
     // Only clearing the file view may omit the project: it clears the view that is shown.
     const owner = context?.projectId
@@ -244,24 +243,16 @@ export class HostPolling {
       throw new Error("The file context database changed");
     return this.ports.projects.run(owner, async () => {
       this.ports.projects.assertCurrent(owner);
-      if (this.ports.relayMode() && context === null && this.ports.projects.current.state.workspace)
+      if (context === null && this.ports.projects.current.state.workspace)
         throw new Error("Deactivate a file context using its project identity");
-      if (
-        this.ports.relayMode() &&
-        context?.active !== false &&
-        owner !== this.ports.projects.selected
-      )
+      if (context?.active !== false && owner !== this.ports.projects.selected)
         throw new Error("This project file view is inactive");
       const workspace = this.ports.projects.current.state.workspace;
       if (context) await this.validateFileRoot(context);
       this.ports.projects.assertCurrent(owner);
       if (this.ports.projects.current.state.workspace !== workspace)
         throw new Error("The open project has changed.");
-      if (
-        this.ports.relayMode() &&
-        context?.active !== false &&
-        owner !== this.ports.projects.selected
-      )
+      if (context?.active !== false && owner !== this.ports.projects.selected)
         throw new Error("This project file view is inactive");
       const active = context?.active === false ? null : context;
       if (JSON.stringify(active) === JSON.stringify(this.ports.projects.current.state.fileContext))
@@ -285,11 +276,8 @@ export class HostPolling {
       if (keys.some((key) => key !== "config"))
         this.ports.assertDatabaseRequest(identity.databaseEpoch);
       if (keys.some((key) => key === "history" || key === "worktrees" || key === "files")) {
-        if (this.ports.relayMode() && !identity.projectId)
-          throw new Error("This poll needs the current project identity");
-        const owner = identity.projectId
-          ? this.ports.projects.byId(identity.projectId)
-          : this.ports.projects.implied("This poll needs the current project identity");
+        if (!identity.projectId) throw new Error("This poll needs the current project identity");
+        const owner = this.ports.projects.byId(identity.projectId);
         this.ports.projects.assertCurrent(owner);
         if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
           throw new Error("The polling database changed");

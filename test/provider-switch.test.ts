@@ -52,7 +52,7 @@ async function setupProjectFixture(script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {}, relay: true },
+      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {} },
     );
     controllers.push(controller);
     return controller;
@@ -233,10 +233,12 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
   });
 
   it("preserves the live session untouched when connecting the new provider fails, and rejects disabled providers or mid-turn switches", async () => {
-    let hangNext = false;
-    const { controller, agents } = await setupProjectFixture((_text, session) => {
-      if (hangNext) {
-        hangNext = false;
+    // Hang only the long running turn itself (later handoffs repeat its text), so no other prompt
+    // can take the hang.
+    let hung = false;
+    const { controller, agents } = await setupProjectFixture((text, session) => {
+      if (!hung && text.includes("Long running turn")) {
+        hung = true;
         return "hang";
       }
       session.update({ type: "message", text: "Still alive on Claude" });
@@ -283,7 +285,6 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     expect(originalSession.prompts.at(-1)).toContain("Verify Claude is still live");
 
     // Reject switching while a turn is actively running.
-    hangNext = true;
     await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,

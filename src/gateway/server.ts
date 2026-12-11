@@ -436,7 +436,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       ...(options.providerDownload ? { providerDownload: options.providerDownload } : {}),
       ...(options.providerFetch ? { providerFetch: options.providerFetch } : {}),
       ...(refreshPath ? { refreshPath } : {}),
-      relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(code60Paths(env).desktopPreferences),

@@ -46,7 +46,6 @@ beforeEach(async () => {
     { XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state") },
     { confirm: async () => true },
     {
-      relay: true,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(join(root, "preferences.json")),
       mcpAuthentication: { credentials: native, callback: openOAuthCallback },
@@ -165,7 +164,6 @@ it("closes the credential vault cleanly even when connector cleanup fails at shu
     { XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state") },
     { confirm: async () => true },
     {
-      relay: true,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(join(root, "preferences.json")),
       mcpAuthentication: { credentials: native, callback: openOAuthCallback },

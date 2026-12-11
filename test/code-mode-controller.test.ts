@@ -34,7 +34,6 @@ async function start(dir: string) {
     {
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
-      relay: true,
       detectAgent: vi.fn(async () => {}),
     },
   );

@@ -335,7 +335,6 @@ beforeEach(async () => {
         }),
       },
       ragExecutor,
-      relay: true,
     },
   );
   // These controller scenarios start after onboarding; wizard integration has separate tests.
@@ -2352,7 +2351,7 @@ describe("retained project runtimes", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true, ragExecutor },
+      { openDatabase, preferences, ragExecutor },
     );
     const adapter: CoreDeps["git"] = git;
     adapter.repoInfo = async (cwd) => ({ topLevel: cwd, commonDir: join(cwd, ".git") });
@@ -3036,7 +3035,7 @@ describe("desktop orchestration", () => {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
@@ -3972,7 +3971,7 @@ describe("project database", () => {
       controllerDeps(),
       { XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await expect(fresh.open(directory)).rejects.toThrow(/Connect to a database/);
     await fresh.shutdown(true);
@@ -4082,12 +4081,7 @@ describe("project database", () => {
   it("reconnects on launch and reports a saved database that is gone", async () => {
     await controller.open(directory);
     const restart = () =>
-      new ApplicationHost(
-        controllerDeps(),
-        {},
-        { confirm },
-        { openDatabase, preferences, relay: true },
-      );
+      new ApplicationHost(controllerDeps(), {}, { confirm }, { openDatabase, preferences });
     const again = restart();
     await again.restore();
     expect(again.snapshot()).toMatchObject({
@@ -4147,7 +4141,7 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     // Restored chats are listed; showing one loads it without starting its agent.
@@ -4185,7 +4179,7 @@ describe("app-wide orchestration chat", {
         controllerDeps(),
         { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
         { confirm },
-        { openDatabase, preferences, relay: true },
+        { openDatabase, preferences },
       );
       await controller.restore();
       await controller.chats.orchestrationChatAction({ type: "select", id });
@@ -4272,7 +4266,7 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     await controller.chats.orchestrationChatAction({ type: "select", id });
@@ -4336,7 +4330,7 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     await controller.chats.orchestrationChatAction({ type: "select", id });
@@ -4360,7 +4354,7 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences: { ...preferences, agentSetup: async () => null }, relay: true },
+      { openDatabase, preferences: { ...preferences, agentSetup: async () => null } },
     );
     await controller.restore();
     expect(chatSpecs()).toHaveLength(0);
@@ -4385,7 +4379,7 @@ describe("app-wide orchestration chat", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     // The project reopens without chats and keeps the reason; Relay's own chat is unaffected.
@@ -5707,7 +5701,7 @@ describe("project chat message queue and Send now", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     // Relay starts its own agent; the restored project chat starts none.
@@ -5894,7 +5888,7 @@ describe("project worker reply queue", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     await controller.open(directory);
@@ -8010,7 +8004,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
         XDG_STATE_HOME: join(directory, "state"),
       },
       { confirm },
-      { openDatabase, preferences, relay: true, ragExecutor },
+      { openDatabase, preferences, ragExecutor },
     );
     await controller.restore();
     // The memory sidecar is not built under Vitest; the memory source has its own tests.
@@ -8575,7 +8569,7 @@ describe("controller terminals", () => {
         SHELL: "/bin/sh",
       },
       { confirm },
-      { openDatabase, preferences, relay: true },
+      { openDatabase, preferences },
     );
     await controller.restore();
     await controller.connect(
@@ -8670,7 +8664,7 @@ describe("controller terminals", () => {
         SHELL: "/bin/sh",
       },
       { confirm },
-      { openDatabase, preferences: { ...preferences, agentSetup: async () => null }, relay: true },
+      { openDatabase, preferences: { ...preferences, agentSetup: async () => null } },
     );
     try {
       await fresh.restore();

@@ -109,7 +109,7 @@ async function setup(
     deps,
     env,
     { confirm: async () => true },
-    { openDatabase: () => database, preferences, relay: true },
+    { openDatabase: () => database, preferences },
   );
   // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
   controller["agentSetup"].restore(verifiedAgents(DEFAULT_CONFIG));
