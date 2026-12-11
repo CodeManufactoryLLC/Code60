@@ -288,7 +288,6 @@ export {
   PROMPT_TEMPLATE_LIMIT,
   type ProjectTask,
   type ProjectTaskBoard,
-  type ProjectTaskBoardOf,
   type ProjectTaskColumn,
   type ProjectTaskStatus,
   type PromptDomain,

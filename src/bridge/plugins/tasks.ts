@@ -66,7 +66,7 @@ export type DeleteProjectTaskColumn = z.infer<typeof deleteColumnSchema>;
 
 export const parseProjectTaskIdentity = (value: unknown): ProjectTaskIdentity =>
   parseValue(identitySchema, value);
-export const parseAllProjectTasksRequest = (value: unknown): AllProjectTasksRequest =>
+const parseAllProjectTasksRequest = (value: unknown): AllProjectTasksRequest =>
   parseValue(allSchema, value);
 export const parseSaveProjectTask = (value: unknown): ParsedSaveProjectTask =>
   parseValue(saveSchema, value);
