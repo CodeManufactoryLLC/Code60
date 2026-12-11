@@ -82,6 +82,22 @@ export function shownView(
   };
 }
 
+export interface ShownGeneration {
+  base: number;
+  project: string | null;
+  generation: number;
+}
+
+/** Moves the generation when the backend's generation or the shown project changes. */
+export function shownGeneration(
+  previous: ShownGeneration | undefined,
+  base: number,
+  project: string | null,
+): ShownGeneration {
+  if (previous && previous.base === base && previous.project === project) return previous;
+  return { base, project, generation: (previous?.generation ?? base) + 1 };
+}
+
 /**
  * `shownView`, with a project generation that also moves when the shown project changes, so
  * project-scoped view state resets as it does when the backend's selection moves.
@@ -91,13 +107,13 @@ export function useShownView(
   shown: ShownChat,
 ): DesktopState | undefined {
   const view = useMemo(() => shownView(state, shown), [state, shown]);
-  const last = useRef<{ base: number; project: string | null; generation: number }>(undefined);
+  const last = useRef<ShownGeneration>(undefined);
   if (!view) return view;
-  const base = state?.projectGeneration ?? 0;
-  const project = view.snapshot.projectInstanceId ?? null;
-  const previous = last.current;
-  if (!previous || previous.base !== base || previous.project !== project)
-    last.current = { base, project, generation: (previous?.generation ?? base) + 1 };
-  const generation = last.current?.generation ?? base;
+  last.current = shownGeneration(
+    last.current,
+    state?.projectGeneration ?? 0,
+    view.snapshot.projectInstanceId ?? null,
+  );
+  const { generation } = last.current;
   return view.projectGeneration === generation ? view : { ...view, projectGeneration: generation };
 }
