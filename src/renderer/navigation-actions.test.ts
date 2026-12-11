@@ -238,11 +238,14 @@ it("opens custom assistants without a database and selects existing custom conve
       run: { id: "custom-run" },
     } as OrchestrationChat,
   ];
+  context.showChat = vi.fn();
   expect(await actions.open({ kind: "conversation", id: "custom-run" })).toBe(true);
+  // Relay's chats still select in Relay, and the window follows the chat the backend reports.
   expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({
     type: "select",
     id: "custom-run",
   });
+  expect(context.showChat).toHaveBeenCalledWith(undefined);
 });
 
 it("opens Providers without a database or a chat selection", async () => {
@@ -258,8 +261,15 @@ it("keeps the active page when stayOnPage is set for chats, workers, custom assi
   context.api.customAgent = vi.fn(async () => ({ agents: [], conversationId: "custom-run" }));
   context.onNavigate = vi.fn();
 
+  context.showChat = vi.fn();
   expect(await actions.open({ kind: "conversation", id: "chat" }, { stayOnPage: true })).toBe(true);
-  expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({ type: "select", id: "chat" });
+  // A project chat opens in this window; the backend's selection does not move.
+  expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({
+    type: "open",
+    projectId: "a",
+    id: "chat",
+  });
+  expect(context.showChat).toHaveBeenCalledWith("a:chat");
   expect(context.onPage).not.toHaveBeenCalled();
   expect(context.onNavigate).not.toHaveBeenCalled();
 

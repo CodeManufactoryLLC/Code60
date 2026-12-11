@@ -18,7 +18,13 @@ export interface DesktopState {
   chatEventRevisions?: Record<string, number>;
   projectViews?: Record<
     string,
-    { runs: DesktopRun[]; events: Record<string, RunEvent[]>; revision: number }
+    {
+      runs: DesktopRun[];
+      events: Record<string, RunEvent[]>;
+      revision: number;
+      /** The project's files, worktrees and reviews, once its detail stream sent them. */
+      detail?: import("./shown-view.js").ProjectDetail;
+    }
   >;
   /** Run lists as the app summary stream last sent them; explicit snapshots never replace it. */
   runBase?: RunDeltaBase;
@@ -109,6 +115,7 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
   const chatEvents = chatEventsByRun[chatEventKey(update.chat)] ?? [];
   if (update.projectInstanceId)
     projectViews[update.projectInstanceId] = {
+      ...(retained?.detail ? { detail: retained.detail } : {}),
       runs: update.runs.filter((run) => !run.relay),
       events: Object.fromEntries(Object.entries(events).filter(([id]) => !relayWorkers.has(id))),
       revision: update.summaryOnly ? (retained?.revision ?? -1) : update.revision,
@@ -130,6 +137,7 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
         })),
         events: previous?.events ?? {},
         revision: previous?.revision ?? -1,
+        ...(previous?.detail ? { detail: previous.detail } : {}),
       };
     }
   }

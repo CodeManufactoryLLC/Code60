@@ -59,7 +59,8 @@ export type DetailPayload =
     } & Pick<
       Snapshot,
       "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"
-    >)
+    > &
+      Partial<Pick<Snapshot, "gitReadiness">>)
   | ({
       kind: "target";
       targetId: string;

@@ -7,7 +7,7 @@ import type {
   OrchestrationChatAction,
   ProjectAction,
 } from "../bridge/index.js";
-import { conversationId } from "./chats.js";
+import { chatEventKey, conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
@@ -44,6 +44,8 @@ interface Context {
   ): undefined | Promise<boolean>;
   onArchived(): void;
   onProjectPending?(pending: boolean): void;
+  /** Shows a chat in this window, by its event key; undefined follows the backend's chat. */
+  showChat?(key: string | undefined): void;
 }
 
 export function createNavigationActions(
@@ -102,14 +104,26 @@ export function createNavigationActions(
       request.type === "archive" &&
       id === before.selectedId &&
       (before.tabs.active === "chat" || stayOnPage);
+    // A project chat opens in this window without moving any selection in the backend.
+    const opened =
+      request.type === "select"
+        ? before.chats.find((chat) => chat.kind !== "relay" && canOpenChat(chat, request.id))
+        : undefined;
     return run(
       async (current) => {
-        await before.api.orchestrationChatAction(request);
+        if (opened?.projectId && request.type === "select")
+          await before.api.orchestrationChatAction({
+            type: "open",
+            projectId: opened.projectId,
+            id: request.id,
+          });
+        else await before.api.orchestrationChatAction(request);
         if (archiveCurrent && relayId && current())
           await before.api.orchestrationChatAction({ type: "select", id: relayId });
       },
       () => {
         if (archiveCurrent) {
+          read().showChat?.(undefined);
           read().onArchived();
           read().selectWorker(undefined, null);
           if (relayId) reveal({ kind: "conversation", id: relayId });
@@ -120,6 +134,8 @@ export function createNavigationActions(
               ? request.projectId
               : before.chats.find((chat) => conversationId(chat) === request.id)?.projectId;
           read().selectWorker(undefined, projectId ?? null);
+          // A new chat, or Relay's, is the one the backend reports.
+          read().showChat?.(opened?.projectId ? chatEventKey(opened) : undefined);
           if (request.type === "select") reveal({ kind: "conversation", id: request.id });
           if (!stayOnPage) read().onPage("chat");
         }

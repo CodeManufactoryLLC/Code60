@@ -11,6 +11,7 @@ import { randomId } from "./browser-platform.js";
 import { chatEventKey } from "./chats.js";
 import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
+import { type ShownChat, shownChat, shownProjectId } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 function conversationScope(
@@ -83,16 +84,15 @@ export function requestedDetails(
   state: DesktopState | undefined,
   workerId?: string,
   active = true,
+  shown?: ShownChat,
 ): DetailScope[] {
   const snapshot = state?.snapshot;
   if (!snapshot || !active) return [];
   const scopes: DetailScope[] = [];
-  if (snapshot.projectInstanceId && snapshot.databaseEpoch !== undefined)
-    scopes.push({
-      kind: "project",
-      projectId: snapshot.projectInstanceId,
-      databaseEpoch: snapshot.databaseEpoch,
-    });
+  // The shown chat's own project, not the project the backend has selected.
+  const projectId = shownProjectId(state, shown);
+  if (projectId && snapshot.databaseEpoch !== undefined)
+    scopes.push({ kind: "project", projectId, databaseEpoch: snapshot.databaseEpoch });
   const target = snapshot.runs.find((run) => run.record.id === workerId)?.relay;
   const targetScope =
     target &&
@@ -101,7 +101,8 @@ export function requestedDetails(
     );
   if (targetScope) scopes.push(targetScope);
   else {
-    const conversation = conversationScope(snapshot.chat, snapshot.databaseEpoch);
+    const chat = shownChat(state, shown) ?? snapshot.chat;
+    const conversation = conversationScope(chat, snapshot.databaseEpoch);
     if (conversation) scopes.push(conversation);
   }
   return scopes;
@@ -212,6 +213,14 @@ export function applyDetails(
               : payload.runs,
             events: own,
             revision: frame.revision,
+            detail: {
+              directory: payload.directory,
+              files: payload.files,
+              worktrees: payload.worktrees,
+              reviews: payload.reviews ?? [],
+              liveIds: payload.liveIds,
+              ...(payload.gitReadiness ? { gitReadiness: payload.gitReadiness } : {}),
+            },
           },
         },
       };
@@ -249,10 +258,11 @@ export function useScopedDetails(
   fail: (message: string) => void,
   workerId?: string,
   active = true,
+  shown?: ShownChat,
 ) {
   const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
-  const scopes = JSON.stringify(requestedDetails(state, workerId, active && connected));
+  const scopes = JSON.stringify(requestedDetails(state, workerId, active && connected, shown));
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));
   // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport, error sink, or SSE connection epoch must dispose and re-subscribe detail streams.
   const subscriptions = useMemo(() => new Map<string, () => void>(), [api, fail, epoch]);

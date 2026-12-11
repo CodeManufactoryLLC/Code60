@@ -1,0 +1,103 @@
+import { useMemo, useRef } from "react";
+import type { OrchestrationChat, Snapshot } from "../bridge/index.js";
+import { chatEventKey } from "./chats.js";
+import type { DesktopState } from "./snapshot-state.js";
+
+/**
+ * Which chat this window shows. The renderer owns it: opening a chat names it here instead of
+ * moving a selection in the backend. Absent, the window follows the chat the backend reports.
+ */
+export type ShownChat = string | undefined;
+
+/** A project's view data as its detail stream last sent it. */
+export type ProjectDetail = Pick<
+  Snapshot,
+  "directory" | "files" | "worktrees" | "reviews" | "liveIds" | "gitReadiness"
+>;
+
+export function shownChat(
+  state: DesktopState | undefined,
+  shown: ShownChat,
+): OrchestrationChat | undefined {
+  if (!state || shown === undefined) return;
+  return [state.snapshot.chat, ...state.snapshot.chats].find(
+    (chat) => chatEventKey(chat) === shown,
+  );
+}
+
+/** The project the window shows: the shown chat's own project, else the backend's. */
+export function shownProjectId(
+  state: DesktopState | undefined,
+  shown: ShownChat,
+): string | undefined {
+  const chat = shownChat(state, shown);
+  const projectId = chat?.kind === "relay" ? undefined : chat?.projectId;
+  if (projectId && state?.snapshot.openProjects?.some((project) => project.id === projectId))
+    return projectId;
+  return state?.snapshot.projectInstanceId ?? undefined;
+}
+
+/**
+ * The state as this window shows it: the shown chat, and its project's runs, files, worktrees
+ * and reviews from that project's own detail stream rather than from the backend's selection.
+ */
+export function shownView(
+  state: DesktopState | undefined,
+  shown: ShownChat,
+): DesktopState | undefined {
+  const chat = shownChat(state, shown);
+  if (!state || !chat) return state;
+  const shownState: DesktopState = {
+    ...state,
+    snapshot: { ...state.snapshot, chat },
+    chatEvents: state.chatEventsByRun[chatEventKey(chat)] ?? [],
+  };
+  const projectId = shownProjectId(state, shown);
+  const { snapshot } = state;
+  if (!projectId || projectId === snapshot.projectInstanceId) return shownState;
+  const owner = snapshot.openProjects?.find((project) => project.id === projectId);
+  const view = state.projectViews?.[projectId];
+  const detail = view?.detail;
+  const relayRuns = snapshot.runs.filter((run) => run.relay);
+  const relayIds = new Set(relayRuns.map((run) => run.record.id));
+  const { gitReadiness: _hidden, ...rest } = shownState.snapshot;
+  return {
+    ...shownState,
+    events: {
+      ...Object.fromEntries(Object.entries(state.events).filter(([id]) => relayIds.has(id))),
+      ...view?.events,
+    },
+    snapshot: {
+      ...rest,
+      projectInstanceId: projectId,
+      directory: detail?.directory ?? owner?.path ?? null,
+      active: owner?.active ?? false,
+      runs: [...(view?.runs ?? []), ...relayRuns],
+      liveIds: [...(detail?.liveIds ?? []), ...snapshot.liveIds.filter((id) => relayIds.has(id))],
+      files: detail?.files ?? null,
+      worktrees: detail?.worktrees ?? null,
+      reviews: detail?.reviews ?? [],
+      ...(detail?.gitReadiness ? { gitReadiness: detail.gitReadiness } : {}),
+    },
+  };
+}
+
+/**
+ * `shownView`, with a project generation that also moves when the shown project changes, so
+ * project-scoped view state resets as it does when the backend's selection moves.
+ */
+export function useShownView(
+  state: DesktopState | undefined,
+  shown: ShownChat,
+): DesktopState | undefined {
+  const view = useMemo(() => shownView(state, shown), [state, shown]);
+  const last = useRef<{ base: number; project: string | null; generation: number }>(undefined);
+  if (!view) return view;
+  const base = state?.projectGeneration ?? 0;
+  const project = view.snapshot.projectInstanceId ?? null;
+  const previous = last.current;
+  if (!previous || previous.base !== base || previous.project !== project)
+    last.current = { base, project, generation: (previous?.generation ?? base) + 1 };
+  const generation = last.current?.generation ?? base;
+  return view.projectGeneration === generation ? view : { ...view, projectGeneration: generation };
+}

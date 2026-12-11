@@ -254,6 +254,7 @@ export class HostSnapshots {
             projectId: owner.id,
             databaseEpoch: owner.epoch,
             ...this.projectSnapshot(allEvents),
+            ...(owner.state.gitState ? { gitReadiness: owner.state.gitState } : {}),
           };
         }),
     };
