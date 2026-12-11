@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PROJECT_TASK_COLUMNS,
+  PROJECT_TASK_COLUMN_LIMIT,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
   type Snapshot,
@@ -9,7 +10,12 @@ import {
 import { defaultTextStyles } from "../../kit.js";
 import { ProjectTaskColumnDialog } from "./project-task-column-dialog.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
-import { projectTaskColumns, projectTaskRow } from "./project-task-list.js";
+import {
+  allProjectTaskColumns,
+  projectTaskColumns,
+  projectTaskRow,
+  projectTaskRows,
+} from "./project-task-list.js";
 import { detailsTask, taskDetails } from "./project-tasks-model.js";
 import { ProjectTasksPage } from "./project-tasks-page.js";
 import type { ProjectTasksApi } from "./project-tasks-session.js";
@@ -195,6 +201,7 @@ describe("Project task dialog and list", () => {
     ).toEqual({
       id: uuid(1),
       name: "Write docs",
+      project: "",
       status: "In-Progress",
       tags: "UI, bug",
       description: "First line second <b>line</b>",
@@ -204,6 +211,34 @@ describe("Project task dialog and list", () => {
     expect(
       projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 3 }, 2).order,
     ).toBe(3 * (PROJECT_TASK_LIMIT + 1) + 2);
+  });
+
+  it("lists several projects' tasks with a Project column, sorted by project first", () => {
+    expect(allProjectTaskColumns.map((column) => column.title)).toEqual([
+      "Name",
+      "Project",
+      "Column",
+      "Tags",
+      "Description",
+      "Updated",
+    ]);
+    const columns = [{ id: "backlog", name: "Backlog" }];
+    const rows = projectTaskRows(
+      [
+        { label: "app", columns, tasks: [task({ id: uuid(1), status: "backlog" })] },
+        { label: "api", columns, tasks: [task({ id: uuid(2), status: "backlog" })] },
+      ],
+      true,
+    );
+    expect(rows.map((row) => [row.id, row.project])).toEqual([
+      [uuid(1), "app"],
+      [uuid(2), "api"],
+    ]);
+    expect(rows[1]?.order).toBe(PROJECT_TASK_COLUMN_LIMIT * (PROJECT_TASK_LIMIT + 1));
+    // One project's rows name no project.
+    expect(projectTaskRows([{ label: "app", columns, tasks: [task()] }], false)[0]?.project).toBe(
+      "",
+    );
   });
 });
 

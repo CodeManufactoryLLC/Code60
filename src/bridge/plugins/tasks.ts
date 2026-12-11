@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  allProjectTasksSchema,
   PROJECT_TASK_COLUMN_LIMIT,
   PROJECT_TASK_LIMIT,
   type ProjectTaskBoard,
@@ -16,6 +17,8 @@ const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 const identitySchema = z.strictObject(pluginProjectFields);
+/** A read of every known project's tasks names only the database it expects. */
+const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 const saveSchema = z
   .strictObject({
     ...pluginProjectFields,
@@ -52,6 +55,7 @@ const placeColumnSchema = z.strictObject({
 const deleteColumnSchema = z.strictObject({ ...pluginProjectFields, id: projectTaskStatusSchema });
 
 export type ProjectTaskIdentity = z.infer<typeof identitySchema>;
+export type AllProjectTasksRequest = z.infer<typeof allSchema>;
 export type SaveProjectTask = z.input<typeof saveSchema>;
 export type ParsedSaveProjectTask = z.output<typeof saveSchema>;
 export type PlaceProjectTask = z.infer<typeof placeSchema>;
@@ -62,6 +66,8 @@ export type DeleteProjectTaskColumn = z.infer<typeof deleteColumnSchema>;
 
 export const parseProjectTaskIdentity = (value: unknown): ProjectTaskIdentity =>
   parseValue(identitySchema, value);
+export const parseAllProjectTasksRequest = (value: unknown): AllProjectTasksRequest =>
+  parseValue(allSchema, value);
 export const parseSaveProjectTask = (value: unknown): ParsedSaveProjectTask =>
   parseValue(saveSchema, value);
 export const parsePlaceProjectTask = (value: unknown): PlaceProjectTask =>
@@ -81,6 +87,8 @@ const board = projectTaskBoardSchema;
 export const TASKS_METHODS = {
   /** Columns and tasks of one open or recent project, in board order. */
   list: pluginMethod(parseProjectTaskIdentity, board),
+  /** Boards of every known project with tasks, each naming its project by stored ID. */
+  listAll: pluginMethod(parseAllProjectTasksRequest, allProjectTasksSchema),
   /** Creates a task (no id) or edits one (id and current revision). */
   save: pluginMethod<ParsedSaveProjectTask, ProjectTaskBoard, SaveProjectTask>(
     parseSaveProjectTask,

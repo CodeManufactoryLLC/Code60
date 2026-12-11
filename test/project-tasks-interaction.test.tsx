@@ -29,6 +29,8 @@ vi.mock("react", async (original) => {
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { DataTable } from "../src/renderer/data-table.js";
+import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { ProjectFilter } from "../src/renderer/plugins/projects.js";
 import { ProjectTaskBoard } from "../src/renderer/plugins/tasks/project-task-board.js";
 import { ProjectTaskColumnDialog } from "../src/renderer/plugins/tasks/project-task-column-dialog.js";
 import { ProjectTaskDetails } from "../src/renderer/plugins/tasks/project-task-details.js";
@@ -56,6 +58,14 @@ type Props = Record<string, unknown>;
 type Node = ReturnType<typeof elements>[number];
 const call = (props: Props, name: string, ...args: unknown[]) =>
   (props[name] as (...args: unknown[]) => unknown)(...args);
+const text = (node: unknown): string =>
+  typeof node === "string" || typeof node === "number"
+    ? String(node)
+    : Array.isArray(node)
+      ? node.map(text).join("")
+      : node && typeof node === "object" && "props" in node
+        ? text((node as Node).props.children)
+        : "";
 /** Lets the session's fake API replies and their follow-up updates land. */
 const settle = async () => {
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
@@ -844,6 +854,148 @@ describe("page details wiring", () => {
       expect.objectContaining({ id: "done" }),
     );
     await settle();
+  });
+});
+
+describe("every project's tasks in the list", () => {
+  const app = uuid(10);
+  const api = uuid(11);
+  const mine = task();
+  const theirs = task({ id: uuid(2), name: "Ship API" });
+  function setup(allTasks?: () => Promise<unknown>) {
+    stored[TASK_VIEW_STORAGE_KEY] = "list";
+    const boards = [
+      { projectId: api, columns: [...columns], tasks: [theirs] },
+      { projectId: app, columns: [...columns], tasks: [mine] },
+    ];
+    const client = {
+      projectTasks: vi.fn(async () => ({ columns: [...columns], tasks: [mine] })),
+      allProjectTasks: vi.fn(allTasks ?? (async () => ({ boards, omitted: 1 }))),
+      placeProjectTask: vi.fn(),
+      saveProjectTask: vi.fn(async () => ({ columns: [...columns], tasks: [theirs] })),
+      deleteProjectTask: vi.fn(async () => ({ columns: [...columns], tasks: [] })),
+      saveProjectTaskColumn: vi.fn(),
+      placeProjectTaskColumn: vi.fn(),
+      deleteProjectTaskColumn: vi.fn(),
+    };
+    const loaded = (id: string, path: string, active: boolean) => ({
+      id,
+      knownId: id,
+      path,
+      active,
+      chatIds: [],
+      workerIds: [],
+    });
+    const snapshot = {
+      databaseEpoch: 1,
+      pluginRevisions: { tasks: 0 },
+      openProjects: [loaded(app, "/code/app", true), loaded(api, "/code/api", false)],
+      projects: [
+        { id: app, path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" },
+        { id: api, path: "/code/api", openedAt: "2026-12-01T00:00:00.000Z" },
+      ],
+    } as unknown as Snapshot;
+    let tree: Node[] = [];
+    const render = () => {
+      tree = elements(
+        harness().render(() =>
+          ProjectTasksPage({
+            api: client as unknown as ProjectTasksApi,
+            snapshot,
+            active: true,
+            onOpenProject() {},
+            lines: { horizontal: true, vertical: false, heading: true },
+            density: "medium",
+            fit: false,
+            textStyles: defaultTextStyles,
+          }),
+        ),
+      );
+      return tree;
+    };
+    const load = async () => {
+      for (let pass = 0; pass < 3; pass++) {
+        render();
+        await settle();
+      }
+      return render();
+    };
+    const find = (type: unknown) => tree.find((node) => node.type === type)?.props as Props;
+    const list = () => find(ProjectTaskList);
+    const filter = () =>
+      elements(list().pageActionBar).find((node) => node.type === ProjectFilter)?.props as Props;
+    return { client, render, load, find, list, filter };
+  }
+
+  it("lists every project's tasks with their project, and changes a task in its own project", async () => {
+    const page = setup();
+    const tree = await page.load();
+    expect(page.client.allProjectTasks).toHaveBeenCalledWith({ databaseEpoch: 1 });
+    expect(page.filter().value).toBe("");
+    const boards = page.list().projects as { label: string; tasks: ProjectTask[] }[];
+    expect(boards.map((board) => [board.label, board.tasks.map((entry) => entry.name)])).toEqual([
+      ["api", ["Ship API"]],
+      ["app", ["Write docs"]],
+    ]);
+    expect(text(tree.find((node) => node.props.className === "project-tasks-omitted"))).toBe(
+      "1 project with older tasks is not listed. Choose a project to see its tasks.",
+    );
+
+    // Selecting api's task opens it; its menu deletes it in api.
+    call(page.list(), "onSelect", theirs.id);
+    page.render();
+    expect(page.find(ProjectTaskDetails)).toMatchObject({ task: theirs });
+    call(page.list(), "onActions", theirs.id, { x: 1, y: 2, width: 3, height: 4 });
+    page.render();
+    const remove = (page.find(AnchoredMenu).groups as TaskAction[][])
+      .flat()
+      .find((action) => action.label === "Delete");
+    remove?.run();
+    await settle();
+    expect(page.client.deleteProjectTask).toHaveBeenCalledWith({
+      projectId: api,
+      databaseEpoch: 1,
+      id: theirs.id,
+    });
+  });
+
+  it("asks a new task's project and creates it there", async () => {
+    const page = setup();
+    await page.load();
+    call(page.list(), "onAdd");
+    page.render();
+    const dialog = () => page.find(ProjectTaskDialog);
+    expect((dialog().project as Props).value).toBe(app);
+    call(dialog().project as Props, "onChoose", api);
+    page.render();
+    expect((dialog().project as Props).value).toBe(api);
+    call(dialog(), "onSave", { ...emptyTaskDraft("backlog"), name: "Docs for API" });
+    await settle();
+    expect(page.client.saveProjectTask).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: api, name: "Docs for API" }),
+    );
+  });
+
+  it("shows one project's tasks when filtered, as before", async () => {
+    const page = setup();
+    await page.load();
+    call(page.filter(), "onChoose", app);
+    await page.load();
+    expect(page.list().projects).toBeUndefined();
+    expect(page.client.projectTasks).toHaveBeenCalledWith({ projectId: app, databaseEpoch: 1 });
+    call(page.list(), "onAdd");
+    page.render();
+    expect(page.find(ProjectTaskDialog).project).toBeUndefined();
+  });
+
+  it("names why every project's tasks could not be read", async () => {
+    const page = setup(async () => {
+      throw new Error("The database is closed.");
+    });
+    await page.load();
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not load tasks. The database is closed.",
+    });
   });
 });
 

@@ -40,6 +40,7 @@ function deferred<T>() {
 
 const api = () => ({
   projectTasks: vi.fn(async () => boardOf([projectTask()])),
+  allProjectTasks: vi.fn(async () => ({ boards: [], omitted: 0 })),
   saveProjectTask: vi.fn(async () => boardOf([projectTask({ name: "Saved" })])),
   placeProjectTask: vi.fn(async () => boardOf([projectTask({ status: "done", revision: 2 })])),
   deleteProjectTask: vi.fn(async (): Promise<ProjectTaskBoard | null> => boardOf([])),
@@ -284,6 +285,31 @@ describe("Factory columns in the session", () => {
   });
 });
 
+describe("adopting a board read with every project's tasks", () => {
+  it("shows the board at once, and keeps a pending write's board", async () => {
+    const client = api();
+    const session = new ProjectTasksSession(client, vi.fn());
+    session.adopt(identity, board());
+    expect(session.loaded).toBe(true);
+    expect(names(session.tasks, "backlog")).toEqual(["A", "B", "C"]);
+    expect(client.projectTasks).not.toHaveBeenCalled();
+    // A write in flight keeps its board; the next read with every project's tasks replaces it.
+    let finish = (_board: ProjectTaskBoard) => {};
+    client.saveProjectTask.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const saving = session.save(identity, emptyTaskDraft());
+    session.adopt(identity, boardOf([]));
+    expect(session.tasks).toHaveLength(4);
+    finish(boardOf([projectTask({ name: "Saved" })]));
+    expect(await saving).toBe(true);
+    session.adopt(identity, boardOf([projectTask({ name: "Read again" })]));
+    expect(session.tasks.map((task) => task.name)).toEqual(["Read again"]);
+  });
+});
+
 describe("projectTasksApi", () => {
   it("sends each task request through plugin-call and keeps one adapter per client", async () => {
     const pluginCall = vi.fn(async (_plugin: string, _method: string, _input: unknown) =>
@@ -294,6 +320,7 @@ describe("projectTasksApi", () => {
     expect(projectTasksApi(client)).toBe(api);
     const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
     await api.projectTasks(identity);
+    await api.allProjectTasks({ databaseEpoch: 1 });
     await api.saveProjectTask({ ...identity, name: "A", status: "ready" });
     await api.placeProjectTask({
       ...identity,
@@ -308,6 +335,7 @@ describe("projectTasksApi", () => {
     await api.deleteProjectTaskColumn({ ...identity, id: "done" });
     expect(pluginCall.mock.calls.map(([plugin, method]) => `${plugin}.${method}`)).toEqual([
       "tasks.list",
+      "tasks.listAll",
       "tasks.save",
       "tasks.place",
       "tasks.delete",

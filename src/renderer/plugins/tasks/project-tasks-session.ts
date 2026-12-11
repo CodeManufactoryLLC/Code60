@@ -1,4 +1,6 @@
 import {
+  type AllProjectTasks,
+  type AllProjectTasksRequest,
   type ApplicationClient,
   DEFAULT_PROJECT_TASK_COLUMNS,
   type DeleteProjectTask,
@@ -29,6 +31,8 @@ import {
 /** The Project Tasks plugin's methods, as the page calls them. Each returns the board. */
 export interface ProjectTasksApi {
   projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
+  /** Boards of every known project with tasks; does not return one project's board. */
+  allProjectTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
   saveProjectTask(request: SaveProjectTask): Promise<ProjectTaskBoard>;
   placeProjectTask(request: PlaceProjectTask): Promise<ProjectTaskBoard>;
   /** Asks for confirmation; null when declined. */
@@ -47,6 +51,7 @@ export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): 
   if (!api) {
     api = {
       projectTasks: (request) => client.pluginCall("tasks", "list", request),
+      allProjectTasks: (request) => client.pluginCall("tasks", "listAll", request),
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
       placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
       deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
@@ -90,6 +95,11 @@ export class ProjectTasksSession {
     private readonly publish: () => void,
   ) {}
 
+  /** Whether the session holds this project and database instance. */
+  shows(identity: ProjectTaskIdentity): boolean {
+    return identityKey(identity) === this.key;
+  }
+
   /** Switches to another project or database instance and drops results for the old one. */
   show(identity: ProjectTaskIdentity | undefined): void {
     const key = identity ? identityKey(identity) : "";
@@ -119,6 +129,18 @@ export class ProjectTasksSession {
       if (!current()) return;
       this.error = failureText("Could not load tasks.", cause);
     }
+    this.publish();
+  }
+
+  /**
+   * Shows a project whose board the page already read with every project's tasks, so a task
+   * of any project can be changed at once. Leaves the board alone while a write is pending.
+   */
+  adopt(identity: ProjectTaskIdentity, board: ProjectTaskBoard): void {
+    this.show(identity);
+    if (this.busy) return;
+    this.apply(board);
+    this.loaded = true;
     this.publish();
   }
 

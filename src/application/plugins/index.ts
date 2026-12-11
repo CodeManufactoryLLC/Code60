@@ -52,6 +52,7 @@ function tasksHandlers(ports: PluginHostPorts, guard: ProjectTaskGuard): Handler
   const host = new HostProjectTasks(ports, guard);
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     save: (input) => host.save(input),
     place: (input) => host.place(input),
     delete: (input) => host.delete(input),

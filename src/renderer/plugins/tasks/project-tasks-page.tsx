@@ -1,6 +1,7 @@
 import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
+  AllProjectTasks,
   ProjectTask,
   ProjectTaskColumn,
   Snapshot,
@@ -8,8 +9,16 @@ import type {
 } from "../../../bridge/index.js";
 import { PROJECT_TASK_COLUMN_LIMIT, PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
-import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
+  AnchoredMenu,
+  Button as AppButton,
+  ErrorNotice,
+  errorMessage,
+  PageTitle,
+} from "../../kit.js";
+import {
+  ALL_PROJECTS,
+  ProjectFilter,
   ProjectPicker,
   pluginProjectIdentity,
   pluginProjects,
@@ -20,7 +29,7 @@ import { ProjectTaskBoard } from "./project-task-board.js";
 import { ProjectTaskColumnDialog } from "./project-task-column-dialog.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
-import { ProjectTaskList } from "./project-task-list.js";
+import { ProjectTaskList, type ProjectTaskListBoard } from "./project-task-list.js";
 import {
   columnActions,
   columnName,
@@ -53,7 +62,16 @@ export interface TaskFactory {
   openSpecs(spec: { project: string; specId: string }): void;
 }
 
-/** Projects home: the selected open project's tasks as a kanban board or a list. */
+/** Every project's tasks as read together; `failed` names why the read failed. */
+type AllTasks =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; epoch: number; value: AllProjectTasks };
+
+/**
+ * Projects home: a project's tasks as a kanban board, or a list of every project's tasks (or
+ * one project's). A task of any project can be changed from the list.
+ */
 export function ProjectTasksPage({
   api,
   snapshot,
@@ -79,7 +97,11 @@ export function ProjectTasksPage({
   const session = useMemo(() => new ProjectTasksSession(api, render), [api]);
   useEffect(() => () => session.dispose(), [session]);
   const [view, setView] = useState<TaskView>(() => readTaskView(storage()));
-  const [chosen, setChosen] = useState<string>();
+  // A project's stored ID, or every project; the board always shows one project.
+  const [filter, setFilter] = useState<string>(ALL_PROJECTS);
+  // Listing every project, the project whose task is being changed or created.
+  const [working, setWorking] = useState<string>();
+  const [all, setAll] = useState<AllTasks>({ state: "loading" });
   const [editor, setEditor] = useState<{ task?: ProjectTask } | undefined>();
   const [columnEditor, setColumnEditor] = useState<{ column?: ProjectTaskColumn } | undefined>();
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
@@ -87,27 +109,112 @@ export function ProjectTasksPage({
   const [details, changeDetails] = useReducer(taskDetails, undefined);
   const opener = useRef<Element | null>(null);
   const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
-  const project = selectedPluginProject(projects, chosen);
-  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
+  const pinned = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
+  // The list of every project's tasks; the board, and a list filtered to one, show one project.
+  const spanning = view === "list" && !pinned && projects.length > 1;
+  const project = selectedPluginProject(projects, spanning ? working : pinned || undefined);
+  const databaseEpoch = snapshot.databaseEpoch;
+  const identity = pluginProjectIdentity(project, databaseEpoch);
   const revision = snapshot.pluginRevisions?.tasks;
+  // A read for another database is never shown or changed.
+  const read = all.state === "ready" && all.epoch === databaseEpoch ? all.value : undefined;
+  const boards = read?.boards ?? [];
+  const omitted = read?.omitted ?? 0;
+  const boardOf = (projectId: string) => boards.find((board) => board.projectId === projectId);
 
   // Reload when the page becomes visible, the project changes or any task write lands.
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the reload signal.
   useEffect(() => {
+    if (spanning) return;
     if (!identity) {
       session.show(undefined);
       return;
     }
     session.show(identity);
     if (active) void session.load(identity);
-  }, [session, active, identity?.projectId, identity?.databaseEpoch, revision]);
+  }, [session, active, spanning, identity?.projectId, identity?.databaseEpoch, revision]);
 
-  // A project or database switch closes the details panel.
-  const shownKey = identity ? `${identity.projectId}:${identity.databaseEpoch}` : "";
+  // Listing every project: read every project's boards together, again after any task write.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the reload signal.
+  useEffect(() => {
+    if (!spanning || !active || databaseEpoch === undefined) return;
+    let current = true;
+    api.allProjectTasks({ databaseEpoch }).then(
+      (value) => current && setAll({ state: "ready", epoch: databaseEpoch, value }),
+      (cause: unknown) =>
+        current &&
+        setAll({
+          state: "failed",
+          error: `Could not load tasks. ${errorMessage(cause, "Try again.")}`,
+        }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, spanning, active, databaseEpoch, revision]);
+
+  // The working project's board comes from that read, so its tasks can change at once; a
+  // project without tasks is read on its own.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: all is the board's source.
+  useEffect(() => {
+    if (!spanning || !identity) return;
+    const board = boardOf(identity.projectId);
+    if (board) session.adopt(identity, board);
+    else if (read || all.state === "failed") {
+      session.show(identity);
+      if (active) void session.load(identity);
+    }
+  }, [session, spanning, active, identity?.projectId, identity?.databaseEpoch, all]);
+
+  /** Lists every project: points the page's writes at `projectId`, the project of a task. */
+  const work = (projectId: string) => {
+    setWorking(projectId);
+    const target = pluginProjectIdentity(
+      projects.find((entry) => entry.id === projectId),
+      databaseEpoch,
+    );
+    const board = boardOf(projectId);
+    if (target && board) session.adopt(target, board);
+  };
+  const projectOfTask = (id: string) =>
+    boards.find((board) => board.tasks.some((task) => task.id === id))?.projectId;
+
+  // A project or database switch closes the details panel; listing every project, only a
+  // database switch does.
+  const shownKey = spanning
+    ? `all:${databaseEpoch}`
+    : identity
+      ? `${identity.projectId}:${identity.databaseEpoch}`
+      : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
   useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
   const { columns, tasks, locked, busy, loaded } = session;
+  /** Listing every project, makes the task's project the one its actions change. */
+  const selectTask = (id: string) => {
+    const owner = spanning ? projectOfTask(id) : undefined;
+    if (owner && owner !== project?.id) work(owner);
+  };
+  const taskOf = (id: string) => {
+    selectTask(id);
+    return (
+      tasks.find((entry) => entry.id === id) ??
+      boards.flatMap((board) => board.tasks).find((entry) => entry.id === id)
+    );
+  };
+  // Listing every project, the working project shows its own board, which a write changes first.
+  const listBoards: ProjectTaskListBoard[] = boards.flatMap((board) => {
+    const owner = projects.find((entry) => entry.id === board.projectId);
+    if (!owner) return [];
+    const own = !!identity && owner.id === identity.projectId && session.shows(identity) && loaded;
+    return [
+      {
+        label: projectLabel(owner.path),
+        columns: own ? columns : board.columns,
+        tasks: own ? tasks : board.tasks,
+      },
+    ];
+  });
   const shown = detailsTask(tasks, details?.id);
   // A deleted task closes its panel; moves and edits show through the live lookup.
   useEffect(() => changeDetails({ type: "tasks", tasks, loaded }), [tasks, loaded]);
@@ -196,12 +303,21 @@ export function ProjectTasksPage({
   };
   const controls = (
     <div className="project-tasks-controls">
-      <ProjectPicker
-        projects={projects}
-        project={project}
-        className="project-tasks-project"
-        onChoose={setChosen}
-      />
+      {view === "list" ? (
+        <ProjectFilter
+          projects={projects}
+          value={pinned}
+          className="project-tasks-project"
+          onChoose={setFilter}
+        />
+      ) : (
+        <ProjectPicker
+          projects={projects}
+          project={project}
+          className="project-tasks-project"
+          onChoose={setFilter}
+        />
+      )}
       <ContentSwitcher
         size="sm"
         className="project-tasks-view"
@@ -277,10 +393,18 @@ export function ProjectTasksPage({
       ) : (
         <>
           {session.error && !editor && !columnEditor && <ErrorNotice message={session.error} />}
+          {spanning && all.state === "failed" && <ErrorNotice message={all.error} />}
+          {spanning && omitted > 0 && (
+            <p className="project-tasks-omitted">
+              {omitted === 1 ? "1 project" : `${omitted} projects`} with older tasks
+              {omitted === 1 ? " is" : " are"} not listed. Choose a project to see its tasks.
+            </p>
+          )}
           <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
             <ProjectTaskList
               tableId="projects"
-              workspace={project.path}
+              workspace={spanning ? "" : project.path}
+              projects={spanning ? listBoards : undefined}
               pageActionBar={controls}
               columns={columns}
               tasks={tasks}
@@ -291,18 +415,19 @@ export function ProjectTasksPage({
               selected={selected}
               onSelect={(id) => {
                 setSelected(id);
-                const task = tasks.find((entry) => entry.id === id);
+                const task = taskOf(id);
                 if (task) openDetails(task);
               }}
               onActivate={(id) => {
                 setSelected(id);
-                const task = tasks.find((entry) => entry.id === id);
+                const task = taskOf(id);
                 if (task) openDetails(task, true);
               }}
               onAdd={() => openEditor()}
               addDisabled={newTask.disabled}
               onActions={(id, bounds) => {
                 setSelected(id);
+                selectTask(id);
                 setMenu({ id, bounds });
               }}
             />
@@ -327,6 +452,9 @@ export function ProjectTasksPage({
           knownTags={projectTags(tasks)}
           busy={busy}
           error={session.error}
+          {...(spanning && !editor.task
+            ? { project: { projects, value: project?.id ?? "", onChoose: work } }
+            : {})}
           onClose={() => {
             if (!busy) setEditor(undefined);
           }}

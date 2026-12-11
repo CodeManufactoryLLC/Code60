@@ -68,6 +68,8 @@ interface ProjectTaskPlacement {
 export interface ProjectTaskStore {
   /** Tasks of one project path, in board order. */
   projectTasks(project: string): ProjectTask[];
+  /** Paths of projects with tasks, the one with the most recently changed task first. */
+  projectsWithTasks(): string[];
   createProjectTask(project: string, task: NewProjectTask, at: string): void;
   /** Throws when the task is missing or its revision is stale. */
   updateProjectTask(project: string, task: ProjectTaskEdit, at: string): void;
@@ -111,6 +113,13 @@ const readTask = (row: Record<string, unknown>): ProjectTask =>
 const nameKey = projectTaskTagKey;
 
 export function projectTaskStore(store: PluginStore): ProjectTaskStore {
+  const projectsWithTasks = (): string[] =>
+    store
+      .all(
+        "SELECT project_path AS path FROM code60_project_tasks GROUP BY project_path " +
+          "ORDER BY max(updated_at) DESC, project_path",
+      )
+      .map((row) => String(row.path));
   const savedColumns = (project: string): ProjectTaskColumn[] =>
     store
       .all(
@@ -196,6 +205,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
     return saved;
   };
   return {
+    projectsWithTasks,
     projectTasks: (project) =>
       store
         .all(

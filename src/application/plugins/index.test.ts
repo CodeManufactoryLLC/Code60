@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { PluginSwitches } from "../../bridge/index.js";
+import {
+  ALL_PROJECT_TASKS_LIMIT,
+  type PluginSwitches,
+  PROJECT_TASK_LIMIT,
+} from "../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -132,6 +136,58 @@ describe("HostPlugins", () => {
       randomUUID(),
     );
     await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow();
+  });
+
+  it("lists every known project's board, newest first, and leaves out boards past the limit", async () => {
+    const ids = { "/a": randomUUID(), "/b": randomUUID() } as Record<string, string>;
+    const assertDatabase = vi.fn();
+    const { plugins, store } = host({
+      assertDatabase,
+      knownProjects: () => Object.entries(ids).map(([path, id]) => ({ id, path })),
+    });
+    const add = (path: string, name: string, updatedAt: string) =>
+      store.run(
+        "INSERT INTO code60_project_tasks VALUES (?, ?, ?, '', 'backlog', '[]', 0, 1, ?, ?)",
+        randomUUID(),
+        path,
+        name,
+        updatedAt,
+        updatedAt,
+      );
+    add("/a", "Older", "2026-12-01T00:00:00.000Z");
+    add("/b", "Newer", "2026-12-02T00:00:00.000Z");
+    // A project the database no longer knows is left out.
+    add("/gone", "Gone", "2026-12-03T00:00:00.000Z");
+    const all = await plugins.invoke("tasks", "listAll", { databaseEpoch: 1 });
+    expect(all.omitted).toBe(0);
+    expect(
+      all.boards.map((board) => [board.projectId, board.tasks.map((task) => task.name)]),
+    ).toEqual([
+      [ids["/b"], ["Newer"]],
+      [ids["/a"], ["Older"]],
+    ]);
+    expect(all.boards[0]?.columns.map((column) => column.id)).toEqual([
+      "backlog",
+      "ready",
+      "in-progress",
+      "done",
+    ]);
+    expect(assertDatabase).toHaveBeenCalledWith(1);
+    await expect(plugins.invoke("tasks", "listAll", identity)).rejects.toThrow();
+
+    // Full boards of ten more projects reach the limit; the oldest board no longer fits.
+    for (let n = 0; n < 10; n++) {
+      const path = `/full-${n}`;
+      ids[path] = randomUUID();
+      for (let task = 0; task < PROJECT_TASK_LIMIT; task++)
+        add(path, `Task ${task}`, `2026-12-1${n % 10}T00:00:00.000Z`);
+    }
+    const capped = await plugins.invoke("tasks", "listAll", { databaseEpoch: 1 });
+    expect(capped.boards.reduce((sum, board) => sum + board.tasks.length, 0)).toBe(
+      ALL_PROJECT_TASKS_LIMIT,
+    );
+    expect(capped.boards.some((board) => board.projectId === ids["/a"])).toBe(false);
+    expect(capped.omitted).toBe(2);
   });
 
   it("adds, renames, moves and deletes columns, confirming deletes with where tasks go", async () => {
