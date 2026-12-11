@@ -816,6 +816,7 @@ describe("workflows page actions", () => {
     const seed = {
       draft: { name: "Inbox", tasks: filledTasks },
       nonce: 1,
+      project: { projectId: "7b0f3c1e-2d4a-4e5b-9c6d-1a2b3c4d5e6f", databaseEpoch: 1 },
       created: async (started: WorkflowRecord) => {
         linked.push(started.id);
       },

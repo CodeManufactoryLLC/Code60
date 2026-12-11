@@ -21,6 +21,7 @@ export {
   CODE_MODE_SERVER_NAME,
   CODE_MODE_SUPPORT,
   CODE_MODE_TOOL_DEFINITIONS,
+  CODEBASE_SEARCH_LIMITS,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
   type CodebaseIndexedRepository,

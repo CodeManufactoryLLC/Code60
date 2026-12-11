@@ -55,6 +55,8 @@ export type TurnScript = (text: string, session: FakeSession) => StopReason | "h
 
 export class FakeSession implements AgentSession {
   readonly sessionId: string;
+  /** The spec this session was started or restored from. */
+  spec: AgentSpec | undefined;
   readonly exited: Promise<void>;
   readonly prompts: string[] = [];
   readonly stops: (number | undefined)[] = [];
@@ -165,6 +167,7 @@ export class FakeAgents implements Agents {
     }
     if (this.startError !== undefined) throw this.startError;
     const session = new FakeSession(this.nextPid++, this.script);
+    session.spec = spec;
     this.sessions.push(session);
     return session;
   }
@@ -174,6 +177,7 @@ export class FakeAgents implements Agents {
     if (this.restoreUnavailable) throw new Error("ACP session restore is unavailable");
     if (this.restoreError !== undefined) throw this.restoreError;
     const session = new FakeSession(this.nextPid++, this.script, sessionId);
+    session.spec = spec;
     this.sessions.push(session);
     return session;
   }

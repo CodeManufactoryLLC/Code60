@@ -29,6 +29,13 @@ import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { workflowContext } from "./workflow-context.js";
 import { DesktopWorkflows, type WorkflowProviderPorts } from "./workflows.js";
 
+/**
+ * A workflow run starts agents and works with real Git, so waits on its progress get a named
+ * budget rather than the 1 s default, which shuffled burn-in runs can exceed.
+ */
+const RUN_WAIT_MS = 4_000;
+const waitFor = <T>(callback: () => T | Promise<T>, timeout = RUN_WAIT_MS) =>
+  vi.waitFor(callback, timeout);
 const roots: string[] = [];
 const services: DesktopWorkflows[] = [];
 afterEach(async () => {
@@ -200,8 +207,20 @@ async function fixture(options?: { failStart?: boolean }) {
       return { name: target, command: [target], cwd };
     },
   };
-  const open = (confirm?: (name: string) => Promise<boolean>) => {
-    const service = new DesktopWorkflows(env, deps, pick, generate, providers, undefined, confirm);
+  const open = (
+    confirm?: (name: string) => Promise<boolean>,
+    projectFolder?: ConstructorParameters<typeof DesktopWorkflows>[7],
+  ) => {
+    const service = new DesktopWorkflows(
+      env,
+      deps,
+      pick,
+      generate,
+      providers,
+      undefined,
+      confirm,
+      projectFolder,
+    );
     services.push(service);
     return service;
   };
@@ -274,7 +293,7 @@ it("reviews without execution and starts an isolated saved-files checkout idempo
   const record = (await f.service.request(request)) as WorkflowRecord;
   expect(((await f.service.request(request)) as WorkflowRecord).id).toBe(record.id);
   expect(record.snapshot?.provider).toBe("claude");
-  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
   expect(f.startedSpecs[0]?.name).toBe("claude");
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("saved\n");
   expect(await readFile(join(record.worktree, "new.txt"), "utf8")).toBe("untracked\n");
@@ -315,7 +334,7 @@ it("rejects stale approvals and malformed requests without authority", async () 
 it("streams events, completes with accepted diff, supports pause/resume, and cancels without deleting worktrees", async () => {
   const f = await fixture();
   const record = await f.start();
-  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
   await f.service.request({ action: "message", id: record.id, message: "More tests" });
   const events = (await f.service.request({
     action: "events",
@@ -329,9 +348,9 @@ it("streams events, completes with accepted diff, supports pause/resume, and can
   const resumed = (await f.service.request({ action: "resume", id: record.id })) as WorkflowRecord;
   expect(resumed.snapshot?.status).toBe("running");
 
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2));
+  await waitFor(() => expect(f.workerPrompts()).toBe(2));
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   });
@@ -356,21 +375,21 @@ it("runs a plan with stages in a lane worktree and merges it into the workflow's
   } as WorkflowDraft["tasks"][number];
   const record = await f.start({ tasks: [staged] });
   expect(record.snapshot?.tasks[0]).toMatchObject({ id: "T1", stage: 1, lane: "Lane A" });
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
   // The coordinator works in the workflow's own checkout; the worker is in the lane's worktree.
   expect(f.startedSpecs[0]?.cwd).toBe(record.worktree);
   const lane = f.startedSpecs[1]?.cwd ?? "";
   expect(lane).not.toBe(record.worktree);
   expect(await readFile(join(lane, "new.txt"), "utf8")).toBe("untracked\n");
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   }, STAGED_RUN_WAIT_MS);
   expect(f.coordinatorPoints).toEqual(["stage_start", "stage_barrier"]);
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
   expect(await readFile(join(f.repo, "file.txt"), "utf8")).toBe("saved\n");
-  await vi.waitFor(() =>
+  await waitFor(() =>
     expect(git(f.repo, "branch", "--format=%(refname:short)")).not.toContain("-lane-"),
   );
 });
@@ -394,9 +413,9 @@ it("runs the verifier on its own provider and refuses a role's provider that is 
 
   const record = await f.start({ agents: { verifier: "codex" } });
   expect(record.definition.agents).toEqual({ verifier: "codex" });
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   });
@@ -415,9 +434,9 @@ it("runs a plan with stages without a coordinator when it is turned off", async 
   // A coordinator that is off has no provider; the limit is kept.
   expect(record.definition).toMatchObject({ coordinator: false, maxParallel: 1 });
   expect(record.definition).not.toHaveProperty("agents");
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   }, STAGED_RUN_WAIT_MS);
@@ -438,9 +457,9 @@ it("starts the coordinator of a plan with stages on its own provider", async () 
   // The limit itself is the default, so it is not saved.
   expect(record.definition.agents).toEqual({ coordinator: "codex" });
   expect(record.definition).not.toHaveProperty("maxParallel");
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   }, STAGED_RUN_WAIT_MS);
@@ -457,18 +476,18 @@ it("follows the tasks of one stage when they are accepted out of plan order", as
     { ...base, name: "Second", id: "T2", stage: 1, lane: "Lane B" },
   ];
   const record = await f.start({ tasks });
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2), STAGED_RUN_WAIT_MS);
+  await waitFor(() => expect(f.workerPrompts()).toBe(2), STAGED_RUN_WAIT_MS);
   const states = async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     return read.record.snapshot?.tasks.map((task) => task.state);
   };
   f.releaseTask("Second");
-  await vi.waitFor(
+  await waitFor(
     async () => expect(await states()).toEqual(["implementing", "accepted"]),
     STAGED_RUN_WAIT_MS,
   );
   f.releaseTask("First");
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot).toMatchObject({
       status: "completed",
@@ -483,7 +502,7 @@ it("lists available providers and cancels running workflows cleanly", async () =
   expect(list.defaultProvider).toBe("codex");
   expect(list.providers.map((p) => p.id)).toEqual(["codex", "claude"]);
   const record = await f.start();
-  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
   const cancelled = (await f.service.request({
     action: "cancel",
     id: record.id,
@@ -495,7 +514,7 @@ it("lists available providers and cancels running workflows cleanly", async () =
 it("retains accepted records across close and refuses redirected worktree identities", async () => {
   const f = await fixture();
   const record = await f.start();
-  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
   await f.service.request({ action: "cancel", id: record.id });
   await f.service.close();
   services.splice(services.indexOf(f.service), 1);
@@ -610,7 +629,7 @@ it.each(["invalidate", "cancelDraft", "reset", "provider"])(
       messages: [{ role: "user", text: "Fix it" }],
     });
     const rejection = expect(pending).rejects.toThrow();
-    await vi.waitFor(() => expect(f.generate).toHaveBeenCalled());
+    await waitFor(() => expect(f.generate).toHaveBeenCalled());
     let done: Promise<unknown> = Promise.resolve();
     if (mode === "reset") done = f.service.reset();
     else if (mode === "provider") f.service.observeProvider("new-provider");
@@ -711,14 +730,14 @@ it("auto-resumes unfinished manual workflows on reconcileOnStartup without creat
   // Now persist an active manual workflow, restart DesktopWorkflows, and verify startup auto-resume.
   const f = await fixture();
   const started = await f.start();
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
   await f.service.close();
 
   const restarted = f.open();
   await restarted.reconcileOnStartup();
-  await vi.waitFor(() => expect(f.workerPrompts()).toBe(2));
+  await waitFor(() => expect(f.workerPrompts()).toBe(2));
   f.release();
-  await vi.waitFor(async () => {
+  await waitFor(async () => {
     const raw = JSON.parse(await readFile(join(restarted.root, "registry.json"), "utf8")) as {
       entries: WorkflowRecord[];
     };
@@ -822,6 +841,82 @@ it("stops offering a remembered repository once it is replaced", async () => {
       templateId: saved.id,
     }),
   ).toBeNull();
+});
+
+it("fixes a spec's project as the workflow repository and refuses the chooser for that form (#613)", async () => {
+  const f = await fixture();
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const named: unknown[] = [];
+  const service = f.open(undefined, (project) => {
+    named.push(project);
+    return f.repo;
+  });
+  const projectId = randomUUID();
+  const formId = randomUUID();
+  const offered = (await service.request({
+    action: "projectRepository",
+    formId,
+    projectId,
+    databaseEpoch: 3,
+  })) as WorkflowRepository;
+  expect(named).toEqual([{ projectId, databaseEpoch: 3 }]);
+  expect(offered.label).toBe(f.repo);
+
+  const picks = f.pick.mock.calls.length;
+  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
+    "spec's project",
+  );
+  expect(f.pick.mock.calls.length).toBe(picks);
+  const review = (await service.request({
+    action: "review",
+    formId,
+    revision: 0,
+    draft: { ...f.draft, repositoryToken: offered.token },
+  })) as WorkflowReview;
+  expect(review.repository).toBe(f.repo);
+
+  // Other forms still choose their repository.
+  expect(await service.request({ action: "pickRepository", formId: randomUUID() })).toMatchObject({
+    label: f.repo,
+  });
+});
+
+it("refuses a project repository that is unnamed, named twice or not a repository root", async () => {
+  const f = await fixture();
+  await expect(
+    f.service.request({
+      action: "projectRepository",
+      formId: randomUUID(),
+      projectId: randomUUID(),
+      databaseEpoch: 1,
+    }),
+  ).rejects.toThrow("Projects are unavailable");
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const nested = join(f.repo, "nested");
+  await mkdir(nested);
+  const service = f.open(undefined, () => nested);
+  const formId = randomUUID();
+  await expect(
+    service.request({ action: "projectRepository", formId, databaseEpoch: 1 }),
+  ).rejects.toThrow("Name the project");
+  await expect(
+    service.request({
+      action: "projectRepository",
+      formId,
+      projectId: randomUUID(),
+      projectPath: f.repo,
+      databaseEpoch: 1,
+    }),
+  ).rejects.toThrow("Name the project once");
+  await expect(
+    service.request({ action: "projectRepository", formId, projectPath: nested, databaseEpoch: 1 }),
+  ).rejects.toThrow("not the root of a Git repository");
+  // A failed offer still keeps the chooser closed for that form.
+  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
+    "spec's project",
+  );
 });
 
 it("deletes a template only after confirmation of its current revision", async () => {
