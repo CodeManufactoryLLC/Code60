@@ -39,6 +39,7 @@ async function fixture(keychain = fakeKeychain(), environmentToken: string | nul
     {
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
+      relay: true,
       detectAgent: vi.fn(async () => {}),
       providerCredentials: keychain.port,
       githubFetch: github.network,

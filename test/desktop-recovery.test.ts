@@ -109,7 +109,7 @@ async function setup(
     deps,
     env,
     { confirm: async () => true },
-    { openDatabase: () => database, preferences },
+    { openDatabase: () => database, preferences, relay: true },
   );
   // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
   controller["agentSetup"].restore(verifiedAgents(DEFAULT_CONFIG));
@@ -122,7 +122,10 @@ async function setup(
 describe("desktop ended-run recovery", () => {
   it("waits for the final record before continuing one run while another stays idle", async () => {
     const { controller, agents, deps } = await setup(false);
+    const snapshot = controller.snapshot();
     const [id, other] = await controller.runs.start({
+      projectId: snapshot.projectInstanceId as string,
+      databaseEpoch: snapshot.databaseEpoch as number,
       agents: ["claude"],
       parallel: "2",
       allow: [],

@@ -737,7 +737,13 @@ export class HostRuns {
           );
     let owner: ProjectOwner;
     try {
-      owner = found ?? this.ports.projects.implied("This session is no longer open");
+      owner =
+        found ??
+        this.ports.projects.implied(
+          action.type === "permission"
+            ? "This approval request is no longer pending"
+            : "This session is no longer open",
+        );
     } catch (cause) {
       return Promise.reject(cause);
     }

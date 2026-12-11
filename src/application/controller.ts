@@ -1611,7 +1611,11 @@ export class ApplicationHost {
         throw new Error(
           "Database replacement stopped because some project work could not be stopped.",
         );
-      await this.storage.preferences.write(database.path);
+      try {
+        await this.storage.preferences.write(database.path);
+      } catch (error) {
+        throw new Error(`Could not remember the database: ${message(error)}`);
+      }
       const previous = this.database;
       this.attach(database);
       previous?.close();
