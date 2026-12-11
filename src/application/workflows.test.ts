@@ -200,8 +200,20 @@ async function fixture(options?: { failStart?: boolean }) {
       return { name: target, command: [target], cwd };
     },
   };
-  const open = (confirm?: (name: string) => Promise<boolean>) => {
-    const service = new DesktopWorkflows(env, deps, pick, generate, providers, undefined, confirm);
+  const open = (
+    confirm?: (name: string) => Promise<boolean>,
+    projectFolder?: ConstructorParameters<typeof DesktopWorkflows>[7],
+  ) => {
+    const service = new DesktopWorkflows(
+      env,
+      deps,
+      pick,
+      generate,
+      providers,
+      undefined,
+      confirm,
+      projectFolder,
+    );
     services.push(service);
     return service;
   };
@@ -822,6 +834,82 @@ it("stops offering a remembered repository once it is replaced", async () => {
       templateId: saved.id,
     }),
   ).toBeNull();
+});
+
+it("fixes a spec's project as the workflow repository and refuses the chooser for that form (#613)", async () => {
+  const f = await fixture();
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const named: unknown[] = [];
+  const service = f.open(undefined, (project) => {
+    named.push(project);
+    return f.repo;
+  });
+  const projectId = randomUUID();
+  const formId = randomUUID();
+  const offered = (await service.request({
+    action: "projectRepository",
+    formId,
+    projectId,
+    databaseEpoch: 3,
+  })) as WorkflowRepository;
+  expect(named).toEqual([{ projectId, databaseEpoch: 3 }]);
+  expect(offered.label).toBe(f.repo);
+
+  const picks = f.pick.mock.calls.length;
+  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
+    "spec's project",
+  );
+  expect(f.pick.mock.calls.length).toBe(picks);
+  const review = (await service.request({
+    action: "review",
+    formId,
+    revision: 0,
+    draft: { ...f.draft, repositoryToken: offered.token },
+  })) as WorkflowReview;
+  expect(review.repository).toBe(f.repo);
+
+  // Other forms still choose their repository.
+  expect(await service.request({ action: "pickRepository", formId: randomUUID() })).toMatchObject({
+    label: f.repo,
+  });
+});
+
+it("refuses a project repository that is unnamed, named twice or not a repository root", async () => {
+  const f = await fixture();
+  await expect(
+    f.service.request({
+      action: "projectRepository",
+      formId: randomUUID(),
+      projectId: randomUUID(),
+      databaseEpoch: 1,
+    }),
+  ).rejects.toThrow("Projects are unavailable");
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const nested = join(f.repo, "nested");
+  await mkdir(nested);
+  const service = f.open(undefined, () => nested);
+  const formId = randomUUID();
+  await expect(
+    service.request({ action: "projectRepository", formId, databaseEpoch: 1 }),
+  ).rejects.toThrow("Name the project");
+  await expect(
+    service.request({
+      action: "projectRepository",
+      formId,
+      projectId: randomUUID(),
+      projectPath: f.repo,
+      databaseEpoch: 1,
+    }),
+  ).rejects.toThrow("Name the project once");
+  await expect(
+    service.request({ action: "projectRepository", formId, projectPath: nested, databaseEpoch: 1 }),
+  ).rejects.toThrow("not the root of a Git repository");
+  // A failed offer still keeps the chooser closed for that form.
+  await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(
+    "spec's project",
+  );
 });
 
 it("deletes a template only after confirmation of its current revision", async () => {
