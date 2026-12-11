@@ -88,6 +88,16 @@ export class DetailSubscriptions {
     }
   }
 
+  /** Whether a view watches one of these project IDs. */
+  watches(projectIds: readonly string[]): boolean {
+    return [...this.subscriptions.values()].some(
+      ({ request: { scope } }) =>
+        "projectId" in scope &&
+        scope.projectId !== undefined &&
+        projectIds.includes(scope.projectId),
+    );
+  }
+
   unsubscribe(id: string): void {
     if (!this.subscriptions.delete(id)) return;
     try {

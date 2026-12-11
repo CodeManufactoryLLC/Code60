@@ -66,6 +66,18 @@ describe("detail subscription ownership", () => {
     );
     expect(aRead).toHaveBeenCalledOnce();
   });
+  it("tells whether a view watches a project by any of its IDs", () => {
+    const details = new DetailSubscriptions();
+    const watched = request();
+    const projectId = (watched.scope as { projectId: string }).projectId;
+    expect(details.watches([projectId])).toBe(false);
+    details.subscribe(watched, 1, { valid() {}, read: () => payload(), emit() {} });
+    expect(details.watches([randomUUID(), projectId])).toBe(true);
+    expect(details.watches([randomUUID()])).toBe(false);
+    details.unsubscribe(watched.subscriptionId);
+    expect(details.watches([projectId])).toBe(false);
+  });
+
   it("releases every registration even when a cleanup callback fails", () => {
     const released = vi.fn(() => {
       throw new Error("Failed cleanup");
