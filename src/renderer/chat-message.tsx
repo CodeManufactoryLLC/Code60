@@ -9,7 +9,30 @@ import type { Block } from "./transcript.js";
  * A user prompt or an assistant reply. Steps and notices have their own rows, so
  * every chat surface shows exactly these two message styles.
  */
-export const ChatMessage = memo(function ChatMessage({
+type ChatMessageProps = Parameters<typeof ChatMessageRow>[0];
+
+/**
+ * The transcript is rebuilt from its events on every update, so an unchanged message arrives as a
+ * new block object. Compare what the row shows, or every message renders again on every chunk.
+ */
+export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<
+    keyof ChatMessageProps
+  >;
+  for (const key of keys) {
+    if (key === "block") continue;
+    if (!Object.is(before[key], after[key])) return false;
+  }
+  return (
+    before.block.type === after.block.type &&
+    before.block.text === after.block.text &&
+    before.block.key === after.block.key
+  );
+}
+
+export const ChatMessage = memo(ChatMessageRow, sameMessage);
+
+function ChatMessageRow({
   block,
   at,
   prompt,
@@ -64,4 +87,4 @@ export const ChatMessage = memo(function ChatMessage({
       )}
     </article>
   );
-});
+}
