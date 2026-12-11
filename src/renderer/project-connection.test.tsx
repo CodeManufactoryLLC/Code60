@@ -52,6 +52,7 @@ function connection({
   const accept = vi.fn();
   const setError = vi.fn();
   const enterApp = vi.fn();
+  const showChat = vi.fn();
   const settled: Promise<unknown>[] = [];
   const attempt = vi.fn((operation: () => Promise<unknown>, current?: () => boolean) => {
     const run = (async () => {
@@ -79,6 +80,7 @@ function connection({
         setError,
         orchestratorConfigured,
         enterApp,
+        showChat,
       }}
       capture={(value) => {
         actions = value;
@@ -86,7 +88,7 @@ function connection({
     />,
   );
   const done = () => Promise.all(settled);
-  return { actions, api, notify, accept, enterApp, setError, attempt, done };
+  return { actions, api, notify, accept, enterApp, setError, attempt, done, showChat };
 }
 
 describe("useProjectConnection", () => {
@@ -131,7 +133,7 @@ describe("useProjectConnection", () => {
   });
 
   it("opens the chosen folder, starts its first chat and says so", async () => {
-    const { actions, api, accept, enterApp, notify, done } = connection({
+    const { actions, api, accept, enterApp, notify, done, showChat } = connection({
       latest: [
         { database: "/db", directory: "/work/api", projectInstanceId: "p1", chats: [] },
         {
@@ -143,12 +145,19 @@ describe("useProjectConnection", () => {
         },
       ],
     });
+    api.orchestrationChatAction.mockResolvedValueOnce({
+      type: "chat-opened",
+      projectId: "p1",
+      id: "first",
+    } as never);
     actions.openProjectFolder();
     await done();
     expect(api.chooseFolder).toHaveBeenCalled();
     expect(enterApp).toHaveBeenCalled();
     expect(api.orchestrationChatAction).toHaveBeenCalledWith({ type: "new", projectId: "p1" });
     expect(accept).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }));
+    // The window shows the chat it just made.
+    expect(showChat).toHaveBeenCalledExactlyOnceWith("p1:first");
     expect(notify).toHaveBeenCalledWith("Opened api.");
   });
 
@@ -180,6 +189,8 @@ describe("useProjectConnection", () => {
     await existing.done();
     expect(existing.api.orchestrationChatAction).not.toHaveBeenCalled();
     expect(existing.accept).toHaveBeenCalled();
+    // A project with chats shows the one the backend reports, not the chat shown before.
+    expect(existing.showChat).toHaveBeenCalledExactlyOnceWith(undefined);
 
     const unconfigured = connection({ orchestratorConfigured: false });
     unconfigured.actions.openProjectFolder();

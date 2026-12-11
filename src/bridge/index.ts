@@ -112,7 +112,19 @@ export type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
 export { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
 /** What an orchestration chat action returns: Undo's restored request or an edited queued item. */
-export type OrchestrationChatResult = ChatUndoResult | ChatQueueEditResult | undefined;
+/** The chat a `new` or `restart` made, so the window can show it. */
+export interface ChatOpenedResult {
+  type: "chat-opened";
+  /** The runtime of the project that holds the chat, as `OrchestrationChat.projectId`. */
+  projectId: string;
+  /** The chat's run ID. */
+  id: string;
+}
+export type OrchestrationChatResult =
+  | ChatUndoResult
+  | ChatQueueEditResult
+  | ChatOpenedResult
+  | undefined;
 export {
   chatFileSchema,
   chatReferenceSchema,

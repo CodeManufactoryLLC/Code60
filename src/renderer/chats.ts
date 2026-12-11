@@ -1,10 +1,18 @@
-import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
+import type { DesktopRun, OrchestrationChat, OrchestrationChatResult } from "../bridge/index.js";
 
 /** Renderer event ownership; historical run IDs alone need not be globally unique. */
 export const chatEventKey = (chat: OrchestrationChat): string =>
   chat.kind !== "relay" && chat.projectId
     ? `${chat.projectId}:${chat.run?.id ?? ""}`
     : (chat.run?.id ?? "");
+
+/**
+ * The chat a `new` or `restart` reported making, as `chatEventKey` names it; undefined when the
+ * action made none.
+ */
+export function openedChat(result: OrchestrationChatResult): string | undefined {
+  return result?.type === "chat-opened" ? `${result.projectId}:${result.id}` : undefined;
+}
 
 export interface Conversation {
   id: string;
