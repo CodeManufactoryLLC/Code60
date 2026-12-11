@@ -17,6 +17,7 @@ import {
   type FakeSession,
   type TurnScript,
 } from "./fakes.js";
+import { projectChat } from "./support/host-view.js";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -31,6 +32,14 @@ afterEach(async () => {
     directories.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
   );
 });
+
+/** The chat a window shows for the one project open here: its chat opened most recently. */
+function shownChat(controller: ApplicationHost) {
+  const snapshot = controller.snapshot();
+  const chat = projectChat(snapshot, snapshot.openProjects?.[0]?.id);
+  if (!chat) throw new Error("The project has no chat");
+  return chat;
+}
 
 async function setupProjectFixture(script?: TurnScript) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-provider-switch-"));
@@ -68,14 +77,11 @@ async function setupProjectFixture(script?: TurnScript) {
   await controller.providers.attemptAgentSetup({ sessionId: addSession, provider: "codex" });
   await controller.providers.finishAgentSetup({ sessionId: addSession });
   await controller.connect(join(dir, "code60.sqlite"), true);
-  await controller.open(projectDir);
-  await controller.chats.orchestrationChatAction({
-    type: "new",
-    projectId: controller.snapshot().projectInstanceId as string,
-  });
+  const projectId = await controller.open(projectDir);
+  await controller.chats.orchestrationChatAction({ type: "new", projectId });
   await vi.waitFor(() => {
-    expect(controller.snapshot().chat.kind).toBe("project");
-    expect(controller.snapshot().chat.run?.status).toBe("idle");
+    expect(shownChat(controller).kind).toBe("project");
+    expect(shownChat(controller).run?.status).toBe("idle");
   });
   return { dir, projectDir, controller, agents, preferences, create };
 }
@@ -110,9 +116,9 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       session.update({ type: "message", text: "Hello from new provider." });
       return "end_turn";
     });
-    const chatId = controller.snapshot().chat.run?.id;
+    const chatId = shownChat(controller).run?.id;
     if (!chatId) throw new Error("Missing chat run");
-    expect(controller.snapshot().chat.run?.agent).toBe("claude");
+    expect(shownChat(controller).run?.agent).toBe("claude");
 
     await controller.chats.orchestrationChatAction({
       type: "switch-provider",
@@ -143,7 +149,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "First question",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
     expect(codexSession.prompts).toHaveLength(1);
     expect(codexSession.prompts[0]).toContain("First question");
     expect(codexSession.prompts[0]).not.toContain("Earlier work summary");
@@ -156,7 +162,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
         return "end_turn";
       },
     );
-    const chatId = controller.snapshot().chat.run?.id;
+    const chatId = shownChat(controller).run?.id;
     if (!chatId) throw new Error("Missing chat run");
 
     await controller.chats.orchestrationChatAction({
@@ -164,7 +170,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "Analyze authentication flow",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
 
     await controller.chats.orchestrationChatAction({
       type: "switch-provider",
@@ -194,7 +200,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "Now write the fix",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
     expect(codexSession.prompts).toHaveLength(1);
     expect(codexSession.prompts[0]).toContain("Analyze authentication flow");
     expect(codexSession.prompts[0]).toContain("Now write the fix");
@@ -205,7 +211,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "Third message",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
     expect(codexSession.prompts).toHaveLength(2);
     expect(codexSession.prompts[1]).toContain("Third message");
     expect(codexSession.prompts[1]).not.toContain("Analyze authentication flow");
@@ -216,18 +222,20 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     await restarted.restore();
     await restarted.connect(join(dir, "code60.sqlite"), false);
     // The project reopens with its chats; showing this one loads it without running anything.
-    await restarted.chats.orchestrationChatAction({ type: "select", id: chatId });
+    await restarted.chats.orchestrationChatAction({
+      type: "open",
+      projectId: shownChat(restarted).projectId as string,
+      id: chatId as string,
+    });
     expect(restarted.snapshot().orchestration.provider).toBe("claude");
-    expect(restarted.snapshot().chat.run?.agent).toBe("codex");
+    expect(shownChat(restarted).run?.agent).toBe("codex");
     expect(
-      restarted
-        .snapshot()
-        .chat.events.some(
-          (entry) =>
-            entry.event.type === "note" &&
-            entry.event.kind === "handoff" &&
-            entry.event.text === "Handed off from Claude to Codex.",
-        ),
+      shownChat(restarted).events.some(
+        (entry) =>
+          entry.event.type === "note" &&
+          entry.event.kind === "handoff" &&
+          entry.event.text === "Handed off from Claude to Codex.",
+      ),
     ).toBe(true);
     expect(preferences).toBeDefined();
   });
@@ -242,7 +250,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       session.update({ type: "message", text: "Still alive on Claude" });
       return "end_turn";
     });
-    const chatId = controller.snapshot().chat.run?.id;
+    const chatId = shownChat(controller).run?.id;
     if (!chatId) throw new Error("Missing chat run");
     const originalSession = agents.sessions.at(-1) as FakeSession;
 
@@ -266,12 +274,12 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     ).rejects.toThrow(/auth expired/);
     agents.startError = undefined;
 
-    expect(controller.snapshot().chat.run?.agent).toBe("claude");
-    expect(controller.snapshot().chat.run?.status).toBe("idle");
+    expect(shownChat(controller).run?.agent).toBe("claude");
+    expect(shownChat(controller).run?.status).toBe("idle");
     expect(
-      controller
-        .snapshot()
-        .chat.events.some((entry) => entry.event.type === "note" && entry.event.kind === "handoff"),
+      shownChat(controller).events.some(
+        (entry) => entry.event.type === "note" && entry.event.kind === "handoff",
+      ),
     ).toBe(false);
     // Post-failure liveness: existing Claude session still accepts follow-up turns!
     await controller.chats.orchestrationChatAction({
@@ -279,7 +287,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "Verify Claude is still live",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
     expect(originalSession.prompts.at(-1)).toContain("Verify Claude is still live");
 
     // Reject switching while a turn is actively running.
@@ -289,7 +297,7 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       id: chatId,
       text: "Long running turn",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("running"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("running"));
     await expect(
       controller.chats.orchestrationChatAction({
         type: "switch-provider",
@@ -298,25 +306,25 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
       }),
     ).rejects.toThrow(/finish/i);
     originalSession.endTurn("end_turn");
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
 
     // Allow switching from an ended/failed chat directly to Codex.
     originalSession.crash();
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("failed"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("failed"));
     await controller.chats.orchestrationChatAction({
       type: "switch-provider",
       id: chatId,
       provider: "codex",
     });
-    expect(controller.snapshot().chat.run?.agent).toBe("codex");
-    expect(controller.snapshot().chat.run?.status).toBe("idle");
+    expect(shownChat(controller).run?.agent).toBe("codex");
+    expect(shownChat(controller).run?.status).toBe("idle");
     const recoveredSession = agents.sessions.at(-1) as FakeSession;
     await controller.chats.orchestrationChatAction({
       type: "send",
       id: chatId,
       text: "Continue after crash",
     });
-    await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    await vi.waitFor(() => expect(shownChat(controller).run?.status).toBe("idle"));
     expect(recoveredSession.prompts[0]).toContain("Continue after crash");
   });
 });

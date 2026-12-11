@@ -1265,6 +1265,8 @@ export class HostChats {
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
         await this.startChat(session);
+        // A chat that could not start is reported here: it has no run, so no list shows it.
+        if (!session.run && session.chatError) throw new Error(session.chatError);
         return openedChat(target, session);
       }
       const session = this.chatSession(request.id);
@@ -1275,6 +1277,8 @@ export class HostChats {
         return;
       }
       if (request.type === "open") {
+        // An archived chat stays read-only history until it is restored.
+        if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
         await this.loadChatHistory(session).catch(() => {
           session.chatError =
             "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";

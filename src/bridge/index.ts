@@ -967,6 +967,8 @@ export interface OrchestrationChat {
   spec?: { id?: string | undefined };
   title?: string;
   archived?: boolean;
+  /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
+  selectedAt?: number;
   plans?: import("./plans.js").PlanSummary[];
   /** Ephemeral live presentation, never reconstructed from transcript history. */
   activity?: ActivitySnapshot;

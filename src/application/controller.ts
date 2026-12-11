@@ -1608,7 +1608,8 @@ export class ApplicationHost {
   }
 
   /** Opens a folder chosen by the user and adds it to the project history. */
-  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<void> {
+  /** Opens a project folder; resolves to the opened project's runtime ID. */
+  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
@@ -1674,12 +1675,15 @@ export class ApplicationHost {
     }
   }
 
-  /** Opens a folder only if it is already in the connected database's history. */
-  openProject(path: string, databaseEpoch?: number): Promise<void> {
+  /**
+   * Opens a folder only if it is already in the connected database's history; resolves to the
+   * opened project's runtime ID.
+   */
+  openProject(path: string, databaseEpoch?: number): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
-      await this.openDirectory(path);
+      return this.openDirectory(path);
     });
   }
 
@@ -1719,7 +1723,7 @@ export class ApplicationHost {
     return this.database;
   }
 
-  private async openDirectory(directory: string): Promise<void> {
+  private async openDirectory(directory: string): Promise<string> {
     return this.openRetainedProject(directory);
   }
 
@@ -1761,7 +1765,7 @@ export class ApplicationHost {
     }
   }
 
-  private async openRetainedProject(directory: string, restoring = false): Promise<void> {
+  private async openRetainedProject(directory: string, restoring = false): Promise<string> {
     const database = this.requireDatabase();
     let dir: string;
     try {
@@ -1784,7 +1788,7 @@ export class ApplicationHost {
       if (!restoring) await this.selectProject(previous.id);
       this.projectSessionPaths = paths;
       if (!restoring) await this.saveOpenProjects();
-      return;
+      return previous.id;
     }
     if (previous) this.onDemand.keep(previous);
     const owner = previous ?? (await this.loadRuntime(dir, restoring));
@@ -1799,6 +1803,7 @@ export class ApplicationHost {
       await this.selectProject(owner.id);
       await this.saveOpenProjects();
     }
+    return owner.id;
   }
 
   /** Lists a known project's saved chats, as for one past the most recent that startup read. */

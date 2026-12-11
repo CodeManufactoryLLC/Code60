@@ -235,13 +235,12 @@ it("lists the open projects' repositories locally and merges projects that share
   expect(JSON.stringify(listed)).not.toContain(tmpdir());
 });
 
-it("reads the repository of the open project a request names, not the selected one", async () => {
+it("reads the repository of the open project a request names, not the one opened last", async () => {
   const { controller, open, paths } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
   const api = await open("api", "https://github.com/acme/api.git");
   const databaseEpoch = controller.snapshot().databaseEpoch as number;
-  // The last project opened is the selected one.
-  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+  expect(api.id).not.toBe(widgets.id);
 
   const named = await controller.githubPage.githubOverview({
     projectId: widgets.id,
@@ -249,9 +248,8 @@ it("reads the repository of the open project a request names, not the selected o
   });
   expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
   expect(paths()).toEqual(["/graphql"]);
-  // Reading another project does not change the selection, and a call that names no project
-  // reads none: with several projects open the selected one is never an implicit target.
-  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+  // A call that names no project reads none: with several projects open, none is an implicit
+  // target.
   expect(await controller.githubPage.githubOverview()).toMatchObject({
     state: "no-project",
     repository: null,

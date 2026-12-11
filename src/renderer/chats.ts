@@ -67,7 +67,7 @@ export function canOpenChat(chat: OrchestrationChat, id: string | null): boolean
 
 /**
  * The chat that shows a project's run: the chat that is that run or started it, else the
- * project's first chat the window can show.
+ * project's chat the window can show that was opened most recently.
  */
 export function projectChat(
   chats: readonly OrchestrationChat[],
@@ -82,7 +82,12 @@ export function projectChat(
   );
   return (
     (runId && open.find((chat) => chat.run?.id === runId || chat.workers?.includes(runId))) ||
-    open[0]
+    // The chat opened most recently, as the project was left.
+    open.reduce<OrchestrationChat | undefined>(
+      (latest, chat) =>
+        !latest || (chat.selectedAt ?? 0) > (latest.selectedAt ?? 0) ? chat : latest,
+      undefined,
+    )
   );
 }
 
