@@ -4,9 +4,11 @@ import type { Review, ReviewFile, ReviewRead, ReviewSummary } from "../bridge/in
 import {
   type ChangedFileRow,
   ChangedFilesStore,
+  ChangedFilesStores,
   changedFileLabel,
   changedFileRows,
   changeSources,
+  changeTotals,
   pathParts,
 } from "./changed-files.js";
 import { ChangedFileList } from "./changed-files-view.js";
@@ -227,4 +229,54 @@ it("omits project identity when a summary has none", () => {
   const request = readReview.mock.calls[0] as unknown as [ReviewRead];
   expect(request[0].project).toBe("/project");
   expect(request[0]).not.toHaveProperty("projectId");
+});
+
+it("totals the Changes tab rows: unique paths, summed lines, uncounted files without lines", () => {
+  const rows = changedFileRows([
+    {
+      review: review(1, "Task one", [
+        file("worker-a", "src/b.ts", [3, 1]),
+        file("worker-b", "src/b.ts", [2, 0]),
+        file("worker-a", "README.md", [1, 1]),
+      ]),
+      revisionId: id(201),
+    },
+    {
+      review: review(2, "Task two", [file("worker-a", "src/b.ts"), file("worker-b", "img.png")]),
+      revisionId: id(202),
+    },
+  ]);
+  expect(changeTotals(rows)).toEqual({
+    files: 3,
+    additions: 6,
+    deletions: 2,
+    counted: true,
+    uncountedFiles: 2,
+  });
+  expect(changeTotals(rows.filter((row) => row.path === "img.png"))).toEqual({
+    files: 1,
+    additions: 0,
+    deletions: 0,
+    counted: false,
+    uncountedFiles: 1,
+  });
+  expect(changeTotals([])).toMatchObject({ files: 0, counted: false });
+});
+
+it("keeps one store per retained session panel and disposes the rest", () => {
+  const readReview = vi.fn(() => new Promise<Review>(() => {}));
+  const stores = new ChangedFilesStores({ readReview });
+  const first = stores.get("chat-a");
+  expect(stores.get("chat-a")).toBe(first);
+  const second = stores.get("chat-b");
+  expect(second).not.toBe(first);
+  stores.retain(["chat-b"]);
+  const sources = changeSources([summary(review(1, "Task", []))]);
+  first.sync("/project", sources);
+  expect(readReview).not.toHaveBeenCalled();
+  expect(stores.get("chat-a")).not.toBe(first);
+  stores.dispose();
+  second.sync("/project", sources);
+  stores.get("chat-c").sync("/project", sources);
+  expect(readReview).not.toHaveBeenCalled();
 });

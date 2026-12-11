@@ -13,7 +13,8 @@ import {
 import type { RunEvent } from "../core/index.js";
 import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
-import { useChatChanges } from "./chat-changes.js";
+import type { ChangedFilesStore } from "./changed-files.js";
+import { ChangesTag } from "./changes-tag.js";
 import { ChatComposer } from "./chat-composer.js";
 import {
   attachmentKey,
@@ -90,6 +91,7 @@ export function ChatPage({
   request,
   selectionPending = false,
   compact = false,
+  changes,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
@@ -109,6 +111,8 @@ export function ChatPage({
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
   request?: OpenChat | undefined;
+  /** The project chat's Changes tab store; its totals show above the composer. */
+  changes?: { store: ChangedFilesStore; project: string; onOpen(): void } | undefined;
 }) {
   const openPage = useOpenPage();
   const id = useId();
@@ -145,7 +149,6 @@ export function ChatPage({
     active: shown,
     onPreview: onRevisionPreview,
   });
-  const changes = useChatChanges(api, relay ? undefined : chat, shown);
   const working = (run?.status === "running" || run?.status === "waiting") && run.turns > 0;
   const connecting = run?.status === "queued" || (run?.status === "running" && run.turns === 0);
   const ready =
@@ -216,7 +219,6 @@ export function ChatPage({
           },
         ]
       : []),
-    ...changes.notices,
     ...(draftPlan && run
       ? [
           {
@@ -637,46 +639,6 @@ export function ChatPage({
               >
                 Resume Undo
               </Button>
-            ) : item.id === "changes-pending" || item.id === "changes-conflict" ? (
-              <>
-                {item.id === "changes-conflict" && (
-                  <Button
-                    type="button"
-                    className="small"
-                    disabled={changes.state.busy || busy || !ready}
-                    onClick={() => void changes.run("resolve")}
-                  >
-                    Ask orchestrator to resolve
-                  </Button>
-                )}
-                <Button
-                  variant={item.id === "changes-pending" ? "primary" : "neutral"}
-                  type="button"
-                  className="small"
-                  disabled={changes.state.busy}
-                  onClick={() => void changes.run("apply")}
-                >
-                  Apply to project
-                </Button>
-              </>
-            ) : item.id === "changes-applied" ? (
-              <Button
-                type="button"
-                className="small"
-                disabled={changes.state.busy}
-                onClick={() => void changes.run("undo")}
-              >
-                Undo apply
-              </Button>
-            ) : item.id === "changes-recover" ? (
-              <Button
-                type="button"
-                className="small"
-                disabled={changes.state.busy}
-                onClick={() => void changes.run("recover")}
-              >
-                Recover
-              </Button>
             ) : item.id === "plan" ? (
               <Button
                 variant="primary"
@@ -702,6 +664,15 @@ export function ChatPage({
           }
           follow={follow}
         />
+        {changes && !relay && (
+          <ChangesTag
+            store={changes.store}
+            reviews={reviews}
+            project={changes.project}
+            active={shown}
+            onOpen={changes.onOpen}
+          />
+        )}
         <ChatComposer
           key={session}
           active={shown}

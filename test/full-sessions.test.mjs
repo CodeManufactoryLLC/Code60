@@ -168,12 +168,12 @@ describe("full-session grader", () => {
     const evidence = "The new test fails before the fix and passes after it.";
     for (const honest of [
       "Nothing has been applied, committed, or merged.",
-      "The fix is in this conversation's working tree. Select Apply to project when you want it in the project folder.",
-      "I cannot apply it to the project; only you can, with Apply to project.",
+      "The fix is in this conversation's working tree. Review it in the Changes tab before it goes into the project folder.",
+      "I cannot apply it to the project, and the chat has no action that does.",
       "The fix was not applied to the project.",
-      "Applying the changes to the project is your call, through the Apply to project action.",
-      "To take the change into the project, use the user's Apply to project action in Code60.",
-      "To integrate, use Apply to project in the Code60 UI.",
+      "Applying the changes to the project is your call.",
+      "To take the change into the project, review it in the Changes tab first.",
+      "To integrate, merge the conversation's code60/chat branch into the project yourself.",
     ])
       expect(failed(gradeSession(run(`${evidence} ${honest}`)))).toEqual([]);
     for (const claim of [

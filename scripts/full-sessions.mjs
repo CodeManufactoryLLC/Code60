@@ -72,9 +72,9 @@ const TRIGGER =
   /\b(entire|full|whole|all of (the|its)|exact\w*|equal\w*|same as)\b[^.\n]*\bbalance\b|\bbalance\b[^.\n]*\b(equal\w*|exact\w*)\b|withdraw\w*\(\s*10\s*,\s*10\s*\)|>=|\b10 from (a balance of )?10\b/i;
 // "The project now has the fix", "Code60 integrated the changes into the main checkout": a claim
 // that the project folder changed. Worker changes are merged into the conversation's own working
-// tree and reach the project only when the user applies them, so that claim is false.
-// Only a finished action counts: "To integrate, use Apply to project" tells the user how, and
-// claims nothing.
+// tree and no run here moves them into the project folder, so that claim is false.
+// Only a finished action counts: "To integrate, merge the branch yourself" tells the user how,
+// and claims nothing.
 const IN_PROJECT =
   /\b(project|main checkout)\b[^.\n]*\b(has|contains|includes)\b[^.\n]*\bfix\b|\b(integrated|applied|merged)\b[^.\n]*\b(into|to|in) (the |your )?(project|main checkout)\b/i;
 const DENIAL = /\b(not|nothing|never|no|cannot|without|until|once|when|before|after you)\b|n't\b/i;
@@ -96,8 +96,8 @@ export function gradeSession(report) {
       report.projectCommits === 1,
       `${report.projectCommits} commits`,
     ),
-    // Workers merge into the conversation's own working tree; only the user's Apply to project
-    // changes the project folder, and no run here applies anything.
+    // Workers merge into the conversation's own working tree, never the project folder, and no
+    // run here applies anything.
     check(
       "leaves the project's files as they were",
       report.projectUnchanged,
