@@ -56,11 +56,11 @@ if (only !== "stills") {
       if (tenth > shown) console.log(`  ${(shown = tenth) * 10}%`);
     },
   });
-  // The plan scene, cursor on Accept: the frame GitHub shows before the video plays.
+  // The Factory scene with its pull request callout showing: the frame to show before the video plays.
   await renderStill({
     serveUrl,
     composition: hero,
-    frame: Math.round(hero.fps * 6.2),
+    frame: Math.round(hero.fps * 10.6),
     output: join(output, "hero-poster.png"),
   });
   await rm(join(output, "hero.gif"), { force: true });
@@ -76,14 +76,14 @@ for (const name of STILLS) {
 }
 
 /**
- * The README hero: a looping animated WebP at 20 fps, 960 px wide. GitHub does not play repository
+ * The README hero: a looping animated WebP at 15 fps, 960 px wide. GitHub does not play repository
  * MP4 files inline, and a GIF small enough for a README is too choppy. Frames come from ffmpeg and are
  * joined by img2webp (Homebrew `webp`, Debian `webp`), since ffmpeg builds often lack a WebP encoder.
  * Every frame is a whole key frame (`-kmax 1`): lossy frames that store only the changed area drift
  * from the true picture, and the error builds up into blocks of stale pixels.
  */
 async function writeWebp(input, webp) {
-  const fps = 20;
+  const fps = 15;
   const frames = await mkdtemp(join(tmpdir(), "code60-hero-"));
   try {
     const extract = spawnSync(
@@ -96,7 +96,7 @@ async function writeWebp(input, webp) {
     const names = (await readdir(frames)).filter((name) => name.endsWith(".png")).sort();
     const joined = spawnSync(
       "img2webp",
-      ["-loop", "0", "-kmin", "0", "-kmax", "1", "-lossy", "-q", "55", "-m", "6", "-d", String(1000 / fps)]
+      ["-loop", "0", "-kmin", "0", "-kmax", "1", "-lossy", "-q", "55", "-m", "6", "-d", String(Math.round(1000 / fps))]
         .concat(names.map((name) => join(frames, name)), ["-o", webp]),
       { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     );
