@@ -62,6 +62,7 @@ export function WorkflowSetupPage({
   formId,
   repositoryLabel,
   repositoryBusy = false,
+  repositoryLocked = false,
   providers,
   selectedProvider,
   title,
@@ -71,6 +72,8 @@ export function WorkflowSetupPage({
   formId: string;
   repositoryLabel: string | undefined;
   repositoryBusy?: boolean;
+  /** The repository is a spec's project and cannot be changed here. */
+  repositoryLocked?: boolean;
   providers: readonly WorkflowProviderOption[];
   selectedProvider: string;
   title: string;
@@ -81,7 +84,14 @@ export function WorkflowSetupPage({
   return (
     <>
       <div className="workflow-actions">
-        {repositoryLabel ? (
+        {repositoryLocked ? (
+          <span className="workflow-repository-selected">
+            <Icon name="source-control" />
+            <span className="workflow-repository-name">
+              {repositoryLabel ?? "The spec's project"}
+            </span>
+          </span>
+        ) : repositoryLabel ? (
           <span className="workflow-repository-selected">
             <Icon name="source-control" />
             <span className="workflow-repository-name">{repositoryLabel}</span>
