@@ -76,7 +76,9 @@ export function changedFileRows(
         review,
         revisionId,
         file,
-        worker: review.workers.find((worker) => worker.runId === file.runId)?.label ?? file.runId,
+        worker: `${review.workers.find((worker) => worker.runId === file.runId)?.label ?? file.runId}${
+          review.exploratory ? " (exploratory, never merged)" : ""
+        }`,
       });
       rows.set(file.path, row);
     }

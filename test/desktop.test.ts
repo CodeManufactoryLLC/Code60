@@ -6563,6 +6563,53 @@ describe("orchestrated workers over ACP", {
       });
     });
 
+    it("never merges an exploratory worker and keeps it apart from the request's review", async () => {
+      const { identity, call, scope } = await taskFixture(Buffer.from("after\n"), true);
+      const started = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "explore",
+        prompt: "HANG explore",
+        exploratory: true,
+      });
+      expect(started.status, started.body.error).toBe(200);
+      expect(started.body.result).toMatchObject({ exploratory: true });
+      const explorer = started.body.result.runId as string;
+      const explored = started.body.result.reviewId as string;
+      expect(explored).not.toBe(identity.reviewId);
+      const mixed = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "mix-normal",
+        prompt: "normal",
+        reviewId: explored,
+      });
+      expect(mixed.body.error).toContain("This review is exploratory");
+      const mixedExploratory = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "mix-exploratory",
+        prompt: "exploratory",
+        reviewId: identity.reviewId,
+        exploratory: true,
+      });
+      expect(mixedExploratory.body.error).toContain("merged into the project");
+      await vi.waitFor(() => expect(session(explorer)?.turnActive).toBe(true));
+      session(explorer)?.endTurn("end_turn");
+      const exploratory = { project: identity.project, reviewId: explored };
+      await vi.waitFor(
+        async () => {
+          await controller.reviewing.captureReview({ ...exploratory, requestId: randomUUID() });
+          const review = await controller.reviewing.readReview({
+            ...exploratory,
+            requestId: randomUUID(),
+          });
+          expect(review.exploratory).toBe(true);
+          expect(review.revisions.at(-1)?.files.map((file) => file.path)).toEqual(["task.txt"]);
+        },
+        { timeout: UNIT_CONDITION_WAIT_MS },
+      );
+      // Its only worker has settled and been captured, yet the project folder is untouched.
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
+    });
+
     it("gives no conversation a separate working tree", async () => {
       const { call } = await taskFixture();
       expect((await call("code60_get_context")).body.result).not.toHaveProperty("worktree");

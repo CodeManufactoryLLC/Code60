@@ -54,7 +54,7 @@ Yes. Every chat's work goes straight into the project folder, as with any coding
 - **Review the changes:** A tag above the message box shows the chat's changed files and lines. Select it to open the **Changes** tab.
 - **Undo:** Message **Undo** restores the files that request changed.
 - **Older chats:** Earlier builds kept each chat's changes in a `code60/chat-*` working tree. Code60 merges what is left there into the project once. On a conflict, it writes nothing and names the branch.
-- **Exploratory workers:** Their changes stay in their own worktree and review, and Code60 never merges them.
+- **Exploratory workers:** Their changes stay in their own worktree and review, and Code60 never merges them. Ask the chat not to change the project, and it uses them.
 
 ### Does Code60 use my Agent Provider's subagents?
 

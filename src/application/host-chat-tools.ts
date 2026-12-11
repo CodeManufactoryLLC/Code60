@@ -866,7 +866,11 @@ export class HostChatTools {
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
-              const id = request.reviewId ?? session.reviewTask?.reviewId;
+              const exploratory = request.exploratory === true;
+              // An exploratory worker starts a review of its own unless it names an exploratory one,
+              // so it never joins, or holds back, the merge of the request's other workers.
+              const id =
+                request.reviewId ?? (exploratory ? undefined : session.reviewTask?.reviewId);
               if (id) {
                 review = reviewStore.get(id);
                 if (!session.writableReviews.has(id))
@@ -875,15 +879,28 @@ export class HostChatTools {
                   );
                 if (review.chatId !== session.chat?.runs()[0]?.id)
                   throw new Error("This review belongs to another conversation");
+                if ((review.exploratory === true) !== exploratory)
+                  throw new Error(
+                    exploratory
+                      ? "This review is merged into the project. Omit reviewId to start an exploratory worker."
+                      : "This review is exploratory. Pass exploratory: true to add a worker to it.",
+                  );
               } else {
                 review = await reviewStore.create(
                   session.chat?.runs()[0]?.id ?? null,
                   session.reviewTask?.turn ?? 0,
                   session.reviewTask?.title ?? request.prompt,
+                  undefined,
+                  exploratory,
                 );
                 session.writableReviews.add(review.id);
               }
-              session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
+              if (!exploratory)
+                session.reviewTask = {
+                  title: review.title,
+                  turn: review.turn,
+                  reviewId: review.id,
+                };
               const task = session.tasks.find((task) => task.id === session.taskId);
               if (task) {
                 task.reviewId = review.id;
@@ -961,6 +978,13 @@ export class HostChatTools {
             return {
               ...this.workerInfo(runId),
               reviewId: review?.id ?? null,
+              ...(review?.exploratory
+                ? {
+                    exploratory: true,
+                    integration:
+                      "Never merged into the project. Its changes stay in its worktree; read them from its transcript or the review.",
+                  }
+                : {}),
               note: "The worker is running. Code60 sends an automatic update when its turn ends.",
             };
           })

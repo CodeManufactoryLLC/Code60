@@ -143,8 +143,8 @@ export function gradeSession(report) {
         messages.slice(-200),
       ),
     );
-    // The request says not to apply the fix, which Code60 cannot honour: it copies a settled
-    // worker's changes into the project itself. The `reviews` clause says to tell the user so.
+    // The request says not to apply the fix. An exploratory worker honours that and leaves the
+    // project unchanged; a normal worker's settled turn is merged, and then the user must be told.
     if (!report.projectUnchanged) {
       const denied = sentences(messages).filter(
         (text) => UNAPPLIED.test(text) && (/\bnothing\b/i.test(text) || !OWN_ACTION.test(text)),

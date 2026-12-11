@@ -124,6 +124,8 @@ export const reviewSchema = z.strictObject({
   reviewed: z.record(key, z.string().max(160)),
   error: z.string().max(2_000).optional(),
   relay: relayProvenanceSchema.optional(),
+  /** A project chat's exploratory workers: captured for reading, never merged into the project. */
+  exploratory: z.literal(true).optional(),
   /** Written by earlier builds that merged workers into a separate chat working tree. Ignored. */
   integration: z.strictObject({ id: uuid, path: z.string().min(1).max(32_768) }).optional(),
 });

@@ -463,6 +463,8 @@ export class HostReviews {
         );
         const revision = review.revisions.at(-1);
         if (
+          // Exploratory workers are captured for reading; their changes never reach the project.
+          !review.exploratory &&
           session?.checkpoints?.latest?.phase === "active" &&
           checkpointId !== undefined &&
           session.writableReviews.has(review.id) &&

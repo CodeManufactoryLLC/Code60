@@ -1443,7 +1443,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10043,
+      "bytes": 10213,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1757,7 +1757,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 109,
-      "bytes": 9873,
+      "bytes": 9931,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
