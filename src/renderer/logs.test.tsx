@@ -37,6 +37,7 @@ it("offers private app-wide diagnostics without a database and wires explicit re
       api={{ queryLogs } as unknown as ApplicationClient}
       active
       project={null}
+      projectId={null}
       lines={{ horizontal: false, vertical: false, heading: false }}
       density="high"
       fit

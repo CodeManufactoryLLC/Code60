@@ -358,11 +358,18 @@ export function useProjectWorkspace({
   const reviewRun = async (runId: string) => {
     if (!directory) return;
     const current = scope.capture();
+    // A new review reports to the project chat on show, named here; the backend never picks one.
+    const chat = snapshot?.chat;
+    const chatId =
+      chat?.kind === "project" && chat.projectId === snapshot?.projectInstanceId
+        ? chat.run?.id
+        : undefined;
     try {
       const id = await api.reviewAction({
         type: "open-run",
         project: directory,
         runId,
+        ...(chatId ? { chatId } : {}),
         ...(snapshot?.projectInstanceId
           ? {
               projectId: snapshot.projectInstanceId,

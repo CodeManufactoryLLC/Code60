@@ -188,16 +188,18 @@ export function applicationOperations(
     "github-write": (request) => controller.githubPage.githubWrite(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
 
-    "logs-query": (query) => {
-      const directory = controller.snapshot().directory;
-      return logs.query(
-        query.scope === "current"
-          ? {
-              ...query,
-              projectId: directory ? logProjectId(directory) : "0000000000000000",
-            }
-          : query,
-      );
+    "logs-query": ({ project, ...query }) => {
+      if (query.scope !== "current") return logs.query(query);
+      const directory =
+        project === undefined
+          ? undefined
+          : controller.snapshot().openProjects?.find((entry) => entry.id === project)?.path;
+      if (project !== undefined && directory === undefined)
+        throw new Error("This project instance is no longer open");
+      return logs.query({
+        ...query,
+        projectId: directory ? logProjectId(directory) : "0000000000000000",
+      });
     },
     "logs-detail": ({ id }) => logs.detail(id),
     "logs-clear": async () => {

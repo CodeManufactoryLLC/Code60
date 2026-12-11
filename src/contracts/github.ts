@@ -146,7 +146,7 @@ const overviewRequest = z.strictObject({
   databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
-/** Absent: the selected project. Present: one open project by opaque identity. */
+/** Absent: no project, only whether GitHub is connected. Present: one open project by opaque identity. */
 export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
   value == null ? null : overviewRequest.parse(value);
 

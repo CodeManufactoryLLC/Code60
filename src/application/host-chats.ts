@@ -1166,11 +1166,13 @@ export class HostChats {
           )
       : undefined;
 
+    // Relay's chats, and a request without a chat ID that names no project: that means Relay's
+    // own chat before it has an ID, never a chat of the project shown.
     if (
       !holder &&
       request.type !== "new" &&
       !("projectId" in request && request.projectId) &&
-      (this.ports.relay.owns(request.id) || (request.id === null && this.ports.relaySelected()))
+      (request.id === null || this.ports.relay.owns(request.id))
     ) {
       if (request.type === "switch-provider") {
         try {
