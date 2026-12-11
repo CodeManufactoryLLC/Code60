@@ -98,7 +98,7 @@ describe("shared navigation actions", () => {
     expect(await actions.open({ kind: "conversation", id: "unknown" })).toBe(false);
   });
 
-  it.each(["chat", "relay", "worker"] as const)(
+  it.each(["chat", "worker"] as const)(
     "keeps %s selection single-flight without dimming unrelated navigation",
     async (target) => {
       const { actions, context, status, reveal } = fixture();
@@ -119,6 +119,16 @@ describe("shared navigation actions", () => {
     },
   );
 
+  it("shows Relay's chat in this window without asking the backend to select it", async () => {
+    const { actions, context, reveal } = fixture();
+    context.showChat = vi.fn();
+    expect(await actions.open({ kind: "conversation", id: "relay" })).toBe(true);
+    expect(context.api.orchestrationChatAction).not.toHaveBeenCalled();
+    expect(context.showChat).toHaveBeenCalledExactlyOnceWith("relay:");
+    expect(context.selectWorker).toHaveBeenLastCalledWith(undefined, null);
+    expect(reveal).toHaveBeenCalledExactlyOnceWith({ kind: "conversation", id: "relay" });
+  });
+
   it("keeps destructive chat actions blocking and reveals only their successful destination", async () => {
     const { actions, context, status, reveal } = fixture();
     expect(await actions.chatAction({ type: "new", projectId: "a" })).toBe(true);
@@ -126,7 +136,7 @@ describe("shared navigation actions", () => {
     expect(context.onPage).toHaveBeenCalledWith("chat");
     reveal.mockClear();
     vi.mocked(context.api.orchestrationChatAction).mockRejectedValueOnce(new Error("Unavailable."));
-    expect(await actions.chatAction({ type: "select", id: "relay" })).toBe(false);
+    expect(await actions.chatAction({ type: "select", id: "chat" })).toBe(false);
     expect(status).toHaveBeenCalledWith(true, "Unavailable.", false, false);
     expect(reveal).not.toHaveBeenCalled();
   });
@@ -171,11 +181,14 @@ describe("shared navigation actions", () => {
     await actions.chatAction({ type: "archive", id: "chat" });
     expect(context.onPage).not.toHaveBeenCalled();
     context.tabs = initialTabs;
+    context.showChat = vi.fn();
     expect(await actions.chatAction({ type: "archive", id: "chat" })).toBe(true);
+    // Relay's chat takes its place in this window; the backend selects nothing.
     expect(context.api.orchestrationChatAction).toHaveBeenLastCalledWith({
-      type: "select",
-      id: "relay",
+      type: "archive",
+      id: "chat",
     });
+    expect(context.showChat).toHaveBeenCalledExactlyOnceWith("relay:");
     expect(context.onArchived).toHaveBeenCalledOnce();
     expect(context.onPage).toHaveBeenCalledWith("chat");
     expect(reveal).toHaveBeenCalledExactlyOnceWith({ kind: "conversation", id: "relay" });
@@ -225,9 +238,12 @@ it("opens custom assistants without a database and selects existing custom conve
   const { actions, context } = fixture();
   context.database = null;
   context.api.customAgent = vi.fn(async () => ({ agents: [], conversationId: "custom-run" }));
+  context.showChat = vi.fn();
   expect(await actions.open({ kind: "custom-agent", id: "custom-definition" })).toBe(true);
   expect(context.api.customAgent).toHaveBeenCalledWith({ type: "open", id: "custom-definition" });
   expect(context.selectWorker).toHaveBeenCalledWith(undefined, null);
+  // The window shows the opened assistant's chat, not the chat it showed before.
+  expect(context.showChat).toHaveBeenCalledExactlyOnceWith("relay:custom-definition");
   expect(context.onPage).toHaveBeenCalledWith("chat");
   context.chats = [
     ...context.chats,
@@ -240,12 +256,9 @@ it("opens custom assistants without a database and selects existing custom conve
   ];
   context.showChat = vi.fn();
   expect(await actions.open({ kind: "conversation", id: "custom-run" })).toBe(true);
-  // Relay's chats still select in Relay, and the window follows the chat the backend reports.
-  expect(context.api.orchestrationChatAction).toHaveBeenCalledWith({
-    type: "select",
-    id: "custom-run",
-  });
-  expect(context.showChat).toHaveBeenCalledWith(undefined);
+  // A custom assistant's chat shows in this window by its assistant; the backend selects nothing.
+  expect(context.api.orchestrationChatAction).not.toHaveBeenCalled();
+  expect(context.showChat).toHaveBeenCalledExactlyOnceWith("relay:custom-definition");
 });
 
 it("opens Providers without a database or a chat selection", async () => {

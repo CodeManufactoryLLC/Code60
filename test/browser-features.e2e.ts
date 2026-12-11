@@ -1508,6 +1508,16 @@ test("browser: chats and workers of different projects open without moving the b
         { path: beta, workers: 0 },
       ]),
     );
+    // Relay shows in this window too, and the backend keeps reporting beta's chat.
+    const backendChat = async () =>
+      page.evaluate(async () => (await window.code60.snapshot()).chat.kind);
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    expect(await backendChat()).toBe("project");
+    await select("alpha");
+    await files("alpha", "beta");
+    expect(await backend()).toBe(beta);
+    expect(await backendChat()).toBe("project");
   } finally {
     await fixture.close();
   }

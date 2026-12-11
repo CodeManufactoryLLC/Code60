@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useRef } from "react";
 import type { OrchestrationChat, OrchestrationChatResult, Snapshot } from "../bridge/index.js";
-import { chatEventKey, openedChat } from "./chats.js";
+import { chatEventKey, openedChat, shownChatKey } from "./chats.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 /**
@@ -35,7 +35,7 @@ export function shownChat(
 ): OrchestrationChat | undefined {
   if (!state || shown === undefined) return;
   return [state.snapshot.chat, ...state.snapshot.chats].find(
-    (chat) => chatEventKey(chat) === shown,
+    (chat) => shownChatKey(chat) === shown,
   );
 }
 

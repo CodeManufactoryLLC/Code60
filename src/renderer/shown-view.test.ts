@@ -8,7 +8,7 @@ import {
   type OrchestrationChat,
   type Snapshot,
 } from "../bridge/index.js";
-import { chatEventKey, openedChat } from "./chats.js";
+import { chatEventKey, openedChat, relayChatKey, shownChatKey } from "./chats.js";
 import { applyDetails, requestedDetails } from "./scoped-details.js";
 import {
   shownGeneration,
@@ -183,4 +183,31 @@ it("names the chat a new or restart reported making, and shows only that", () =>
   showOpened(show)(opened);
   expect(show).toHaveBeenCalledExactlyOnceWith("a:run");
   expect(() => showOpened(undefined)(opened)).not.toThrow();
+});
+
+it("shows a Relay chat by its assistant, connected or not, with the backend's project data", () => {
+  const relayChat = (customAgentId: string | undefined, runId: string | null) =>
+    ({
+      kind: "relay",
+      ...(customAgentId ? { customAgentId } : {}),
+      conversationId: `${customAgentId ?? "relay"}-conversation`,
+      run: runId ? { id: runId, status: "idle" } : null,
+      events: [],
+      directory: null,
+      updates: { paused: false, pending: 0 },
+      error: null,
+    }) as unknown as OrchestrationChat;
+  // Two disconnected assistants have no run ID to tell them apart.
+  const writer = relayChat("writer", null);
+  const reviewer = relayChat("reviewer", null);
+  const state = applyUpdate(undefined, {
+    ...snapshot,
+    chats: [relayChat(undefined, "relay-run"), writer, reviewer, chatA, chatB],
+  });
+  expect(shownChatKey(reviewer)).toBe(relayChatKey("reviewer"));
+  const shown = shownView(state, relayChatKey("reviewer"));
+  expect(shown?.snapshot.chat.conversationId).toBe("reviewer-conversation");
+  expect(shown?.snapshot.projectInstanceId).toBe(a);
+  expect(shown?.snapshot.runs).toBe(state?.snapshot.runs);
+  expect(shownView(state, relayChatKey())?.snapshot.chat.run?.id).toBe("relay-run");
 });

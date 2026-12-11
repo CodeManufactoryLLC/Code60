@@ -6,6 +6,16 @@ export const chatEventKey = (chat: OrchestrationChat): string =>
     ? `${chat.projectId}:${chat.run?.id ?? ""}`
     : (chat.run?.id ?? "");
 
+/** How the window names a Relay agent's chat: by its agent, so the name holds across reconnects. */
+export const relayChatKey = (customAgentId?: string): string => `relay:${customAgentId ?? ""}`;
+
+/**
+ * How the window names a chat it shows: a project chat by its project and run, a Relay chat by
+ * its agent.
+ */
+export const shownChatKey = (chat: OrchestrationChat): string =>
+  chat.kind === "relay" ? relayChatKey(chat.customAgentId) : chatEventKey(chat);
+
 /**
  * The chat a `new` or `restart` reported making, as `chatEventKey` names it; undefined when the
  * action made none.

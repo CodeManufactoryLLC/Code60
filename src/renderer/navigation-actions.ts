@@ -7,7 +7,7 @@ import type {
   OrchestrationChatAction,
   ProjectAction,
 } from "../bridge/index.js";
-import { canOpenChat, chatEventKey, conversationId, openedChat } from "./chats.js";
+import { canOpenChat, conversationId, openedChat, relayChatKey, shownChatKey } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
@@ -101,28 +101,31 @@ export function createNavigationActions(
       request.type === "archive" &&
       id === before.selectedId &&
       (before.tabs.active === "chat" || stayOnPage);
-    // A project chat opens in this window without moving any selection in the backend.
+    // A chat opens in this window without moving any selection in the backend: a project chat
+    // loads its history first, and Relay's chats have nothing to load.
     const opened =
       request.type === "select"
-        ? before.chats.find((chat) => chat.kind !== "relay" && canOpenChat(chat, request.id))
+        ? before.chats.find(
+            (chat) => (chat.kind === "relay" || chat.projectId) && canOpenChat(chat, request.id),
+          )
         : undefined;
     // The chat a `new` made, which this window then shows.
     let created: ShownChat;
     return run(
-      async (current) => {
-        if (opened?.projectId && request.type === "select")
-          await before.api.orchestrationChatAction({
-            type: "open",
-            projectId: opened.projectId,
-            id: request.id,
-          });
-        else created = openedChat(await before.api.orchestrationChatAction(request));
-        if (archiveCurrent && relayId && current())
-          await before.api.orchestrationChatAction({ type: "select", id: relayId });
+      async () => {
+        if (opened && request.type === "select") {
+          if (opened.kind !== "relay" && opened.projectId)
+            await before.api.orchestrationChatAction({
+              type: "open",
+              projectId: opened.projectId,
+              id: request.id,
+            });
+        } else created = openedChat(await before.api.orchestrationChatAction(request));
       },
       () => {
         if (archiveCurrent) {
-          read().showChat?.(undefined);
+          // Relay's chat takes the archived chat's place.
+          read().showChat?.(relay ? shownChatKey(relay) : undefined);
           read().onArchived();
           read().selectWorker(undefined, null);
           if (relayId) reveal({ kind: "conversation", id: relayId });
@@ -133,8 +136,8 @@ export function createNavigationActions(
               ? request.projectId
               : before.chats.find((chat) => conversationId(chat) === request.id)?.projectId;
           read().selectWorker(undefined, projectId ?? null);
-          // Relay's chat, or a new chat that has no run yet, is the one the backend reports.
-          read().showChat?.(opened?.projectId ? chatEventKey(opened) : created);
+          // A new chat that has no run yet is the one the backend reports.
+          read().showChat?.(opened ? shownChatKey(opened) : created);
           if (request.type === "select") reveal({ kind: "conversation", id: request.id });
           if (!stayOnPage) read().onPage("chat");
         }
@@ -169,6 +172,7 @@ export function createNavigationActions(
           },
           () => {
             read().selectWorker(undefined, null);
+            read().showChat?.(relayChatKey(target.id));
             if (!stayOnPage) read().onPage("chat");
             reveal(target);
           },
