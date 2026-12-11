@@ -8,7 +8,7 @@ import type {
   UsageSink,
 } from "../contracts/index.js";
 import { createGit, type Git } from "../git/index.js";
-import { PRIVATE_DIRECTORY_MODE, samePath, userHome, xdgHome } from "../platform/index.js";
+import { PRIVATE_DIRECTORY_MODE, userHome, xdgHome } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
 import { type ConfigFs, loadConfig, parseDuration } from "./config.js";
@@ -322,50 +322,6 @@ function worktreeRoot(
   }
   const dir = config.worktreeDir.replace(/^~(?=$|\/)/, userHome(env));
   return isAbsolute(dir) ? dir : resolve(mainRoot, dir);
-}
-
-/** One conversation's private checkout: its workers merge here, never into the project folder. */
-export interface IntegrationWorktree {
-  /** Absolute path of the checkout. */
-  path: string;
-  branch: string;
-  /** Private snapshot of the project's saved files that the checkout started from. */
-  base: string;
-}
-
-/**
- * Creates the working tree one desktop conversation integrates its workers into, starting from a
- * private snapshot of the project's saved files. Concurrent conversations therefore never write to
- * the same checkout; reaching the project folder stays a separate, user-invoked application.
- */
-export async function createIntegrationWorktree(
-  deps: CoreDeps,
-  request: {
-    cwd: string;
-    env: RunRequest["env"];
-    /** Unique per conversation; names the branch and the directory. */
-    id: string;
-    /** Private storage inside the project that must not be captured. */
-    exclude?: string[];
-  },
-  configuration?: Config,
-): Promise<IntegrationWorktree> {
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(request.id))
-    throw new UsageError("Invalid conversation working tree identity");
-  const tasks = deps.git.tasks;
-  const workspace = await openWorkspace(deps, request.cwd, request.env);
-  const { repo } = workspace;
-  if (!tasks || repo === null || !(await samePath(workspace.dir, repo.topLevel)))
-    throw new RefusedError("Open the repository root to give this conversation a working tree.");
-  const config = configuration ?? (await loadConfig(deps.fs, request.env));
-  const base = await tasks.snapshot(
-    repo.topLevel,
-    request.exclude?.length ? { exclude: request.exclude } : undefined,
-  );
-  const branch = `code60/chat-${request.id}`;
-  const path = join(worktreeRoot(config, repo, request.env), `chat-${request.id}`);
-  await deps.git.addWorktree({ repoDir: repo.topLevel, path, branch, base });
-  return { path, branch, base };
 }
 
 /** Upper bound on copies requested for a single agent, to catch typos. */
