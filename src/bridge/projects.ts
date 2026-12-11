@@ -25,6 +25,8 @@ export interface OpenProject {
   id: string;
   /** The project's stored ID, when the database knows it. */
   knownId?: string;
+  /** Loaded for a request, not opened by a person; it unloads once idle. */
+  onDemand?: true;
   path: string;
   active: boolean;
   chatIds: string[];

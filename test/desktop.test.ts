@@ -648,20 +648,74 @@ describe("retained project runtimes", {
     expect(await controller.git.checkGit(byStored)).toEqual(
       await controller.git.checkGit({ ...byStored, projectId: a.id }),
     );
-    // Closing keeps the project known, without a runtime; requests by its ID wait for it.
+    // Closing keeps the project known, without a runtime; a request by its ID loads it.
     await controller.projectAction({ type: "close", projectId: a.id });
     expect(known(a.path)).toEqual({ path: a.path, openedAt: expect.any(String), id: stored });
-    await expect(controller.git.checkGit(byStored)).rejects.toThrow("Open this project");
+    expect((await controller.git.checkGit(byStored)).status).toBe("ready");
+    const loaded = known(a.path)?.instanceId as string;
+    expect(loaded).not.toBe(a.id);
+    expect(controller.snapshot().openProjects?.find((entry) => entry.id === loaded)).toMatchObject({
+      onDemand: true,
+    });
+    // Opening it by hand keeps that runtime as an open project.
     await controller.open(a.path);
     const reopened = known(a.path);
-    expect(reopened?.id).toBe(stored);
-    expect(reopened?.instanceId).not.toBe(a.id);
+    expect(reopened).toMatchObject({ id: stored, instanceId: loaded });
+    expect(
+      controller.snapshot().openProjects?.find((entry) => entry.id === loaded)?.onDemand,
+    ).toBeUndefined();
     // Forgetting deletes the stored ID; adding the folder again mints a new one.
     await controller.projectAction({ type: "remove", projectId: reopened?.instanceId as string });
     expect(known(a.path)).toBeUndefined();
     await expect(controller.git.checkGit(byStored)).rejects.toThrow("no longer open");
     await controller.open(a.path);
     expect(known(a.path)?.id).not.toBe(stored);
+  });
+
+  it("loads a known project for a request without opening it, and unloads it once idle", async () => {
+    await prepareRelay();
+    const a = await project("demand-a");
+    const b = await project("demand-b");
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)
+      ?.id as string;
+    await controller.projectAction({ type: "close", projectId: a.id });
+    const recent = controller.snapshot().projects;
+    // biome-ignore lint/complexity/useLiteralKeys: shortens the idle delay for this test only
+    controller["idleUnloadMs"] = 20;
+    const instance = () =>
+      controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)?.instanceId;
+    const byStored = { project: a.path, projectId: stored, databaseEpoch: epoch };
+    // Concurrent requests share one load and one runtime.
+    const [first, second] = await Promise.all([
+      controller.git.checkGit(byStored),
+      controller.git.checkGit(byStored),
+    ]);
+    expect(first).toEqual(second);
+    const loaded = instance();
+    expect(loaded).toBeDefined();
+    expect(controller.snapshot().openProjects?.filter((entry) => entry.path === a.path)).toEqual([
+      expect.objectContaining({ id: loaded, onDemand: true }),
+    ]);
+    // Not a person opening it: the selection and the recent list stay as they were.
+    expect(controller.snapshot().projectInstanceId).toBe(b.id);
+    expect(controller.snapshot().projects).toEqual(recent);
+    await vi.waitFor(() => expect(instance()).toBeUndefined());
+    // A project on show is not idle, so it stays loaded until it is no longer shown.
+    await controller.git.checkGit(byStored);
+    const shown = instance() as string;
+    type Idle = { projectIdle(owner: unknown): boolean };
+    const idle = vi.spyOn(controller as unknown as Idle, "projectIdle");
+    await controller.projectAction({ type: "select", projectId: shown });
+    // The idle check ran and found the project on show, so it kept it.
+    await vi.waitFor(() => expect(idle.mock.results.some((result) => !result.value)).toBe(true));
+    expect(instance()).toBe(shown);
+    idle.mockRestore();
+    await controller.projectAction({ type: "select", projectId: b.id });
+    await vi.waitFor(() => expect(instance()).toBeUndefined());
+    // A forgotten project is not known, so its stored ID loads nothing.
+    await controller.removeProject(a.path, epoch);
+    await expect(controller.git.checkGit(byStored)).rejects.toThrow("no longer open");
   });
 
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {

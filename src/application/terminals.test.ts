@@ -200,6 +200,7 @@ describe("ApplicationTerminals", () => {
 
     await manager.closeByRun("run-1");
     expect(manager.list().map((entry) => entry.id)).toEqual([p1.id, r1.id]);
+    expect(manager.ownsProject(projectId)).toBe(true);
 
     const p2 = await manager.open(
       {
@@ -216,6 +217,7 @@ describe("ApplicationTerminals", () => {
     );
     await manager.closeByProject(projectId);
     expect(manager.list().map((entry) => entry.id)).toEqual([r1.id, p2.id]);
+    expect(manager.ownsProject(projectId)).toBe(false);
 
     await manager.closeDatabaseOwned();
     expect(manager.list().map((entry) => entry.id)).toEqual([r1.id]);
