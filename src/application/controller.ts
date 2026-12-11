@@ -59,6 +59,7 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
+import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
   type OpenRouterKeyStore,
@@ -341,6 +342,8 @@ export class ApplicationHost {
   private projects: ProjectEntry[] = [];
   /** Every known project with its stored ID, beyond the recent-history limit of `projects`. */
   private knownProjects: ProjectEntry[] = [];
+  /** Saved chats of known projects that are not loaded, listed without loading them. */
+  private readonly chatIndex = new ChatIndex(() => this.changed());
   /** Folder loads under way, so concurrent loads of one folder share one runtime. */
   private readonly loading = new Map<string, Promise<ProjectOwner>>();
   /**
@@ -797,6 +800,7 @@ export class ApplicationHost {
       projectEntries: () => this.projects,
       knownProjects: () => this.knownProjects,
       loadedOnDemand: (owner) => this.onDemand.has(owner),
+      indexedChats: (path) => this.chatIndex.chats(path),
       plugins: () => this.plugins,
       configurations: () => this.configurations,
       commands: () => this.commands,
@@ -1793,7 +1797,13 @@ export class ApplicationHost {
   }
 
   /** A database switch or shutdown revokes every runtime, so no unload is left to run. */
+  /** A project that unloads may have changed its chats: list them again from storage. */
+  private reindexChats(path: string | null | undefined): void {
+    if (path && this.database) void this.chatIndex.refresh(this.database.path, [path]);
+  }
+
   private forgetLoadsOnDemand(): void {
+    this.chatIndex.clear();
     for (const timer of this.idleTimers.values()) clearTimeout(timer);
     this.idleTimers.clear();
     this.onDemand.clear();
@@ -1840,6 +1850,7 @@ export class ApplicationHost {
       await this.projectHost.run(owner, () => this.stopProject());
       this.onDemand.delete(owner);
       this.projectHost.remove(owner);
+      this.reindexChats(owner.key);
       this.changed();
     });
   }
@@ -2004,6 +2015,7 @@ export class ApplicationHost {
             this.projectHost.remove(owner);
             this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
             await this.saveOpenProjects();
+            if (request.type === "close") this.reindexChats(folder);
           }
           if (request.type === "remove" && this.database) {
             await this.search.clearSearch();
@@ -2055,6 +2067,7 @@ export class ApplicationHost {
     const commands = database.commands();
     this.projects = projects;
     this.knownProjects = known;
+    void this.chatIndex.indexRecent(database.path, known);
     this.configurations = configurations;
     this.savedPrompts = prompts;
     this.commands = commands;
