@@ -181,7 +181,7 @@ export function scenes(timeline: Timeline): Scene[] {
           title="Code Mode: one script instead of twenty tool calls"
           subtitle="Only the result goes back to the model"
           overlay={(at) => (
-            <Callout box={at(scriptBlock)} label="Fewer tokens, fewer round trips" side="below" delay={s(1.2)} />
+            <Callout box={at(scriptBlock)} label="Fewer tokens, fewer round trips" side="below" align="end" delay={s(1.2)} />
           )}
         />
       ),
