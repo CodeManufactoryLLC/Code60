@@ -51,6 +51,7 @@ async function fixture(credentials?: CredentialStorePort, environmentKey?: strin
     {
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
+      relay: true,
       detectAgent: vi.fn(async () => {}),
       ...(credentials ? { providerCredentials: credentials } : {}),
       ...(environmentKey ? { openRouterEnvironmentKey: environmentKey } : {}),

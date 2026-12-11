@@ -52,7 +52,7 @@ async function setupProjectFixture(script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {}, relay: false },
+      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {}, relay: true },
     );
     controllers.push(controller);
     return controller;
@@ -69,7 +69,14 @@ async function setupProjectFixture(script?: TurnScript) {
   await controller.providers.finishAgentSetup({ sessionId: addSession });
   await controller.connect(join(dir, "code60.sqlite"), true);
   await controller.open(projectDir);
-  await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+  await controller.chats.orchestrationChatAction({
+    type: "new",
+    projectId: controller.snapshot().projectInstanceId as string,
+  });
+  await vi.waitFor(() => {
+    expect(controller.snapshot().chat.kind).toBe("project");
+    expect(controller.snapshot().chat.run?.status).toBe("idle");
+  });
   return { dir, projectDir, controller, agents, preferences, create };
 }
 
@@ -208,6 +215,8 @@ describe.skipIf(!sqliteAvailable)("project chat mid-chat provider switching", ()
     const restarted = create();
     await restarted.restore();
     await restarted.connect(join(dir, "code60.sqlite"), false);
+    // The project reopens with its chats; showing this one loads it without running anything.
+    await restarted.chats.orchestrationChatAction({ type: "select", id: chatId });
     expect(restarted.snapshot().orchestration.provider).toBe("claude");
     expect(restarted.snapshot().chat.run?.agent).toBe("codex");
     expect(
