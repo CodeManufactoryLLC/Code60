@@ -220,7 +220,8 @@ export function applicationOperations(
       const summary = controller.snapshot(true, true);
       return runDeltas ? runDeltas.readSummary(summary) : summary;
     },
-    "detail-subscribe": (request) => {
+    "detail-subscribe": async (request) => {
+      await controller.loadDetailProject(request);
       controller.subscribeDetails(request, (frame) => emit("detail", frame));
     },
     "detail-read": (request) => {
