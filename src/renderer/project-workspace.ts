@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
-import { chatEventKey, conversationId, projectChat } from "./chats.js";
+import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
 import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
@@ -87,8 +87,8 @@ export function useProjectWorkspace({
   useEffect(() => onWorkerSelection(workerId), [onWorkerSelection, workerId]);
   /**
    * Shows a project in this window: the chat that is or started `runId`, else its first chat,
-   * opened as Chats opens one. The backend's selection stays put; only a project with no chat
-   * to show still moves it, and the window then follows the backend.
+   * opened as Chats opens one, else the project beside Relay's chat. The backend's selection
+   * stays put.
    */
   const showProject = async (
     projectId: string,
@@ -102,8 +102,9 @@ export function useProjectWorkspace({
       if (current()) onShowChat?.(chatEventKey(chat));
       return;
     }
-    await api.projectAction({ type: "select", projectId });
-    if (current()) onShowChat?.(undefined);
+    if (!snapshot?.openProjects?.some((project) => project.id === projectId))
+      throw new Error("Open this project before using it");
+    if (current()) onShowChat?.(projectViewKey(projectId));
   };
   const selectWorker = (
     id: string | undefined,
@@ -344,10 +345,16 @@ export function useProjectWorkspace({
   const openReview = (id: string) => {
     const review = snapshot?.reviews?.find((review) => review.id === id);
     const chatId = review?.chatId;
-    const owner = snapshot?.chats.find((chat) => chat.run?.id === chatId);
-    // Archived history stays read-only in a reachable panel. Do not bypass the
-    // controller's selection guard or create a replacement for the last chat.
-    const switchChat = chatId && owner && (!owner.archived || Boolean(owner.run?.pending?.length));
+    // The review's chat is in the shown project, the one whose reviews these are.
+    const owner = snapshot?.chats.find(
+      (chat) =>
+        chat.kind !== "relay" &&
+        chat.projectId === snapshot.projectInstanceId &&
+        chat.run?.id === chatId,
+    );
+    // Archived history stays read-only in a reachable panel, as Chats leaves it.
+    const switchChat =
+      chatId && owner?.projectId && (!owner.archived || Boolean(owner.run?.pending?.length));
     const navigation = switchChat ? onChatNavigation?.({ type: "select", id: chatId }) : undefined;
     selectWorker(undefined);
     const revision = review?.revisions.at(-1);
@@ -369,14 +376,22 @@ export function useProjectWorkspace({
     setExplorerOpen(true);
     setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     const current = scope.capture();
-    if (switchChat)
-      void api.orchestrationChatAction({ type: "select", id: chatId }).then(
-        () => navigation?.[0](true),
-        (cause) => {
-          navigation?.[0](false);
-          if (current()) setError(message(cause));
-        },
-      );
+    // The chat opens in this window; the backend's selection stays put.
+    if (switchChat && owner?.projectId) {
+      const shown = chatEventKey(owner);
+      void api
+        .orchestrationChatAction({ type: "open", projectId: owner.projectId, id: chatId })
+        .then(
+          () => {
+            if (current()) onShowChat?.(shown);
+            navigation?.[0](true);
+          },
+          (cause) => {
+            navigation?.[0](false);
+            if (current()) setError(message(cause));
+          },
+        );
+    }
   };
   const reviewRun = async (runId: string) => {
     if (!directory) return;

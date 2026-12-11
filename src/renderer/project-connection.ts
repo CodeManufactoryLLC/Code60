@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
-import { openedChat } from "./chats.js";
+import { openedChat, projectShownKey } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
@@ -115,8 +115,10 @@ export function useProjectConnection({
       }
     } else {
       accept(latest);
-      // The opened project's chat is the one the backend now reports.
-      showChat?.(undefined);
+      // The opened project's chat, as the backend last left it, else the project itself.
+      showChat?.(
+        projectId ? projectShownKey(latest.chats, projectId, latest.chat?.run?.id) : undefined,
+      );
     }
     notify(`Opened ${pathLabel(latest.directory)}.`);
   };

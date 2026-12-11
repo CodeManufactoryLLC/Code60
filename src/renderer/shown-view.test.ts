@@ -8,7 +8,15 @@ import {
   type OrchestrationChat,
   type Snapshot,
 } from "../bridge/index.js";
-import { chatEventKey, openedChat, relayChatKey, shownChatKey } from "./chats.js";
+import {
+  chatEventKey,
+  openedChat,
+  projectShownKey,
+  projectViewId,
+  projectViewKey,
+  relayChatKey,
+  shownChatKey,
+} from "./chats.js";
 import { applyDetails, requestedDetails } from "./scoped-details.js";
 import {
   shownGeneration,
@@ -103,6 +111,27 @@ it("follows the backend's chat until the window shows one of its own", () => {
   const sameProject = shownView(state, chatEventKey(chatA));
   expect(sameProject?.snapshot.projectInstanceId).toBe(a);
   expect(sameProject?.snapshot.runs).toBe(state.snapshot.runs);
+  expect(sameProject?.snapshot.files).toEqual({ root: "/a" });
+  // Its files, worktrees and reviews come from its own detail stream once that sends them.
+  const frameA: DetailFrame = {
+    ...frameB,
+    subscriptionId: "project-a",
+    scope: { kind: "project", projectId: a, databaseEpoch: 2 },
+    payload: {
+      ...frameB.payload,
+      projectId: a,
+      directory: "/a",
+      runs: [run("worker-a")],
+      liveIds: ["worker-a"],
+      events: [],
+      worktrees: { repository: "a-detail", worktrees: [] },
+    },
+  } as DetailFrame;
+  const detailed = applyDetails(state, { [detailScopeKey(frameA.scope)]: frameA });
+  const fromDetail = shownView(detailed, chatEventKey(chatA))?.snapshot;
+  expect(fromDetail?.worktrees?.repository).toBe("a-detail");
+  expect(fromDetail?.files).toBeNull();
+  expect(fromDetail?.gitReadiness).toBeUndefined();
 });
 
 it("shows another project's chat with that project's own details, never the backend's", () => {
@@ -210,4 +239,45 @@ it("shows a Relay chat by its assistant, connected or not, with the backend's pr
   expect(shown?.snapshot.projectInstanceId).toBe(a);
   expect(shown?.snapshot.runs).toBe(state?.snapshot.runs);
   expect(shownView(state, relayChatKey())?.snapshot.chat.run?.id).toBe("relay-run");
+});
+
+it("shows a project with no chat beside Relay's own chat, with that project's details", () => {
+  const relay = {
+    kind: "relay",
+    conversationId: "relay-conversation",
+    run: { id: "relay-run", status: "idle" },
+    events: [],
+    directory: null,
+    updates: { paused: false, pending: 0 },
+    error: null,
+  } as unknown as OrchestrationChat;
+  const writer = { ...relay, customAgentId: "writer", run: null } as OrchestrationChat;
+  const state = applyUpdate(undefined, { ...snapshot, chats: [writer, relay, chatA] });
+  // B has no chat in this window's list, so it is named by the project itself.
+  expect(projectShownKey(state.snapshot.chats, b)).toBe(projectViewKey(b));
+  expect(projectShownKey(state.snapshot.chats, a)).toBe(chatEventKey(chatA));
+  expect(projectViewId(projectViewKey(b))).toBe(b);
+  expect(projectViewId("project:")).toBeUndefined();
+  expect(projectViewId(relayChatKey())).toBeUndefined();
+  expect(projectViewId(undefined)).toBeUndefined();
+
+  const key = projectViewKey(b);
+  expect(requestedDetails(state, undefined, true, key)[0]).toEqual({
+    kind: "project",
+    projectId: b,
+    databaseEpoch: 2,
+  });
+  const shown = shownView(applyDetails(state, { [detailScopeKey(frameB.scope)]: frameB }), key);
+  expect(shown?.snapshot.chat.conversationId).toBe("relay-conversation");
+  expect(shown?.snapshot.projectInstanceId).toBe(b);
+  expect(shown?.snapshot.worktrees?.repository).toBe("b");
+  expect(shown?.snapshot.runs.map((entry) => entry.record.id)).toEqual([
+    "worker-b",
+    "relay-worker",
+  ]);
+  // A project this window cannot reach falls back to the backend's.
+  expect(shownView(state, projectViewKey("gone"))?.snapshot.projectInstanceId).toBe(a);
+  // With no Relay chat to show beside it, the backend's chat stays.
+  const noRelay = applyUpdate(undefined, snapshot);
+  expect(shownView(noRelay, key)?.snapshot).toMatchObject({ chat: chatA, projectInstanceId: b });
 });

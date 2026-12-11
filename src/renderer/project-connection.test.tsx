@@ -181,7 +181,11 @@ describe("useProjectConnection", () => {
           database: "/db",
           directory: "/work/api",
           projectInstanceId: "p1",
-          chats: [{ kind: "project", projectId: "p1", archived: false }] as Snapshot["chats"],
+          chat: { kind: "project", projectId: "p1", run: { id: "last" } } as never,
+          chats: [
+            { kind: "project", projectId: "p1", archived: false, run: { id: "first" } },
+            { kind: "project", projectId: "p1", archived: false, run: { id: "last" } },
+          ] as unknown as Snapshot["chats"],
         },
       ],
     });
@@ -189,13 +193,15 @@ describe("useProjectConnection", () => {
     await existing.done();
     expect(existing.api.orchestrationChatAction).not.toHaveBeenCalled();
     expect(existing.accept).toHaveBeenCalled();
-    // A project with chats shows the one the backend reports, not the chat shown before.
-    expect(existing.showChat).toHaveBeenCalledExactlyOnceWith(undefined);
+    // A project with chats shows the chat it was left on, not the chat shown before.
+    expect(existing.showChat).toHaveBeenCalledExactlyOnceWith("p1:last");
 
     const unconfigured = connection({ orchestratorConfigured: false });
     unconfigured.actions.openProjectFolder();
     await unconfigured.done();
     expect(unconfigured.api.orchestrationChatAction).not.toHaveBeenCalled();
+    // A project with no chat is shown beside Relay's chat.
+    expect(unconfigured.showChat).toHaveBeenCalledExactlyOnceWith("project:p1");
   });
 
   it("does nothing more when the chooser is cancelled or the app moved on", async () => {

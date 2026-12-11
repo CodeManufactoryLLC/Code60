@@ -16,6 +16,18 @@ export const relayChatKey = (customAgentId?: string): string => `relay:${customA
 export const shownChatKey = (chat: OrchestrationChat): string =>
   chat.kind === "relay" ? relayChatKey(chat.customAgentId) : chatEventKey(chat);
 
+const PROJECT_VIEW = "project:";
+
+/**
+ * How the window names a project that has no chat to show: Relay's chat beside that project's
+ * workers, files and reviews.
+ */
+export const projectViewKey = (projectId: string): string => `${PROJECT_VIEW}${projectId}`;
+
+/** The project a `projectViewKey` names, else undefined. */
+export const projectViewId = (shown: string | undefined): string | undefined =>
+  shown?.startsWith(PROJECT_VIEW) ? shown.slice(PROJECT_VIEW.length) || undefined : undefined;
+
 /**
  * The chat a `new` or `restart` reported making, as `chatEventKey` names it; undefined when the
  * action made none.
@@ -72,6 +84,16 @@ export function projectChat(
     (runId && open.find((chat) => chat.run?.id === runId || chat.workers?.includes(runId))) ||
     open[0]
   );
+}
+
+/** How the window names a project it shows: by `projectChat`, else by the project itself. */
+export function projectShownKey(
+  chats: readonly OrchestrationChat[],
+  projectId: string,
+  runId?: string,
+): string {
+  const chat = projectChat(chats, projectId, runId);
+  return chat ? chatEventKey(chat) : projectViewKey(projectId);
 }
 
 export function hasConversationRun(
