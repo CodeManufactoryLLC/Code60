@@ -11,6 +11,8 @@ export type PluginProjectIdentity = ProjectRequestIdentity;
 export interface PluginHostPorts {
   /** Canonical path of the addressed known project; throws when it is forgotten or stale. */
   project(identity: PluginProjectIdentity): string;
+  /** Every project the connected database knows: its stored ID and canonical path. */
+  knownProjects(): readonly { id: string; path: string }[];
   /** Checks the database epoch for reads. */
   assertDatabase(epoch: number | undefined): void;
   /** Serialized, epoch-checked database write. */

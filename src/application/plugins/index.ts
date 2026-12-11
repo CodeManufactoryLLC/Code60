@@ -77,6 +77,7 @@ function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
 function specsHandlers(host: HostSpecs): Handlers<"specs"> {
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     get: (input) => host.get(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),

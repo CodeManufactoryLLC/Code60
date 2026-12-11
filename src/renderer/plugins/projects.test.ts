@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { OpenProject } from "../../bridge/index.js";
 import {
+  ALL_PROJECTS,
   loadedProjectId,
+  ProjectFilter,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
@@ -64,5 +66,39 @@ describe("plugin project picker", () => {
     expect(loadedProjectId(loaded, uuid(2))).toBe(uuid(12));
     expect(loadedProjectId(loaded, uuid(1))).toBeUndefined();
     expect(loadedProjectId(loaded, undefined)).toBeUndefined();
+  });
+});
+
+describe("plugin project filter", () => {
+  const projects = [
+    { id: uuid(1), path: "/code/app", active: true },
+    { id: uuid(2), path: "/code/api", active: false },
+  ];
+  type Option = { props: { value: string; text: string } };
+
+  it("offers All projects and each project, and reports the choice", () => {
+    const chosen: string[] = [];
+    const filter = ProjectFilter({
+      projects,
+      value: ALL_PROJECTS,
+      className: "filter",
+      onChoose: (value) => chosen.push(value),
+    });
+    expect(filter?.props).toMatchObject({ labelText: "Project", inline: true, value: "" });
+    expect(filter?.props.className).toBe("filter");
+    const options = (filter?.props.children as [Option, Option[]]).flat();
+    expect(options.map((option) => [option.props.value, option.props.text])).toEqual([
+      ["", "All projects"],
+      [uuid(1), "app"],
+      [uuid(2), "api"],
+    ]);
+    filter?.props.onChange({ target: { value: uuid(2) } });
+    expect(chosen).toEqual([uuid(2)]);
+  });
+
+  it("is hidden with one project", () => {
+    expect(
+      ProjectFilter({ projects: projects.slice(0, 1), value: "", onChoose: () => undefined }),
+    ).toBeNull();
   });
 });

@@ -730,6 +730,7 @@ export class ApplicationHost {
     });
     this.plugins = new HostPlugins({
       project: (identity) => this.taskProject(identity),
+      knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       write: (epoch, operation) => this.databaseWrite(epoch, operation),
       storage: () => this.requireDatabase().pluginStore(),

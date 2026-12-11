@@ -36,6 +36,7 @@ process.stdout.write(JSON.stringify({ items: [{ id: "a", type: "change", valid: 
     const openspec = new HostOpenSpec(
       {
         project: () => project,
+        knownProjects: () => [],
         assertDatabase: () => undefined,
         write: (_epoch, operation) => operation(),
         storage: () => {

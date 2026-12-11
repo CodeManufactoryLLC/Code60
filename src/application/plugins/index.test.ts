@@ -85,6 +85,7 @@ describe("HostPlugins", () => {
     const changed = vi.fn();
     const plugins = new HostPlugins({
       project: () => "/repo",
+      knownProjects: () => [],
       assertDatabase: () => undefined,
       write: (_epoch, operation) => operation(),
       storage: () => store,

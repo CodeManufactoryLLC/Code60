@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type AllSpecs,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Spec,
-  type SpecList,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -20,7 +20,10 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
+import { SelectItemGroup } from "@carbon/react";
+import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { ProjectFilter } from "../src/renderer/plugins/projects.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
 import {
   NewSpec,
@@ -86,12 +89,30 @@ const spec = (id: string, title: string): Spec => ({
 });
 const first = spec("8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a10", "Inbox alerts");
 const second = spec("8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a11", "Desktop alerts");
-const summary = ({ id, title, steps, revision, updatedAt }: Spec) => ({
+const other = "01900000-0000-4000-8000-000000000021";
+/** A spec as the list of every project's specs names it: in `project`, by default the app. */
+const summary = ({ id, title, steps, revision, updatedAt }: Spec, project = projectId) => ({
   id,
   title,
   steps,
   revision,
   updatedAt,
+  projectId: project,
+});
+/** Two loaded projects: app (active) and other. */
+const twoProjects = {
+  openProjects: [
+    { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
+    { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
+  ],
+};
+/** First in app, second in other. */
+const bothProjects = () => ({
+  listAll: vi.fn(
+    async (): Promise<AllSpecs> => ({
+      specs: [summary(first), summary(second, other)],
+    }),
+  ),
 });
 
 afterEach(() => {
@@ -119,7 +140,7 @@ function setup(
   focus?: { project: string; specId: string },
 ) {
   const api = {
-    list: vi.fn(async (): Promise<SpecList> => ({ specs: [summary(first), summary(second)] })),
+    listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(first), summary(second)] })),
     get: vi.fn(async (request: { id: string }) => (request.id === second.id ? second : first)),
     approve: vi.fn(async () => first),
     delete: vi.fn(async (): Promise<{ deleted: true } | null> => ({ deleted: true })),
@@ -169,11 +190,18 @@ function setup(
   const actions = () =>
     elements(tree.find((node) => "actionBarItems" in node.props)?.props.actionBarItems);
   const picker = () => actions().find((node) => node.props.id === "specs-picker")?.props;
+  /** The project filter, inside the selectors beside the spec picker. */
+  const filter = () =>
+    elements(
+      actions().find((node) => String(node.props.className).startsWith("specs-selectors"))?.props
+        .children,
+    ).find((node) => node.type === ProjectFilter)?.props;
   const button = (label: string) =>
     [...actions(), ...tree].find((node) => text(node) === label && "onClick" in node.props)?.props;
   const action = (label: string) =>
     actions().find((node) => text(node) === label && "onClick" in node.props)?.props;
-  return { api, onOpenProject, render, load, find, picker, button, action };
+  const menu = () => actions().find((node) => node.type === DropdownMenu)?.props;
+  return { api, onOpenProject, render, load, find, picker, filter, menu, button, action };
 }
 
 describe("Specs page", () => {
@@ -189,7 +217,7 @@ describe("Specs page", () => {
   it("lists the project's specs and opens the first one", async () => {
     const page = setup();
     await page.load();
-    expect(page.api.list).toHaveBeenCalledWith(identity);
+    expect(page.api.listAll).toHaveBeenCalledWith({ databaseEpoch: 3 });
     expect(page.picker()?.value).toBe(first.id);
     expect(page.api.get).toHaveBeenCalledWith({ ...identity, id: first.id });
     expect(page.find(SpecView)).toMatchObject({ spec: first, busy: false });
@@ -205,37 +233,60 @@ describe("Specs page", () => {
   });
 
   it("opens the project and spec another page asks for", async () => {
-    const other = "01900000-0000-4000-8000-000000000021";
-    const page = setup(
-      {},
-      true,
-      {
-        openProjects: [
-          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
-          { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
-        ],
-      },
-      undefined,
-      { project: other, specId: second.id },
-    );
+    const page = setup(bothProjects(), true, twoProjects, undefined, {
+      project: other,
+      specId: second.id,
+    });
     await page.load();
-    expect(page.api.list).toHaveBeenLastCalledWith({ projectId: other, databaseEpoch: 3 });
+    expect(page.filter()?.value).toBe(other);
     expect(page.picker()?.value).toBe(second.id);
+    expect(page.api.get).toHaveBeenLastCalledWith({
+      projectId: other,
+      databaseEpoch: 3,
+      id: second.id,
+    });
     expect(page.find(SpecView)).toMatchObject({ spec: second });
   });
 
-  it("starts on the project open in the app, where the chat writes its specs", async () => {
-    const other = "01900000-0000-4000-8000-000000000021";
-    const page = setup({}, true, {
-      projectId: other,
-      openProjects: [
-        { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
-        { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
-      ],
-    });
+  it("starts on a spec of the project shown in the app, where the chat writes its specs", async () => {
+    const page = setup(bothProjects(), true, { ...twoProjects, projectId: other });
     await page.load();
-    expect(page.api.list).toHaveBeenCalledWith({ projectId: other, databaseEpoch: 3 });
-    expect(page.api.list).not.toHaveBeenCalledWith(identity);
+    expect(page.filter()?.value).toBe("");
+    expect(page.picker()?.value).toBe(second.id);
+    expect(page.api.get).toHaveBeenCalledWith({
+      projectId: other,
+      databaseEpoch: 3,
+      id: second.id,
+    });
+    expect(page.api.get).not.toHaveBeenCalledWith({ ...identity, id: first.id });
+  });
+
+  it("lists every project's specs grouped by project, and filters to one project", async () => {
+    const page = setup(bothProjects(), true, twoProjects);
+    await page.load();
+    // One read lists both projects' specs, each under its project.
+    expect(page.api.listAll).toHaveBeenCalledTimes(1);
+    const groups = elements(page.picker()?.children).filter(
+      (node) => node.type === SelectItemGroup,
+    );
+    expect(groups.map((group) => group.props.label)).toEqual(["app", "other"]);
+    expect(page.filter()?.value).toBe("");
+    expect(
+      ((page.filter()?.projects ?? []) as { path: string }[]).map((entry) => entry.path),
+    ).toEqual(["/code/app", "/code/other"]);
+    // Opening other's spec works in other's project.
+    invoke(page.picker()?.onChange, { target: { value: second.id } });
+    await page.load();
+    expect(page.api.get).toHaveBeenLastCalledWith({
+      projectId: other,
+      databaseEpoch: 3,
+      id: second.id,
+    });
+    // Filtered to app, only app's spec is listed, ungrouped.
+    invoke(page.filter()?.onChoose, projectId);
+    await page.load();
+    expect(elements(page.picker()?.children).map((node) => node.props.value)).toEqual([first.id]);
+    expect(page.find(SpecView)).toMatchObject({ spec: first });
   });
 
   it("approves the open step at the revision the person saw", async () => {
@@ -279,7 +330,7 @@ describe("Specs page", () => {
   });
 
   it("says what to do when the project has no specs", async () => {
-    const page = setup({ list: vi.fn(async () => ({ specs: [] })) });
+    const page = setup({ listAll: vi.fn(async () => ({ specs: [] })) });
     const tree = await page.load();
     expect(text(tree.find((node) => node.props.className === "welcome"))).toBe(
       "No specs yet. To start one, ask the chat in app to write a spec for what you want to build.",
@@ -288,7 +339,7 @@ describe("Specs page", () => {
 
   it("shows why the list could not be read", async () => {
     const page = setup({
-      list: vi.fn(async () => {
+      listAll: vi.fn(async () => {
         throw new Error("The database is closed.");
       }),
     });
@@ -456,12 +507,14 @@ describe("Specs api", () => {
     const api = specsApi(client as never);
     expect(specsApi(client as never)).toBe(api);
     await api.list(identity);
+    await api.listAll({ databaseEpoch: 3 });
     await api.get({ ...identity, id: first.id });
     await api.approve({ ...identity, id: first.id, revision: 4, step: "intent" });
     await api.delete({ ...identity, id: first.id });
     await api.openWebLink({ url: "https://example.com" } as never);
     expect(client.pluginCall.mock.calls.map((call) => (call as unknown[]).slice(0, 2))).toEqual([
       ["specs", "list"],
+      ["specs", "listAll"],
       ["specs", "get"],
       ["specs", "approve"],
       ["specs", "delete"],
@@ -549,6 +602,26 @@ describe("Specs page with the spec assistant", () => {
     expect(tree.some((node) => node.type === NewSpec)).toBe(false);
   });
 
+  it("asks which project a new spec belongs to while showing every project", async () => {
+    const chat = chatPort();
+    const page = setup(bothProjects(), true, twoProjects, chat);
+    await page.load();
+    expect(page.action("New")).toBeUndefined();
+    const items = (page.menu()?.items ?? []) as { label: string; run(): void }[];
+    expect(items.map((item) => item.label)).toEqual(["In app", "In other"]);
+    items[1]?.run();
+    await settle();
+    expect(chat.start).toHaveBeenCalledWith(other, undefined);
+    await page.load();
+    expect(page.picker()?.value).toBe("new");
+    expect(chat.bar).toHaveBeenLastCalledWith(other, undefined);
+    // Filtered to one project, New starts there without asking.
+    invoke(page.filter()?.onChoose, projectId);
+    await page.load();
+    expect(page.menu()).toBeUndefined();
+    expect(page.action("New")).toBeDefined();
+  });
+
   it("resyncs every out-of-date step through the spec's chat", async () => {
     const stale: Spec = {
       ...first,
@@ -591,7 +664,7 @@ describe("Specs page with the spec assistant", () => {
 
   it("offers New spec in place of the empty state", async () => {
     const chat = chatPort();
-    const page = setup({ list: vi.fn(async () => ({ specs: [] })) }, true, {}, chat);
+    const page = setup({ listAll: vi.fn(async () => ({ specs: [] })) }, true, {}, chat);
     const tree = await page.load();
     const form = tree.find((node) => node.type === NewSpec)?.props;
     expect(form).toBeDefined();

@@ -1,4 +1,6 @@
 import {
+  ALL_SPECS_LIMIT,
+  type ProjectSpecSummary,
   parseValue,
   SPEC_LIMITS,
   type Spec,
@@ -24,6 +26,11 @@ type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "s
 export interface SpecStore {
   /** The project's specs, most recently changed first. */
   list(project: string): SpecSummary[];
+  /**
+   * Specs of the projects `known` maps from path to stored ID, most recently changed first, at
+   * most `ALL_SPECS_LIMIT`. Rows of a project the database no longer knows are left out.
+   */
+  listAll(known: ReadonlyMap<string, string>): ProjectSpecSummary[];
   /** Throws when the spec is missing or belongs to another project. */
   get(project: string, id: string): Spec;
   create(project: string, spec: Spec): void;
@@ -61,6 +68,22 @@ const contentOf = (spec: Spec): string =>
     ...(spec.run ? { run: spec.run } : {}),
   } satisfies SpecContent);
 
+/** The summary of a stored row; null when the row is damaged, so it hides no other spec. */
+function summaryOf(row: Record<string, unknown>): SpecSummary | null {
+  try {
+    const spec = readSpec(row);
+    return {
+      id: spec.id,
+      title: spec.title,
+      steps: spec.steps,
+      revision: spec.revision,
+      updatedAt: spec.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function specStore(store: PluginStore): SpecStore {
   return {
     list: (project) =>
@@ -69,23 +92,20 @@ export function specStore(store: PluginStore): SpecStore {
           `SELECT ${columns} FROM code60_specs WHERE project_path = ? ORDER BY updated_at DESC, id`,
           project,
         )
-        .flatMap((row) => {
-          // One damaged row should not hide the project's other specs.
-          try {
-            const spec = readSpec(row);
-            return [
-              {
-                id: spec.id,
-                title: spec.title,
-                steps: spec.steps,
-                revision: spec.revision,
-                updatedAt: spec.updatedAt,
-              },
-            ];
-          } catch {
-            return [];
-          }
-        }),
+        .flatMap((row) => summaryOf(row) ?? []),
+    listAll: (known) => {
+      const specs: ProjectSpecSummary[] = [];
+      for (const row of store.all(
+        `SELECT project_path AS projectPath, ${columns} FROM code60_specs ORDER BY updated_at DESC, id`,
+      )) {
+        const projectId = known.get(String(row.projectPath));
+        const summary = projectId === undefined ? null : summaryOf(row);
+        if (projectId === undefined || !summary) continue;
+        specs.push({ ...summary, projectId });
+        if (specs.length === ALL_SPECS_LIMIT) break;
+      }
+      return specs;
+    },
     get: (project, id) => {
       const row = store.get(
         `SELECT ${columns} FROM code60_specs WHERE project_path = ? AND id = ?`,

@@ -52,6 +52,7 @@ function host(saved: Record<string, boolean> = { factory: true }) {
   let minutes = 0;
   const ports: PluginHostPorts = {
     project: () => "/repo",
+    knownProjects: () => [{ id: identity.projectId, path: "/repo" }],
     assertDatabase: () => undefined,
     // As the application does for a remote-capable backend: a write names the database it is for.
     write: (epoch, operation) =>

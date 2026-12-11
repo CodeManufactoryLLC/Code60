@@ -99,3 +99,43 @@ export function ProjectPicker({
     </Select>
   );
 }
+
+/** The project filter's value that shows every project. */
+export const ALL_PROJECTS = "";
+
+/**
+ * Project filter shared by plugin pages that list every project's items: All projects, or one.
+ * Hidden when there is only one project.
+ */
+export function ProjectFilter({
+  projects,
+  value,
+  className,
+  inline = true,
+  onChoose,
+}: {
+  projects: readonly PluginProject[];
+  /** A project's stored ID, or `ALL_PROJECTS`. */
+  value: string;
+  className?: string | undefined;
+  /** The label beside the menu (the default), or above it. */
+  inline?: boolean;
+  onChoose(value: string): void;
+}) {
+  if (projects.length < 2) return null;
+  return (
+    <Select
+      labelText="Project"
+      inline={inline}
+      size="sm"
+      {...(className ? { className } : {})}
+      value={value}
+      onChange={(event) => onChoose(event.target.value)}
+    >
+      <SelectItem value={ALL_PROJECTS} text="All projects" />
+      {projects.map((entry) => (
+        <SelectItem key={entry.id} value={entry.id} text={projectLabel(entry.path)} />
+      ))}
+    </Select>
+  );
+}
