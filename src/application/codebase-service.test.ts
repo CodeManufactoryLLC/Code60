@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -347,6 +347,49 @@ describe("CodebaseIndexService", () => {
 
       const stale = await service.search(repo, { query: "gammaLegacyEngine", limit: 5 });
       expect(stale.hits.map((hit) => hit.path)).not.toContain("gamma.ts");
+    } finally {
+      await service.close();
+    }
+  });
+
+  it("lists indexed files for Search without fetching, indexing or leaving the project folder", async () => {
+    const repo = await realpath(await makeTempDir("code60-svc-paths-"));
+    const plain = await makeTempDir("code60-svc-plain-");
+    const state = await makeTempDir("code60-svc-state-");
+    await git(["init", "-b", "main"], repo);
+    await mkdir(join(repo, "app", "jobs"), { recursive: true });
+    await writeFile(join(repo, "app", "jobs", "retry.ts"), "export function retryBackoff() {}\n");
+    await writeFile(join(repo, "retry.ts"), "export function retryBackoffRoot() {}\n");
+    await git(["add", "."], repo);
+    await git(["commit", "-m", "v1"], repo);
+
+    const { embedder } = createFakeEmbedder();
+    const ops: string[] = [];
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: 0,
+      worker: createInProcessWorker(join(state, "index.sqlite"), embedder, {
+        beforeCall: (op) => ops.push(op),
+      }),
+    });
+    try {
+      // No index yet: Search gets nothing and starts no indexing.
+      expect(await service.indexedPaths(repo, "retryBackoff")).toBeNull();
+      expect(ops).toEqual(["status"]);
+      expect((await service.status(repo)).status).toBe("unindexed");
+      expect(await service.indexedPaths(plain, "retryBackoff")).toBeNull();
+      expect(await service.indexedPaths(repo, "   ")).toBeNull();
+
+      await service.ensureIndexed(repo);
+      ops.length = 0;
+      expect(await service.indexedPaths(repo, "retryBackoff")).toEqual(
+        expect.arrayContaining(["app/jobs/retry.ts", "retry.ts"]),
+      );
+      // A project inside the repository sees only its own files, relative to itself.
+      expect(await service.indexedPaths(join(repo, "app"), "retryBackoff")).toEqual([
+        "jobs/retry.ts",
+      ]);
+      expect(ops.every((op) => op === "status" || op === "search")).toBe(true);
     } finally {
       await service.close();
     }

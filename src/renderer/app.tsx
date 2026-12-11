@@ -475,8 +475,8 @@ export function App({
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
-  const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created) => {
-    setRequestedWorkflow({ draft, created, nonce: Date.now() });
+  const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created, project) => {
+    setRequestedWorkflow({ draft, created, project, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
   const openPage = (page: RenderedPageId) => {
