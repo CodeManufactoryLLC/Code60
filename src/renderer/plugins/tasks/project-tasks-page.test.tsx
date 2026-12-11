@@ -75,8 +75,8 @@ describe("Projects page", () => {
     const both = page({
       openProjects: [project(10, "/code/app", true)],
       projects: [
-        { path: "/code/app", openedAt: "2026-12-02T00:00:00.000Z" },
-        { path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z" },
+        { path: "/code/app", openedAt: "2026-12-02T00:00:00.000Z", id: "id/code/app" },
+        { path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z", id: "id/code/old" },
       ],
     });
     expect(both).toContain('label="Open"');
@@ -86,7 +86,7 @@ describe("Projects page", () => {
 
     const recentOnly = page({
       openProjects: [],
-      projects: [{ path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z" }],
+      projects: [{ path: "/code/old", openedAt: "2026-12-01T00:00:00.000Z", id: "id/code/old" }],
     });
     expect(recentOnly).toContain("New task");
     expect(recentOnly).not.toContain(">Open Project</button>");

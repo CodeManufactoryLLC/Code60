@@ -9,8 +9,22 @@ export type ProjectAction = z.infer<typeof projectActionSchema>;
 export const parseProjectAction = (value: unknown): ProjectAction =>
   parseValue(projectActionSchema, value);
 
-export interface OpenProject {
+/**
+ * A project the connected database knows, whether or not it is loaded. `id` is its stored ID,
+ * stable until the project is forgotten; `instanceId` names its runtime while one is loaded.
+ */
+export interface KnownProject {
   id: string;
+  path: string;
+  openedAt: string;
+  instanceId?: string;
+}
+
+export interface OpenProject {
+  /** The runtime instance: it changes each time the project is opened. */
+  id: string;
+  /** The project's stored ID, when the database knows it. */
+  knownId?: string;
   path: string;
   active: boolean;
   chatIds: string[];

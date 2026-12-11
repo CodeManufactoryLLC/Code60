@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -66,7 +67,20 @@ export interface ProjectDatabase {
 export type OpenProjectDatabase = (path: string, create: boolean) => ProjectDatabase;
 
 const APP = "code60";
-export const SCHEMA = 7;
+export const SCHEMA = 8;
+/**
+ * Each known project has a stored opaque ID (schema 8). Forgetting a project deletes its row, so
+ * adding it again mints a new ID and never revives old work.
+ */
+function addProjectIds(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(code60_projects)").all();
+  if (!columns.some((column) => column.name === "id"))
+    db.exec("ALTER TABLE code60_projects ADD COLUMN id TEXT");
+  const assign = db.prepare("UPDATE code60_projects SET id = ? WHERE path = ?");
+  for (const row of db.prepare("SELECT path FROM code60_projects WHERE id IS NULL").all())
+    assign.run(randomUUID(), String(row.path));
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS code60_projects_id ON code60_projects (id)");
+}
 const COMMAND_TABLE =
   "CREATE TABLE code60_commands (" +
   "id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, title TEXT NOT NULL, " +
@@ -110,6 +124,7 @@ function prepare(db: DatabaseSync, path: string): void {
         "CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
           "CREATE TABLE code60_projects (path TEXT PRIMARY KEY, opened_at TEXT NOT NULL);",
       );
+      addProjectIds(db);
       db.exec(CONFIG_TABLE);
       db.exec(PROMPT_TABLE);
       db.exec(COMMAND_TABLE);
@@ -146,6 +161,7 @@ function prepare(db: DatabaseSync, path: string): void {
         db.prepare(
           "DELETE FROM code60_prompt_templates WHERE id IN ('operatingContract', 'handoffSummary', 'handoffTurn', 'workerUpdates')",
         ).run();
+      if (schema < 8) addProjectIds(db);
       db.prepare("UPDATE code60_meta SET value = ? WHERE key = 'schema'").run(String(SCHEMA));
       migratePlugins(sqliteStore(db), PLUGIN_MIGRATIONS);
       db.exec("COMMIT");
@@ -202,12 +218,18 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
   const database = db;
   const store = sqliteStore(database);
   const list = database.prepare(
-    "SELECT path, opened_at FROM code60_projects ORDER BY opened_at DESC, path LIMIT ?",
+    "SELECT path, opened_at, id FROM code60_projects ORDER BY opened_at DESC, path LIMIT ?",
   );
+  // A project keeps its ID while it is known; only a new row gets a new one.
   const record = database.prepare(
-    "INSERT INTO code60_projects (path, opened_at) VALUES (?, ?) " +
+    "INSERT INTO code60_projects (path, opened_at, id) VALUES (?, ?, ?) " +
       "ON CONFLICT (path) DO UPDATE SET opened_at = excluded.opened_at",
   );
+  const entry = (row: Record<string, unknown>): ProjectEntry => ({
+    path: String(row.path),
+    openedAt: String(row.opened_at),
+    id: String(row.id),
+  });
   const remove = database.prepare("DELETE FROM code60_projects WHERE path = ?");
   const clear = database.prepare("DELETE FROM code60_projects");
   const commandColumns =
@@ -270,15 +292,12 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     pluginStore: () => store,
     all: () =>
       database
-        .prepare("SELECT path, opened_at FROM code60_projects ORDER BY path")
+        .prepare("SELECT path, opened_at, id FROM code60_projects ORDER BY path")
         .all()
-        .map((row) => ({ path: String(row.path), openedAt: String(row.opened_at) })),
-    list: () =>
-      list
-        .all(HISTORY_LIMIT)
-        .map((row) => ({ path: String(row.path), openedAt: String(row.opened_at) })),
+        .map(entry),
+    list: () => list.all(HISTORY_LIMIT).map(entry),
     record: (project, openedAt) => {
-      record.run(project, openedAt);
+      record.run(project, openedAt, randomUUID());
     },
     remove: (project) => {
       remove.run(project);
