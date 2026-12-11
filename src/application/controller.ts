@@ -956,6 +956,7 @@ export class ApplicationHost {
       config: () => this.config,
       activePrompts: () => this.activePrompts(),
       memories: (query) => this.memory.find(query),
+      indexedPaths: (root, query, signal) => this.codebase.indexedPaths(root, query, signal),
       revision: () => this.revision,
       changed: () => this.changed(),
     });
