@@ -208,6 +208,7 @@ export function App({
     fileBrowser,
     transcripts,
     selectWorker,
+    showProject,
     openChat,
     fileAction,
     browseFiles,
@@ -226,6 +227,7 @@ export function App({
     onWorkerSelection: setDetailWorkerId,
     navigationPending: projectNavigationPending.current,
     onChatNavigation: (request) => history.expectChat(request),
+    onShowChat: setShownChat,
   });
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
@@ -688,6 +690,7 @@ export function App({
           attempt={databaseAttempt}
           notify={notify}
           openChat={openChat}
+          showProject={showProject}
           openReview={openReview}
           openRelay={openRelay}
           requestedWorkflow={requestedWorkflow}

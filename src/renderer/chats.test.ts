@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
-import { builtinRelayId, hasConversationRun, isSelectedConversation } from "./chats.js";
+import {
+  builtinRelayId,
+  canOpenChat,
+  hasConversationRun,
+  isSelectedConversation,
+  projectChat,
+} from "./chats.js";
 
 const relay = { kind: "relay", directory: null, conversationId: "relay" } as OrchestrationChat;
 const a = { ...relay, customAgentId: "a", conversationId: "a-chat" };
@@ -37,4 +43,26 @@ it("keeps disconnected application owners separate and preserves project path se
   expect(isSelectedConversation(a, project)).toBe(false);
   expect(isSelectedConversation(project, b)).toBe(false);
   expect(isSelectedConversation({ ...project, directory: "/other" }, project)).toBe(false);
+});
+
+it("picks the chat that shows a project's run: that chat, the chat that started it, else the first one open", () => {
+  const chat = (id: string, extra: Partial<OrchestrationChat> = {}) =>
+    ({ kind: "project", projectId: "a", run: { id, pending: [] }, ...extra }) as OrchestrationChat;
+  const archived = chat("archived", { archived: true, workers: ["w"] });
+  const first = chat("first");
+  const owner = chat("owner", { workers: ["w"] });
+  const elsewhere = chat("elsewhere", { projectId: "b", workers: ["w"] });
+  const chats = [relay, archived, elsewhere, first, owner];
+  expect(projectChat(chats, "a", "w")).toBe(owner);
+  expect(projectChat(chats, "a", "owner")).toBe(owner);
+  expect(projectChat(chats, "a", "unknown")).toBe(first);
+  expect(projectChat(chats, "a")).toBe(first);
+  expect(projectChat([relay, archived], "a", "w")).toBeUndefined();
+  expect(canOpenChat(archived, "archived")).toBe(false);
+  expect(
+    canOpenChat(
+      chat("waiting", { archived: true, run: { id: "waiting", pending: [{}] } } as never),
+      "waiting",
+    ),
+  ).toBe(true);
 });

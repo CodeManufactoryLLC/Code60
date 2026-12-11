@@ -1217,6 +1217,14 @@ test("browser: navigation retains two projects and searches their real files", a
         "",
       );
     }
+    // Beta opened last; alpha's file result opens alpha's file in this window.
+    await results
+      .getByRole("listitem")
+      .filter({ hasText: "alpha" })
+      .locator(".search-result-title button")
+      .first()
+      .click();
+    await expect(page.getByText("alpha browser search evidence").first()).toBeVisible();
   } finally {
     await fixture.close();
   }

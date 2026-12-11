@@ -1,12 +1,11 @@
 import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
@@ -62,6 +61,7 @@ import { PollingControls, PollingPage } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
+import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
 import { sessionRows } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
@@ -102,6 +102,7 @@ export function AppPages(props: AppPagesProps) {
     attempt,
     notify,
     openChat,
+    showProject,
     fileAction,
     accept,
     onChatHistoryOpenChange,
@@ -184,16 +185,16 @@ export function AppPages(props: AppPagesProps) {
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
   const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
+  // The result whose chat this window was asked to show, so it asks only once.
+  const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
-    if (!searchTarget) return;
-    if (snapshot?.databaseEpoch !== searchTarget.databaseEpoch) {
-      setSearchTarget(null);
-      return;
-    }
     if (
-      snapshot.projectInstanceId !== searchTarget.projectId ||
-      directory !== searchTarget.source.project.path ||
-      snapshot.revision < searchTarget.revision
+      !searchTarget ||
+      !searchResultReady(searchTarget, snapshot, directory, searchShown, {
+        showProject,
+        setError,
+        setTarget: setSearchTarget,
+      })
     )
       return;
     setSearchTarget(null);
@@ -210,18 +211,22 @@ export function AppPages(props: AppPagesProps) {
       const id = projectChat && conversationId(projectChat);
       onChatHistoryOpenChange(true);
       if (id) void navigation.open({ kind: "conversation", id });
-      else setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
+      else {
+        setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
+        showProject(searchTarget.projectId).catch((cause: unknown) =>
+          setError(errorMessage(cause)),
+        );
+      }
     } else if (source.runId) {
       setSelected(source.runId);
       openChat(source.runId, false, source.eventIndex);
     }
   }, [
     searchTarget,
-    snapshot?.databaseEpoch,
-    snapshot?.projectInstanceId,
-    snapshot?.revision,
-    snapshot?.chats,
+    snapshot,
     directory,
+    showProject,
+    setError,
     fileAction,
     fileBrowser,
     setExplorerOpen,

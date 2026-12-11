@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
+import { chatEventKey, conversationId, projectChat } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
 import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
@@ -21,6 +22,8 @@ type WorkspaceProps = Pick<
   onWorkerSelection(id: string | undefined): void;
   navigationPending: boolean;
   onChatNavigation?: ChatNavigation;
+  /** Shows a chat in this window, as `chatEventKey` names it; none follows the backend's. */
+  onShowChat?(key: string | undefined): void;
 };
 export function useProjectWorkspace({
   api,
@@ -34,6 +37,7 @@ export function useProjectWorkspace({
   onWorkerSelection,
   navigationPending,
   onChatNavigation,
+  onShowChat,
 }: WorkspaceProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -81,6 +85,26 @@ export function useProjectWorkspace({
         ? workerSelection.id
         : undefined;
   useEffect(() => onWorkerSelection(workerId), [onWorkerSelection, workerId]);
+  /**
+   * Shows a project in this window: the chat that is or started `runId`, else its first chat,
+   * opened as Chats opens one. The backend's selection stays put; only a project with no chat
+   * to show still moves it, and the window then follows the backend.
+   */
+  const showProject = async (
+    projectId: string,
+    runId?: string,
+    current: () => boolean = () => true,
+  ): Promise<void> => {
+    const chat = snapshot ? projectChat(snapshot.chats, projectId, runId) : undefined;
+    const chatId = chat && conversationId(chat);
+    if (chat && chatId) {
+      await api.orchestrationChatAction({ type: "open", projectId, id: chatId });
+      if (current()) onShowChat?.(chatEventKey(chat));
+      return;
+    }
+    await api.projectAction({ type: "select", projectId });
+    if (current()) onShowChat?.(undefined);
+  };
   const selectWorker = (
     id: string | undefined,
     projectId?: string | null,
@@ -105,8 +129,7 @@ export function useProjectWorkspace({
       : undefined;
     if (owner && owner.id !== snapshot?.projectInstanceId) {
       const current = scope.capture();
-      return api
-        .projectAction({ type: "select", projectId: owner.id })
+      return showProject(owner.id, id, () => current() && navigationCurrent())
         .then(() => {
           if (!current() || !navigationCurrent()) return false;
           setRequestedProjectWorker(id);
@@ -395,6 +418,7 @@ export function useProjectWorkspace({
     fileBrowser,
     transcripts,
     selectWorker,
+    showProject,
     openChat,
     fileAction,
     browseFiles,

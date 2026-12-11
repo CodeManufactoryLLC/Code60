@@ -7,16 +7,12 @@ import type {
   OrchestrationChatAction,
   ProjectAction,
 } from "../bridge/index.js";
-import { chatEventKey, conversationId } from "./chats.js";
+import { canOpenChat, chatEventKey, conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import type { PageTabs } from "./tabs.js";
-
-function canOpenChat(chat: OrchestrationChat, id: string | null) {
-  return conversationId(chat) === id && (!chat.archived || Boolean(chat.run?.pending.length));
-}
 
 export type NavigationIntent = NavigationTarget | { kind: "new-conversation" };
 
