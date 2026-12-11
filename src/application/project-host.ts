@@ -40,11 +40,7 @@ export class ProjectHost<State> {
   private defaultRuntime: ProjectRuntime<State>;
   private selectedRuntime: ProjectRuntime<State>;
 
-  constructor(
-    private readonly makeState: () => State,
-    /** Read lazily: the owner may construct the registry before it knows its mode. */
-    private readonly requireIdentity: () => boolean = () => false,
-  ) {
+  constructor(private readonly makeState: () => State) {
     this.defaultRuntime = this.make(null);
     this.selectedRuntime = this.defaultRuntime;
   }
@@ -83,20 +79,14 @@ export class ProjectHost<State> {
   }
 
   /**
-   * The target of a command that named no open project: its caller's scope when it has one.
-   * Outside a scope a registry that requires identity refuses it, and any other registry
-   * serves its single selected project.
+   * The target of a command that named no open project: its caller's scope. Several projects
+   * are open at once, so outside a scope the command is refused rather than sent to the
+   * project shown.
    */
   implied(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
     const scope = this.context.getStore();
     if (scope) return scope;
-    if (this.requireIdentity()) throw new Error(refusal);
-    return this.selectedRuntime;
-  }
-
-  /** True when a command outside any scope must name its project. */
-  get requiresIdentity(): boolean {
-    return this.requireIdentity();
+    throw new Error(refusal);
   }
 
   /** The open project a command addresses by opaque id and database epoch. */

@@ -74,7 +74,7 @@ export interface HostRunsPorts {
   env: Readonly<Record<string, string | undefined>>;
   dialogs: DesktopDialogs;
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   memory: MemoryService;
   modelDefaults: ModelDefaults;
   diffReads: DiffReadsType;
@@ -704,10 +704,7 @@ export class HostRuns {
   }
 
   async cancelDiffReads(): Promise<void> {
-    await Promise.allSettled([
-      this.ports.diffReads.cancel(),
-      this.ports.relay?.cancelReviewReads(),
-    ]);
+    await Promise.allSettled([this.ports.diffReads.cancel(), this.ports.relay.cancelReviewReads()]);
   }
 
   cancelProjectDiffReads(): Promise<void> {
@@ -720,7 +717,7 @@ export class HostRuns {
     const shown = this.ports.projects.scopeOrSelected;
     const localRead =
       action.type === "events" && shown.state.history.some((run) => run.record.id === action.id);
-    if (!localRead && this.ports.relay?.handlesWorkerAction(action))
+    if (!localRead && this.ports.relay.handlesWorkerAction(action))
       return this.ports.relay.workerAction(action);
     const found = localRead
       ? shown

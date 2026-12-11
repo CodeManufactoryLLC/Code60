@@ -42,7 +42,7 @@ import type { ScopedPoller } from "./scoped-poller.js";
 /** What the snapshot read model reads from the application host that owns it. */
 export interface HostSnapshotsPorts {
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   relayFiles: RelayFiles;
   details: Pick<DetailSubscriptions, "revisions">;
   poller: Pick<ScopedPoller, "snapshot">;
@@ -83,7 +83,7 @@ export class HostSnapshots {
   constructor(private readonly ports: HostSnapshotsPorts) {}
 
   mcpSessionLabel(runId: string): string | undefined {
-    const relayLabel = this.ports.relay?.sessionLabel(runId);
+    const relayLabel = this.ports.relay.sessionLabel(runId);
     if (relayLabel) return relayLabel;
     for (const owner of this.ports.projects.all()) {
       const projectName = owner.state.workspace ? basename(owner.state.workspace.dir) : undefined;
@@ -118,7 +118,7 @@ export class HostSnapshots {
 
   /** Active Relay, Custom Assistant, project chat, and worker agent runs across all open projects. */
   runningAgentCount(): number {
-    let count = this.ports.relay?.runningAgentCount() ?? 0;
+    let count = this.ports.relay.runningAgentCount() ?? 0;
     for (const owner of this.ports.projects.all()) {
       for (const session of owner.state.conversations.sessions) {
         for (const run of session.chat?.runs() ?? []) {
@@ -138,7 +138,7 @@ export class HostSnapshots {
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
   workingAgentCount(): number {
-    let count = this.ports.relay?.workingAgentCount() ?? 0;
+    let count = this.ports.relay.workingAgentCount() ?? 0;
     for (const owner of this.ports.projects.all()) {
       for (const session of owner.state.conversations.sessions) {
         for (const run of session.chat?.runs() ?? []) {
@@ -165,7 +165,7 @@ export class HostSnapshots {
     version(): string | number;
   } {
     const relay =
-      scope.kind === "project" ? undefined : this.ports.relay?.owner(scope.conversationId);
+      scope.kind === "project" ? undefined : this.ports.relay.owner(scope.conversationId);
     const relayAddress = () => {
       if (this.ports.closing() || !relay || scope.kind === "project")
         throw new Error("This Relay detail generation is no longer available");
@@ -295,7 +295,7 @@ export class HostSnapshots {
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.spec ? { spec: { ...session.spec } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
-      ...(this.ports.relay && this.ports.projects.current.state.workspace
+      ...(this.ports.projects.current.state.workspace
         ? {
             kind: "project" as const,
             projectId: this.ports.projects.current.id,
@@ -396,12 +396,8 @@ export class HostSnapshots {
                 ...revision,
                 request: checkpoints?.requestForSource(revision.id),
               })),
-            ...(this.ports.relay
-              ? {
-                  projectId: this.ports.projects.current.id,
-                  databaseEpoch: this.ports.projects.current.epoch,
-                }
-              : {}),
+            projectId: this.ports.projects.current.id,
+            databaseEpoch: this.ports.projects.current.epoch,
           };
         }) ?? [],
     };
@@ -409,13 +405,13 @@ export class HostSnapshots {
 
   currentSnapshot(allEvents = true, summaries = false): Snapshot {
     const project = this.projectSnapshot(allEvents, summaries);
-    const relayWorkers = this.ports.relay?.workerSnapshot(summaries);
+    const relayWorkers = this.ports.relay.workerSnapshot(summaries);
     const session = this.ports.projects.current.state.conversations.current;
     const chatSnapshot = (current: ChatSession) => this.chatSnapshot(current, allEvents, summaries);
     return {
       ...project,
-      customAgents: this.ports.relay?.summaries() ?? [],
-      customAgentError: this.ports.relay?.error,
+      customAgents: this.ports.relay.summaries() ?? [],
+      customAgentError: this.ports.relay.error,
       ...(summaries
         ? { summaryOnly: true as const, detailRevisions: this.ports.details.revisions() }
         : {}),
@@ -433,19 +429,18 @@ export class HostSnapshots {
       ...(this.ports.projects.current.state.gitState
         ? { gitReadiness: this.ports.projects.current.state.gitState }
         : {}),
-      chat:
-        this.ports.relay && this.ports.relaySelected()
-          ? this.ports.relay.snapshot(summaries)
-          : chatSnapshot(session),
+      chat: this.ports.relaySelected()
+        ? this.ports.relay.snapshot(summaries)
+        : chatSnapshot(session),
       chats: [
-        ...(this.ports.relay?.snapshots(summaries) ?? []),
+        ...this.ports.relay.snapshots(summaries),
         ...this.ports.projects
           .all()
-          .filter((owner) => !this.ports.relay || owner.state.workspace)
+          .filter((owner) => owner.state.workspace)
           .flatMap((owner) =>
             this.ports.projects.run(owner, () =>
               this.ports.projects.current.state.conversations.sessions
-                .filter((session) => !this.ports.relay || session.run)
+                .filter((session) => session.run)
                 .map(chatSnapshot),
             ),
           ),
@@ -472,38 +467,34 @@ export class HostSnapshots {
       revision: this.ports.revision(),
       database: this.ports.database()?.path ?? null,
       databaseError: this.ports.databaseError(),
-      ...(this.ports.relay
-        ? {
-            databaseEpoch: this.ports.projects.databaseEpoch,
-            projectInstanceId: this.ports.projects.current.state.workspace
-              ? this.ports.projects.current.id
-              : null,
-            openProjects: this.ports.projects.all().flatMap((owner) =>
-              owner.key && owner.state.workspace
-                ? [
-                    {
-                      id: owner.id,
-                      path: owner.state.workspace.dir,
-                      active: [...owner.state.batches.values()].some((batch) => batch.active),
-                      chatIds: owner.state.conversations.sessions.flatMap((session) =>
-                        session.run ? [session.run.id] : [],
+      databaseEpoch: this.ports.projects.databaseEpoch,
+      projectInstanceId: this.ports.projects.current.state.workspace
+        ? this.ports.projects.current.id
+        : null,
+      openProjects: this.ports.projects.all().flatMap((owner) =>
+        owner.key && owner.state.workspace
+          ? [
+              {
+                id: owner.id,
+                path: owner.state.workspace.dir,
+                active: [...owner.state.batches.values()].some((batch) => batch.active),
+                chatIds: owner.state.conversations.sessions.flatMap((session) =>
+                  session.run ? [session.run.id] : [],
+                ),
+                workerIds: owner.state.history.map((run) => run.record.id),
+                // `runs` already lists the selected project's history.
+                ...(owner === this.ports.projects.current
+                  ? {}
+                  : {
+                      workerSummaries: this.ports.projects.run(
+                        owner,
+                        () => this.projectSnapshot(false, true).runs,
                       ),
-                      workerIds: owner.state.history.map((run) => run.record.id),
-                      // `runs` already lists the selected project's history.
-                      ...(owner === this.ports.projects.current
-                        ? {}
-                        : {
-                            workerSummaries: this.ports.projects.run(
-                              owner,
-                              () => this.projectSnapshot(false, true).runs,
-                            ),
-                          }),
-                    },
-                  ]
-                : [],
-            ),
-          }
-        : {}),
+                    }),
+              },
+            ]
+          : [],
+      ),
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],

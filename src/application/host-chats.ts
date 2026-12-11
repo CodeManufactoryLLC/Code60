@@ -71,7 +71,7 @@ export interface HostChatsPorts {
   dialogs: DesktopDialogs;
   helpers: HelperDirectory;
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   memory: MemoryService;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
@@ -376,7 +376,7 @@ export class HostChats {
   /** Provider/database changes replace all chats; switching projects leaves them alive. */
   async syncOrchestrationChat(restart = false): Promise<void> {
     await this.ports.memory.syncProvider();
-    await this.ports.relay?.sync(
+    await this.ports.relay.sync(
       this.ports.agentSetup.complete ? (this.ports.orchestration.provider ?? undefined) : undefined,
       this.ports.config
         ? {
@@ -392,18 +392,18 @@ export class HostChats {
     // Application-wide: every open project's chat is synchronized, and a restart applies to
     // the caller's project or, outside a scope, the one shown.
     const current = this.ports.projects.scopeOrSelected;
-    for (const owner of this.ports.relay ? this.ports.projects.all() : [current])
+    for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
         this.syncProjectChat(
           restart && owner === current,
-          !this.ports.relay ||
-            (!this.ports.relaySelected() && owner === this.ports.projects.selected),
+          !this.ports.relaySelected() && owner === this.ports.projects.selected,
         ),
       );
   }
 
   async syncProjectChat(restart: boolean, loadHistory = true): Promise<void> {
-    if (this.ports.relay && !this.ports.projects.current.state.workspace) return;
+    const workspace = this.ports.projects.current.state.workspace;
+    if (!workspace) return;
     const provider = this.ports.orchestration.provider;
     const agent = provider ? this.ports.config?.agents[provider] : undefined;
     const key = JSON.stringify([
@@ -414,23 +414,16 @@ export class HostChats {
     ]);
     if (!restart && key === this.ports.projects.current.state.chatKey) return;
     const root = this.ports.database
-      ? this.ports.relay && this.ports.projects.current.state.workspace
-        ? projectChatRoot(this.ports.database.path, this.ports.projects.current.state.workspace.dir)
-        : join(dirname(this.ports.database.path), ".code60_workspace")
+      ? projectChatRoot(this.ports.database.path, workspace.dir)
       : undefined;
-    if (
-      (this.ports.relay && !restart) ||
-      this.ports.projects.current.state.chatStore?.root !== root
-    )
+    // Without a restart the saved chats are read again, so a fixed registry recovers.
+    if (!restart || this.ports.projects.current.state.chatStore?.root !== root)
       this.ports.projects.current.state.chatRegistryLoaded = false;
     const loadSaved = !restart && !!root && !this.ports.projects.current.state.chatRegistryLoaded;
     if (restart) {
       const previous = this.ports.projects.current.state.conversations.current;
       await this.disposeChat(previous);
-      this.ports.projects.current.state.conversations.replace(
-        previous,
-        this.ports.projects.current.state.workspace?.dir,
-      );
+      this.ports.projects.current.state.conversations.replace(previous, workspace.dir);
     } else {
       await Promise.all(
         this.ports.projects.current.state.conversations.sessions.map((session) =>
@@ -541,9 +534,8 @@ export class HostChats {
         return;
       }
     }
-    // Project chats start only on explicit creation or restart under Relay.
-    if (!this.ports.relay || (restart && this.ports.projects.current.state.workspace))
-      await this.startChat(this.ports.projects.current.state.conversations.current);
+    // Project chats start only on explicit creation or restart.
+    if (restart) await this.startChat(this.ports.projects.current.state.conversations.current);
   }
 
   async disposeChat(session: ChatSession): Promise<void> {
@@ -1155,7 +1147,6 @@ export class HostChats {
   }
 
   async customAgent(value: unknown) {
-    if (!this.ports.relay) throw new Error("Custom assistants are unavailable");
     const response = await this.ports.relay.manage(value);
     if (response.conversationId) this.ports.setRelaySelected(true);
     this.ports.changed();
@@ -1186,7 +1177,6 @@ export class HostChats {
       : undefined;
 
     if (
-      this.ports.relay &&
       !holder &&
       request.type !== "new" &&
       !("projectId" in request && request.projectId) &&
@@ -1209,14 +1199,14 @@ export class HostChats {
     if (request.type === "history")
       return Promise.reject(new Error("History paging is Relay-only"));
     // The chat's holder, the project the request names, or the caller's scope: never the
-    // selected project unless this registry serves a single project.
+    // selected project.
     let owner: ProjectOwner | undefined;
     try {
       owner =
         "projectId" in request && request.projectId
           ? this.ports.projects.byId(request.projectId)
           : id
-            ? (holder ?? (this.ports.relay ? undefined : this.ports.projects.implied()))
+            ? holder
             : this.ports.projects.implied(
                 this.ports.projects.all().some((entry) => entry.state.workspace)
                   ? "This request needs the current project identity"
@@ -1228,7 +1218,7 @@ export class HostChats {
     if (!owner) return Promise.reject(new Error("This orchestration chat is no longer current"));
     if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.orchestrationChatAction(request));
-    if (this.ports.relay && !owner.state.workspace)
+    if (!owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
     // A provider operation inside exclusive() may itself be waiting for this decision.
     if (request.type === "permission") {

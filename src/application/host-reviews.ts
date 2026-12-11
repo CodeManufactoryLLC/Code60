@@ -41,7 +41,6 @@ export interface HostReviewsPorts {
   diffReads: DiffReadsType;
   poller: Pick<ScopedPoller, "invalidate">;
   /** True when the application-owned Relay runtime is present. */
-  relayMode(): boolean;
   closing(): boolean;
   requireWorkspace(): Workspace;
   liveView(id: string): RunView | undefined;
@@ -596,13 +595,11 @@ export class HostReviews {
     const request = parseReviewRead(value);
     return this.ports.projectRequest(request, async () => {
       const review = await this.readProjectReview(request);
-      return this.ports.relayMode()
-        ? {
-            ...review,
-            projectId: this.ports.projects.current.id,
-            databaseEpoch: this.ports.projects.current.epoch,
-          }
-        : review;
+      return {
+        ...review,
+        projectId: this.ports.projects.current.id,
+        databaseEpoch: this.ports.projects.current.epoch,
+      };
     });
   }
 
