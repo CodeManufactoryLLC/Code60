@@ -52,7 +52,7 @@ async function setupProjectFixture(script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {}, relay: true },
+      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {} },
     );
     controllers.push(controller);
     return controller;

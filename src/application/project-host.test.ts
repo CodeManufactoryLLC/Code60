@@ -58,18 +58,14 @@ describe("ProjectHost", () => {
     expect(() => single.current).toThrow("No project scope");
     expect(single.scope).toBeUndefined();
     expect(single.scopeOrSelected).toBe(a);
-    // A registry that serves one project lets a command imply it.
-    expect(single.implied()).toBe(a);
-    expect(single.resolve({})).toBe(a);
+    // Even a single open project is never implied: the project shown is not a target.
+    expect(() => single.implied()).toThrow("needs the current project identity");
+    expect(() => single.resolve({})).toThrow("needs the current project identity");
 
-    const many = new ProjectHost(
-      () => ({}),
-      () => true,
-    );
+    const many = new ProjectHost(() => ({}));
     const b = many.open("/b");
     const c = many.open("/c");
     many.select(c);
-    expect(many.requiresIdentity).toBe(true);
     expect(() => many.implied()).toThrow("needs the current project identity");
     expect(() => many.implied("Name a project")).toThrow("Name a project");
     expect(() => many.resolve({})).toThrow("needs the current project identity");

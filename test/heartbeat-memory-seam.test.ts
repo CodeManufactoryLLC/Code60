@@ -119,7 +119,6 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
       {
         memory: true,
         openDatabase: openProjectDatabase,
-        relay: true,
         preferences: {
           read: async () => undefined,
           write: async () => {},

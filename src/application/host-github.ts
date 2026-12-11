@@ -81,15 +81,13 @@ export class HostGithub {
   /**
    * Open pull requests and issues of one project's GitHub repository: the open project the
    * request names by opaque identity, never by a path (SEC-4.5.8). Without a request there is
-   * no project to read, except where the registry serves a single project.
+   * no project to read, except the caller's own project scope.
    */
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
-    if (!request) {
-      const implied =
-        this.ports.projects.scope ??
-        (this.ports.projects.requiresIdentity ? undefined : this.ports.projects.selected);
-      return this.ports.githubService.overview(implied?.state.workspace?.dir ?? null);
-    }
+    if (!request)
+      return this.ports.githubService.overview(
+        this.ports.projects.scope?.state.workspace?.dir ?? null,
+      );
     const owner = this.ports.projects.byId(request.projectId);
     const directory = owner.state.workspace?.dir;
     // The application context (no project) shares the registry but is never a project.

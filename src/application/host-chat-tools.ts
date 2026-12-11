@@ -137,7 +137,6 @@ export interface HostChatToolsPorts {
   agentSetup: AgentSetup;
   poller: Pick<ScopedPoller, "snapshot">;
   /** True when the application-owned Relay runtime is present. */
-  relayMode(): boolean;
   orchestrationAutoApproval(): boolean;
   orchestration(): OrchestrationProvider;
   config(): Config | undefined;
@@ -835,16 +834,16 @@ export class HostChatTools {
       requestId,
       key,
       () => {
-        const reserved = this.ports.relayMode() ? 1 : 0;
-        if (reserved) {
-          this.ports.requireScope(request.scope, session);
-          if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
-          this.ports.projects.current.state.conversations.assertCapacity(
-            session,
-            this.ports.config()?.maxParallel ?? 4,
-          );
-          session.reservations++;
-        }
+        // A worker slot is reserved before the chat's queue, so concurrent dispatches cannot
+        // overshoot capacity while they wait their turn.
+        const reserved = 1;
+        this.ports.requireScope(request.scope, session);
+        if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
+        this.ports.projects.current.state.conversations.assertCapacity(
+          session,
+          this.ports.config()?.maxParallel ?? 4,
+        );
+        session.reservations++;
         return this.ports
           .chatExclusive(session, async () => {
             this.ports.requireScope(request.scope, session);

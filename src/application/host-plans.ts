@@ -17,7 +17,7 @@ import type { PlanStore } from "./plans.js";
 /** What project plans read from the application host that owns them. */
 export interface HostPlansPorts {
   projects: Projects;
-  relay: Pick<RelayRuntime, "owns" | "readPlan" | "planAction"> | undefined;
+  relay: Pick<RelayRuntime, "owns" | "readPlan" | "planAction">;
   closing(): boolean;
   /** The open project instance that owns a chat, if any. */
   chatOwner(id: string): ProjectOwner | undefined;
@@ -51,7 +51,7 @@ export class HostPlans {
 
   readPlan(value: PlanRead): Promise<Plan> {
     const request = parsePlanRead(value);
-    if (this.ports.relay?.owns(request.chatId)) return this.ports.relay.readPlan(request);
+    if (this.ports.relay.owns(request.chatId)) return this.ports.relay.readPlan(request);
     let owner: ProjectOwner;
     try {
       owner =
@@ -73,7 +73,7 @@ export class HostPlans {
 
   planAction(value: PlanAction): Promise<void> {
     const request = parsePlanAction(value);
-    if (this.ports.relay?.owns(request.chatId)) return this.ports.relay.planAction(request);
+    if (this.ports.relay.owns(request.chatId)) return this.ports.relay.planAction(request);
     let owner: ProjectOwner;
     try {
       owner =

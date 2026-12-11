@@ -26,7 +26,7 @@ import type { RelayFiles } from "./relay-files.js";
 /** What the knowledge read model reads from the application host that owns it. */
 export interface HostKnowledgePorts {
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   relayFiles: RelayFiles;
   memory: MemoryService;
   agentSetup: AgentSetup;
@@ -54,7 +54,7 @@ export class HostKnowledge {
     readView: async (caller, panel, tab) => {
       if (caller.kind === "relay") {
         if (tab.kind === "plan")
-          return this.ports.relay?.owner(caller.conversationId)?.knowledgePlan(tab.planId);
+          return this.ports.relay.owner(caller.conversationId)?.knowledgePlan(tab.planId);
         if (tab.kind === "file" && !tab.savedRevision)
           return panel.active && panel.open
             ? this.ports.relayFiles.knowledgePreview(
@@ -101,7 +101,7 @@ export class HostKnowledge {
       if (runtime.epoch !== owner.databaseEpoch || !runtime.state.workspace)
         throw new Error("Stale project owner");
     } else {
-      const relay = this.ports.relay?.owner(owner.conversationId)?.snapshot(true);
+      const relay = this.ports.relay.owner(owner.conversationId)?.snapshot(true);
       if (relay?.conversationId !== owner.conversationId || relay.generation !== owner.generation)
         throw new Error("Stale Relay owner");
     }
@@ -158,8 +158,8 @@ export class HostKnowledge {
     const projects: Record<string, unknown>[] = [];
     const conversations: Record<string, unknown>[] = [];
     const sessions: Record<string, unknown>[] = [];
-    const relay = this.ports.relay?.snapshot(true);
-    for (const applicationChat of this.ports.relay?.snapshots(true) ?? [])
+    const relay = this.ports.relay.snapshot(true);
+    for (const applicationChat of this.ports.relay.snapshots(true) ?? [])
       conversations.push({
         id: applicationChat.conversationId,
         kind: "relay",
@@ -216,7 +216,7 @@ export class HostKnowledge {
         });
       }
     }
-    for (const run of this.ports.relay?.workerSnapshot(true).runs ?? [])
+    for (const run of this.ports.relay.workerSnapshot(true).runs ?? [])
       sessions.push({
         id: run.record.id,
         conversationId: run.relay?.conversationId,
@@ -313,7 +313,7 @@ export class HostKnowledge {
         session && state
           ? state.conversations.liveWorkerCount(session)
           : caller.kind === "relay"
-            ? (this.ports.relay?.owner(caller.conversationId)?.knowledgeLiveWorkers() ?? 0)
+            ? (this.ports.relay.owner(caller.conversationId)?.knowledgeLiveWorkers() ?? 0)
             : 0,
       gitReady: state?.gitState ? state.gitState.status === "ready" : null,
       projectOpen: !!state?.workspace,

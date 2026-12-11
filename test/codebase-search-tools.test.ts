@@ -533,7 +533,6 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
         { confirm: async () => true },
         {
           openDatabase: openProjectDatabase,
-          relay: true,
           preferences: filePreferences(join(dbDir, "desktop.json")),
           mcpRuntime: {
             connect: async () => {
