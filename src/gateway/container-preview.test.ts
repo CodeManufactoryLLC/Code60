@@ -4,6 +4,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -113,7 +114,7 @@ async function fixture(container: boolean, previewPorts: () => Promise<number[]>
     const connected = await http(gatewayPort, appHost, "/api/connect", {
       method: "POST",
       headers: { origin },
-      body: { version: 1 },
+      body: { version: CODE60_VERSION },
     });
     expect(connected.status).toBe(200);
     const auth = {

@@ -93,7 +93,6 @@ const EMBEDDING_ASSETS: readonly (readonly [string, number, string])[] = [
 
 interface HealthGatewayInfo {
   appVersion: string;
-  gatewayVersion: number;
   pid: number;
   origin: string | null;
   webServerEnabled: boolean;
@@ -461,7 +460,6 @@ export class HealthCheckService {
       timeZone: "UTC",
       localTimeIso: this.nowIso(),
       code60Version: gateway.appVersion,
-      gatewayVersion: gateway.gatewayVersion,
       nodeVersion: versions?.node ?? process.versions.node,
       installMode: gateway.installMode,
       acpProtocol: versions?.acpProtocol !== undefined ? String(versions.acpProtocol) : "Unknown",
@@ -516,7 +514,6 @@ export class HealthCheckService {
       timeZone: machine?.timeZone ?? "UTC",
       localTimeIso: machine?.localTimeIso ?? this.nowIso(),
       code60Version: gateway.appVersion,
-      gatewayVersion: gateway.gatewayVersion,
       nodeVersion: versions?.node ?? process.versions.node,
       installMode: gateway.installMode,
       acpProtocol: versions?.acpProtocol !== undefined ? String(versions.acpProtocol) : "Unknown",
@@ -892,7 +889,7 @@ export class HealthCheckService {
         const gateway = this.ports.gateway();
         return {
           status: "healthy",
-          summary: `Backend ${gateway.appVersion} (Gateway protocol v${gateway.gatewayVersion}).`,
+          summary: `Backend ${gateway.appVersion}.`,
           detail: `Build mode: ${gateway.installMode}. Client compatibility is verified by the browser against this version.`,
         };
       }

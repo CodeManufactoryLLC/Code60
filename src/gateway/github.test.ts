@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { GithubConnectionState, GithubOverview, GithubRepositories } from "../bridge/index.js";
+import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
 
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
@@ -44,7 +45,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = (await (await post("/api/connect", { version: 1 })).json()) as {
+  const session = (await (await post("/api/connect", { version: CODE60_VERSION })).json()) as {
     token: string;
     generation: number;
   };

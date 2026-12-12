@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { devTelemetryRecordSchema } from "../src/contracts/index.js";
+import { CODE60_VERSION } from "../src/core/index.js";
 import { startGateway } from "../src/gateway/server.js";
 import { runTelemetryCli } from "../src/management/telemetry.js";
 import { DEV_TELEMETRY_FILE } from "../src/platform/index.js";
@@ -48,7 +49,7 @@ async function open(telemetry: boolean) {
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = (await (await post("/api/connect", { version: 1 })).json()) as {
+  const session = (await (await post("/api/connect", { version: CODE60_VERSION })).json()) as {
     token: string;
     generation: number;
   };

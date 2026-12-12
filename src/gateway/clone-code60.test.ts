@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
 
 const owned: (() => Promise<void>)[] = [];
@@ -68,7 +69,7 @@ async function fixture(container: boolean) {
     await fetch(`${base}/api/connect`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ version: 1 }),
+      body: JSON.stringify({ version: CODE60_VERSION }),
     })
   ).json();
   const auth = {

@@ -69,8 +69,10 @@ This policy governs how the deployed product is versioned: the release itself an
 
 ### 3.1 Protocols within one build
 
-- `VER-3.1.1` A protocol whose two ends always ship in the same build MUST carry one integer version, checked for equality when a connection opens, and MUST refuse a mismatch with a message that names both versions and tells the user to reload or restart.
-- `VER-3.1.2` A change to the requests, responses or events of such a protocol that the previous build could not parse MUST raise its version in the same pull request.
+The ends of such a protocol differ only when a page or process outlives an upgrade, so comparing product versions catches every change and leaves nobody to judge whether it broke.
+
+- `VER-3.1.1` A protocol whose two ends always ship in the same build MUST check when a connection opens that both ends carry the same product version, and MUST refuse a mismatch with a message that names both versions and tells the user to reload or restart.
+- `VER-3.1.2` Such a protocol SHOULD NOT carry a number raised by hand, because no check can tell when a change to its requests, responses or events needed a raise.
 - `VER-3.1.3` Protocols that change for different reasons SHOULD carry separate versions, even when they share a transport.
 
 ### 3.2 Protocols across installs

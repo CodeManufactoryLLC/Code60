@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { CODE60_VERSION } from "../src/core/index.js";
 import { startGateway } from "../src/gateway/server.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -46,7 +47,7 @@ async function fixture(extra: Record<string, string>) {
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),

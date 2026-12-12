@@ -21,7 +21,6 @@ const emptySnapshot: HealthSnapshot = {
     timeZone: "America/Denver",
     localTimeIso: "2026-11-25T14:00:00.000Z",
     code60Version: "0.4.1",
-    gatewayVersion: 1,
     nodeVersion: "24.22.0",
     installMode: "managed",
     acpProtocol: "1",

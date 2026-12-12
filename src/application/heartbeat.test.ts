@@ -28,7 +28,6 @@ function healthyHealthSnapshot(): HealthSnapshot {
     environment: {
       collectedAt: "2026-11-27T12:00:00.000Z",
       code60Version: "0.5.0-beta",
-      gatewayVersion: 1,
       installMode: "source",
       osName: "macOS",
       platform: "darwin",

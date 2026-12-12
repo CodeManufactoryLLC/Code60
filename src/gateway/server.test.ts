@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { encodeMcpText } from "../contracts/index.js";
+import { CODE60_VERSION } from "../core/index.js";
 import { hostPlatform, readPrivateJson } from "../platform/index.js";
 import { pairingControl } from "./pairing.js";
 import { managementRequest, startGateway } from "./server.js";
@@ -65,7 +66,7 @@ it("fences exact-text MCP management, keeps definitions out of snapshots and fit
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -268,7 +269,7 @@ it("authenticates operations, rejects hostile origins and serves only its asset 
     (
       await request(
         "/api/pair",
-        { code: gateway.proof(), version: 1 },
+        { code: gateway.proof(), version: CODE60_VERSION },
         { Origin: "https://evil.invalid" },
       )
     ).status,
@@ -277,7 +278,9 @@ it("authenticates operations, rejects hostile origins and serves only its asset 
   expect(
     (await request("/api/operation", { id: crypto.randomUUID(), operation: "snapshot" })).status,
   ).toBe(400);
-  const session = await (await request("/api/pair", { code: gateway.proof(), version: 1 })).json();
+  const session = await (
+    await request("/api/pair", { code: gateway.proof(), version: CODE60_VERSION })
+  ).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -310,14 +313,14 @@ it("authenticates operations, rejects hostile origins and serves only its asset 
 
 it("skips pairing by default but requires a same-origin handshake and session for application access", async () => {
   const { gateway } = await fixture();
-  const connect = (headers: Record<string, string>, value: unknown = { version: 1 }) =>
+  const connect = (headers: Record<string, string>, value: unknown = { version: CODE60_VERSION }) =>
     fetch(`${gateway.origin}/api/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(value),
     });
   expect(await (await fetch(`${gateway.origin}/api/connection`)).json()).toEqual({
-    version: 1,
+    version: CODE60_VERSION,
     requirePairing: false,
   });
   expect((await connect({})).status).toBe(403);
@@ -342,11 +345,24 @@ it("skips pairing by default but requires a same-origin handshake and session fo
       },
     );
     request.on("error", reject);
-    request.end(JSON.stringify({ version: 1 }));
+    request.end(JSON.stringify({ version: CODE60_VERSION }));
   });
   expect(hostileHost).toBe(403);
-  expect((await connect({ Origin: gateway.origin }, { version: 2 })).status).toBe(400);
-  expect((await connect({ Origin: gateway.origin }, { version: 1, extra: true })).status).toBe(400);
+  // A page from another build is refused with both versions, so the user knows to reload.
+  const stale = await connect({ Origin: gateway.origin }, { version: 1 });
+  expect(stale.status).toBe(409);
+  expect((await stale.json()).error).toBe(
+    `This page is from an earlier Code60 version, but the backend runs Code60 ${CODE60_VERSION}. Reload the page.`,
+  );
+  const other = await connect({ Origin: gateway.origin }, { version: "0.0.1" });
+  expect(other.status).toBe(409);
+  expect((await other.json()).error).toBe(
+    `This page is from Code60 0.0.1, but the backend runs Code60 ${CODE60_VERSION}. Reload the page.`,
+  );
+  expect((await connect({ Origin: gateway.origin }, { version: "" })).status).toBe(400);
+  expect(
+    (await connect({ Origin: gateway.origin }, { version: CODE60_VERSION, extra: true })).status,
+  ).toBe(400);
   const first = await (await connect({ Origin: gateway.origin })).json();
   expect(first.controlling).toBe(true);
   expect(first.token).toMatch(/^[a-f0-9]{64}$/);
@@ -368,7 +384,7 @@ it("persists local pairing changes, revokes old sessions and never grants a brow
     });
   expect(await pairingControl(env)).toEqual({ requirePairing: false });
   expect((await managementRequest(env, "pair")).code).toBeUndefined();
-  const first = await (await post("/api/connect", { version: 1 })).json();
+  const first = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   expect((await post("/management/pairing", { requirePairing: false })).status).toBe(403);
   expect(await pairingControl(env, true)).toEqual({ requirePairing: true });
   expect(gateway.requirePairing).toBe(true);
@@ -376,16 +392,18 @@ it("persists local pairing changes, revokes old sessions and never grants a brow
     await readFile(join(directory, "state/code60/gateway/settings.json"), "utf8"),
   );
   expect(settings).toEqual({ roots: [directory], requirePairing: true });
-  expect((await post("/api/connect", { version: 1 })).status).toBe(403);
+  expect((await post("/api/connect", { version: CODE60_VERSION })).status).toBe(403);
   expect(
     (await fetch(`${gateway.origin}/api/session`, { headers: { "X-Code60-Session": first.token } }))
       .status,
   ).toBe(400);
   const proof = (await managementRequest(env, "pair")).code;
   expect(proof).toMatch(/^[a-f0-9]{16}$/);
-  const paired = await (await post("/api/pair", { version: 1, code: proof })).json();
+  // A page from another build is refused before its pairing code is spent.
+  expect((await post("/api/pair", { version: "0.0.1", code: proof })).status).toBe(409);
+  const paired = await (await post("/api/pair", { version: CODE60_VERSION, code: proof })).json();
   expect(paired.controlling).toBe(true);
-  expect((await post("/api/pair", { version: 1, code: proof })).status).toBe(400);
+  expect((await post("/api/pair", { version: CODE60_VERSION, code: proof })).status).toBe(400);
   await pairingControl(env, false);
   expect(
     (
@@ -394,7 +412,7 @@ it("persists local pairing changes, revokes old sessions and never grants a brow
       })
     ).status,
   ).toBe(400);
-  expect((await post("/api/connect", { version: 1 })).status).toBe(200);
+  expect((await post("/api/connect", { version: CODE60_VERSION })).status).toBe(200);
 });
 
 it("serves only bounded GIF replay keys on manifested assets and keeps other production queries rejected", async () => {
@@ -478,7 +496,7 @@ it("holds one storage owner and remains alive after a client disconnects", async
   const paired = await fetch(`${gateway.origin}/api/pair`, {
     method: "POST",
     headers: { Origin: gateway.origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ code: gateway.proof(), version: 1 }),
+    body: JSON.stringify({ code: gateway.proof(), version: CODE60_VERSION }),
   });
   const session = await paired.json();
   const abort = new AbortController();
@@ -504,7 +522,9 @@ it("revokes a pending confirmation on explicit takeover and rejects stale decisi
       body: JSON.stringify(value),
     });
   const pair = async () => {
-    const session = await (await post("/api/pair", { code: gateway.proof(), version: 1 })).json();
+    const session = await (
+      await post("/api/pair", { code: gateway.proof(), version: CODE60_VERSION })
+    ).json();
     return {
       session,
       auth: {
@@ -578,7 +598,7 @@ it("rechecks revoked authorization after receiving a delayed operation body", as
     await fetch(`${gateway.origin}/api/connect`, {
       method: "POST",
       headers: { Origin: gateway.origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ version: 1 }),
+      body: JSON.stringify({ version: CODE60_VERSION }),
     })
   ).json();
   const auth = {
@@ -627,7 +647,7 @@ it("persists an explicit choice matching the default without disconnecting the b
     await fetch(`${gateway.origin}/api/connect`, {
       method: "POST",
       headers: { Origin: gateway.origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ version: 1 }),
+      body: JSON.stringify({ version: CODE60_VERSION }),
     })
   ).json();
   await pairingControl(env, false);
@@ -651,7 +671,7 @@ it("provides authenticated scoped MCP management without leaking definitions thr
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(value),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -858,7 +878,7 @@ it("serves granular read-only health checks through the authenticated browser ga
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -894,7 +914,7 @@ it("serves granular read-only health checks through the authenticated browser ga
     const snapResp = await operation("health-check", { action: "snapshot" });
     expect(snapResp.status).toBe(200);
     const initial = await snapResp.json();
-    expect(initial.environment.gatewayVersion).toBe(1);
+    expect(initial.environment.code60Version).toBe(CODE60_VERSION);
 
     const runResp = await operation("health-check", {
       action: "run",
@@ -1013,7 +1033,7 @@ it("surfaces failed scheduled executions in health checks and alerts without bri
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -1095,8 +1115,8 @@ it("handles SSE control takeover without ERR_STREAM_WRITE_AFTER_END", async () =
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const first = await (await post("/api/connect", { version: 1 })).json();
-  const second = await (await post("/api/connect", { version: 1 })).json();
+  const first = await (await post("/api/connect", { version: CODE60_VERSION })).json();
+  const second = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const firstAuth = {
     "X-Code60-Session": first.token,
     "X-Code60-Generation": String(first.generation),
@@ -1182,7 +1202,7 @@ it("detaches sessions in the SSE reconnect window on pairing change and excludes
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -1261,7 +1281,7 @@ it("hot-reloads workspace roots over /management/roots with 0600 settings withou
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),
@@ -1325,7 +1345,7 @@ it("sends run-list patches only to an event stream that asks for them", async ()
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),

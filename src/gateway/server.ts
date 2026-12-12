@@ -46,11 +46,12 @@ import {
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
   attentionSummary,
+  BACKEND_PROTOCOL_VERSION,
+  buildMismatchMessage,
   chooserRequestSchema,
   connectionRequestSchema,
   FINISHED_ALERT_PREFIX,
   GATEWAY_LIMITS,
-  GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
@@ -550,7 +551,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     env,
     gateway: () => ({
       appVersion: CODE60_VERSION,
-      gatewayVersion: GATEWAY_VERSION,
       pid: process.pid,
       origin: origin || null,
       webServerEnabled: webServer?.status().enabled ?? settings?.webServerEnabled ?? false,
@@ -1082,7 +1082,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               ...(requirePairing ? { code: sessions.proof() } : {}),
               requirePairing,
               origin,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
             });
           else if (path === "/management/pairing") {
             const value = await body(request);
@@ -1183,7 +1183,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               // The desktop shell owns the helper that runs the backend on Windows, not the backend.
               parentPid: process.ppid,
               appVersion: CODE60_VERSION,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
               requirePairing,
               scheduler: scheduler?.scheduler.status() ?? null,
               schedulerError,
@@ -1219,14 +1219,18 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           if (path === "/api/connection" && request.method === "GET") {
             respond(response, {
-              version: GATEWAY_VERSION,
+              version: CODE60_VERSION,
               requirePairing: remote || requirePairing,
               ...(!remote && devTelemetry().enabled ? { devTelemetry: true } : {}),
             });
             return;
           }
           if (path === "/api/connect" && request.method === "POST") {
-            connectionRequestSchema.parse(await body(request));
+            const { version } = connectionRequestSchema.parse(await body(request));
+            if (version !== CODE60_VERSION) {
+              respond(response, { error: buildMismatchMessage(version, CODE60_VERSION) }, 409);
+              return;
+            }
             if (remote || requirePairing) {
               respond(response, { error: "A pairing code is required." }, 403);
               return;
@@ -1246,6 +1250,14 @@ export async function startGateway(options: GatewayOptions = {}) {
               pairAttempts.push(now);
             }
             const value = pairingRequestSchema.parse(await body(request));
+            if (value.version !== CODE60_VERSION) {
+              respond(
+                response,
+                { error: buildMismatchMessage(value.version, CODE60_VERSION) },
+                409,
+              );
+              return;
+            }
             respond(response, sessions.pair(value.code, scope));
             return;
           }
@@ -1555,10 +1567,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     // The exclusive writer lock is held. Replace only verified dead-owner metadata,
     // using the private storage CAS so an outside change cannot be overwritten.
     const connectionPath = join(root, "connection.json");
-    const previousConnection = await readBackendConnection(env, GATEWAY_VERSION).catch((error) => {
-      if (fileCode(error) === "ENOENT") return undefined;
-      throw error;
-    });
+    const previousConnection = await readBackendConnection(env, BACKEND_PROTOCOL_VERSION).catch(
+      (error) => {
+        if (fileCode(error) === "ENOENT") return undefined;
+        throw error;
+      },
+    );
     if (previousConnection) {
       let dead = false;
       try {
@@ -1583,7 +1597,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await writePrivateJson(
       connectionPath,
       {
-        version: GATEWAY_VERSION,
+        version: BACKEND_PROTOCOL_VERSION,
         origin: managementOrigin,
         token,
         pid: process.pid,
@@ -1680,7 +1694,7 @@ export async function managementRequest(
 ) {
   const sendsBody =
     action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
-  return requestBackendManagement(env, GATEWAY_VERSION, action, {
+  return requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, {
     ...(sendsBody ? { body: value ?? null } : {}),
     timeoutMs: ["shutdown", "heartbeat"].includes(action) ? 90_000 : 5000,
   });

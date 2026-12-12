@@ -86,7 +86,6 @@ function makePorts(overrides: Partial<HealthCheckPorts> = {}): HealthCheckPorts 
     now: () => new Date("2026-11-25T14:00:00.000Z"),
     gateway: () => ({
       appVersion: CODE60_VERSION,
-      gatewayVersion: 1,
       pid: 999,
       origin: "http://127.0.0.1:43210",
       webServerEnabled: false,

@@ -3,6 +3,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
 
 const owned: (() => Promise<void>)[] = [];
@@ -56,7 +57,7 @@ async function fixture() {
       body: JSON.stringify(value),
       headers: { "Content-Type": "application/json", Origin: origin, ...auth, ...extra },
     });
-  const local = (await post(gateway.origin, "/api/connect", { version: 1 })).value;
+  const local = (await post(gateway.origin, "/api/connect", { version: CODE60_VERSION })).value;
   const auth = {
     "X-Code60-Session": String(local.token),
     "X-Code60-Generation": String(local.generation),
@@ -148,7 +149,7 @@ it("requires LAN-scoped pairing and denies local tokens, management and remote a
   expect(enabled.status).toBe(200);
   const origin = enabled.value.url as string;
   expect((await f.raw(origin, "/api/connection")).value.requirePairing).toBe(true);
-  expect((await f.post(origin, "/api/connect", { version: 1 })).status).toBe(403);
+  expect((await f.post(origin, "/api/connect", { version: CODE60_VERSION })).status).toBe(403);
   expect((await f.raw(origin, "/api/session", { headers: f.auth })).status).toBe(400);
   const management = JSON.parse(
     await readFile(join(f.directory, "state/code60/gateway/connection.json"), "utf8"),
@@ -178,14 +179,18 @@ it("requires LAN-scoped pairing and denies local tokens, management and remote a
   const firstCode = (await f.operation("web-server-code")).value.code;
   const code = (await f.operation("web-server-code")).value.code;
   expect(code).toMatch(/^[0-9]{3}-[0-9]{3}$/);
-  expect((await f.post(origin, "/api/pair", { version: 1, code: firstCode })).status).toBe(400);
-  expect((await f.post(f.gateway.origin, "/api/pair", { version: 1, code })).status).toBe(400);
+  expect(
+    (await f.post(origin, "/api/pair", { version: CODE60_VERSION, code: firstCode })).status,
+  ).toBe(400);
+  expect(
+    (await f.post(f.gateway.origin, "/api/pair", { version: CODE60_VERSION, code })).status,
+  ).toBe(400);
   const paired = await f.post(origin, "/api/pair", {
-    version: 1,
+    version: CODE60_VERSION,
     code: String(code).replace("-", ""),
   });
   expect(paired.status).toBe(200);
-  expect((await f.post(origin, "/api/pair", { version: 1, code })).status).toBe(400);
+  expect((await f.post(origin, "/api/pair", { version: CODE60_VERSION, code })).status).toBe(400);
   const remote = {
     "X-Code60-Session": String(paired.value.token),
     "X-Code60-Generation": String(paired.value.generation),
@@ -222,8 +227,10 @@ it("persists only the preference, throttles pairing and restores listeners witho
   const origin = String((await f.operation("web-server-enabled", { enabled: true })).value.url);
   const code = (await f.operation("web-server-code")).value.code;
   for (let index = 0; index < 10; index++)
-    expect((await f.post(origin, "/api/pair", { version: 1, code: "invalid" })).status).toBe(400);
-  expect((await f.post(origin, "/api/pair", { version: 1, code })).status).toBe(429);
+    expect(
+      (await f.post(origin, "/api/pair", { version: CODE60_VERSION, code: "invalid" })).status,
+    ).toBe(400);
+  expect((await f.post(origin, "/api/pair", { version: CODE60_VERSION, code })).status).toBe(429);
   const text = await readFile(join(f.directory, "state/code60/gateway/settings.json"), "utf8");
   expect(JSON.parse(text)).toEqual({ webServerEnabled: true });
   expect(text).not.toContain(code);
@@ -235,7 +242,7 @@ it("persists only the preference, throttles pairing and restores listeners witho
       await f.raw(restoredOrigin, "/api/pair", {
         method: "POST",
         headers: { Origin: restoredOrigin, "Content-Type": "application/json" },
-        body: JSON.stringify({ version: 1, code }),
+        body: JSON.stringify({ version: CODE60_VERSION, code }),
       })
     ).status,
   ).not.toBe(200);
