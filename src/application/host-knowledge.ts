@@ -31,7 +31,6 @@ export interface HostKnowledgePorts {
   memory: MemoryService;
   agentSetup: AgentSetup;
   closing(): boolean;
-  /** True while the Relay view, not a project, is selected. */
   /** The open project instance that owns a chat, if any. */
   chatOwner(id: string): ProjectOwner | undefined;
   database(): ProjectDatabase | undefined;
@@ -175,7 +174,6 @@ export class HostKnowledge {
           databaseEpoch: owner.epoch,
           name: basename(workspace.dir),
           path: workspace.dir,
-          selected: owner === this.ports.projects.selected,
         });
       for (const session of state.conversations.sessions) {
         if (!session.run) continue;
@@ -289,9 +287,6 @@ export class HostKnowledge {
             id: createHash("sha256").update(database.path).digest("hex"),
             epoch: this.ports.projects.databaseEpoch,
           }
-        : null,
-      selectedProjectId: this.ports.projects.selected.state.workspace
-        ? this.ports.projects.selected.id
         : null,
       projects,
       conversations,

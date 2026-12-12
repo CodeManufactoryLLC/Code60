@@ -3032,10 +3032,12 @@ describe("retained project runtimes", {
       [a.id, b.id].sort(),
     );
     const summary = result(await call(chatId, "code60_get_app_state"));
-    expect(summary).toMatchObject({
-      selectedProjectId: b.id,
-      caller: { kind: "project", projectId: a.id },
-    });
+    expect(summary).toMatchObject({ caller: { kind: "project", projectId: a.id } });
+    // Agents see every project on equal footing: no project is reported as selected.
+    expect(summary).not.toHaveProperty("selectedProjectId");
+    expect(
+      (projects.entries as Record<string, unknown>[]).some((entry) => "selected" in entry),
+    ).toBe(false);
     expect(JSON.stringify(summary)).not.toMatch(/TOKEN|Bearer|GATEWAY/);
     expect((await call(relayId, "code60_get_context")).knowledge).toMatchObject({
       schemaVersion: 1,
