@@ -11,7 +11,12 @@ import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
 import { updateTabs } from "./tabs.js";
-import { transcriptReads, useTranscripts } from "./transcripts.js";
+import {
+  everyProjectHistory,
+  otherProjectHistory,
+  transcriptReads,
+  useTranscripts,
+} from "./transcripts.js";
 
 const message = errorMessage;
 type WorkspaceProps = Pick<
@@ -260,16 +265,36 @@ export function useProjectWorkspace({
     snapshot?.liveIds.filter((id) => relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayIds.has(id))),
   );
+  // Events and Messages list every loaded project's history, not only the shown project's.
+  const others = otherProjectHistory(state, snapshot?.projectId);
+  const otherTranscripts = useTranscripts(
+    api,
+    JSON.stringify(["other-projects", scope.database]),
+    transcriptsActive && everyProjectHistory(tabs.active),
+    others.runs,
+    others.liveIds,
+    others.events,
+  );
   const transcripts = {
     ...projectTranscripts,
-    events: { ...projectTranscripts.events, ...relayTranscripts.events },
-    errors: { ...projectTranscripts.errors, ...relayTranscripts.errors },
-    pending: projectTranscripts.pending + relayTranscripts.pending,
+    events: {
+      ...otherTranscripts.events,
+      ...projectTranscripts.events,
+      ...relayTranscripts.events,
+    },
+    errors: {
+      ...otherTranscripts.errors,
+      ...projectTranscripts.errors,
+      ...relayTranscripts.errors,
+    },
+    pending: projectTranscripts.pending + relayTranscripts.pending + otherTranscripts.pending,
     read: async () => ({
+      ...(await otherTranscripts.read()),
       ...(await projectTranscripts.read()),
       ...(await relayTranscripts.read()),
     }),
     retry: () => {
+      otherTranscripts.retry();
       projectTranscripts.retry();
       relayTranscripts.retry();
     },

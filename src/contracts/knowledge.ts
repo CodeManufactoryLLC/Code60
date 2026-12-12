@@ -633,7 +633,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "System → Data Viewer (also Apps → Data Viewer)",
     "database",
     "read",
-    "Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New configuration/session actions are visible toolbar buttons. Worktrees lists the worktrees of every loaded project, with a Project column and filter; sizes are measured only while it shows. Diagnostic logs and memory records are not agent-readable.",
+    "Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New configuration/session actions are visible toolbar buttons. Worktrees lists the worktrees of every loaded project, with a Project column and filter; sizes are measured only while it shows. Events and Messages list every loaded project's history the same way. Diagnostic logs and memory records are not agent-readable.",
   ),
   feature(
     "settings",

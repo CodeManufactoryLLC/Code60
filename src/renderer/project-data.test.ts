@@ -75,6 +75,18 @@ describe("completed turn telemetry", () => {
   });
 });
 describe("shared transcript reads", () => {
+  it("names the project that holds a run, so a read reaches a project not shown", async () => {
+    const action = vi.fn(async (_action: unknown) => events);
+    const cache = new TranscriptCache({ action });
+    await cache.load([
+      { id: "parser", version: "1", projectId: "runtime-b" },
+      { id: "shown", version: "1" },
+    ]);
+    expect(action.mock.calls.map(([value]) => value)).toEqual([
+      { type: "events", id: "parser", projectId: "runtime-b" },
+      { type: "events", id: "shown" },
+    ]);
+  });
   it("deduplicates concurrent reads and cached versions, reloads changed runs", async () => {
     const action = vi.fn(async () => events);
     const cache = new TranscriptCache({ action });

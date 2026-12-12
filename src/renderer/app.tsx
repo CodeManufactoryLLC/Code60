@@ -86,6 +86,7 @@ import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
+import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
 import type { WorkflowPageRequest } from "./workflow-template-form.js";
 
@@ -119,8 +120,8 @@ export function App({
       !isNavigationHome(tabs.active) && !projectNavigationPending.current,
       shownChatKey,
       lastProject.current,
-      // Sessions and Worktrees list the events and worktrees of every loaded project.
-      tabs.active === "sessions" || tabs.active === "worktrees",
+      // Sessions, Worktrees, Events and Messages list every loaded project's details.
+      tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
     ),
     shownChatKey,
     lastProject,

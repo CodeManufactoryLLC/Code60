@@ -77,20 +77,28 @@ it.each<[PageId, boolean, boolean, boolean, boolean]>([
   (active, pending, splash, transcriptsActive, filesActive) => {
     renderToStaticMarkup(<Probe active={active} pending={pending} splash={splash} />);
     expect(vi.mocked(useFiles).mock.lastCall?.[2]).toBe(filesActive);
+    // The shown project's and Relay's transcripts; other projects' only for Events and Messages.
     expect(
       vi
         .mocked(useTranscripts)
-        .mock.calls.slice(-2)
+        .mock.calls.slice(-3)
         .map((args) => args[2]),
-    ).toEqual([transcriptsActive, transcriptsActive]);
+    ).toEqual([transcriptsActive, transcriptsActive, false]);
     expect(vi.mocked(useFiles).mock.lastCall?.[4]).toBe(
       scope.panel(sessionPanelId("worker", undefined)).files,
     );
-    expect(vi.mocked(useTranscripts).mock.calls.at(-2)?.[6]).toBe(scope.transcripts(api));
+    expect(vi.mocked(useTranscripts).mock.calls.at(-3)?.[6]).toBe(scope.transcripts(api));
     expect(scope.snapshot().workerSelection?.id).toBe("worker");
     expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().entries).toHaveLength(1);
   },
 );
+
+it("reads every other loaded project's transcripts while Events or Messages shows", () => {
+  for (const active of ["events", "messages"] as const) {
+    renderToStaticMarkup(<Probe active={active} pending={false} splash={false} />);
+    expect(vi.mocked(useTranscripts).mock.lastCall?.[2]).toBe(true);
+  }
+});
 
 function ReviewProbe({
   api,

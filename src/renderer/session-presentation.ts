@@ -2,6 +2,7 @@ import type { DesktopRun, KnownProject, OpenProject } from "../bridge/index.js";
 import type { RunEvent, RunStatus } from "../core/index.js";
 import type { IconName } from "./icons.js";
 import { ALL_PROJECTS, type PluginProject, pluginProjects, projectLabel } from "./plugins/index.js";
+import type { HistoryRun } from "./transcripts.js";
 export interface SessionRow {
   id: string;
   /** The folder name of the project the run works in. */
@@ -85,6 +86,22 @@ export function sessionsView(state: SessionState | undefined, filter: string): S
     filter: shown,
     rows: shown === ALL_PROJECTS ? all : all.filter((row) => row.projectId === shown),
     events,
+  };
+}
+
+/** The runs Events and Messages list: every project's, or one project's, each named by its project. */
+export function historyView(
+  state: SessionState | undefined,
+  filter: string,
+): { projects: PluginProject[]; filter: string; runs: HistoryRun[] } {
+  const view = sessionsView(state, filter);
+  return {
+    projects: view.projects,
+    filter: view.filter,
+    runs: view.rows.map((row) => ({
+      record: { id: row.id, agent: row.agent },
+      project: row.project,
+    })),
   };
 }
 

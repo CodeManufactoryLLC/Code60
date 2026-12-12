@@ -65,7 +65,7 @@ import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
 import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
-import { sessionsView } from "./session-presentation.js";
+import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
@@ -177,6 +177,9 @@ export function AppPages(props: AppPagesProps) {
   // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // Events and Messages list the history of every loaded project, and Relay's, with one filter.
+  const [historyFilter, setHistoryFilter] = useState(ALL_PROJECTS);
+  const history = useMemo(() => historyView(state, historyFilter), [state, historyFilter]);
   // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
   const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
   const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
@@ -748,11 +751,13 @@ export function AppPages(props: AppPagesProps) {
     messages: (
       <>
         <MessagesPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}
@@ -834,11 +839,13 @@ export function AppPages(props: AppPagesProps) {
     events: (
       <>
         <EventsPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}

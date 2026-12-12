@@ -4,7 +4,7 @@ import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
 import { chatEventKey } from "./chats.js";
 import { ALL_PROJECTS } from "./plugins/index.js";
-import { findSessionRun, sessionRows, sessionsView } from "./session-presentation.js";
+import { findSessionRun, historyView, sessionRows, sessionsView } from "./session-presentation.js";
 import { applyUpdate, type DesktopState, hasOrchestrationProvider } from "./snapshot-state.js";
 import {
   parseFitColumns,
@@ -13,6 +13,7 @@ import {
   rowDensities,
 } from "./table-preferences.js";
 import { transcript } from "./transcript.js";
+import { otherProjectHistory } from "./transcripts.js";
 import {
   applyCase,
   defaultTextStyles,
@@ -758,6 +759,32 @@ describe("sessions of every project", () => {
       rows: [],
       events: {},
     });
+    // Events and Messages list the same runs, each named by its project.
+    const history = historyView(state, "stored-c");
+    expect(history).toEqual({
+      projects: all.projects,
+      filter: "stored-c",
+      runs: [{ record: { id: "r1", agent: "claude" }, project: "gamma" }],
+    });
+    // Every loaded project but the shown one, each run named by the project that holds it.
+    const others = otherProjectHistory(
+      {
+        projectViews: {
+          ...state.projectViews,
+          "runtime-b": {
+            runs: [run("b1"), run("rb", { relay: {} as NonNullable<DesktopRun["relay"]> })],
+            events: { b1: [event("b1")] },
+            detail: { liveIds: ["b1"] },
+          },
+        },
+      },
+      "runtime-a",
+    );
+    expect(others.runs.map((entry) => [entry.record.id, entry.projectId])).toEqual([
+      ["b1", "runtime-b"],
+    ]);
+    expect([others.liveIds, Object.keys(others.events)]).toEqual([["b1"], ["b1"]]);
+    expect(otherProjectHistory(undefined, null)).toEqual({ runs: [], liveIds: [], events: {} });
   });
 });
 

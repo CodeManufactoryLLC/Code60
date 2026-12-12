@@ -3,11 +3,14 @@ import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
-import { TranscriptNotice, type Transcripts } from "./transcripts.js";
+import { ProjectFilter } from "./plugins/index.js";
+import { type HistoryPageProps, type HistoryRun, TranscriptNotice } from "./transcripts.js";
 
 export interface MessageRow {
   id: string;
   at: string;
+  /** The folder name of the run's project; empty for a run of no known project. */
+  project: string;
   agent: string;
   session: string;
   kind: "Prompt" | "Message" | "Thought";
@@ -16,6 +19,7 @@ export interface MessageRow {
 
 const columns = [
   { key: "at", title: "Time", width: 160, filter: "date" },
+  { key: "project", title: "Project", width: 140 },
   { key: "agent", title: "Agent", width: 150 },
   { key: "session", title: "Session", width: 100 },
   { key: "kind", title: "Type", width: 110, filter: "category" },
@@ -28,7 +32,7 @@ const columns = [
 }[];
 
 export function messageRows(
-  runs: readonly { record: { id: string; agent: string } }[],
+  runs: readonly HistoryRun[],
   events: Readonly<Record<string, readonly RunEvent[]>>,
 ): MessageRow[] {
   const rows: MessageRow[] = [];
@@ -44,6 +48,7 @@ export function messageRows(
           open = {
             id: `${runId}:${index}`,
             at: event.at,
+            project: run.project ?? "",
             agent: run.record.agent,
             session: runId.slice(-6),
             kind,
@@ -58,6 +63,7 @@ export function messageRows(
         rows.push({
           id: `${runId}:${index}`,
           at: event.at,
+          project: run.project ?? "",
           agent: run.record.agent,
           session: runId.slice(-6),
           kind: "Prompt",
@@ -77,31 +83,31 @@ const display = (row: MessageRow, key: keyof MessageRow & string): string => {
 export function MessagesPage({
   runs,
   data,
-  directory,
+  projects,
+  filter,
   workspace,
   lines,
   density,
   fit,
   textStyles,
-}: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> & {
-  runs: readonly { record: { id: string; agent: string } }[];
-  data: Transcripts;
-  directory: string | null;
-  workspace: string;
-}) {
+  onFilter,
+}: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> & HistoryPageProps) {
   const rows = useMemo(() => messageRows(runs, data.events), [runs, data.events]);
+  const known = projects.length > 0;
+  const choose = <ProjectFilter projects={projects} value={filter} onChoose={onFilter} />;
   return (
     <main className="sessions" aria-label="Messages" data-heading-lines={lines.heading}>
-      {!directory && (
+      {!known && (
         <header className="table-controls">
           <PageTitle page="messages" className="table-title" />
         </header>
       )}
       <TranscriptNotice data={data} />
-      {directory && (
+      {known && (
         <DataTable
           tableId="messages"
           workspace={workspace}
+          pageActionBar={choose}
           rows={rows}
           columns={columns}
           display={display}
@@ -117,9 +123,7 @@ export function MessagesPage({
       )}
       {!rows.length && !data.pending && (
         <p className="configuration-empty muted">
-          {directory
-            ? "No chat messages available in this project."
-            : "Open a project to view its chat messages."}
+          {known ? "No chat messages available." : "Open a project to view its chat messages."}
         </p>
       )}
     </main>

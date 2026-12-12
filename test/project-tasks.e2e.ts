@@ -294,3 +294,45 @@ test("browser: Worktrees lists every loaded project's worktrees in one table", a
     await fixture.close();
   }
 });
+
+test("browser: Events and Messages filter every known project's history", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["history-one", "history-two"]) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo, { recursive: true });
+      await writeFile(join(repo, "README.md"), `# ${name}\n`);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "history-one");
+    await openProject(page, fixture.directory, "history-two");
+    for (const name of ["Events", "Messages"]) {
+      await page.getByRole("link", { name: "Code60", exact: true }).click();
+      await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+      await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+      await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+      const filter = page
+        .getByRole("tabpanel", { name, exact: true })
+        .getByLabel("Project", { exact: true });
+      await expect(filter.getByRole("option")).toHaveText([
+        "All projects",
+        "history-one",
+        "history-two",
+      ]);
+      if (name === "Events") {
+        // Every project's history by default; either project can be chosen.
+        await expect(filter).toHaveValue("");
+        await filter.selectOption({ label: "history-two" });
+      }
+      // Events and Messages share one filter.
+      await expect(filter.locator("option:checked")).toHaveText("history-two");
+    }
+  } finally {
+    await fixture.close();
+  }
+});
