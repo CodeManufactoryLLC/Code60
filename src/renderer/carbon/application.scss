@@ -1191,7 +1191,9 @@
     }
     // Service dots sit closer together than the backend dot's 2rem box, so four fit a narrow header.
     .service-status {
-      inline-size:1rem;
+      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
+      inline-size:1.5rem;
+      margin-inline-start:-.5rem;
       &[data-state='degraded'] { color:var(--cds-support-warning); }
       &[data-state='down'] { color:var(--cds-support-error); }
       &[data-state='idle'], &[data-state='unknown'] { color:var(--cds-border-strong-01); }
@@ -1202,7 +1204,15 @@
       }
     }
     // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
-    .backend-status + .service-status { margin-inline-start:-.5rem; }
+    .backend-status + .service-status { margin-inline-start:-.75rem; }
+    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
+    button.backend-status, button.service-status {
+      padding:0;
+      border:0;
+      background:none;
+      cursor:pointer;
+      &:focus-visible { outline:2px solid var(--cds-focus); outline-offset:-2px; }
+    }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
     .product-utilities .commands-icon {display:none;}
     .product-utilities .commands-kbd {
