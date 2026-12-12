@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROJECT_TASK_COLUMNS, type ProjectTask } from "../../../bridge/index.js";
+import {
+  FACTORY_COLUMN_IDS,
+  NEW_PROJECT_TASK_STATUS,
+  PROJECT_TASK_COLUMNS,
+  type ProjectTask,
+} from "../../../bridge/index.js";
 import {
   addTags,
   adjacentStatus,
   CARD_CONTROL_SELECTOR,
   cardClickOpens,
-  columnActions,
   columnName,
-  columnNameProblem,
   detailsTask,
   dropIndex,
   droppedTask,
@@ -46,7 +49,7 @@ const projectTask = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   ...overrides,
 });
 const identity = { projectId: uuid(90), databaseEpoch: 2 };
-const columns = DEFAULT_PROJECT_TASK_COLUMNS;
+const columns = PROJECT_TASK_COLUMNS;
 const byStatus = (tasks: readonly ProjectTask[]) => tasksByStatus(tasks, columns);
 
 describe("project task model", () => {
@@ -57,22 +60,28 @@ describe("project task model", () => {
       projectTask({ id: uuid(3), status: "done", position: 4 }),
     ];
     const grouped = byStatus(tasks);
-    expect(Object.keys(grouped)).toEqual(["backlog", "ready", "in-progress", "done"]);
+    expect(Object.keys(grouped)).toEqual([
+      "backlog",
+      "factory-spec",
+      "factory-queued",
+      "factory-building",
+      "factory-review",
+      "factory-deploying",
+      "factory-attention",
+      "done",
+    ]);
     expect(grouped.backlog?.map((task) => task.id)).toEqual([uuid(2), uuid(1)]);
-    expect(grouped.ready).toEqual([]);
+    expect(grouped["factory-spec"]).toEqual([]);
     expect(grouped.done).toHaveLength(1);
-    // Custom columns, and a task whose column is gone shows in the first column.
-    const custom = [
-      { id: uuid(70), name: "Todo" },
-      { id: "done", name: "Shipped" },
-    ];
-    const orphan = projectTask({ id: uuid(4), status: "ready", position: 9 });
-    const regrouped = tasksByStatus([...tasks, orphan], custom);
-    expect(Object.keys(regrouped)).toEqual([uuid(70), "done"]);
-    expect(regrouped[uuid(70)]?.map((task) => task.id)).toEqual([uuid(2), uuid(1), uuid(4)]);
+    // A task whose column is not among those given shows in the first column.
+    const some = [columns[0], columns[7]].filter((column) => column !== undefined);
+    const orphan = projectTask({ id: uuid(4), status: "factory-spec", position: 9 });
+    const regrouped = tasksByStatus([...tasks, orphan], some);
+    expect(Object.keys(regrouped)).toEqual(["backlog", "done"]);
+    expect(regrouped.backlog?.map((task) => task.id)).toEqual([uuid(2), uuid(1), uuid(4)]);
     expect(regrouped.done?.map((task) => task.id)).toEqual([uuid(3)]);
-    expect(columnName(custom, "done")).toBe("Shipped");
-    expect(columnName(custom, "gone")).toBe("gone");
+    expect(columnName(columns, "factory-review")).toBe("In review");
+    expect(columnName(some, "factory-spec")).toBe("factory-spec");
   });
 
   it("places tasks optimistically at an exact index and renumbers both columns", () => {
@@ -98,7 +107,9 @@ describe("project task model", () => {
     expect(order(across, "backlog")).toEqual(["A0", "C1"]);
     expect(order(across, "done")).toEqual(["D0", "B1"]);
     // Past the end lands at the end; untouched tasks keep their objects; unknown ids change nothing.
-    expect(order(optimisticPlace(tasks, columns, uuid(1), "ready", 9), "ready")).toEqual(["A0"]);
+    expect(
+      order(optimisticPlace(tasks, columns, uuid(1), "factory-spec", 9), "factory-spec"),
+    ).toEqual(["A0"]);
     expect(optimisticPlace(tasks, columns, uuid(2), "done", 0)[3]).toEqual({
       ...tasks[3],
       position: 1,
@@ -127,25 +138,30 @@ describe("project task model", () => {
   });
 
   it("validates drafts and builds create and edit requests", () => {
-    expect(emptyTaskDraft()).toEqual({ name: "", description: "", status: "backlog", tags: [] });
-    expect(emptyTaskDraft("ready").status).toBe("ready");
+    // A draft has no column: new tasks start in Backlog and edits never move a task.
+    expect(emptyTaskDraft()).toEqual({ name: "", description: "", tags: [] });
+    expect(emptyTaskDraft()).not.toHaveProperty("status");
+    expect(NEW_PROJECT_TASK_STATUS).toBe(columns[0]?.id);
     expect(taskDraftProblems(emptyTaskDraft())).toEqual({ name: "Enter a single-line name" });
     expect(
       taskDraftProblems({
         name: "Ok",
         description: "x".repeat(10_001),
-        status: "done",
         tags: ["a", "A"],
       }),
     ).toEqual({
       description: "Use at most 10,000 characters",
       tags: "Each tag can be added once",
     });
-    const task = projectTask({ revision: 3, description: "Body", tags: ["ui"] });
+    const task = projectTask({
+      revision: 3,
+      description: "Body",
+      tags: ["ui"],
+      status: "factory-review",
+    });
     expect(taskDraft(task)).toEqual({
       name: "Write docs",
       description: "Body",
-      status: "backlog",
       tags: ["ui"],
     });
     expect(taskDraft(task).tags).not.toBe(task.tags);
@@ -153,13 +169,17 @@ describe("project task model", () => {
       ...identity,
       name: "Write docs",
       description: "Body",
-      status: "backlog",
       tags: ["ui"],
     });
-    expect(taskSaveRequest(taskDraft(task), identity, task)).toMatchObject({
+    expect(taskSaveRequest(taskDraft(task), identity, task)).toEqual({
+      ...identity,
+      name: "Write docs",
+      description: "Body",
+      tags: ["ui"],
       id: task.id,
       revision: 3,
     });
+    expect(taskSaveRequest(taskDraft(task), identity, task)).not.toHaveProperty("status");
   });
 
   it("adds typed tags once each and keeps what can't be added in the field", () => {
@@ -185,40 +205,6 @@ describe("project task model", () => {
     const colors = new Set(["alpha", "beta", "gamma", "delta", "omega", "zeta"].map(tagColor));
     expect(colors.size).toBeGreaterThan(1);
     expect(colors.has("red" as never)).toBe(false);
-  });
-
-  it("checks column names and builds column actions", () => {
-    expect(columnNameProblem("Review", columns)).toBeUndefined();
-    expect(columnNameProblem(" ", columns)).toBe("Enter a single-line name");
-    expect(columnNameProblem("x".repeat(41), columns)).toBe("Use at most 40 characters");
-    expect(columnNameProblem("done", columns)).toBe("Another column has this name");
-    expect(columnNameProblem("Done", columns, "done")).toBeUndefined();
-    const calls: string[] = [];
-    const handlers = {
-      rename: (column: { name: string }) => calls.push(`rename ${column.name}`),
-      place: (column: { name: string }, index: number) =>
-        calls.push(`place ${column.name} ${index}`),
-      remove: (column: { name: string }) => calls.push(`remove ${column.name}`),
-    };
-    const ready = columns[1];
-    if (!ready) throw new Error("Missing column");
-    const actions = columnActions(ready, columns, false, handlers);
-    expect(actions.map((group) => group.map((action) => action.label))).toEqual([
-      ["Rename"],
-      ["Move left", "Move right"],
-      ["Delete"],
-    ]);
-    for (const action of actions.flat()) action.run();
-    expect(calls).toEqual(["rename Ready", "place Ready 0", "place Ready 2", "remove Ready"]);
-    const disabled = (column = ready, list = columns, busy = false) =>
-      columnActions(column, list, busy, handlers)
-        .flat()
-        .filter((action) => action.disabled)
-        .map((action) => action.label);
-    expect(disabled(columns[0])).toEqual(["Move left"]);
-    expect(disabled(columns[3])).toEqual(["Move right"]);
-    expect(disabled(ready, [ready])).toEqual(["Move left", "Move right", "Delete"]);
-    expect(disabled(ready, columns, true)).toHaveLength(4);
   });
 
   it("remembers the view choice and tolerates unavailable storage", () => {
@@ -248,9 +234,18 @@ describe("project task model", () => {
 
   it("groups Edit, reorders on the board, moves to each other status, then Delete", () => {
     const column = [1, 2].map((n) =>
-      projectTask({ id: uuid(n), status: "ready", position: n - 1 }),
+      projectTask({ id: uuid(n), status: "factory-spec", position: n - 1 }),
     );
     const [first] = column as [ProjectTask];
+    const moves = [
+      "Move to Backlog",
+      "Move to Queued",
+      "Move to Building",
+      "Move to In review",
+      "Move to Deploying",
+      "Move to Needs attention",
+      "Move to Done",
+    ];
     const labels = (groups: { label: string; disabled?: boolean }[][]) =>
       groups.map((group) =>
         group.map((item) => (item.disabled ? `${item.label} (disabled)` : item.label)),
@@ -258,25 +253,18 @@ describe("project task model", () => {
     expect(labels(taskMenuItems(first, columns, column))).toEqual([
       ["Edit"],
       ["Move up (disabled)", "Move down", "Move to top (disabled)", "Move to bottom"],
-      ["Move to Backlog", "Move to In-Progress", "Move to Done"],
+      moves,
       ["Delete"],
     ]);
     // The list has no reorder group.
-    expect(labels(taskMenuItems(first, columns))).toEqual([
-      ["Edit"],
-      ["Move to Backlog", "Move to In-Progress", "Move to Done"],
-      ["Delete"],
-    ]);
-    // Custom column names label the moves.
-    expect(
-      labels(taskMenuItems(first, [...columns.slice(0, 2), { id: uuid(70), name: "Review" }])),
-    ).toEqual([["Edit"], ["Move to Backlog", "Move to Review"], ["Delete"]]);
+    expect(labels(taskMenuItems(first, columns))).toEqual([["Edit"], moves, ["Delete"]]);
     expect(adjacentStatus(columns, "backlog", -1)).toBeUndefined();
-    expect(adjacentStatus(columns, "backlog", 1)).toBe("ready");
+    expect(adjacentStatus(columns, "backlog", 1)).toBe("factory-spec");
+    expect(adjacentStatus(columns, "factory-attention", 1)).toBe("done");
     expect(adjacentStatus(columns, "done", 1)).toBeUndefined();
-    expect(adjacentStatus(columns, "gone", 1)).toBeUndefined();
-    expect(placeAnnouncement({ name: "Docs" }, 1, 5, "Ready")).toBe(
-      "Moved Docs to position 2 of 5 in Ready.",
+    expect(adjacentStatus(columns.slice(0, 1), "done", -1)).toBeUndefined();
+    expect(placeAnnouncement({ name: "Docs" }, 1, 5, "Spec")).toBe(
+      "Moved Docs to position 2 of 5 in Spec.",
     );
   });
 
@@ -291,17 +279,17 @@ describe("project task model", () => {
 describe("project task board input", () => {
   it("maps Alt+Up and Alt+Down to reorders and Alt+Left and Alt+Right to column tops", () => {
     const column = [1, 2].map((n) =>
-      projectTask({ id: uuid(n), status: "ready", position: n - 1 }),
+      projectTask({ id: uuid(n), status: "factory-spec", position: n - 1 }),
     );
     const [first, last] = column as [ProjectTask, ProjectTask];
     const key = (task: ProjectTask, name: string, altKey = true) =>
       keyboardPlace(column, task, { altKey, key: name }, columns);
-    expect(key(last, "ArrowUp")).toEqual({ status: "ready", index: 0 });
-    expect(key(first, "ArrowDown")).toEqual({ status: "ready", index: 1 });
+    expect(key(last, "ArrowUp")).toEqual({ status: "factory-spec", index: 0 });
+    expect(key(first, "ArrowDown")).toEqual({ status: "factory-spec", index: 1 });
     expect(key(first, "ArrowUp")).toBeUndefined();
     expect(key(last, "ArrowDown")).toBeUndefined();
     expect(key(last, "ArrowLeft")).toEqual({ status: "backlog", index: 0 });
-    expect(key(first, "ArrowRight")).toEqual({ status: "in-progress", index: 0 });
+    expect(key(first, "ArrowRight")).toEqual({ status: "factory-queued", index: 0 });
     const done = projectTask({ status: "done" });
     expect(
       keyboardPlace([done], done, { altKey: true, key: "ArrowRight" }, columns),
@@ -334,7 +322,7 @@ describe("project task board input", () => {
     expect(placeholderSlot(column, "backlog", at("backlog", 1), other)).toBe(1);
     expect(placeholderSlot(column, "backlog", at("backlog", 9), other)).toBe(3);
     expect(placeholderSlot(column, "backlog", at("backlog", 0), undefined)).toBe(0);
-    expect(placeholderSlot(column, "ready", at("backlog", 0), other)).toBeUndefined();
+    expect(placeholderSlot(column, "factory-spec", at("backlog", 0), other)).toBeUndefined();
     expect(placeholderSlot(column, "backlog", undefined, other)).toBeUndefined();
     // Its own column: indexes skip the dragged card, which stays rendered.
     expect(placeholderSlot(column, "backlog", at("backlog", 0), middle)).toBe(0);
@@ -387,9 +375,17 @@ describe("project task board input", () => {
       "close",
       "place backlog 1",
       "close",
-      "place ready 0",
+      "place factory-spec 0",
       "close",
-      "place in-progress 0",
+      "place factory-queued 0",
+      "close",
+      "place factory-building 0",
+      "close",
+      "place factory-review 0",
+      "close",
+      "place factory-deploying 0",
+      "close",
+      "place factory-attention 0",
       "close",
       "place done 0",
       "close",
@@ -399,7 +395,8 @@ describe("project task board input", () => {
     expect(flat.at(-1)).toMatchObject({ label: "Delete", danger: true });
     expect(flat[0]).not.toHaveProperty("danger");
     expect(flat[0]).not.toHaveProperty("places");
-    expect(flat.filter((action) => action.places)).toHaveLength(7);
+    // Four reorders and a move to each of the seven other columns.
+    expect(flat.filter((action) => action.places)).toHaveLength(11);
     expect(flat.filter((action) => action.disabled).map((action) => action.label)).toEqual([
       "Move up",
       "Move to top",
@@ -415,26 +412,24 @@ describe("project task board input", () => {
 });
 
 describe("Factory columns on the board", () => {
-  const board = [
-    ...columns,
-    { id: "factory-spec", name: "Spec" },
-    { id: "factory-queued", name: "Queued" },
-    { id: "factory-building", name: "Building" },
-  ];
-  const locked = ["factory-spec", "factory-queued", "factory-building"];
+  const board = columns;
+  const locked = FACTORY_COLUMN_IDS;
   const labels = (task: ProjectTask) =>
     taskMenuItems(task, board, undefined, locked).map((group) =>
       group.map((item) => (item.disabled ? `${item.label} (disabled)` : item.label)),
     );
 
   it("offers Write spec and no move into a column only the Factory fills", () => {
-    expect(labels(projectTask())).toEqual([
-      ["Edit", "Write spec"],
-      ["Move to Ready", "Move to In-Progress", "Move to Done"],
-      ["Delete"],
+    expect(labels(projectTask())).toEqual([["Edit", "Write spec"], ["Move to Done"], ["Delete"]]);
+    // Out of a Factory column a task can go back to Backlog or on to Done only.
+    expect(labels(projectTask({ status: "factory-review" }))[1]).toEqual([
+      "Move to Backlog",
+      "Move to Done",
     ]);
-    // A task whose spec is in progress can be sent again; one being built cannot.
+    // A task whose spec is in progress, or that needs attention, can be sent again; one being
+    // built cannot.
     expect(labels(projectTask({ status: "factory-queued" }))[0]).toEqual(["Edit", "Write spec"]);
+    expect(labels(projectTask({ status: "factory-attention" }))[0]).toEqual(["Edit", "Write spec"]);
     expect(labels(projectTask({ status: "factory-building" }))[0]).toEqual([
       "Edit",
       "Write spec (disabled)",
@@ -466,17 +461,5 @@ describe("Factory columns on the board", () => {
       ),
     )?.run();
     expect(calls).toEqual(["close", "spec Write docs"]);
-  });
-
-  it("lets a Factory column move but not be renamed or deleted", () => {
-    const handlers = { rename() {}, place() {}, remove() {} };
-    const spec = board[4];
-    if (!spec) throw new Error("Missing column");
-    expect(
-      columnActions(spec, board, false, handlers, true)
-        .flat()
-        .filter((action) => action.disabled)
-        .map((action) => action.label),
-    ).toEqual(["Rename", "Delete"]);
   });
 });

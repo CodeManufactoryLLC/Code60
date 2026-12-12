@@ -4,25 +4,21 @@ import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
   type DeleteProjectTask,
-  type DeleteProjectTaskColumn,
   type ParsedSaveProjectTask,
   type PlaceProjectTask,
-  type PlaceProjectTaskColumn,
+  PROJECT_TASK_COLUMNS,
   type ProjectTaskBoard,
   type ProjectTaskIdentity,
-  type SaveProjectTaskColumn,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
 import { type ProjectTaskStore, projectTaskStore } from "./store.js";
 
-const taskCount = (count: number) => (count === 1 ? "1 task" : `${count} tasks`);
-
-/** Names the columns a person cannot change or fill, such as a Factory's (KB-ARCH-019). */
+/** Names the columns a person cannot fill, such as a Factory's (KB-ARCH-019). */
 export interface ProjectTaskGuard {
   locked(project: string): readonly string[];
 }
 
-/** Human-only per-project tasks and columns in the connected database, keyed by project path. */
+/** Human-only per-project tasks in the connected database, keyed by project path. */
 export class HostProjectTasks {
   constructor(
     private readonly ports: PluginHostPorts,
@@ -59,25 +55,18 @@ export class HostProjectTasks {
     return { boards, omitted };
   }
 
+  /** Creates a task at the top of Backlog, or edits one; a task changes column only by `place`. */
   save(request: ParsedSaveProjectTask): Promise<ProjectTaskBoard> {
     return this.mutate(request, (tasks, project, at) => {
-      const fields = {
-        name: request.name,
-        description: request.description,
-        status: request.status,
-        tags: request.tags,
-      };
-      if (request.id === undefined || request.revision === undefined) {
-        this.assertOpen(tasks, project, request.status);
+      const fields = { name: request.name, description: request.description, tags: request.tags };
+      if (request.id === undefined || request.revision === undefined)
         tasks.createProjectTask(project, { id: randomUUID(), ...fields }, at);
-      } else {
-        this.assertOpen(tasks, project, request.status, request.id);
+      else
         tasks.updateProjectTask(
           project,
           { id: request.id, revision: request.revision, ...fields },
           at,
         );
-      }
     });
   }
 
@@ -118,57 +107,15 @@ export class HostProjectTasks {
     });
   }
 
-  /** Adds a column at the end of the board, or renames one. */
-  saveColumn(request: SaveProjectTaskColumn): Promise<ProjectTaskBoard> {
-    return this.mutate(request, (tasks, project) => {
-      if (request.id === undefined)
-        tasks.createProjectColumn(project, { id: randomUUID(), name: request.name });
-      else {
-        this.assertOwn(project, request.id, "rename");
-        tasks.renameProjectColumn(project, request.id, request.name);
-      }
-    });
-  }
-
-  placeColumn(request: PlaceProjectTaskColumn): Promise<ProjectTaskBoard> {
-    return this.mutate(request, (tasks, project) =>
-      tasks.placeProjectColumn(project, request.id, request.index),
-    );
-  }
-
-  /** Confirms first, naming where the column's tasks go. */
-  deleteColumn(request: DeleteProjectTaskColumn): Promise<ProjectTaskBoard | null> {
-    return this.ports.write(request.databaseEpoch, async () => {
-      const tasks = this.tasks();
-      const project = this.ports.project(request);
-      const column = tasks.projectColumns(project).find((entry) => entry.id === request.id);
-      if (!column) throw new Error("This column no longer exists");
-      this.assertOwn(project, column.id, "delete");
-      const target = tasks.fallbackColumn(project, column.id);
-      if (!target) throw new Error("A project needs at least one column");
-      const count = tasks.projectTasks(project).filter((task) => task.status === column.id).length;
-      const message = count
-        ? `Delete "${column.name}"? Its ${taskCount(count)} will move to "${target.name}".`
-        : `Delete "${column.name}"?`;
-      if (!(await this.ports.confirm("delete-project-task-column", message))) return null;
-      const current = this.ports.project(request);
-      tasks.deleteProjectColumn(current, column.id, this.ports.now());
-      return this.published(tasks, current);
-    });
-  }
-
   private tasks(): ProjectTaskStore {
     return projectTaskStore(this.ports.storage());
   }
 
   private board(tasks: ProjectTaskStore, project: string): ProjectTaskBoard {
-    const columns = tasks.projectColumns(project);
-    const locked = this.locked(project).filter((id) => columns.some((column) => column.id === id));
-    return {
-      columns,
-      tasks: tasks.projectTasks(project),
-      ...(locked.length ? { locked } : {}),
-    };
+    const locked = PROJECT_TASK_COLUMNS.map((column) => column.id).filter((id) =>
+      this.locked(project).includes(id),
+    );
+    return { tasks: tasks.projectTasks(project), ...(locked.length ? { locked } : {}) };
   }
 
   private locked(project: string): readonly string[] {
@@ -185,17 +132,10 @@ export class HostProjectTasks {
     if (!this.locked(project).includes(status)) return;
     const saved = taskId && tasks.projectTasks(project).find((task) => task.id === taskId);
     if (saved && saved.status === status) return;
-    const name = tasks.projectColumns(project).find((column) => column.id === status)?.name;
+    const name = PROJECT_TASK_COLUMNS.find((column) => column.id === status)?.name;
     throw new Error(
       `Only the Factory moves tasks into ${name ?? "this column"}. Use Write spec on the task instead.`,
     );
-  }
-
-  private assertOwn(project: string, column: string, action: "rename" | "delete"): void {
-    if (this.locked(project).includes(column))
-      throw new Error(
-        `The Factory uses this column. Turn the Factory off for this project to ${action} it.`,
-      );
   }
 
   private mutate(

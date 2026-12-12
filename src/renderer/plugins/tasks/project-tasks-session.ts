@@ -2,18 +2,14 @@ import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
   type ApplicationClient,
-  DEFAULT_PROJECT_TASK_COLUMNS,
   type DeleteProjectTask,
-  type DeleteProjectTaskColumn,
   type PlaceProjectTask,
-  type PlaceProjectTaskColumn,
+  PROJECT_TASK_COLUMNS,
   type ProjectTask,
   type ProjectTaskBoard,
-  type ProjectTaskColumn,
   type ProjectTaskIdentity,
   type ProjectTaskStatus,
   type SaveProjectTask,
-  type SaveProjectTaskColumn,
 } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import {
@@ -37,10 +33,6 @@ export interface ProjectTasksApi {
   placeProjectTask(request: PlaceProjectTask): Promise<ProjectTaskBoard>;
   /** Asks for confirmation; null when declined. */
   deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTaskBoard | null>;
-  saveProjectTaskColumn(request: SaveProjectTaskColumn): Promise<ProjectTaskBoard>;
-  placeProjectTaskColumn(request: PlaceProjectTaskColumn): Promise<ProjectTaskBoard>;
-  /** Asks for confirmation; null when declined. */
-  deleteProjectTaskColumn(request: DeleteProjectTaskColumn): Promise<ProjectTaskBoard | null>;
 }
 
 const adapters = new WeakMap<object, ProjectTasksApi>();
@@ -55,9 +47,6 @@ export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): 
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
       placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
       deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
-      saveProjectTaskColumn: (request) => client.pluginCall("tasks", "saveColumn", request),
-      placeProjectTaskColumn: (request) => client.pluginCall("tasks", "placeColumn", request),
-      deleteProjectTaskColumn: (request) => client.pluginCall("tasks", "deleteColumn", request),
     };
     adapters.set(client, api);
   }
@@ -70,18 +59,14 @@ const failureText = (failure: string, cause: unknown) =>
 const identityKey = (identity: ProjectTaskIdentity) =>
   `${identity.projectId ?? ""}:${identity.databaseEpoch ?? ""}`;
 
-const defaultColumns = (): ProjectTaskColumn[] =>
-  DEFAULT_PROJECT_TASK_COLUMNS.map((column) => ({ ...column }));
-
 /**
- * Owns one Projects page's columns, task list and requests. A result is applied only while the
+ * Owns one Projects page's task list and requests. A result is applied only while the
  * page still shows the project and database instance it was requested for.
  */
 export class ProjectTasksSession {
-  columns: ProjectTaskColumn[] = defaultColumns();
   tasks: ProjectTask[] = [];
   /** Columns only the project's Factory fills; empty when it is off. */
-  locked: readonly string[] = [];
+  locked: readonly ProjectTaskStatus[] = [];
   loaded = false;
   busy = false;
   error = "";
@@ -106,7 +91,6 @@ export class ProjectTasksSession {
     if (key === this.key) return;
     this.key = key;
     this.generation++;
-    this.columns = defaultColumns();
     this.tasks = [];
     this.locked = [];
     this.loaded = false;
@@ -166,7 +150,7 @@ export class ProjectTasksSession {
       this.busy ||
       identityKey(identity) !== this.key ||
       samePlace(
-        columnTasks(tasksByStatus(this.tasks, this.columns), live.status),
+        columnTasks(tasksByStatus(this.tasks, PROJECT_TASK_COLUMNS), live.status),
         live,
         status,
         index,
@@ -174,7 +158,7 @@ export class ProjectTasksSession {
     )
       return false;
     const previous = this.board();
-    this.tasks = optimisticPlace(previous.tasks, this.columns, live.id, status, index);
+    this.tasks = optimisticPlace(previous.tasks, PROJECT_TASK_COLUMNS, live.id, status, index);
     const placed = await this.mutate(
       identity,
       "Could not move task.",
@@ -189,14 +173,14 @@ export class ProjectTasksSession {
       previous,
     );
     if (placed) {
-      const column = columnTasks(tasksByStatus(this.tasks, this.columns), status);
+      const column = columnTasks(tasksByStatus(this.tasks, PROJECT_TASK_COLUMNS), status);
       const position = columnIndex(column, live);
       if (position >= 0) {
         this.announcement = placeAnnouncement(
           live,
           position,
           column.length,
-          columnName(this.columns, status),
+          columnName(PROJECT_TASK_COLUMNS, status),
         );
         this.publish();
       }
@@ -207,47 +191,6 @@ export class ProjectTasksSession {
   remove(identity: ProjectTaskIdentity, task: ProjectTask): Promise<boolean> {
     return this.mutate(identity, "Could not delete task.", () =>
       this.api.deleteProjectTask({ ...identity, id: task.id }),
-    );
-  }
-
-  /** Adds a column at the end (no column given) or renames one; true when saved. */
-  saveColumn(identity: ProjectTaskIdentity, name: string, column?: ProjectTaskColumn) {
-    return this.mutate(
-      identity,
-      column ? "Could not rename column." : "Could not add column.",
-      () =>
-        this.api.saveProjectTaskColumn({
-          ...identity,
-          name: name.trim(),
-          ...(column ? { id: column.id } : {}),
-        }),
-    );
-  }
-
-  /** Moves a column to `index`, showing the new order at once and restoring it on failure. */
-  placeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn, index: number) {
-    if (this.busy || identityKey(identity) !== this.key) return Promise.resolve(false);
-    const previous = this.board();
-    const others = this.columns.filter((entry) => entry.id !== column.id);
-    const position = Math.min(Math.max(0, index), others.length);
-    this.columns = others.toSpliced(position, 0, column);
-    return this.mutate(
-      identity,
-      "Could not move column.",
-      () => this.api.placeProjectTaskColumn({ ...identity, id: column.id, index: position }),
-      previous,
-    ).then((placed) => {
-      if (placed) {
-        this.announcement = `Moved column ${column.name} to position ${position + 1} of ${this.columns.length}.`;
-        this.publish();
-      }
-      return placed;
-    });
-  }
-
-  removeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn): Promise<boolean> {
-    return this.mutate(identity, "Could not delete column.", () =>
-      this.api.deleteProjectTaskColumn({ ...identity, id: column.id }),
     );
   }
 
@@ -278,14 +221,12 @@ export class ProjectTasksSession {
 
   private board(): ProjectTaskBoard {
     return {
-      columns: this.columns,
       tasks: this.tasks,
       ...(this.locked.length ? { locked: [...this.locked] } : {}),
     };
   }
 
   private apply(board: ProjectTaskBoard): void {
-    this.columns = board.columns;
     this.tasks = board.tasks;
     this.locked = board.locked ?? [];
   }

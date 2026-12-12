@@ -1,7 +1,7 @@
 import { Tag } from "@carbon/react";
 import { type CSSProperties, Fragment, useEffect, useId, useRef, useState } from "react";
 import type { ProjectTask, ProjectTaskColumn, ProjectTaskStatus } from "../../../bridge/index.js";
-import { Button as AppButton, DropdownMenu, Icon } from "../../kit.js";
+import { DropdownMenu } from "../../kit.js";
 import {
   CARD_CONTROL_SELECTOR,
   type CardRect,
@@ -42,10 +42,9 @@ const cardRects = (column: HTMLElement): CardRect[] =>
   });
 
 /**
- * The project's columns, then New column. A card opens its details on click or Enter. Cards
- * move to an exact position by drag and drop, Alt+Arrow keys while the card or its More
- * actions button has focus, or the More actions menu, which also edits and deletes. Each
- * column's More actions renames, moves or deletes it.
+ * The board's fixed columns. A card opens its details on click or Enter. Cards move to an exact
+ * position by drag and drop, Alt+Arrow keys while the card or its More actions button has focus,
+ * or the More actions menu, which also edits and deletes.
  */
 export function ProjectTaskBoard({
   columns,
@@ -53,9 +52,6 @@ export function ProjectTaskBoard({
   active,
   busy,
   actions,
-  columnActions,
-  addColumnDisabled,
-  onAddColumn,
   onPlace,
   onOpen,
 }: {
@@ -65,9 +61,6 @@ export function ProjectTaskBoard({
   busy: boolean;
   /** Grouped menu actions for a card, given the cards of its column. */
   actions(task: ProjectTask, column: readonly ProjectTask[]): readonly (readonly TaskAction[])[];
-  columnActions(column: ProjectTaskColumn): readonly (readonly TaskAction[])[];
-  addColumnDisabled: boolean;
-  onAddColumn(): void;
   onPlace(task: ProjectTask, status: ProjectTaskStatus, index: number): void;
   /** `keyboard` is true after Enter, so the panel can take focus. */
   onOpen(task: ProjectTask, keyboard: boolean): void;
@@ -151,13 +144,6 @@ export function ProjectTaskBoard({
               <h2 id={heading} className="project-task-column-title">
                 {column.name} <span className="project-task-count">({entries.length})</span>
               </h2>
-              <DropdownMenu
-                iconOnly
-                label={`More actions for column ${column.name}`}
-                active={active}
-                disabled={busy}
-                groups={columnActions(column)}
-              />
             </div>
             {entries.length || slot !== undefined ? (
               <ul className="project-task-cards">
@@ -245,17 +231,6 @@ export function ProjectTaskBoard({
           </section>
         );
       })}
-      <div className="project-task-column-add">
-        <AppButton
-          type="button"
-          variant="quiet"
-          disabled={busy || addColumnDisabled}
-          onClick={onAddColumn}
-        >
-          <Icon name="add" />
-          New column
-        </AppButton>
-      </div>
     </div>
   );
 }

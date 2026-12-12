@@ -85,7 +85,6 @@ function host(saved: Record<string, boolean> = { factory: true }) {
       ...identity,
       name,
       description,
-      status: "backlog",
       tags: [],
     });
     return taskNamed(saved, name);
@@ -191,31 +190,16 @@ describe("Factory", () => {
 
     const on = await turnOn();
     expect(on).toEqual({ enabled: true, revision: 1, settings, items: [] });
-    const after = await board();
-    // The six columns sit in order before Done and belong to the Factory.
-    expect(after.columns.map((column) => column.id)).toEqual([
-      "backlog",
-      "ready",
-      "in-progress",
-      ...FACTORY_COLUMN_IDS,
-      "done",
-    ]);
-    expect(after.locked).toEqual([...FACTORY_COLUMN_IDS]);
+    // Every board already has the Factory's columns; turning it on only locks them.
+    expect((await board()).locked).toEqual([...FACTORY_COLUMN_IDS]);
   });
 
-  it("refuses a stale switch and a board with no room, and stays off", async () => {
-    const { plugins, factory, board, turnOn } = host();
+  it("refuses a stale switch and stays off", async () => {
+    const { plugins, factory } = host();
     await expect(
       plugins.invoke("factory", "setEnabled", { ...identity, enabled: true, revision: 3 }),
     ).rejects.toThrow("The Factory changed. Reload and try again.");
-
-    for (const name of ["One", "Two", "Three", "Four"])
-      await plugins.invoke("tasks", "saveColumn", { ...identity, name });
-    await expect(turnOn()).rejects.toThrow(
-      "The Factory adds 6 columns and the board has room for 4. Delete 2 columns first.",
-    );
     expect((await factory()).enabled).toBe(false);
-    expect((await board()).columns).toHaveLength(8);
   });
 
   it("keeps people out of its columns while it is on", async () => {
@@ -223,13 +207,13 @@ describe("Factory", () => {
     await turnOn();
     const task = await addTask("Inbox alerts");
 
-    await expect(
-      plugins.invoke("tasks", "save", {
-        ...identity,
-        name: "Skip the spec",
-        status: "factory-queued",
-      }),
-    ).rejects.toThrow("Only the Factory moves tasks into Queued. Use Write spec on the task");
+    // A new task always starts in Backlog, so only a move could reach a Factory column.
+    expect(
+      taskNamed(
+        await plugins.invoke("tasks", "save", { ...identity, name: "Skip the spec" }),
+        "Skip the spec",
+      ).status,
+    ).toBe("backlog");
     await expect(
       plugins.invoke("tasks", "place", {
         ...identity,
@@ -238,24 +222,18 @@ describe("Factory", () => {
         status: "factory-queued",
         index: 0,
       }),
-    ).rejects.toThrow("Only the Factory moves tasks into Queued");
+    ).rejects.toThrow("Only the Factory moves tasks into Queued. Use Write spec on the task");
     await expect(
-      plugins.invoke("tasks", "save", {
+      plugins.invoke("tasks", "place", {
         ...identity,
         id: task.id,
         revision: task.revision,
-        name: task.name,
         status: "factory-building",
+        index: 0,
       }),
     ).rejects.toThrow("Only the Factory moves tasks into Building");
-    await expect(
-      plugins.invoke("tasks", "saveColumn", { ...identity, id: "factory-spec", name: "Mine" }),
-    ).rejects.toThrow("Turn the Factory off for this project to rename it.");
-    await expect(
-      plugins.invoke("tasks", "deleteColumn", { ...identity, id: "factory-spec" }),
-    ).rejects.toThrow("Turn the Factory off for this project to delete it.");
 
-    // Off again, the columns are ordinary: a person can rename them and fill them.
+    // Off again, a person can move tasks into any column.
     await plugins.invoke("factory", "setEnabled", {
       ...identity,
       enabled: false,
@@ -270,7 +248,6 @@ describe("Factory", () => {
       index: 0,
     });
     expect(taskNamed(placed, "Inbox alerts").status).toBe("factory-queued");
-    await plugins.invoke("tasks", "saveColumn", { ...identity, id: "factory-spec", name: "Mine" });
   });
 
   it("writes a spec for a task once and moves the task to Spec", async () => {
@@ -306,7 +283,6 @@ describe("Factory", () => {
       id: inSpec.id,
       revision: inSpec.revision,
       name: "Inbox and alerts",
-      status: inSpec.status,
     });
     expect(taskNamed(renamed, "Inbox and alerts").status).toBe("factory-spec");
     await expect(

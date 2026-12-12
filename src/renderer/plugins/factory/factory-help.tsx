@@ -153,16 +153,12 @@ export function FactoryHelp() {
           </AccordionItem>
         ))}
         <AccordionItem title="Board columns">
+          <p>Six columns of every project's board belong to the Factory: {COLUMN_LIST}.</p>
           <p>
-            Turning the Factory on adds the columns {COLUMN_LIST} to the project's board. If the
-            columns already exist, the Factory uses them.
+            While the Factory is on, only the Factory can move a task into these columns. Moving a
+            task out of one of them stops the work of the Factory on that task.
           </p>
-          <p>
-            While the Factory is on, only the Factory moves tasks into these columns, and nobody can
-            rename or delete them. Moving a task out of one of these columns stops the work of the
-            Factory on that task.
-          </p>
-          <p>While the Factory is off, these columns work like any other column.</p>
+          <p>While the Factory is off, a person can move tasks into these columns.</p>
         </AccordionItem>
         <AccordionItem title="Branches and clean-up">
           <p>

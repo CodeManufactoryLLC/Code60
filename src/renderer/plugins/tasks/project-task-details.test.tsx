@@ -7,7 +7,7 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   id: "01900000-0000-4000-8000-000000000001",
   name: "Write docs",
   description: "First line\n\nsecond <b>line</b>",
-  status: "in-progress",
+  status: "factory-building",
   tags: [],
   position: 0,
   revision: 1,
@@ -17,7 +17,7 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
 });
 const details = (entry: ProjectTask) =>
   renderToStaticMarkup(
-    <ProjectTaskDetails task={entry} column="In-Progress" onEdit={vi.fn()} onClose={vi.fn()} />,
+    <ProjectTaskDetails task={entry} column="Building" onEdit={vi.fn()} onClose={vi.fn()} />,
   );
 
 describe("Project task details", () => {
@@ -27,7 +27,7 @@ describe("Project task details", () => {
     expect(label).toBeTruthy();
     expect(html).toContain(`id="${label}"`);
     expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>Write docs<\/h2>/);
-    expect(html).toContain("<dt>Column</dt><dd>In-Progress</dd>");
+    expect(html).toContain("<dt>Column</dt><dd>Building</dd>");
     // The column is a labelled field, not a tag; a task without tags says so.
     expect(html).not.toContain("cds--tag");
     expect(html).toContain(">No tags<");

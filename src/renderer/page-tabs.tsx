@@ -36,6 +36,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
 import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
+import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
@@ -78,17 +79,130 @@ export function escapeClosesNavigation(event: unknown, open: boolean | undefined
   return type === "keydown" && defaultPrevented !== true;
 }
 
-export function BackendStatus({ connected }: { connected: boolean }) {
+/** Where each header dot leads: the page that shows and controls that service. */
+export const statusDestinations = {
+  backend: "system-manager",
+  scheduler: "system-manager",
+  memory: "memory",
+  heartbeat: "heartbeat",
+} as const satisfies Record<"backend" | ServiceDot["id"], PageId | SettingsSectionId>;
+type StatusDestination = (typeof statusDestinations)[keyof typeof statusDestinations];
+
+/** The click handler for a status dot, or none while its page is switched off or unavailable. */
+export function statusOpener(
+  to: StatusDestination,
+  database: string | null,
+  actions: {
+    close(): void;
+    onSelect(id: PageId): void;
+    onSettingsSectionSelect(id: SettingsSectionId | null): void;
+  },
+): (() => void) | undefined {
+  if (!isSettingsSection(to) && !pageAvailable(to, database)) return undefined;
+  return () => {
+    actions.close();
+    if (isSettingsSection(to)) {
+      actions.onSettingsSectionSelect(to);
+      actions.onSelect("settings");
+    } else actions.onSelect(to);
+  };
+}
+
+function destinationLabel(id: StatusDestination): string {
+  return isSettingsSection(id) ? `${settingsLabels[id]} settings` : pageDefinitions[id].label;
+}
+
+/**
+ * A header status mark. With `open` it is a button that leads to the service's page; the status
+ * words stay in a live region inside it, so a change is announced without moving focus.
+ */
+function StatusMark({
+  className,
+  label,
+  open,
+  children,
+  ...data
+}: {
+  className: string;
+  label: string;
+  open?: { to: StatusDestination; go(): void } | undefined;
+  children: ReactNode;
+} & Record<`data-${string}`, string | boolean>) {
+  if (!open)
+    return (
+      <span role="status" className={className} data-tooltip={label} {...data}>
+        {children}
+        <span className="sr-only">{label}</span>
+      </span>
+    );
+  const action = `Open ${destinationLabel(open.to)}`;
+  // A summary that already ends its sentence needs no second full stop before the action.
+  const stop = /[.…]$/.test(label) ? "" : ".";
+  return (
+    <button
+      type="button"
+      className={className}
+      data-tooltip={`${label}${stop} ${action}.`}
+      onClick={open.go}
+      {...data}
+    >
+      {children}
+      <span role="status" className="sr-only">
+        {label}
+      </span>
+      <span className="sr-only">
+        {stop} {action}
+      </span>
+    </button>
+  );
+}
+
+export function BackendStatus({
+  connected,
+  onOpen,
+}: {
+  connected: boolean;
+  onOpen?: (() => void) | undefined;
+}) {
   const label = connected ? "Backend connected" : "Reconnecting to backend…";
   return (
-    <span role="status" className="backend-status" data-connected={connected} data-tooltip={label}>
+    <StatusMark
+      className="backend-status"
+      label={label}
+      open={onOpen && { to: statusDestinations.backend, go: onOpen }}
+      data-connected={connected}
+    >
       {connected ? (
         <span className="backend-status-dot" aria-hidden="true" />
       ) : (
         <Misuse size={20} aria-hidden="true" focusable="false" />
       )}
-      <span className="sr-only">{label}</span>
-    </span>
+    </StatusMark>
+  );
+}
+
+/** One background service beside the backend dot: a dot while it runs, a glyph once it is down. */
+export function ServiceStatus({
+  dot,
+  onOpen,
+}: {
+  dot: ServiceDot;
+  onOpen?: (() => void) | undefined;
+}) {
+  return (
+    <StatusMark
+      className="service-status"
+      label={`${dot.label}: ${dot.summary}`}
+      open={onOpen && { to: statusDestinations[dot.id], go: onOpen }}
+      data-service={dot.id}
+      data-state={dot.state}
+    >
+      {dot.state === "down" ? (
+        <Misuse size={16} aria-hidden="true" focusable="false" />
+      ) : (
+        <span className="service-status-dot" aria-hidden="true" />
+      )}
+    </StatusMark>
   );
 }
 
@@ -98,6 +212,7 @@ export function PageTabBar({
   commands,
   workspace,
   connected,
+  services = [],
   theme,
   onThemeChange,
   tabs,
@@ -119,6 +234,8 @@ export function PageTabBar({
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
   connected?: boolean | undefined;
+  /** Background services shown as dots after the backend connection. */
+  services?: readonly ServiceDot[] | undefined;
   theme: Theme;
   onThemeChange(theme: Theme): void;
   canGoBack?: boolean;
@@ -145,6 +262,8 @@ export function PageTabBar({
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
   const closeNavigation = () => setNavigationOpen(false);
+  const opens = (to: StatusDestination) =>
+    statusOpener(to, database, { close: closeNavigation, onSelect, onSettingsSectionSelect });
   // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
   const dismissNavigation = () => {
     closeNavigation();
@@ -201,7 +320,10 @@ export function PageTabBar({
         />
         {connected !== undefined && (
           <div className="product-header-center">
-            <BackendStatus connected={connected} />
+            <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
+            {services.map((dot) => (
+              <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
+            ))}
           </div>
         )}
         <div className="product-utilities">

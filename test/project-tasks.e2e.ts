@@ -17,12 +17,24 @@ const column = (page: Page, name: string) =>
   page.locator(".project-task-column").filter({
     has: page.locator(".project-task-column-title", { hasText: new RegExp(`^${name} \\(`) }),
   });
-async function columnMenu(page: Page, name: string, item: string) {
-  await page.getByRole("button", { name: `More actions for column ${name}`, exact: true }).click();
+/** Every board's fixed columns, in order, with the count each should show. */
+const titles = (counts: Partial<Record<string, number>> = {}) =>
+  [
+    "Backlog",
+    "Spec",
+    "Queued",
+    "Building",
+    "In review",
+    "Deploying",
+    "Needs attention",
+    "Done",
+  ].map((name) => `${name} (${counts[name] ?? 0})`);
+async function taskMenu(page: Page, task: string, item: string) {
+  await page.getByRole("button", { name: `More actions for ${task}`, exact: true }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-test("browser: Projects board adds, renames, moves and deletes columns and saves custom tags", async ({
+test("browser: Projects board has fixed columns, starts tasks in Backlog and saves custom tags", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -38,57 +50,16 @@ test("browser: Projects board adds, renames, moves and deletes columns and saves
     await openNavigation(page);
     await page.locator("#navigation-sidebar").getByRole("tab", { name: "Projects" }).click();
 
-    // A project starts with the four default columns, then New column.
-    await expect(columnTitles(page)).toHaveText([
-      "Backlog (0)",
-      "Ready (0)",
-      "In-Progress (0)",
-      "Done (0)",
-    ]);
+    // Every project has the same fixed columns, and none can be added or changed.
+    await expect(columnTitles(page)).toHaveText(titles());
+    await expect(page.getByRole("button", { name: "New column", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^More actions for column / })).toHaveCount(0);
 
-    // Add a column at the end; a taken name is refused before saving.
-    await page.getByRole("button", { name: "New column", exact: true }).click();
-    const columnDialog = page.getByRole("dialog", { name: "New column", exact: true });
-    const name = columnDialog.getByLabel("Name", { exact: true });
-    await name.fill("done");
-    await columnDialog.getByRole("button", { name: "Add column", exact: true }).click();
-    await expect(columnDialog.getByText("Another column has this name")).toBeVisible();
-    await name.fill("Review");
-    await columnDialog.getByRole("button", { name: "Add column", exact: true }).click();
-    await expect(columnDialog).toHaveCount(0);
-    await expect(columnTitles(page)).toHaveText([
-      "Backlog (0)",
-      "Ready (0)",
-      "In-Progress (0)",
-      "Done (0)",
-      "Review (0)",
-    ]);
-
-    // Rename it, then move it left of Done.
-    await columnMenu(page, "Review", "Rename");
-    const rename = page.getByRole("dialog", { name: "Rename column", exact: true });
-    await rename.getByLabel("Name", { exact: true }).fill("QA");
-    await rename.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(rename).toHaveCount(0);
-    await columnMenu(page, "QA", "Move left");
-    await expect(columnTitles(page)).toHaveText([
-      "Backlog (0)",
-      "Ready (0)",
-      "In-Progress (0)",
-      "QA (0)",
-      "Done (0)",
-    ]);
-    await page
-      .getByRole("button", { name: "More actions for column Backlog", exact: true })
-      .click();
-    await expect(page.getByRole("menuitem", { name: "Move left", exact: true })).toBeDisabled();
-    await page.keyboard.press("Escape");
-
-    // Create a task in the new column with tags added by Enter and by comma.
+    // Create a task with tags added by Enter and by comma; the editor has no Column field.
     await page.getByRole("button", { name: "New task", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New task", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Write docs");
-    await editor.getByLabel("Column", { exact: true }).selectOption({ label: "QA" });
+    await expect(editor.getByLabel("Column", { exact: true })).toHaveCount(0);
     const tags = editor.getByLabel("Tags", { exact: true });
     await tags.fill("UI");
     await tags.press("Enter");
@@ -106,40 +77,35 @@ test("browser: Projects board adds, renames, moves and deletes columns and saves
     await expect(tags).toHaveValue("");
     await editor.getByRole("button", { name: "Create task", exact: true }).click();
     await expect(editor).toHaveCount(0);
-    const card = column(page, "QA").locator(".project-task-card");
+
+    // A new task starts in Backlog.
+    await expect(columnTitles(page)).toHaveText(titles({ Backlog: 1 }));
+    const card = column(page, "Backlog").locator(".project-task-card");
     await expect(card).toHaveCount(1);
     await expect(card.getByRole("list", { name: "Tags" }).getByRole("listitem")).toHaveText([
       "UI",
       "needs review",
     ]);
-    await page.screenshot({ path: test.info().outputPath("project-board-custom.png") });
+    await page.screenshot({ path: test.info().outputPath("project-board-tags.png") });
 
-    // Columns and tags are saved in the database, so a reload keeps them.
+    // Moving is the only way to change a task's column.
+    await taskMenu(page, "Write docs", "Move to Done");
+    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
+
+    // Tasks and tags are saved in the database, so a reload keeps them.
     await page.reload();
-    await expect(columnTitles(page)).toHaveText([
-      "Backlog (0)",
-      "Ready (0)",
-      "In-Progress (0)",
-      "QA (1)",
-      "Done (0)",
-    ]);
-    await expect(column(page, "QA").getByText("needs review", { exact: true })).toBeVisible();
+    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
+    await expect(column(page, "Done").getByText("needs review", { exact: true })).toBeVisible();
 
-    // Deleting a column asks first and moves its tasks to the column before it.
-    await columnMenu(page, "QA", "Delete");
-    const confirm = page.getByRole("dialog", { name: "Delete column?", exact: true });
-    await expect(confirm).toContainText('Delete "QA"? Its 1 task will move to "In-Progress".');
-    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(columnTitles(page)).toHaveCount(5);
-    await columnMenu(page, "QA", "Delete");
-    await confirm.getByRole("button", { name: "Delete column", exact: true }).click();
-    await expect(columnTitles(page)).toHaveText([
-      "Backlog (0)",
-      "Ready (0)",
-      "In-Progress (1)",
-      "Done (0)",
-    ]);
-    await expect(column(page, "In-Progress").getByText("UI", { exact: true })).toBeVisible();
+    // Editing changes the task's fields but never its column.
+    await taskMenu(page, "Write docs", "Edit");
+    const edit = page.getByRole("dialog", { name: "Edit task", exact: true });
+    await expect(edit.getByLabel("Column", { exact: true })).toHaveCount(0);
+    await edit.getByLabel("Name", { exact: true }).fill("Write the docs");
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
+    await expect(column(page, "Done").getByText("Write the docs", { exact: true })).toBeVisible();
   } finally {
     await fixture.close();
   }

@@ -115,17 +115,18 @@ describe("HostPlugins", () => {
     expect(plugins.revisions()).toEqual({});
     const {
       tasks: [task],
-      columns,
-    } = await plugins.invoke("tasks", "save", {
-      ...identity,
+    } = await plugins.invoke("tasks", "save", { ...identity, name: "Write docs" });
+    expect(task).toMatchObject({
       name: "Write docs",
+      description: "",
       status: "backlog",
+      tags: [],
+      revision: 1,
     });
-    expect(task).toMatchObject({ name: "Write docs", description: "", tags: [], revision: 1 });
     expect(plugins.revisions()).toEqual({ tasks: 1 });
     // Once when the saved switches are read, once for the write.
     expect(changed).toHaveBeenCalledTimes(2);
-    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ columns, tasks: [task] });
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [task] });
     expect(plugins.revisions()).toEqual({ tasks: 1 });
   });
 
@@ -173,12 +174,6 @@ describe("HostPlugins", () => {
       [ids["/b"], ["Newer"]],
       [ids["/a"], ["Older"]],
     ]);
-    expect(all.boards[0]?.columns.map((column) => column.id)).toEqual([
-      "backlog",
-      "ready",
-      "in-progress",
-      "done",
-    ]);
     expect(assertDatabase).toHaveBeenCalledWith(1);
     await expect(plugins.invoke("tasks", "listAll", identity)).rejects.toThrow();
 
@@ -197,74 +192,44 @@ describe("HostPlugins", () => {
     expect(capped.omitted).toBe(2);
   });
 
-  it("adds, renames, moves and deletes columns, confirming deletes with where tasks go", async () => {
-    const messages: string[] = [];
-    let answer = true;
-    const { plugins } = host({
-      confirm: async (_id, message) => {
-        messages.push(message);
-        return answer;
-      },
-    });
-    const added = await plugins.invoke("tasks", "saveColumn", { ...identity, name: "Review" });
-    const review = added.columns.at(-1);
-    if (!review) throw new Error("Column was not added");
-    expect(added.columns.map((column) => column.name)).toEqual([
-      "Backlog",
-      "Ready",
-      "In-Progress",
-      "Done",
-      "Review",
-    ]);
-    await plugins.invoke("tasks", "saveColumn", { ...identity, id: review.id, name: "QA" });
-    const moved = await plugins.invoke("tasks", "placeColumn", {
+  it("starts every new task in Backlog and changes its column only by a move", async () => {
+    const { plugins } = host();
+    const created = await plugins.invoke("tasks", "save", { ...identity, name: "Check" });
+    const task = created.tasks[0];
+    if (!task) throw new Error("Task was not created");
+    expect(task).toMatchObject({ status: "backlog", position: 0 });
+    const placed = await plugins.invoke("tasks", "place", {
       ...identity,
-      id: review.id,
+      id: task.id,
+      revision: task.revision,
+      status: "done",
       index: 0,
     });
-    expect(moved.columns.map((column) => column.name)).toEqual([
-      "QA",
-      "Backlog",
-      "Ready",
-      "In-Progress",
-      "Done",
-    ]);
-    await plugins.invoke("tasks", "save", {
+    const done = placed.tasks[0];
+    if (!done) throw new Error("Task was not moved");
+    const edited = await plugins.invoke("tasks", "save", {
       ...identity,
-      name: "Check",
-      status: review.id,
+      id: done.id,
+      revision: done.revision,
+      name: "Checked",
       tags: ["ui"],
     });
-    answer = false;
-    expect(
-      await plugins.invoke("tasks", "deleteColumn", { ...identity, id: review.id }),
-    ).toBeNull();
-    answer = true;
-    const deleted = await plugins.invoke("tasks", "deleteColumn", { ...identity, id: review.id });
-    expect(messages).toEqual([
-      'Delete "QA"? Its 1 task will move to "Backlog".',
-      'Delete "QA"? Its 1 task will move to "Backlog".',
-    ]);
-    expect(deleted?.columns.map((column) => column.id)).toEqual([
-      "backlog",
-      "ready",
-      "in-progress",
-      "done",
-    ]);
-    expect(deleted?.tasks).toMatchObject([{ name: "Check", status: "backlog", tags: ["ui"] }]);
-    await plugins.invoke("tasks", "deleteColumn", { ...identity, id: "done" });
-    expect(messages.at(-1)).toBe('Delete "Done"?');
+    expect(edited.tasks).toMatchObject([{ name: "Checked", status: "done", tags: ["ui"] }]);
+    // Columns are fixed: there is no method that changes one, and a save cannot pick a column.
+    for (const method of ["saveColumn", "placeColumn", "deleteColumn"])
+      await expect(
+        plugins.call({ plugin: "tasks", method, input: { ...identity, name: "Review" } }),
+      ).rejects.toThrow();
+    await expect(
+      plugins.invoke("tasks", "save", { ...identity, name: "Elsewhere", status: "done" } as never),
+    ).rejects.toThrow();
   });
 
   it("returns null without publishing when a deletion is declined", async () => {
     const { plugins, changed } = host({ confirm: async () => false });
     const {
       tasks: [task],
-    } = await plugins.invoke("tasks", "save", {
-      ...identity,
-      name: "Keep",
-      status: "ready",
-    });
+    } = await plugins.invoke("tasks", "save", { ...identity, name: "Keep" });
     if (!task) throw new Error("Task was not created");
     changed.mockClear();
     expect(await plugins.invoke("tasks", "delete", { ...identity, id: task.id })).toBeNull();

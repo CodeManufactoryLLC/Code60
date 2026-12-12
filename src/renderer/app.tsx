@@ -62,6 +62,7 @@ import { useResumeDestination } from "./resume-destination.js";
 import { bindRunProjects } from "./run-project.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
+import { useServiceDots } from "./service-status.js";
 import { createSessionCommands } from "./session-commands.js";
 import {
   shortcutCommands,
@@ -192,6 +193,7 @@ export function App({
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
   const { splash, splashReady, setSetupOpen, enterApp, returnSplash } = useSplashEntry(snapshot);
   const alerts = useAlerts(transport, !splash && connected !== false);
+  const services = useServiceDots(transport, !splash && connected !== undefined, connected);
   const returnToSplash = () => {
     returnSplash();
     setError("");
@@ -659,6 +661,7 @@ export function App({
               </>
             )}
             connected={connected}
+            services={services}
             theme={theme}
             onThemeChange={setTheme}
             tabs={tabs}

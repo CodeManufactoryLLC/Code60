@@ -1172,7 +1172,7 @@
       }
     }
     // Fixed signal colors: the header stays dark in both themes, so these hold their contrast.
-    .backend-status {
+    .backend-status, .service-status {
       display:inline-flex;
       align-items:center;
       justify-content:center;
@@ -1182,13 +1182,37 @@
       &[data-connected='false'] { color:var(--cds-support-error); }
     }
     // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
-    .backend-status-dot {
+    .backend-status-dot, .service-status-dot {
       inline-size:.5rem;
       block-size:.5rem;
       border-radius:50%;
       background:currentColor;
       // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
       forced-color-adjust:none;
+    }
+    // Service dots sit closer together than the backend dot's 2rem box, so four fit a narrow header.
+    .service-status {
+      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
+      inline-size:1.5rem;
+      margin-inline-start:-.5rem;
+      &[data-state='degraded'] { color:var(--cds-support-warning); }
+      &[data-state='down'] { color:var(--cds-support-error); }
+      &[data-state='idle'], &[data-state='unknown'] { color:var(--cds-border-strong-01); }
+      // Off by choice reads as a hollow ring, apart from a reading that has not arrived yet.
+      &[data-state='idle'] .service-status-dot {
+        border:1px solid currentColor;
+        background:transparent;
+      }
+    }
+    // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
+    .backend-status + .service-status { margin-inline-start:-.75rem; }
+    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
+    button.backend-status, button.service-status {
+      padding:0;
+      border:0;
+      background:none;
+      cursor:pointer;
+      &:focus-visible { outline:2px solid var(--cds-focus); outline-offset:-2px; }
     }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
     .product-utilities .commands-icon {display:none;}

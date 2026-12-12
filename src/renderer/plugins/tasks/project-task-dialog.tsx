@@ -4,7 +4,6 @@ import {
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_NAME_MAX,
   PROJECT_TASK_TAG_LIMIT,
-  type ProjectTaskColumn,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -17,11 +16,13 @@ import {
 import { type PluginProject, projectLabel } from "../projects.js";
 import { addTags, type TaskDraft, tagColor, taskDraftProblems } from "./project-tasks-model.js";
 
-/** Create or edit one task. Closing without Save discards the draft. */
+/**
+ * Create or edit one task. A new task always starts in Backlog; moving a task is a separate
+ * action. Closing without Save discards the draft.
+ */
 export function ProjectTaskDialog({
   editing,
   initial,
-  columns,
   knownTags,
   busy,
   error,
@@ -31,7 +32,6 @@ export function ProjectTaskDialog({
 }: {
   editing: boolean;
   initial: TaskDraft;
-  columns: readonly ProjectTaskColumn[];
   /** Tags used elsewhere in the project, offered as suggestions. */
   knownTags: readonly string[];
   busy: boolean;
@@ -42,11 +42,7 @@ export function ProjectTaskDialog({
   onClose(): void;
 }) {
   const suggestions = useId();
-  const [typed, setDraft] = useState(initial);
-  // Another project's columns can lack the chosen one; the task then goes in its first column.
-  const draft = columns.some((column) => column.id === typed.status)
-    ? typed
-    : { ...typed, status: columns[0]?.id ?? typed.status };
+  const [draft, setDraft] = useState(initial);
   const [tagText, setTagText] = useState("");
   const [tagProblem, setTagProblem] = useState<string>();
   const [touched, setTouched] = useState<Partial<Record<keyof TaskDraft, boolean>>>({});
@@ -67,7 +63,7 @@ export function ProjectTaskDialog({
   function submit() {
     const next = commitTags();
     if (!next || Object.keys(taskDraftProblems(next)).length) {
-      setTouched({ name: true, description: true, status: true, tags: true });
+      setTouched({ name: true, description: true, tags: true });
       return;
     }
     onSave(next);
@@ -126,15 +122,6 @@ export function ProjectTaskDialog({
         onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         onBlur={() => setTouched({ ...touched, name: true })}
       />
-      <CarbonSelect
-        labelText="Column"
-        value={draft.status}
-        onChange={(event) => setDraft({ ...draft, status: event.target.value })}
-      >
-        {columns.map((column) => (
-          <SelectItem key={column.id} value={column.id} text={column.name} />
-        ))}
-      </CarbonSelect>
       <div className="project-task-tags-field">
         <CarbonTextInput
           labelText="Tags"

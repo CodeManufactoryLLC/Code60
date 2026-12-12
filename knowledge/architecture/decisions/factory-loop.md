@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.
-updated: 2026-12-09
+updated: 2026-12-12
 code_refs:
   - SECURITY.md
   - src/contracts/plugins/factory.ts
@@ -77,6 +77,7 @@ Rules that block this today:
 ### 2.3 One saved state machine per task
 
 - States: Backlog, Spec, Queued, Building, In review, Deploying, Done, Needs attention.
+- These states are the board. Since 2026-12-12 every project's task board has exactly these columns, in the order Backlog, Spec, Queued, Building, In review, Deploying, Needs attention, Done, whether its Factory is on or off. Nobody adds, renames, moves or deletes a column, and every new task starts at the top of Backlog. The plugin's version 3 migration moved tasks of any other column to Backlog.
 - A scheduled tick moves one task forward by one step and can run again safely after a restart.
 - One task builds at a time per project, which fits the rule of one workflow per checkout.
 - Anything unexpected moves the task to Needs attention and raises an alert. The Factory does not guess.

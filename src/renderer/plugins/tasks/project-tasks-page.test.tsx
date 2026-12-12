@@ -1,14 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_PROJECT_TASK_COLUMNS,
-  PROJECT_TASK_COLUMN_LIMIT,
+  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
   type Snapshot,
 } from "../../../bridge/index.js";
 import { defaultTextStyles } from "../../kit.js";
-import { ProjectTaskColumnDialog } from "./project-task-column-dialog.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import {
   allProjectTaskColumns,
@@ -111,8 +109,7 @@ describe("Project task dialog and list", () => {
     const create = renderToStaticMarkup(
       <ProjectTaskDialog
         editing={false}
-        initial={{ name: "", description: "", status: "ready", tags: [] }}
-        columns={DEFAULT_PROJECT_TASK_COLUMNS}
+        initial={{ name: "", description: "", tags: [] }}
         knownTags={["api"]}
         busy={false}
         error=""
@@ -120,25 +117,18 @@ describe("Project task dialog and list", () => {
         onClose={vi.fn()}
       />,
     );
-    for (const text of [
-      "New task",
-      "Name",
-      "Column",
-      "Tags",
-      "Description",
-      "Cancel",
-      "Create task",
-    ])
+    for (const text of ["New task", "Name", "Tags", "Description", "Cancel", "Create task"])
       expect(create).toContain(text);
     expect(create).toContain('placeholder="Add a tag and press Enter"');
     expect(create).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
-    expect(create).toContain('value="ready" selected=""');
+    // A new task always starts in Backlog, so the dialog offers no Column field.
+    expect(create).not.toContain("Column");
+    expect(create).not.toMatch(/<select/);
     expect(create).not.toContain('aria-invalid="true"');
     const edit = renderToStaticMarkup(
       <ProjectTaskDialog
         editing
-        initial={{ name: "Docs", description: "", status: "qa", tags: ["UI", "bug"] }}
-        columns={[...DEFAULT_PROJECT_TASK_COLUMNS, { id: "qa", name: "QA" }]}
+        initial={{ name: "Docs", description: "", tags: ["UI", "bug"] }}
         knownTags={["UI", "api"]}
         busy={false}
         error="Could not save task. Disk is full."
@@ -149,34 +139,13 @@ describe("Project task dialog and list", () => {
     expect(edit).toContain("Edit task");
     expect(edit).toContain(">Save<");
     expect(edit).toContain("Disk is full.");
-    expect(edit).toContain('value="qa" selected=""');
+    // Editing never moves a task, so there is no Column field here either.
+    expect(edit).not.toContain("Column");
+    expect(edit).not.toMatch(/<select/);
     expect(edit).toContain('<ul class="project-task-dialog-tags" aria-label="Tags on this task">');
     expect(edit).toContain(">UI</");
     // Tags already on the task are not suggested again.
     expect(edit).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
-  });
-
-  it("names new and renamed columns", () => {
-    const dialog = (column?: { id: string; name: string }) =>
-      renderToStaticMarkup(
-        <ProjectTaskColumnDialog
-          column={column}
-          columns={DEFAULT_PROJECT_TASK_COLUMNS}
-          busy={false}
-          error=""
-          onSave={vi.fn()}
-          onClose={vi.fn()}
-        />,
-      );
-    const create = dialog();
-    expect(create).toContain("New column");
-    expect(create).toContain(">Add column<");
-    expect(create).toContain('value=""');
-    const rename = dialog({ id: "ready", name: "Ready" });
-    expect(rename).toContain("Rename column");
-    expect(rename).toContain('value="Ready"');
-    expect(rename).toContain(">Save<");
-    expect(rename).not.toContain('aria-invalid="true"');
   });
 
   it("flattens descriptions and labels statuses for list rows", () => {
@@ -188,23 +157,23 @@ describe("Project task dialog and list", () => {
       "Updated",
     ]);
     expect(
-      projectTaskRow(task({ status: "in-progress", tags: ["UI", "bug"] }), {
-        name: "In-Progress",
+      projectTaskRow(task({ status: "factory-queued", tags: ["UI", "bug"] }), {
+        name: "Queued",
         index: 2,
       }),
     ).toEqual({
       id: uuid(1),
       name: "Write docs",
       project: "",
-      status: "In-Progress",
+      status: "Queued",
       tags: "UI, bug",
       description: "First line second <b>line</b>",
       updated: "2026-12-02T00:00:00.000Z",
       order: 2 * (PROJECT_TASK_LIMIT + 1),
     });
     expect(
-      projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 3 }, 2).order,
-    ).toBe(3 * (PROJECT_TASK_LIMIT + 1) + 2);
+      projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 7 }, 2).order,
+    ).toBe(7 * (PROJECT_TASK_LIMIT + 1) + 2);
   });
 
   it("lists several projects' tasks with a Project column, sorted by project first", () => {
@@ -216,23 +185,22 @@ describe("Project task dialog and list", () => {
       "Description",
       "Updated",
     ]);
-    const columns = [{ id: "backlog", name: "Backlog" }];
     const rows = projectTaskRows(
       [
-        { label: "app", columns, tasks: [task({ id: uuid(1), status: "backlog" })] },
-        { label: "api", columns, tasks: [task({ id: uuid(2), status: "backlog" })] },
+        { label: "app", tasks: [task({ id: uuid(1), status: "done" })] },
+        { label: "api", tasks: [task({ id: uuid(2), status: "backlog" })] },
       ],
       true,
     );
-    expect(rows.map((row) => [row.id, row.project])).toEqual([
-      [uuid(1), "app"],
-      [uuid(2), "api"],
+    expect(rows.map((row) => [row.id, row.project, row.status])).toEqual([
+      [uuid(1), "app", "Done"],
+      [uuid(2), "api", "Backlog"],
     ]);
-    expect(rows[1]?.order).toBe(PROJECT_TASK_COLUMN_LIMIT * (PROJECT_TASK_LIMIT + 1));
+    // The first project's last column still sorts before the second project's first.
+    expect(rows[0]?.order).toBeLessThan(rows[1]?.order ?? 0);
+    expect(rows[1]?.order).toBe(PROJECT_TASK_COLUMNS.length * (PROJECT_TASK_LIMIT + 1));
     // One project's rows name no project.
-    expect(projectTaskRows([{ label: "app", columns, tasks: [task()] }], false)[0]?.project).toBe(
-      "",
-    );
+    expect(projectTaskRows([{ label: "app", tasks: [task()] }], false)[0]?.project).toBe("");
   });
 });
 

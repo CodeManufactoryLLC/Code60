@@ -73,8 +73,8 @@ Schema version: 1
 - Access: System → Health Check (also available from Apps → Health Check)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Read-only diagnostics; active probes run only when explicitly requested by the user.
-- Limits: No database is required. Passive local checks run on page open; active provider authentication probes, embedding checksum verification and optional registry release checks run only on explicit human request with per-check cancellation and never repair services or mutate state. Copy health report omits hostname, IP addresses, proxy hosts and filesystem paths by default unless explicitly opted in. Relay and awareness cannot run health probes or read host-identifying details.
+- Confirmation: Read-only diagnostics; active probes run only on the user's request.
+- Limits: No database is required. Header dots show Scheduler, Memory and Heartbeat. Passive checks run on page open; active provider authentication probes, embedding checksum verification and optional registry release checks run only on human request with per-check cancellation and never repair services or mutate state. Copy health report omits hostname, IP addresses, proxy hosts and filesystem paths by default unless opted in. Relay and awareness cannot run health probes or read host-identifying details.
 - Pages: `health-check`
 - Settings sections: none
 - Tools: none
