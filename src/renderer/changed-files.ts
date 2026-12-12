@@ -29,6 +29,20 @@ export interface ChangedFileRow {
 }
 
 /**
+ * The reviews the changes tag and the Changes tab count for the conversation on screen. A project
+ * chat counts only its own: each worker's review records the chat that dispatched it, so the
+ * chat's workers are included. A relay chat browsing project files keeps the whole project.
+ */
+export function conversationReviews<T extends Pick<ReviewSummary, "chatId">>(
+  reviews: readonly T[],
+  shown: { relay: boolean; chatId: string | undefined },
+): readonly T[] {
+  if (shown.relay) return reviews;
+  const { chatId } = shown;
+  return chatId ? reviews.filter((review) => review.chatId === chatId) : [];
+}
+
+/**
  * Each review's latest revision already holds that task's whole diff from its base, so older
  * revisions would only repeat the same files. Revisions are immutable, so the key never goes stale.
  */
