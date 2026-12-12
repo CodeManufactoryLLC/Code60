@@ -255,7 +255,7 @@ it("uses actual callback ownership and never starts OAuth from an unapproved or 
     expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "cancelled" }),
   );
   if (target.scope !== "project") throw new Error();
-  await host.projectAction({ type: "close", projectId: target.projectId });
+  await host.unloadProject(target.projectId);
   await expect(call({ action: "sign-out", ...capture(), requestId: randomUUID() })).rejects.toThrow(
     /conflict|closed|no longer/,
   );

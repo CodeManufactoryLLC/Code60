@@ -6,13 +6,15 @@ function health(overrides: Partial<HostHealthPorts> = {}) {
   const ports: HostHealthPorts = {
     summary: () =>
       ({
-        openProjects: [
-          { id: "p1", path: "/repo/ready" },
-          { id: "p2", path: "/repo/fresh" },
-          { id: "p3", path: "/repo/broken" },
-          { id: "p4", path: "/repo/odd" },
-        ],
-      }) as Snapshot,
+        knownProjects: ["p1", "p2", "p3", "p4"].map((id, index) => ({
+          id,
+          instanceId: id,
+          unsaved: true as const,
+          path: ["/repo/ready", "/repo/fresh", "/repo/broken", "/repo/odd"][index] as string,
+          openedAt: "2026-12-01T00:00:00.000Z",
+          loaded: { active: false, chatIds: [], workerIds: [] },
+        })),
+      }) as unknown as Snapshot,
     providerCommand: () => undefined,
     savedCommands: () => undefined,
     probeGit: async (directory): Promise<GitReadiness> => {

@@ -1,5 +1,5 @@
-import type { DesktopRun, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
-import { conversationId } from "./chats.js";
+import type { DesktopRun } from "../bridge/index.js";
+import { type ChatRequest, conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import { pageAvailable } from "./navigation.js";
 import type { NavigationActions, NavigationIntent } from "./navigation-actions.js";
@@ -12,12 +12,13 @@ import {
   useNavigationHistory,
 } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 
-export type ChatNavigation = (request: OrchestrationChatAction) => [Settle, Current] | undefined;
+export type ChatNavigation = (request: ChatRequest) => [Settle, Current] | undefined;
 
 interface HistoryDependencies {
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   tabs: PageTabs;
   settingsSection: SettingsSectionId | null;
   workerId: string | undefined;
@@ -96,7 +97,7 @@ export function historyNavigation(recorder: NavigationRecorder, dependencies: Hi
     }, passing());
   };
   const expectChat: ChatNavigation = (request) =>
-    request.type === "select"
+    request.type === "show"
       ? expectTarget({ kind: "conversation", id: request.id })
       : request.type === "new"
         ? expectTarget({ kind: "new-conversation" })

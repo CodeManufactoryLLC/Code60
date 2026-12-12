@@ -1,8 +1,12 @@
-import { Select, SelectItem, Tag } from "@carbon/react";
+import { Select, SelectItem, SelectItemGroup, Tag } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  type AllSpecs,
+  loadedProjects,
   outdatedSpecSteps,
   type PluginProjectRequest,
+  type ProjectSpecSummary,
+  recentProjects,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
@@ -10,7 +14,6 @@ import {
   type Snapshot,
   SPEC_STEP_LABELS,
   type Spec,
-  type SpecList,
   type SpecStep,
   specPlanRunProblems,
   specPlanWorkflow,
@@ -28,11 +31,15 @@ import {
   Textarea,
 } from "../../kit.js";
 import {
-  ProjectPicker,
+  ALL_PROJECTS,
+  loadedProjectId,
+  type PluginProject,
+  ProjectFilter,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
   selectedPluginProject,
+  storedProjectId,
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
@@ -105,7 +112,8 @@ export function SpecsPage({
   chat,
 }: {
   api: SpecsApi;
-  snapshot: Snapshot;
+  /** The app snapshot, with the project this window shows. */
+  snapshot: Snapshot & { projectId: string | null };
   /** The page is shown; a hidden page closes its menus. */
   active: boolean;
   /** A spec another page asks for: each new request selects its project and the spec. */
@@ -115,31 +123,48 @@ export function SpecsPage({
   workflows?: SpecWorkflows | undefined;
   chat?: SpecChat | undefined;
 }) {
-  const [chosen, setChosen] = useState<string>();
+  // The project filter: one project's stored ID, or every project.
+  const [filter, setFilter] = useState<string>(ALL_PROJECTS);
   const [selectedId, setSelectedId] = useState<string>();
+  // The project a new spec is written in, while its chat writes the Intent.
+  const [newIn, setNewIn] = useState<string>();
   useEffect(() => {
     if (!focus) return;
-    setChosen(focus.project);
+    setFilter(focus.project);
     setSelectedId(focus.specId);
   }, [focus]);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  // A project chat writes its specs into the project open in the app, so the page starts there.
-  const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
-  const project = selectedPluginProject(projects, chosen ?? current);
-  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const shown = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
+  // A project chat writes its specs into the project shown in the app, so the page leans there.
+  const current = storedProjectId(loadedProjects(snapshot), snapshot.projectId);
+  const databaseEpoch = snapshot.databaseEpoch;
   // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.
   const revision = snapshot.pluginRevisions?.specs ?? 0;
-  const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
-  const list = useLoaded<SpecList>(
-    identityKey,
-    () => (identity ? api.list(identity) : Promise.reject(new Error("Choose a project"))),
+  const list = useLoaded<AllSpecs>(
+    databaseEpoch === undefined || projects.length === 0
+      ? undefined
+      : `${databaseEpoch}:${revision}`,
+    () =>
+      databaseEpoch === undefined
+        ? Promise.reject(new Error("Connect a database"))
+        : api.listAll({ databaseEpoch }),
     "Could not read specs.",
   );
-  const specs = list.state === "ready" ? list.value.specs : [];
+  const all = list.state === "ready" ? list.value.specs : [];
+  const specs = shown ? all.filter((entry) => entry.projectId === shown) : all;
   const composing = selectedId === NEW;
   const selected = composing
     ? undefined
-    : (specs.find((entry) => entry.id === selectedId) ?? specs[0]);
+    : (specs.find((entry) => entry.id === selectedId) ??
+      specs.find((entry) => entry.projectId === current) ??
+      specs[0]);
+  // The project the page works in: the open spec's, the new spec's, else the filtered or shown one.
+  const project = selectedPluginProject(
+    projects,
+    composing ? newIn : (selected?.projectId ?? (shown || current)),
+  );
+  const identity = pluginProjectIdentity(project, databaseEpoch);
+  const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
   const detail = useLoaded<Spec>(
     identityKey && selected && `${identityKey}:${selected.id}:${selected.revision}`,
     () =>
@@ -150,8 +175,14 @@ export function SpecsPage({
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  // Spec chats run in an open project; a recent project has none until it is opened.
-  const chatProject = chat ? project?.projectId : undefined;
+  // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
+  const runtimeOf = (storedId: string | undefined) =>
+    loadedProjectId(loadedProjects(snapshot), storedId);
+  const chatProject = chat ? runtimeOf(project?.id) : undefined;
+  // Where New can start a spec: the filtered project, or each loaded project when showing all.
+  const newTargets = chat
+    ? projects.filter((entry) => (!shown || entry.id === shown) && runtimeOf(entry.id))
+    : [];
   const target = selected?.id;
 
   // A new spec's chat belongs to the spec it creates: open that spec once it is listed. The page
@@ -179,6 +210,18 @@ export function SpecsPage({
       setBusy(false);
     }
   }
+
+  const startNew = (target: PluginProject) =>
+    void act("Could not start a spec chat.", async () => {
+      const runtime = runtimeOf(target.id);
+      if (!chat || !runtime) return;
+      await chat.start(runtime, undefined);
+      setNewIn(target.id);
+      setSelectedId(NEW);
+    });
+  const specItem = (entry: ProjectSpecSummary) => (
+    <SelectItem key={entry.id} value={entry.id} text={entry.title} />
+  );
 
   const request = (specId: string | undefined) =>
     chatProject && chat
@@ -238,11 +281,11 @@ export function SpecsPage({
                 {/* The project and spec in view, labels above their menus. Beside the chat they
                     start at the spec's left edge, in line with New and Delete. */}
                 <div className={chat ? "specs-selectors specs-selectors--chat" : "specs-selectors"}>
-                  <ProjectPicker
+                  <ProjectFilter
                     projects={projects}
-                    project={project}
+                    value={shown}
                     inline={false}
-                    onChoose={setChosen}
+                    onChoose={setFilter}
                   />
                   {projects.length === 1 && (
                     <p className="specs-path" title={project.path}>
@@ -258,9 +301,19 @@ export function SpecsPage({
                       onChange={(event) => setSelectedId(event.target.value)}
                     >
                       {composing && <SelectItem value={NEW} text="New spec" />}
-                      {specs.map((entry) => (
-                        <SelectItem key={entry.id} value={entry.id} text={entry.title} />
-                      ))}
+                      {/* Showing every project, the specs are grouped under their project. */}
+                      {shown || projects.length < 2
+                        ? specs.map(specItem)
+                        : projects.map((entry) => {
+                            const own = specs.filter((spec) => spec.projectId === entry.id);
+                            return (
+                              own.length > 0 && (
+                                <SelectItemGroup key={entry.id} label={projectLabel(entry.path)}>
+                                  {own.map(specItem)}
+                                </SelectItemGroup>
+                              )
+                            );
+                          })}
                     </Select>
                   )}
                 </div>
@@ -281,19 +334,27 @@ export function SpecsPage({
                     Resync
                   </AppButton>
                 )}
-                {chatProject && chat && (
+                {newTargets.length === 1 && newTargets[0] && (
                   <AppButton
                     variant="primary"
                     disabled={busy || composing}
-                    onClick={() =>
-                      void act("Could not start a spec chat.", async () => {
-                        await chat.start(chatProject, undefined);
-                        setSelectedId(NEW);
-                      })
-                    }
+                    onClick={() => newTargets[0] && startNew(newTargets[0])}
                   >
                     New
                   </AppButton>
+                )}
+                {/* Showing several projects, New asks which one the spec belongs to. */}
+                {newTargets.length > 1 && (
+                  <DropdownMenu
+                    label="New"
+                    active={active}
+                    disabled={busy || composing}
+                    items={newTargets.map((target) => ({
+                      id: `specs-new-${target.id}`,
+                      label: `In ${projectLabel(target.path)}`,
+                      run: () => startNew(target),
+                    }))}
+                  />
                 )}
                 {open && (
                   <AppButton

@@ -1,5 +1,7 @@
 import type { Snapshot } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { MemoryService } from "./memory-service.js";
+import { everyRun } from "./run-summary.js";
 
 /** What Heartbeat reads from, and the few recoveries it asks of, the application host. */
 export interface HostHeartbeatPorts {
@@ -19,8 +21,7 @@ export class HostHeartbeat {
   repoPaths(): string[] {
     const snap = this.ports.summary();
     const paths = new Set<string>();
-    for (const project of snap.openProjects ?? []) paths.add(project.path);
-    if (snap.directory) paths.add(snap.directory);
+    for (const project of loadedProjects(snap)) paths.add(project.path);
     return [...paths];
   }
 
@@ -29,7 +30,7 @@ export class HostHeartbeat {
     const runIds = new Set<string>();
     const snap = this.ports.summary();
     for (const id of snap.liveIds) runIds.add(id);
-    for (const run of snap.runs) {
+    for (const run of everyRun(snap)) {
       if (
         run.view &&
         !["finished", "failed", "cancelled", "timed_out", "interrupted"].includes(run.view.status)
@@ -44,7 +45,7 @@ export class HostHeartbeat {
   inspectWedgedRuns(): Array<{ runId: string; label: string; reason: string }> {
     const wedged: Array<{ runId: string; label: string; reason: string }> = [];
     const snap = this.ports.summary();
-    for (const run of snap.runs) {
+    for (const run of everyRun(snap)) {
       if (run.view?.stopping && run.agentAlive) {
         wedged.push({
           runId: run.record.id,
@@ -105,9 +106,8 @@ export class HostHeartbeat {
     }
 
     const snap = this.ports.summary();
-    if (snap.chat.kind === "relay" && snap.chat.error) {
-      relayError = snap.chat.error;
-    }
+    const relay = snap.chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
+    if (relay?.error) relayError = relay.error;
 
     return { restartedSidecars, sidecarIssues, relayReconnected, relayError };
   }

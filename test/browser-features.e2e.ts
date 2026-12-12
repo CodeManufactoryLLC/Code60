@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   expandNavigation,
   openChat,
@@ -917,9 +918,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     }[];
     expect(history).toHaveLength(1);
     expect(history[0]?.status).toBe("finished");
-    const worker = fixture.gateway.application
-      .snapshot()
-      .runs.find((run) => run.record.id === history[0]?.runId);
+    const current = fixture.gateway.application.snapshot();
+    const worker = [
+      ...current.runs,
+      ...loadedProjects(current).flatMap((project) => project.workerSummaries ?? []),
+    ].find((run) => run.record.id === history[0]?.runId);
     // Scheduled runs belong to the scheduler, rather than interactive application runs.
     expect(worker).toBeUndefined();
     const worktreeLines = git("worktree", "list", "--porcelain")
@@ -1199,9 +1202,11 @@ test("browser: navigation retains two projects and searches their real files", a
     await openProject(page, fixture.directory, "alpha");
     await openProject(page, fixture.directory, "beta");
     const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.openProjects?.map((project) => project.path).sort()).toEqual(
-      repositories.sort(),
-    );
+    expect(
+      loadedProjects(snapshot)
+        .map((project) => project.path)
+        .sort(),
+    ).toEqual(repositories.sort());
     await openFromHome(page, "Search");
     const search = page.getByRole("main", { name: "Search", exact: true });
     await search
@@ -1363,9 +1368,9 @@ test("browser: concurrent project conversations retain their own streaming respo
           const shown = await chat.getAttribute("data-chat-id");
           const chats = await page.evaluate(
             async (path) =>
-              (await window.code60.snapshot()).openProjects?.find(
-                (project) => project.path === path,
-              )?.chatIds ?? [],
+              (await window.code60.snapshot()).knownProjects?.find(
+                (entry) => entry.instanceId && entry.loaded && entry.path === path,
+              )?.loaded?.chatIds ?? [],
             join(fixture.directory, name),
           );
           return shown !== null && chats.includes(shown);
@@ -1442,13 +1447,7 @@ test("browser: chats and workers of different projects open without moving the b
       await openProject(page, fixture.directory, name);
       await newProjectSession(page, name);
     }
-    // Beta opened last, so it is the backend's selected project; nothing below may move it.
-    const backend = async () => {
-      const snapshot = await page.evaluate(() => window.code60.snapshot());
-      return snapshot.directory;
-    };
     const beta = join(fixture.directory, "beta");
-    expect(await backend()).toBe(beta);
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
     const select = async (name: string) => {
@@ -1484,23 +1483,22 @@ test("browser: chats and workers of different projects open without moving the b
     );
     await composer.press("Enter");
     await expect(chat.getByText(/^Dispatched /)).toBeVisible();
-    expect(await backend()).toBe(beta);
     await select("beta");
     await files("beta", "alpha");
-    expect(await backend()).toBe(beta);
     // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
     await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
     const worker = page.locator(".worker-chat-page:visible");
     await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
       "Alpha worker reporting.",
     );
-    expect(await backend()).toBe(beta);
-    // The opened worker belongs to alpha's runtime, not to the backend's selected project.
+    // The opened worker belongs to alpha's runtime.
     const owners = await page.evaluate(async () =>
-      ((await window.code60.snapshot()).openProjects ?? []).map((project) => ({
-        path: project.path,
-        workers: project.workerIds.length,
-      })),
+      // Loaded projects, as `loadedProjects` derives them, inlined for the page.
+      ((await window.code60.snapshot()).knownProjects ?? []).flatMap((entry) =>
+        entry.instanceId && entry.loaded
+          ? [{ path: entry.path, workers: entry.loaded.workerIds.length }]
+          : [],
+      ),
     );
     expect(owners).toEqual(
       expect.arrayContaining([
@@ -1508,6 +1506,11 @@ test("browser: chats and workers of different projects open without moving the b
         { path: beta, workers: 0 },
       ]),
     );
+    // Relay shows in this window too.
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    await select("alpha");
+    await files("alpha", "beta");
   } finally {
     await fixture.close();
   }
@@ -1530,7 +1533,8 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
     await app(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Logs", exact: true }).click();
     const logs = page.locator("#panel-logs");
-    await logs.getByLabel("Log project scope").selectOption("all");
+    // Logs shows every project's records; with no project known there is nothing to filter on.
+    await expect(logs.getByLabel("Project", { exact: true })).toHaveCount(0);
     const search = logs.getByRole("searchbox", { name: "Search retained logs" });
     await search.fill("Desktop startup completed");
     await search.press("Enter");
@@ -1647,10 +1651,13 @@ test("browser: GitHub page switches between the open projects' repositories", as
       .click();
     const main = page.getByRole("main", { name: "GitHub", exact: true });
 
-    // The page starts on the sidebar's project (the last one opened) and names the account.
+    // The page starts on the first open repository, whatever chat the window shows, and names
+    // the account; another repository is one pick away.
     const switcher = main.getByRole("combobox", { name: "Repository", exact: true });
-    await expect(switcher).toHaveValue("acme/beta");
+    await expect(switcher).toHaveValue("acme/alpha");
     await expect(switcher.getByRole("option")).toHaveText(["acme/alpha", "acme/beta"]);
+    await switcher.selectOption("acme/beta");
+    await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
     await expect(
       main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
@@ -1750,17 +1757,15 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    // One GraphQL read covers pull requests, their checks and issues.
-    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
+    // One GraphQL read covers pull requests, their checks and issues. The page read alpha when it
+    // opened, so the backend may answer the switch back from that recent read.
+    expect(read.map((request) => request.url.pathname)).toEqual(read.length ? ["/graphql"] : []);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
       expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);
-    // The sidebar selection did not move: the page read another project without selecting it.
-    const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.directory).toBe(join(fixture.directory, "beta"));
   } finally {
     await fixture.close();
   }
@@ -1828,9 +1833,12 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
       await page.getByRole("button", { name: "Commands", exact: true }).click();
       await palette.getByRole("combobox").fill(query);
     };
-    const directory = async () => (await page.evaluate(() => window.code60.snapshot())).directory;
+    const openPaths = async () =>
+      loadedProjects(await page.evaluate(() => window.code60.snapshot())).map(
+        (project) => project.path,
+      );
     const recentCount = async () =>
-      (await page.evaluate(() => window.code60.snapshot())).projects.length;
+      recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
     // Open project goes straight to the folder tree.
     await search("Open project");
@@ -1839,7 +1847,7 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
     await openProject(page, fixture.directory, "second-project");
 
     // Recent projects are commands, with the full path beside each name.
@@ -1854,7 +1862,7 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await palette.screenshot({ path: test.info().outputPath("recent-375.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRepo.click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
 
     // Remove one project from the list without touching its folder.
     await search("Remove from recent");

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ApplicationClient, WorkflowDraft } from "../bridge/index.js";
+import type { ApplicationClient, PluginProjectRequest, WorkflowDraft } from "../bridge/index.js";
 import { WorkflowForm } from "./workflow-form.js";
 import { offerProjectRepository, pinProjectRepository } from "./workflow-template-form.js";
 import {
@@ -163,15 +163,11 @@ it("asks the backend for the spec's project repository by identity, never by cho
   await expect(
     offerProjectRepository(api, formId, { projectId, databaseEpoch: 4 }),
   ).resolves.toMatchObject({ label: "/work/spec-project" });
-  await offerProjectRepository(api, formId, { projectPath: "/work/recent", databaseEpoch: 4 });
-  expect(sent).toEqual([
-    { action: "projectRepository", formId, databaseEpoch: 4, projectId },
-    { action: "projectRepository", formId, databaseEpoch: 4, projectPath: "/work/recent" },
-  ]);
-  await expect(offerProjectRepository(api, formId, { projectId })).rejects.toThrow(
-    "Connect to a database first.",
-  );
-  expect(sent).toHaveLength(2);
+  expect(sent).toEqual([{ action: "projectRepository", formId, databaseEpoch: 4, projectId }]);
+  await expect(
+    offerProjectRepository(api, formId, { projectId } as PluginProjectRequest),
+  ).rejects.toThrow("Connect to a database first.");
+  expect(sent).toHaveLength(1);
 });
 
 it("makes the spec's project the form's repository, or says why it cannot", async () => {

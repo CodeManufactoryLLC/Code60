@@ -524,8 +524,7 @@ export async function offerProjectRepository(
     action: "projectRepository",
     formId,
     databaseEpoch: project.databaseEpoch,
-    ...(project.projectId !== undefined ? { projectId: project.projectId } : {}),
-    ...(project.projectPath !== undefined ? { projectPath: project.projectPath } : {}),
+    projectId: project.projectId,
   })) as WorkflowRepository;
 }
 

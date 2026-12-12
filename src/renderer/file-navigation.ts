@@ -1,4 +1,6 @@
 import type { ApplicationClient, FileContext, Snapshot } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 export function sameFileContext(
   first: FileContext | null | undefined,
@@ -20,7 +22,7 @@ export function sameFileContext(
 
 /** Project workers retain their bound file view, independent of Relay's selection. */
 export function showsProjectFiles(
-  snapshot: Pick<Snapshot, "chat" | "runs"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat" | "runs"> | undefined,
   workerId: string | undefined,
 ): boolean {
   if (!snapshot) return false;
@@ -34,17 +36,20 @@ export function showsProjectFiles(
 /** Legacy links always browse the project; discard navigation if its scope changed. */
 export async function prepareFileNavigation(
   api: Pick<ApplicationClient, "snapshot">,
-  scope: Pick<Snapshot, "database" | "directory" | "projectInstanceId" | "databaseEpoch">,
+  scope: Pick<ShownSnapshot, "database" | "directory" | "databaseEpoch"> & {
+    projectId?: string | null;
+  },
   _root?: string,
 ): Promise<Snapshot | null> {
   if (!scope.directory) throw new Error("Open a project to browse files.");
   const latest = await api.snapshot();
-  // A delayed read must not navigate a different project or database.
+  // A delayed read must not navigate a project that closed since, or another database.
+  const open = loadedProjects(latest)?.find((project) =>
+    scope.projectId ? project.id === scope.projectId : project.path === scope.directory,
+  );
   if (
     latest.database !== scope.database ||
-    latest.directory !== scope.directory ||
-    (scope.projectInstanceId !== undefined &&
-      latest.projectInstanceId !== scope.projectInstanceId) ||
+    open?.path !== scope.directory ||
     (scope.databaseEpoch !== undefined && latest.databaseEpoch !== scope.databaseEpoch)
   )
     return null;

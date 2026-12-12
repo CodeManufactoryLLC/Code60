@@ -1,6 +1,7 @@
 import {
   type DesktopRun,
   expandSnapshot,
+  loadedProjects,
   type RunDeltaBase,
   type Snapshot,
 } from "../bridge/index.js";
@@ -59,33 +60,23 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
   const sameDatabase =
     state?.snapshot.database === update.database &&
     state?.snapshot.databaseEpoch === update.databaseEpoch;
-  const sameWorkspace =
-    sameDatabase &&
-    state?.snapshot.directory === update.directory &&
-    state?.snapshot.projectInstanceId === update.projectInstanceId;
   const projectViews = sameDatabase ? { ...state?.projectViews } : {};
-  const retained = update.projectInstanceId ? projectViews[update.projectInstanceId] : undefined;
-  const events = sameWorkspace ? { ...state.events } : { ...retained?.events };
-  const after = sameWorkspace ? state.snapshot.revision : (retained?.revision ?? -1);
+  // Only Relay's workers keep events here; a project's come from its own detail stream.
+  const events: DesktopState["events"] = {};
   const relayWorkers = new Set(update.runs.filter((run) => run.relay).map((run) => run.record.id));
   for (const id of relayWorkers) events[id] = update.summaryOnly ? (state?.events[id] ?? []) : [];
-  for (const run of state?.snapshot.runs ?? [])
-    if (run.relay && !relayWorkers.has(run.record.id)) delete events[run.record.id];
   for (const entry of update.events) {
     const id = entry.event.runId;
-    if (!relayWorkers.has(id) && entry.revision <= after) continue;
-    events[id] = [...(events[id] ?? []), entry.event];
+    if (relayWorkers.has(id)) events[id] = [...(events[id] ?? []), entry.event];
   }
   const previousChats = sameDatabase ? state?.chatEventsByRun : {};
   const chatEventsByRun: Record<string, RunEvent[]> = {};
   const chatEventRevisions: Record<string, number> = {};
-  for (const chat of update.chats.length ? update.chats : [update.chat]) {
+  for (const chat of update.chats) {
     const id = chat.run?.id;
     if (!id) continue;
     const eventKey = chatEventKey(chat);
-    const previousChat =
-      state?.snapshot.chats.find((item) => chatEventKey(item) === eventKey) ??
-      (state && chatEventKey(state.snapshot.chat) === eventKey ? state.snapshot.chat : undefined);
+    const previousChat = state?.snapshot.chats.find((item) => chatEventKey(item) === eventKey);
     const rewound = (previousChat?.rewindRevision ?? 0) !== (chat.rewindRevision ?? 0);
     chatEventRevisions[id] = chat.events.reduce(
       (revision, entry) => Math.max(revision, entry.revision),
@@ -113,19 +104,11 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
       chatEventRevisions[eventKey] = chatEventRevisions[id] ?? -1;
     }
   }
-  const chatEvents = chatEventsByRun[chatEventKey(update.chat)] ?? [];
-  if (update.projectInstanceId)
-    projectViews[update.projectInstanceId] = {
-      ...(retained?.detail ? { detail: retained.detail } : {}),
-      runs: update.runs.filter((run) => !run.relay),
-      events: Object.fromEntries(Object.entries(events).filter(([id]) => !relayWorkers.has(id))),
-      revision: update.summaryOnly ? (retained?.revision ?? -1) : update.revision,
-    };
-  if (update.openProjects) {
-    const open = new Set(update.openProjects.map((project) => project.id));
+  if (loadedProjects(update)) {
+    const open = new Set(loadedProjects(update).map((project) => project.id));
     for (const id of Object.keys(projectViews)) if (!open.has(id)) delete projectViews[id];
-    for (const project of update.openProjects) {
-      if (project.id === update.projectInstanceId || !project.workerSummaries) continue;
+    for (const project of loadedProjects(update)) {
+      if (!project.workerSummaries) continue;
       const previous = projectViews[project.id];
       const byId = new Map(previous?.runs.map((run) => [run.record.id, run]));
       projectViews[project.id] = {
@@ -146,15 +129,16 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
     ...(runBase ? { runBase } : {}),
     projectViews,
     databaseGeneration: (state?.databaseGeneration ?? 0) + (state && !sameDatabase ? 1 : 0),
-    projectGeneration: (state?.projectGeneration ?? 0) + (state && !sameWorkspace ? 1 : 0),
+    // The window's own shown project moves its generation; see `useShownView`.
+    projectGeneration: (state?.projectGeneration ?? 0) + (state && !sameDatabase ? 1 : 0),
     snapshot: {
       ...update,
       events: [],
-      chat: { ...update.chat, events: [] },
       chats: update.chats.map((chat) => ({ ...chat, events: [] })),
     },
     events,
-    chatEvents,
+    // The shown view fills in its chat's events.
+    chatEvents: [],
     chatEventsByRun,
     chatEventRevisions,
   };

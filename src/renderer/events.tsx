@@ -3,11 +3,14 @@ import type { RunEvent } from "../core/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
 import { PageTitle } from "./page-title.js";
-import { TranscriptNotice, type Transcripts } from "./transcripts.js";
+import { ProjectFilter } from "./plugins/index.js";
+import { type HistoryPageProps, type HistoryRun, TranscriptNotice } from "./transcripts.js";
 
 export interface EventRow {
   id: string;
   at: string;
+  /** The folder name of the run's project; empty for a run of no known project. */
+  project: string;
   agent: string;
   session: string;
   type: RunEvent["type"];
@@ -21,6 +24,7 @@ export interface EventRow {
 
 const columns = [
   { key: "at", title: "Time", width: 180, filter: "date" },
+  { key: "project", title: "Project", width: 140, filter: "category" },
   { key: "agent", title: "Agent", width: 130, filter: "category" },
   { key: "session", title: "Session", width: 110, filter: "text" },
   { key: "type", title: "Type", width: 120, filter: "category" },
@@ -54,15 +58,16 @@ const rawDetails = (event: Extract<RunEvent, { type: "acp" }>): string =>
 
 /** Preserve every log entry, including streamed chunks and intermediate tool states. */
 export function eventRows(
-  runs: readonly { record: { id: string; agent: string } }[],
+  runs: readonly HistoryRun[],
   events: Readonly<Record<string, readonly RunEvent[]>>,
 ): EventRow[] {
-  return runs.flatMap(({ record }) =>
+  return runs.flatMap(({ record, project }) =>
     (events[record.id] ?? []).map((event, index) => {
       const { runId: _, seq: _seq, at, type, ...details } = event;
       return {
         id: `${record.id}:${index}`,
         at,
+        project: project ?? "",
         agent: record.agent,
         session: record.id,
         type,
@@ -91,34 +96,36 @@ const display = (row: EventRow, key: keyof EventRow): string => {
 export function EventsPage({
   runs,
   data,
-  directory,
+  projects,
+  filter,
   workspace,
   lines,
   density,
   fit,
   textStyles,
+  onFilter,
   onOpen,
-}: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> & {
-  runs: readonly { record: { id: string; agent: string } }[];
-  data: Transcripts;
-  directory: string | null;
-  workspace: string;
-  onOpen(runId: string, eventIndex: number): void;
-}) {
+}: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> &
+  HistoryPageProps & {
+    onOpen(runId: string, eventIndex: number): void;
+  }) {
   const rows = useMemo(() => eventRows(runs, data.events), [runs, data.events]);
   const [selected, setSelected] = useState<string>();
+  const known = projects.length > 0;
+  const choose = <ProjectFilter projects={projects} value={filter} onChoose={onFilter} />;
   return (
     <main className="sessions" aria-label="Events" data-heading-lines={lines.heading}>
-      {!directory && (
+      {!known && (
         <header className="table-controls">
           <PageTitle page="events" className="table-title" />
         </header>
       )}
       <TranscriptNotice data={data} />
-      {directory && (
+      {known && (
         <DataTable
           tableId="events"
           workspace={workspace}
+          pageActionBar={choose}
           rows={rows}
           columns={columns}
           display={display}
@@ -138,9 +145,7 @@ export function EventsPage({
       )}
       {!rows.length && !data.pending && (
         <p className="configuration-empty muted">
-          {directory
-            ? "No events available in this project."
-            : "Open a project to view its events."}
+          {known ? "No events available." : "Open a project to view its events."}
         </p>
       )}
     </main>

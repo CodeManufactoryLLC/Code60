@@ -45,7 +45,7 @@ it("keeps disconnected application owners separate and preserves project path se
   expect(isSelectedConversation({ ...project, directory: "/other" }, project)).toBe(false);
 });
 
-it("picks the chat that shows a project's run: that chat, the chat that started it, else the first one open", () => {
+it("picks the chat that shows a project's run: that chat, the chat that started it, else the one opened last", () => {
   const chat = (id: string, extra: Partial<OrchestrationChat> = {}) =>
     ({ kind: "project", projectId: "a", run: { id, pending: [] }, ...extra }) as OrchestrationChat;
   const archived = chat("archived", { archived: true, workers: ["w"] });
@@ -58,6 +58,12 @@ it("picks the chat that shows a project's run: that chat, the chat that started 
   expect(projectChat(chats, "a", "unknown")).toBe(first);
   expect(projectChat(chats, "a")).toBe(first);
   expect(projectChat([relay, archived], "a", "w")).toBeUndefined();
+  // With no run named, the chat opened most recently shows, as the project was left.
+  const recent = chat("recent", { projectId: "a", selectedAt: 2 });
+  expect(projectChat([first, recent, owner], "a")).toBe(recent);
+  expect(
+    projectChat([recent, chat("later", { projectId: "a", selectedAt: 3 })], "a")?.run?.id,
+  ).toBe("later");
   expect(canOpenChat(archived, "archived")).toBe(false);
   expect(
     canOpenChat(

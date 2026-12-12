@@ -13,6 +13,7 @@ import type {
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
 import {
+  loadedProjects,
   OPERATIONS,
   type OperationContext,
   type OperationHandlers,
@@ -190,10 +191,13 @@ export function applicationOperations(
 
     "logs-query": ({ project, ...query }) => {
       if (query.scope !== "current") return logs.query(query);
+      // A stored ID names any known project, loaded or not; an instance ID a loaded one.
+      const snapshot = controller.snapshot();
       const directory =
         project === undefined
           ? undefined
-          : controller.snapshot().openProjects?.find((entry) => entry.id === project)?.path;
+          : (snapshot.knownProjects?.find((entry) => entry.id === project)?.path ??
+            loadedProjects(snapshot)?.find((entry) => entry.id === project)?.path);
       if (project !== undefined && directory === undefined)
         throw new Error("This project instance is no longer open");
       return logs.query({
@@ -249,15 +253,16 @@ export function applicationOperations(
       if (!controller.connected) throw new Error("Connect to a database first");
       const picked = await interactions.pickFolder();
       controller.assertDatabaseRequest(epoch);
-      if (!picked) return false;
+      if (!picked) return null;
       if (picked.disableAutoApprove) await controller.providers.disableAutoApproval();
-      await controller.open(picked.path, epoch);
+      const projectId = await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
-      return true;
+      return projectId;
     },
     project: async ({ request: path, databaseEpoch }) => {
-      await controller.openProject(path, databaseEpoch);
+      const projectId = await controller.openProject(path, databaseEpoch);
       interactions.rememberFolderParent(path);
+      return projectId;
     },
     "project-action": (action) => controller.projectAction(action),
     "project-remove": ({ request: path, databaseEpoch }) =>
@@ -355,7 +360,7 @@ export function applicationOperations(
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
-    start: (request) => controller.runs.start(request),
+    start: (request) => controller.startRuns(request),
     "configuration-save": ({ request, databaseEpoch }) =>
       controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>

@@ -36,8 +36,10 @@ it("offers private app-wide diagnostics without a database and wires explicit re
     <LogsPage
       api={{ queryLogs } as unknown as ApplicationClient}
       active
-      project={null}
-      projectId={null}
+      projects={[
+        { id: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a", path: "/repos/alpha", active: false },
+        { id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", path: "/repos/beta", active: false },
+      ]}
       lines={{ horizontal: false, vertical: false, heading: false }}
       density="high"
       fit
@@ -45,6 +47,14 @@ it("offers private app-wide diagnostics without a database and wires explicit re
     />,
   );
   expect(markup).toContain('aria-label="Logs"');
+  // Every project's records by default, or one known project's by its stored ID.
+  const scope = renderToStaticMarkup(forwarded.options.scope as React.ReactElement);
+  expect(scope).toContain('aria-label="Project"');
+  expect([...scope.matchAll(/<option[^>]*>([^<]*)</g)].map((match) => match[1])).toEqual([
+    "All projects",
+    "alpha",
+    "beta",
+  ]);
   expect(markup).not.toContain("7 days and 20 MiB");
   const actions = forwarded.options.pageActions as {
     label: string;

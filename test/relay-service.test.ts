@@ -1555,7 +1555,7 @@ it("holds the Relay queue after Stop, drops incident briefs for queued requests,
   await relay.action({ type: "send", id, text: "HANG held" });
   await relay.action({ type: "cancel", id });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
-  await relay.action({ type: "select", id: required(relay.snapshot().conversationId) });
+  await relay.action({ type: "history", id, before: null });
   expect(relayAgent().prompts).toHaveLength(1);
   expect(relay.snapshot()).toMatchObject({ queueHeld: true, queued: [{ state: "held" }] });
   await relay.action({ type: "resume-queue", id });
@@ -1653,7 +1653,11 @@ it("brings a saved Relay queue back held after a restart and never sends it by i
     queued: [{ text: "Saved for later", state: "held" }],
   });
   // An action behind any scheduled delivery: nothing was sent on the reconnect.
-  await relay.action({ type: "select", id: required(relay.snapshot().conversationId) });
+  await relay.action({
+    type: "history",
+    id: required(relay.snapshot().run?.id),
+    before: null,
+  });
   expect(restarted.prompts).toEqual([]);
   // A reconnect in the same process keeps the queue held too.
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });

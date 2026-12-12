@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { DesktopRun } from "../bridge/index.js";
 import {
   formatExtractionDuration,
   limitMemoryEvents,
+  memoryTesterView,
   parseMemoryEventLimit,
 } from "./episodic-memory.js";
 
@@ -51,5 +53,65 @@ describe("extraction duration", () => {
     expect(formatExtractionDuration(59999)).toBe("1m 0s");
     expect(formatExtractionDuration(90400)).toBe("1m 30s");
     expect(formatExtractionDuration(300000)).toBe("5m 0s");
+  });
+});
+
+describe("Memory Tester project", () => {
+  const run = (id: string, relay = false) =>
+    ({ record: { id }, ...(relay ? { relay: {} } : {}) }) as unknown as DesktopRun;
+  const state = {
+    projectViews: {
+      "runtime-a": { runs: [run("a1"), run("relay", true)] },
+      "runtime-b": { runs: [run("b1")] },
+    },
+    snapshot: {
+      projectId: "runtime-a",
+      databaseEpoch: 3,
+      knownProjects: [
+        {
+          id: "runtime-a",
+          instanceId: "runtime-a",
+          unsaved: true as const,
+          path: "/repos/alpha",
+          openedAt: "",
+          loaded: { active: true, chatIds: [], workerIds: [] },
+        },
+        {
+          id: "runtime-b",
+          instanceId: "runtime-b",
+          unsaved: true as const,
+          path: "/repos/beta",
+          openedAt: "",
+          loaded: { active: false, chatIds: [], workerIds: [] },
+        },
+      ],
+    },
+  };
+
+  it("extracts from the chosen loaded project, the window's own until one is chosen", () => {
+    const shown = memoryTesterView(state, undefined);
+    expect(shown.projects).toEqual([
+      { id: "runtime-a", label: "alpha" },
+      { id: "runtime-b", label: "beta" },
+    ]);
+    expect(shown.project).toEqual({
+      projectId: "runtime-a",
+      databaseEpoch: 3,
+      directory: "/repos/alpha",
+    });
+    // Relay's workers are not this project's sessions.
+    expect(shown.runs.map((entry) => entry.record.id)).toEqual(["a1"]);
+    const chosen = memoryTesterView(state, "runtime-b");
+    expect([chosen.project?.directory, chosen.runs.map((entry) => entry.record.id)]).toEqual([
+      "/repos/beta",
+      ["b1"],
+    ]);
+    // A chosen project that unloaded falls back to the window's project, then the first loaded.
+    expect(memoryTesterView(state, "runtime-gone").project?.projectId).toBe("runtime-a");
+    expect(
+      memoryTesterView({ ...state, snapshot: { ...state.snapshot, projectId: null } }, undefined)
+        .project?.projectId,
+    ).toBe("runtime-a");
+    expect(memoryTesterView(undefined, undefined)).toEqual({ projects: [], runs: [] });
   });
 });

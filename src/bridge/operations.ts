@@ -270,8 +270,8 @@ export const OPERATIONS = {
 
   // Databases and projects
   database: op(withEpoch((value) => parseDatabaseMode(value))).returns<boolean>(),
-  folder: op(withEpoch(none("Invalid request"))).returns<boolean>(),
-  project: op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
+  folder: op(withEpoch(none("Invalid request"))).returns<string | null>(),
+  project: op(withEpoch((value) => parseProjectPath(value))).returns<string>(),
   "project-action": op(parseProjectAction).returns<void>(),
   "project-remove": op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
   "project-clear": op(withEpoch(none("Invalid request"))).returns<boolean>(),

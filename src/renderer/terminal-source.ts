@@ -1,5 +1,7 @@
 import type { TerminalTarget } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import { workerLabel } from "./chats.js";
+import type { ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 export interface TerminalSource {
@@ -16,7 +18,7 @@ function pathBasename(path: string): string {
 
 /** Resolve an opaque terminal target for the currently displayed chat or worker. */
 export function selectedTerminalSource(
-  state: DesktopState | undefined,
+  state: ShownState | undefined,
   workerId: string | undefined,
 ): TerminalSource | undefined {
   if (!state) return undefined;
@@ -46,7 +48,7 @@ export function selectedTerminalSource(
         label,
       };
     }
-    if (!snapshot.projectInstanceId || snapshot.databaseEpoch === undefined) {
+    if (!snapshot.projectId || snapshot.databaseEpoch === undefined) {
       return {
         target: null,
         label,
@@ -57,7 +59,7 @@ export function selectedTerminalSource(
       target: {
         kind: "project-worker",
         runId: workerId,
-        projectId: snapshot.projectInstanceId,
+        projectId: snapshot.projectId,
         databaseEpoch: snapshot.databaseEpoch,
       },
       label,
@@ -77,10 +79,10 @@ export function selectedTerminalSource(
   }
 
   const projectPath =
-    snapshot.openProjects?.find((entry) => entry.id === chat.projectId)?.path ??
+    loadedProjects(snapshot)?.find((entry) => entry.id === chat.projectId)?.path ??
     snapshot.directory ??
     null;
-  const projectId = chat.projectId ?? snapshot.projectInstanceId ?? null;
+  const projectId = chat.projectId ?? snapshot.projectId ?? null;
   if (!projectPath || !projectId || snapshot.databaseEpoch === undefined) {
     return {
       target: null,

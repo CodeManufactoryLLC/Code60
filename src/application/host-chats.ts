@@ -100,8 +100,6 @@ export interface HostChatsPorts {
   readonly orchestration: OrchestrationProvider;
   orchestrationAutoApproval(): boolean;
   /** True while the Relay view, not a project, is selected. */
-  relaySelected(): boolean;
-  setRelaySelected(value: boolean): void;
   activePrompts(): PromptTemplates;
   revision(): number;
   /** Advances and returns the snapshot revision. */
@@ -402,14 +400,12 @@ export class HostChats {
         : undefined,
     );
     // Application-wide: every open project's chat is synchronized, and a restart applies to
-    // the caller's project or, outside a scope, the one shown.
-    const current = this.ports.projects.scopeOrSelected;
+    // the caller's project only; outside a scope no chat restarts.
+    const current = this.ports.projects.scope;
+    // A window loads a chat's history when it opens the chat.
     for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
-        this.syncProjectChat(
-          restart && owner === current,
-          !this.ports.relaySelected() && owner === this.ports.projects.selected,
-        ),
+        this.syncProjectChat(restart && owner === current, false),
       );
   }
 
@@ -1160,7 +1156,6 @@ export class HostChats {
 
   async customAgent(value: unknown) {
     const response = await this.ports.relay.manage(value);
-    if (response.conversationId) this.ports.setRelaySelected(true);
     this.ports.changed();
     return response;
   }
@@ -1216,8 +1211,6 @@ export class HostChats {
         }
       }
       return this.ports.relay.action(request).then((result) => {
-        // Select only once Relay accepted the action, so a rejected request changes nothing.
-        if (request.type === "select") this.ports.setRelaySelected(true);
         this.ports.changed();
         return result;
       });
@@ -1233,7 +1226,7 @@ export class HostChats {
           ? this.ports.projects.byId(request.projectId)
           : id
             ? holder
-            : this.ports.projects.implied(
+            : this.ports.projects.callerScope(
                 this.ports.projects.all().some((entry) => entry.state.workspace)
                   ? "This request needs the current project identity"
                   : "Open a project to create or use a project chat.",
@@ -1275,6 +1268,8 @@ export class HostChats {
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
         await this.startChat(session);
+        // A chat that could not start is reported here: it has no run, so no list shows it.
+        if (!session.run && session.chatError) throw new Error(session.chatError);
         return openedChat(target, session);
       }
       const session = this.chatSession(request.id);
@@ -1285,15 +1280,8 @@ export class HostChats {
         return;
       }
       if (request.type === "open") {
-        await this.loadChatHistory(session).catch(() => {
-          session.chatError =
-            "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-        });
-        session.selectedAt = Date.now();
-        await this.saveChat(session);
-      } else if (request.type === "select") {
+        // An archived chat stays read-only history until it is restored.
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
-        this.ports.projects.current.state.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {
           session.chatError =
             "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
@@ -1373,15 +1361,7 @@ export class HostChats {
       }
       this.ports.changed();
     });
-    if (request.type !== "select" && request.type !== "new") return action;
-    // Switch the visible project and leave Relay only after the chat action succeeded.
-    return action.then((result) => {
-      if (target.closed) return result;
-      this.ports.projects.select(target);
-      this.ports.setRelaySelected(false);
-      this.ports.changed(target.id);
-      return result;
-    });
+    return action;
   }
 
   titleChat(session: ChatSession): void {

@@ -1,17 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { ShownSnapshot, ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 
 const projectUuid = "11111111-1111-4111-8111-111111111111";
 const relayUuid = "22222222-2222-4222-8222-222222222222";
 
-function makeState(overrides: Partial<Snapshot> = {}): DesktopState {
+function makeState(overrides: Partial<ShownSnapshot> = {}): ShownState {
   const snapshot = {
-    projectInstanceId: projectUuid,
+    projectId: projectUuid,
     databaseEpoch: 3,
     directory: "/Users/dev/demo-repo",
-    openProjects: [{ id: projectUuid, path: "/Users/dev/demo-repo" }],
+    knownProjects: [
+      {
+        id: projectUuid,
+        instanceId: projectUuid,
+        unsaved: true,
+        path: "/Users/dev/demo-repo",
+        openedAt: "",
+        loaded: { active: true, chatIds: [], workerIds: [] },
+      },
+    ],
     chat: {
       kind: "project",
       projectId: projectUuid,
@@ -25,8 +35,8 @@ function makeState(overrides: Partial<Snapshot> = {}): DesktopState {
     chats: [],
     runs: [],
     ...overrides,
-  } as unknown as Snapshot;
-  return { snapshot } as DesktopState;
+  } as unknown as ShownSnapshot;
+  return { snapshot } as ShownState;
 }
 
 describe("selectedTerminalSource", () => {
@@ -49,7 +59,7 @@ describe("selectedTerminalSource", () => {
         workerLabels: {},
         events: [],
         error: null,
-      } as unknown as Snapshot["chat"],
+      } as unknown as ShownSnapshot["chat"],
     });
     expect(selectedTerminalSource(state, undefined)).toEqual({
       target: { kind: "relay", conversationId: relayUuid },

@@ -2,6 +2,7 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
+import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
@@ -19,7 +20,7 @@ import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
 import { DecisionModelPage } from "./decision-model-page.js";
-import { EpisodicMemoryPage } from "./episodic-memory.js";
+import { EpisodicMemoryPage, memoryTesterView } from "./episodic-memory.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -47,23 +48,25 @@ import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
 import {
+  ALL_PROJECTS,
   FactoryPage,
   factoryApi,
   OpenSpecPage,
   openSpecApi,
+  ProjectFilter,
   ProjectTasksPage,
   projectTasksApi,
   SpecsPage,
   specsApi,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
-import { PollingControls, PollingPage } from "./polling.js";
+import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
 import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
-import { sessionRows } from "./session-presentation.js";
+import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
@@ -76,7 +79,7 @@ import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
 import { WorkflowsPage } from "./workflows.js";
-import { WorktreesPage } from "./worktrees.js";
+import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 export function AppPages(props: AppPagesProps) {
   const { updates } = props;
@@ -127,10 +130,6 @@ export function AppPages(props: AppPagesProps) {
     }),
     [navigation.projectPending, navigation.conversationPending, splash],
   );
-  const projectRuns = useMemo(
-    () => snapshot?.runs.filter((run) => !run.relay) ?? [],
-    [snapshot?.runs],
-  );
   const {
     scope,
     selected,
@@ -172,7 +171,24 @@ export function AppPages(props: AppPagesProps) {
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
+  // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
+  const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
+  const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // The Memory Tester extracts from any loaded project, the window's own until one is chosen.
+  const [memoryProject, setMemoryProject] = useState<string>();
+  const memoryTester = useMemo(
+    () => memoryTesterView(state, memoryProject),
+    [state, memoryProject],
+  );
+  // Polling lists the shared sources and every loaded project's own sources.
+  const [pollingFilter, setPollingFilter] = useState(ALL_PROJECTS);
+  const polling = useMemo(() => pollingView(snapshot, pollingFilter), [snapshot, pollingFilter]);
+  // Events and Messages list the history of every loaded project, and Relay's, with one filter.
+  const [historyFilter, setHistoryFilter] = useState(ALL_PROJECTS);
+  const history = useMemo(() => historyView(state, historyFilter), [state, historyFilter]);
+  // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
+  const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
+  const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
       page={page}
@@ -239,7 +255,7 @@ export function AppPages(props: AppPagesProps) {
   // Pages that read per-project data reload when a project opens or closes or the database changes.
   const projectsKey = JSON.stringify([
     snapshot?.databaseEpoch,
-    snapshot?.openProjects?.map((p) => p.id),
+    loadedProjects(snapshot ?? {})?.map((p) => p.id),
   ]);
   const views = {
     "mcp-servers": (
@@ -284,7 +300,6 @@ export function AppPages(props: AppPagesProps) {
         api={api}
         active={!splash && tabs.active === "github"}
         contextKey={projectsKey}
-        selectedProjectId={snapshot?.projectInstanceId ?? null}
         pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),
@@ -524,9 +539,9 @@ export function AppPages(props: AppPagesProps) {
         {database && snapshot ? (
           <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
             <ConfigurationsTable
-              key={scope.viewKey}
+              key={databaseKey}
               tableId="configurations"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setConfigurationEditor("new");
@@ -635,6 +650,10 @@ export function AppPages(props: AppPagesProps) {
           api={factoryApi(api)}
           snapshot={snapshot}
           onOpenProject={() => void openProjectFolder()}
+          lines={lines}
+          density={density}
+          fit={fit}
+          textStyles={textStyles}
         />
       ) : (
         <section className="welcome">
@@ -689,8 +708,7 @@ export function AppPages(props: AppPagesProps) {
         <LogsPage
           api={api}
           active={tabs.active === "logs"}
-          project={directory ?? null}
-          projectId={snapshot?.projectInstanceId ?? null}
+          projects={sessions.projects}
           lines={lines}
           density={density}
           fit={fit}
@@ -702,9 +720,10 @@ export function AppPages(props: AppPagesProps) {
       <>
         {snapshot && (
           <PollingPage
-            key={scope.viewKey}
+            key={databaseKey}
             workspace={database ?? "none"}
-            polling={snapshot.polling}
+            view={polling}
+            onFilter={setPollingFilter}
             chartTickMs={chartTickMs}
             visible={tabs.active === "polling"}
             lines={lines}
@@ -722,12 +741,11 @@ export function AppPages(props: AppPagesProps) {
       <>
         {
           <WorktreesPage
-            key={scope.viewKey}
-            workspace={workspace}
-            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace })}
-            listing={snapshot?.worktrees ?? null}
-            pollState={snapshot?.polling.sources.find((source) => source.key === "worktrees")}
-            directory={directory ?? null}
+            key={databaseKey}
+            workspace={database ?? undefined}
+            view={worktrees}
+            onFilter={setWorktreeFilter}
+            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace: database ?? "" })}
             lines={lines}
             density={density}
             fit={fit}
@@ -739,11 +757,13 @@ export function AppPages(props: AppPagesProps) {
     messages: (
       <>
         <MessagesPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}
@@ -801,15 +821,10 @@ export function AppPages(props: AppPagesProps) {
     "episodic-memory": (
       <>
         <EpisodicMemoryPage
-          key={scope.viewKey}
+          key={databaseKey}
           api={api}
-          project={
-            snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
-              ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
-              : undefined
-          }
-          directory={directory ?? null}
-          runs={projectRuns}
+          view={memoryTester}
+          onChoose={setMemoryProject}
           data={transcripts}
           provider={orchestratorConfigured ? (snapshot?.orchestration.provider ?? null) : null}
           defaultPrompt={
@@ -825,11 +840,13 @@ export function AppPages(props: AppPagesProps) {
     events: (
       <>
         <EventsPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}
@@ -858,7 +875,7 @@ export function AppPages(props: AppPagesProps) {
           provider={snapshot?.orchestration.provider ?? null}
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
-          hasProjects={Boolean(snapshot?.projects.length)}
+          hasProjects={recentProjects(snapshot ?? {}).length > 0}
           onProjects={openProjectFolder}
           onOpen={setSearchTarget}
           onOpenSettings={(section) => {
@@ -883,7 +900,14 @@ export function AppPages(props: AppPagesProps) {
         {database ? (
           <main className="sessions" aria-label="Sessions" data-heading-lines={lines.heading}>
             <SessionsTable
-              key={scope.viewKey}
+              key={databaseKey}
+              pageActionBar={
+                <ProjectFilter
+                  projects={sessions.projects}
+                  value={sessions.filter}
+                  onChoose={setSessionFilter}
+                />
+              }
               pageActions={[
                 ...(snapshot?.active
                   ? [
@@ -898,14 +922,14 @@ export function AppPages(props: AppPagesProps) {
                   : []),
               ]}
               tableId="sessions"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setSetup(true);
               }}
-              addDisabled={!directory || busy}
-              rows={rows}
-              events={state?.events ?? {}}
+              addDisabled={!sessions.projects.length || busy}
+              rows={sessions.rows}
+              events={sessions.events}
               charts={charts}
               chartTickMs={chartTickMs}
               visible={tabs.active === "sessions"}

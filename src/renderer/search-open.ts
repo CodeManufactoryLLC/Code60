@@ -5,7 +5,7 @@ import { errorMessage } from "./error-message.js";
 export interface SearchOpenView {
   databaseEpoch?: number | undefined;
   revision: number;
-  projectInstanceId?: string | null | undefined;
+  projectId?: string | null | undefined;
   chat: Pick<OrchestrationChat, "run">;
 }
 
@@ -40,7 +40,7 @@ export function searchResultReady<View extends SearchOpenView>(
     (source.kind === "file" && Boolean(source.path)) ||
     (Boolean(source.runId) && target.conversation);
   const shown =
-    view.projectInstanceId === target.projectId &&
+    view.projectId === target.projectId &&
     directory === source.project.path &&
     (!target.conversation || view.chat.run?.id === source.runId);
   if (!showsChat || shown) return true;

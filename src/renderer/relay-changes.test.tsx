@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ApplicationClient, DesktopRun, Snapshot } from "../bridge/index.js";
 import { RelayChanges } from "./relay-changes.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const worker = (id: string, exploratory: boolean): DesktopRun =>
   ({
@@ -23,7 +24,7 @@ describe("Relay changes by target", () => {
     const snapshot = {
       chat: { kind: "relay", conversationId: "relay", generation: 1, reviewRevision: 0 },
       runs: [worker("trial", true), worker("keeper", false)],
-    } as unknown as Snapshot;
+    } as unknown as ShownSnapshot;
     const html = renderToStaticMarkup(
       <RelayChanges api={{} as ApplicationClient} snapshot={snapshot} active={false} />,
     );

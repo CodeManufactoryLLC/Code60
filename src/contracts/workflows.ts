@@ -252,15 +252,14 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("templateRepository"), formId: id, templateId: id }),
   /**
    * Use a project's repository and keep it for the life of the form (a spec's plan runs in the
-   * spec's project). The project is named as plugin requests name it: an open project by id, a
-   * recent one by path, always with the database epoch; the backend resolves and checks it.
+   * spec's project). The project is named as plugin requests name it, by its stored ID with the
+   * database epoch; the backend resolves and checks it.
    */
   z.strictObject({
     action: z.literal("projectRepository"),
     formId: id,
-    projectId: id.optional(),
+    projectId: id,
     databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-    projectPath: z.string().min(1).max(4096).optional(),
   }),
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;

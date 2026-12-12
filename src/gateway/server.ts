@@ -54,6 +54,7 @@ import {
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  loadedProjects,
   type MissionControlEventSink,
   OPERATIONS,
   type OperationHandlers,
@@ -443,9 +444,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   readOpenProjectPaths = () => {
-    const snap = application.snapshot(true, true);
-    if (snap.openProjects) return snap.openProjects.map((entry) => entry.path);
-    return snap.directory ? [snap.directory] : [];
+    return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
   readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
   // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).
@@ -560,6 +559,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       installMode: options.developmentAssets ? "source" : "managed",
     }),
     appSnapshot: () => application.snapshot(false, true),
+    workload: () => application.snapshots.workload(),
     schedulerStatus: async () => {
       let recentLowDiskCount = 0;
       let recentFailedCount = 0;

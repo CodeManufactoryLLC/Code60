@@ -76,16 +76,14 @@ describe("project task contracts", () => {
 
   it("parses strict requests with paired project identity", () => {
     expect(parseProjectTaskIdentity(identity)).toEqual(identity);
-    expect(parseProjectTaskIdentity({})).toEqual({});
+    // Every request names its project by ID with the database epoch; none is implied.
+    expect(() => parseProjectTaskIdentity({})).toThrow();
     expect(() => parseProjectTaskIdentity({ projectId })).toThrow();
+    expect(() => parseProjectTaskIdentity({ databaseEpoch: 3 })).toThrow();
     expect(() => parseProjectTaskIdentity({ ...identity, path: "/repo" })).toThrow();
-    // Recent projects that are not open are addressed by path, always with the database epoch.
-    const recent = { projectPath: "/repo", databaseEpoch: 3 };
-    expect(parseProjectTaskIdentity(recent)).toEqual(recent);
-    expect(parseDeleteProjectTask({ ...recent, id })).toEqual({ ...recent, id });
-    expect(() => parseProjectTaskIdentity({ projectPath: "/repo" })).toThrow();
+    expect(parseDeleteProjectTask({ ...identity, id })).toEqual({ ...identity, id });
+    expect(() => parseProjectTaskIdentity({ projectPath: "/repo", databaseEpoch: 3 })).toThrow();
     expect(() => parseProjectTaskIdentity({ ...identity, projectPath: "/repo" })).toThrow();
-    expect(() => parseProjectTaskIdentity({ projectPath: "", databaseEpoch: 3 })).toThrow();
     expect(parseSaveProjectTask({ ...identity, name: "New", status: "backlog" })).toMatchObject({
       name: "New",
       description: "",
@@ -123,7 +121,7 @@ describe("project task contracts", () => {
     });
     for (const name of ["", " ", "two\nlines", "x".repeat(PROJECT_TASK_COLUMN_NAME_MAX + 1)])
       expect(() => parseSaveProjectTaskColumn({ ...identity, name })).toThrow();
-    expect(() => parseSaveProjectTaskColumn({ name: "Review" })).not.toThrow();
+    expect(() => parseSaveProjectTaskColumn({ name: "Review" })).toThrow();
     expect(() => parseSaveProjectTaskColumn({ projectId, name: "Review" })).toThrow();
     expect(parsePlaceProjectTaskColumn({ ...identity, id: "ready", index: 0 })).toMatchObject({
       index: 0,

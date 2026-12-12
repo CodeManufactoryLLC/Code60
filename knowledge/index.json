@@ -1096,7 +1096,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-storage.md",
       "lines": 57,
-      "bytes": 4300,
+      "bytes": 4303,
       "code_refs": [
         "src/application/mcp-configuration-store.ts",
         "src/application/mcp-management.ts",
@@ -1478,7 +1478,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10213,
+      "bytes": 10235,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1567,7 +1567,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 10237,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1636,7 +1636,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 9162,
+      "bytes": 9555,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1683,8 +1683,8 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 91,
-      "bytes": 7340,
+      "lines": 93,
+      "bytes": 7633,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
@@ -1955,11 +1955,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec, Specs and Factory plugins.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 94,
-      "bytes": 10236,
+      "lines": 66,
+      "bytes": 5419,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1968,6 +1968,29 @@
         "capabilities",
         "plugins",
         "settings",
+        "reference"
+      ]
+    },
+    {
+      "id": "KB-REF-021",
+      "title": "Capabilities: Specs and Factory",
+      "domain": "reference",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended (KB-ARCH-019).",
+      "updated": "2026-11-30",
+      "path": "knowledge/reference/capabilities/specs-and-factory.md",
+      "lines": 53,
+      "bytes": 5792,
+      "code_refs": [
+        "src/contracts/knowledge.ts",
+        "src/contracts/navigation.ts"
+      ],
+      "tags": [
+        "capabilities",
+        "plugins",
+        "specs",
+        "factory",
         "reference"
       ]
     }

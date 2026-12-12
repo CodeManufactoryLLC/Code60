@@ -45,6 +45,17 @@ $chat-width: min(30rem, 45vw);
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
+  // The Factory page: the table takes the height of its rows, as the page is the one scroll, and
+  // the chosen project's name sits between it and its Factory.
+  .factory-page .carbon-data-table {
+    flex: none;
+  }
+
+  .factory-project {
+    @include type.type-style('heading-03');
+    margin: space.$spacing-07 0 space.$spacing-03;
+  }
+
   // The spec assistant chat on the left and the open spec on the right. The spec takes its full
   // height and the page is its one scroll; the chat stays in view beside it and scrolls as a chat
   // does. The spec starts past the chat, which sits outside the page's flow (below).

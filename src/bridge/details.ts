@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseValue, runIdSchema } from "../contracts/index.js";
-import type { DesktopRun, OrchestrationChat, SequencedEvent, Snapshot } from "./index.js";
+import type { DesktopRun, OrchestrationChat, ProjectView, SequencedEvent } from "./index.js";
 import type { RelayFileDetails } from "./relay-files.js";
 
 const generation = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -56,11 +56,7 @@ export type DetailPayload =
       databaseEpoch: number;
       /** Transport only: how `runs` relates to earlier frames of this subscription. */
       runDelta?: import("./run-delta.js").RunDelta;
-    } & Pick<
-      Snapshot,
-      "directory" | "runs" | "events" | "files" | "worktrees" | "reviews" | "liveIds"
-    > &
-      Partial<Pick<Snapshot, "gitReadiness">>)
+    } & ProjectView)
   | ({
       kind: "target";
       targetId: string;

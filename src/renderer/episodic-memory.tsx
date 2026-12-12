@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import type { KnownProject } from "../bridge/index.js";
 import {
   type ApplicationClient,
   DEFAULT_EPISODIC_MEMORY_PROMPT,
   type DesktopRun,
+  loadedProjects,
   type MemoryExtractionResult,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { Select as CarbonSelect, TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { useOpenPage } from "./open-page.js";
 import { PageTitle } from "./page-title.js";
+import { projectLabel } from "./plugins/index.js";
 import { TranscriptNotice, type Transcripts } from "./transcripts.js";
 
 const promptKey = "code60.episodicMemoryPrompt";
@@ -36,6 +39,55 @@ export function limitMemoryEvents(runs: readonly { id: string; count: number }[]
   });
 }
 
+/** A loaded project the Memory Tester can extract from, by its instance ID. */
+interface MemoryProject {
+  id: string;
+  label: string;
+}
+
+export interface MemoryTesterView {
+  projects: MemoryProject[];
+  /** The chosen loaded project's request identity and folder; absent while none is loaded. */
+  project?: { projectId: string; databaseEpoch: number; directory: string };
+  /** The chosen project's own runs, never Relay's. */
+  runs: DesktopRun[];
+}
+
+/**
+ * Which project the Memory Tester extracts from: the one chosen while it stays loaded, else
+ * the window's project, else the first loaded project. Its runs come from that project's view.
+ */
+export function memoryTesterView(
+  state:
+    | {
+        projectViews?: Readonly<Record<string, { runs: readonly DesktopRun[] }>> | undefined;
+        snapshot?:
+          | {
+              projectId?: string | null | undefined;
+              databaseEpoch?: number | undefined;
+              knownProjects?: readonly KnownProject[] | undefined;
+            }
+          | null
+          | undefined;
+      }
+    | undefined,
+  chosen: string | undefined,
+): MemoryTesterView {
+  const open = loadedProjects(state?.snapshot ?? {}).filter((project) => project.path);
+  const projects = open.map((project) => ({ id: project.id, label: projectLabel(project.path) }));
+  const owner =
+    open.find((project) => project.id === chosen) ??
+    open.find((project) => project.id === state?.snapshot?.projectId) ??
+    open[0];
+  const epoch = state?.snapshot?.databaseEpoch;
+  if (!owner || epoch === undefined) return { projects, runs: [] };
+  return {
+    projects,
+    project: { projectId: owner.id, databaseEpoch: epoch, directory: owner.path },
+    runs: (state?.projectViews?.[owner.id]?.runs ?? []).filter((run) => !run.relay),
+  };
+}
+
 export function formatExtractionDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.round(milliseconds / 100) / 10);
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
@@ -45,22 +97,25 @@ export function formatExtractionDuration(milliseconds: number): string {
 
 export function EpisodicMemoryPage({
   api,
-  project,
-  directory,
-  runs,
+  view,
   data,
   provider,
   defaultPrompt = DEFAULT_EPISODIC_MEMORY_PROMPT,
+  onChoose,
 }: {
   api: Pick<ApplicationClient, "extractMemory" | "cancelMemoryExtraction">;
-  /** The open project instance the extraction addresses. */
-  project?: { projectId: string; databaseEpoch: number } | undefined;
-  directory: string | null;
-  runs: readonly DesktopRun[];
+  /** The loaded projects, the one chosen and its runs. */
+  view: MemoryTesterView;
   data: Transcripts;
   provider: string | null;
   defaultPrompt?: string | undefined;
+  onChoose(projectId: string): void;
 }) {
+  const { runs } = view;
+  const directory = view.project?.directory ?? null;
+  const project = view.project
+    ? { projectId: view.project.projectId, databaseEpoch: view.project.databaseEpoch }
+    : undefined;
   const [prompt, setPrompt] = useState(() => localStorage.getItem(promptKey) ?? defaultPrompt);
   const previousDefault = useRef(defaultPrompt);
   useEffect(() => {
@@ -233,6 +288,21 @@ export function EpisodicMemoryPage({
       <div className="memory-content" data-results={!!result}>
         <div className="memory-extract">
           <div className="memory-extraction-controls">
+            {view.projects.length > 0 && (
+              <CarbonSelect
+                labelText="Project"
+                id="memory-project"
+                value={view.project?.projectId ?? ""}
+                disabled={busy}
+                onChange={(event) => onChoose(event.target.value)}
+              >
+                {view.projects.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.label}
+                  </option>
+                ))}
+              </CarbonSelect>
+            )}
             <div className="memory-event-limit">
               <CarbonTextInput
                 labelText={<>Maximum events</>}

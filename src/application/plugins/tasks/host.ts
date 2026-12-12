@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type {
-  DeleteProjectTask,
-  DeleteProjectTaskColumn,
-  ParsedSaveProjectTask,
-  PlaceProjectTask,
-  PlaceProjectTaskColumn,
-  ProjectTaskBoard,
-  ProjectTaskIdentity,
-  SaveProjectTaskColumn,
+import {
+  ALL_PROJECT_TASKS_LIMIT,
+  type AllProjectTasks,
+  type AllProjectTasksRequest,
+  type DeleteProjectTask,
+  type DeleteProjectTaskColumn,
+  type ParsedSaveProjectTask,
+  type PlaceProjectTask,
+  type PlaceProjectTaskColumn,
+  type ProjectTaskBoard,
+  type ProjectTaskIdentity,
+  type SaveProjectTaskColumn,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
 import { type ProjectTaskStore, projectTaskStore } from "./store.js";
@@ -29,6 +32,31 @@ export class HostProjectTasks {
   list(request: ProjectTaskIdentity): ProjectTaskBoard {
     this.ports.assertDatabase(request.databaseEpoch);
     return this.board(this.tasks(), this.ports.project(request));
+  }
+
+  /**
+   * Boards of every known project with tasks, the most recently changed first. A board that
+   * would pass `ALL_PROJECT_TASKS_LIMIT` is left out whole, and counted.
+   */
+  listAll(request: AllProjectTasksRequest): AllProjectTasks {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    const tasks = this.tasks();
+    const boards: AllProjectTasks["boards"] = [];
+    let count = 0;
+    let omitted = 0;
+    for (const path of tasks.projectsWithTasks()) {
+      const projectId = known.get(path);
+      if (projectId === undefined) continue;
+      const board = this.board(tasks, path);
+      if (count + board.tasks.length > ALL_PROJECT_TASKS_LIMIT) {
+        omitted++;
+        continue;
+      }
+      count += board.tasks.length;
+      boards.push({ ...board, projectId });
+    }
+    return { boards, omitted };
   }
 
   save(request: ParsedSaveProjectTask): Promise<ProjectTaskBoard> {

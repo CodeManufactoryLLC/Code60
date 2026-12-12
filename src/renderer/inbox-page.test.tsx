@@ -49,8 +49,15 @@ const snapshot = {
     } as unknown as OrchestrationChat,
   ],
   runs: [],
-  openProjects: [
-    { id: "p-alpha", path: "/work/alpha", active: true, chatIds: ["chat-run"], workerIds: [] },
+  knownProjects: [
+    {
+      id: "p-alpha",
+      instanceId: "p-alpha",
+      unsaved: true as const,
+      path: "/work/alpha",
+      openedAt: "",
+      loaded: { active: true, chatIds: ["chat-run"], workerIds: [] },
+    },
   ],
 };
 

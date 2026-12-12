@@ -56,7 +56,7 @@ export class HostPlans {
     try {
       owner =
         this.ports.chatOwner(request.chatId) ??
-        this.ports.projects.implied("This plan conversation is no longer available");
+        this.ports.projects.callerScope("This plan conversation is no longer available");
     } catch (cause) {
       return Promise.reject(cause);
     }
@@ -78,7 +78,7 @@ export class HostPlans {
     try {
       owner =
         this.ports.chatOwner(request.chatId) ??
-        this.ports.projects.implied("This plan conversation is no longer available");
+        this.ports.projects.callerScope("This plan conversation is no longer available");
     } catch (cause) {
       return Promise.reject(cause);
     }

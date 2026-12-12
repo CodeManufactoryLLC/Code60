@@ -143,6 +143,7 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
         installMode: "source",
       }),
       appSnapshot: () => app.snapshot(false, true),
+      workload: () => app.snapshots.workload(),
       schedulerStatus: async () => ({
         status: {
           installed: false,

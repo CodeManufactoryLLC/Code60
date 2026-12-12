@@ -14,6 +14,7 @@ import {
   settingsSections,
 } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
+import { everyRun } from "./run-summary.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
 const SETTINGS_ID_SET = new Set<string>(settingsSections.map((section) => section.id));
@@ -55,19 +56,6 @@ function workerDisplayLabel(run: DesktopRun, chats: readonly OrchestrationChat[]
   return run.view?.agent || run.record.agent || "Worker";
 }
 
-function collectRunsFromSnapshot(snapshot: Snapshot): DesktopRun[] {
-  const byId = new Map<string, DesktopRun>();
-  for (const project of snapshot.openProjects ?? []) {
-    for (const run of project.workerSummaries ?? []) {
-      byId.set(run.record.id, run);
-    }
-  }
-  for (const run of snapshot.runs) {
-    byId.set(run.record.id, run);
-  }
-  return [...byId.values()];
-}
-
 export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
   const alerts: AlertInput[] = [];
   const seen = new Set<string>();
@@ -92,7 +80,7 @@ export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
     }
   }
 
-  for (const worker of collectRunsFromSnapshot(snapshot)) {
+  for (const worker of everyRun(snapshot)) {
     const view = worker.view;
     if (!view?.pending.length) continue;
     const label = workerDisplayLabel(worker, snapshot.chats);
@@ -249,7 +237,7 @@ export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
         chat.error ??
         (chat.run && FAILED_STATUSES.has(chat.run.status) ? chat.run.reason : undefined),
     ),
-    ...collectRunsFromSnapshot(snapshot).map((run) =>
+    ...everyRun(snapshot).map((run) =>
       FAILED_STATUSES.has(run.view?.status ?? run.record.status)
         ? (run.view?.reason ?? run.record.reason)
         : undefined,

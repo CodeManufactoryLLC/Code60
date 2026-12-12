@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
+  ALL_FACTORIES_LIMIT,
+  type AllFactories,
+  type AllFactoriesRequest,
   FACTORY_BRANCH_PREFIX,
   FACTORY_COLUMN_IDS,
   FACTORY_COLUMNS,
@@ -109,6 +112,38 @@ export class HostFactory {
     return this.read(this.ports.project(request));
   }
 
+  /**
+   * Every known project's saved Factory, by stored ID. A Factory that is on also counts the tasks
+   * in each of its columns; one that is off holds no columns of its own.
+   */
+  listAll(request: AllFactoriesRequest): AllFactories {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    const tasks = this.tasks();
+    const factories = this.factory()
+      .saved()
+      .flatMap(({ project, enabled, lastStartedAt }) => {
+        const projectId = known.get(project);
+        if (!projectId) return [];
+        const statuses = enabled ? tasks.projectTasks(project).map((task) => task.status) : [];
+        return [
+          {
+            projectId,
+            enabled,
+            ...(lastStartedAt ? { lastStartedAt } : {}),
+            ...(enabled
+              ? {
+                  counts: FACTORY_COLUMN_IDS.map(
+                    (column) => statuses.filter((status) => status === column).length,
+                  ),
+                }
+              : {}),
+          },
+        ];
+      });
+    return { factories: factories.slice(0, ALL_FACTORIES_LIMIT) };
+  }
+
   setEnabled(request: SetFactoryEnabled): Promise<Factory> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
@@ -170,7 +205,7 @@ export class HostFactory {
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
    * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
    */
-  async tick(openProjects: readonly string[], epoch?: number): Promise<void> {
+  async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
     if (!builds || this.ticking) return;
     this.ticking = true;
@@ -183,7 +218,7 @@ export class HostFactory {
         // No database is connected.
         return;
       }
-      for (const project of projects.filter((path) => openProjects.includes(path)))
+      for (const project of projects.filter((path) => loadedPaths.includes(path)))
         try {
           await this.step(project, builds);
         } catch {

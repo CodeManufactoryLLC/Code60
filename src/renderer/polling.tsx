@@ -1,12 +1,17 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
+  type KnownProject,
+  loadedProjects,
+  type OpenProject,
   type Polling,
   type PollKey,
   type PollResult,
   type PollState,
+  type ProjectEntry,
   pollKeys,
   pollRanges,
+  storedProjects,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
@@ -18,6 +23,13 @@ import { Icon } from "./icons.js";
 import { MessageAge } from "./message-controls.js";
 import { Modal } from "./modal.js";
 import { ControlDescription } from "./overlays.js";
+import {
+  ALL_PROJECTS,
+  type PluginProject,
+  ProjectFilter,
+  pluginProjects,
+  projectLabel,
+} from "./plugins/index.js";
 import { pollRequestIdentity } from "./poll-identity.js";
 import { SettingsHeader } from "./settings-layout.js";
 import type { Rectangle } from "./table-types.js";
@@ -354,10 +366,12 @@ export function PollingControls({
 /** A source row, or one of its results nested below it. */
 interface PollRow {
   id: string;
-  parent: PollKey | undefined;
+  parent: string | undefined;
   source: PollState;
   result: PollResult | undefined;
   name: string;
+  /** The folder name of the source's project; empty for an app or database source. */
+  project: string;
   status: string;
   effectiveIntervalMs: number;
   settings: string;
@@ -370,6 +384,7 @@ interface PollRow {
 }
 type PollColumn =
   | "name"
+  | "project"
   | "status"
   | "effectiveIntervalMs"
   | "settings"
@@ -386,6 +401,7 @@ const pollColumns: {
   filter?: "date" | "category" | "number";
 }[] = [
   { key: "name", title: "Source", width: 180 },
+  { key: "project", title: "Project", width: 140, filter: "category" },
   { key: "status", title: "Status", width: 120, filter: "category" },
   { key: "effectiveIntervalMs", title: "Interval", width: 75, filter: "number" },
   { key: "settings", title: "Active and idle", width: 125 },
@@ -410,15 +426,78 @@ const resultText = (result: PollResult) =>
 const parentOf = (row: PollRow) => row.parent;
 const actionable = (row: PollRow) => !row.parent;
 
+/** A source the Polling page lists, named by its project when it has one. */
+export type PollSource = PollState & { project?: string };
+
+/** A source row's ID: its key for an app or database source, else its project and key. */
+const pollSourceId = (source: PollState): string =>
+  source.scope?.kind === "target" ? `${source.scope.id}:${source.key}` : source.key;
+
+/** Every source a Polling page row can name: the shared ones and every loaded project's. */
+function everySource(polling: Polling): PollState[] {
+  const shared = polling.sources.filter((source) => source.scope?.kind !== "target");
+  return [
+    ...shared,
+    ...(polling.projects ?? polling.sources.filter((source) => source.scope?.kind === "target")),
+  ];
+}
+
+/** The source a Polling row names, by its row ID. */
+export function findPollSource(polling: Polling | undefined, id: string | undefined) {
+  return polling && id !== undefined
+    ? everySource(polling).find((source) => pollSourceId(source) === id)
+    : undefined;
+}
+
+export interface PollingView {
+  projects: PluginProject[];
+  filter: string;
+  sources: PollSource[];
+}
+
+/**
+ * What the Polling page lists: the app and database sources, then every loaded project's own
+ * sources, each named by its project. A filter naming a loaded project lists only its sources.
+ */
+export function pollingView(
+  snapshot:
+    | {
+        polling: Polling;
+        knownProjects?: readonly KnownProject[] | undefined;
+      }
+    | undefined,
+  filter: string,
+): PollingView {
+  const open = loadedProjects(snapshot ?? {}).filter((project) => project.path);
+  const loaded = new Set(open.flatMap((project) => project.knownId ?? []));
+  const projects = pluginProjects(storedProjects(snapshot ?? {}), open).filter((project) =>
+    loaded.has(project.id),
+  );
+  const shown = projects.some((project) => project.id === filter) ? filter : ALL_PROJECTS;
+  const owner = new Map(open.map((project) => [project.id, project]));
+  const sources = (snapshot ? everySource(snapshot.polling) : []).flatMap(
+    (source): PollSource[] => {
+      if (source.scope?.kind !== "target") return shown === ALL_PROJECTS ? [source] : [];
+      const project = owner.get(source.scope.id);
+      if (!project) return [];
+      if (shown !== ALL_PROJECTS && project.knownId !== shown) return [];
+      return [{ ...source, project: projectLabel(project.path) }];
+    },
+  );
+  return { projects, filter: shown, sources };
+}
+
 /** Source rows followed, when expanded, by their results, newest first. */
-export function pollRows(sources: PollState[], expanded: ReadonlySet<string>): PollRow[] {
+export function pollRows(sources: PollSource[], expanded: ReadonlySet<string>): PollRow[] {
   return sources.flatMap((source) => {
+    const id = pollSourceId(source);
     const row: PollRow = {
-      id: source.key,
+      id,
       parent: undefined,
       source,
       result: undefined,
       name: labels[source.key],
+      project: source.project ?? "",
       status: source.status,
       effectiveIntervalMs: source.effectiveIntervalMs ?? -1,
       settings: `${intervalText(source.setting.intervalMs)} and ${intervalText(source.setting.idleIntervalMs)}`,
@@ -429,14 +508,14 @@ export function pollRows(sources: PollState[], expanded: ReadonlySet<string>): P
       lastResult: lastResultText(source.history.at(-1)),
       recent: source.history.at(-1)?.durationMs ?? -1,
     };
-    if (!expanded.has(source.key)) return [row];
+    if (!expanded.has(id)) return [row];
     return [
       row,
       ...source.history.toReversed().map(
         (result): PollRow => ({
           ...row,
-          id: `${source.key}:${result.id}`,
-          parent: source.key,
+          id: `${id}:${result.id}`,
+          parent: id,
           result,
           name: triggerLabels[result.trigger],
           status: result.ok ? "success" : "failed",
@@ -450,24 +529,27 @@ export function pollRows(sources: PollState[], expanded: ReadonlySet<string>): P
 }
 
 export function PollingPage({
-  polling,
+  view,
   visible,
   chartTickMs,
   onActions,
+  onFilter,
   ...options
-}: Pick<PollingProps, "polling" | "chartTickMs"> &
+}: Pick<PollingProps, "chartTickMs"> &
   Pick<TableOptions, "workspace" | "lines" | "density" | "fit" | "textStyles"> & {
+    view: PollingView;
     visible: boolean;
     onActions(id: string, bounds: Rectangle, contextual?: boolean): void;
+    onFilter(value: string): void;
   }) {
   const [selected, setSelected] = useState<string>();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const now = useTicker(visible, chartTickMs);
-  const rows = useMemo(() => pollRows(polling.sources, expanded), [polling.sources, expanded]);
+  const rows = useMemo(() => pollRows(view.sources, expanded), [view.sources, expanded]);
   // Choosing a source row shows or hides its results, by mouse or by Enter.
   const choose = (id: string) => {
     setSelected(id);
-    if (!pollKeys.includes(id as PollKey)) return;
+    if (!rows.some((row) => row.id === id && !row.parent)) return;
     setExpanded((current) => {
       const next = new Set(current);
       if (!next.delete(id)) next.add(id);
@@ -494,7 +576,7 @@ export function PollingPage({
     }
     switch (key) {
       case "name":
-        return `${row.name}, ${source.history.length} results, ${expanded.has(source.key) ? "expanded" : "collapsed"}`;
+        return `${row.name}, ${source.history.length} results, ${expanded.has(row.id) ? "expanded" : "collapsed"}`;
       case "status":
         return statusText(source.status);
       case "effectiveIntervalMs":
@@ -522,11 +604,11 @@ export function PollingPage({
         <AppButton
           variant="quiet"
           className="small"
-          aria-label={`${expanded.has(source.key) ? "Collapse" : "Expand"} ${row.name}`}
-          aria-expanded={expanded.has(source.key)}
+          aria-label={`${expanded.has(row.id) ? "Collapse" : "Expand"} ${row.project ? `${row.project} ` : ""}${row.name}`}
+          aria-expanded={expanded.has(row.id)}
           onClick={() => choose(row.id)}
         >
-          <Icon name={expanded.has(source.key) ? "chevron--down" : "chevron--right"} />
+          <Icon name={expanded.has(row.id) ? "chevron--down" : "chevron--right"} />
           {row.name}
         </AppButton>
       );
@@ -591,6 +673,9 @@ export function PollingPage({
       <DataTable
         {...options}
         tableId="polling"
+        pageActionBar={
+          <ProjectFilter projects={view.projects} value={view.filter} onChoose={onFilter} />
+        }
         rows={rows}
         columns={pollColumns}
         display={display}

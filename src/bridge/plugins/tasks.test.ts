@@ -13,10 +13,8 @@ describe("parsePlaceProjectTask", () => {
     index: 3,
   } as const;
 
-  it("accepts an exact position in a column for an open or recent project", () => {
+  it("accepts an exact position in a column of a project named by ID", () => {
     expect(parsePlaceProjectTask(request)).toEqual(request);
-    const recent = { ...request, projectId: undefined, projectPath: "/repo" };
-    expect(parsePlaceProjectTask(recent)).toMatchObject({ projectPath: "/repo", index: 3 });
     for (const index of [0, PROJECT_TASK_LIMIT])
       expect(parsePlaceProjectTask({ ...request, index }).index).toBe(index);
   });
@@ -28,7 +26,14 @@ describe("parsePlaceProjectTask", () => {
     expect(() => parsePlaceProjectTask({ ...request, revision: 0 })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, id: "not-a-uuid" })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, databaseEpoch: undefined })).toThrow();
+    // A project is named by ID only: never by path, and never left implied.
     expect(() => parsePlaceProjectTask({ ...request, projectPath: "/repo" })).toThrow();
+    expect(() =>
+      parsePlaceProjectTask({ ...request, projectId: undefined, projectPath: "/repo" }),
+    ).toThrow();
+    expect(() =>
+      parsePlaceProjectTask({ ...request, projectId: undefined, databaseEpoch: undefined }),
+    ).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, position: 1 })).toThrow();
   });
 });

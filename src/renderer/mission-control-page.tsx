@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   type ApplicationClient,
+  loadedProjects,
   MISSION_CONTROL_WINDOWS,
   type MissionControlWindow,
   type TerminalTarget,
@@ -343,7 +344,7 @@ export function MissionControlPage({
             conversationVisible={active && chatDrawerOpen && !chatContext.navigation.projectPending}
             chats={chatSnapshot?.chats ?? []}
             runs={chatContext.navigationRuns}
-            openProjects={chatSnapshot?.openProjects}
+            loadedProjects={loadedProjects(chatSnapshot ?? {})}
             customAgents={chatSnapshot?.customAgents ?? []}
             selectedId={selectedHistoryId}
             database={chatDatabase}

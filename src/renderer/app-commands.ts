@@ -1,9 +1,12 @@
 import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import { recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { pageCommands } from "./navigation.js";
 import type { Command } from "./overlays.js";
 import { pathLabel } from "./path-label.js";
+import { pollEveryProject } from "./poll-identity.js";
 import type { useProjectConnection } from "./project-connection.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { updateTabs } from "./tabs.js";
 import type { TerminalSource } from "./terminal-source.js";
 
@@ -20,9 +23,8 @@ type CommandContext = Pick<
   | "notify"
 > & {
   connection: ReturnType<typeof useProjectConnection>;
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   database: string | null;
-  directory: string | null | undefined;
   run: DesktopRun | undefined;
   sessionCommands(run: DesktopRun): Command[];
   setSetup(value: boolean): void;
@@ -42,7 +44,6 @@ export function appCommands({
   notify,
   snapshot,
   database,
-  directory,
   run,
   sessionCommands,
   setSetup,
@@ -51,12 +52,13 @@ export function appCommands({
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
   const waitBusy = "Wait for the current action to finish";
+  // New agent session asks which project, so any known project will do.
   const newReason = busy
     ? waitBusy
     : !database
       ? "Connect to a database first"
-      : !directory
-        ? "Open a project first"
+      : !snapshot?.knownProjects?.length
+        ? "Add a project first"
         : undefined;
   const terminalReason = busy
     ? waitBusy
@@ -66,15 +68,9 @@ export function appCommands({
       ? "Select a project or worker first"
       : undefined;
   const projectReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
-  const recentProjects = database ? (snapshot?.projects ?? []) : [];
+  const recent = database ? recentProjects(snapshot ?? {}) : [];
   const databaseReason = busy ? waitBusy : snapshot?.active ? "Stop active runs first" : undefined;
-  const refreshReason = busy
-    ? waitBusy
-    : !database
-      ? "Connect to a database first"
-      : !directory
-        ? "Open a project first"
-        : undefined;
+  const refreshReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
   const stopAllReason = busy ? waitBusy : !snapshot?.active ? "No active runs" : undefined;
   return [
     ...pageCommands(tabs.active, database, (id) => {
@@ -122,7 +118,7 @@ export function appCommands({
       run: connection.openProjectFolder,
     },
     // Recent projects, newest first, as in a File > Open Recent menu.
-    ...recentProjects.flatMap(({ path }, index): Command[] => [
+    ...recent.flatMap(({ path }, index): Command[] => [
       {
         id: `recent-open-${index}`,
         label: `Open recent: ${pathLabel(path)}`,
@@ -144,7 +140,7 @@ export function appCommands({
         run: () => connection.removeRecentProject(path),
       },
     ]),
-    ...(recentProjects.length > 0
+    ...(recent.length > 0
       ? [
           {
             id: "recent-clear",
@@ -178,18 +174,13 @@ export function appCommands({
     },
     {
       id: "project.poll",
-      label: "Poll project data",
+      label: "Poll every project's data",
       group: "Project",
       icon: "renew",
       disabled: refreshReason !== undefined,
       ...(refreshReason ? { reason: refreshReason } : {}),
       run: () =>
-        void attempt(() =>
-          api.poll(["history", "config", "configurations"], {
-            projectId: snapshot?.projectInstanceId ?? undefined,
-            databaseEpoch: snapshot?.databaseEpoch,
-          }),
-        ).then((ok) => {
+        void attempt(() => pollEveryProject(api, snapshot)).then((ok) => {
           if (ok) notify("Project data polled.", "info");
         }),
     },

@@ -7,7 +7,6 @@ describe("ProjectHost", () => {
     const host = new ProjectHost(() => ({ count: 0 }));
     const a = host.open("/a");
     const b = host.open("/b");
-    host.select(a);
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -17,10 +16,8 @@ describe("ProjectHost", () => {
       host.current.state.count++;
       return host.current.id;
     });
-    host.select(b);
     release();
     expect(await pending).toBe(a.id);
-    expect(host.selected).toBe(b);
     expect(a.state.count).toBe(1);
     expect(b.state.count).toBe(0);
     expect(host.open("/a")).toBe(a);
@@ -39,7 +36,6 @@ describe("ProjectHost", () => {
         }),
       ),
     );
-    host.select(b);
     emitter.emit("event");
     expect(a.state.count).toBe(1);
     expect(b.state.count).toBe(0);
@@ -54,28 +50,27 @@ describe("ProjectHost", () => {
   it("has no ambient project: an unscoped read fails and a command names its target", () => {
     const single = new ProjectHost(() => ({}));
     const a = single.open("/a");
-    single.select(a);
     expect(() => single.current).toThrow("No project scope");
     expect(single.scope).toBeUndefined();
-    expect(single.scopeOrSelected).toBe(a);
-    // Even a single open project is never implied: the project shown is not a target.
-    expect(() => single.implied()).toThrow("needs the current project identity");
+    // Outside a scope only the application's own runtime stands in, never an open project.
+    expect(single.scopeOrApplication).toBe(single.fallback);
+    expect(single.scopeOrApplication).not.toBe(a);
+    // Even a single open project is never implied.
+    expect(() => single.callerScope()).toThrow("needs the current project identity");
     expect(() => single.resolve({})).toThrow("needs the current project identity");
 
     const many = new ProjectHost(() => ({}));
     const b = many.open("/b");
-    const c = many.open("/c");
-    many.select(c);
-    expect(() => many.implied()).toThrow("needs the current project identity");
-    expect(() => many.implied("Name a project")).toThrow("Name a project");
+    many.open("/c");
+    expect(() => many.callerScope()).toThrow("needs the current project identity");
+    expect(() => many.callerScope("Name a project")).toThrow("Name a project");
     expect(() => many.resolve({})).toThrow("needs the current project identity");
     expect(many.resolve({ projectId: b.id, databaseEpoch: 0 })).toBe(b);
     expect(() => many.resolve({ projectId: b.id, databaseEpoch: 1 })).toThrow("no longer open");
-    // Inside a scope the caller's project is the target, whichever project is shown.
-    expect(many.run(b, () => many.implied())).toBe(b);
+    // Inside a scope the caller's project is the target.
+    expect(many.run(b, () => many.callerScope())).toBe(b);
     expect(many.run(b, () => many.current)).toBe(b);
-    expect(many.run(b, () => many.scopeOrSelected)).toBe(b);
-    expect(many.selected).toBe(c);
+    expect(many.run(b, () => many.scopeOrApplication)).toBe(b);
   });
 
   it("finds an open project by its stored ID as well as its instance ID", () => {

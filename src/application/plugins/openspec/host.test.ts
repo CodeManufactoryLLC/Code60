@@ -38,6 +38,7 @@ const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 function host(overrides: Partial<PluginHostPorts> = {}) {
   const ports: PluginHostPorts = {
     project: vi.fn(() => project),
+    knownProjects: () => [],
     assertDatabase: vi.fn(),
     write: (_epoch, operation) => operation(),
     storage: () => {

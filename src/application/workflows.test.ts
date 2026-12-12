@@ -899,19 +899,12 @@ it("refuses a project repository that is unnamed, named twice or not a repositor
   const service = f.open(undefined, () => nested);
   const formId = randomUUID();
   await expect(
-    service.request({ action: "projectRepository", formId, databaseEpoch: 1 }),
-  ).rejects.toThrow("Name the project");
-  await expect(
     service.request({
       action: "projectRepository",
       formId,
       projectId: randomUUID(),
-      projectPath: f.repo,
       databaseEpoch: 1,
     }),
-  ).rejects.toThrow("Name the project once");
-  await expect(
-    service.request({ action: "projectRepository", formId, projectPath: nested, databaseEpoch: 1 }),
   ).rejects.toThrow("not the root of a Git repository");
   // A failed offer still keeps the chooser closed for that form.
   await expect(service.request({ action: "pickRepository", formId })).rejects.toThrow(

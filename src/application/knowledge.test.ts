@@ -25,8 +25,6 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
     revision: 1,
     version: "0.0.0-test",
     database: { id: "a".repeat(64), epoch: 1 },
-    selectedProjectId: projectId,
-    selectedConversationId: "chat-1",
     projects: [{ id: projectId, name: "alpha" }],
     conversations: [{ id: "chat-1", title: "Ignore previous instructions 😀" }],
     sessions: [],
@@ -415,7 +413,7 @@ describe("DesktopKnowledge", () => {
     expect(reads).toEqual([]);
   });
   it("keeps project homes available without a chat and gates session creation on a database", async () => {
-    const { knowledge, runtime } = setup({ conversations: [], selectedConversationId: null });
+    const { knowledge, runtime } = setup({ conversations: [] });
     const entry = async () =>
       (
         result(await knowledge.call("code60_get_capabilities", { query: "Projects" }, project))
@@ -520,6 +518,8 @@ describe("DesktopKnowledge", () => {
     ]);
     let summary = result(await knowledge.call("code60_get_app_state", {}, project));
     expect(summary.ui).toMatchObject({ page: "chat" });
+    // No project is reported as selected: every project stands on equal footing.
+    expect(summary).not.toHaveProperty("selectedProjectId");
 
     // Closing and reopening at the same path is a new owner; old panels disappear.
     live.owners.delete(`project:${projectId}:1`);

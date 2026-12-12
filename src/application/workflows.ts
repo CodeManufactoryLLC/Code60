@@ -98,7 +98,7 @@ type Approval = {
   recordId?: string;
 };
 
-/** The project a `projectRepository` request names: an open project's id or a recent path. */
+/** The project a `projectRepository` request names: a known project's stored ID. */
 export type WorkflowProjectRequest = Omit<
   Extract<WorkflowRequest, { action: "projectRepository" }>,
   "action" | "formId"
@@ -949,10 +949,6 @@ export class DesktopWorkflows {
     if (request.action === "projectRepository") {
       const { action: _action, formId, ...project } = request;
       if (!this.projectFolder) throw new Error("Projects are unavailable");
-      if (project.projectPath !== undefined && project.projectId !== undefined)
-        throw new Error("Name the project once");
-      if (project.projectPath === undefined && project.projectId === undefined)
-        throw new Error("Name the project");
       const folder = this.projectFolder(project);
       // Pin before the checks so a failed offer still refuses the chooser for this form.
       this.pinnedForms.add(formId);

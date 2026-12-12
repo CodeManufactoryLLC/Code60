@@ -46,6 +46,8 @@ export interface FactoryStore {
   started(project: string, at: string): void;
   /** Projects whose Factory is on. */
   enabledProjects(): string[];
+  /** Every saved Factory: its project, its switch and when it last started a build. */
+  saved(): { project: string; enabled: boolean; lastStartedAt?: string }[];
   items(project: string): FactoryItem[];
   itemOfTask(project: string, taskId: string): FactoryItem | undefined;
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
@@ -207,6 +209,16 @@ export function factoryStore(store: PluginStore): FactoryStore {
           "SELECT project_path AS path FROM code60_factory WHERE enabled = 1 ORDER BY project_path",
         )
         .map((row) => String(row.path)),
+    saved: () =>
+      store
+        .all(
+          "SELECT project_path AS path, enabled, last_started_at AS lastStartedAt FROM code60_factory ORDER BY project_path",
+        )
+        .map((row) => ({
+          project: String(row.path),
+          enabled: Number(row.enabled) === 1,
+          ...(typeof row.lastStartedAt === "string" ? { lastStartedAt: row.lastStartedAt } : {}),
+        })),
     items: (project) =>
       store
         .all(

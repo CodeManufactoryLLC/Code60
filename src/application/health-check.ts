@@ -19,6 +19,7 @@ import {
   type HealthSnapshot,
   type HealthStatus,
   type LogStatus,
+  loadedProjects,
   type MemorySnapshot,
   type RagStatus,
   rollupHealthStatus,
@@ -123,6 +124,8 @@ export interface HealthCheckPorts {
   now?: () => Date;
   gateway(): HealthGatewayInfo;
   appSnapshot(): Snapshot;
+  /** Live workers and listed worktrees across Relay and every loaded project. */
+  workload(): { liveWorkers: number; worktrees: number };
   schedulerStatus(): Promise<HealthSchedulerSnapshot>;
   providers(): HealthProviderDescriptor[];
   refreshPath(signal: AbortSignal): Promise<boolean>;
@@ -474,7 +477,7 @@ export class HealthCheckService {
       shell: this.ports.env.SHELL ?? null,
       pathRecovered: this.pathRecovered,
       databaseConnected: Boolean(app.database),
-      openProjectCount: app.openProjects?.length ?? 0,
+      openProjectCount: loadedProjects(app)?.length ?? 0,
       activeWorkerCount: app.liveIds.length,
       webServerEnabled: gateway.webServerEnabled,
       requirePairing: gateway.requirePairing,
@@ -529,7 +532,7 @@ export class HealthCheckService {
       shell: this.ports.env.SHELL ?? null,
       pathRecovered: this.pathRecovered,
       databaseConnected: Boolean(app.database),
-      openProjectCount: app.openProjects?.length ?? 0,
+      openProjectCount: loadedProjects(app)?.length ?? 0,
       activeWorkerCount: app.liveIds.length,
       webServerEnabled: gateway.webServerEnabled,
       requirePairing: gateway.requirePairing,
@@ -1181,7 +1184,7 @@ export class HealthCheckService {
               "Relay, Providers, Workflows, Scheduled Jobs and Health Check work without a database.",
           };
         }
-        const openCount = app.openProjects?.length ?? 0;
+        const openCount = loadedProjects(app)?.length ?? 0;
         const missingWarnings = app.warnings.filter((warning) =>
           /missing|unavailable/i.test(warning),
         );
@@ -1370,8 +1373,14 @@ export class HealthCheckService {
           ...(app.database
             ? [{ id: "database", label: "Project database", path: dirname(app.database) }]
             : []),
-          ...(app.openProjects?.[0]?.path
-            ? [{ id: "projects", label: "Open project volume", path: app.openProjects[0].path }]
+          ...(loadedProjects(app)[0]?.path
+            ? [
+                {
+                  id: "projects",
+                  label: "Open project volume",
+                  path: loadedProjects(app)[0]?.path as string,
+                },
+              ]
             : []),
           { id: "temp", label: "Temporary directory", path: tmpdir() },
         ];
@@ -1459,8 +1468,7 @@ export class HealthCheckService {
           { maxEntries: 4_000, maxDepth: 4 },
           signal,
         );
-        const worktreeCount = app.worktrees?.worktrees.length ?? 0;
-        const activeWorkers = app.liveIds.length;
+        const { worktrees: worktreeCount, liveWorkers: activeWorkers } = this.ports.workload();
         const maxParallel = app.maxParallel;
         const nearCheckpointCap = checkpointsSize.bytes >= CHECKPOINT_QUOTA_BYTES * 0.85;
         const nearLogCap = logsSize.bytes >= DIAGNOSTIC_LOG_QUOTA_BYTES * 0.9;

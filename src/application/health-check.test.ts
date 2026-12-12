@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Snapshot } from "../bridge/index.js";
+import type { OrchestrationChat, Snapshot } from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
 import {
   buildProviderDescriptors,
@@ -13,8 +13,16 @@ function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     workspace: "/tmp/project",
     database: "/tmp/code60/default.sqlite",
     databaseError: null,
-    openProjects: [{ id: "p1", path: "/tmp/project", active: false, chatIds: [], workerIds: [] }],
-    projects: [],
+    knownProjects: [
+      {
+        id: "p1",
+        instanceId: "p1",
+        unsaved: true,
+        path: "/tmp/project",
+        openedAt: "",
+        loaded: { active: false, chatIds: [], workerIds: [] },
+      },
+    ],
     configurations: [],
     commands: [],
     agents: ["claude"],
@@ -57,19 +65,10 @@ function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       providers: [],
       session: null,
     },
-    chat: {
-      kind: "relay",
-      run: { id: "relay-1", status: "idle" } as unknown as Snapshot["chat"]["run"],
-      directory: null,
-      error: null,
-      events: [],
-      updates: { paused: false, pending: 0 },
-      historySaving: "available",
-    },
     chats: [
       {
         kind: "relay",
-        run: { id: "relay-1", status: "idle" } as unknown as Snapshot["chat"]["run"],
+        run: { id: "relay-1", status: "idle" } as unknown as OrchestrationChat["run"],
         directory: null,
         error: null,
         events: [],
@@ -96,6 +95,7 @@ function makePorts(overrides: Partial<HealthCheckPorts> = {}): HealthCheckPorts 
       installMode: "managed",
     }),
     appSnapshot: () => makeAppSnapshot(),
+    workload: () => ({ liveWorkers: 0, worktrees: 0 }),
     schedulerStatus: async () => ({
       status: {
         installed: true,
@@ -382,7 +382,7 @@ describe("HealthCheckService", () => {
         appSnapshot: () =>
           makeAppSnapshot({
             database: null,
-            openProjects: [],
+            knownProjects: [],
             chats: [
               {
                 kind: "relay",

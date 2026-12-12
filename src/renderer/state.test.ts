@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import type { DesktopRun, KnownProject, OrchestrationChat, Snapshot } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
-import { sessionRows } from "./session-presentation.js";
-import { applyUpdate, hasOrchestrationProvider } from "./snapshot-state.js";
+import { chatEventKey } from "./chats.js";
+import { ALL_PROJECTS } from "./plugins/index.js";
+import { findSessionRun, historyView, sessionRows, sessionsView } from "./session-presentation.js";
+import { applyUpdate, type DesktopState, hasOrchestrationProvider } from "./snapshot-state.js";
 import {
   parseFitColumns,
   parseRowDensity,
@@ -11,6 +13,7 @@ import {
   rowDensities,
 } from "./table-preferences.js";
 import { transcript } from "./transcript.js";
+import { otherProjectHistory } from "./transcripts.js";
 import {
   applyCase,
   defaultTextStyles,
@@ -25,7 +28,34 @@ import {
   typefaces,
 } from "./typography.js";
 
-const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
+/**
+ * An app snapshot as these tests describe it: with the chat a window shows and the shown
+ * project's folder, which `wire` drops before the update, as the backend no longer sends them.
+ */
+type Fixture = Snapshot & {
+  chat: OrchestrationChat;
+  directory: string | null;
+  worktrees: null;
+  files: null;
+};
+const wire = (fixture: Fixture): Snapshot => {
+  const {
+    chat: _chat,
+    directory: _directory,
+    worktrees: _worktrees,
+    files: _files,
+    ...rest
+  } = fixture;
+  return rest;
+};
+/** The chat each state's update showed, which `eventsOf` reads. */
+const shownBy = new WeakMap<DesktopState, OrchestrationChat>();
+const apply = (state: DesktopState | undefined, update: Fixture) => {
+  const next = applyUpdate(state, wire(update));
+  shownBy.set(next, update.chat);
+  return next;
+};
+const snapshot = (revision: number, directory = "/repo"): Fixture => ({
   versions: {
     code60: "0.0.0-test",
     databaseSchema: 3,
@@ -48,7 +78,6 @@ const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
   revision,
   database: "/db.sqlite",
   databaseError: null,
-  projects: [],
   configurations: [],
   commands: [],
   directory,
@@ -67,6 +96,13 @@ const snapshot = (revision: number, directory = "/repo"): Snapshot => ({
   prompts: [],
   workers: [],
 });
+/** The events of the chat the update reports, as the shown view reads them. */
+/** A snapshot that lists its chat among `chats`, as the backend's always do. */
+const listed = (value: Fixture): Fixture => ({ ...value, chats: [value.chat] });
+const eventsOf = (state: DesktopState) => {
+  const chat = shownBy.get(state);
+  return chat ? (state.chatEventsByRun[chatEventKey(chat)] ?? []) : [];
+};
 const entry = (revision: number, text: string) => ({
   revision,
   event: { runId: "r1", at: "t", type: "message" as const, text },
@@ -77,15 +113,15 @@ it("retains submitted project-chat evidence separately when saved run IDs repeat
     ...snapshot(1).chat,
     kind: "project" as const,
     projectId,
-    run: { id: "r1" } as NonNullable<Snapshot["chat"]["run"]>,
+    run: { id: "r1" } as NonNullable<OrchestrationChat["run"]>,
     events: [entry(1, text)],
   });
   const a = makeChat("project-a", "A reply");
   const b = makeChat("project-b", "B reply");
-  const state = applyUpdate(undefined, { ...snapshot(1), chat: a, chats: [a, b] });
+  const state = apply(undefined, { ...snapshot(1), chat: a, chats: [a, b] });
   expect(state.chatEventsByRun["project-a:r1"]).toMatchObject([{ text: "A reply" }]);
   expect(state.chatEventsByRun["project-b:r1"]).toMatchObject([{ text: "B reply" }]);
-  const changed = applyUpdate(state, {
+  const changed = apply(state, {
     ...snapshot(2),
     chat: { ...b, events: [] },
     chats: [
@@ -93,7 +129,7 @@ it("retains submitted project-chat evidence separately when saved run IDs repeat
       { ...b, events: [] },
     ],
   });
-  expect(changed.chatEvents).toMatchObject([{ text: "B reply" }]);
+  expect(eventsOf(changed)).toMatchObject([{ text: "B reply" }]);
   expect(changed.chatEventsByRun["project-a:r1"]).toMatchObject([{ text: "A reply" }]);
 });
 
@@ -142,29 +178,27 @@ describe("desktop stream state", () => {
       };
       initial.chat = chat;
       initial.chats = [chat];
-      const first = applyUpdate(undefined, initial);
-      const summary: Snapshot = {
+      const first = apply(undefined, initial);
+      const summary: Fixture = {
         ...initial,
         revision: 11,
         summaryOnly: true,
         chat: { ...chat, rewindRevision: 1, events: [] },
       };
       summary.chats = [summary.chat];
-      const rewound = applyUpdate(first, summary);
-      expect(rewound.chatEvents).toEqual([]);
+      const rewound = apply(first, summary);
+      expect(eventsOf(rewound)).toEqual([]);
       expect(rewound.chatEventRevisions?.r1).toBe(-1);
-      const detail: Snapshot = {
+      const detail: Fixture = {
         ...summary,
         revision: 12,
         chat: { ...summary.chat, events: [entry(2, "surviving prefix")] },
       };
       delete detail.summaryOnly;
       detail.chats = [detail.chat];
-      const restored = applyUpdate(rewound, detail);
-      expect(restored.chatEvents).toEqual([entry(2, "surviving prefix").event]);
-      expect(applyUpdate(restored, { ...detail, revision: 13 }).chatEvents).toEqual(
-        restored.chatEvents,
-      );
+      const restored = apply(rewound, detail);
+      expect(eventsOf(restored)).toEqual([entry(2, "surviving prefix").event]);
+      expect(eventsOf(apply(restored, { ...detail, revision: 13 }))).toEqual(eventsOf(restored));
     },
   );
   it("merges background chat events once and preserves them when selecting another chat", () => {
@@ -186,7 +220,7 @@ describe("desktop stream state", () => {
     const second = makeChat("r2");
     initial.chat = first;
     initial.chats = [first, second];
-    const state = applyUpdate(undefined, initial);
+    const state = apply(undefined, initial);
     const next = snapshot(3, "/another-project");
     next.chat = second;
     next.chats = [
@@ -198,18 +232,18 @@ describe("desktop stream state", () => {
         ],
       },
     ];
-    const merged = applyUpdate(state, next);
+    const merged = apply(state, next);
     expect(merged.chatEventsByRun.r1).toEqual([entry(2, "background").event]);
-    expect(merged.chatEvents.map((event) => ("text" in event ? event.text : ""))).toEqual([
+    expect(eventsOf(merged).map((event) => ("text" in event ? event.text : ""))).toEqual([
       "selected",
     ]);
     const selected = { ...next, revision: 4, chat: first };
-    const switched = applyUpdate(merged, selected);
-    expect(switched.chatEvents).toEqual([entry(2, "background").event]);
+    const switched = apply(merged, selected);
+    expect(eventsOf(switched)).toEqual([entry(2, "background").event]);
     expect(switched.chatEventsByRun.r2).toHaveLength(1);
-    expect(applyUpdate(undefined, next).chatEventsByRun).toEqual(merged.chatEventsByRun);
+    expect(apply(undefined, next).chatEventsByRun).toEqual(merged.chatEventsByRun);
     const replaced = { ...selected, revision: 5, chats: [second], chat: second };
-    expect(applyUpdate(switched, replaced).chatEventsByRun.r1).toBeUndefined();
+    expect(apply(switched, replaced).chatEventsByRun.r1).toBeUndefined();
   });
 
   it("retains orchestration messages across project changes, deduplicates reloads, and resets for replacement sessions", () => {
@@ -229,26 +263,26 @@ describe("desktop stream state", () => {
       event: { type: "message" as const, runId, at: "t", text },
     });
     initial.chat.events = [event(2, "one")];
-    const first = applyUpdate(undefined, initial);
+    const first = apply(undefined, listed(initial));
     const switched = snapshot(3, "/other-project");
     switched.chat.run = initial.chat.run;
     switched.chat.events = [event(2, "one"), event(3, "two")];
-    const next = applyUpdate(first, switched);
-    expect(next.chatEvents.map((entry) => (entry.type === "message" ? entry.text : ""))).toEqual([
+    const next = apply(first, listed(switched));
+    expect(eventsOf(next).map((entry) => (entry.type === "message" ? entry.text : ""))).toEqual([
       "one",
       "two",
     ]);
-    expect(applyUpdate(next, switched)).toBe(next);
+    expect(apply(next, listed(switched))).toBe(next);
     const reloaded = {
       ...switched,
       chat: { ...switched.chat, events: [event(2, "one"), event(3, "two")] },
     };
-    expect(applyUpdate(undefined, reloaded).chatEvents).toEqual(next.chatEvents);
+    expect(eventsOf(apply(undefined, listed(reloaded)))).toEqual(eventsOf(next));
     const replaced = snapshot(4);
     if (!initial.chat.run) throw new Error("Missing initial chat fixture");
     replaced.chat.run = { ...initial.chat.run, id: "chat-2" };
     replaced.chat.events = [event(3, "old"), event(4, "fresh", "chat-2")];
-    expect(applyUpdate(next, replaced).chatEvents).toEqual([event(4, "fresh", "chat-2").event]);
+    expect(eventsOf(apply(next, listed(replaced)))).toEqual([event(4, "fresh", "chat-2").event]);
   });
   it("requires a saved, available orchestrator for splash entry", () => {
     const current = snapshot(1);
@@ -511,21 +545,26 @@ describe("desktop stream state", () => {
     expect(textStyleProperties(preserveCase)["--heading-case"]).toBe("none");
     expect(applyCase("Agent ID", "none")).toBe("Agent ID");
   });
-  it("does not lose or duplicate events when a snapshot overlaps buffered updates", () => {
-    let state = applyUpdate(undefined, { ...snapshot(5), events: [entry(1, "a"), entry(4, "b")] });
-    state = applyUpdate(state, { ...snapshot(7), events: [entry(4, "b"), entry(6, "c")] });
+  it("keeps only Relay workers' events from app snapshots; a project's come from its details", () => {
+    const relay = { record: { id: "r1" }, relay: { targetId: "t" } } as unknown as DesktopRun;
+    let state = apply(undefined, { ...snapshot(5), events: [entry(1, "a"), entry(4, "b")] });
+    expect(state.events.r1).toBeUndefined();
+    state = apply(state, {
+      ...snapshot(7),
+      runs: [relay],
+      events: [entry(4, "b"), entry(6, "c")],
+    });
     expect(state.events.r1?.map((event) => event.type === "message" && event.text)).toEqual([
-      "a",
       "b",
       "c",
     ]);
-    expect(applyUpdate(state, snapshot(5))).toBe(state);
-    expect(applyUpdate(state, snapshot(7))).toBe(state);
+    expect(apply(state, snapshot(5))).toBe(state);
+    expect(apply(state, snapshot(7))).toBe(state);
   });
 
   it("clears transcripts when switching workspaces", () => {
-    const state = applyUpdate(undefined, { ...snapshot(2), events: [entry(1, "private")] });
-    expect(applyUpdate(state, snapshot(3, "/other")).events).toEqual({});
+    const state = apply(undefined, { ...snapshot(2), events: [entry(1, "private")] });
+    expect(apply(state, snapshot(3, "/other")).events).toEqual({});
   });
 
   it("joins message chunks and updates tools without creating duplicate cards", () => {
@@ -646,6 +685,111 @@ describe("sessionRows", () => {
       turns: 3,
       approvals: 2,
     });
+  });
+});
+
+describe("sessions of every project", () => {
+  const run = (id: string, extra: Partial<DesktopRun> = {}): DesktopRun =>
+    ({
+      record: {
+        id,
+        agent: "claude",
+        status: "finished",
+        firstPrompt: "",
+        turns: 1,
+        base: null,
+        branch: null,
+        worktree: "/w",
+        ownerPid: 1,
+        startedAt: `2026-01-0${id.length}T00:00:00.000Z`,
+      },
+      agentAlive: false,
+      ...extra,
+    }) as DesktopRun;
+  const event = (runId: string) => ({ runId }) as unknown as RunEvent;
+  const loaded = { active: false, chatIds: [], workerIds: [] };
+  // alpha is stored and loaded, beta loaded but not saved, gamma stored and not loaded.
+  const known: KnownProject[] = [
+    { id: "stored-a", instanceId: "runtime-a", path: "/repos/alpha", openedAt: "", loaded },
+    {
+      id: "runtime-b",
+      instanceId: "runtime-b",
+      unsaved: true,
+      path: "/repos/beta",
+      openedAt: "",
+      loaded,
+    },
+    { id: "stored-c", path: "/repos/gamma", openedAt: "" },
+  ];
+
+  it("lists each loaded project's runs once, named by their project, then Relay's", () => {
+    const shown = run("a1", { projectId: "runtime-a" });
+    const relay = run("r1", { relay: { cwd: "/repos/gamma" } as NonNullable<DesktopRun["relay"]> });
+    const stray = run("x1", {
+      relay: { cwd: "/elsewhere/tmp" } as NonNullable<DesktopRun["relay"]>,
+    });
+    const state = {
+      projectViews: {
+        "runtime-a": { runs: [run("a1")], events: { a1: [event("a1")] } },
+        "runtime-b": { runs: [run("b1")], events: {} },
+      },
+      events: { r1: [event("r1")] },
+      snapshot: { runs: [shown, relay, stray, run("z")], knownProjects: known },
+    };
+    const all = sessionsView(state, ALL_PROJECTS);
+    expect(
+      Object.fromEntries(all.rows.map((row) => [row.id, [row.project, row.projectId]])),
+    ).toEqual({
+      a1: ["alpha", "stored-a"],
+      // A loaded project the database does not know yet has no stored ID to filter on.
+      b1: ["beta", undefined],
+      r1: ["gamma", "stored-c"],
+      x1: ["tmp", undefined],
+      z: ["", undefined],
+    });
+    expect(all.events).toEqual({ a1: [event("a1")], r1: [event("r1")] });
+    expect(all.projects.map((project) => project.id)).toEqual(["stored-a", "stored-c"]);
+    expect(findSessionRun(state, "a1")?.projectId).toBe("runtime-a");
+    expect(findSessionRun(state, "r1")).toBe(relay);
+    expect(findSessionRun(state, undefined)).toBeUndefined();
+    expect(findSessionRun(undefined, "a1")).toBeUndefined();
+    // The filter narrows to one project; a filter naming no known project shows them all.
+    const gamma = sessionsView(state, "stored-c");
+    expect([gamma.filter, gamma.rows.map((row) => row.id)]).toEqual(["stored-c", ["r1"]]);
+    const gone = sessionsView(state, "stored-gone");
+    expect([gone.filter, gone.rows.length]).toEqual([ALL_PROJECTS, 5]);
+    expect(sessionsView(undefined, ALL_PROJECTS)).toEqual({
+      projects: [],
+      filter: ALL_PROJECTS,
+      rows: [],
+      events: {},
+    });
+    // Events and Messages list the same runs, each named by its project.
+    const history = historyView(state, "stored-c");
+    expect(history).toEqual({
+      projects: all.projects,
+      filter: "stored-c",
+      runs: [{ record: { id: "r1", agent: "claude" }, project: "gamma" }],
+    });
+    // Every loaded project but the shown one, each run named by the project that holds it.
+    const others = otherProjectHistory(
+      {
+        projectViews: {
+          ...state.projectViews,
+          "runtime-b": {
+            runs: [run("b1"), run("rb", { relay: {} as NonNullable<DesktopRun["relay"]> })],
+            events: { b1: [event("b1")] },
+            detail: { liveIds: ["b1"] },
+          },
+        },
+      },
+      "runtime-a",
+    );
+    expect(others.runs.map((entry) => [entry.record.id, entry.projectId])).toEqual([
+      ["b1", "runtime-b"],
+    ]);
+    expect([others.liveIds, Object.keys(others.events)]).toEqual([["b1"], ["b1"]]);
+    expect(otherProjectHistory(undefined, null)).toEqual({ runs: [], liveIds: [], events: {} });
   });
 });
 

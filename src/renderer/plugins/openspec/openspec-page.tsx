@@ -10,6 +10,7 @@ import type {
   OpenSpecValidation,
   Snapshot,
 } from "../../../bridge/index.js";
+import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ChatMarkdown,
@@ -20,11 +21,11 @@ import {
   RefreshAction,
 } from "../../kit.js";
 import {
-  ProjectPicker,
-  pluginProjectIdentity,
+  ALL_PROJECTS,
+  type PluginProject,
+  ProjectFilter,
   pluginProjects,
   projectLabel,
-  selectedPluginProject,
 } from "../projects.js";
 import { cliNote, NewChangeDialog, ValidationResults } from "./openspec-actions.js";
 import type { OpenSpecApi } from "./openspec-api.js";
@@ -34,8 +35,9 @@ import {
   OPENSPEC_VIEW_LABELS,
   OPENSPEC_VIEWS,
   type OpenSpecView,
+  openSpecCounts,
   openSpecItems,
-  selectedItem,
+  type ProjectOpenSpecItem,
   taskSections,
 } from "./openspec-model.js";
 
@@ -66,7 +68,62 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
   return loaded;
 }
 
-/** Apps → OpenSpec: a project's OpenSpec changes, specs and archive, read-only (KB-ARCH-016). */
+type Overview =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: OpenSpecOverview; at: number };
+
+/** Overviews read at the same time while the page lists every project's folder. */
+const OVERVIEW_READS = 4;
+const NO_OVERVIEWS: ReadonlyMap<string, Overview> = new Map();
+
+/**
+ * Each target project's `openspec/` overview, read a few at a time whenever `key` changes and
+ * shown as each arrives. A project not read yet is absent from the map.
+ */
+function useOverviews(
+  api: OpenSpecApi,
+  targets: readonly PluginProject[],
+  databaseEpoch: number | undefined,
+  key: string | undefined,
+): ReadonlyMap<string, Overview> {
+  const [read, setRead] = useState<{ key?: string; overviews: ReadonlyMap<string, Overview> }>({
+    overviews: NO_OVERVIEWS,
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key names every input of the reads.
+  useEffect(() => {
+    if (key === undefined || databaseEpoch === undefined) return;
+    let current = true;
+    setRead({ key, overviews: NO_OVERVIEWS });
+    const queue = targets.map((project) => project.id);
+    const next = async () => {
+      for (let projectId = queue.shift(); projectId && current; projectId = queue.shift()) {
+        const id = projectId;
+        let overview: Overview;
+        try {
+          const value = await api.overview({ projectId: id, databaseEpoch });
+          overview = { state: "ready", value, at: Date.now() };
+        } catch (cause) {
+          overview = { state: "failed", error: errorMessage(cause, "Try again.") };
+        }
+        if (current)
+          setRead((last) =>
+            last.key === key ? { key, overviews: new Map(last.overviews).set(id, overview) } : last,
+          );
+      }
+    };
+    for (let reader = 0; reader < OVERVIEW_READS; reader++) void next();
+    return () => {
+      current = false;
+    };
+  }, [key]);
+  return read.key === key ? read.overviews : NO_OVERVIEWS;
+}
+
+/**
+ * Apps → OpenSpec: the OpenSpec changes, specs and archive of every project, or of the one the
+ * filter names, read-only (KB-ARCH-016). Each item keeps the project whose folder it is in.
+ */
 export function OpenSpecPage({
   api,
   snapshot,
@@ -78,9 +135,10 @@ export function OpenSpecPage({
   active: boolean;
   onOpenProject(): void;
 }) {
-  const [chosen, setChosen] = useState<string>();
+  const [filter, setFilter] = useState(ALL_PROJECTS);
   const [view, setView] = useState<OpenSpecView>("changes");
-  const [item, setItem] = useState<string>();
+  const [item, setItem] = useState<{ projectId: string; name: string }>();
+  const [newIn, setNewIn] = useState<string>();
   // Bumped by Refresh and each time the page is shown again, since files are not watched.
   const [refreshes, setRefreshes] = useState(0);
   const shown = useRef(active);
@@ -88,12 +146,22 @@ export function OpenSpecPage({
     if (active && !shown.current) setRefreshes((count) => count + 1);
     shown.current = active;
   }, [active]);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const project = selectedPluginProject(projects, chosen);
-  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const filtered = projects.find((entry) => entry.id === filter);
+  // Several projects listed together; otherwise `project` is the one the page shows.
+  const spanning = !filtered && projects.length > 1;
+  const project = spanning ? undefined : (filtered ?? projects[0]);
+  const targets = spanning ? projects : project ? [project] : [];
+  const epoch = snapshot.databaseEpoch;
+  const identityOf = (projectId: string) =>
+    epoch === undefined ? undefined : { projectId, databaseEpoch: epoch };
   // A command action in any window bumps the plugin's revision, so every OpenSpec page re-reads.
   const revision = snapshot.pluginRevisions?.openspec ?? 0;
-  const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
+  const readKey =
+    epoch === undefined || targets.length === 0
+      ? undefined
+      : `${epoch}:${revision}:${refreshes}:${targets.map((entry) => entry.id).join(",")}`;
+  const overviews = useOverviews(api, targets, epoch, readKey);
   const cli = useLoaded<OpenSpecCli>(
     `cli:${refreshes}`,
     () => api.cli(),
@@ -118,19 +186,21 @@ export function OpenSpecPage({
       setBusy(null);
     }
   }
-  const validate = (name?: string) =>
+  const validate = (projectId: string, name?: string) =>
     act(
       "validate",
       async () => {
+        const identity = identityOf(projectId);
         if (!identity) return;
         setValidation(await api.validate(name ? { ...identity, name } : identity));
       },
       "Could not validate.",
     );
-  const archive = (name: string) =>
+  const archive = (projectId: string, name: string) =>
     act(
       "archive",
       async () => {
+        const identity = identityOf(projectId);
         if (!identity) return;
         const archived = await api.archive({ ...identity, name });
         if (!archived) return;
@@ -141,33 +211,28 @@ export function OpenSpecPage({
       },
       `Could not archive ${name}.`,
     );
-  async function create(request: { name: string; description?: string }) {
-    if (!identity || busy) return;
-    setBusy("create");
-    setCreateError("");
-    try {
-      const created = await api.create({ ...identity, ...request });
-      setCreating(false);
-      setValidation(null);
-      setView("changes");
-      setItem(created.name);
-      setRefreshes((count) => count + 1);
-    } catch (cause) {
-      setCreateError(`Could not create ${request.name}. ${errorMessage(cause, "Try again.")}`);
-    } finally {
-      setBusy(null);
-    }
-  }
-  const overview = useLoaded<OpenSpecOverview>(
-    identityKey && `${identityKey}:${refreshes}`,
-    () => (identity ? api.overview(identity) : Promise.reject(new Error("Choose a project"))),
-    "Could not read the openspec folder.",
-  );
-  const items = overview.state === "ready" ? openSpecItems(overview.value, view) : [];
-  const selected = selectedItem(items, item);
+
+  const readOverviews = targets.flatMap((entry) => {
+    const overview = overviews.get(entry.id);
+    return overview?.state === "ready" ? [{ project: entry, overview: overview.value }] : [];
+  });
+  // Projects with an openspec folder, which a new change can go in.
+  const withFolder = readOverviews.filter(({ overview }) => overview.found);
+  const groups = withFolder.map(({ project: entry, overview }) => ({
+    project: entry,
+    items: openSpecItems(overview, view).map(
+      (row): ProjectOpenSpecItem => ({ ...row, projectId: entry.id }),
+    ),
+  }));
+  const rows = groups.flatMap((group) => group.items);
+  const selected =
+    rows.find((row) => row.projectId === item?.projectId && row.name === item?.name) ?? rows[0];
   const details = useLoaded<Details>(
-    identityKey && selected && `${identityKey}:${refreshes}:${view}:${selected.name}`,
+    epoch === undefined || !selected
+      ? undefined
+      : `${epoch}:${revision}:${refreshes}:${view}:${selected.projectId}:${selected.name}`,
     async () => {
+      const identity = selected && identityOf(selected.projectId);
       if (!identity || !selected) throw new Error("Choose an item");
       return view === "specs"
         ? { kind: "spec", spec: await api.spec({ ...identity, name: selected.name }) }
@@ -182,12 +247,42 @@ export function OpenSpecPage({
     },
     "Could not read it.",
   );
-  const found = overview.state === "ready" && overview.value.found;
+  // The project a new change goes in: the one shown, or the one chosen in the dialog.
+  const newTarget = spanning
+    ? (withFolder.find(({ project: entry }) => entry.id === newIn) ??
+      withFolder.find(({ project: entry }) => entry.id === selected?.projectId) ??
+      withFolder[0])
+    : withFolder[0];
+  async function create(request: { name: string; description?: string }) {
+    const identity = newTarget && identityOf(newTarget.project.id);
+    if (!identity || busy) return;
+    setBusy("create");
+    setCreateError("");
+    try {
+      const created = await api.create({ ...identity, ...request });
+      setCreating(false);
+      setValidation(null);
+      setView("changes");
+      setItem({ projectId: identity.projectId, name: created.name });
+      setRefreshes((count) => count + 1);
+    } catch (cause) {
+      setCreateError(`Could not create ${request.name}. ${errorMessage(cause, "Try again.")}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+  const overview: Overview = (project && overviews.get(project.id)) ?? { state: "loading" };
+  const waiting = targets.filter((entry) => !overviews.has(entry.id)).length;
+  const failures = targets.flatMap((entry) => {
+    const read = overviews.get(entry.id);
+    return read?.state === "failed" ? [{ project: entry, error: read.error }] : [];
+  });
+  const found = withFolder.length > 0;
   const note =
     cli.state === "failed" ? cli.error : cliNote(cli.state === "ready" ? cli.value : undefined);
   const markdown = (text: string) => <ChatMarkdown text={text} openLink={api.openWebLink} />;
 
-  if (!project)
+  if (projects.length === 0)
     return (
       <main className="openspec-page" aria-label="OpenSpec">
         <header className="table-controls">
@@ -203,16 +298,22 @@ export function OpenSpecPage({
     );
 
   const counts =
-    overview.state === "ready"
-      ? {
-          changes: overview.value.changes.length,
-          specs: overview.value.specs.length,
-          archive: overview.value.archived.length,
-        }
-      : undefined;
+    waiting === targets.length
+      ? undefined
+      : openSpecCounts(withFolder.map((entry) => entry.overview));
+  const lastRead = Math.max(
+    ...targets.map((entry) => {
+      const read = overviews.get(entry.id);
+      return read?.state === "ready" ? read.at : 0;
+    }),
+  );
   const controls = (
     <div className="openspec-controls">
-      <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
+      <ProjectFilter
+        projects={projects}
+        value={filtered ? filtered.id : ALL_PROJECTS}
+        onChoose={setFilter}
+      />
       <ContentSwitcher
         size="sm"
         className="openspec-view"
@@ -232,11 +333,112 @@ export function OpenSpecPage({
       </ContentSwitcher>
       <RefreshAction
         ariaLabel="Refresh OpenSpec"
-        lastCheckedAt={overview.state === "ready" ? overview.at : null}
-        busy={overview.state === "loading"}
+        lastCheckedAt={lastRead > 0 ? lastRead : null}
+        busy={waiting > 0}
         onRefresh={() => setRefreshes((count) => count + 1)}
       />
     </div>
+  );
+  const list = (
+    <nav aria-label={OPENSPEC_VIEW_LABELS[view]} className="openspec-list">
+      {rows.length === 0 ? (
+        <p className="empty">
+          {view === "changes"
+            ? "No active changes."
+            : view === "specs"
+              ? "No specs yet."
+              : "No archived changes."}
+        </p>
+      ) : (
+        groups
+          .filter((group) => group.items.length > 0)
+          .map((group) => (
+            <section
+              key={group.project.id}
+              className="openspec-group"
+              aria-label={spanning ? projectLabel(group.project.path) : undefined}
+            >
+              {spanning && (
+                <h3 className="openspec-group-name" title={group.project.path}>
+                  {projectLabel(group.project.path)}
+                </h3>
+              )}
+              <ul>
+                {group.items.map((entry) => (
+                  <li key={entry.name} className="openspec-row">
+                    <button
+                      type="button"
+                      className="openspec-item"
+                      aria-current={
+                        entry.projectId === selected?.projectId && entry.name === selected.name
+                          ? "true"
+                          : undefined
+                      }
+                      onClick={() => setItem({ projectId: entry.projectId, name: entry.name })}
+                    >
+                      <span className="openspec-item-name">{entry.label}</span>
+                      <span className="openspec-item-detail">{entry.detail}</span>
+                    </button>
+                    {view === "changes" && (
+                      // Item actions live on their row (UX-1.3.6).
+                      <DropdownMenu
+                        iconOnly
+                        label={
+                          spanning
+                            ? `More actions for ${entry.label} in ${projectLabel(group.project.path)}`
+                            : `More actions for ${entry.label}`
+                        }
+                        active={active}
+                        disabled={!ready || busy !== null}
+                        groups={[
+                          [
+                            {
+                              id: "openspec-validate-change",
+                              label: "Validate",
+                              reason: note ?? undefined,
+                              run: () => void validate(entry.projectId, entry.name),
+                            },
+                          ],
+                          [
+                            {
+                              id: "openspec-archive-change",
+                              label: "Archive",
+                              reason: note ?? undefined,
+                              run: () => void archive(entry.projectId, entry.name),
+                            },
+                          ],
+                        ]}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+      )}
+    </nav>
+  );
+  const body = (
+    <>
+      {readOverviews.some(({ overview: read }) => read.truncated) && (
+        <p className="openspec-note">Only the first 500 entries of each list are shown.</p>
+      )}
+      <div className="openspec-body">
+        {list}
+        {selected && (
+          <section className="openspec-details" aria-label={selected.label}>
+            {details.state === "loading" && <p className="empty">Reading {selected.name}…</p>}
+            {details.state === "failed" && <ErrorNotice message={details.error} />}
+            {details.state === "ready" &&
+              (details.value.kind === "spec" ? (
+                <SpecDetails spec={details.value.spec} markdown={markdown} />
+              ) : (
+                <ChangeDetails change={details.value.change} markdown={markdown} />
+              ))}
+          </section>
+        )}
+      </div>
+    </>
   );
   return (
     <main className="openspec-page" aria-label="OpenSpec">
@@ -248,9 +450,14 @@ export function OpenSpecPage({
             id: "openspec-new-change",
             label: "New change",
             disabled: !ready || busy !== null || !found,
-            reason: !found ? "This project has no openspec folder" : (note ?? undefined),
+            reason: !found
+              ? spanning
+                ? "No project has an openspec folder"
+                : "This project has no openspec folder"
+              : (note ?? undefined),
             run: () => {
               setCreateError("");
+              setNewIn(undefined);
               setCreating(true);
             },
           }}
@@ -258,29 +465,47 @@ export function OpenSpecPage({
             {
               id: "openspec-validate",
               label: "Validate all",
-              disabled: !ready || busy !== null || !found,
-              reason: note ?? undefined,
-              run: () => void validate(),
+              disabled: !ready || busy !== null || !found || spanning,
+              reason: spanning
+                ? "Choose a project to validate all of its changes and specs"
+                : (note ?? undefined),
+              run: () => void (project && validate(project.id)),
             },
           ]}
           actionBarItems={controls}
         />
-        {projects.length === 1 && (
+        {projects.length === 1 && project && (
           <p className="openspec-path" title={project.path}>
             {projectLabel(project.path)}
           </p>
         )}
       </header>
-      {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+      {spanning
+        ? failures.map((failure) => (
+            <ErrorNotice
+              key={failure.project.id}
+              message={`Could not read the openspec folder of ${projectLabel(failure.project.path)}. ${failure.error}`}
+            />
+          ))
+        : overview.state === "failed" && (
+            <ErrorNotice message={`Could not read the openspec folder. ${overview.error}`} />
+          )}
       {found && note && <p className="openspec-note">{note}</p>}
       {actionError && <ErrorNotice message={actionError} />}
       {busy === "validate" && <p className="openspec-note">Running openspec validate…</p>}
       {busy === "archive" && <p className="openspec-note">Running openspec archive…</p>}
       {validation && <ValidationResults result={validation} onClose={() => setValidation(null)} />}
-      {creating && (
+      {creating && newTarget && (
         <NewChangeDialog
-          taken={
-            overview.state === "ready" ? overview.value.changes.map((change) => change.name) : []
+          taken={newTarget.overview.changes.map((change) => change.name)}
+          project={
+            spanning && withFolder.length > 1
+              ? {
+                  projects: withFolder.map(({ project: entry }) => entry),
+                  value: newTarget.project,
+                  onChoose: setNewIn,
+                }
+              : undefined
           }
           busy={busy === "create"}
           error={createError}
@@ -288,88 +513,36 @@ export function OpenSpecPage({
           onClose={() => setCreating(false)}
         />
       )}
-      {overview.state === "loading" && <p className="empty">Reading the openspec folder…</p>}
-      {overview.state === "ready" && !overview.value.found && (
-        <section className="welcome">
-          <p>
-            {projectLabel(project.path)} has no openspec folder. Run <code>openspec init</code> in
-            the project to start using OpenSpec, then Refresh.
-          </p>
-        </section>
-      )}
-      {overview.state === "ready" && overview.value.found && (
+      {spanning ? (
         <>
-          {overview.value.truncated && (
-            <p className="openspec-note">Only the first 500 entries of each list are shown.</p>
+          {waiting > 0 && (
+            <p className="openspec-note">
+              Reading the openspec folders of {waiting} more{" "}
+              {waiting === 1 ? "project" : "projects"}…
+            </p>
           )}
-          <div className="openspec-body">
-            <nav aria-label={OPENSPEC_VIEW_LABELS[view]} className="openspec-list">
-              {items.length === 0 ? (
-                <p className="empty">
-                  {view === "changes"
-                    ? "No active changes."
-                    : view === "specs"
-                      ? "No specs yet."
-                      : "No archived changes."}
-                </p>
-              ) : (
-                <ul>
-                  {items.map((entry) => (
-                    <li key={entry.name} className="openspec-row">
-                      <button
-                        type="button"
-                        className="openspec-item"
-                        aria-current={entry.name === selected?.name ? "true" : undefined}
-                        onClick={() => setItem(entry.name)}
-                      >
-                        <span className="openspec-item-name">{entry.label}</span>
-                        <span className="openspec-item-detail">{entry.detail}</span>
-                      </button>
-                      {view === "changes" && (
-                        // Item actions live on their row (UX-1.3.6).
-                        <DropdownMenu
-                          iconOnly
-                          label={`More actions for ${entry.label}`}
-                          active={active}
-                          disabled={!ready || busy !== null}
-                          groups={[
-                            [
-                              {
-                                id: "openspec-validate-change",
-                                label: "Validate",
-                                reason: note ?? undefined,
-                                run: () => void validate(entry.name),
-                              },
-                            ],
-                            [
-                              {
-                                id: "openspec-archive-change",
-                                label: "Archive",
-                                reason: note ?? undefined,
-                                run: () => void archive(entry.name),
-                              },
-                            ],
-                          ]}
-                        />
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </nav>
-            {selected && (
-              <section className="openspec-details" aria-label={selected.label}>
-                {details.state === "loading" && <p className="empty">Reading {selected.name}…</p>}
-                {details.state === "failed" && <ErrorNotice message={details.error} />}
-                {details.state === "ready" &&
-                  (details.value.kind === "spec" ? (
-                    <SpecDetails spec={details.value.spec} markdown={markdown} />
-                  ) : (
-                    <ChangeDetails change={details.value.change} markdown={markdown} />
-                  ))}
-              </section>
-            )}
-          </div>
+          {waiting === 0 && !found && failures.length === 0 && (
+            <section className="welcome">
+              <p>
+                No project has an openspec folder. Run <code>openspec init</code> in a project to
+                start using OpenSpec, then Refresh.
+              </p>
+            </section>
+          )}
+          {found && body}
+        </>
+      ) : (
+        <>
+          {overview.state === "loading" && <p className="empty">Reading the openspec folder…</p>}
+          {overview.state === "ready" && !overview.value.found && project && (
+            <section className="welcome">
+              <p>
+                {projectLabel(project.path)} has no openspec folder. Run <code>openspec init</code>{" "}
+                in the project to start using OpenSpec, then Refresh.
+              </p>
+            </section>
+          )}
+          {overview.state === "ready" && overview.value.found && body}
         </>
       )}
     </main>

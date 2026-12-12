@@ -29,6 +29,7 @@ function host(overrides: Partial<PluginHostPorts> = {}, saved: Record<string, bo
   let clock = 0;
   const plugins = new HostPlugins({
     project: () => "/repo",
+    knownProjects: () => [{ id: identity.projectId, path: "/repo" }],
     assertDatabase: () => undefined,
     write: (_epoch, operation) => operation(),
     storage: () => store,
@@ -524,6 +525,43 @@ describe("Specs", () => {
     );
     const { specs } = await plugins.invoke("specs", "list", identity);
     expect(specs.map((spec) => spec.title)).toEqual(["Alerts"]);
+  });
+
+  it("lists every known project's specs newest first, naming each project by stored ID", async () => {
+    const other = randomUUID();
+    const assertDatabase = vi.fn();
+    const { plugins, store, tool } = host({
+      assertDatabase,
+      knownProjects: () => [
+        { id: identity.projectId, path: "/repo" },
+        { id: other, path: "/other" },
+      ],
+    });
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    const copy = (id: string, path: string, title: string, updatedAt: string) =>
+      store.run(
+        "INSERT INTO code60_specs SELECT ?, ?, ?, content, revision, created_at, ? FROM code60_specs WHERE id = ?",
+        id,
+        path,
+        title,
+        updatedAt,
+        created.spec.id,
+      );
+    const newer = randomUUID();
+    copy(newer, "/other", "Billing", "9999-01-01T00:00:00.000Z");
+    // A project the database no longer knows, and a damaged row, are left out.
+    copy(randomUUID(), "/forgotten", "Gone", "9999-01-02T00:00:00.000Z");
+    store.run(
+      "INSERT INTO code60_specs VALUES (?, '/repo', 'Broken', 'not json', 1, 'a', '9999-01-03')",
+      randomUUID(),
+    );
+    const { specs } = await plugins.invoke("specs", "listAll", { databaseEpoch: 1 });
+    expect(specs.map(({ id, title, projectId }) => ({ id, title, projectId }))).toEqual([
+      { id: newer, title: "Billing", projectId: other },
+      { id: created.spec.id, title: "Alerts", projectId: identity.projectId },
+    ]);
+    expect(assertDatabase).toHaveBeenCalledWith(1);
+    await expect(plugins.invoke("specs", "listAll", identity)).rejects.toThrow();
   });
 
   it("refuses chat tools while Specs is turned off", async () => {

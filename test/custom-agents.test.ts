@@ -84,10 +84,9 @@ it("connects lazily and freezes distinct instructions, targets and histories acr
   expect(agents.sessions[2]?.prompts[0]).toContain("Only B");
   expect(agents.sessions[2]?.prompts[0]).not.toContain("A request");
   expect(host.fileRoot(aScope).cwd).toContain(a.id);
-  await host.action({ type: "select", id: aId });
-  expect(host.snapshot().customAgentId).toBe(a.id);
-  await host.action({ type: "select", id: relayId });
-  expect(host.snapshot().customAgentId).toBeUndefined();
+  // Each conversation keeps its own identity; no window selection lives here.
+  expect(host.snapshots(true).map((chat) => chat.customAgentId)).toEqual([undefined, a.id, b.id]);
+  expect(host.snapshots(true)[0]?.run?.id).toBe(relayId);
   expect(host.snapshots(true)).toHaveLength(3);
   expect(JSON.stringify(host.snapshots(true))).not.toContain("Only A");
   await host.stopAll();
@@ -183,7 +182,7 @@ it("refuses instruction edits during a running turn and retires all owners on pr
   await expect(
     host.manage({ type: "edit", id: a.id, revision: 3, name: "A", instructions: "changed" }),
   ).rejects.toThrow("Stop");
-  expect(() => host.action({ type: "select", id })).toThrow();
+  expect(() => host.action({ type: "cancel", id })).toThrow();
   await host.sync(undefined, config);
   expect(agents.sessions.every((s) => s.stops.length > 0)).toBe(true);
 });

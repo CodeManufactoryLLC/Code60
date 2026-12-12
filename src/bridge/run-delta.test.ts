@@ -24,19 +24,27 @@ interface Project {
   id: string;
   runs: DesktopRun[];
 }
-/** The app summary the controller would publish with `selected` open in front. */
-const summary = (selected: Project, others: Project[] = [], relay: DesktopRun[] = []): Snapshot =>
+/**
+ * An app summary whose app-wide run list holds `listed`'s records and `relay`'s, while the other
+ * projects send worker summaries. The backend lists only Relay's records there; the encoder
+ * treats any records alike, so a project's stand in for a long list.
+ */
+const summary = (listed: Project, others: Project[] = [], relay: DesktopRun[] = []): Snapshot =>
   ({
     revision: 1,
-    projectInstanceId: selected.id,
-    runs: [...selected.runs, ...relay],
-    openProjects: [selected, ...others].map((project) => ({
+    runs: [...listed.runs, ...relay],
+    knownProjects: [listed, ...others].map((project) => ({
       id: project.id,
+      instanceId: project.id,
+      unsaved: true,
       path: `/${project.id}`,
-      active: false,
-      chatIds: [],
-      workerIds: project.runs.map((entry) => entry.record.id),
-      ...(project === selected ? {} : { workerSummaries: project.runs }),
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: {
+        active: false,
+        chatIds: [],
+        workerIds: project.runs.map((entry) => entry.record.id),
+        ...(project === listed ? {} : { workerSummaries: project.runs }),
+      },
     })),
   }) as unknown as Snapshot;
 
@@ -92,8 +100,8 @@ describe("run-list patches", () => {
     a.runs[0] = run("a1", 1);
     page.accept(encodeSnapshotUpdate(sender, summary(a, [b])));
     expect(page.snapshot?.runs).not.toBe(before?.runs);
-    expect(page.snapshot?.openProjects?.[1]?.workerSummaries).toBe(
-      before?.openProjects?.[1]?.workerSummaries,
+    expect(page.snapshot?.knownProjects?.[1]?.loaded?.workerSummaries).toBe(
+      before?.knownProjects?.[1]?.loaded?.workerSummaries,
     );
   });
 
@@ -110,20 +118,6 @@ describe("run-list patches", () => {
     expect(patchOf(frame).values).toEqual({ "ids:a": ["a0", "a1", "a2"] });
     expect(page.accept(frame)).toBe("applied");
     expect(page.snapshot).toEqual(next);
-  });
-
-  it("resends no record when another open project is selected", () => {
-    const sender = encoder();
-    const page = new Receiver();
-    const a = { id: "a", runs: [run("shared"), run("a2")] };
-    const b = { id: "b", runs: [run("shared", 9), run("b2")] };
-    const relay = [run("shared", 4, true)];
-    page.accept(encodeSnapshotRead(sender, summary(a, [b], relay)));
-    const switched = summary(b, [a], relay);
-    const frame = encodeSnapshotUpdate(sender, switched);
-    expect(patchOf(frame).changed).toEqual([]);
-    expect(page.accept(frame)).toBe("applied");
-    expect(page.snapshot).toEqual(switched);
   });
 
   it("keeps differing copies of one record apart", () => {

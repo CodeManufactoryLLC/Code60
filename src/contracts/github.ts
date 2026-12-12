@@ -328,21 +328,21 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
   {
     name: "code60_github_pull_requests" as const,
     title: "Read GitHub pull requests",
-    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open pull requests of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("pull request"),
     required: [] as string[],
   },
   {
     name: "code60_github_issues" as const,
     title: "Read GitHub issues",
-    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open issues of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: numberInput("issue"),
     required: [] as string[],
   },
   {
     name: "code60_github_checks" as const,
     title: "Read GitHub checks",
-    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of this chat's project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
     properties: {
       ref: {
         type: "string",
@@ -396,7 +396,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_comment" as const,
       title: "Comment on GitHub",
-      description: `Post a comment on a pull request or issue of the open project's GitHub repository, as the user's connected GitHub account. ${asks}`,
+      description: `Post a comment on a pull request or issue of this chat's project's GitHub repository, as the user's connected GitHub account. ${asks}`,
       properties: {
         target,
         number: item("pull request or issue"),
@@ -413,7 +413,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_merge" as const,
       title: "Merge a GitHub pull request",
-      description: `Merge a pull request of the open project's GitHub repository, only while its head is the given commit. ${asks}`,
+      description: `Merge a pull request of this chat's project's GitHub repository, only while its head is the given commit. ${asks}`,
       properties: {
         number: item("pull request"),
         method: {
@@ -430,7 +430,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_set_state" as const,
       title: "Close or reopen on GitHub",
-      description: `Close or reopen a pull request or issue of the open project's GitHub repository. ${asks}`,
+      description: `Close or reopen a pull request or issue of this chat's project's GitHub repository. ${asks}`,
       properties: {
         target,
         number: item("pull request or issue"),
@@ -443,7 +443,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_rerun_failed" as const,
       title: "Rerun failed GitHub checks",
-      description: `Start the failed GitHub Actions workflow runs of a pull request's head commit again, in the open project's GitHub repository. Other CI systems' checks are not rerun. ${asks}`,
+      description: `Start the failed GitHub Actions workflow runs of a pull request's head commit again, in this chat's project's GitHub repository. Other CI systems' checks are not rerun. ${asks}`,
       properties: { number: item("pull request"), head },
       required: ["number", "head"],
       readOnly: false,

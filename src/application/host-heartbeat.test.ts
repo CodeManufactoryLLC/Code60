@@ -14,6 +14,21 @@ const run = (
   agentAlive: false,
 });
 
+/** A project loaded at `path`, unsaved, with `workerSummaries` as its workers when given. */
+const loaded = (path: string, workerSummaries?: unknown[]) => ({
+  id: `runtime${path}`,
+  instanceId: `runtime${path}`,
+  unsaved: true,
+  path,
+  openedAt: "",
+  loaded: {
+    active: false,
+    chatIds: [],
+    workerIds: [],
+    ...(workerSummaries ? { workerSummaries } : {}),
+  },
+});
+
 /** Snapshot fields under test; the rest of the snapshot is irrelevant to these ports. */
 function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHeartbeatPorts> = {}) {
   const memory = {
@@ -21,8 +36,7 @@ function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHea
     retireSidecar: vi.fn(async () => {}),
   };
   const ports: HostHeartbeatPorts = {
-    summary: () =>
-      ({ liveIds: [], runs: [], chat: { kind: "project" }, ...snapshot }) as unknown as Snapshot,
+    summary: () => ({ liveIds: [], runs: [], chats: [], ...snapshot }) as unknown as Snapshot,
     stopRun: vi.fn(async () => {}),
     isClosing: () => false,
     memory: memory as unknown as MemoryService,
@@ -35,7 +49,7 @@ describe("HostHeartbeat", () => {
   it("lists open project and current directory paths once each", () => {
     const { host } = heartbeat({
       directory: "/repo/a",
-      openProjects: [{ path: "/repo/a" }, { path: "/repo/b" }],
+      knownProjects: [loaded("/repo/a"), loaded("/repo/b")],
     });
     expect(host.repoPaths()).toEqual(["/repo/a", "/repo/b"]);
   });
@@ -48,6 +62,18 @@ describe("HostHeartbeat", () => {
     const pins = host.pinnedWorktreesAndRuns();
     expect([...pins.runIds].sort()).toEqual(["busy", "live"]);
     expect([...pins.worktrees]).toEqual(["/wt/busy"]);
+  });
+
+  it("pins and inspects every open project's workers, not only Relay's", () => {
+    const stuck = { ...run("stuck", "/wt/s", "running", { stopping: true }), agentAlive: true };
+    const { host } = heartbeat({
+      knownProjects: [loaded("/repo/a", [run("busy", "/wt/busy", "running")])],
+      runs: [stuck] as never,
+    });
+    const pins = host.pinnedWorktreesAndRuns();
+    expect([...pins.runIds].sort()).toEqual(["busy", "stuck"]);
+    expect([...pins.worktrees].sort()).toEqual(["/wt/busy", "/wt/s"]);
+    expect(host.inspectWedgedRuns().map((entry) => entry.runId)).toEqual(["stuck"]);
   });
 
   it("reports runs stuck stopping with a live agent", () => {
@@ -71,7 +97,7 @@ describe("HostHeartbeat", () => {
   });
 
   it("retires an unresponsive memory sidecar only in maintain mode", async () => {
-    const { host, memory } = heartbeat({ chat: { kind: "relay", error: "offline" } as never });
+    const { host, memory } = heartbeat({ chats: [{ kind: "relay", error: "offline" }] as never });
     memory.snapshot.mockRejectedValueOnce(new Error("no reply"));
     await expect(host.healRuntime({ canRestartSidecar: true, mode: "maintain" })).resolves.toEqual({
       restartedSidecars: 1,

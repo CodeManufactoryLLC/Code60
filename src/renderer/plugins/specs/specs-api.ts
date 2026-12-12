@@ -1,4 +1,6 @@
 import type {
+  AllSpecs,
+  AllSpecsRequest,
   ApplicationClient,
   ApproveSpecStep,
   LinkSpecRun,
@@ -13,6 +15,8 @@ import type {
 /** The Specs plugin's methods, plus link opening for rendered markdown. */
 export interface SpecsApi {
   list(request: SpecIdentity): Promise<SpecList>;
+  /** Every known project's specs, each naming its project. */
+  listAll(request: AllSpecsRequest): Promise<AllSpecs>;
   get(request: SpecRequest): Promise<Spec>;
   approve(request: ApproveSpecStep): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
@@ -34,6 +38,7 @@ export function specsApi(
   if (!api) {
     api = {
       list: (request) => client.pluginCall("specs", "list", request),
+      listAll: (request) => client.pluginCall("specs", "listAll", request),
       get: (request) => client.pluginCall("specs", "get", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),

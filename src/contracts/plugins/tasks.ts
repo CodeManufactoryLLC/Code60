@@ -105,6 +105,25 @@ export const projectTaskBoardSchema = z.strictObject({
 });
 export type ProjectTaskBoard = z.infer<typeof projectTaskBoardSchema>;
 
+/** The most tasks one read of every project's boards returns, counted across whole boards. */
+export const ALL_PROJECT_TASKS_LIMIT = 5_000;
+
+/** One project's board in the read of every project's tasks, naming the project by stored ID. */
+export const projectTaskBoardOfSchema = projectTaskBoardSchema.extend({
+  projectId: z.string().uuid(),
+});
+export type ProjectTaskBoardOf = z.infer<typeof projectTaskBoardOfSchema>;
+
+/**
+ * The boards of known projects that have tasks, the most recently changed first. Whole boards
+ * are left out once the next would pass `ALL_PROJECT_TASKS_LIMIT`; `omitted` counts them.
+ */
+export const allProjectTasksSchema = z.strictObject({
+  boards: z.array(projectTaskBoardOfSchema).max(ALL_PROJECT_TASKS_LIMIT),
+  omitted: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type AllProjectTasks = z.infer<typeof allProjectTasksSchema>;
+
 export const TASKS_PLUGIN = {
   id: "tasks",
   label: "Project Tasks",
@@ -122,13 +141,13 @@ export const TASKS_PLUGIN = {
     id: "project-tasks",
     label: "Project Tasks",
     purpose:
-      "Track tasks for each open or recent project with a name, description, custom tags and a column (Backlog, Ready, In-Progress and Done by default, or columns you add, rename, reorder or delete) in a kanban board or a list.",
+      "Track tasks for each project the database knows, loaded or not, with a name, description, custom tags and a column (Backlog, Ready, In-Progress and Done by default, or columns you add, rename, reorder or delete) in a kanban board or a list.",
     access:
-      "Sidebar → Projects; New task; click a task card or row (or press Enter on a card) for its details panel; task card or row → More actions → Edit, Move up, Move down, Move to top, Move to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card; Tags field in the task editor (Enter or comma adds a tag); New column at the end of the board; column heading → More actions → Rename, Move left, Move right or Delete",
+      "Sidebar → Projects; Project picks the board's project or filters the list; New task (asks for the project when listing all); click a task card or row (or Enter on a card) for details; task card or row → More actions → Edit, Move up, down, to top or to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card; Tags field in the editor (Enter or comma adds a tag); New column at the end of the board; column heading → More actions → Rename, Move left, Move right or Delete",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "Stored in the connected database and keyed by project path, so tasks remain when a project is closed or removed from recent projects. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted, and deleting a column moves its tasks to the bottom of the column before it (or after it, for the first column). Shows the active project's tasks. When there is more than one project, a picker lists open projects, then recent projects that are not open; a recent project's tasks can be edited without opening it, and a project removed from recent projects is hidden until it is opened again. The Kanban or List choice is remembered in this browser. Each column's order is saved; new tasks and tasks moved to another column by menu, keyboard or edit go to the top. The List view sorts by column, then by that order. The details panel is read-only, with Edit for the editor. Stale edits are refused. While a project's Factory is on, only the Factory changes or fills its columns. No agent or MCP access.",
+      "Stored in the connected database by project path, so tasks outlast closing a project. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. Up to 12 columns per project with 40-character unique names; the last column cannot be deleted; deleting a column moves its tasks to the bottom of the column before it (after it, for the first). The board shows one project, the active one by default. The list starts on all projects' tasks with a Project column, newest project first, up to 5,000 tasks; whole projects past that are left out and counted. Tasks are editable without opening their project; a forgotten project's tasks are hidden until it is added again. This browser remembers Kanban or List. Column order is saved; new tasks, and tasks moved to another column, go to the top. The list sorts by project, column, then that order. Details are read-only; Edit opens the editor. Stale edits are refused. While a project's Factory is on, only the Factory changes or fills its columns. No agent or MCP access.",
     confirmation: "Deleting a task or a column requires browser confirmation.",
     status: "shipped",
   },

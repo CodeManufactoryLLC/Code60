@@ -1,9 +1,16 @@
 import { z } from "zod";
-import { factorySchema, factorySettingsSchema, parseValue } from "../../contracts/index.js";
+import {
+  allFactoriesSchema,
+  factorySchema,
+  factorySettingsSchema,
+  parseValue,
+} from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 export {
+  ALL_FACTORIES_LIMIT,
+  type AllFactories,
   FACTORY_BRANCH_PREFIX,
   FACTORY_COLUMN_IDS,
   FACTORY_COLUMNS,
@@ -24,30 +31,24 @@ export {
 
 const id = z.string().uuid();
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 /** Turns the project's Factory on or off at `revision`; a newer revision means it changed. */
-const enabledSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    enabled: z.boolean(),
-    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const settingsSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    settings: factorySettingsSchema,
-    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const startSpecSchema = z
-  .strictObject({ ...pluginProjectFields, taskId: id })
-  .refine(validPluginProject, "Invalid project identity");
+const enabledSchema = z.strictObject({
+  ...pluginProjectFields,
+  enabled: z.boolean(),
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+const settingsSchema = z.strictObject({
+  ...pluginProjectFields,
+  settings: factorySettingsSchema,
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+const startSpecSchema = z.strictObject({ ...pluginProjectFields, taskId: id });
 const startedSpecSchema = z.strictObject({ specId: id });
 
 export type FactoryIdentity = z.infer<typeof identitySchema>;
+export type AllFactoriesRequest = z.infer<typeof allSchema>;
 export type SetFactoryEnabled = z.infer<typeof enabledSchema>;
 export type SaveFactorySettings = z.infer<typeof settingsSchema>;
 export type StartFactorySpec = z.infer<typeof startSpecSchema>;
@@ -62,6 +63,11 @@ export const FACTORY_METHODS = {
   get: pluginMethod(
     (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
     factorySchema,
+  ),
+  /** Every known project whose Factory was saved, each by its stored ID. */
+  listAll: pluginMethod(
+    (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
+    allFactoriesSchema,
   ),
   /** A person turns the Factory on or off. */
   setEnabled: pluginMethod(

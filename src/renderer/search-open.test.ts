@@ -17,7 +17,7 @@ const result = (
 const view = (extra: Partial<SearchOpenView> = {}): SearchOpenView => ({
   databaseEpoch: 1,
   revision: 5,
-  projectInstanceId: "beta",
+  projectId: "beta",
   chat: { run: { id: "beta-chat" } } as SearchOpenView["chat"],
   ...extra,
 });
@@ -59,9 +59,7 @@ it("shows a file result's project once, then opens it when that project is shown
   expect(port.showProject).toHaveBeenCalledWith("alpha", undefined, expect.any(Function));
   const current = port.showProject.mock.calls[0]?.[2] as () => boolean;
   expect(current()).toBe(true);
-  expect(
-    searchResultReady(target, view({ projectInstanceId: "alpha" }), "/alpha", asked, port),
-  ).toBe(true);
+  expect(searchResultReady(target, view({ projectId: "alpha" }), "/alpha", asked, port)).toBe(true);
   asked.current = null;
   expect(current()).toBe(false);
 });
@@ -69,10 +67,10 @@ it("shows a file result's project once, then opens it when that project is shown
 it("shows a chat result's own chat, and opens a worker result straight away", () => {
   const chat = result({ kind: "message", runId: "alpha-chat" }, true);
   const port = ports();
-  const shownElsewhere = view({ projectInstanceId: "alpha" });
+  const shownElsewhere = view({ projectId: "alpha" });
   expect(searchResultReady(chat, shownElsewhere, "/alpha", { current: null }, port)).toBe(false);
   expect(port.showProject).toHaveBeenCalledWith("alpha", "alpha-chat", expect.any(Function));
-  const shown = view({ projectInstanceId: "alpha", chat: { run: { id: "alpha-chat" } } as never });
+  const shown = view({ projectId: "alpha", chat: { run: { id: "alpha-chat" } } as never });
   expect(searchResultReady(chat, shown, "/alpha", { current: null }, port)).toBe(true);
   const worker = result({ kind: "message", runId: "worker" });
   expect(searchResultReady(worker, view(), "/beta", { current: null }, ports())).toBe(true);

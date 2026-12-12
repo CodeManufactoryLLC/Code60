@@ -14,6 +14,7 @@ import {
   ErrorNotice,
   Modal,
 } from "../../kit.js";
+import { type PluginProject, projectLabel } from "../projects.js";
 import { addTags, type TaskDraft, tagColor, taskDraftProblems } from "./project-tasks-model.js";
 
 /** Create or edit one task. Closing without Save discards the draft. */
@@ -24,6 +25,7 @@ export function ProjectTaskDialog({
   knownTags,
   busy,
   error,
+  project,
   onSave,
   onClose,
 }: {
@@ -34,11 +36,17 @@ export function ProjectTaskDialog({
   knownTags: readonly string[];
   busy: boolean;
   error: string;
+  /** A choice of project for a new task, when the page shows several projects. */
+  project?: { projects: readonly PluginProject[]; value: string; onChoose(id: string): void };
   onSave(draft: TaskDraft): void;
   onClose(): void;
 }) {
   const suggestions = useId();
-  const [draft, setDraft] = useState(initial);
+  const [typed, setDraft] = useState(initial);
+  // Another project's columns can lack the chosen one; the task then goes in its first column.
+  const draft = columns.some((column) => column.id === typed.status)
+    ? typed
+    : { ...typed, status: columns[0]?.id ?? typed.status };
   const [tagText, setTagText] = useState("");
   const [tagProblem, setTagProblem] = useState<string>();
   const [touched, setTouched] = useState<Partial<Record<keyof TaskDraft, boolean>>>({});
@@ -96,6 +104,18 @@ export function ProjectTaskDialog({
       }
     >
       {error && <ErrorNotice message={error} />}
+      {project && (
+        <CarbonSelect
+          labelText="Project"
+          value={project.value}
+          disabled={busy}
+          onChange={(event) => project.onChoose(event.target.value)}
+        >
+          {project.projects.map((entry) => (
+            <SelectItem key={entry.id} value={entry.id} text={projectLabel(entry.path)} />
+          ))}
+        </CarbonSelect>
+      )}
       <CarbonTextInput
         labelText="Name"
         className="project-task-name"

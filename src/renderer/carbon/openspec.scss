@@ -54,6 +54,17 @@
     }
   }
 
+  // With several projects listed, each project's items sit under its name.
+  .openspec-group + .openspec-group {
+    margin-block-start: space.$spacing-05;
+  }
+
+  .openspec-group-name {
+    @include type.type-style('heading-compact-01');
+    margin: 0 0 space.$spacing-03;
+    overflow-wrap: anywhere;
+  }
+
   .openspec-list ul {
     margin: 0;
     padding: 0;

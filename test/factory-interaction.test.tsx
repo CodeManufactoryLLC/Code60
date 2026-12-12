@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type AllFactories,
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
   type FactorySettings,
-  type Snapshot,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ vi.mock("react", async (original) => {
 });
 
 import { ErrorNotice } from "../src/renderer/error-notice.js";
-import { PageTitle } from "../src/renderer/kit.js";
+import { DataTable } from "../src/renderer/kit.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import { FACTORY_STEPS } from "../src/renderer/plugins/factory/factory-model.js";
 import {
@@ -27,7 +27,8 @@ import {
   FactorySettingsForm,
   FactoryView,
 } from "../src/renderer/plugins/factory/factory-page.js";
-import { ProjectPicker } from "../src/renderer/plugins/projects.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { defaultTextStyles } from "../src/renderer/typography.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -66,29 +67,45 @@ const secondId = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
   const api = {
     get: vi.fn(async () => off),
+    listAll: vi.fn(async (): Promise<AllFactories> => ({ factories: [] })),
     setEnabled: vi.fn(async () => on),
     saveSettings: vi.fn(async () => on),
     startSpec: vi.fn(),
     ...result,
   };
+  // Each test project is loaded under a runtime ID equal to its stored one, for short fixtures.
+  const loaded = open
+    ? [
+        { id: projectId, path: "/code/app", active: true },
+        ...(second ? [{ id: secondId, path: "/code/other", active: false }] : []),
+      ].map(({ id, path, active }) => ({
+        id,
+        instanceId: id,
+        path,
+        openedAt: "2026-12-01T00:00:00.000Z",
+        loaded: { active, chatIds: [], workerIds: [] },
+      }))
+    : [];
   const snapshot = {
     databaseEpoch: 3,
-    openProjects: open
-      ? [
-          { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
-          ...(second
-            ? [{ id: secondId, path: "/code/other", active: false, chatIds: [], workerIds: [] }]
-            : []),
-        ]
-      : [],
-    projects: [],
+    knownProjects: loaded,
     pluginRevisions: { factory: 1 },
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
   const render = () => {
     tree = elements(
-      harness().render(() => FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject })),
+      harness().render(() =>
+        FactoryPage({
+          api: api as FactoryApi,
+          snapshot,
+          onOpenProject,
+          lines: { horizontal: true, vertical: false, heading: true },
+          density: "medium",
+          fit: true,
+          textStyles: defaultTextStyles,
+        }),
+      ),
     );
     return tree;
   };
@@ -107,7 +124,16 @@ function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
         }
       | undefined;
   const error = () => tree.find((node) => node.type === ErrorNotice)?.props.message;
-  return { api, onOpenProject, render, load, view, error };
+  const table = () =>
+    tree.find((node) => node.type === DataTable)?.props as
+      | {
+          rows: { id: string; project: string; factory: string; spec: number; attention: number }[];
+          selected: string;
+          emptyMessage: string;
+          onSelect(id: string): void;
+        }
+      | undefined;
+  return { api, onOpenProject, render, load, view, error, table };
 }
 
 describe("Factory page", () => {
@@ -141,20 +167,55 @@ describe("Factory page", () => {
 
   it("never shows one project's Factory for another, even at the same revision", async () => {
     const page = setup({}, true, true);
-    const tree = await page.load();
+    await page.load();
     expect(page.view()?.factory).toEqual(off);
-    const title = tree.find((node) => node.type === PageTitle);
-    const picker = elements(title?.props.actionBarItems).find(
-      (node) => node.type === ProjectPicker,
-    );
-    if (!picker) throw new Error("No project picker");
-    (picker.props as { onChoose(value: string): void }).onChoose(`open:${secondId}`);
+    page.table()?.onSelect(secondId);
     page.render();
+    expect(page.table()?.selected).toBe(secondId);
     expect(page.view()).toBeUndefined();
     await settle();
     page.render();
     expect(page.api.get).toHaveBeenLastCalledWith({ projectId: secondId, databaseEpoch: 3 });
     expect(page.view()?.factory).toEqual(off);
+  });
+
+  it("lists every project's Factory and shows the chosen one below the table", async () => {
+    const page = setup(
+      {
+        listAll: vi.fn(
+          async (): Promise<AllFactories> => ({
+            factories: [
+              {
+                projectId: secondId,
+                enabled: true,
+                lastStartedAt: "2026-12-10T08:00:00.000Z",
+                counts: [1, 2, 0, 0, 0, 1],
+              },
+            ],
+          }),
+        ),
+      },
+      true,
+      true,
+    );
+    page.render();
+    expect(page.table()?.emptyMessage).toBe("Reading every project's Factory…");
+    await page.load();
+    expect(page.api.listAll).toHaveBeenCalledWith({ databaseEpoch: 3 });
+    expect(page.table()?.rows).toMatchObject([
+      { id: projectId, project: "app", factory: "Off", spec: 0, attention: 0 },
+      { id: secondId, project: "other", factory: "On", spec: 1, attention: 1 },
+    ]);
+    // The active project's Factory shows until another row is chosen.
+    expect(page.table()?.selected).toBe(projectId);
+    expect(page.api.get).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
+  });
+
+  it("says why every project's Factory could not be listed", async () => {
+    const page = setup({ listAll: vi.fn(async () => Promise.reject(new Error("No database."))) });
+    await page.load();
+    expect(page.error()).toBe("Could not read every project's Factory. No database.");
+    expect(page.table()?.rows).toEqual([]);
   });
 
   it("says why the Factory could not be read", async () => {

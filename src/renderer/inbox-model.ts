@@ -6,6 +6,7 @@ import type {
   OrchestrationChat,
   Snapshot,
 } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { PendingPermission } from "../core/index.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
@@ -89,11 +90,11 @@ export function parseApprovalKey(
   return { runId: rest.slice(0, split), permissionId: rest.slice(split + 1) };
 }
 
-type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "openProjects">;
+type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "knownProjects">;
 
 function snapshotRuns(snapshot: InboxSnapshot): DesktopRun[] {
   const byId = new Map<string, DesktopRun>();
-  for (const project of snapshot.openProjects ?? [])
+  for (const project of loadedProjects(snapshot))
     for (const run of project.workerSummaries ?? []) byId.set(run.record.id, run);
   for (const run of snapshot.runs) byId.set(run.record.id, run);
   return [...byId.values()];
@@ -138,7 +139,7 @@ export function alertProject(
   snapshot: InboxSnapshot | undefined,
 ): string | undefined {
   if (!snapshot) return;
-  const projects = snapshot.openProjects ?? [];
+  const projects = loadedProjects(snapshot);
   const candidates = [
     parseApprovalKey(alert.dedupeKey)?.runId,
     alert.target.kind === "conversation" ? alert.target.id : undefined,
@@ -190,7 +191,7 @@ export function buildInbox(
   snapshot: InboxSnapshot | undefined,
 ): InboxSection[] {
   const labels = new Map(
-    (snapshot?.openProjects ?? []).map((project) => [project.id, pathLabel(project.path)]),
+    loadedProjects(snapshot ?? {}).map((project) => [project.id, pathLabel(project.path)]),
   );
   const sections: InboxSection[] = [];
   for (const bucket of ["needs-you", "for-info"] as const) {

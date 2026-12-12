@@ -32,7 +32,7 @@
   "chat": {
     "transcriptReads": 0,
     "responseKiB": 4,
-    "hiddenRenders": 216,
+    "hiddenRenders": 0,
     "commits": 13
   },
   "home-return": {

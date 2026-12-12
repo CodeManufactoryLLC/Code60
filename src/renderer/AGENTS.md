@@ -116,7 +116,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Relay never offers New global chat, rename or archive. Connection Retry does
   not resume tasks. Show the live conversation without a separate historical
   transcript panel, history paging buttons or historical message Copy controls.
-  Its file panel must not silently follow the selected project; hide that panel
+  Its file panel must not silently follow any project; hide that panel
   until an explicit Relay workspace/target view is selected.
 - Show unavailable Relay history saving as a nonblocking status warning:
   “History isn’t being saved. Recent messages may be unavailable after restart.”
@@ -147,9 +147,10 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   must warn that Undo also rewinds manual edits. Interrupted Undo blocks Send
   until explicit recovery. Rewind revisions invalidate stale transcript caches.
 
-- When `openProjects` is present, project-instance identities supersede the old
-  single-project disposal rules below. Retain each open project's views on
-  navigation; dispose only on actual close or database-instance replacement.
+- Loaded projects are the `knownProjects` entries with `loaded` (read them with
+  `loadedProjects(snapshot)`); their instance identities supersede the old
+  single-project disposal rules below. Retain each loaded project's views on
+  navigation; dispose only when it unloads or the database instance is replaced.
   Project accordions contain project-bound chats and workers. Each project row has a circular + (New Session), red × (Stop Folder)
   and circular disclosure chevron, in that order. Selecting a project never retargets Relay.
   Closing a project and stopping a folder remain distinct backend operations.
@@ -357,7 +358,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   in path order. Home is visible by name. Current selection has a checkmark and
   selecting it only dismisses; other options use existing captured navigation
   actions and destination guards. Never include siblings, unrelated chats or
-  projects. Resolve ancestry from the rendered owner, never the selected project.
+  projects. Resolve ancestry from the rendered owner; there is no selected project.
   Keep the current page as the sole heading and disable the selector during
   asynchronous selection. Retain the inert ID-free hidden portal marker and
   existing header/inspector geometry and motion ownership. Rename is a separate
@@ -420,7 +421,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   that response; never use a global app revision as a detail-data fence.
 - Use appSummary for startup/recovery when supplied, and scoped details for
   selected views. Summary revisions never advance detail-data fences. Selected
-  Relay workers subscribe to their own target, never the selected project.
+  Relay workers subscribe to their own target, never to a project's view.
 - Show status as text, not only as color. Keep controls labelled, keyboard reachable, and their shortcuts visible.
 - Support Light, Dark and System appearance and the existing opt-in Signal colors.
   Use the palette, square geometry, hard shadows and focus rules in
@@ -498,7 +499,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Recent projects live only in the command palette (Open recent, Remove from recent, Clear recent projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
-- Chat File Explorer always opens the current project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
+- Chat File Explorer always opens the chat's own project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
 - Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and shared file panel. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
 - Use per-conversation current-project owned worker IDs for aggregate activity, not the global worker list or process existence. Keep sendability and Stop tied to the orchestrator alone.
 - Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active turn, the live status row shows the activity and its timer instead of a duplicate Working for line; retain completed Worked for summaries on the step summary. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.

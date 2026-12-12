@@ -4,6 +4,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { ReviewFlow } from "./review-flow.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const message = errorMessage;
 
@@ -14,7 +15,7 @@ export function RelayChanges({
   active,
 }: {
   api: ApplicationClient;
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   active: boolean;
 }) {
   const chat = snapshot?.chat.kind === "relay" ? snapshot.chat : undefined;

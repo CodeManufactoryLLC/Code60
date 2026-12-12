@@ -49,7 +49,7 @@ export type InboxAlerts = Pick<
 
 export interface InboxPageProps {
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">;
-  snapshot: Pick<Snapshot, "chats" | "runs" | "openProjects"> | undefined;
+  snapshot: Pick<Snapshot, "chats" | "runs" | "knownProjects"> | undefined;
   alerts: InboxAlerts;
   active: boolean;
   onOpenAlert(alert: AlertRecord): void;

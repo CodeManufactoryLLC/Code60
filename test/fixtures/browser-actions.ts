@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { loadedProjects } from "../../src/bridge/index.js";
 
 /**
  * The folder chooser is a tree that opens at a remembered or default location inside the workspace
@@ -100,8 +101,8 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   const repo = join(directory, "project with spaces");
   await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
   await expect
-    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-    .toBe(repo);
+    .poll(async () => loadedProjects(await page.evaluate(() => window.code60.snapshot())))
+    .toContainEqual(expect.objectContaining({ path: repo }));
   await openChat(page);
   await expect(
     page
@@ -141,7 +142,7 @@ export async function openProject(page: Page, directory: string, name: string) {
   }
   const snapshot = await page.evaluate(() => window.code60.snapshot());
   await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
-  if ((snapshot.openProjects?.length ?? 0) > 0) {
+  if (loadedProjects(snapshot).length > 0) {
     const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
     await expect(newChat).toBeVisible();
     await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
@@ -155,9 +156,9 @@ export async function openProject(page: Page, directory: string, name: string) {
   await expect
     .poll(async () => {
       const current = await page.evaluate(() => window.code60.snapshot());
-      if (current.directory !== target) return false;
+      const projectId = loadedProjects(current).find((project) => project.path === target)?.id;
+      if (!projectId) return false;
       if (!current.agentSetup?.primary) return true;
-      const projectId = current.projectInstanceId;
       return Boolean(
         projectId &&
           current.chats.some(

@@ -19,6 +19,7 @@ import type {
   RunSettings,
   SequencedEvent,
   Snapshot,
+  StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
 import {
@@ -233,7 +234,6 @@ export class ApplicationHost {
     return this.projectState.conversations;
   }
   private readonly relay: ApplicationAgents;
-  private relaySelected = true;
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
@@ -492,6 +492,22 @@ export class ApplicationHost {
     return this.relay.reviewRequest(request);
   }
 
+  /**
+   * Starts workers in the project a New Session request names. A stored ID names any known
+   * project, loaded or not: it is loaded and held while the workers start, and their work keeps
+   * it loaded afterwards. A runtime ID names a loaded project, as before.
+   */
+  async startRuns(request: StartRequest): Promise<string[]> {
+    const stored = request.projectId;
+    if (!stored || !this.knownProjects.some((entry) => entry.id === stored))
+      return this.runs.start(request);
+    this.assertDatabaseRequest(request.databaseEpoch);
+    return this.onDemand.lease(stored, async () => {
+      const owner = await this.onDemand.ensure(stored);
+      return this.runs.start({ ...request, projectId: owner.id, databaseEpoch: owner.epoch });
+    });
+  }
+
   private async projectRequest<T>(
     request: ProjectRequestIdentity & { project: string },
     operation: () => Promise<T>,
@@ -525,20 +541,8 @@ export class ApplicationHost {
     });
   }
 
-  /** Resolves the canonical path of the open or recent project a task request addresses. */
+  /** Resolves the canonical path of the known project a plugin request addresses. */
   private taskProject(identity: PluginProjectIdentity): string {
-    if (identity.projectPath !== undefined) {
-      // Recent projects are addressed by path; only paths this database already knows are valid.
-      this.assertDatabaseRequest(identity.databaseEpoch);
-      const path = identity.projectPath;
-      const known =
-        this.requireDatabase()
-          .all()
-          .some((entry) => entry.path === path) ||
-        this.projectHost.all().some((owner) => owner.key && owner.state.workspace?.dir === path);
-      if (!known) throw new Error("This project is no longer in your recent projects");
-      return path;
-    }
     if (identity.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
     // A plugin needs only the folder, so a stored ID names a known project loaded or not.
@@ -743,6 +747,7 @@ export class ApplicationHost {
     });
     this.plugins = new HostPlugins({
       project: (identity) => this.taskProject(identity),
+      knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       write: (epoch, operation) => this.databaseWrite(epoch, operation),
       storage: () => this.requireDatabase().pluginStore(),
@@ -797,7 +802,6 @@ export class ApplicationHost {
       modelDefaults: this.modelDefaults,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       providerMutation: () => this.providers.providerMutation,
       orchestration: () => this.orchestration,
       hasActiveWork: () => this.hasActiveWork,
@@ -806,7 +810,6 @@ export class ApplicationHost {
       revision: () => this.revision,
       database: () => this.database,
       databaseError: () => this.databaseError,
-      projectEntries: () => this.projects,
       knownProjects: () => this.knownProjects,
       loadedOnDemand: (owner) => this.onDemand.has(owner),
       indexedChats: (path) => this.chatIndex.chats(path),
@@ -825,7 +828,6 @@ export class ApplicationHost {
       memory: this.memory,
       agentSetup: this.agentSetup,
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       chatOwner: (id) => this.snapshots.chatOwner(id),
       database: () => this.database,
       commands: () => this.commands,
@@ -952,9 +954,9 @@ export class ApplicationHost {
       setOrchestration: (value) => {
         this.orchestration = value;
       },
-      // A primary provider change is application-wide; it restarts the chat that is shown.
+      // A primary provider change is application-wide; it restarts the caller's project chat.
       resetChatIdentity: () => {
-        this.projectHost.scopeOrSelected.state.chatKey = "";
+        this.projectHost.scopeOrApplication.state.chatKey = "";
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay.beginProviderChange(),
@@ -1099,10 +1101,6 @@ export class ApplicationHost {
         return host.orchestration;
       },
       orchestrationAutoApproval: this.orchestrationAutoApproval,
-      relaySelected: () => this.relaySelected,
-      setRelaySelected: (value) => {
-        this.relaySelected = value;
-      },
       activePrompts: () => this.activePrompts(),
       revision: () => this.revision,
       nextRevision: () => ++this.revision,
@@ -1116,6 +1114,8 @@ export class ApplicationHost {
     this.poller = new ScopedPoller(
       (key) => this.polling.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),
+      undefined,
+      () => this.polling.projectPollOwners(),
     );
     this.polling = new HostPolling({
       deps: this.deps,
@@ -1245,10 +1245,11 @@ export class ApplicationHost {
     );
   }
 
-  /** True while the scoped project, or the selected one outside a scope, has a live batch. */
+  /** True while the scoped project, or outside a scope any open project, has a live batch. */
   get active(): boolean {
-    return [...this.projectHost.scopeOrSelected.state.batches.values()].some(
-      (batch) => batch.active,
+    const scope = this.projectHost.scope;
+    return (scope ? [scope] : this.projectHost.all()).some((owner) =>
+      [...owner.state.batches.values()].some((batch) => batch.active),
     );
   }
 
@@ -1330,7 +1331,7 @@ export class ApplicationHost {
     );
   }
 
-  private changed(projectId: string | null = this.projectHost.scopeOrSelected.id): void {
+  private changed(projectId: string | null = this.projectHost.scopeOrApplication.id): void {
     const owner =
       projectId === this.projectHost.fallback.id
         ? this.projectHost.fallback
@@ -1398,12 +1399,14 @@ export class ApplicationHost {
   }
 
   /**
-   * Serializes an application lifecycle operation in the project shown. Restoring, connecting
-   * a database and opening a folder are what open, replace and close the selection, so the
-   * selected project is their subject and not an implicit target.
+   * Serializes an application lifecycle operation in its caller's scope, else the application's
+   * own runtime. Restoring, connecting a database and opening a folder name the project they
+   * open; no project is their implicit target.
    */
   private lifecycle<T>(operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () => this.exclusive(operation));
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
+      this.exclusive(operation),
+    );
   }
 
   /** Reconnects to the database remembered from the previous launch, optionally initializing the default database when none is selected. */
@@ -1602,7 +1605,8 @@ export class ApplicationHost {
   }
 
   /** Opens a folder chosen by the user and adds it to the project history. */
-  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<void> {
+  /** Opens a project folder; resolves to the opened project's runtime ID. */
+  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
@@ -1649,7 +1653,6 @@ export class ApplicationHost {
       }
       this.projectHost.replaceDatabase();
       this.forgetLoadsOnDemand();
-      this.relaySelected = true;
       await this.projectHost.run(this.projectHost.fallback, async () => {
         // `attach()` ran in a project that was just replaced, so its skipped-prompt warnings
         // went with it; record them in the new database's application context.
@@ -1666,12 +1669,15 @@ export class ApplicationHost {
     }
   }
 
-  /** Opens a folder only if it is already in the connected database's history. */
-  openProject(path: string, databaseEpoch?: number): Promise<void> {
+  /**
+   * Opens a folder only if it is already in the connected database's history; resolves to the
+   * opened project's runtime ID.
+   */
+  openProject(path: string, databaseEpoch?: number): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
-      await this.openDirectory(path);
+      return this.openDirectory(path);
     });
   }
 
@@ -1711,7 +1717,7 @@ export class ApplicationHost {
     return this.database;
   }
 
-  private async openDirectory(directory: string): Promise<void> {
+  private async openDirectory(directory: string): Promise<string> {
     return this.openRetainedProject(directory);
   }
 
@@ -1753,7 +1759,7 @@ export class ApplicationHost {
     }
   }
 
-  private async openRetainedProject(directory: string, restoring = false): Promise<void> {
+  private async openRetainedProject(directory: string, restoring = false): Promise<string> {
     const database = this.requireDatabase();
     let dir: string;
     try {
@@ -1773,10 +1779,10 @@ export class ApplicationHost {
     const previous =
       this.projectHost.find(dir) ?? (await this.loading.get(dir)?.catch(() => undefined));
     if (previous && !this.onDemand.has(previous)) {
-      if (!restoring) await this.selectProject(previous.id);
+      if (!restoring) this.openedLast(previous);
       this.projectSessionPaths = paths;
       if (!restoring) await this.saveOpenProjects();
-      return;
+      return previous.id;
     }
     if (previous) this.onDemand.keep(previous);
     const owner = previous ?? (await this.loadRuntime(dir, restoring));
@@ -1788,9 +1794,10 @@ export class ApplicationHost {
       } catch (cause) {
         owner.state.warnings.push(`Could not save this project to the database: ${message(cause)}`);
       }
-      await this.selectProject(owner.id);
+      this.openedLast(owner);
       await this.saveOpenProjects();
     }
+    return owner.id;
   }
 
   /** Lists a known project's saved chats, as for one past the most recent that startup read. */
@@ -1852,21 +1859,9 @@ export class ApplicationHost {
     return owner;
   }
 
-  private async selectProject(id: string): Promise<void> {
-    const owner = this.projectHost.byId(id);
-    this.projectHost.select(owner);
-    this.relaySelected = !owner.state.conversations.current.run;
-    await this.projectHost.run(owner, () =>
-      this.chats.loadChatHistory(this.conversations.current).catch(() => {
-        this.conversations.current.chatError =
-          "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-      }),
-    );
-    owner.state.pending = [...owner.state.events];
-    for (const session of owner.state.conversations.sessions)
-      session.chatPending = [...session.chatEvents];
+  /** A project a person opened starts polling, and windows hear about it. */
+  private openedLast(owner: ProjectOwner): void {
     this.projectHost.run(owner, () => this.poller.context(this.active));
-    // Bump the selected project's detail revision, not whichever owner the caller ran in.
     this.changed(owner.id);
   }
 
@@ -1891,7 +1886,7 @@ export class ApplicationHost {
     this.assertDatabaseRequest(request.target.databaseEpoch);
     const owner = request.target.projectId
       ? this.projectHost.byId(request.target.projectId)
-      : this.projectHost.implied();
+      : this.projectHost.callerScope();
     if (owner.closed) throw new Error("This project is no longer open");
     const workspace = owner.state.workspace;
     if (!workspace) throw new Error("Choose a folder first");
@@ -1955,7 +1950,6 @@ export class ApplicationHost {
     return this.projectHost
       .run(owner, () =>
         this.exclusive(async () => {
-          if (request.type === "select") return this.selectProject(owner.id);
           if (!this.workspace) throw new Error("This project is no longer open");
           const folder = this.workspace.dir;
           if (!(await this.dialogs.confirm(...projectActionConfirmation(request.type, folder))))
@@ -1966,15 +1960,7 @@ export class ApplicationHost {
           ]);
           if (stopped.some((result) => result.status === "rejected"))
             throw new Error("Some project work could not be stopped. The project was kept open.");
-          if (request.type !== "stop-folder") {
-            await this.terminals.closeByProject(owner.id);
-            if (this.projectHost.selected === owner) this.relaySelected = true;
-            this.onDemand.keep(owner);
-            this.projectHost.remove(owner);
-            this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
-            await this.saveOpenProjects();
-            if (request.type === "close") this.reindexChats(folder);
-          }
+          if (request.type === "remove") await this.dropRuntime(owner, folder);
           if (request.type === "remove" && this.database) {
             await this.search.clearSearch();
             this.database.remove(folder);
@@ -1985,6 +1971,39 @@ export class ApplicationHost {
         }),
       )
       .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /**
+   * Stops a loaded project's work and unloads its runtime, as idle unloading does. The project
+   * stays known and its chats are listed from storage; a later request by its ID loads it again.
+   * Nothing a person does calls this: they stop a project's work or forget the project.
+   */
+  unloadProject(projectId: string): Promise<void> {
+    const owner = this.projectHost.byId(projectId);
+    return this.projectHost
+      .run(owner, () =>
+        this.exclusive(async () => {
+          if (!this.workspace) throw new Error("This project is no longer open");
+          const folder = this.workspace.dir;
+          const stopped = await Promise.allSettled([this.stopProject()]);
+          if (stopped.some((result) => result.status === "rejected"))
+            throw new Error("Some project work could not be stopped. The project was kept open.");
+          await this.dropRuntime(owner, folder);
+          this.reindexChats(folder);
+          this.poller.invalidate(["history", "files", "worktrees"]);
+          this.changed();
+        }),
+      )
+      .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /** Removes a stopped project's runtime and its terminals, and stops reopening it at startup. */
+  private async dropRuntime(owner: ProjectOwner, folder: string): Promise<void> {
+    await this.terminals.closeByProject(owner.id);
+    this.onDemand.keep(owner);
+    this.projectHost.remove(owner);
+    this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
+    await this.saveOpenProjects();
   }
 
   private async stopProject(force = false): Promise<void> {
@@ -2052,7 +2071,7 @@ export class ApplicationHost {
 
   /** A database write that opens, replaces or closes the project shown: see `lifecycle`. */
   private lifecycleWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () =>
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
       this.databaseWrite(epoch, operation),
     );
   }

@@ -13,6 +13,7 @@ import { emptyFileTabs } from "./file-tabs.js";
 import { useKnowledgeNavigation, useKnowledgePanel } from "./knowledge-report.js";
 import { useRelayFiles } from "./relay-files.js";
 import { useScopedDetails } from "./scoped-details.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { applyUpdate } from "./snapshot-state.js";
 
 type Slot = {
@@ -155,13 +156,22 @@ const baseSnapshot = {
   revision: 10,
   database: "/db",
   databaseEpoch: 1,
-  projectInstanceId: projectId,
+  projectId,
   directory: "/repo",
   runs: [],
   events: [],
   chat: relayChat,
   chats: [relayChat],
-  openProjects: [{ id: projectId, path: "/repo" }],
+  knownProjects: [
+    {
+      id: projectId,
+      instanceId: projectId,
+      unsaved: true,
+      path: "/repo",
+      openedAt: "",
+      loaded: { active: false, chatIds: [], workerIds: [] },
+    },
+  ],
   summaryOnly: true,
 } as unknown as Snapshot;
 
@@ -256,7 +266,9 @@ describe("renderer SSE reconnect recovery (#374)", () => {
     // Post-recovery liveness: new detail frames from the reconnected stream update state.
     await vi.waitFor(() => {
       const latest = render();
-      expect(latest?.chatEvents.at(-1)).toMatchObject({ text: expect.stringMatching(/^msg-/) });
+      expect(latest?.chatEventsByRun["relay-run"]?.at(-1)).toMatchObject({
+        text: expect.stringMatching(/^msg-/),
+      });
     });
     expect(fail).not.toHaveBeenCalled();
   });
@@ -289,7 +301,17 @@ describe("renderer SSE reconnect recovery (#374)", () => {
 
     const setRoot = vi.fn();
     const render = () =>
-      renderHook(() => useRelayFiles(api, baseSnapshot, "workspace", true, true, null, setRoot));
+      renderHook(() =>
+        useRelayFiles(
+          api,
+          baseSnapshot as unknown as ShownSnapshot,
+          "workspace",
+          true,
+          true,
+          null,
+          setRoot,
+        ),
+      );
 
     render();
     await vi.waitFor(() => {

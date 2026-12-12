@@ -39,7 +39,7 @@ function historyLogoProps(item: ChatHistoryItem) {
 export interface CarbonChatHistoryProps {
   sections: readonly ChatHistorySection[];
   collapsedGroups: ReadonlySet<string>;
-  openProjects: readonly OpenProject[];
+  loadedProjects: readonly OpenProject[];
   database: string | null;
   /** An app action is running; project and database actions wait for it. */
   busy?: boolean | undefined;
@@ -56,7 +56,7 @@ export interface CarbonChatHistoryProps {
 export default function CarbonChatHistory({
   sections,
   collapsedGroups,
-  openProjects,
+  loadedProjects,
   database,
   busy = false,
   navigation,
@@ -194,7 +194,7 @@ export default function CarbonChatHistory({
             setQuery(typeof detail?.value === "string" ? detail.value : "");
           }}
           onNewChatClick={() => {
-            if (openProjects.length === 0 && database && !busy) {
+            if (loadedProjects.length === 0 && database && !busy) {
               onOpenProject();
               return;
             }
@@ -291,7 +291,7 @@ export default function CarbonChatHistory({
                     Add Project
                   </AppButton>
                 </div>
-                {openProjects.length === 0 && (
+                {loadedProjects.length === 0 && (
                   <p className="chat-history-projects-empty">
                     {database
                       ? "No projects open yet."
@@ -311,11 +311,11 @@ export default function CarbonChatHistory({
           onClose={() => setNewChatOpen(false)}
         >
           <div className="chat-history-new-modal">
-            {openProjects.length > 0 ? (
+            {loadedProjects.length > 0 ? (
               <div className="chat-history-project-list">
                 <p className="chat-history-modal-heading">Open projects</p>
                 <ul className="chat-history-projects" aria-label="Open projects">
-                  {openProjects.map((project) => {
+                  {loadedProjects.map((project) => {
                     const name = pathLabel(project.path);
                     return (
                       <li key={project.id} className="chat-history-project-row">

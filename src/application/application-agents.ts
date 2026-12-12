@@ -271,7 +271,7 @@ export class ApplicationAgents {
     };
   }
   action(request: Request<"action">) {
-    if (this.providerTransition && !["select", "history", "stop", "cancel"].includes(request.type))
+    if (this.providerTransition && !["history", "stop", "cancel"].includes(request.type))
       throw new Error("Wait for the provider change to finish");
     const owner =
       request.type === "new"
@@ -280,7 +280,6 @@ export class ApplicationAgents {
           ? this.selected
           : this.require(request.id);
     if (this.suspended.has(owner) || this.closing) throw new Error("Agent is unavailable");
-    if (request.type === "select") this.selected = owner;
     if (request.type !== "send") return owner.action(request);
     this.pendingSends++;
     this.notify();

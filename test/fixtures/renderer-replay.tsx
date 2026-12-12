@@ -7,9 +7,9 @@ import {
   type DetailRequest,
   parseRelayFileContext,
   type RelayFileContext,
-  type Snapshot,
 } from "../../src/bridge/index.js";
 import { useRelayFiles } from "../../src/renderer/relay-files.js";
+import type { ShownSnapshot } from "../../src/renderer/shown-view.js";
 
 const conversationId = "0805849b-dcb7-483c-87a6-d819a95b0011";
 const targetId = "956232e0-1bcb-4a9e-9ca7-3b96884ec371";
@@ -18,7 +18,7 @@ const snapshot = {
   chat,
   chats: [chat],
   runs: [{ relay: { conversationId, generation: 1, targetId, cwd: "/target" } }],
-} as unknown as Snapshot;
+} as unknown as ShownSnapshot;
 const listeners = new Set<(frame: DetailFrame) => void>();
 const subscriptions = new Map<string, { request: DetailRequest; revision: number }>();
 const contexts: RelayFileContext[] = [];

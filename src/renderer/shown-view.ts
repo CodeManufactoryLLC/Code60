@@ -1,11 +1,25 @@
 import { createContext, useContext, useMemo, useRef } from "react";
-import type { OrchestrationChat, OrchestrationChatResult, Snapshot } from "../bridge/index.js";
-import { chatEventKey, openedChat } from "./chats.js";
+import type {
+  OrchestrationChat,
+  OrchestrationChatResult,
+  ProjectView,
+  Snapshot,
+} from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
+import {
+  chatEventKey,
+  openedChat,
+  projectShownKey,
+  projectViewId,
+  relayChatKey,
+  shownChatKey,
+} from "./chats.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 /**
  * Which chat this window shows. The renderer owns it: opening a chat names it here instead of
- * moving a selection in the backend. Absent, the window follows the chat the backend reports.
+ * moving a selection in the backend. A project with no chat to show is named by
+ * `projectViewKey`. Absent, the window follows the chat the backend reports.
  */
 export type ShownChat = string | undefined;
 
@@ -24,66 +38,131 @@ export function useShowChat() {
 }
 
 /** A project's view data as its detail stream last sent it. */
-export type ProjectDetail = Pick<
-  Snapshot,
-  "directory" | "files" | "worktrees" | "reviews" | "liveIds" | "gitReadiness"
->;
+export type ProjectDetail = Omit<ProjectView, "runs" | "events">;
+
+/**
+ * The snapshot as one window shows it: the shared snapshot, the chat the window shows, and the
+ * shown project's own view. `projectId` names that project; null when none is open.
+ */
+export type ShownSnapshot = Snapshot &
+  ProjectView & {
+    chat: OrchestrationChat;
+    projectId: string | null;
+  };
+
+/** The state as one window shows it; see `shownView`. */
+export type ShownState = Omit<DesktopState, "snapshot"> & { snapshot: ShownSnapshot };
+
+/** What a window shows before Relay's chat is listed, as when the app is still connecting. */
+const NO_CHAT: OrchestrationChat = {
+  kind: "relay",
+  run: null,
+  directory: null,
+  error: null,
+  events: [],
+  updates: { paused: false, pending: 0 },
+};
 
 export function shownChat(
   state: DesktopState | undefined,
   shown: ShownChat,
 ): OrchestrationChat | undefined {
   if (!state || shown === undefined) return;
-  return [state.snapshot.chat, ...state.snapshot.chats].find(
-    (chat) => chatEventKey(chat) === shown,
-  );
+  const { chats } = state.snapshot;
+  // A project with no chat shows Relay's own chat beside it.
+  if (projectViewId(shown))
+    return chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
+  return chats.find((chat) => shownChatKey(chat) === shown);
 }
 
-/** The project the window shows: the shown chat's own project, else the backend's. */
+const openProject = (state: DesktopState, id: string | undefined) =>
+  id && loadedProjects(state.snapshot)?.some((project) => project.id === id) ? id : undefined;
+
+/**
+ * The project a window shows before it has shown any: the open project opened last, preferring
+ * one a person opened over one loaded for a request.
+ */
+export function initialProject(state: DesktopState | undefined): string | undefined {
+  const open = loadedProjects(state?.snapshot ?? {});
+  const opened = (id: string) =>
+    Date.parse(
+      state?.snapshot.knownProjects?.find((known) => known.instanceId === id)?.openedAt ?? "",
+    ) || 0;
+  return [...open]
+    .sort((a, b) => Number(!!a.onDemand) - Number(!!b.onDemand) || opened(b.id) - opened(a.id))
+    .at(0)?.id;
+}
+
+/** What a window shows: a chat key that names a chat it has, and that chat's project. */
+export interface ShownTarget {
+  key: ShownChat;
+  projectId: string | undefined;
+}
+
+/**
+ * Resolves what the window shows. A chat names its own project; Relay's chats keep the project
+ * the window showed last (`lastProject`), else `initialProject`. A key that names no chat the
+ * window has shows that project's first chat, else Relay's chat beside it.
+ */
+export function shownTarget(
+  state: DesktopState | undefined,
+  shown: ShownChat,
+  lastProject?: string,
+): ShownTarget {
+  if (!state) return { key: shown, projectId: undefined };
+  const chat = shownChat(state, shown);
+  const projectId =
+    openProject(state, projectViewId(shown)) ??
+    openProject(state, chat?.kind === "relay" ? undefined : chat?.projectId) ??
+    openProject(state, lastProject) ??
+    initialProject(state);
+  if (chat) return { key: shown, projectId };
+  const fallback = projectId ? projectShownKey(state.snapshot.chats, projectId) : relayChatKey();
+  return { key: shownChat(state, fallback) ? fallback : undefined, projectId };
+}
+
+/** The project the window shows: the shown chat's own project, else as `shownTarget` says. */
 export function shownProjectId(
   state: DesktopState | undefined,
   shown: ShownChat,
+  lastProject?: string,
 ): string | undefined {
-  const chat = shownChat(state, shown);
-  const projectId = chat?.kind === "relay" ? undefined : chat?.projectId;
-  if (projectId && state?.snapshot.openProjects?.some((project) => project.id === projectId))
-    return projectId;
-  return state?.snapshot.projectInstanceId ?? undefined;
+  return shownTarget(state, shown, lastProject).projectId;
 }
 
 /**
  * The state as this window shows it: the shown chat, and its project's runs, files, worktrees
- * and reviews from that project's own detail stream rather than from the backend's selection.
+ * and reviews from that project's own detail stream, never from a selection in the backend.
  */
 export function shownView(
   state: DesktopState | undefined,
   shown: ShownChat,
-): DesktopState | undefined {
-  const chat = shownChat(state, shown);
-  if (!state || !chat) return state;
-  const shownState: DesktopState = {
-    ...state,
-    snapshot: { ...state.snapshot, chat },
-    chatEvents: state.chatEventsByRun[chatEventKey(chat)] ?? [],
-  };
-  const projectId = shownProjectId(state, shown);
+  lastProject?: string,
+): ShownState | undefined {
+  if (!state) return undefined;
   const { snapshot } = state;
-  if (!projectId || projectId === snapshot.projectInstanceId) return shownState;
-  const owner = snapshot.openProjects?.find((project) => project.id === projectId);
-  const view = state.projectViews?.[projectId];
+  const target = shownTarget(state, shown, lastProject);
+  const chat =
+    shownChat(state, target.key) ??
+    snapshot.chats.find((entry) => entry.kind === "relay" && !entry.customAgentId) ??
+    NO_CHAT;
+  const { projectId } = target;
+  const owner = loadedProjects(snapshot)?.find((project) => project.id === projectId);
+  const view = projectId ? state.projectViews?.[projectId] : undefined;
   const detail = view?.detail;
   const relayRuns = snapshot.runs.filter((run) => run.relay);
   const relayIds = new Set(relayRuns.map((run) => run.record.id));
-  const { gitReadiness: _hidden, ...rest } = shownState.snapshot;
   return {
-    ...shownState,
+    ...state,
+    chatEvents: state.chatEventsByRun[chatEventKey(chat)] ?? [],
     events: {
       ...Object.fromEntries(Object.entries(state.events).filter(([id]) => relayIds.has(id))),
       ...view?.events,
     },
     snapshot: {
-      ...rest,
-      projectInstanceId: projectId,
+      ...snapshot,
+      chat,
+      projectId: projectId ?? null,
       directory: detail?.directory ?? owner?.path ?? null,
       active: owner?.active ?? false,
       runs: [...(view?.runs ?? []), ...relayRuns],
@@ -119,14 +198,18 @@ export function shownGeneration(
 export function useShownView(
   state: DesktopState | undefined,
   shown: ShownChat,
-): DesktopState | undefined {
-  const view = useMemo(() => shownView(state, shown), [state, shown]);
+  lastProject?: { current: string | undefined },
+): ShownState | undefined {
+  const previous = lastProject?.current;
+  const view = useMemo(() => shownView(state, shown, previous), [state, shown, previous]);
   const last = useRef<ShownGeneration>(undefined);
   if (!view) return view;
+  // Relay's chats keep showing the project this window showed last.
+  if (lastProject && view.snapshot.projectId) lastProject.current = view.snapshot.projectId;
   last.current = shownGeneration(
     last.current,
     state?.projectGeneration ?? 0,
-    view.snapshot.projectInstanceId ?? null,
+    view.snapshot.projectId,
   );
   const { generation } = last.current;
   return view.projectGeneration === generation ? view : { ...view, projectGeneration: generation };

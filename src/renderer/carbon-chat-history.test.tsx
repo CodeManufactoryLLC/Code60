@@ -119,7 +119,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: "chat-1",
       chatOpen: true,
@@ -171,7 +171,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: undefined,
       chatOpen: false,
@@ -203,7 +203,7 @@ describe("chat history model", () => {
         buildChatHistorySections({
           chats: withStatus(status),
           runs,
-          openProjects: [projectA, projectB],
+          loadedProjects: [projectA, projectB],
           customAgents,
           selectedId: undefined,
           chatOpen: false,
@@ -233,7 +233,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: "relay-1",
       chatOpen: true,
@@ -260,7 +260,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA],
+      loadedProjects: [projectA],
       customAgents,
       selectedId: "relay-1",
       chatOpen: true,
@@ -304,7 +304,7 @@ describe("Carbon chat history provider marks", () => {
       index === 0 ? ({ ...chat, run: relayRun } as unknown as OrchestrationChat) : chat,
     ),
     runs,
-    openProjects: [projectA],
+    loadedProjects: [projectA],
     customAgents,
     selectedId: "relay-1",
     chatOpen: true,
@@ -314,7 +314,7 @@ describe("Carbon chat history provider marks", () => {
   const props: CarbonChatHistoryProps = {
     sections,
     collapsedGroups: new Set(),
-    openProjects: [projectA],
+    loadedProjects: [projectA],
     database: "default",
     navigation: { pending: false, error: "" } as unknown as NavigationActions,
     onClose: () => {},

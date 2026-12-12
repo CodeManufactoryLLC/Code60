@@ -8,6 +8,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import type { ToastMessage, ToastTone } from "./overlays.js";
 import type { useProjectScope } from "./project-scope.js";
 import type { SessionPanel } from "./session-panel.js";
+import type { ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 import type { Transcripts } from "./transcripts.js";
@@ -16,7 +17,7 @@ import type { useUpdates } from "./updates.js";
 export interface AppPagesProps {
   providerManagement: import("./provider-management.js").ProviderManagement;
   api: ApplicationClient;
-  state: DesktopState | undefined;
+  state: ShownState | undefined;
   project: ReturnType<typeof useProjectScope> & {
     filePanel: SessionPanel;
     fileTabs: FileTabs;

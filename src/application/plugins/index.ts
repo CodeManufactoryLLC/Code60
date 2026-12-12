@@ -52,6 +52,7 @@ function tasksHandlers(ports: PluginHostPorts, guard: ProjectTaskGuard): Handler
   const host = new HostProjectTasks(ports, guard);
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     save: (input) => host.save(input),
     place: (input) => host.place(input),
     delete: (input) => host.delete(input),
@@ -77,6 +78,7 @@ function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
 function specsHandlers(host: HostSpecs): Handlers<"specs"> {
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     get: (input) => host.get(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
@@ -87,6 +89,7 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
 function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   return {
     get: (input) => host.get(input),
+    listAll: (input) => host.listAll(input),
     setEnabled: (input) => host.setEnabled(input),
     saveSettings: (input) => host.saveSettings(input),
     startSpec: (input) => host.startSpec(input),
@@ -188,8 +191,8 @@ export class HostPlugins {
   }
 
   /**
-   * The canonical folder of a project a plugin page names, checked as plugin requests are: an
-   * open project by id, or a recent one by a path this database knows, with the database epoch.
+   * The canonical folder of a project a plugin page names, checked as plugin requests are: a
+   * known project by its stored ID, with the database epoch.
    * A spec's plan uses it to run its workflow in the spec's project (#613).
    */
   projectFolder(identity: Parameters<PluginHostPorts["project"]>[0]): string {
@@ -205,8 +208,8 @@ export class HostPlugins {
    * One Factory step for each open project, against the database of `databaseEpoch`; does nothing
    * while the Factory plugin is off.
    */
-  async factoryTick(openProjects: readonly string[], databaseEpoch?: number): Promise<void> {
-    if (this.states().factory) await this.#factory.tick(openProjects, databaseEpoch);
+  async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
+    if (this.states().factory) await this.#factory.tick(loadedPaths, databaseEpoch);
   }
 
   /** One counter per plugin that has written since the application started. */

@@ -149,11 +149,25 @@ describe("application operation handlers", () => {
 });
 
 describe("logs-query", () => {
-  function logsHandlers(openProjects: { id: string; path: string }[]) {
+  function logsHandlers(
+    openProjects: { id: string; path: string }[],
+    storedProjects: { id: string; path: string }[] = [],
+  ) {
     const query = vi.fn((value: unknown) => value);
+    // Loaded projects here have no stored ID: each is an unsaved entry under its runtime ID.
+    const knownProjects = [
+      ...storedProjects.map((project) => ({ ...project, openedAt: "" })),
+      ...openProjects.map((project) => ({
+        ...project,
+        instanceId: project.id,
+        unsaved: true,
+        openedAt: "",
+        loaded: { active: false, chatIds: [], workerIds: [] },
+      })),
+    ];
     const all = applicationOperations(
       ...([
-        { snapshot: () => ({ directory: "/shown", openProjects }) },
+        { snapshot: () => ({ directory: "/shown", knownProjects }) },
         { query },
       ] as unknown as Parameters<typeof applicationOperations>),
     );
@@ -178,6 +192,19 @@ describe("logs-query", () => {
     expect(named.projectId).toMatch(/^[a-f0-9]{16}$/);
     expect(named.projectId).not.toBe(other.projectId);
     expect(named).not.toHaveProperty("project");
+  });
+
+  it("reads a known project by its stored ID, loaded or not", async () => {
+    const stored = randomUUID();
+    const byStored = logsHandlers([], [{ id: stored, path: "/named" }]);
+    await byStored.all["logs-query"]({ ...base, scope: "current", project: stored }, context);
+    const named = byStored.query.mock.calls[0]?.[0] as { projectId: string };
+    expect(named.projectId).toMatch(/^[a-f0-9]{16}$/);
+    const instance = randomUUID();
+    const open = logsHandlers([{ id: instance, path: "/named" }]);
+    await open.all["logs-query"]({ ...base, scope: "current", project: instance }, context);
+    // The same folder, named either way, reads the same records.
+    expect(open.query.mock.calls[0]?.[0]).toMatchObject({ projectId: named.projectId });
   });
 
   it("reads only app records without a project and refuses a closed one", async () => {

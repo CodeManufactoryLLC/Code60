@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AllSpecs,
+  type AllSpecsRequest,
   type ApproveSpecStep,
   canApproveSpecStep,
   canWriteSpecStep,
@@ -136,6 +138,13 @@ export class HostSpecs {
   list(request: SpecIdentity): SpecList {
     this.ports.assertDatabase(request.databaseEpoch);
     return { specs: this.specs().list(this.ports.project(request)) };
+  }
+
+  /** Every known project's specs, each naming its project by stored ID. */
+  listAll(request: AllSpecsRequest): AllSpecs {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return { specs: this.specs().listAll(known) };
   }
 
   get(request: SpecRequest): Spec {

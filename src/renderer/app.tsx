@@ -14,6 +14,7 @@ import {
   availableCommands,
   type DesktopRun,
   emptyUserKeymap,
+  loadedProjects,
   type UserKeymap,
 } from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
@@ -86,6 +87,7 @@ import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
+import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
 import type { WorkflowPageRequest } from "./workflow-template-form.js";
 
@@ -108,6 +110,8 @@ export function App({
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
+  // The project this window showed last, which Relay's chats keep showing.
+  const lastProject = useRef<string>(undefined);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -116,8 +120,12 @@ export function App({
       detailWorkerId,
       !isNavigationHome(tabs.active) && !projectNavigationPending.current,
       shownChatKey,
+      lastProject.current,
+      // Sessions, Worktrees, Events and Messages list every loaded project's details.
+      tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
     ),
     shownChatKey,
+    lastProject,
   );
   const snapshot = state?.snapshot;
   // Settings → Plugins: navigation reads plugin states while this render builds it.
@@ -263,7 +271,6 @@ export function App({
       pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
     );
   }, [pluginStates]);
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
   useKnowledgeNavigation(transport, {
     page: tabs.active,
     settingsSection,
@@ -282,6 +289,8 @@ export function App({
     ],
     [state?.projectViews, snapshot?.runs],
   );
+  // The Sessions page selects runs of any project.
+  const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const selectPage = (id: import("./navigation.js").PageId) => {
     setMenu(undefined);
@@ -298,7 +307,7 @@ export function App({
     tabs,
     database,
     databaseEpoch: snapshot?.databaseEpoch,
-    projects: snapshot?.openProjects ?? [],
+    projects: loadedProjects(snapshot ?? {}),
     chats: snapshot?.chats ?? [],
     runs: navigationRuns,
     selectedId: navigationSelectedId,
@@ -381,6 +390,7 @@ export function App({
     createSessionCommands(target, {
       busy,
       directory,
+      projectId: snapshot?.projectId,
       act,
       openChat,
       browseFiles,
@@ -401,7 +411,6 @@ export function App({
     notify,
     snapshot,
     database,
-    directory,
     run,
     sessionCommands,
     setSetup,

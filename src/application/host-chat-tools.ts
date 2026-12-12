@@ -314,11 +314,11 @@ export class HostChatTools {
   }
 
   private async readMcpTable(table: McpTable): Promise<readonly McpTableRow[]> {
-    const snapshot = this.ports.snapshots.currentSnapshot(false);
     if (table === "sessions" || table === "messages" || table === "events") {
       const workspace = this.ports.projects.current.state.workspace;
       if (!workspace) return [];
-      const runs = snapshot.runs.filter((run) => !run.relay);
+      // The chat's own project, as its project view lists its runs.
+      const runs = this.ports.snapshots.projectSnapshot(false).runs.filter((run) => !run.relay);
       const events: [string, RunEvent[]][] = [];
       const live = [...this.ports.projects.current.state.events];
       // Limit filesystem concurrency just as the UI transcript reader does.
