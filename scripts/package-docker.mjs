@@ -12,7 +12,8 @@ import { DEFAULT_DOCKERHUB_REPOSITORY } from "./release/docker-tags.mjs";
 
 const execute = promisify(execFile);
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const LINUX_X64_HOST = {
+/** The Linux x64 runtime the image runs on: the Node.js release in `docker/Dockerfile`. */
+export const LINUX_X64_HOST = {
   platform: "linux",
   arch: "x64",
   versions: { node: "24.22.0" },

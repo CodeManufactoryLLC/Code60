@@ -11,10 +11,14 @@ import {
   RELEASE_FEED,
   updatePolicy,
 } from "../scripts/package-desktop.mjs";
+import { LINUX_X64_HOST } from "../scripts/package-docker.mjs";
+import { nodeRange, platform } from "../src/platform/payload-descriptor.mjs";
 import { SCHEMA_VALIDATION_BUDGET_MS } from "./support/budgets.js";
 
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const dockerfile = await readFile(new URL("../docker/Dockerfile", import.meta.url), "utf8");
+const workflow = (name) =>
+  readFile(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8");
 
 describe("desktop package", () => {
   it("writes release metadata under one name, whatever the version", () => {
@@ -53,6 +57,27 @@ describe("desktop package", () => {
       expect(archive.sha256).toMatch(/^[a-f0-9]{64}$/);
     }
     expect(new Set(Object.values(BACKEND_NODE.sha256)).size).toBe(DESKTOP_TARGETS.length);
+  });
+
+  it("names the pinned Node.js release everywhere it is repeated", async () => {
+    // A Node.js bump must change every copy; CI builds and checks the packages on this release.
+    expect(LINUX_X64_HOST.versions.node).toBe(BACKEND_NODE.version);
+    for (const name of ["desktop.yml", "release-desktop.yml"]) {
+      const pins = [...(await workflow(name)).matchAll(/node-version: "(\d+\.\d+\.\d+)"/g)];
+      expect(pins.length, name).toBeGreaterThan(0);
+      for (const [, version] of pins) expect(version, name).toBe(BACKEND_NODE.version);
+    }
+  });
+
+  it("keeps the payload's Node.js range and its runtime check in step", () => {
+    const [, major, minor, below] = /^>=(\d+)\.(\d+)\.\d+ <(\d+)$/.exec(nodeRange) ?? [];
+    expect(major, nodeRange).toBeDefined();
+    const host = (node) => ({ platform: "darwin", arch: "arm64", versions: { node } });
+    expect(platform(host(BACKEND_NODE.version))).toBe("darwin-arm64");
+    expect(platform(host(`${major}.${minor}.0`))).toBe("darwin-arm64");
+    if (Number(minor) > 0)
+      expect(() => platform(host(`${major}.${Number(minor) - 1}.99`))).toThrow(nodeRange);
+    expect(() => platform(host(`${below}.0.0`))).toThrow(nodeRange);
   });
 
   it("turns off every way to run arbitrary code through the packaged shell", () => {

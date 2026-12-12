@@ -1469,6 +1469,39 @@
       ]
     },
     {
+      "id": "KB-OPS-022",
+      "title": "Project Upkeep",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Recurring checklist that keeps Code60 current with protocols, vendor harness pins, runtimes, external services, CI and security hygiene.",
+      "updated": "2026-12-12",
+      "path": "knowledge/operations/runbooks/project-upkeep.md",
+      "lines": 113,
+      "bytes": 7385,
+      "code_refs": [
+        "src/contracts/compatibility.ts",
+        "src/application/provider-artifacts.ts",
+        "src/contracts/github.ts",
+        "mcp.default.json",
+        "scripts/prepare-models.mjs",
+        "docker/Dockerfile",
+        "scripts/package-desktop.mjs",
+        "src/platform/payload-descriptor.mjs",
+        ".github/dependabot.yml"
+      ],
+      "related": [
+        "KB-OPS-013",
+        "KB-OPS-017",
+        "KB-OPS-016"
+      ],
+      "tags": [
+        "runbook",
+        "maintenance",
+        "upkeep"
+      ]
+    },
+    {
       "id": "KB-REF-001",
       "title": "Capabilities: Orchestration and Chat",
       "domain": "reference",

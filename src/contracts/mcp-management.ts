@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BUNDLED_MCP_PACKAGES } from "./compatibility.js";
 import { type McpTextIssue, validateMcpConnectorText } from "./mcp-connector-text.js";
 import {
   type McpConnectorConfigurationStatus,
@@ -93,7 +94,7 @@ export const MCP_CONNECTOR_TEMPLATES: readonly {
       enabled: false,
       type: "stdio",
       command: "npx",
-      args: ["-y", "@playwright/mcp@0.0.84", "--isolated", "--headless"],
+      args: ["-y", BUNDLED_MCP_PACKAGES.playwright, "--isolated", "--headless"],
       env: {},
     },
   },
@@ -104,7 +105,7 @@ export const MCP_CONNECTOR_TEMPLATES: readonly {
       enabled: false,
       type: "stdio",
       command: "npx",
-      args: ["-y", "@upstash/context7-mcp@4.5.1"],
+      args: ["-y", BUNDLED_MCP_PACKAGES.context7],
       env: {},
     },
   },

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MCP_PROTOCOL_VERSION } from "../bridge/index.js";
+import { BUNDLED_MCP_PACKAGES, MCP_PROTOCOL_VERSION } from "../bridge/index.js";
 import { hostPlatform, type OwnedProcess, type spawnOwnedProcess } from "../platform/index.js";
 import { browserArguments, startBrowserClient } from "./browser-client.js";
 
@@ -174,7 +174,7 @@ describe("owned Playwright MCP connection", () => {
   it("uses fixed launch arguments and strips ambient Playwright overrides", async () => {
     expect(browserArguments("headless")).toEqual([
       "-y",
-      "@playwright/mcp@0.0.84",
+      BUNDLED_MCP_PACKAGES.playwright,
       "--isolated",
       "--headless",
       "--no-webmcp",
@@ -183,7 +183,7 @@ describe("owned Playwright MCP connection", () => {
     ]);
     expect(browserArguments("visible")).toEqual([
       "-y",
-      "@playwright/mcp@0.0.84",
+      BUNDLED_MCP_PACKAGES.playwright,
       "--isolated",
       "--no-webmcp",
       "--output-max-size",
@@ -191,7 +191,7 @@ describe("owned Playwright MCP connection", () => {
     ]);
     expect(browserArguments("existing-browser")).toEqual([
       "-y",
-      "@playwright/mcp@0.0.84",
+      BUNDLED_MCP_PACKAGES.playwright,
       "--extension",
       "--no-webmcp",
       "--output-max-size",
