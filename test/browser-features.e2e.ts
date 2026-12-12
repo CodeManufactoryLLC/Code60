@@ -1349,9 +1349,20 @@ test("browser: concurrent project conversations retain their own streaming respo
       if (!id) throw new Error("Selected conversation is missing its navigation identity.");
       await expect(page.locator("#panel-chat")).toHaveAttribute("aria-labelledby", id);
       await expect(chat).not.toHaveAttribute("inert", "");
+      // The window shows a chat of that project; the backend's selection need not move.
       await expect
-        .poll(() => page.evaluate(async () => (await window.code60.snapshot()).directory))
-        .toBe(join(fixture.directory, name));
+        .poll(async () => {
+          const shown = await chat.getAttribute("data-chat-id");
+          const chats = await page.evaluate(
+            async (path) =>
+              (await window.code60.snapshot()).openProjects?.find(
+                (project) => project.path === path,
+              )?.chatIds ?? [],
+            join(fixture.directory, name),
+          );
+          return shown !== null && chats.includes(shown);
+        })
+        .toBe(true);
     };
     for (const name of names) {
       const repo = join(fixture.directory, name);

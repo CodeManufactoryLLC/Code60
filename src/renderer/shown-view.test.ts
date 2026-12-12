@@ -1,0 +1,165 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import {
+  type DesktopRun,
+  type DetailFrame,
+  detailScopeKey,
+  type OrchestrationChat,
+  type Snapshot,
+} from "../bridge/index.js";
+import { chatEventKey } from "./chats.js";
+import { applyDetails, requestedDetails } from "./scoped-details.js";
+import { shownGeneration, shownProjectId, shownView, useShownView } from "./shown-view.js";
+import { applyUpdate, type DesktopState } from "./snapshot-state.js";
+
+const a = "ecbf4965-efc3-48ea-bd30-02738cc2d2dc";
+const b = "b7cdf9b2-cf49-4de9-a45e-36c6c3c31296";
+const projectChat = (projectId: string, id: string, directory: string) =>
+  ({
+    kind: "project",
+    projectId,
+    generation: 1,
+    run: { id },
+    events: [],
+    plans: [],
+    directory,
+    updates: { paused: false, pending: 0 },
+    error: null,
+  }) as unknown as OrchestrationChat;
+const run = (id: string, relay = false): DesktopRun =>
+  ({
+    record: { id, firstPrompt: "", status: "running" },
+    ...(relay
+      ? {
+          relay: {
+            conversationId: "relay",
+            generation: 3,
+            taskId: "task",
+            targetId: "target",
+            cwd: "/target",
+            workspaceMode: "direct",
+          },
+        }
+      : {}),
+  }) as DesktopRun;
+const chatA = projectChat(a, "chat-a", "/a");
+const chatB = projectChat(b, "chat-b", "/b");
+const snapshot = {
+  revision: 100,
+  database: "/db",
+  databaseEpoch: 2,
+  projectInstanceId: a,
+  directory: "/a",
+  active: true,
+  runs: [run("worker-a"), run("relay-worker", true)],
+  liveIds: ["worker-a", "relay-worker"],
+  events: [],
+  files: { root: "/a" },
+  worktrees: { repository: "a", worktrees: [] },
+  reviews: [],
+  gitReadiness: { status: "missing" },
+  chat: chatA,
+  chats: [chatA, chatB],
+  openProjects: [
+    { id: a, path: "/a", active: true, chatIds: ["chat-a"], workerIds: ["worker-a"] },
+    { id: b, path: "/b", active: false, chatIds: ["chat-b"], workerIds: ["worker-b"] },
+  ],
+} as unknown as Snapshot;
+const frameB: DetailFrame = {
+  subscriptionId: "project-b",
+  scope: { kind: "project", projectId: b, databaseEpoch: 2 },
+  revision: 120,
+  previousRevision: null,
+  closed: false,
+  payload: {
+    kind: "project",
+    projectId: b,
+    databaseEpoch: 2,
+    directory: "/b",
+    runs: [run("worker-b")],
+    liveIds: ["worker-b"],
+    events: [
+      { revision: 120, event: { type: "message", runId: "worker-b", at: "", text: "From B" } },
+    ],
+    worktrees: { repository: "b", worktrees: [] },
+    files: null,
+    reviews: [],
+  },
+};
+
+it("follows the backend's chat until the window shows one of its own", () => {
+  const state = applyUpdate(undefined, snapshot);
+  expect(shownView(state, undefined)).toBe(state);
+  expect(shownView(state, "no-such-chat")).toBe(state);
+  expect(shownProjectId(state, undefined)).toBe(a);
+  // A chat of the backend's own project changes the chat, not the project data.
+  const sameProject = shownView(state, chatEventKey(chatA));
+  expect(sameProject?.snapshot.projectInstanceId).toBe(a);
+  expect(sameProject?.snapshot.runs).toBe(state.snapshot.runs);
+});
+
+it("shows another project's chat with that project's own details, never the backend's", () => {
+  const state = applyUpdate(undefined, snapshot);
+  const key = chatEventKey(chatB);
+  // The window subscribes to the shown chat and its project, not the backend's selection.
+  expect(requestedDetails(state, undefined, true, key)).toEqual([
+    { kind: "project", projectId: b, databaseEpoch: 2 },
+    {
+      kind: "conversation",
+      conversationId: "chat-b",
+      generation: 1,
+      projectId: b,
+      databaseEpoch: 2,
+    },
+  ]);
+  // Before B's details arrive, its folder shows with no project data borrowed from A.
+  const waiting = shownView(state, key)?.snapshot;
+  expect(waiting).toMatchObject({
+    chat: chatB,
+    projectInstanceId: b,
+    directory: "/b",
+    active: false,
+    files: null,
+    worktrees: null,
+    reviews: [],
+  });
+  expect(waiting?.gitReadiness).toBeUndefined();
+  expect(waiting?.liveIds).toEqual(["relay-worker"]);
+
+  const detailed = applyDetails(state, { [detailScopeKey(frameB.scope)]: frameB });
+  const shown = shownView(detailed, key);
+  expect(shown?.snapshot.runs.map((entry) => entry.record.id)).toEqual([
+    "worker-b",
+    "relay-worker",
+  ]);
+  expect(shown?.snapshot.liveIds).toEqual(["worker-b", "relay-worker"]);
+  expect(shown?.snapshot.worktrees?.repository).toBe("b");
+  expect(shown?.events["worker-b"]).toMatchObject([{ text: "From B" }]);
+  expect(shown?.events["worker-a"]).toBeUndefined();
+  // Project B's details survive later app updates that still select A.
+  const later = applyUpdate(detailed, { ...snapshot, revision: 130 });
+  expect(shownView(later, key)?.snapshot.worktrees?.repository).toBe("b");
+});
+
+type Seen = { view?: DesktopState | undefined };
+function Probe({ state, shown, seen }: { state: DesktopState; shown: string; seen: Seen }) {
+  seen.view = useShownView(state, shown);
+  return null;
+}
+
+it("moves the project generation when the shown project changes, and only then", () => {
+  const first = shownGeneration(undefined, 4, a);
+  expect(first).toEqual({ base: 4, project: a, generation: 5 });
+  expect(shownGeneration(first, 4, a)).toBe(first);
+  // Showing another project, or the backend replacing its own, resets project view state.
+  const other = shownGeneration(first, 4, b);
+  expect(other.generation).toBe(6);
+  expect(shownGeneration(other, 7, b).generation).toBe(7);
+
+  const state = applyUpdate(undefined, snapshot);
+  const seen: Seen = {};
+  renderToStaticMarkup(createElement(Probe, { state, shown: chatEventKey(chatB), seen }));
+  expect(seen.view?.snapshot.projectInstanceId).toBe(b);
+  expect(seen.view?.projectGeneration).toBe(state.projectGeneration + 1);
+});

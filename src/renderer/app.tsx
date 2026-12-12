@@ -80,6 +80,7 @@ import {
   toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
+import { type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -105,12 +106,18 @@ export function App({
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
   const [tabs, setTabs] = useState(initialTabs);
   const projectNavigationPending = useRef(false);
-  const state = useScopedDetails(
-    transport,
-    appState,
-    setError,
-    detailWorkerId,
-    !isNavigationHome(tabs.active) && !projectNavigationPending.current,
+  // The chat this window shows is its own choice, not a selection held by the backend.
+  const [shownChatKey, setShownChat] = useState<ShownChat>();
+  const state = useShownView(
+    useScopedDetails(
+      transport,
+      appState,
+      setError,
+      detailWorkerId,
+      !isNavigationHome(tabs.active) && !projectNavigationPending.current,
+      shownChatKey,
+    ),
+    shownChatKey,
   );
   const snapshot = state?.snapshot;
   // Settings → Plugins: navigation reads plugin states while this render builds it.
@@ -297,6 +304,7 @@ export function App({
     onSection: setSettingsSection,
     selectWorker,
     onArchived: () => notify("Chat archived."),
+    showChat: setShownChat,
     onNavigate: (target) => history.expectTarget(target),
   });
   const history = useHistoryNavigation({
