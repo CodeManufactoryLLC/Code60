@@ -32,6 +32,7 @@ export function FilePanel({
   disabled = false,
   api,
   reviews = [],
+  changeReviews = reviews,
   plans = [],
   project = "",
   currentChat,
@@ -56,6 +57,8 @@ export function FilePanel({
   disabled?: boolean;
   api?: ApplicationClient;
   reviews?: ReviewSummary[];
+  /** The reviews the Changes tab lists: the shown conversation's. Defaults to every review. */
+  changeReviews?: readonly ReviewSummary[];
   plans?: PlanSummary[];
   project?: string;
   currentChat?: string | undefined;
@@ -288,11 +291,11 @@ export function FilePanel({
               <ChangedFiles
                 api={api}
                 store={changedFiles}
-                reviews={reviews}
+                reviews={changeReviews}
                 project={project}
                 active={active && open && visible}
               />
-            ) : reviews.length ? null : (
+            ) : changeReviews.length ? null : (
               <p className="file-panel-empty">No changes yet.</p>
             )
           ) : selected.kind === "application" ? (

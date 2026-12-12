@@ -113,7 +113,15 @@ export function ChatPage({
   notice?: ReactNode;
   request?: OpenChat | undefined;
   /** The project chat's Changes tab store; its totals show above the composer. */
-  changes?: { store: ChangedFilesStore; project: string; onOpen(): void } | undefined;
+  /** The shown conversation's changes tag: its own reviews, read through the Changes tab's store. */
+  changes?:
+    | {
+        store: ChangedFilesStore;
+        reviews: readonly ReviewSummary[];
+        project: string;
+        onOpen(): void;
+      }
+    | undefined;
 }) {
   const openPage = useOpenPage();
   const showChat = useShowChat();
@@ -673,7 +681,7 @@ export function ChatPage({
         {changes && !relay && (
           <ChangesTag
             store={changes.store}
-            reviews={reviews}
+            reviews={changes.reviews}
             project={changes.project}
             active={shown}
             onOpen={changes.onOpen}
