@@ -25,6 +25,7 @@ import {
   githubPullRequestColumns,
   sortGithubRows,
 } from "./github-page.js";
+import { PRIVACY_POLICY_URL } from "./sharing-notice.js";
 
 const connected: GithubConnectionState = {
   status: "connected",
@@ -785,4 +786,16 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
   const rejected = signInPage({ ...connected, account: null, problem: "unauthorized", app });
   expect(rejected).toContain(">Sign In Again<");
   plain(offer + waiting + denied + signedIn + rejected);
+});
+
+it("tells the user what GitHub receives before they connect, and how to disconnect", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  const notice = html.match(/<p class="sharing-notice">([\s\S]*?)<\/p>/)?.[1] ?? "";
+  expect(notice).toContain("reads your pull requests, issues and checks from GitHub");
+  expect(notice).toContain("sends it the comments and changes you make");
+  expect(notice).toContain("Disconnect any time from Actions on this page.");
+  expect(notice).toContain(`href="${PRIVACY_POLICY_URL}"`);
+  plain(notice);
+  // Once connected, the page has Disconnect under Actions instead.
+  expect(shown()).not.toContain("sharing-notice");
 });

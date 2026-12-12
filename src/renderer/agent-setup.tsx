@@ -18,25 +18,7 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
-
-const PRIVACY_POLICY_URL = "https://github.com/CodeManufactoryLLC/code60/blob/main/PRIVACY.md";
-
-/**
- * What connecting a provider shares, shown before any provider is chosen so that choosing one is
- * informed consent (Microsoft Store Policies 10.5.2; PRIVACY.md section 3.1). Inline rather than
- * behind a toggletip: the user needs it to decide (UX-4.2.2).
- */
-function ProviderSharingNotice({ id }: { id: string }) {
-  return (
-    <p id={id} className="agent-setup-sharing">
-      Your prompts, code and files go to the provider you choose. Disconnect it any time in
-      Integrations → Providers.{" "}
-      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
-        Privacy policy
-      </a>
-    </p>
-  );
-}
+import { SharingNotice } from "./sharing-notice.js";
 
 export function AgentSetupWizard({
   windowControls,
@@ -571,7 +553,12 @@ export function AgentSetupWizard({
               </fieldset>
             );
           })()}
-        {choosing && <ProviderSharingNotice id={sharingNotice} />}
+        {choosing && (
+          <SharingNotice id={sharingNotice}>
+            Your prompts, code and files go to the provider you choose. Disconnect it any time in
+            Integrations → Providers.
+          </SharingNotice>
+        )}
         {!choosing && candidate && (
           <div className="agent-connection">
             {(success || (!starting && session?.detected)) && (

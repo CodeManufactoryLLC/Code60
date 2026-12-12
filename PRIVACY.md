@@ -77,11 +77,11 @@ Signing in to a provider happens with that provider directly. Code60 only opens 
 
 ### 3.2 MCP connectors
 
-If you add an MCP server, Code60 lets your agents call its tools. Those calls, and whatever data they carry, go to that server. Only connect servers you trust (`SEC-4.3.7`).
+If you add an MCP server, Code60 lets your agents call its tools. Those calls, and whatever data they carry, go to that server. Only connect servers you trust (`SEC-4.3.7`). The form for adding a server says this, and you can remove a server at any time in **Integrations → MCP Servers**.
 
 ### 3.3 GitHub
 
-If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve (`SEC-4.5.4`). Your GitHub token is sent only to GitHub (`SEC-4.5.3`). GitHub sign-in uses the Code60 GitHub App's device flow; Code60 holds no secret for that app (`SEC-4.5.10`). As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
+If you connect Code60 to GitHub, Code60 talks to `api.github.com` on your behalf to read pull requests, issues, and checks for your projects, and to make the specific changes you ask for or approve (`SEC-4.5.4`). The GitHub page says this before you connect, and you can disconnect at any time in **Integrations → GitHub**. Your GitHub token is sent only to GitHub (`SEC-4.5.3`). GitHub sign-in uses the Code60 GitHub App's device flow; Code60 holds no secret for that app (`SEC-4.5.10`). As with any GitHub App, GitHub's own terms govern what it shares with the app's owner.
 
 If you turn on a project's Factory, Code60 pushes its branches to your `origin` remote using your own Git credentials (`SEC-4.5.11`).
 
