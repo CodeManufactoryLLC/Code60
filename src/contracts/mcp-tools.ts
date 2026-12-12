@@ -364,7 +364,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_create_plan",
     "Create a plan",
-    "Save a structured plan (rendered to Markdown in this conversation's plans folder) and open its review tab. Populate title, a concise goal/scope description, ordered tasks (with optional details and verify criteria), and plan-level outOfScope, assumptions, and verification where applicable. Returns the draft with task IDs and revision. Wait for the human Accept action before executing. Reuse requestId only for an identical request; revise or dismiss an unfinished plan before creating another.",
+    "Save a structured plan (rendered to Markdown in this conversation's plans folder) and open its review tab. Populate title, a concise goal/scope description, ordered tasks (with optional details and verify criteria), and plan-level outOfScope, assumptions, and verification where applicable. Returns the draft with task IDs and revision, plus folder when the project folder is behind its remote or has uncommitted files: tell the user what that means for this plan. Wait for the human Accept action before executing. Reuse requestId only for an identical request; revise or dismiss an unfinished plan before creating another.",
     object({ ...planDraftInput, requestId: { type: "string", minLength: 1, maxLength: 128 } }, [
       "requestId",
       "title",
@@ -447,7 +447,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_get_context",
     "Get worker context",
-    "Returns this chat's project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, and how many of the parallel slots this chat's live workers use.",
+    "Returns this chat's project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, the project folder's state (folder: its branch and commit, how many commits it is behind the remote default branch as last fetched, its uncommitted file count, and a notice when either is not zero), and how many of the parallel slots this chat's live workers use.",
     object({}),
     true,
   ),
@@ -557,7 +557,8 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           type: "string",
           minLength: 1,
           maxLength: 256,
-          description: "Git revision the worktree starts from. Defaults to HEAD.",
+          description:
+            "Git revision the worktree starts from. Defaults to the project folder's current files, uncommitted ones included. A remote ref such as origin/main gives the worker code the folder does not have; pair it with exploratory: true, because a merge back conflicts wherever the folder lacks the files the worker changed.",
         },
         turnTimeout: {
           type: "string",

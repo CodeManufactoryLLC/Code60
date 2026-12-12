@@ -326,9 +326,9 @@ export class DesktopKnowledge {
             : "unknown";
       reason =
         caller.kind === "relay"
-          ? "Vector codebase search indexes the latest main branch of any Git repository passed via cwd using Code60's bundled offline ONNX engine."
+          ? "Vector codebase search indexes the committed files of the Git folder passed via cwd (its checked-out commit, never the remote) using Code60's bundled offline ONNX engine."
           : state.gitReady === true
-            ? "Vector codebase search automatically indexes this chat's project's latest main branch (non-mutating origin fetch when configured) using Code60's bundled offline ONNX engine."
+            ? "Vector codebase search automatically indexes the committed files of this chat's project folder (the files workers start from, never the remote) using Code60's bundled offline ONNX engine, and reports how far the folder is behind its remote."
             : "Vector codebase search requires a Git repository with at least one commit.";
       action =
         caller.kind === "relay"

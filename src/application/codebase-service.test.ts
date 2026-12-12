@@ -23,6 +23,8 @@ import {
 } from "./codebase-worker.js";
 
 const execFileAsync = promisify(execFile);
+/** A test that runs about forty real Git commands, on a loaded machine. */
+const GIT_HEAVY_TEST_BUDGET_MS = 20_000;
 const dirs: string[] = [];
 
 async function makeTempDir(prefix: string): Promise<string> {
@@ -137,107 +139,138 @@ afterEach(async () => {
 });
 
 describe("CodebaseIndexService", () => {
-  it("automatically indexes latest origin/main, shares index across worktrees, and incrementally embeds only changed files", async () => {
-    const bare = await makeTempDir("code60-svc-bare-");
-    const seed = await makeTempDir("code60-svc-seed-");
-    const clone = await makeTempDir("code60-svc-clone-");
-    const worktree = join(await makeTempDir("code60-svc-wt-"), "wt1");
-    const state = await makeTempDir("code60-svc-state-");
+  it(
+    "indexes the folder's checked-out commit, reports how far it is behind the remote, and embeds only changed files",
+    async () => {
+      const bare = await makeTempDir("code60-svc-bare-");
+      const seed = await makeTempDir("code60-svc-seed-");
+      const clone = await makeTempDir("code60-svc-clone-");
+      const worktree = join(await makeTempDir("code60-svc-wt-"), "wt1");
+      const state = await makeTempDir("code60-svc-state-");
 
-    await git(["init", "--bare", "-b", "main"], bare);
-    await git(["init", "-b", "main"], seed);
-    await git(["remote", "add", "origin", bare], seed);
-    await writeFile(
-      join(seed, "alpha.ts"),
-      "export function alphaScheduler() { return 'schedule_alpha'; }\n",
-    );
-    await writeFile(
-      join(seed, "beta.ts"),
-      "export function betaRouter() { return 'route_beta'; }\n",
-    );
-    await git(["add", "alpha.ts", "beta.ts"], seed);
-    await git(["commit", "-m", "v1"], seed);
-    await git(["push", "-u", "origin", "main"], seed);
-    await git(["clone", bare, clone], tmpdir());
-    await git(["worktree", "add", "-b", "code60/test-wt", worktree, "HEAD"], clone);
-
-    const { embedder, embedCalls } = createFakeEmbedder();
-    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
-      fetchCooldownMs: 0,
-      refreshIntervalMs: 0,
-      worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
-    });
-
-    try {
-      const first = await service.search(clone, { query: "alphaScheduler", limit: 5 });
-      expect(first.status).toBe("ready");
-      expect(first.branch).toBe("main");
-      expect(first.ref).toBe("refs/remotes/origin/main");
-      expect(first.fetchStatus).toBe("fetched");
-      expect(first.hits[0]?.path).toBe("alpha.ts");
-      expect(embedCalls()).toBe(2);
-
-      // Searching from a linked worktree shares the exact same index without re-embedding!
-      const fromWorktree = await service.search(worktree, { query: "betaRouter", limit: 5 });
-      expect(fromWorktree.status).toBe("ready");
-      expect(fromWorktree.hits[0]?.path).toBe("beta.ts");
-      expect(embedCalls()).toBe(2);
-
-      // Push a new commit modifying only gamma.ts to origin/main; only gamma.ts should be embedded.
+      await git(["init", "--bare", "-b", "main"], bare);
+      await git(["init", "-b", "main"], seed);
+      await git(["remote", "add", "origin", bare], seed);
       await writeFile(
-        join(seed, "gamma.ts"),
-        "export function gammaVectorEngine() { return 'onnx_gamma'; }\n",
+        join(seed, "alpha.ts"),
+        "export function alphaScheduler() { return 'schedule_alpha'; }\n",
       );
-      await git(["add", "gamma.ts"], seed);
-      await git(["commit", "-m", "v2"], seed);
-      await git(["push", "origin", "main"], seed);
+      await writeFile(
+        join(seed, "beta.ts"),
+        "export function betaRouter() { return 'route_beta'; }\n",
+      );
+      await git(["add", "alpha.ts", "beta.ts"], seed);
+      await git(["commit", "-m", "v1"], seed);
+      await git(["push", "-u", "origin", "main"], seed);
+      await git(["clone", bare, clone], tmpdir());
+      await git(["worktree", "add", "-b", "code60/test-wt", worktree, "HEAD"], clone);
 
-      const second = await service.search(worktree, { query: "gammaVectorEngine", limit: 5 });
-      expect(second.status).toBe("ready");
-      expect(second.totalFiles).toBe(3);
-      expect(second.hits[0]?.path).toBe("gamma.ts");
-      // Only 1 new file chunk was embedded!
-      expect(embedCalls()).toBe(3);
-
-      const status = await service.status(clone);
-      expect(status.status).toBe("ready");
-      expect(status.fileCount).toBe(3);
-      expect(status.chunkCount).toBe(3);
-
-      let notifications = 0;
-      const unsubscribe = service.subscribe(() => {
-        notifications++;
+      const { embedder, embedCalls } = createFakeEmbedder();
+      const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+        fetchCooldownMs: 0,
+        refreshIntervalMs: 0,
+        worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
       });
+
       try {
-        const overview = await service.overview();
-        expect(overview.repositories).toHaveLength(1);
-        const repoEntry = overview.repositories[0];
-        if (!repoEntry) throw new Error("Expected indexed repository in overview");
-        expect(repoEntry.fileCount).toBe(3);
-        expect(repoEntry.chunkCount).toBe(3);
-        expect(repoEntry.sizeBytes).toBeGreaterThan(0);
-        expect(repoEntry.lastDurationMs).toBeGreaterThanOrEqual(0);
-        expect(repoEntry.languages).toEqual([{ language: "typescript", files: 3, chunks: 3 }]);
-
-        const byKey = await service.searchByKey(repoEntry.repoKey, {
-          query: "alphaScheduler",
-          limit: 5,
+        const first = await service.search(clone, { query: "alphaScheduler", limit: 5 });
+        expect(first.status).toBe("ready");
+        expect(first.branch).toBe("main");
+        expect(first.ref).toBe("HEAD");
+        expect(first.fetchStatus).toBe("fetched");
+        expect(first.hits[0]?.path).toBe("alpha.ts");
+        expect(first.folder).toMatchObject({
+          branch: "main",
+          upstream: "origin/main",
+          behind: 0,
+          ahead: 0,
+          uncommittedFiles: 0,
         });
-        expect(byKey.status).toBe("ready");
-        expect(byKey.hits[0]?.path).toBe("alpha.ts");
+        expect(first.folder?.notice).toBeUndefined();
+        expect(embedCalls()).toBe(2);
 
-        expect(await service.removeByKey(repoEntry.repoKey)).toBe(true);
-        expect(notifications).toBeGreaterThan(0);
-        expect((await service.overview()).repositories).toHaveLength(0);
+        // A linked worktree on the same commit shares the index without re-embedding.
+        const fromWorktree = await service.search(worktree, { query: "betaRouter", limit: 5 });
+        expect(fromWorktree.status).toBe("ready");
+        expect(fromWorktree.hits[0]?.path).toBe("beta.ts");
+        expect(embedCalls()).toBe(2);
+
+        // origin/main gains gamma.ts. The folder does not have it, so search must not find it:
+        // a worker started from this folder could not edit it either.
+        await writeFile(
+          join(seed, "gamma.ts"),
+          "export function gammaVectorEngine() { return 'onnx_gamma'; }\n",
+        );
+        await git(["add", "gamma.ts"], seed);
+        await git(["commit", "-m", "v2"], seed);
+        await git(["push", "origin", "main"], seed);
+        await writeFile(join(clone, "draft.ts"), "export const draftOnly = 'not committed';\n");
+
+        const behind = await service.search(clone, { query: "gammaVectorEngine", limit: 5 });
+        expect(behind.status).toBe("ready");
+        expect(behind.fresh).toBe(true);
+        expect(behind.totalFiles).toBe(2);
+        expect(behind.hits.map((hit) => hit.path)).not.toContain("gamma.ts");
+        expect(behind.hits.map((hit) => hit.path)).not.toContain("draft.ts");
+        expect(behind.folder).toMatchObject({ upstream: "origin/main", behind: 1, ahead: 0 });
+        expect(behind.folder?.uncommittedFiles).toBe(1);
+        expect(behind.folder?.notice).toContain("1 commit behind origin/main");
+        expect(behind.folder?.notice).toContain("1 uncommitted file in the folder is not searched");
+        expect(embedCalls()).toBe(2);
+        expect(await service.folder(clone)).toEqual(behind.folder);
+
+        // Once the folder itself moves to the new commit, only gamma.ts is embedded.
+        await git(["merge", "--ff-only", "origin/main"], clone);
+        const second = await service.search(clone, { query: "gammaVectorEngine", limit: 5 });
+        expect(second.status).toBe("ready");
+        expect(second.totalFiles).toBe(3);
+        expect(second.hits[0]?.path).toBe("gamma.ts");
+        expect(second.folder).toMatchObject({ behind: 0, uncommittedFiles: 1 });
+        expect(embedCalls()).toBe(3);
+
+        const status = await service.status(clone);
+        expect(status.status).toBe("ready");
+        expect(status.fileCount).toBe(3);
+        expect(status.chunkCount).toBe(3);
+        expect(status.folder).toEqual(second.folder);
+
+        let notifications = 0;
+        const unsubscribe = service.subscribe(() => {
+          notifications++;
+        });
+        try {
+          const overview = await service.overview();
+          expect(overview.repositories).toHaveLength(1);
+          const repoEntry = overview.repositories[0];
+          if (!repoEntry) throw new Error("Expected indexed repository in overview");
+          expect(repoEntry.fileCount).toBe(3);
+          expect(repoEntry.chunkCount).toBe(3);
+          expect(repoEntry.sizeBytes).toBeGreaterThan(0);
+          expect(repoEntry.lastDurationMs).toBeGreaterThanOrEqual(0);
+          expect(repoEntry.languages).toEqual([{ language: "typescript", files: 3, chunks: 3 }]);
+
+          const byKey = await service.searchByKey(repoEntry.repoKey, {
+            query: "alphaScheduler",
+            limit: 5,
+          });
+          expect(byKey.status).toBe("ready");
+          expect(byKey.hits[0]?.path).toBe("alpha.ts");
+
+          expect(await service.removeByKey(repoEntry.repoKey)).toBe(true);
+          expect(notifications).toBeGreaterThan(0);
+          expect((await service.overview()).repositories).toHaveLength(0);
+        } finally {
+          unsubscribe();
+        }
       } finally {
-        unsubscribe();
+        await service.close();
       }
-    } finally {
-      await service.close();
-    }
-  });
+      // About forty real Git commands: allow for a loaded machine.
+    },
+    GIT_HEAVY_TEST_BUDGET_MS,
+  );
 
-  it("drops chunks of files that become binary and keeps the primary worktree path for shared indexes", async () => {
+  it("drops chunks of files that become binary and falls back to the primary worktree once the indexed folder is gone", async () => {
     const repo = await makeTempDir("code60-svc-primary-");
     const worktree = join(await makeTempDir("code60-svc-linked-"), "wt");
     const state = await makeTempDir("code60-svc-state-");
@@ -255,16 +288,17 @@ describe("CodebaseIndexService", () => {
       worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
     });
     try {
-      // First index happens from the ephemeral linked worktree.
+      // The index follows the folder that was asked about, here a linked worktree.
       const first = await service.search(worktree, { query: "betaRouter", limit: 5 });
       expect(first.status).toBe("ready");
       expect(first.totalFiles).toBe(2);
       const overview = await service.overview();
       const entry = overview.repositories[0];
       if (!entry) throw new Error("Expected indexed repository");
-      expect(entry.topLevel).toBe(await realpath(repo));
+      expect(entry.topLevel).toBe(await realpath(worktree));
 
-      // beta.ts becomes binary on main: its previous text chunks must disappear.
+      // beta.ts becomes binary in the primary worktree and the linked one is removed: the index
+      // moves to the primary folder and the previous text chunks must disappear.
       await writeFile(join(repo, "beta.ts"), Buffer.from([0x62, 0x00, 0x65, 0x74, 0x61]));
       await git(["add", "beta.ts"], repo);
       await git(["commit", "-m", "binary"], repo);

@@ -1745,7 +1745,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 9555,
+      "bytes": 9872,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1933,8 +1933,8 @@
       "summary": "Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.",
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
-      "lines": 86,
-      "bytes": 8606,
+      "lines": 87,
+      "bytes": 8918,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",

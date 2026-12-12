@@ -9,16 +9,19 @@ import {
   CODEBASE_SEARCH_LIMITS,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
+  type CodebaseFolderReport,
   type CodebaseIndexedRepository,
   type CodebaseIndexOverview,
   type CodebaseIndexProgress,
   type CodebaseIndexStatus,
   type CodebaseSearchResult,
+  codebaseFolderNotice,
   codebaseSearchToolsForRole,
   parseCodebaseSearchArgs,
   parseCodebaseStatusArgs,
 } from "../bridge/index.js";
 import type {
+  CodebaseFolderState,
   CodebaseGitOps,
   CodebaseMainSnapshot,
   Git,
@@ -81,6 +84,17 @@ function primaryTopLevel(commonDir: string, topLevel: string): string {
     if (existsSync(primary)) return primary;
   }
   return topLevel;
+}
+
+function folderReport(state: CodebaseFolderState): CodebaseFolderReport {
+  const counts = {
+    upstream: state.upstream?.name ?? null,
+    behind: state.upstream?.behind ?? 0,
+    ahead: state.upstream?.ahead ?? 0,
+    uncommittedFiles: state.uncommittedFiles,
+  };
+  const notice = codebaseFolderNotice(counts);
+  return { branch: state.branch, commit: state.commit, ...counts, ...(notice ? { notice } : {}) };
 }
 
 function isCompatibleIndex(repo: StoredRepository): boolean {
@@ -351,7 +365,10 @@ export class CodebaseIndexService {
   private readonly fetchCooldownMs: number;
   private readonly inlineWaitMs: number;
   private readonly refreshWaitMs: number;
-  /** Tracked repositories keyed by `repoKey`, so worktrees of one repository share one entry. */
+  /**
+   * Tracked folders keyed by `repoKey`. Worktrees of one repository share one index, which
+   * follows the folder asked about most recently.
+   */
   private readonly tracked = new Map<string, string>();
   private readonly lastFetchAt = new Map<string, number>();
   private readonly activeJobs = new Map<string, ActiveIndexJob>();
@@ -441,35 +458,50 @@ export class CodebaseIndexService {
     };
   }
 
-  /** Resolves a stored repository key to a directory that still exists, preferring the primary worktree. */
+  /** Resolves a stored repository key to the folder it follows, or the primary worktree once that is gone. */
   private storedDirectory(repo: StoredRepository): string {
-    const primary = primaryTopLevel(repo.commonDir, repo.topLevel);
-    return existsSync(primary) ? primary : repo.topLevel;
+    return existsSync(repo.topLevel)
+      ? repo.topLevel
+      : primaryTopLevel(repo.commonDir, repo.topLevel);
   }
 
-  /** Registers a repository for background automatic indexing of its latest `main` branch. */
+  /**
+   * Reads the folder that search covers and workers start from. Null when it cannot be read
+   * (not a repository, no commits, or Git is unavailable): callers report nothing, not an error.
+   */
+  async folder(cwd: string, signal?: AbortSignal): Promise<CodebaseFolderReport | null> {
+    if (this.closed || !this.git.codebase) return null;
+    try {
+      const resolved = await this.resolveRepository(cwd);
+      return folderReport(await this.git.codebase.folderState(resolved.topLevel, signal));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return null;
+    }
+  }
+
+  /** Registers a folder for background automatic indexing of its checked-out commit. */
   trackRepository(cwd: string): void {
     if (this.closed || !this.git.codebase) return;
     void this.resolveRepository(cwd)
-      .then(({ repoKey, topLevel, commonDir }) => {
+      .then(({ repoKey, topLevel }) => {
         if (this.closed) return;
-        const path = primaryTopLevel(commonDir, topLevel);
-        this.track(repoKey, path);
-        return this.ensureIndexed(path);
+        this.track(repoKey, topLevel);
+        return this.ensureIndexed(topLevel);
       })
       .catch(() => {
         /* Non-Git directories or transient offline states never disrupt callers. */
       });
   }
 
-  /** Triggers or joins single-flight incremental indexing of the repository's latest `main` commit. */
+  /** Triggers or joins single-flight incremental indexing of the folder's checked-out commit. */
   async ensureIndexed(
     cwd: string,
     options: { forceFetch?: boolean } = {},
   ): Promise<StoredRepository> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const resolved = await this.resolveRepository(cwd);
-    this.track(resolved.repoKey, primaryTopLevel(resolved.commonDir, resolved.topLevel));
+    this.track(resolved.repoKey, resolved.topLevel);
     const existingJob = this.activeJobs.get(resolved.repoKey);
     if (existingJob) return existingJob.promise;
 
@@ -516,17 +548,21 @@ export class CodebaseIndexService {
       [resolved.repoKey],
       signal,
     );
-    const preferredBranch =
-      existing && existing.ref === `refs/remotes/origin/${existing.branch}`
-        ? existing.branch
-        : undefined;
-    const snapshot = await codebaseGit.syncMainBranch(resolved.topLevel, {
+    // The fetch only refreshes the remote-tracking ref the folder is compared with. The index
+    // itself follows the folder's own HEAD: the files workers start from and merge back into.
+    const remote = await codebaseGit.syncMainBranch(resolved.topLevel, {
       fetch: shouldFetch,
       signal,
-      ...(preferredBranch ? { preferredBranch } : {}),
     });
+    const folder = await codebaseGit.folderState(resolved.topLevel, signal);
+    const snapshot: CodebaseMainSnapshot = {
+      ...remote,
+      branch: folder.branch,
+      ref: "HEAD",
+      commit: folder.commit,
+    };
     job.snapshot = snapshot;
-    const storedTopLevel = primaryTopLevel(snapshot.commonDir, snapshot.topLevel);
+    const storedTopLevel = snapshot.topLevel;
     if (shouldFetch && snapshot.hasOrigin) {
       this.lastFetchAt.set(resolved.repoKey, Date.now());
     }
@@ -723,7 +759,7 @@ export class CodebaseIndexService {
     }
   }
 
-  /** Hybrid ONNX vector + lexical search over the repository's indexed latest `main` branch. */
+  /** Hybrid ONNX vector + lexical search over the committed files of the folder at `cwd`. */
   async search(
     cwd: string,
     args: BoundCodebaseSearchArgs,
@@ -742,8 +778,10 @@ export class CodebaseIndexService {
       existing.commitSha !== null &&
       (existing.status === "ready" || existing.chunkCount > 0);
     const lastFetch = this.lastFetchAt.get(resolved.repoKey) ?? 0;
+    const before = await this.requireCodebaseGit().folderState(resolved.topLevel, signal);
     const needsSync =
       !hasUsableIndex ||
+      existing.commitSha !== before.commit ||
       this.activeJobs.has(resolved.repoKey) ||
       Date.now() - lastFetch >= this.fetchCooldownMs;
 
@@ -774,6 +812,10 @@ export class CodebaseIndexService {
       signal,
     );
     const active = this.activeJobs.get(resolved.repoKey);
+    // Read again after a sync: its fetch can change how far behind the folder is.
+    const folder = folderReport(
+      needsSync ? await this.requireCodebaseGit().folderState(resolved.topLevel, signal) : before,
+    );
 
     if (
       !current ||
@@ -784,8 +826,8 @@ export class CodebaseIndexService {
       return {
         status: "indexing",
         repository: resolved.topLevel,
-        branch: active?.snapshot?.branch ?? current?.branch ?? "main",
-        ref: active?.snapshot?.ref ?? current?.ref ?? "refs/heads/main",
+        branch: active?.snapshot?.branch ?? current?.branch ?? folder.branch,
+        ref: active?.snapshot?.ref ?? current?.ref ?? "HEAD",
         commit: active?.snapshot?.commit ?? current?.commitSha ?? "",
         indexedAt: current?.indexedAt ?? null,
         fresh: false,
@@ -797,7 +839,8 @@ export class CodebaseIndexService {
         truncated: false,
         ...(active ? { progress: { ...active.progress } } : {}),
         message:
-          "Initial indexing of the latest main branch is in progress. Retry code60_search_codebase shortly.",
+          "Initial indexing of the project folder is in progress. Retry code60_search_codebase shortly.",
+        folder,
         hits: [],
       };
     }
@@ -816,6 +859,9 @@ export class CodebaseIndexService {
       signal,
     );
 
+    // An index still catching up to the folder (another commit, or another worktree of the same
+    // repository) is never reported as fresh, and says which commit the hits come from.
+    const stale = output.repository.commitSha !== folder.commit;
     return {
       status: indexingInProgress ? "indexing" : "ready",
       repository: output.repository.topLevel,
@@ -823,7 +869,13 @@ export class CodebaseIndexService {
       ref: output.repository.ref,
       commit: output.repository.commitSha ?? "",
       indexedAt: output.repository.indexedAt,
-      fresh,
+      fresh: fresh && !stale,
+      ...(stale
+        ? {
+            message: `These hits come from commit ${(output.repository.commitSha ?? "").slice(0, 12)}, not the folder's current commit ${folder.commit.slice(0, 12)}. The index is catching up; retry shortly.`,
+          }
+        : {}),
+      folder,
       fetchStatus: output.repository.fetchStatus,
       ...(output.repository.fetchWarning ? { fetchWarning: output.repository.fetchWarning } : {}),
       model: CODEBASE_MODEL_LABEL,
@@ -898,8 +950,10 @@ export class CodebaseIndexService {
       [resolved.repoKey],
       signal,
     );
+    const folder = await this.folder(resolved.topLevel, signal);
     if (!stored) {
       return {
+        ...(folder ? { folder } : {}),
         status: active ? "indexing" : "unindexed",
         repository: resolved.topLevel,
         branch: active?.snapshot?.branch ?? null,
@@ -916,6 +970,7 @@ export class CodebaseIndexService {
     }
     const compatible = isCompatibleIndex(stored);
     return {
+      ...(folder ? { folder } : {}),
       status: active ? "indexing" : compatible ? stored.status : "unindexed",
       repository: stored.topLevel,
       branch: stored.branch,
@@ -1025,7 +1080,7 @@ export class CodebaseIndexService {
     return repo;
   }
 
-  /** Forces an immediate `origin/main` fetch and incremental re-index for a stored repository key. */
+  /** Forces an immediate origin fetch and incremental re-index of a stored repository's folder. */
   async reindexByKey(repoKey: string, signal?: AbortSignal): Promise<{ started: boolean }> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const stored = await this.resolveStoredByKey(repoKey, signal);
@@ -1034,7 +1089,7 @@ export class CodebaseIndexService {
     return { started: true };
   }
 
-  /** Validates a Git repository directory and starts indexing its `main` branch. */
+  /** Validates a Git repository directory and starts indexing its checked-out commit. */
   async indexDirectory(cwd: string): Promise<{ repoKey: string }> {
     if (this.closed) throw new Error("Codebase search service is closing");
     const resolved = await this.resolveRepository(cwd);

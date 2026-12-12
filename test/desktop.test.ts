@@ -3241,6 +3241,42 @@ describe("retained project runtimes", {
     expect(() => controller.unloadProject(a.id)).toThrow("no longer open");
   });
 
+  it("reports a project folder that is behind its remote in context and on plan creation", async () => {
+    await prepareRelay();
+    const a = await project("a");
+    const chat = await newChat(a.id);
+    const id = chat.run?.id as string;
+    const clean = {
+      branch: "main",
+      commit: "a".repeat(40),
+      upstream: "origin/main",
+      behind: 0,
+      ahead: 0,
+      uncommittedFiles: 0,
+    };
+    const read = vi.spyOn(controller.codebase, "folder").mockResolvedValue(clean);
+    expect((await call(id, "code60_get_context")).folder).toEqual(clean);
+    expect(read).toHaveBeenLastCalledWith(a.path);
+
+    const behind = {
+      ...clean,
+      behind: 34,
+      uncommittedFiles: 60,
+      notice: "The project folder is 34 commits behind origin/main.",
+    };
+    read.mockResolvedValue(behind);
+    expect((await call(id, "code60_get_context")).folder).toEqual(behind);
+    const plan = await call(id, "code60_create_plan", {
+      requestId: "behind-plan",
+      title: "Behind plan",
+      description: "",
+      tasks: [{ text: "Fix code the folder may not have" }],
+    });
+    expect(plan.folder).toEqual(behind);
+    expect(plan.markdown).toContain("Behind plan");
+    read.mockRestore();
+  });
+
   it("refuses project dispatch before a human Send and preserves a failed close for retry", async () => {
     await prepareRelay();
     const a = await project("a");
