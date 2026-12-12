@@ -1257,6 +1257,16 @@ export class HostChats {
       return this.ports.changeHarnessMode(request.id, request.change, true).then(() => undefined);
     if (request.type === "save-model-default")
       return this.ports.saveModelDefault(request.id, true).then(() => undefined);
+    if (request.type === "cancel-timer") {
+      try {
+        if (!this.chatSession(request.id).timers.cancel(request.timerId))
+          throw new Error("This timer has already ended.");
+      } catch (cause) {
+        return Promise.reject(cause);
+      }
+      this.ports.changed();
+      return Promise.resolve(undefined);
+    }
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
     if (isChatQueueAction(request)) return this.messages.queueAction(request);

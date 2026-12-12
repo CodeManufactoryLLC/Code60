@@ -28,7 +28,8 @@ export interface TimerWake {
   remaining?: number | undefined;
 }
 
-function duration(milliseconds: number): string {
+/** An interval in words, such as "5 minutes" or "90 seconds". */
+export function timerInterval(milliseconds: number): string {
   const seconds = Math.round(milliseconds / 1000);
   const units: [number, string][] = [
     [86_400, "day"],
@@ -47,7 +48,7 @@ function duration(milliseconds: number): string {
 /** How a timer repeats, in the words the wake-up message and the tool results use. */
 export function timerSchedule(repeatMs: number | undefined, remaining: number | undefined): string {
   if (repeatMs === undefined) return "one-time";
-  const every = `repeats every ${duration(repeatMs)}`;
+  const every = `repeats every ${timerInterval(repeatMs)}`;
   if (remaining === undefined) return `${every} until cancelled`;
   if (remaining === 0) return `${every}; this was its last wake-up`;
   return `${every}; ${remaining} more wake-up${remaining === 1 ? "" : "s"}`;

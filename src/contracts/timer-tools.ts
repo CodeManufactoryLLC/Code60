@@ -32,7 +32,9 @@ export const TIMER_LIMITS = {
   maxTimes: 1_000,
 } as const;
 
-const timerId = z.string().regex(/^timer-[0-9a-f]{8}$/);
+/** A timer's ID, as `code60_set_timer` returns it. */
+export const TIMER_ID_PATTERN = /^timer-[0-9a-f]{8}$/;
+const timerId = z.string().regex(TIMER_ID_PATTERN);
 
 const setTimerArgs = z
   .strictObject({

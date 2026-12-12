@@ -156,7 +156,10 @@ export class ConversationCoordinator {
   private open(generation: number): ChatSession {
     const session = new ChatSession(generation, this.deps.changed, this.deps.timerClock);
     // A timer coming due wakes the chat the same way a worker's turn ending does.
-    session.timers.onDue = () => this.scheduleUpdates();
+    session.timers.onDue = () => {
+      this.deps.changed();
+      this.scheduleUpdates();
+    };
     return session;
   }
 
