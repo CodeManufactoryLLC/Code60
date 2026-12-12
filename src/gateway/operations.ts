@@ -356,7 +356,7 @@ export function applicationOperations(
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
-    start: (request) => controller.runs.start(request),
+    start: (request) => controller.startRuns(request),
     "configuration-save": ({ request, databaseEpoch }) =>
       controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>

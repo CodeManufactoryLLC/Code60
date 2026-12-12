@@ -340,10 +340,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "workers",
     "Workers",
     "Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.",
-    "Chat and existing worker tools",
+    "Chat, existing worker tools, and System → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
-    "Project workers require Git isolation with an initial commit; project orchestrators can inspect and initialize Git through code60_setup_git. Idle workers consume capacity. Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes are captured in its own review but never integrated into the target automatically, and it never holds back other workers' integration. Exploratory is refused in direct mode and is not offered to project chats.",
+    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project orchestrators can inspect and initialize Git through code60_setup_git. Idle workers consume capacity. Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes are captured in its own review but never integrated into the target automatically, and it never holds back other workers' integration. Exploratory is refused in direct mode and is not offered to project chats.",
   ),
   feature(
     "browser",

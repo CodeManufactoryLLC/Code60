@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopRun, OrchestrationChat, Snapshot } from "../bridge/index.js";
+import type { DesktopRun, OpenProject, OrchestrationChat, Snapshot } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
 import { chatEventKey } from "./chats.js";
-import { sessionRows } from "./session-presentation.js";
+import { ALL_PROJECTS } from "./plugins/index.js";
+import { findSessionRun, sessionRows, sessionsView } from "./session-presentation.js";
 import { applyUpdate, type DesktopState, hasOrchestrationProvider } from "./snapshot-state.js";
 import {
   parseFitColumns,
@@ -683,6 +684,79 @@ describe("sessionRows", () => {
       statusLabel: "Needs approval",
       turns: 3,
       approvals: 2,
+    });
+  });
+});
+
+describe("sessions of every project", () => {
+  const run = (id: string, extra: Partial<DesktopRun> = {}): DesktopRun =>
+    ({
+      record: {
+        id,
+        agent: "claude",
+        status: "finished",
+        firstPrompt: "",
+        turns: 1,
+        base: null,
+        branch: null,
+        worktree: "/w",
+        ownerPid: 1,
+        startedAt: `2026-01-0${id.length}T00:00:00.000Z`,
+      },
+      agentAlive: false,
+      ...extra,
+    }) as DesktopRun;
+  const event = (runId: string) => ({ runId }) as unknown as RunEvent;
+  const open = [
+    { id: "runtime-a", knownId: "stored-a", path: "/repos/alpha" },
+    { id: "runtime-b", path: "/repos/beta" },
+  ] as unknown as OpenProject[];
+  const known = [
+    { id: "stored-a", path: "/repos/alpha", openedAt: "" },
+    { id: "stored-c", path: "/repos/gamma", openedAt: "" },
+  ];
+
+  it("lists each loaded project's runs once, named by their project, then Relay's", () => {
+    const shown = run("a1", { projectId: "runtime-a" });
+    const relay = run("r1", { relay: { cwd: "/repos/gamma" } as NonNullable<DesktopRun["relay"]> });
+    const stray = run("x1", {
+      relay: { cwd: "/elsewhere/tmp" } as NonNullable<DesktopRun["relay"]>,
+    });
+    const state = {
+      projectViews: {
+        "runtime-a": { runs: [run("a1")], events: { a1: [event("a1")] } },
+        "runtime-b": { runs: [run("b1")], events: {} },
+      },
+      events: { r1: [event("r1")] },
+      snapshot: { runs: [shown, relay, stray, run("z")], openProjects: open, knownProjects: known },
+    };
+    const all = sessionsView(state, ALL_PROJECTS);
+    expect(
+      Object.fromEntries(all.rows.map((row) => [row.id, [row.project, row.projectId]])),
+    ).toEqual({
+      a1: ["alpha", "stored-a"],
+      // A loaded project the database does not know yet has no stored ID to filter on.
+      b1: ["beta", undefined],
+      r1: ["gamma", "stored-c"],
+      x1: ["tmp", undefined],
+      z: ["", undefined],
+    });
+    expect(all.events).toEqual({ a1: [event("a1")], r1: [event("r1")] });
+    expect(all.projects.map((project) => project.id)).toEqual(["stored-a", "stored-c"]);
+    expect(findSessionRun(state, "a1")?.projectId).toBe("runtime-a");
+    expect(findSessionRun(state, "r1")).toBe(relay);
+    expect(findSessionRun(state, undefined)).toBeUndefined();
+    expect(findSessionRun(undefined, "a1")).toBeUndefined();
+    // The filter narrows to one project; a filter naming no known project shows them all.
+    const gamma = sessionsView(state, "stored-c");
+    expect([gamma.filter, gamma.rows.map((row) => row.id)]).toEqual(["stored-c", ["r1"]]);
+    const gone = sessionsView(state, "stored-gone");
+    expect([gone.filter, gone.rows.length]).toEqual([ALL_PROJECTS, 5]);
+    expect(sessionsView(undefined, ALL_PROJECTS)).toEqual({
+      projects: [],
+      filter: ALL_PROJECTS,
+      rows: [],
+      events: {},
     });
   });
 });

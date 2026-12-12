@@ -842,6 +842,46 @@ describe("retained project runtimes", {
     await expect(controller.git.checkGit(byStored)).rejects.toThrow("no longer open");
   });
 
+  it("starts workers in a known project by its stored ID without opening it", async () => {
+    await prepareRelay();
+    const a = await project("start-a");
+    const b = await project("start-b");
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const known = () => controller.snapshot().knownProjects?.find((entry) => entry.path === a.path);
+    const stored = known()?.id as string;
+    await controller.projectAction({ type: "close", projectId: a.id });
+    expect(known()?.instanceId).toBeUndefined();
+    const [worker] = await controller.startRuns({
+      ...request,
+      projectId: stored,
+      databaseEpoch: epoch,
+    });
+    const loaded = known()?.instanceId as string;
+    const owner = () => controller.snapshot().openProjects?.find((entry) => entry.id === loaded);
+    expect(owner()).toMatchObject({ onDemand: true, path: a.path });
+    expect(owner()?.workerIds).toContain(worker);
+    await vi.waitFor(() =>
+      expect(owner()?.workerSummaries?.find((run) => run.record.id === worker)?.view?.status).toBe(
+        "idle",
+      ),
+    );
+    // Not a person opening it: the window's project is still the one it showed.
+    expect(shownProjectId() ?? null).toBe(b.id);
+    // A loaded project's runtime ID still names it, as before.
+    const [other] = await controller.startRuns({
+      ...request,
+      projectId: b.id,
+      databaseEpoch: epoch,
+    });
+    expect(
+      controller.snapshot().openProjects?.find((entry) => entry.id === b.id)?.workerIds,
+    ).toContain(other);
+    // A stored ID from another database starts nothing.
+    await expect(
+      controller.startRuns({ ...request, projectId: stored, databaseEpoch: epoch + 1 }),
+    ).rejects.toThrow();
+  });
+
   it("lets a view watch a known project without opening it, and unloads it once unwatched", async () => {
     await prepareRelay();
     const a = await project("watch-a");

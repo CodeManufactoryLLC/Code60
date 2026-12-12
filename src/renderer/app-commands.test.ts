@@ -58,6 +58,17 @@ describe("appCommands project and database commands", () => {
     expect(connection.openProjectFolder).toHaveBeenCalledOnce();
   });
 
+  it("starts a new agent session in any known project, with none shown", () => {
+    const known = [{ id: "stored-a", path: "/work/api", openedAt: "" }];
+    expect(makeContext({ knownProjects: known }).find("session.new")).toMatchObject({
+      disabled: false,
+    });
+    expect(makeContext({ knownProjects: [] }).find("session.new")).toMatchObject({
+      disabled: true,
+      reason: "Add a project first",
+    });
+  });
+
   it("needs a database before opening a project", () => {
     const { find, commands } = makeContext({ projects: recent }, { database: null });
     expect(find("project.open")).toMatchObject({

@@ -267,7 +267,6 @@ export function App({
       pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
     );
   }, [pluginStates]);
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
   useKnowledgeNavigation(transport, {
     page: tabs.active,
     settingsSection,
@@ -286,6 +285,8 @@ export function App({
     ],
     [state?.projectViews, snapshot?.runs],
   );
+  // The Sessions page selects runs of any project.
+  const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const selectPage = (id: import("./navigation.js").PageId) => {
     setMenu(undefined);
@@ -385,6 +386,7 @@ export function App({
     createSessionCommands(target, {
       busy,
       directory,
+      projectId: snapshot?.projectId,
       act,
       openChat,
       browseFiles,

@@ -6,6 +6,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
 import type { Command } from "./overlays.js";
 import { labels as pollLabels } from "./polling.js";
+import { findSessionRun } from "./session-presentation.js";
 import { updateTabs } from "./tabs.js";
 
 type MenusProps = Pick<
@@ -42,7 +43,8 @@ export function AppMenus({
     setMenu,
   } = project;
   const workspace = scope.workspace;
-  const menuRun = snapshot?.runs.find((item) => item.record.id === menu?.id);
+  // Sessions lists every project's runs, so its menu finds the run in any of them.
+  const menuRun = findSessionRun(state, menu?.id);
   const menuConfiguration = snapshot?.configurations.find(
     (entry) => entry.id === configurationMenu?.id,
   );

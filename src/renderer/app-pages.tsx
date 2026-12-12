@@ -47,11 +47,14 @@ import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
 import {
+  ALL_PROJECTS,
   FactoryPage,
   factoryApi,
   OpenSpecPage,
   openSpecApi,
+  ProjectFilter,
   ProjectTasksPage,
+  pluginProjects,
   projectTasksApi,
   SpecsPage,
   specsApi,
@@ -63,7 +66,7 @@ import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
 import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
-import { sessionRows } from "./session-presentation.js";
+import { sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
@@ -172,7 +175,9 @@ export function AppPages(props: AppPagesProps) {
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
+  // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
+  const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
+  const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
       page={page}
@@ -887,7 +892,14 @@ export function AppPages(props: AppPagesProps) {
         {database ? (
           <main className="sessions" aria-label="Sessions" data-heading-lines={lines.heading}>
             <SessionsTable
-              key={scope.viewKey}
+              key={databaseKey}
+              pageActionBar={
+                <ProjectFilter
+                  projects={sessions.projects}
+                  value={sessions.filter}
+                  onChoose={setSessionFilter}
+                />
+              }
               pageActions={[
                 ...(snapshot?.active
                   ? [
@@ -902,14 +914,14 @@ export function AppPages(props: AppPagesProps) {
                   : []),
               ]}
               tableId="sessions"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setSetup(true);
               }}
-              addDisabled={!directory || busy}
-              rows={rows}
-              events={state?.events ?? {}}
+              addDisabled={!sessions.projects.length || busy}
+              rows={sessions.rows}
+              events={sessions.events}
               charts={charts}
               chartTickMs={chartTickMs}
               visible={tabs.active === "sessions"}

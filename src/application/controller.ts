@@ -19,6 +19,7 @@ import type {
   RunSettings,
   SequencedEvent,
   Snapshot,
+  StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
 import {
@@ -489,6 +490,22 @@ export class ApplicationHost {
   relayReview(value: unknown) {
     const request = parseRelayReview(value);
     return this.relay.reviewRequest(request);
+  }
+
+  /**
+   * Starts workers in the project a New Session request names. A stored ID names any known
+   * project, loaded or not: it is loaded and held while the workers start, and their work keeps
+   * it loaded afterwards. A runtime ID names a loaded project, as before.
+   */
+  async startRuns(request: StartRequest): Promise<string[]> {
+    const stored = request.projectId;
+    if (!stored || !this.knownProjects.some((entry) => entry.id === stored))
+      return this.runs.start(request);
+    this.assertDatabaseRequest(request.databaseEpoch);
+    return this.onDemand.lease(stored, async () => {
+      const owner = await this.onDemand.ensure(stored);
+      return this.runs.start({ ...request, projectId: owner.id, databaseEpoch: owner.epoch });
+    });
   }
 
   private async projectRequest<T>(

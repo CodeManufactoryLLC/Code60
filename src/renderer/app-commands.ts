@@ -52,12 +52,13 @@ export function appCommands({
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
   const waitBusy = "Wait for the current action to finish";
+  // New agent session asks which project, so any known project will do.
   const newReason = busy
     ? waitBusy
     : !database
       ? "Connect to a database first"
-      : !directory
-        ? "Open a project first"
+      : !snapshot?.knownProjects?.length
+        ? "Add a project first"
         : undefined;
   const terminalReason = busy
     ? waitBusy

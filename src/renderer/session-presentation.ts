@@ -1,8 +1,13 @@
-import type { DesktopRun } from "../bridge/index.js";
-import type { RunStatus } from "../core/index.js";
+import type { DesktopRun, KnownProject, OpenProject } from "../bridge/index.js";
+import type { RunEvent, RunStatus } from "../core/index.js";
 import type { IconName } from "./icons.js";
+import { ALL_PROJECTS, type PluginProject, pluginProjects, projectLabel } from "./plugins/index.js";
 export interface SessionRow {
   id: string;
+  /** The folder name of the project the run works in. */
+  project: string;
+  /** That project's stored ID, which the project filter matches; absent when it is not known. */
+  projectId?: string;
   shortId: string;
   agent: string;
   status: RunStatus;
@@ -14,13 +19,103 @@ export interface SessionRow {
   startedAt: string;
 }
 
+/** What the Sessions page lists from: every loaded project's view, and the window's own state. */
+export interface SessionState {
+  projectViews?:
+    | Readonly<
+        Record<string, { runs: readonly DesktopRun[]; events: Record<string, readonly RunEvent[]> }>
+      >
+    | undefined;
+  /** The window's own events: Relay's, and the shown project's again. */
+  events: Readonly<Record<string, readonly RunEvent[]>>;
+  snapshot: {
+    /** Relay's runs, and the shown project's again. */
+    runs: readonly DesktopRun[];
+    openProjects?: readonly OpenProject[] | undefined;
+    knownProjects?: readonly KnownProject[] | undefined;
+  };
+}
+
+/**
+ * Every run the Sessions page lists, each once: each loaded project's workers, named by the
+ * project that holds them, then Relay's.
+ */
+function everySessionRun(state: SessionState): DesktopRun[] {
+  const byId = new Map<string, DesktopRun>();
+  for (const [projectId, view] of Object.entries(state.projectViews ?? {}))
+    for (const run of view.runs)
+      if (!byId.has(run.record.id)) byId.set(run.record.id, { projectId, ...run });
+  for (const run of state.snapshot.runs) if (!byId.has(run.record.id)) byId.set(run.record.id, run);
+  return [...byId.values()];
+}
+
+/** A run the Sessions page lists, from any project. */
+export function findSessionRun(
+  state: SessionState | undefined,
+  id: string | undefined,
+): DesktopRun | undefined {
+  return id && state ? everySessionRun(state).find((run) => run.record.id === id) : undefined;
+}
+
+export interface SessionsView {
+  /** Every known project, for the project filter. */
+  projects: PluginProject[];
+  /** The filter in effect: a listed project's stored ID, or `ALL_PROJECTS`. */
+  filter: string;
+  rows: SessionRow[];
+  /** The events of every listed run, for the chart columns. */
+  events: Record<string, readonly RunEvent[]>;
+}
+
+/**
+ * The Sessions page: every project's runs, or one project's when the filter names a listed
+ * project. A filter naming a project no longer known shows every project.
+ */
+export function sessionsView(state: SessionState | undefined, filter: string): SessionsView {
+  const open = state?.snapshot.openProjects ?? [];
+  const known = state?.snapshot.knownProjects ?? [];
+  const projects = pluginProjects(known, open);
+  const shown = projects.some((project) => project.id === filter) ? filter : ALL_PROJECTS;
+  const all = state ? sessionRows(everySessionRun(state), open, known) : [];
+  const events: Record<string, readonly RunEvent[]> = {};
+  for (const view of Object.values(state?.projectViews ?? {})) Object.assign(events, view.events);
+  Object.assign(events, state?.events);
+  return {
+    projects,
+    filter: shown,
+    rows: shown === ALL_PROJECTS ? all : all.filter((row) => row.projectId === shown),
+    events,
+  };
+}
+
+/** The project a run works in: the open project that holds it, or the folder a Relay worker uses. */
+function runProject(
+  run: DesktopRun,
+  open: readonly OpenProject[],
+  known: readonly KnownProject[],
+): { path: string; id?: string } | undefined {
+  const owner = run.projectId ? open.find((project) => project.id === run.projectId) : undefined;
+  if (owner) return { path: owner.path, ...(owner.knownId ? { id: owner.knownId } : {}) };
+  const cwd = run.relay?.cwd;
+  if (!cwd) return undefined;
+  const entry = known.find((project) => project.path === cwd);
+  return entry ? { path: entry.path, id: entry.id } : { path: cwd };
+}
+
 /** Table rows for the sessions grid, newest first; live run views take priority over records. */
-export function sessionRows(runs: readonly DesktopRun[]): SessionRow[] {
+export function sessionRows(
+  runs: readonly DesktopRun[],
+  open: readonly OpenProject[] = [],
+  known: readonly KnownProject[] = [],
+): SessionRow[] {
   return runs
     .map((run) => {
       const status = run.view?.status ?? run.record.status;
+      const project = runProject(run, open, known);
       return {
         id: run.record.id,
+        project: project ? projectLabel(project.path) : "",
+        ...(project?.id ? { projectId: project.id } : {}),
         shortId: run.record.id.slice(-6),
         agent: run.record.agent,
         status,
