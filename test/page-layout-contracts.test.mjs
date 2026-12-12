@@ -124,10 +124,29 @@ it("keeps every chat on one motionless surface with a fixed-height status row", 
     expect(sheet("tokens")).not.toContain(token);
 });
 
+it("keeps :has() off the elements that contain the whole application", () => {
+  // A :has() on a root element makes the browser restyle everything under it whenever any
+  // element is added anywhere in the page, which is every streamed chat update.
+  const directory = new URL("../src/renderer/styles/", import.meta.url);
+  const rooted = readdirSync(directory).flatMap((file) => {
+    if (!file.endsWith(".css")) return [];
+    const css = readFileSync(new URL(file, directory), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    return [...css.matchAll(/([^{}]+)\{/g)].flatMap(([, selectors]) =>
+      selectors
+        .split(",")
+        .map((selector) => selector.trim())
+        .filter((selector) =>
+          /^(html|body|:root|#root|\.carbon-app|\.app|\.app-workspace)(\[[^\]]*\])?:has\(/.test(
+            selector,
+          ),
+        )
+        .map((selector) => `${file}: ${selector}`),
+    );
+  });
+  expect(rooted).toEqual([]);
+});
+
 it("preserves the content header clearance with the persistent toggle in the native-control row", () => {
-  expect(rule("layout", ".app-workspace:has(> .sidebar)")).toContain(
-    "minmax(var(--workspace-top-inset, var(--app-titlebar-height)), max-content) minmax(0, 1fr)",
-  );
   expect(rule("layout", ".app-workspace")).toContain(
     "grid-template-columns: var(--sidebar-track-width) minmax(0, 1fr)",
   );
@@ -156,11 +175,7 @@ it("preserves the content header clearance with the persistent toggle in the nat
   expect(rule("navigation", ".sidebar")).toContain(
     "padding: 0 0 0 calc(4px * var(--sidebar-reveal))",
   );
-  expect(rule("layout", '.app:has(.sidebar[data-open="false"])')).toContain("--sidebar-reveal: 0");
   expect(rule("navigation", '.sidebar[data-open="false"]')).toContain("visibility: hidden");
-  expect(rule("footer", '.app:has(.sidebar[data-open="false"]) .footer-sidebar')).toContain(
-    "flex-basis: auto",
-  );
 });
 
 it("anchors panel toggles to a stationary main-card row with content clearance", () => {

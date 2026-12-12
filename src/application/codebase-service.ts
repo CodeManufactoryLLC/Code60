@@ -2,10 +2,11 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type BoundCodebaseSearchArgs,
+  CODEBASE_SEARCH_LIMITS,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
   type CodebaseIndexedRepository,
@@ -832,6 +833,59 @@ export class CodebaseIndexService {
       ...(indexingInProgress && active ? { progress: { ...active.progress } } : {}),
       hits: output.hits,
     };
+  }
+
+  /**
+   * Files an index that is already built ranks for a query, best first, as paths relative to
+   * `cwd`. Search reads only what exists: this never fetches, starts or waits on indexing.
+   * Null when `cwd` has no usable index; worker failures reject.
+   */
+  async indexedPaths(cwd: string, query: string, signal?: AbortSignal): Promise<string[] | null> {
+    const trimmed = query.trim();
+    if (this.closed || !trimmed || trimmed.length > CODEBASE_SEARCH_LIMITS.query) return null;
+    if (!this.customWorker && !existsSync(join(this.stateRoot, "index.sqlite"))) return null;
+    let root: string;
+    let resolved: Awaited<ReturnType<CodebaseIndexService["resolveRepository"]>>;
+    try {
+      root = await realpath(cwd);
+      resolved = await this.resolveRepository(root);
+    } catch {
+      return null;
+    }
+    const prefix = relative(await realpath(resolved.topLevel), root)
+      .split(sep)
+      .join("/");
+    if (prefix === ".." || prefix.startsWith("../") || isAbsolute(prefix)) return null;
+    const stored = await this.worker.call<StoredRepository | null>(
+      "status",
+      [resolved.repoKey],
+      signal,
+    );
+    if (
+      !stored ||
+      !isCompatibleIndex(stored) ||
+      stored.commitSha === null ||
+      (stored.status !== "ready" && stored.chunkCount === 0)
+    )
+      return null;
+    const output = await this.worker.call<CodebaseWorkerSearchOutput>(
+      "search",
+      [
+        {
+          repoKey: resolved.repoKey,
+          query: trimmed,
+          limit: CODEBASE_SEARCH_LIMITS.limitMax,
+          ...(prefix ? { pathPrefix: prefix } : {}),
+        } satisfies CodebaseWorkerSearchInput,
+      ],
+      signal,
+    );
+    const paths: string[] = [];
+    for (const hit of output.hits) {
+      const path = prefix ? hit.path.slice(prefix.length + 1) : hit.path;
+      if (path && !paths.includes(path)) paths.push(path);
+    }
+    return paths;
   }
 
   /** Returns the current codebase index status without triggering a remote fetch. */

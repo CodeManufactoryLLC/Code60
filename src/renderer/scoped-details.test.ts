@@ -487,3 +487,25 @@ it("merges requested project details into only their owning retained view", () =
   ]);
   expect(retained?.snapshot.directory).toBe("/b");
 });
+
+it("gives a chat the same event array until its events change, so its transcript is not rebuilt", () => {
+  const frame = detail();
+  const frames = { [detailScopeKey(frame.scope)]: frame };
+  const first = applyUpdate(undefined, { ...snapshot, summaryOnly: true });
+  // An unrelated app update arrives: the stored chat and the applied detail frame are unchanged.
+  const second = applyUpdate(first, { ...snapshot, summaryOnly: true, revision: 101 });
+  expect(second.chatEventsByRun.chat).toBe(first.chatEventsByRun.chat);
+  const shown = applyDetails(first, frames)?.chatEventsByRun.chat;
+  expect(shown).toHaveLength(1);
+  expect(applyDetails(second, frames)?.chatEventsByRun.chat).toBe(shown);
+  // A frame with another event gives a new array.
+  const next = detail();
+  if (!next.closed && next.payload.kind === "conversation")
+    next.payload.chat.events.push({
+      revision: 6,
+      event: { type: "message", runId: "chat", at: "", text: " continues" },
+    });
+  const grown = applyDetails(second, { [detailScopeKey(next.scope)]: { ...next, revision: 6 } });
+  expect(grown?.chatEventsByRun.chat).not.toBe(shown);
+  expect(grown?.chatEventsByRun.chat).toHaveLength(2);
+});

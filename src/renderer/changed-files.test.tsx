@@ -102,6 +102,15 @@ it("groups files by path, sums line counts and keeps each worker's version disti
   expect(pathParts("a.ts")).toEqual({ directory: "", name: "a.ts" });
 });
 
+it("marks an exploratory worker's version as never merged", () => {
+  const exploratory = { ...review(4, "Try it", [file("worker-a", "src/c.ts", [1, 0])]) };
+  exploratory.exploratory = true;
+  const [row] = changedFileRows([{ review: exploratory, revisionId: id(204) }]);
+  expect(row?.changes.map((change) => change.worker)).toEqual([
+    "Claude (exploratory, never merged)",
+  ]);
+});
+
 it("renders one collapsed one-line row per file and mounts the diff only when opened", () => {
   const rows = changedFileRows([
     {
