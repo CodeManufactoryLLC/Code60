@@ -29,9 +29,9 @@ export const taskContextSchema = z.strictObject({
 });
 export type TaskContext = z.infer<typeof taskContextSchema>;
 
-/** The private checkout one conversation integrates its workers into. */
+/** A separate checkout earlier builds merged one conversation's workers into. */
 const chatIntegrationSchema = z.strictObject({
-  /** Also the task identity of this conversation's applications to the project folder. */
+  /** Also the task identity of the journals that land its changes in the project folder. */
   id: z.string().uuid(),
   path: z.string().min(1).max(32_768),
   branch: z.string().min(1).max(256),
@@ -53,7 +53,10 @@ export const savedChatSchema = z.strictObject({
   taskId: z.string().uuid().optional(),
   /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
   retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
-  /** Absent in chats saved before conversations had their own working tree. */
+  /**
+   * A separate working tree that earlier builds merged the chat's workers into. Read only to land
+   * its changes in the project once; never written for new chats.
+   */
   integration: chatIntegrationSchema.optional(),
   /** A spec chat on the Specs page, with the spec it created once it has one. */
   spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),

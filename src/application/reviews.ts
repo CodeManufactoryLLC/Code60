@@ -150,6 +150,7 @@ export class ReviewStore {
     turn: number,
     title: string,
     relay?: NonNullable<Review["relay"]>,
+    exploratory = false,
   ): Promise<Review> {
     return this.serialized(async () => {
       if (this.records.size >= 200) throw new Error("Review limit reached for this project");
@@ -175,6 +176,7 @@ export class ReviewStore {
         submissions: [],
         reviewed: {},
         ...(relay ? { relay } : {}),
+        ...(exploratory ? { exploratory: true as const } : {}),
       };
       reviewSchema.parse(review, { jitless: true });
       await save(join(this.root, `${review.id}.json`), review);

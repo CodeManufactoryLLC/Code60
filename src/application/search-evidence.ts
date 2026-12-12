@@ -35,14 +35,45 @@ function priority(path: string, terms: readonly string[]): number {
   );
 }
 
-/** Bounded, read-only retrieval through the same path/encoding/link checks as Files. */
+/** Files a project's existing Codebase Index ranks for a query, best first; null without one. */
+export type IndexedPaths = (
+  root: string,
+  query: string,
+  signal: AbortSignal,
+) => Promise<readonly string[] | null>;
+
+/** Index results skip what the folder walk skips: hidden and build folders, secrets, lockfiles. */
+function indexedFileAllowed(path: string): boolean {
+  const segments = path.split("/");
+  const name = segments.at(-1) ?? "";
+  return (
+    segments.every((segment) => segment && !segment.startsWith(".") && !excluded.has(segment)) &&
+    !secretFile.test(name) &&
+    !/(lock|\.min\.[cm]?js|\.map)$/.test(name) &&
+    name !== "package-lock.json"
+  );
+}
+
+/**
+ * Bounded, read-only retrieval through the same path/encoding/link checks as Files. A built
+ * Codebase Index finds files anywhere in the project; the folder walk still adds overview files
+ * and files the index has not seen, and is all there is without an index.
+ */
 export async function projectSearchEvidence(
   root: string,
   query: string,
   signal: AbortSignal,
   read: typeof readFiles = readFiles,
   issue: (description: string) => void = () => {},
+  indexed: IndexedPaths = async () => null,
 ): Promise<SearchSummarySource[]> {
+  let ranked: string[] = [];
+  try {
+    ranked = ((await indexed(root, query, signal)) ?? []).filter(indexedFileAllowed);
+  } catch {
+    // An index that cannot answer leaves the folder walk, as when there is none.
+    signal.throwIfAborted();
+  }
   const folders = [""];
   const candidates: string[] = [];
   const terms = searchKeywords(query);
@@ -75,19 +106,33 @@ export async function projectSearchEvidence(
     folders.sort((a, b) => priority(b, terms) - priority(a, terms) || a.localeCompare(b));
   }
   candidates.sort((a, b) => priority(b, terms) - priority(a, terms) || a.localeCompare(b));
+  const fromIndex = new Set(ranked);
   const sources: { source: SearchSummarySource; score: number }[] = [];
-  for (const path of candidates.slice(0, 24)) {
+  for (const path of [
+    ...ranked,
+    ...candidates.filter((path) => !fromIndex.has(path)).slice(0, 24),
+  ]) {
     signal.throwIfAborted();
     const snapshot = await read(
       { project: root, root, directories: [""], preview: path },
       () => !signal.aborted,
     );
-    if (snapshot.preview?.error) issue("Some project files could not be read");
+    // The index describes main, so a file it names may be gone from this checkout.
+    if (snapshot.preview?.error && !fromIndex.has(path))
+      issue("Some project files could not be read");
     const text = snapshot.preview?.text;
     if (text === undefined || text === null || !text.trim()) continue;
     const lower = text.toLocaleLowerCase();
+    const haystack = `${path.toLocaleLowerCase()}\n${lower}`;
+    const rank = ranked.indexOf(path);
     sources.push({
-      score: priority(path, terms) + terms.filter((term) => lower.includes(term)).length * 10,
+      // Search lists only files holding every word, so those come first; the rest are context.
+      // Among them the index's ranking leads, and the path and word counts break ties.
+      score:
+        (terms.every((term) => haystack.includes(term)) ? 10_000 : 0) +
+        (rank < 0 ? 0 : 1_000 + (ranked.length - rank) * 10) +
+        priority(path, terms) +
+        terms.filter((term) => lower.includes(term)).length * 10,
       source: {
         id: `file:${path}`,
         kind: "file",
