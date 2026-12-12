@@ -1,27 +1,28 @@
 import { z } from "zod";
 import type { PluginManifest } from "./plugin.js";
-import { PROJECT_TASK_LIMIT } from "./tasks.js";
+import {
+  PROJECT_TASK_COLUMNS,
+  PROJECT_TASK_LIMIT,
+  type ProjectTaskColumn,
+  type ProjectTaskStatus,
+} from "./tasks.js";
 
 z.config({ jitless: true });
 
 /**
- * The Factory (KB-ARCH-019): one per project, off until a person turns it on. It adds these
- * columns to the project's board and is the only thing that moves a task into one of them.
+ * The Factory (KB-ARCH-019): one per project, off until a person turns it on. These columns of
+ * every board are its own: while it is on, it is the only thing that moves a task into one.
  */
-export const FACTORY_COLUMNS = [
-  { id: "factory-spec", name: "Spec" },
-  { id: "factory-queued", name: "Queued" },
-  { id: "factory-building", name: "Building" },
-  { id: "factory-review", name: "In review" },
-  { id: "factory-deploying", name: "Deploying" },
-  { id: "factory-attention", name: "Needs attention" },
-] as const;
-export type FactoryColumnId = (typeof FACTORY_COLUMNS)[number]["id"];
+export type FactoryColumnId = Extract<ProjectTaskStatus, `factory-${string}`>;
+export const isFactoryColumn = (id: string): id is FactoryColumnId =>
+  id.startsWith("factory-") && PROJECT_TASK_COLUMNS.some((column) => column.id === id);
+export const FACTORY_COLUMNS = PROJECT_TASK_COLUMNS.filter(
+  (column): column is Extract<ProjectTaskColumn, { id: FactoryColumnId }> =>
+    isFactoryColumn(column.id),
+);
 export const FACTORY_COLUMN_IDS: readonly FactoryColumnId[] = FACTORY_COLUMNS.map(
   (column) => column.id,
 );
-export const isFactoryColumn = (id: string): id is FactoryColumnId =>
-  (FACTORY_COLUMN_IDS as readonly string[]).includes(id);
 
 /** Columns where a task waits on its spec; a spec change moves a task only between these. */
 export const FACTORY_SPEC_COLUMNS: readonly FactoryColumnId[] = ["factory-spec", "factory-queued"];
@@ -301,13 +302,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. It adds six board columns. Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
+      "Build a project's approved specs unattended. Six of every board's fixed columns are its own (Spec to Needs attention). Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
       "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; a table lists every project's Factory, on or off, with its tasks in each Factory column and its last build; choose a project's row, then Turn on, Turn off or Save settings below the table; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot rename, delete or fill its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
+      "One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot move or create a task in its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

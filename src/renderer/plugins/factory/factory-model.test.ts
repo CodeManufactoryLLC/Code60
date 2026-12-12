@@ -26,7 +26,7 @@ describe("factory summary", () => {
     expect(factorySummary(factory({ revision: 2 }))).toEqual({
       state: "The Factory is off for this project.",
       detail:
-        "Turning it on adds the columns Spec, Queued, Building, In review, Deploying and Needs attention to this project's board, or locks them again if they are there. While it is off they are ordinary columns.",
+        "Turning it on locks the columns Spec, Queued, Building, In review, Deploying and Needs attention of this project's board, so only the Factory moves a task into them. While it is off, a person can move tasks into them.",
       action: "Turn on",
       enable: true,
     });

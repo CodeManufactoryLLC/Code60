@@ -8,7 +8,7 @@ describe("parsePlaceProjectTask", () => {
     projectId: crypto.randomUUID(),
     databaseEpoch: 1,
     id: crypto.randomUUID(),
-    status: "ready",
+    status: "factory-spec",
     revision: 2,
     index: 3,
   } as const;
@@ -22,7 +22,9 @@ describe("parsePlaceProjectTask", () => {
   it("rejects bad indexes, statuses, revisions, identities and extra fields", () => {
     for (const index of [-1, 0.5, PROJECT_TASK_LIMIT + 1, "1", null, undefined])
       expect(() => parsePlaceProjectTask({ ...request, index })).toThrow();
-    expect(() => parsePlaceProjectTask({ ...request, status: "Archived" })).toThrow();
+    // Only the board's fixed columns exist; Ready and In-Progress were removed.
+    for (const status of ["Archived", "ready", "in-progress", ""])
+      expect(() => parsePlaceProjectTask({ ...request, status })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, revision: 0 })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, id: "not-a-uuid" })).toThrow();
     expect(() => parsePlaceProjectTask({ ...request, databaseEpoch: undefined })).toThrow();

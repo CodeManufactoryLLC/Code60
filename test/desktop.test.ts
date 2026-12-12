@@ -2179,9 +2179,7 @@ describe("retained project runtimes", {
     const taskList = async (input: unknown) => (await tasks("list", input)).tasks;
     const epoch = controller.snapshot().databaseEpoch as number;
     // Every task request names its project and database epoch; none is implied.
-    await expect(tasks("save", { name: "No project", status: "backlog" })).rejects.toThrow(
-      "Invalid input",
-    );
+    await expect(tasks("save", { name: "No project" })).rejects.toThrow("Invalid input");
     const a = await project("tasks-a");
     const b = await project("tasks-b");
     const identity = { projectId: a.id, databaseEpoch: epoch };
@@ -2191,10 +2189,14 @@ describe("retained project runtimes", {
     } = await tasks("save", {
       ...identity,
       name: "Write docs",
-      status: "backlog",
     });
     if (!created) throw new Error("Task was not created");
-    expect(created).toMatchObject({ name: "Write docs", description: "", revision: 1 });
+    expect(created).toMatchObject({
+      name: "Write docs",
+      description: "",
+      status: "backlog",
+      revision: 1,
+    });
     expect(controller.snapshot().pluginRevisions?.tasks).toBe(before + 1);
     expect(await taskList({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
     const {
@@ -2205,9 +2207,8 @@ describe("retained project runtimes", {
       revision: 1,
       name: "Write the docs",
       description: "Readme",
-      status: "ready",
     });
-    expect(edited).toMatchObject({ name: "Write the docs", status: "ready", revision: 2 });
+    expect(edited).toMatchObject({ name: "Write the docs", status: "backlog", revision: 2 });
     const {
       tasks: [moved],
     } = await tasks("place", {
@@ -2222,17 +2223,15 @@ describe("retained project runtimes", {
       tasks("place", {
         ...identity,
         id: created.id,
-        status: "ready",
+        status: "factory-spec",
         revision: 2,
         index: 0,
       }),
     ).rejects.toThrow("This task changed");
-    await expect(
-      tasks("save", { ...identity, id: created.id, name: "x", status: "ready" }),
-    ).rejects.toThrow("Edits need the task revision");
-    await expect(
-      tasks("save", { projectId: a.id, name: "Unpaired", status: "ready" }),
-    ).rejects.toThrow();
+    await expect(tasks("save", { ...identity, id: created.id, name: "x" })).rejects.toThrow(
+      "Edits need the task revision",
+    );
+    await expect(tasks("save", { projectId: a.id, name: "Unpaired" })).rejects.toThrow();
     await expect(tasks("list", { projectId: a.id, databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,
     );
@@ -2262,9 +2261,8 @@ describe("retained project runtimes", {
     } = await tasks("save", {
       ...byStored,
       name: "Later",
-      status: "ready",
     });
-    expect(later).toMatchObject({ name: "Later", status: "ready" });
+    expect(later).toMatchObject({ name: "Later", status: "backlog" });
     expect(await taskList(byStored)).toEqual([later]);
     await expect(tasks("list", { ...byStored, databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,

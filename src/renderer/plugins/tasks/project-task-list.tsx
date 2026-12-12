@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import {
-  PROJECT_TASK_COLUMN_LIMIT,
+  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
-  type ProjectTaskColumn,
 } from "../../../bridge/index.js";
 import type { Rectangle } from "../../kit.js";
 import { DataTable, formatDateTime, type TableOptions } from "../../kit.js";
@@ -65,7 +64,7 @@ export const projectTaskRow = (
   updated: task.updatedAt,
   // Several projects sort by project first, in the order they are given.
   order:
-    (project?.index ?? 0) * PROJECT_TASK_COLUMN_LIMIT * (PROJECT_TASK_LIMIT + 1) +
+    (project?.index ?? 0) * PROJECT_TASK_COLUMNS.length * (PROJECT_TASK_LIMIT + 1) +
     column.index * (PROJECT_TASK_LIMIT + 1) +
     rank,
 });
@@ -74,16 +73,15 @@ export const projectTaskRow = (
 export interface ProjectTaskListBoard {
   /** The project's folder name. */
   label: string;
-  columns: readonly ProjectTaskColumn[];
   tasks: readonly ProjectTask[];
 }
 
 /** Rows of each board in board order, the boards in the order given. */
 export function projectTaskRows(boards: readonly ProjectTaskListBoard[], spanning: boolean) {
   return boards.flatMap((board, projectIndex) => {
-    const grouped = tasksByStatus(board.tasks, board.columns);
+    const grouped = tasksByStatus(board.tasks, PROJECT_TASK_COLUMNS);
     const project = spanning ? { label: board.label, index: projectIndex } : undefined;
-    return board.columns.flatMap((column, index) =>
+    return PROJECT_TASK_COLUMNS.flatMap((column, index) =>
       columnTasks(grouped, column.id).map((task, rank) =>
         projectTaskRow(task, { name: column.name, index }, rank, project),
       ),
@@ -99,14 +97,12 @@ const display = (row: ProjectTaskRow, key: keyof ProjectTaskRow) =>
  * `projects`, the tasks of each of those projects, with a Project column.
  */
 export function ProjectTaskList({
-  columns,
   tasks,
   projects,
   ...options
 }: TableOptions & {
-  columns: readonly ProjectTaskColumn[];
   tasks: readonly ProjectTask[];
-  /** Boards of several projects, listed in place of `columns` and `tasks`. */
+  /** Boards of several projects, listed in place of `tasks`. */
   projects?: readonly ProjectTaskListBoard[] | undefined;
   onAdd(): void;
   addDisabled: boolean;
@@ -115,8 +111,8 @@ export function ProjectTaskList({
   onActivate(id: string): void;
 }) {
   const rows = useMemo(
-    () => projectTaskRows(projects ?? [{ label: "", columns, tasks }], !!projects),
-    [projects, tasks, columns],
+    () => projectTaskRows(projects ?? [{ label: "", tasks }], !!projects),
+    [projects, tasks],
   );
   return (
     <DataTable
