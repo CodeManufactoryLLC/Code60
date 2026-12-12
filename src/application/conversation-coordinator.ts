@@ -3,6 +3,7 @@ import {
   type ChatIntegration,
   MCP_CONTROL_LIMITS,
   type QueuedMessage,
+  renderTimerWake,
   type SavedChat,
   type SequencedEvent,
   type TaskContext,
@@ -12,6 +13,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatTimers, type TimerClock } from "./chat-timers.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
@@ -101,11 +103,15 @@ export class ChatSession {
   interrupting = false;
 
   readonly activity: ActivityDisplay;
+  /** Timers the chat set for itself with `code60_set_timer`. */
+  readonly timers: ChatTimers;
   constructor(
     readonly chatGeneration: number,
     changed: () => void = () => {},
+    timerClock?: TimerClock,
   ) {
     this.activity = new ActivityDisplay({ changed });
+    this.timers = new ChatTimers(timerClock);
   }
 }
 
@@ -130,6 +136,8 @@ interface CoordinationDeps {
   ): Promise<{ dispatched: Promise<boolean> }>;
   /** Sends the head of the session's message queue if it can go now. */
   drainQueue?(session: ChatSession): void;
+  /** Time for chat timers; tests pass a fake one. */
+  timerClock?: TimerClock;
 }
 
 /** In-memory conversation authority and delivery; process lifecycle stays in the controller. */
@@ -141,8 +149,15 @@ export class ConversationCoordinator {
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: CoordinationDeps) {
-    this.current = new ChatSession(0, deps.changed);
+    this.current = this.open(0);
     this.sessions = [this.current];
+  }
+
+  private open(generation: number): ChatSession {
+    const session = new ChatSession(generation, this.deps.changed, this.deps.timerClock);
+    // A timer coming due wakes the chat the same way a worker's turn ending does.
+    session.timers.onDue = () => this.scheduleUpdates();
+    return session;
   }
 
   get workers(): ReadonlyMap<string, Worker> {
@@ -150,7 +165,7 @@ export class ConversationCoordinator {
   }
 
   create(): ChatSession {
-    const session = new ChatSession(++this.generation, this.deps.changed);
+    const session = this.open(++this.generation);
     this.sessions.push(session);
     this.current = session;
     return session;
@@ -158,8 +173,10 @@ export class ConversationCoordinator {
 
   /** A restarted chat keeps the workers of the chat it replaces as retired, so they stay hidden. */
   replace(previous?: ChatSession, directory?: string): ChatSession {
-    const session = new ChatSession(++this.generation, this.deps.changed);
+    const session = this.open(++this.generation);
     if (previous) {
+      // A restarted chat keeps the timers it set; they wake the new session instead.
+      session.timers.adopt(previous.timers);
       this.retire(session, [
         ...previous.retiredWorkers,
         ...this.dispatchedWorkers(previous, directory).keys(),
@@ -310,6 +327,7 @@ export class ConversationCoordinator {
 
   revoke(session: ChatSession): void {
     session.revoked = true;
+    session.timers.disarm();
     session.activity.invalidate();
     session.workerScope = randomUUID();
     session.inbox = [];
@@ -370,6 +388,7 @@ export class ConversationCoordinator {
     this.updateTimer = undefined;
     for (const session of this.sessions) {
       session.inbox = [];
+      session.timers.disarm();
       session.activity.invalidate();
     }
   }
@@ -443,12 +462,14 @@ export class ConversationCoordinator {
       session.deliveryPending ||
       session.updatesDelivering ||
       session.updatesPaused ||
-      session.inbox.length === 0
+      (session.inbox.length === 0 && session.timers.pending().length === 0)
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
+    // Worker updates go first; timer wake-ups take the next free turn.
+    if (session.inbox.length === 0) return this.deliverWakes(session);
     const taskId = session.inbox[0]?.taskId;
     const updates = session.inbox
       .filter((update) => update.taskId === taskId)
@@ -468,6 +489,35 @@ export class ConversationCoordinator {
       session.inbox = session.inbox.filter((update) => !updates.includes(update));
     } catch (error) {
       session.chatError = `Could not send worker updates: ${message(error)}`;
+    } finally {
+      session.updatesDelivering = false;
+    }
+    this.deps.changed();
+  }
+
+  /** Sends the chat's due timer wake-ups as one automatic message, under the oldest one's task. */
+  private async deliverWakes(session: ChatSession): Promise<void> {
+    const first = session.timers.pending()[0]?.taskId;
+    // A wake-up whose task was rewound away goes to no task rather than failing.
+    const taskId = session.tasks.some((task) => task.id === first) ? first : undefined;
+    const wakes = session.timers
+      .pending()
+      .filter((wake) => (taskId === undefined ? true : wake.taskId === taskId))
+      .slice(0, UPDATE_BATCH);
+    session.updatesDelivering = true;
+    try {
+      const text = renderTimerWake(wakes);
+      const dispatched = this.deps.sendAutomatic
+        ? (await this.deps.sendAutomatic(session, text, taskId)).dispatched
+        : this.send(session, text, "automatic", undefined, taskId ?? null);
+      if (!(await dispatched)) {
+        this.pause(session);
+        throw new Error("the conversation did not accept the message; wake-ups were kept");
+      }
+      session.activity.received();
+      session.timers.acknowledge(wakes);
+    } catch (error) {
+      session.chatError = `Could not send timer wake-ups: ${message(error)}`;
     } finally {
       session.updatesDelivering = false;
     }

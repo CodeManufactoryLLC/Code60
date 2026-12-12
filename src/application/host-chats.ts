@@ -1114,6 +1114,10 @@ export class HostChats {
       ];
       session.tasks = session.tasks.slice(0, restored.taskCount);
       session.taskId = session.tasks.at(-1)?.id;
+      // Timers set by the rewound tasks go with them.
+      session.timers.retain(
+        (taskId) => taskId === undefined || session.tasks.some((task) => task.id === taskId),
+      );
       session.reviewTask = undefined;
       this.ports.projects.current.state.conversations.forgetWorkers(session);
       // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.

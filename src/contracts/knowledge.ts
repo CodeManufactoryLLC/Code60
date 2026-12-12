@@ -577,6 +577,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "The player shows run activity with tool calls collapsed until expanded, recorded execution time, accepted-task progress, scheduled provenance when triggered by a schedule and ordered task configuration/results. Pause and resume are available for all active workflows. Choose Stop workflow to stop permanently. Cancel has initial focus. Execution runs directly inside Code60 Gateway using your verified Code60 providers over ACP, with each workflow saved as run records and its accepted work as commits on its own code60 branches—no separate engine daemon, bundled runtime or separate workflow login is required. Automatic permission approvals default on. Work continues after closing the browser while the Code60 backend stays running; stopping the backend pauses or ends active workflows. The Describe step uses the Carbon prompt line with Send and Stop and a 16,000-character input limit. Prompt drafting uses the verified primary provider, bounded root README/package scripts and no tools; generated fields never start work. Source files, HEAD and index stay unchanged; worktrees/evidence remain. No automatic apply or Undo integration. Read-only views never start execution. One active or uncertain workflow per source checkout across manual and scheduled runs. A workflow whose tasks carry stages and lanes (the wizard does not write these yet) works on the tasks of one stage at the same time, up to four (Advanced settings: Tasks at once, 1 to 4), each lane in its own worktree, merges each accepted task into the workflow's branch, and lists every open question with its task. A coordinating agent takes part in such a workflow: it briefs the workers of each stage, answers a worker's question when the plan settles it, may resolve a merge conflict (a verifier then checks the result), checks each merged stage before the next one starts and may send one task back for repair, and proposes a plan change when a task fails. It never accepts a task, changes the plan or answers a permission request, and when it fails or is late the workflow goes on without it: the question goes to you, the conflict goes back to its task as a repair, and an unchecked stage waits for your answer. Advanced settings can give the verifier another verified provider than the one that does the work, give the coordinator another provider, or turn the coordinator off; every provider a workflow names must be ready before it starts, and the Start page and the player's details show who verifies and coordinates; at most 100 ordered tasks with 30 checks each, repair/retry allowances 0–30 (default two), optional Advanced settings time limits (an agent turn timeout of up to 1,440 minutes that cancels the turn and retries in a fresh session, and a workflow time limit of up to 10,080 minutes of active running time that fails the run; 0 means no limit, and time paused or waiting for input never counts), and 1,000 retained workflows within 16 MiB. Activity is paginated with labelled excerpts above 32,768 characters per detail and a display window of 1,000 events within one million characters. Drafting is bounded to 20 messages, 120 seconds, and 160,000 characters each for composed context and output.",
   ),
   feature(
+    "agent-timers",
+    "Agent Timers",
+    "A project chat can set its own timers to come back to something later without being prompted: once after a delay, at an exact time, or on a repeating interval, such as to watch a build, a deploy or a pull request's checks. When a timer comes due Code60 sends the chat an automatic message, shown as activity in the chat, with the note the chat wrote for itself.",
+    "Project chat agents → code60_set_timer, code60_list_timers and code60_cancel_timer",
+    "project",
+    "existing-tools",
+    "Project chats only, never Relay, Custom Assistants, workers, workflows or scheduled jobs. At most 10 timers per chat; the first wake-up is 10 seconds to 7 days away, an interval is 1 minute to 7 days, and a repeating timer stops after at most 1,000 wake-ups or runs until the chat cancels it. A wake-up waits for the chat's next free turn, after queued messages and worker updates; while the person has stopped the chat it waits for their next message. A repeating timer that comes due again before its wake-up is delivered, or while the computer sleeps, is merged into one message, never queued. Timers live in backend memory: a chat restart keeps them, a rewind removes those set after the point it rewinds to, and they end when the backend stops. There is no page that lists timers; ask the chat, which can list and cancel them.",
+    "No confirmation: a timer only sends the chat a message, and each turn it starts runs under the chat's usual permissions.",
+  ),
+  feature(
     "system-manager",
     "Services",
     "Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.",
@@ -860,6 +870,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_list_specs: "specs",
   code60_read_spec: "specs",
   code60_update_spec: "specs",
+  code60_set_timer: "agent-timers",
+  code60_list_timers: "agent-timers",
+  code60_cancel_timer: "agent-timers",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -1055,6 +1068,15 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended (KB-ARCH-019).",
     tags: ["capabilities", "plugins", "specs", "factory", "reference"],
     capabilities: ["specs", "factory"],
+  },
+  {
+    id: "agent-timers",
+    kbId: "KB-REF-022",
+    title: "Capabilities: Agent Timers",
+    summary:
+      "Generated capability spec for Agent Timers, which a project chat sets to wake itself later, once or on a repeating interval, such as to monitor a build or pull request.",
+    tags: ["capabilities", "automation", "timers", "orchestration", "reference"],
+    capabilities: ["agent-timers"],
   },
 ];
 
