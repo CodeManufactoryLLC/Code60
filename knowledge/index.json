@@ -1920,11 +1920,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec, Specs and Factory plugins.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 94,
-      "bytes": 10224,
+      "lines": 66,
+      "bytes": 5166,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1933,6 +1933,29 @@
         "capabilities",
         "plugins",
         "settings",
+        "reference"
+      ]
+    },
+    {
+      "id": "KB-REF-021",
+      "title": "Capabilities: Specs and Factory",
+      "domain": "reference",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended (KB-ARCH-019).",
+      "updated": "2026-11-30",
+      "path": "knowledge/reference/capabilities/specs-and-factory.md",
+      "lines": 53,
+      "bytes": 5784,
+      "code_refs": [
+        "src/contracts/knowledge.ts",
+        "src/contracts/navigation.ts"
+      ],
+      "tags": [
+        "capabilities",
+        "plugins",
+        "specs",
+        "factory",
         "reference"
       ]
     }

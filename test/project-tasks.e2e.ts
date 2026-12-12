@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   createDatabase,
+  expandNavigation,
   onboard,
   openNavigation,
   openProject,
@@ -139,6 +140,56 @@ test("browser: Projects board adds, renames, moves and deletes columns and saves
       "Done (0)",
     ]);
     await expect(column(page, "In-Progress").getByText("UI", { exact: true })).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Factory lists every project's Factory in one table", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["factory-one", "factory-two"]) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "factory-one");
+    await openProject(page, fixture.directory, "factory-two");
+    await expandNavigation(page, "Settings");
+    const nav = await openNavigation(page);
+    await nav.getByRole("tab", { name: "Plugins", exact: true }).click();
+    const factorySwitch = page.getByRole("switch", { name: "Factory", exact: true });
+    // The toggle's own label covers its button, so it is switched from the keyboard.
+    await factorySwitch.focus();
+    await page.keyboard.press("Space");
+    await expect(factorySwitch).toBeChecked();
+    await expect
+      .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
+      .toBe(true);
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Factory", exact: true }).click();
+
+    const table = page.getByRole("table", { name: "Factory", exact: true });
+    const rows = table.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "factory-one" })).toContainText("Off");
+    await expect(rows.filter({ hasText: "factory-two" })).toContainText("Off");
+
+    // Choosing a row shows that project's Factory below the table; turning it on shows in its row.
+    await rows.filter({ hasText: "factory-one" }).click();
+    await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Turn on", exact: true }).click();
+    await expect(page.getByText("The Factory is on for this project.")).toBeVisible();
+    await expect(rows.filter({ hasText: "factory-one" })).toContainText("On");
+    await expect(rows.filter({ hasText: "factory-two" })).toContainText("Off");
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
   } finally {
     await fixture.close();
   }

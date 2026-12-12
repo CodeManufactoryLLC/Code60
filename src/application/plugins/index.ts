@@ -89,6 +89,7 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
 function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   return {
     get: (input) => host.get(input),
+    listAll: (input) => host.listAll(input),
     setEnabled: (input) => host.setEnabled(input),
     saveSettings: (input) => host.saveSettings(input),
     startSpec: (input) => host.startSpec(input),

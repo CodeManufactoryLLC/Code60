@@ -635,6 +635,10 @@ export function AppPages(props: AppPagesProps) {
           api={factoryApi(api)}
           snapshot={snapshot}
           onOpenProject={() => void openProjectFolder()}
+          lines={lines}
+          density={density}
+          fit={fit}
+          textStyles={textStyles}
         />
       ) : (
         <section className="welcome">

@@ -1,9 +1,12 @@
 import {
+  type AllFactories,
   FACTORY_COLUMNS,
   FACTORY_LIMITS,
   type Factory,
   type FactorySettings,
 } from "../../../bridge/index.js";
+import { formatDateTime } from "../../kit.js";
+import { type PluginProject, projectLabel } from "../projects.js";
 
 /** What the page says about a project's Factory, and what its one button does. */
 export interface FactorySummary {
@@ -144,4 +147,76 @@ export function factoryNotes(factory: Factory): { taskId: string; name: string; 
       ? [{ taskId: item.taskId, name: item.taskName ?? "A deleted task", note: item.note }]
       : [],
   );
+}
+
+/** One row of the Factory page's table: a known project and its Factory. */
+export interface FactoryRow {
+  /** The project's stored ID. */
+  id: string;
+  project: string;
+  factory: "On" | "Off";
+  /** Tasks in each Factory column, as `FACTORY_COLUMNS` lists them; 0 while the Factory is off. */
+  spec: number;
+  queued: number;
+  building: number;
+  review: number;
+  deploying: number;
+  attention: number;
+  /** When the Factory last started a build, or empty. */
+  started: string;
+}
+
+type FactoryCount = "spec" | "queued" | "building" | "review" | "deploying" | "attention";
+const COUNT_KEYS: readonly FactoryCount[] = [
+  "spec",
+  "queued",
+  "building",
+  "review",
+  "deploying",
+  "attention",
+];
+
+export const factoryTableColumns: {
+  key: keyof Omit<FactoryRow, "id">;
+  title: string;
+  width: number;
+  filter?: "date" | "text";
+}[] = [
+  { key: "project", title: "Project", width: 200, filter: "text" },
+  { key: "factory", title: "Factory", width: 100, filter: "text" },
+  ...COUNT_KEYS.map((key, index) => ({
+    key,
+    title: FACTORY_COLUMNS[index]?.name ?? key,
+    width: 130,
+  })),
+  { key: "started", title: "Last build started", width: 220, filter: "date" },
+];
+
+/** A row for every known project; a project whose Factory was never saved has it off. */
+export function factoryRows(
+  projects: readonly PluginProject[],
+  all: AllFactories | undefined,
+): FactoryRow[] {
+  const saved = new Map(all?.factories.map((factory) => [factory.projectId, factory]));
+  return projects.map((project) => {
+    const factory = saved.get(project.id);
+    const counts = factory?.counts ?? [];
+    return {
+      id: project.id,
+      project: projectLabel(project.path),
+      factory: factory?.enabled ? "On" : "Off",
+      ...(Object.fromEntries(COUNT_KEYS.map((key, index) => [key, counts[index] ?? 0])) as Record<
+        FactoryCount,
+        number
+      >),
+      started: factory?.lastStartedAt ?? "",
+    };
+  });
+}
+
+/** A Factory that is off holds no columns, so its counts read empty rather than 0. */
+export function factoryCell(row: FactoryRow, key: keyof FactoryRow): string {
+  if (key === "started") return row.started ? formatDateTime(row.started) : "";
+  if ((COUNT_KEYS as readonly string[]).includes(key) && row.factory === "Off") return "";
+  return String(row[key]);
 }

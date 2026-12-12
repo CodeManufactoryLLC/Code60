@@ -1,9 +1,16 @@
 import { Checkbox } from "@carbon/react";
 import { useEffect, useState } from "react";
-import type { Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, PageTitle, TextInput } from "../../kit.js";
+import type { AllFactories, Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import type { RowDensity, TableLines, TextStyles } from "../../kit.js";
 import {
-  ProjectPicker,
+  Button as AppButton,
+  DataTable,
+  ErrorNotice,
+  errorMessage,
+  PageTitle,
+  TextInput,
+} from "../../kit.js";
+import {
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
@@ -14,8 +21,11 @@ import type { FactoryApi } from "./factory-api.js";
 import {
   draftSettings,
   FACTORY_STEPS,
+  factoryCell,
   factoryNotes,
+  factoryRows,
   factorySummary,
+  factoryTableColumns,
   type SettingsDraft,
   settingsDraft,
 } from "./factory-model.js";
@@ -214,21 +224,38 @@ export function FactoryView({
   );
 }
 
-/** Factory (KB-ARCH-019): turn a project's Factory on or off and see what it holds. */
+type Overview =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: AllFactories };
+
+/**
+ * Factory (KB-ARCH-019): every project's Factory in one table, and the chosen project's switch
+ * and settings below it.
+ */
 export function FactoryPage({
   api,
   snapshot,
   onOpenProject,
+  lines,
+  density,
+  fit,
+  textStyles,
 }: {
   api: FactoryApi;
   /** The app snapshot, with the project this window shows. */
   snapshot: Snapshot & { projectId: string | null };
   onOpenProject(): void;
+  lines: TableLines;
+  density: RowDensity;
+  fit: boolean;
+  textStyles: TextStyles;
 }) {
   const [chosen, setChosen] = useState<string>();
   // The Factory that was read, with the project it belongs to: another project never shows it.
   const [held, setHeld] = useState<{ path: string; factory: Factory }>();
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  const [overview, setOverview] = useState<Overview>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
   const current = storedProjectId(snapshot.openProjects ?? [], snapshot.projectId);
@@ -239,7 +266,9 @@ export function FactoryPage({
   const setFactory = (value: Factory) => path && setHeld({ path, factory: value });
   // A spec approval in any window changes what the Factory holds, so every page reads again.
   const revision = snapshot.pluginRevisions?.factory ?? 0;
-  const key = identity && `${JSON.stringify(identity)}:${revision}`;
+  // The page can be mounted while the plugin is off, so switching it on reads again.
+  const on = snapshot.plugins?.factory === true;
+  const key = identity && `${JSON.stringify(identity)}:${revision}:${on}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: key names every input of the read.
   useEffect(() => {
     if (!identity) return;
@@ -262,6 +291,28 @@ export function FactoryPage({
       live = false;
     };
   }, [key]);
+  // The table counts tasks in the Factory columns, so a task moved on any board reads it again.
+  const epoch = snapshot.databaseEpoch;
+  const tasksRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  const listKey = epoch === undefined ? undefined : `${epoch}:${revision}:${tasksRevision}:${on}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
+  useEffect(() => {
+    if (epoch === undefined) return;
+    let live = true;
+    api.listAll({ databaseEpoch: epoch }).then(
+      (value) => live && setOverview({ state: "ready", value }),
+      (cause: unknown) =>
+        live &&
+        setOverview({
+          state: "failed",
+          error: `Could not read every project's Factory. ${errorMessage(cause, "Try again.")}`,
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [listKey]);
+  const rows = overview.state === "ready" ? factoryRows(projects, overview.value) : [];
   const toggle = (enabled: boolean) => {
     if (!identity || !factory) return;
     setBusy(true);
@@ -298,49 +349,51 @@ export function FactoryPage({
       )
       .finally(() => setBusy(false));
   };
-  return (
-    <main className="specs-page specs-page--scroll" aria-label="Factory">
-      <div className="specs-main">
-        <header className="table-controls">
-          <PageTitle
-            page="factory"
-            className="table-title"
-            actionBarItems={
-              project && (
-                <div className="specs-selectors">
-                  <ProjectPicker
-                    projects={projects}
-                    project={project}
-                    inline={false}
-                    onChoose={setChosen}
-                  />
-                  {projects.length === 1 && (
-                    <p className="specs-path" title={project.path}>
-                      {projectLabel(project.path)}
-                    </p>
-                  )}
-                </div>
-              )
-            }
-          />
-        </header>
-        {!project ? (
+  if (!project)
+    return (
+      <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
+        <div className="specs-main">
+          <header className="table-controls">
+            <PageTitle page="factory" className="table-title" />
+          </header>
           <section className="welcome">
-            <p>Open a project to set up its Factory. Recent projects appear here too.</p>
+            <p>Open a project to set up its Factory.</p>
             <AppButton variant="primary" onClick={onOpenProject}>
               Open Project
             </AppButton>
           </section>
-        ) : (
-          <>
-            {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
-            {(loaded.state === "loading" || (!factory && loaded.state === "ready")) && (
-              <p className="empty">Reading the Factory…</p>
-            )}
-            {factory && loaded.state !== "loading" && (
-              <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
-            )}
-          </>
+        </div>
+      </main>
+    );
+  return (
+    <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
+      <div className="specs-main">
+        {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+        <DataTable
+          tableId="factory"
+          rows={rows}
+          columns={factoryTableColumns}
+          display={factoryCell}
+          initialSort="project"
+          emptyMessage={
+            overview.state === "loading" ? "Reading every project's Factory…" : "No projects yet."
+          }
+          lines={lines}
+          density={density}
+          fit={fit}
+          textStyles={textStyles}
+          selected={project.id}
+          onSelect={setChosen}
+        />
+        <h2 className="factory-project" title={project.path}>
+          {projectLabel(project.path)}
+        </h2>
+        {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
+        {(loaded.state === "loading" || (!factory && loaded.state === "ready")) && (
+          <p className="empty">Reading the Factory…</p>
+        )}
+        {factory && loaded.state !== "loading" && (
+          <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
         )}
       </div>
     </main>

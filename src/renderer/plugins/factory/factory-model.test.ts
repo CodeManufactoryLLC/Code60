@@ -4,8 +4,11 @@ import { factoryApi } from "./factory-api.js";
 import {
   draftSettings,
   FACTORY_STEPS,
+  factoryCell,
   factoryNotes,
+  factoryRows,
   factorySummary,
+  factoryTableColumns,
   settingsDraft,
 } from "./factory-model.js";
 
@@ -60,11 +63,13 @@ describe("factoryApi", () => {
     expect(factoryApi(client as never)).toBe(api);
     const identity = { projectId: uuid(9), databaseEpoch: 1 };
     await api.get(identity);
+    await api.listAll({ databaseEpoch: 1 });
     await api.setEnabled({ ...identity, enabled: true, revision: 0 });
     await api.startSpec({ ...identity, taskId: uuid(1) });
     const calls = client.pluginCall.mock.calls as unknown as [string, string][];
     expect(calls.map(([plugin, method]) => [plugin, method])).toEqual([
       ["factory", "get"],
+      ["factory", "listAll"],
       ["factory", "setEnabled"],
       ["factory", "startSpec"],
     ]);
@@ -144,6 +149,70 @@ describe("factory notes", () => {
     ).toEqual([
       { taskId: uuid(3), name: "Inbox", note: "The build failed." },
       { taskId: uuid(5), name: "A deleted task", note: "The build was cancelled." },
+    ]);
+  });
+});
+
+describe("every project's Factory", () => {
+  it("gives every known project a row, and a project with no saved Factory has it off", () => {
+    const projects = [
+      { id: uuid(1), path: "/code/app", active: true },
+      { id: uuid(2), path: "C:\\code\\other", active: false },
+    ];
+    const rows = factoryRows(projects, {
+      factories: [
+        {
+          projectId: uuid(2),
+          enabled: true,
+          lastStartedAt: "2026-12-10T08:00:00.000Z",
+          counts: [1, 2, 3, 4, 5, 6],
+        },
+        // A Factory of a project this window does not list adds no row.
+        { projectId: uuid(3), enabled: true, counts: [9, 9, 9, 9, 9, 9] },
+      ],
+    });
+    expect(rows).toEqual([
+      {
+        id: uuid(1),
+        project: "app",
+        factory: "Off",
+        spec: 0,
+        queued: 0,
+        building: 0,
+        review: 0,
+        deploying: 0,
+        attention: 0,
+        started: "",
+      },
+      {
+        id: uuid(2),
+        project: "other",
+        factory: "On",
+        spec: 1,
+        queued: 2,
+        building: 3,
+        review: 4,
+        deploying: 5,
+        attention: 6,
+        started: "2026-12-10T08:00:00.000Z",
+      },
+    ]);
+    const [off, on] = rows;
+    if (!off || !on) throw new Error("Rows missing");
+    expect(factoryCell(off, "spec")).toBe("");
+    expect(factoryCell(off, "started")).toBe("");
+    expect(factoryCell(on, "attention")).toBe("6");
+    expect(factoryCell(on, "started")).not.toBe("");
+    expect(factoryTableColumns.map((column) => column.title)).toEqual([
+      "Project",
+      "Factory",
+      "Spec",
+      "Queued",
+      "Building",
+      "In review",
+      "Deploying",
+      "Needs attention",
+      "Last build started",
     ]);
   });
 });

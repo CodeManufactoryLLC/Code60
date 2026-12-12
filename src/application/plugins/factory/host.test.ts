@@ -1696,3 +1696,29 @@ describe("Factory settings", () => {
     expect((await factory()).revision).toBe(2);
   });
 });
+
+describe("every project's Factory", () => {
+  it("lists saved Factories by stored ID and counts the columns of one that is on", async () => {
+    const factory = host();
+    const list = () => factory.plugins.invoke("factory", "listAll", { databaseEpoch: 1 });
+    expect(await list()).toEqual({ factories: [] });
+    await factory.turnOn();
+    const task = await factory.addTask("Inbox");
+    await factory.plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id });
+    // A Factory saved for a folder that is no longer a known project is left out.
+    factory.store.run(
+      "INSERT INTO code60_factory (project_path, enabled, revision, updated_at) VALUES ('/gone', 1, 1, 'x')",
+    );
+    expect(await list()).toEqual({
+      factories: [{ projectId: identity.projectId, enabled: true, counts: [1, 0, 0, 0, 0, 0] }],
+    });
+    await factory.plugins.invoke("factory", "setEnabled", {
+      ...identity,
+      enabled: false,
+      revision: (await factory.factory()).revision,
+    });
+    expect(await list()).toEqual({
+      factories: [{ projectId: identity.projectId, enabled: false }],
+    });
+  });
+});

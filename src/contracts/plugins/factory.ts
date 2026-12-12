@@ -264,6 +264,24 @@ export const factorySchema = z.strictObject({
 });
 export type Factory = z.infer<typeof factorySchema>;
 
+/** Saved Factories the Factory page lists at most, one per known project. */
+export const ALL_FACTORIES_LIMIT = 10_000;
+
+/** One project's Factory in the list of every project's Factory. */
+const factoryOverviewSchema = z.strictObject({
+  projectId: z.string().uuid(),
+  enabled: z.boolean(),
+  lastStartedAt: z.string().max(40).optional(),
+  /** Tasks in each Factory column, in `FACTORY_COLUMNS` order; only while the Factory is on. */
+  counts: z.array(counter).length(FACTORY_COLUMNS.length).optional(),
+});
+
+/** Every known project whose Factory was saved. A project that is not listed has its Factory off. */
+export const allFactoriesSchema = z.strictObject({
+  factories: z.array(factoryOverviewSchema).max(ALL_FACTORIES_LIMIT),
+});
+export type AllFactories = z.infer<typeof allFactoriesSchema>;
+
 export const FACTORY_PLUGIN = {
   id: "factory",
   label: "Factory",
@@ -285,7 +303,7 @@ export const FACTORY_PLUGIN = {
     purpose:
       "Build a project's approved specs unattended. It adds six board columns. Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
-      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
+      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; a table lists every project's Factory, on or off, with its tasks in each Factory column and its last build; choose a project's row, then Turn on, Turn off or Save settings below the table; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:

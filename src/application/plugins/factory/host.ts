@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
+  ALL_FACTORIES_LIMIT,
+  type AllFactories,
+  type AllFactoriesRequest,
   FACTORY_BRANCH_PREFIX,
   FACTORY_COLUMN_IDS,
   FACTORY_COLUMNS,
@@ -107,6 +110,38 @@ export class HostFactory {
   get(request: FactoryIdentity): Factory {
     this.ports.assertDatabase(request.databaseEpoch);
     return this.read(this.ports.project(request));
+  }
+
+  /**
+   * Every known project's saved Factory, by stored ID. A Factory that is on also counts the tasks
+   * in each of its columns; one that is off holds no columns of its own.
+   */
+  listAll(request: AllFactoriesRequest): AllFactories {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    const tasks = this.tasks();
+    const factories = this.factory()
+      .saved()
+      .flatMap(({ project, enabled, lastStartedAt }) => {
+        const projectId = known.get(project);
+        if (!projectId) return [];
+        const statuses = enabled ? tasks.projectTasks(project).map((task) => task.status) : [];
+        return [
+          {
+            projectId,
+            enabled,
+            ...(lastStartedAt ? { lastStartedAt } : {}),
+            ...(enabled
+              ? {
+                  counts: FACTORY_COLUMN_IDS.map(
+                    (column) => statuses.filter((status) => status === column).length,
+                  ),
+                }
+              : {}),
+          },
+        ];
+      });
+    return { factories: factories.slice(0, ALL_FACTORIES_LIMIT) };
   }
 
   setEnabled(request: SetFactoryEnabled): Promise<Factory> {

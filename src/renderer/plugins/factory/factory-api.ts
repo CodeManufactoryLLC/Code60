@@ -1,4 +1,6 @@
 import type {
+  AllFactories,
+  AllFactoriesRequest,
   ApplicationClient,
   Factory,
   FactoryIdentity,
@@ -11,6 +13,8 @@ import type {
 /** The Factory plugin's methods, as its page and the Projects page call them. */
 export interface FactoryApi {
   get(request: FactoryIdentity): Promise<Factory>;
+  /** Every known project whose Factory was saved; the rest are off. */
+  listAll(request: AllFactoriesRequest): Promise<AllFactories>;
   setEnabled(request: SetFactoryEnabled): Promise<Factory>;
   saveSettings(request: SaveFactorySettings): Promise<Factory>;
   /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */
@@ -25,6 +29,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
   if (!api) {
     api = {
       get: (request) => client.pluginCall("factory", "get", request),
+      listAll: (request) => client.pluginCall("factory", "listAll", request),
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
       startSpec: (request) => client.pluginCall("factory", "startSpec", request),
