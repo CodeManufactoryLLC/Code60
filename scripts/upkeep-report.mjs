@@ -561,8 +561,10 @@ export async function collectRows(context, pins) {
   return groups.flat().sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 }
 
+/** A Markdown table cell: backslashes first, so an escaped pipe cannot be undone by the input. */
 const cell = (value) =>
   String(value ?? "")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .replace(/\s+/g, " ")
     .trim();

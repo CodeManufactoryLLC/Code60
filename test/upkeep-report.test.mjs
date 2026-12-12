@@ -266,7 +266,7 @@ describe("upkeep report", () => {
         {
           status: "attention",
           area: "A",
-          item: "x|y",
+          item: "x|y\\",
           pinned: "1",
           latest: "2",
           note: "two\nlines",
@@ -279,7 +279,7 @@ describe("upkeep report", () => {
     expect(text).toContain(
       "**1 need attention, 0 have an update, 0 could not be checked, 1 are current.**",
     );
-    expect(text).toContain("| Needs attention | A | x\\|y | 1 | 2 | two lines |");
+    expect(text).toContain("| Needs attention | A | x\\|y\\\\ | 1 | 2 | two lines |");
   });
 
   it("reads the real pins from the code that defines them", async () => {
