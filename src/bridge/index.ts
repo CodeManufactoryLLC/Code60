@@ -238,6 +238,7 @@ export {
   assembleOperatingContract,
   availableCommands,
   BUILTIN_COMMANDS,
+  BUNDLED_MCP_PACKAGES,
   CHAT_TITLE_GUARDRAIL,
   CODE60_COPYRIGHT,
   COMMAND_LIMIT,

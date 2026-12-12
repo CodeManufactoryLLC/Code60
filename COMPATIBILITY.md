@@ -73,7 +73,7 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 
 ### Planned desktop targets
 
-Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop/desktop-distribution.md)). The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.5.0` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
+Code60 is being converted to Electron desktop apps ([`KB-ARCH-011`](knowledge/architecture/decisions/desktop/desktop-distribution.md)). The targets below are planned. Unsigned packages for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64 are built by [`desktop.yml`](.github/workflows/desktop.yml) with Electron `45.6.1` and a bundled Node `24.22.0` ([desktop packages](knowledge/operations/distribution/desktop.md)); none is released, so none has a support tier. macOS on Intel is not planned; the table above remains the statement of what is supported today. Each target joins that table, at the tier its CI evidence backs, in the pull request that adds the evidence.
 
 | Planned target | Package | Supported today |
 |---|---|---|
@@ -125,7 +125,7 @@ Keeping this page current is required by section 7 of [CONSTITUTION.md](CONSTITU
 
 Change the code first, then this page, in the same pull request:
 
-1. Protocol versions, ACP adapter pins and tested plugin tools: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
+1. Protocol versions, ACP adapter pins, bundled MCP servers (repeated in [`mcp.default.json`](mcp.default.json)) and tested plugin tools: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
 2. Provider release pins: [`src/application/provider-artifacts.ts`](src/application/provider-artifacts.ts). Update each integrity hash together with its version.
 3. Docker base image: [`docker/Dockerfile`](docker/Dockerfile).
 4. Run `npm run generate:capabilities && npm run kb:check`, then `npm run check`.
