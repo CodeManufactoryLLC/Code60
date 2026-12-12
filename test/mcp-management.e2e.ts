@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import type { McpConfigurationStore as StoreType } from "../src/application/index.js";
+import { BUNDLED_MCP_PACKAGES } from "../src/contracts/compatibility.js";
 import { openMcpServers } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 
@@ -110,7 +111,7 @@ test("MCP management: user scope, templates, pasted review, HTTP edits, cancella
     form = page.getByRole("dialog", { name: /Add MCP server/ });
     await form.getByLabel("Starting definition", { exact: true }).selectOption("playwright");
     await expect(form.getByLabel("Argument 2", { exact: true })).toHaveValue(
-      "@playwright/mcp@0.0.84",
+      BUNDLED_MCP_PACKAGES.playwright,
     );
     await page.keyboard.press("Escape");
     await expect(form).toHaveCount(0);

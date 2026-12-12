@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   type BrowserMode,
+  BUNDLED_MCP_PACKAGES,
   isAllowedBrowserTool,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
@@ -19,10 +20,9 @@ import {
 
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TOOLS = 128;
-const PLAYWRIGHT_MCP_PACKAGE = "@playwright/mcp@0.0.84";
 export const browserArguments = (mode: BrowserMode): string[] => [
   "-y",
-  PLAYWRIGHT_MCP_PACKAGE,
+  BUNDLED_MCP_PACKAGES.playwright,
   ...(mode === "existing-browser"
     ? ["--extension"]
     : ["--isolated", ...(mode === "headless" ? ["--headless"] : [])]),
