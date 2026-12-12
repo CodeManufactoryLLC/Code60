@@ -9,7 +9,7 @@
  */
 
 /** What a surface is (VER-1.2.1). */
-export type VersionedSurfaceKind =
+type VersionedSurfaceKind =
   | "release"
   | "wire"
   | "store"
@@ -24,7 +24,7 @@ export type VersionedSurfaceKind =
  * (a cache key; any change rebuilds), `pinned` (a third party's release), `fingerprint` (a content
  * hash), `stable-id` (ids saved data refers to), or `none` (not versioned yet; see `gap`).
  */
-export type VersionedSurfaceScheme =
+type VersionedSurfaceScheme =
   | "semver"
   | "equal"
   | "range"
@@ -36,7 +36,7 @@ export type VersionedSurfaceScheme =
   | "none";
 
 /** A repository file and a piece of text in it that locates the version. */
-export interface VersionSource {
+interface VersionSource {
   readonly file: string;
   readonly marker: string;
 }
