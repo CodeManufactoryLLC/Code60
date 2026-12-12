@@ -1121,6 +1121,8 @@ export class ApplicationHost {
     this.poller = new ScopedPoller(
       (key) => this.polling.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),
+      undefined,
+      () => this.polling.projectPollOwners(),
     );
     this.polling = new HostPolling({
       deps: this.deps,

@@ -436,7 +436,10 @@ export interface PollState {
 }
 export interface Polling {
   paused: boolean;
+  /** One source per key: the shared sources, and the project sources of the project a request names. */
   sources: PollState[];
+  /** The project sources of every loaded project, each scoped to its project's instance ID. */
+  projects?: PollState[];
 }
 export interface PollVisibility {
   visible: boolean;

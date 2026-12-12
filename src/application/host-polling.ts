@@ -118,7 +118,15 @@ export class HostPolling {
       };
     }
     // Polling follows the views: the project shown and every project a view watches.
-    const owner = this.ports.projects.scopeOrSelected;
+    return this.projectPollOwner(this.ports.projects.scopeOrSelected);
+  }
+
+  /** Every loaded project's poll owner, for the snapshot's per-project sources. */
+  projectPollOwners(): PollOwner[] {
+    return this.ports.projects.all().map((owner) => this.projectPollOwner(owner));
+  }
+
+  private projectPollOwner(owner: ProjectOwner): PollOwner {
     return {
       scope: { kind: "target", id: owner.id },
       keys: ["history", "worktrees", "files"],

@@ -5,7 +5,8 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
 import type { Command } from "./overlays.js";
-import { labels as pollLabels } from "./polling.js";
+import { pollSourceIdentity } from "./poll-identity.js";
+import { findPollSource, labels as pollLabels } from "./polling.js";
 import { findSessionRun } from "./session-presentation.js";
 import { updateTabs } from "./tabs.js";
 import { findWorktree } from "./worktrees.js";
@@ -54,7 +55,7 @@ export function AppMenus({
     worktreeMenu?.workspace === (scope.database ?? "")
       ? findWorktree(state, worktreeMenu.id)
       : undefined;
-  const menuSource = snapshot?.polling.sources.find((source) => source.key === pollMenu?.id);
+  const menuSource = findPollSource(snapshot?.polling, pollMenu?.id);
   const [confirmStop, setConfirmStop] = useState<{ label: string; run(): void }>();
 
   return (
@@ -127,10 +128,7 @@ export function AppMenus({
                   : "Open a project to poll this source",
                 run: () =>
                   void attempt(() =>
-                    api.poll([menuSource.key], {
-                      projectId: snapshot?.projectId ?? undefined,
-                      databaseEpoch: snapshot?.databaseEpoch,
-                    }),
+                    api.poll([menuSource.key], pollSourceIdentity(menuSource, snapshot)),
                   ),
               },
             ],

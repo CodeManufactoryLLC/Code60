@@ -59,7 +59,7 @@ import {
   specsApi,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
-import { PollingControls, PollingPage } from "./polling.js";
+import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
@@ -177,6 +177,9 @@ export function AppPages(props: AppPagesProps) {
   // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // Polling lists the shared sources and every loaded project's own sources.
+  const [pollingFilter, setPollingFilter] = useState(ALL_PROJECTS);
+  const polling = useMemo(() => pollingView(snapshot, pollingFilter), [snapshot, pollingFilter]);
   // Events and Messages list the history of every loaded project, and Relay's, with one filter.
   const [historyFilter, setHistoryFilter] = useState(ALL_PROJECTS);
   const history = useMemo(() => historyView(state, historyFilter), [state, historyFilter]);
@@ -715,9 +718,10 @@ export function AppPages(props: AppPagesProps) {
       <>
         {snapshot && (
           <PollingPage
-            key={scope.viewKey}
+            key={databaseKey}
             workspace={database ?? "none"}
-            polling={snapshot.polling}
+            view={polling}
+            onFilter={setPollingFilter}
             chartTickMs={chartTickMs}
             visible={tabs.active === "polling"}
             lines={lines}

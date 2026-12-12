@@ -336,3 +336,45 @@ test("browser: Events and Messages filter every known project's history", async 
     await fixture.close();
   }
 });
+
+test("browser: Polling lists every loaded project's own sources", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["poll-one", "poll-two"]) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo, { recursive: true });
+      await writeFile(join(repo, "README.md"), `# ${name}\n`);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "poll-one");
+    await openProject(page, fixture.directory, "poll-two");
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Open Polling", exact: true }).click();
+
+    const table = page
+      .getByRole("main", { name: "Polling monitor", exact: true })
+      .getByRole("table");
+    const history = (project: string) =>
+      table.getByRole("row").filter({ hasText: "Run history" }).filter({ hasText: project });
+    // Each loaded project's run history, named by its project, beside the shared sources.
+    await expect(history("poll-one")).toHaveCount(1);
+    await expect(history("poll-two")).toHaveCount(1);
+    await expect(table.getByRole("row").filter({ hasText: "Agent config" })).toHaveCount(1);
+    await page
+      .getByRole("tabpanel", { name: "Polling", exact: true })
+      .getByLabel("Project", { exact: true })
+      .selectOption({ label: "poll-two" });
+    await expect(history("poll-one")).toHaveCount(0);
+    await expect(history("poll-two")).toHaveCount(1);
+    await expect(table.getByRole("row").filter({ hasText: "Agent config" })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
