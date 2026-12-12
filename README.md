@@ -201,7 +201,7 @@ Development from source does not require Docker. On Windows, run the same comman
 
 </details>
 
-Before contributing, read [AGENTS.md](AGENTS.md) and [CONSTITUTION.md](CONSTITUTION.md). They cover worktrees, branching, testing standards and the guardrails every change must keep.
+New here? [CONTRIBUTING.md](CONTRIBUTING.md) covers reporting problems, finding something to work on and sending a pull request. Coding agents follow [AGENTS.md](AGENTS.md).
 
 ## Documentation
 
