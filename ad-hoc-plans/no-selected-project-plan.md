@@ -17,7 +17,8 @@ from the latest `origin/main` in its own worktree, and must pass `npm run check:
   selected-project snapshot fields are gone, and `test/no-selected-project.test.ts` guards
   against their return.
 - "Close Project" and "Remove Project" are now **Stop project work** and **Forget** in the
-  New chat dialog, their confirmations, the capability text and the FAQ.
+  New chat dialog, their confirmations, the capability text and the FAQ. Commands no longer
+  say "recent projects".
 
 Remaining:
 
@@ -26,8 +27,9 @@ Remaining:
   `SEC-4.5.6` and `SEC-4.5.8` amendments in `KB-ARCH-020` section 2.7 wait for that change;
   `SECURITY.md` describes today's behavior.
 - The Configurations page was not changed; its table has no project column.
-- Commands still group stored projects as "Recent projects" (Open recent, Remove from
-  recent, Clear recent projects), and controls that add a folder still say "Open Project".
+- Controls that add a folder still say "Open Project". Commands list stored projects as
+  Open project, Forget project and Forget all projects; Forget project there deletes the
+  stored project without the confirmation and stop that Forget in the New chat dialog has.
 - The running-app check under Verification has no recorded result.
 - Both open questions below.
 

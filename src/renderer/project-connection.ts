@@ -167,7 +167,7 @@ export function useProjectConnection({
     void attempt(
       reported(async () => {
         await api.removeProject(path);
-        notify(`Removed ${pathLabel(path)} from recent projects.`);
+        notify(`Forgot ${pathLabel(path)}.`);
       }),
       databaseCurrent(),
     );
@@ -177,7 +177,7 @@ export function useProjectConnection({
     if (busy || !database) return;
     void attempt(
       reported(async () => {
-        if (await api.clearProjects()) notify("Cleared recent projects.");
+        if (await api.clearProjects()) notify("Forgot all projects.");
       }),
       databaseCurrent(),
     );

@@ -78,18 +78,18 @@ describe("appCommands project and database commands", () => {
       disabled: true,
       reason: "Connect to a database first",
     });
-    expect(commands.some((command) => command.group === "Recent projects")).toBe(false);
+    expect(commands.some((command) => command.group === "Projects")).toBe(false);
   });
 
-  it("lists recent projects newest first with open, remove and clear", () => {
+  it("lists stored projects newest first with open, forget and forget all", () => {
     const { commands, connection, find } = makeContext({ knownProjects: recent });
-    const group = commands.filter((command) => command.group === "Recent projects");
+    const group = commands.filter((command) => command.group === "Projects");
     expect(group.map((command) => command.label)).toEqual([
-      "Open recent: api",
-      "Remove from recent: api",
-      "Open recent: web app",
-      "Remove from recent: web app",
-      "Clear recent projects",
+      "Open project: api",
+      "Forget project: api",
+      "Open project: web app",
+      "Forget project: web app",
+      "Forget all projects",
     ]);
     expect(find("recent-open-1")).toMatchObject({ hint: "/work/web app", icon: "folder" });
     find("recent-open-1")?.run();
@@ -101,9 +101,9 @@ describe("appCommands project and database commands", () => {
     expect(connection.clearRecentProjects).toHaveBeenCalledOnce();
   });
 
-  it("has no recent group without recent projects", () => {
+  it("has no Projects group without stored projects", () => {
     const { commands } = makeContext({ knownProjects: [] });
-    expect(commands.some((command) => command.group === "Recent projects")).toBe(false);
+    expect(commands.some((command) => command.group === "Projects")).toBe(false);
   });
 
   it("offers Open database and New database directly", () => {
