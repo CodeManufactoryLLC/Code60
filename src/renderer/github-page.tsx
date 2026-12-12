@@ -60,6 +60,7 @@ import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 /** A change to one listed item that the user finishes or confirms in a dialog. */
 export type GithubItemDialog =
@@ -924,6 +925,12 @@ export function GithubContent({
         />
       )}
       {state && !stored && <TokenForm formId={pageForm} view={view} button onConnect={onConnect} />}
+      {state && !stored && (
+        <SharingNotice>
+          Code60 reads your pull requests, issues and checks from GitHub and sends it the comments
+          and changes you make. Disconnect any time from Actions on this page.
+        </SharingNotice>
+      )}
       {state && stored && (
         <>
           <EntityMetadataCard

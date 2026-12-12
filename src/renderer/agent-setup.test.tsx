@@ -287,7 +287,7 @@ it("keeps signing in again on its provider, with sign-in and Retry but no provid
     />,
   );
   expect(html).toContain("Signing in to:");
-  expect(html).not.toContain("agent-setup-sharing");
+  expect(html).not.toContain("sharing-notice");
   expect(html).toMatch(/role="alert"[\s\S]*Provider sign-in did not complete/);
   expect(html).toContain(">Sign in to Claude</button>");
   expect(html).toContain(">Retry</button>");
@@ -313,14 +313,14 @@ it("keeps signing in again on its provider, with sign-in and Retry but no provid
 
 it("tells the user what a provider receives before they choose one, and how to withdraw", () => {
   const html = render("select");
-  const notice = html.match(/<p id="([^"]+)" class="agent-setup-sharing">([\s\S]*?)<\/p>/);
+  const notice = html.match(/<p id="([^"]+)" class="sharing-notice">([\s\S]*?)<\/p>/);
   expect(notice).not.toBeNull();
   const [, id, text] = notice ?? [];
   expect(html).toContain(`aria-describedby="${id}"`);
   expect(text).toContain("Your prompts, code and files go to the provider you choose.");
   expect(text).toContain("Disconnect it any time in Integrations → Providers.");
   expect(text).toContain(
-    'href="https://github.com/CodeManufactoryLLC/code60/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer"',
+    'href="https://github.com/CodeManufactoryLLC/Code60/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer"',
   );
   expect(text).not.toMatch(/[—·]/);
 });
@@ -334,6 +334,6 @@ it("keeps the sharing notice on the add-provider choice but not once a provider 
       onClose={() => {}}
     />,
   );
-  expect(add).toContain("agent-setup-sharing");
-  expect(render("connecting", true)).not.toContain("agent-setup-sharing");
+  expect(add).toContain("sharing-notice");
+  expect(render("connecting", true)).not.toContain("sharing-notice");
 });
