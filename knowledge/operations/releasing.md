@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases.
-updated: 2026-12-03
+updated: 2026-12-12
 code_refs:
   - .github/workflows/release.yml
   - scripts/release/common.mjs
@@ -22,6 +22,7 @@ related:
   - KB-OPS-012
   - KB-OPS-016
   - KB-GOV-004
+  - KB-GOV-006
 tags:
   - release
   - distribution
@@ -87,4 +88,4 @@ The release's installers come from the Desktop packages run (`desktop.yml`, L2 i
 
 1. Wait until that run has passed on every target. Desktop packages cancels an unfinished run on `main` when the next merge lands. If that happens to the release commit's run, rerun its failed jobs (`gh run rerun <id> --failed`) only while no other Desktop packages run is in progress on `main`, because the rerun cancels that newer run.
 2. Dispatch `.github/workflows/attach-desktop.yml` from `main` with the tag. It finds the accepted run (a push or nightly run, never one started by hand), downloads its five installers, and attaches them with `SHA256SUMS` to a draft release. If no release exists it creates the draft with the install section and checksum table. It refuses a published release, a draft for another commit, and a run older than the 7-day artifact retention.
-3. Write the changes since the previous release and the Docker Hub section into the draft, then publish it as a pre-release while Code60 is in alpha.
+3. Write the changes since the previous release, a Compatibility section listing every `VERSIONED_SURFACES` entry whose version changed and whether it breaks (`VER-2.1.5` in [Versioning Standards](../governance/versioning-standards.md)), and the Docker Hub section into the draft, then publish it as a pre-release while Code60 is in alpha.
