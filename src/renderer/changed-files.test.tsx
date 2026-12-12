@@ -1,6 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
-import type { Review, ReviewFile, ReviewRead, ReviewSummary } from "../bridge/index.js";
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ApplicationClient,
+  Review,
+  ReviewFile,
+  ReviewRead,
+  ReviewSummary,
+} from "../bridge/index.js";
 import {
   type ChangedFileRow,
   ChangedFilesStore,
@@ -8,10 +14,13 @@ import {
   changedFileLabel,
   changedFileRows,
   changeSources,
+  changesReviews,
   changeTotals,
   pathParts,
+  useChangesReviews,
 } from "./changed-files.js";
-import { ChangedFileList } from "./changed-files-view.js";
+import { ChangedFileList, ChangedFiles } from "./changed-files-view.js";
+import { ChangesTag } from "./changes-tag.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const file = (runId: string, path: string, counts?: [number, number]): ReviewFile => ({
@@ -288,4 +297,116 @@ it("keeps one store per retained session panel and disposes the rest", () => {
   second.sync("/project", sources);
   stores.get("chat-c").sync("/project", sources);
   expect(readReview).not.toHaveBeenCalled();
+});
+
+/** Renders the ids `useChangesReviews` returns, so the hook runs inside a component. */
+function ChangesIds({
+  reviews,
+  chat,
+  workerId,
+}: {
+  reviews: readonly ReviewSummary[];
+  chat: Parameters<typeof changesReviews>[1];
+  workerId?: string;
+}) {
+  return (
+    <>
+      {useChangesReviews(reviews, chat, workerId)
+        .map((value) => value.id)
+        .join(",")}
+    </>
+  );
+}
+
+describe("conversation scope", () => {
+  // Chat A owns its own review and a worker it dispatched; chat B owns one review; one review
+  // lost its chat. Each touches different files.
+  const owned = (n: number, chatId: string | null, files: ReviewFile[]): Review => ({
+    ...review(n, `Task ${n}`, files),
+    chatId,
+  });
+  const reviews = [
+    owned(1, "chat-a", [file("orchestrator-a", "src/a.ts", [10, 2])]),
+    owned(2, "chat-a", [file("worker-a", "src/worker.ts", [5, 1])]),
+    owned(3, "chat-b", [file("orchestrator-b", "src/b.ts", [1, 7])]),
+    owned(4, null, [file("worker-b", "src/orphan.ts", [100, 100])]),
+  ];
+  const all = reviews.map((value) => summary(value));
+  const chatA = { kind: "project", run: { id: "chat-a" } };
+  const chatB = { kind: "project", run: { id: "chat-b" } };
+  async function loaded() {
+    const store = new ChangedFilesStore({
+      readReview: async (request: ReviewRead) =>
+        reviews.find((value) => value.id === request.reviewId) as Review,
+    });
+    store.sync("/project", changeSources(all));
+    await vi.waitFor(() =>
+      expect([...store.snapshot().entries.values()].filter((e) => "review" in e)).toHaveLength(4),
+    );
+    return store;
+  }
+  const tag = (store: ChangedFilesStore, scoped: readonly ReviewSummary[]) =>
+    renderToStaticMarkup(
+      <ChangesTag store={store} reviews={scoped} project="/project" active onOpen={() => {}} />,
+    );
+  const tab = (store: ChangedFilesStore, scoped: readonly ReviewSummary[]) =>
+    renderToStaticMarkup(
+      <ChangedFiles
+        api={{} as ApplicationClient}
+        store={store}
+        reviews={scoped}
+        project="/project"
+        active
+      />,
+    );
+  const paths = (html: string) =>
+    [...html.matchAll(/class="changed-file-path" title="([^"]+)"/g)].map((match) => match[1]);
+
+  it("shows each chat only its own files and line totals", async () => {
+    const store = await loaded();
+    expect(tag(store, changesReviews(all, chatA, undefined))).toContain(
+      'aria-label="View changes: 2 files, 15 lines added, 3 lines removed"',
+    );
+    expect(tag(store, changesReviews(all, chatB, undefined))).toContain(
+      'aria-label="View changes: 1 file, 1 line added, 7 lines removed"',
+    );
+  });
+
+  it("keeps the changes tag and the Changes tab in agreement within a chat", async () => {
+    const store = await loaded();
+    const scopedA = changesReviews(all, chatA, undefined);
+    expect(tag(store, scopedA)).toContain(">2 files</span>");
+    expect(paths(tab(store, scopedA))).toEqual(["src/a.ts", "src/worker.ts"]);
+    const scopedB = changesReviews(all, chatB, undefined);
+    expect(tag(store, scopedB)).toContain(">1 file</span>");
+    expect(paths(tab(store, scopedB))).toEqual(["src/b.ts"]);
+  });
+
+  it("counts a dispatched worker's review only in the chat that owns it", () => {
+    expect(changesReviews(all, chatA, undefined).map((value) => value.id)).toContain(id(2));
+    expect(changesReviews(all, chatB, undefined).map((value) => value.id)).not.toContain(id(2));
+  });
+
+  it("shows a review without an owning chat in no chat", async () => {
+    const store = await loaded();
+    for (const chat of [chatA, chatB, { run: null }, undefined]) {
+      const scoped = changesReviews(all, chat, undefined);
+      expect(scoped.map((value) => value.id)).not.toContain(id(4));
+      expect(paths(tab(store, scoped))).not.toContain("src/orphan.ts");
+    }
+    expect(changesReviews(all, { run: null }, undefined)).toEqual([]);
+  });
+
+  it("scopes the workspace's list through the hook", () => {
+    expect(renderToStaticMarkup(<ChangesIds reviews={all} chat={chatB} />)).toBe(id(3));
+    expect(renderToStaticMarkup(<ChangesIds reviews={all} chat={{ run: null }} />)).toBe("");
+    expect(
+      renderToStaticMarkup(<ChangesIds reviews={all} chat={chatA} workerId="worker-a" />),
+    ).toBe(all.map((value) => value.id).join(","));
+  });
+
+  it("leaves worker and relay views with the whole list", () => {
+    expect(changesReviews(all, chatA, "worker-a")).toBe(all);
+    expect(changesReviews(all, { kind: "relay", run: { id: "chat-a" } }, undefined)).toBe(all);
+  });
 });

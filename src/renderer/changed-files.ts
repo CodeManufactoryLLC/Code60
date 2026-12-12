@@ -29,6 +29,37 @@ export interface ChangedFileRow {
 }
 
 /**
+ * The reviews the Changes tab and the changes tag count. A project chat counts only the reviews
+ * it owns (`chatId` is the chat's first run, kept across resumes and app restarts), so workers it
+ * dispatched count here and nowhere else, and a review with no owning chat counts in no chat.
+ * Worker and relay views keep the project's whole list.
+ */
+export function changesReviews<T extends Pick<ReviewSummary, "chatId">>(
+  reviews: readonly T[],
+  chat: { kind?: string | undefined; run?: { id: string } | null | undefined } | undefined,
+  workerId: string | undefined,
+): readonly T[] {
+  if (workerId || chat?.kind === "relay") return reviews;
+  const chatId = chat?.run?.id;
+  return chatId ? reviews.filter((review) => review.chatId === chatId) : [];
+}
+
+type ChangesChat = Parameters<typeof changesReviews>[1];
+/** `changesReviews`, kept stable while the reviews and the chat's identity are unchanged. */
+export function useChangesReviews(
+  reviews: readonly ReviewSummary[],
+  chat: ChangesChat,
+  workerId: string | undefined,
+): readonly ReviewSummary[] {
+  const kind = chat?.kind;
+  const id = chat?.run?.id;
+  return useMemo(
+    () => changesReviews(reviews, { kind, run: id ? { id } : null }, workerId),
+    [reviews, kind, id, workerId],
+  );
+}
+
+/**
  * Each review's latest revision already holds that task's whole diff from its base, so older
  * revisions would only repeat the same files. Revisions are immutable, so the key never goes stale.
  */

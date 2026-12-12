@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Surface as Card } from "./carbon/surfaces.js";
-import { ChangedFilesStores } from "./changed-files.js";
+import { ChangedFilesStores, useChangesReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
@@ -137,6 +137,9 @@ export function ChatWorkspace({
   const recallSource = selectedRecallSource(state, workerId, transcripts, scope.viewKey);
   const terminalSource = selectedTerminalSource(state, workerId);
   const reviewSummaries = snapshot?.reviews ?? [];
+  // The changes tag and the Changes tab count only the open conversation's reviews; revision
+  // cards and tabs keep the whole list, since a chat can link another chat's review.
+  const conversationChanges = useChangesReviews(reviewSummaries, snapshot?.chat, workerId);
   const retainedPanelIds = project.retainedScopes.flatMap((owner) =>
     [...owner.panels.values()].map((panel) => panel.identity),
   );
@@ -309,6 +312,7 @@ export function ChatWorkspace({
               chat?.kind !== "relay" && !workerId && isSelectedConversation(chat, snapshot?.chat)
                 ? {
                     store: changedFiles,
+                    reviews: conversationChanges,
                     project: directory ?? "",
                     onOpen: () => openChanges(fileAction, setExplorerOpen),
                   }
@@ -369,6 +373,7 @@ export function ChatWorkspace({
             recallSource={recallSource}
             terminalSource={terminalSource}
             reviews={reviewSummaries}
+            changesReviews={conversationChanges}
             project={directory ?? ""}
             targetLabel={
               project.explicitProjectFiles && snapshot?.chat.kind === "relay"

@@ -824,6 +824,7 @@ describe("orchestration chat contract", () => {
       const onOpen = vi.fn();
       const html = render("idle", [], [], [], summaries, "/db", 1, {}, {}, false, {
         store,
+        reviews: summaries,
         project: "/project",
         onOpen,
       });
@@ -842,7 +843,7 @@ describe("orchestration chat contract", () => {
 
     it("is hidden with no changed files and in Relay", async () => {
       const store = await loaded();
-      const changes = { store, project: "/project", onOpen: () => {} };
+      const changes = { store, reviews: summaries, project: "/project", onOpen: () => {} };
       const empty = new ChangedFilesStore({ readReview: async () => review });
       expect(
         render("idle", [], [], [], [], "/db", 1, {}, {}, false, { ...changes, store: empty }),
@@ -862,6 +863,15 @@ describe("orchestration chat contract", () => {
           changes,
         ),
       ).not.toContain("chat-changes-tag");
+    });
+
+    it("counts the conversation's reviews, not every review the page is given", async () => {
+      const store = await loaded();
+      const changes = { store, reviews: [], project: "/project", onOpen: () => {} };
+      // The page still gets the project's reviews for its revision cards.
+      expect(render("idle", [], [], [], summaries, "/db", 1, {}, {}, false, changes)).not.toContain(
+        "chat-changes-tag",
+      );
     });
   });
 });
