@@ -433,16 +433,18 @@ describe("browser capability catalog", () => {
     expect(projects).toMatchObject({
       prerequisite: "database",
       access: expect.stringContaining(
-        "Chat History → New chat (Open Project Folder, New Session, Close Project, Remove Project)",
+        "Chat History → New chat (Open Project Folder, New Session, Stop project work, Forget)",
       ),
       confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(
         "Archiving the last displayed project chat returns to Relay without creating a replacement",
       ),
     });
-    expect(projects?.limitations).toContain("invokes Stop Folder");
+    expect(projects?.limitations).toContain(
+      "Stop project work stops project work and Relay workers",
+    );
     expect(projects?.limitations).toContain("keeps the project open");
-    expect(projects?.confirmation).toContain("Stop folder confirmation");
+    expect(projects?.confirmation).toContain("Stop project work confirmation");
     expect(projects?.limitations).toContain(
       "listed in Carbon's Chat History panel beside the navigation sidebar",
     );

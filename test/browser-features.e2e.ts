@@ -2912,28 +2912,26 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       projectMenu.locator('cds-aichat-history-panel-item[name="Chat 2"]'),
     ).toHaveAttribute("selected", "");
 
-    // Close Project triggers the Stop folder confirmation dialog from New chat modal.
+    // Stop project work asks for its confirmation from the New chat modal.
     const newChat = await openNewChatModal(page);
     await newChat
-      .getByRole("button", { name: `Close Project ${projectName}`, exact: true })
+      .getByRole("button", { name: `Stop project work in ${projectName}`, exact: true })
       .click();
-    const confirmDialog = page.getByRole("dialog", { name: /Stop/ });
+    const confirmDialog = page.getByRole("dialog", { name: "Stop project work?", exact: true });
     await expect(confirmDialog).toBeVisible();
     await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmDialog).toBeHidden();
 
-    // Remove Project asks for its own confirmation; cancelling keeps the project listed.
+    // Forget asks for its own confirmation; cancelling keeps the project listed.
     const removeChat = await openNewChatModal(page);
-    await removeChat
-      .getByRole("button", { name: `Remove Project ${projectName}`, exact: true })
-      .click();
-    const removeDialog = page.getByRole("dialog", { name: "Remove project?" });
+    await removeChat.getByRole("button", { name: `Forget ${projectName}`, exact: true }).click();
+    const removeDialog = page.getByRole("dialog", { name: "Forget project?" });
     await expect(removeDialog).toBeVisible();
     await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(removeDialog).toBeHidden();
     await expect(
       (await openNewChatModal(page)).getByRole("button", {
-        name: `Remove Project ${projectName}`,
+        name: `Forget ${projectName}`,
         exact: true,
       }),
     ).toBeVisible();
