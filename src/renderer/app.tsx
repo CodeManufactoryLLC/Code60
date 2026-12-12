@@ -479,10 +479,15 @@ export function App({
     setRequestedWorkflow({ draft, created, project, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
-  const openPage = (page: RenderedPageId) => {
+  const openPageNow = (page: RenderedPageId) => {
     if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
     else notify("Connect to a database first.", "error");
   };
+  // Hidden pages read this from context. A new function on each render would re-render every one
+  // of them on every snapshot, past the boundary that otherwise lets a hidden page skip rendering.
+  const latestOpenPage = useRef(openPageNow);
+  latestOpenPage.current = openPageNow;
+  const openPage = useCallback((page: RenderedPageId) => latestOpenPage.current(page), []);
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;

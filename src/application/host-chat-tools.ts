@@ -38,7 +38,7 @@ import {
   TaskLoop,
   type Workspace,
 } from "../core/index.js";
-import { diagnosticMessage } from "../platform/index.js";
+import { diagnosticMessage, samePath } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
@@ -152,12 +152,7 @@ export interface HostChatToolsPorts {
   assertCapacity(session: ChatSession, ownReservation?: number): Promise<void>;
   liveView(id: string): RunView | undefined;
   liveBatch(id: string): Orchestrator | undefined;
-  /** The conversation's working tree, created on first use. */
-  chatIntegration(
-    session: ChatSession,
-    store: ReviewStore,
-    workspace: Workspace,
-  ): Promise<TaskLoop | undefined>;
+  taskLoop(store: ReviewStore): TaskLoop | undefined;
   /** Saved events of a run merged with the live window. */
   mergedEvents(
     workspace: Workspace,
@@ -644,7 +639,6 @@ export class HostChatTools {
           const workspace = this.ports.projects.current.state.workspace;
           return {
             project: workspace?.dir ?? null,
-            worktree: session.integration?.path ?? null,
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
             gitReadiness: workspace ? await this.ports.git.checkProjectGit(workspace.dir) : null,
@@ -871,7 +865,11 @@ export class HostChatTools {
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
-              const id = request.reviewId ?? session.reviewTask?.reviewId;
+              const exploratory = request.exploratory === true;
+              // An exploratory worker starts a review of its own unless it names an exploratory one,
+              // so it never joins, or holds back, the merge of the request's other workers.
+              const id =
+                request.reviewId ?? (exploratory ? undefined : session.reviewTask?.reviewId);
               if (id) {
                 review = reviewStore.get(id);
                 if (!session.writableReviews.has(id))
@@ -880,41 +878,43 @@ export class HostChatTools {
                   );
                 if (review.chatId !== session.chat?.runs()[0]?.id)
                   throw new Error("This review belongs to another conversation");
+                if ((review.exploratory === true) !== exploratory)
+                  throw new Error(
+                    exploratory
+                      ? "This review is merged into the project. Omit reviewId to start an exploratory worker."
+                      : "This review is exploratory. Pass exploratory: true to add a worker to it.",
+                  );
               } else {
                 review = await reviewStore.create(
                   session.chat?.runs()[0]?.id ?? null,
                   session.reviewTask?.turn ?? 0,
                   session.reviewTask?.title ?? request.prompt,
+                  undefined,
+                  exploratory,
                 );
                 session.writableReviews.add(review.id);
               }
-              session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
+              if (!exploratory)
+                session.reviewTask = {
+                  title: review.title,
+                  turn: review.turn,
+                  reviewId: review.id,
+                };
               const task = session.tasks.find((task) => task.id === session.taskId);
               if (task) {
                 task.reviewId = review.id;
                 await this.ports.saveChat(session);
               }
             }
-            const loop =
-              reviewStore && review
-                ? await this.ports.chatIntegration(session, reviewStore, workspace)
-                : undefined;
-            const integration = session.integration;
-            if (
-              reviewStore &&
-              review &&
-              loop &&
-              integration &&
-              review.integration?.id !== integration.id
-            )
-              review = await reviewStore.mutate(review.id, (review) => {
-                review.integration = { id: integration.id, path: integration.path };
-              });
-            // Capture between integrations, so the snapshot never sees a half-written merge.
+            const loop = reviewStore && this.ports.taskLoop(reviewStore);
             const base =
               request.base ??
-              (review && loop
-                ? await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
+              (review &&
+              loop &&
+              workspace.repo &&
+              (await samePath(workspace.dir, workspace.repo.topLevel))
+                ? // Capture between merges, so the snapshot never sees a half-written one.
+                  await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
                 : undefined);
             const ids = await this.ports.startBatch(
               {
@@ -977,6 +977,13 @@ export class HostChatTools {
             return {
               ...this.workerInfo(runId),
               reviewId: review?.id ?? null,
+              ...(review?.exploratory
+                ? {
+                    exploratory: true,
+                    integration:
+                      "Never merged into the project. Its changes stay in its worktree; read them from its transcript or the review.",
+                  }
+                : {}),
               note: "The worker is running. Code60 sends an automatic update when its turn ends.",
             };
           })

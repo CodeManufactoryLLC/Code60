@@ -54,7 +54,7 @@ Workflows run ordered tasks in stages and lanes, and an independent verifier che
 
 ### Parallel agents in isolated Git worktrees
 
-Relay turns one request into a plan and gives each task to its own worker in its own Git worktree, so agents never overwrite each other. Each chat merges its workers into its own tree. Your project folder changes only when you choose **Apply to project**, and **Undo** puts it back.
+Relay turns one request into a plan and gives each task to its own worker in its own Git worktree, so agents never overwrite each other. Finished work merges straight into your project folder, and **Undo** puts it back.
 
 <img src="docs/readme/workers.png" width="100%" alt="Three workers listed under Relay, each in its own worktree, beside one worker's steps: files read and edited and tests run">
 
@@ -92,7 +92,7 @@ flowchart LR
   P --> W3[Worker in worktree C]
   W1 & W2 & W3 --> V[Verify and repair]
   V --> R[Pull request and review]
-  R -->|Merge, or Apply to project| F[Your code]
+  R -->|Merge| F[Your code]
 ```
 
 Code60 is a Node backend with a browser interface, bound to your machine's loopback address. Agents run as local processes in Git worktrees, and nothing reaches your project folder or your remote until a person, a review or a setting you chose allows it.

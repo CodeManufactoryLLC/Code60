@@ -14,6 +14,7 @@ export function Callout({
   side = "below",
   delay = 0,
   until,
+  align = "start",
   radius = 10,
   scale = 1,
 }: {
@@ -23,6 +24,8 @@ export function Callout({
   delay?: number;
   /** The frame it has faded out by, when another callout takes its place. */
   until?: number;
+  /** For labels above or below: line up with the ring's left edge, or its right edge to clear text on the left. */
+  align?: "start" | "end";
   radius?: number;
   scale?: number;
 }) {
@@ -56,10 +59,12 @@ export function Callout({
     opacity: interpolate(enter, [0.3, 1], [0, 1], { extrapolateLeft: "clamp" }),
   };
   const offset = 18 * scale;
+  const across: React.CSSProperties =
+    align === "end" ? { right: `calc(100% - ${ring.left + ring.width}px)` } : { left: Math.max(20, ring.left) };
   const place: Record<Side, React.CSSProperties> = {
     // Kept inside the frame, so a ring flush with its left edge still shows its whole label.
-    below: { left: Math.max(20, ring.left), top: ring.top + ring.height + offset },
-    above: { left: Math.max(20, ring.left), bottom: `calc(100% - ${ring.top - offset}px)` },
+    below: { ...across, top: ring.top + ring.height + offset },
+    above: { ...across, bottom: `calc(100% - ${ring.top - offset}px)` },
     right: { left: ring.left + ring.width + offset, top: ring.top + ring.height / 2, translate: "0 -50%" },
     left: { right: `calc(100% - ${ring.left - offset}px)`, top: ring.top + ring.height / 2, translate: "0 -50%" },
   };

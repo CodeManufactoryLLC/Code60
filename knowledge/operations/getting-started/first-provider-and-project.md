@@ -84,8 +84,8 @@ Create or select a database and open a project through the host-side chooser. Pr
 
 ## 7. Review or undo a chat's changes
 
-Accept the displayed plan to dispatch work and inspect the changes. Each project chat merges its workers into its own Git working tree, so chats running at the same time do not collide.
+Accept the displayed plan to dispatch work and inspect the changes. Code60 merges each finished worker turn straight into the project folder, and chats running at the same time take turns so neither overwrites the other.
 
-- Select the changes tag above the message box (for example `3 files +40 −12`) to open the **Changes** tab. The chat has no action that copies its changes into the project folder.
+- Select the changes tag above the message box (for example `3 files +40 −12`) to open the **Changes** tab.
 - Use message **Undo** to restore covered files and return the request unsent. Undo does not reverse external website effects.
 - In the chat File Explorer, click a row to select it, use the chevron or Left and Right to collapse or expand folders, and double-click or press Enter on a file to open its read-only preview tab.
