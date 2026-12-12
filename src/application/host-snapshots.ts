@@ -4,6 +4,8 @@ import type {
   Command,
   DetailPayload,
   DetailScope,
+  KnownProject,
+  LoadedProject,
   OrchestrationChat,
   OrchestrationProvider,
   PluginId,
@@ -64,8 +66,7 @@ export interface HostSnapshotsPorts {
   database(): ProjectDatabase | undefined;
   databaseError(): string | null;
   /** Recent projects of the connected database. */
-  projectEntries(): ProjectEntry[];
-  /** Every known project, for `knownProjects`; `projectEntries` is only the recent ones. */
+  /** Every known project, for `knownProjects`. */
   knownProjects(): readonly ProjectEntry[];
   /** Saved chats of a project read without loading it, once read. */
   indexedChats(path: string): import("./chat-index.js").ProjectChats | undefined;
@@ -273,6 +274,46 @@ export class HostSnapshots {
           };
         }),
     };
+  }
+
+  /**
+   * Every known project, each loaded one with its runtime's live summary. A loaded project the
+   * database could not save comes last, marked `unsaved`.
+   */
+  private knownProjectEntries(known: readonly ProjectEntry[]): KnownProject[] {
+    const loaded = this.ports.projects.all().filter((owner) => owner.key && owner.state.workspace);
+    const summary = (owner: ProjectOwner): LoadedProject => ({
+      ...(this.ports.loadedOnDemand(owner) ? { onDemand: true as const } : {}),
+      active: [...owner.state.batches.values()].some((batch) => batch.active),
+      chatIds: owner.state.conversations.sessions.flatMap((session) =>
+        session.run ? [session.run.id] : [],
+      ),
+      workerIds: owner.state.history.map((run) => run.record.id),
+      workerSummaries: this.ports.projects.run(owner, () => this.projectSnapshot(false, true).runs),
+    });
+    const entries: KnownProject[] = known.map((entry) => {
+      const owner = loaded.find((candidate) => candidate.state.workspace?.dir === entry.path);
+      if (owner) return { ...entry, instanceId: owner.id, loaded: summary(owner) };
+      const indexed = this.ports.indexedChats(entry.path);
+      return {
+        ...entry,
+        ...(indexed ? { chats: structuredClone(indexed.chats) } : {}),
+        ...(indexed?.unreadable ? { chatsUnreadable: true as const } : {}),
+      };
+    });
+    for (const owner of loaded) {
+      const dir = owner.state.workspace?.dir as string;
+      if (known.some((entry) => entry.path === dir)) continue;
+      entries.push({
+        id: owner.id,
+        path: dir,
+        openedAt: "",
+        instanceId: owner.id,
+        loaded: summary(owner),
+        unsaved: true,
+      });
+    }
+    return entries;
   }
 
   snapshot(allEvents = true, summaries = false): Snapshot {
@@ -497,40 +538,7 @@ export class HostSnapshots {
       database: this.ports.database()?.path ?? null,
       databaseError: this.ports.databaseError(),
       databaseEpoch: this.ports.projects.databaseEpoch,
-      openProjects: this.ports.projects.all().flatMap((owner) =>
-        owner.key && owner.state.workspace
-          ? [
-              {
-                id: owner.id,
-                ...knownId(owner.state.workspace.dir),
-                ...(this.ports.loadedOnDemand(owner) ? { onDemand: true as const } : {}),
-                path: owner.state.workspace.dir,
-                active: [...owner.state.batches.values()].some((batch) => batch.active),
-                chatIds: owner.state.conversations.sessions.flatMap((session) =>
-                  session.run ? [session.run.id] : [],
-                ),
-                workerIds: owner.state.history.map((run) => run.record.id),
-                workerSummaries: this.ports.projects.run(
-                  owner,
-                  () => this.projectSnapshot(false, true).runs,
-                ),
-              },
-            ]
-          : [],
-      ),
-      knownProjects: known.map((entry) => {
-        const owner = this.ports.projects
-          .all()
-          .find((candidate) => candidate.key && candidate.state.workspace?.dir === entry.path);
-        if (owner) return { ...entry, instanceId: owner.id };
-        const indexed = this.ports.indexedChats(entry.path);
-        return {
-          ...entry,
-          ...(indexed ? { chats: structuredClone(indexed.chats) } : {}),
-          ...(indexed?.unreadable ? { chatsUnreadable: true as const } : {}),
-        };
-      }),
-      projects: [...this.ports.projectEntries()],
+      knownProjects: this.knownProjectEntries(known),
       configurations: structuredClone(this.ports.configurations()),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
       plugins: this.ports.plugins().states(),

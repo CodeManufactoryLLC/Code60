@@ -4,14 +4,9 @@ import type { ConfirmationId } from "../bridge/index.js";
 
 /** The confirmation each closing project action asks for, with the folder it acts on. */
 export function projectActionConfirmation(
-  type: "close" | "remove" | "stop-folder",
+  type: "remove" | "stop-folder",
   folder: string,
 ): [ConfirmationId, string] {
-  if (type === "close")
-    return [
-      "close-project",
-      `Close ${folder} and stop its project-owned work? Relay workers in this folder will keep running.`,
-    ];
   if (type === "remove")
     return [
       "remove-project",

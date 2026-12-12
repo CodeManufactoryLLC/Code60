@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { openedChat, projectShownKey } from "./chats.js";
 import { errorMessage } from "./error-message.js";
@@ -82,7 +83,7 @@ export function useProjectConnection({
     if (!current() || latest.database !== database) return;
     const live = observed.current?.snapshot;
     if (live && live.revision > latest.revision && live.database !== latest.database) return;
-    const opened = latest.openProjects?.find((project) => project.id === projectId);
+    const opened = loadedProjects(latest)?.find((project) => project.id === projectId);
     if (!opened) {
       // Closed again before this read.
       accept(latest);

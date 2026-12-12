@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores } from "./changed-files.js";
@@ -94,7 +95,9 @@ export function ChatWorkspace({
   const directory = scope.project;
   const workerViews = [
     ...project.retainedScopes.flatMap((owner) => {
-      const projectId = snapshot?.openProjects?.find((entry) => entry.path === owner.project)?.id;
+      const projectId = loadedProjects(snapshot ?? {})?.find(
+        (entry) => entry.path === owner.project,
+      )?.id;
       const current = owner.viewKey === scope.viewKey;
       const runs = current
         ? snapshot?.runs
@@ -223,7 +226,7 @@ export function ChatWorkspace({
         conversationVisible={tabs.active === "chat" && !navigation.projectPending}
         chats={snapshot?.chats ?? []}
         runs={navigationRuns}
-        openProjects={snapshot?.openProjects}
+        loadedProjects={loadedProjects(snapshot ?? {})}
         customAgents={snapshot?.customAgents ?? []}
         selectedId={selectedHistoryId}
         database={database}

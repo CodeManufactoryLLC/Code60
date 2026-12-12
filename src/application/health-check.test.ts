@@ -13,8 +13,16 @@ function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     workspace: "/tmp/project",
     database: "/tmp/code60/default.sqlite",
     databaseError: null,
-    openProjects: [{ id: "p1", path: "/tmp/project", active: false, chatIds: [], workerIds: [] }],
-    projects: [],
+    knownProjects: [
+      {
+        id: "p1",
+        instanceId: "p1",
+        unsaved: true,
+        path: "/tmp/project",
+        openedAt: "",
+        loaded: { active: false, chatIds: [], workerIds: [] },
+      },
+    ],
     configurations: [],
     commands: [],
     agents: ["claude"],
@@ -374,7 +382,7 @@ describe("HealthCheckService", () => {
         appSnapshot: () =>
           makeAppSnapshot({
             database: null,
-            openProjects: [],
+            knownProjects: [],
             chats: [
               {
                 kind: "relay",

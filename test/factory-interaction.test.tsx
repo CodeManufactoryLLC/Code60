@@ -76,16 +76,19 @@ function setup(result: Partial<FactoryApi> = {}, open = true, second = false) {
   // Each test project is loaded under a runtime ID equal to its stored one, for short fixtures.
   const loaded = open
     ? [
-        { id: projectId, knownId: projectId, path: "/code/app", active: true },
-        ...(second
-          ? [{ id: secondId, knownId: secondId, path: "/code/other", active: false }]
-          : []),
-      ].map((project) => ({ ...project, chatIds: [], workerIds: [] }))
+        { id: projectId, path: "/code/app", active: true },
+        ...(second ? [{ id: secondId, path: "/code/other", active: false }] : []),
+      ].map(({ id, path, active }) => ({
+        id,
+        instanceId: id,
+        path,
+        openedAt: "2026-12-01T00:00:00.000Z",
+        loaded: { active, chatIds: [], workerIds: [] },
+      }))
     : [];
   const snapshot = {
     databaseEpoch: 3,
-    openProjects: loaded,
-    projects: loaded.map(({ id, path }) => ({ id, path, openedAt: "2026-12-01T00:00:00.000Z" })),
+    knownProjects: loaded,
     pluginRevisions: { factory: 1 },
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();

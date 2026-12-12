@@ -19,6 +19,7 @@ import {
   type HealthSnapshot,
   type HealthStatus,
   type LogStatus,
+  loadedProjects,
   type MemorySnapshot,
   type RagStatus,
   rollupHealthStatus,
@@ -476,7 +477,7 @@ export class HealthCheckService {
       shell: this.ports.env.SHELL ?? null,
       pathRecovered: this.pathRecovered,
       databaseConnected: Boolean(app.database),
-      openProjectCount: app.openProjects?.length ?? 0,
+      openProjectCount: loadedProjects(app)?.length ?? 0,
       activeWorkerCount: app.liveIds.length,
       webServerEnabled: gateway.webServerEnabled,
       requirePairing: gateway.requirePairing,
@@ -531,7 +532,7 @@ export class HealthCheckService {
       shell: this.ports.env.SHELL ?? null,
       pathRecovered: this.pathRecovered,
       databaseConnected: Boolean(app.database),
-      openProjectCount: app.openProjects?.length ?? 0,
+      openProjectCount: loadedProjects(app)?.length ?? 0,
       activeWorkerCount: app.liveIds.length,
       webServerEnabled: gateway.webServerEnabled,
       requirePairing: gateway.requirePairing,
@@ -1183,7 +1184,7 @@ export class HealthCheckService {
               "Relay, Providers, Workflows, Scheduled Jobs and Health Check work without a database.",
           };
         }
-        const openCount = app.openProjects?.length ?? 0;
+        const openCount = loadedProjects(app)?.length ?? 0;
         const missingWarnings = app.warnings.filter((warning) =>
           /missing|unavailable/i.test(warning),
         );
@@ -1372,8 +1373,14 @@ export class HealthCheckService {
           ...(app.database
             ? [{ id: "database", label: "Project database", path: dirname(app.database) }]
             : []),
-          ...(app.openProjects?.[0]?.path
-            ? [{ id: "projects", label: "Open project volume", path: app.openProjects[0].path }]
+          ...(loadedProjects(app)[0]?.path
+            ? [
+                {
+                  id: "projects",
+                  label: "Open project volume",
+                  path: loadedProjects(app)[0]?.path as string,
+                },
+              ]
             : []),
           { id: "temp", label: "Temporary directory", path: tmpdir() },
         ];

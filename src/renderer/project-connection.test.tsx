@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationClient, Snapshot } from "../bridge/index.js";
+import type { ApplicationClient, KnownProject, Snapshot } from "../bridge/index.js";
 import { useProjectConnection } from "./project-connection.js";
 import type { ShownState } from "./shown-view.js";
 
@@ -11,7 +11,15 @@ type Options = {
   latest?: Partial<Snapshot>[];
 };
 
-const API = { id: "p1", path: "/work/api" } as NonNullable<Snapshot["openProjects"]>[number];
+/** Loaded as the runtime "p1"; not saved, so the runtime is its only ID. */
+const API: KnownProject = {
+  id: "p1",
+  instanceId: "p1",
+  unsaved: true,
+  path: "/work/api",
+  openedAt: "2026-12-01T00:00:00.000Z",
+  loaded: { active: false, chatIds: [], workerIds: [] },
+};
 
 function Probe({
   input,
@@ -29,7 +37,7 @@ function connection({
   busy = false,
   database = "/db",
   orchestratorConfigured = true,
-  latest = [{ database: "/db", openProjects: [API], chats: [] }],
+  latest = [{ database: "/db", knownProjects: [API], chats: [] }],
 }: Options = {}) {
   const snapshots = [...latest];
   const api = {
@@ -133,8 +141,8 @@ describe("useProjectConnection", () => {
   it("opens the chosen folder, starts its first chat and says so", async () => {
     const { actions, api, accept, enterApp, notify, done, showChat } = connection({
       latest: [
-        { database: "/db", openProjects: [API], chats: [] },
-        { database: "/db", openProjects: [API], chats: [], revision: 3 },
+        { database: "/db", knownProjects: [API], chats: [] },
+        { database: "/db", knownProjects: [API], chats: [], revision: 3 },
       ],
     });
     api.orchestrationChatAction.mockResolvedValueOnce({
@@ -158,7 +166,7 @@ describe("useProjectConnection", () => {
     failing.api.orchestrationChatAction.mockRejectedValueOnce(new Error("no provider"));
     failing.actions.openProjectFolder();
     await failing.done();
-    expect(failing.accept).toHaveBeenCalledWith(expect.objectContaining({ openProjects: [API] }));
+    expect(failing.accept).toHaveBeenCalledWith(expect.objectContaining({ knownProjects: [API] }));
     expect(failing.notify).toHaveBeenCalledWith(
       "Opened api, but could not start its first chat. Use New Session on the project home.",
       "error",
@@ -169,7 +177,7 @@ describe("useProjectConnection", () => {
       latest: [
         {
           database: "/db",
-          openProjects: [API],
+          knownProjects: [API],
           chats: [
             {
               kind: "project",
@@ -212,14 +220,14 @@ describe("useProjectConnection", () => {
     expect(cancelled.api.snapshot).not.toHaveBeenCalled();
 
     // Closed again before the read: the window takes the update and shows nothing new.
-    const closed = connection({ latest: [{ database: "/db", openProjects: [], chats: [] }] });
+    const closed = connection({ latest: [{ database: "/db", knownProjects: [], chats: [] }] });
     closed.actions.openProjectFolder();
     await closed.done();
-    expect(closed.accept).toHaveBeenCalledWith(expect.objectContaining({ openProjects: [] }));
+    expect(closed.accept).toHaveBeenCalledWith(expect.objectContaining({ knownProjects: [] }));
     expect(closed.enterApp).not.toHaveBeenCalled();
 
     const otherDatabase = connection({
-      latest: [{ database: "/other", openProjects: [API], chats: [] }],
+      latest: [{ database: "/other", knownProjects: [API], chats: [] }],
     });
     otherDatabase.actions.openProjectFolder();
     await otherDatabase.done();

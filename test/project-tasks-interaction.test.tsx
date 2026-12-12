@@ -684,17 +684,15 @@ describe("page details wiring", () => {
     const snapshot = {
       databaseEpoch: 1,
       pluginRevisions: { tasks: 0 },
-      openProjects: [
+      knownProjects: [
         {
           id: uuid(10),
-          knownId: uuid(10),
+          instanceId: uuid(10),
           path: "/code/app",
-          active: true,
-          chatIds: [],
-          workerIds: [],
+          openedAt: "2026-12-01T00:00:00.000Z",
+          loaded: { active: true, chatIds: [], workerIds: [] },
         },
       ],
-      projects: [{ id: uuid(10), path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" }],
     } as unknown as Snapshot;
     let tree: Node[] = [];
     const render = () => {
@@ -878,22 +876,19 @@ describe("every project's tasks in the list", () => {
       placeProjectTaskColumn: vi.fn(),
       deleteProjectTaskColumn: vi.fn(),
     };
+    /** A loaded known project, under a runtime ID equal to its stored one. */
     const loaded = (id: string, path: string, active: boolean) => ({
       id,
-      knownId: id,
+      instanceId: id,
       path,
-      active,
-      chatIds: [],
-      workerIds: [],
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: { active, chatIds: [], workerIds: [] },
     });
     const snapshot = {
       databaseEpoch: 1,
       pluginRevisions: { tasks: 0 },
-      openProjects: [loaded(app, "/code/app", true), loaded(api, "/code/api", false)],
-      projects: [
-        { id: app, path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" },
-        { id: api, path: "/code/api", openedAt: "2026-12-01T00:00:00.000Z" },
-      ],
+      // In path order, as the backend lists known projects.
+      knownProjects: [loaded(api, "/code/api", false), loaded(app, "/code/app", true)],
     } as unknown as Snapshot;
     let tree: Node[] = [];
     const render = () => {
@@ -1021,17 +1016,15 @@ describe("Factory on the board", () => {
     const snapshot = {
       databaseEpoch: 1,
       pluginRevisions: { tasks: 0 },
-      openProjects: [
+      knownProjects: [
         {
           id: uuid(10),
-          knownId: uuid(10),
+          instanceId: uuid(10),
           path: "/code/app",
-          active: true,
-          chatIds: [],
-          workerIds: [],
+          openedAt: "2026-12-01T00:00:00.000Z",
+          loaded: { active: true, chatIds: [], workerIds: [] },
         },
       ],
-      projects: [{ id: uuid(10), path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" }],
     } as unknown as Snapshot;
     let tree: Node[] = [];
     const render = () => {

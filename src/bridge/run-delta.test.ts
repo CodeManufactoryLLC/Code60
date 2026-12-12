@@ -33,13 +33,18 @@ const summary = (listed: Project, others: Project[] = [], relay: DesktopRun[] = 
   ({
     revision: 1,
     runs: [...listed.runs, ...relay],
-    openProjects: [listed, ...others].map((project) => ({
+    knownProjects: [listed, ...others].map((project) => ({
       id: project.id,
+      instanceId: project.id,
+      unsaved: true,
       path: `/${project.id}`,
-      active: false,
-      chatIds: [],
-      workerIds: project.runs.map((entry) => entry.record.id),
-      ...(project === listed ? {} : { workerSummaries: project.runs }),
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: {
+        active: false,
+        chatIds: [],
+        workerIds: project.runs.map((entry) => entry.record.id),
+        ...(project === listed ? {} : { workerSummaries: project.runs }),
+      },
     })),
   }) as unknown as Snapshot;
 
@@ -95,8 +100,8 @@ describe("run-list patches", () => {
     a.runs[0] = run("a1", 1);
     page.accept(encodeSnapshotUpdate(sender, summary(a, [b])));
     expect(page.snapshot?.runs).not.toBe(before?.runs);
-    expect(page.snapshot?.openProjects?.[1]?.workerSummaries).toBe(
-      before?.openProjects?.[1]?.workerSummaries,
+    expect(page.snapshot?.knownProjects?.[1]?.loaded?.workerSummaries).toBe(
+      before?.knownProjects?.[1]?.loaded?.workerSummaries,
     );
   });
 

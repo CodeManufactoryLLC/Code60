@@ -67,9 +67,23 @@ describe("Memory Tester project", () => {
     snapshot: {
       projectId: "runtime-a",
       databaseEpoch: 3,
-      openProjects: [
-        { id: "runtime-a", path: "/repos/alpha" },
-        { id: "runtime-b", path: "/repos/beta" },
+      knownProjects: [
+        {
+          id: "runtime-a",
+          instanceId: "runtime-a",
+          unsaved: true as const,
+          path: "/repos/alpha",
+          openedAt: "",
+          loaded: { active: true, chatIds: [], workerIds: [] },
+        },
+        {
+          id: "runtime-b",
+          instanceId: "runtime-b",
+          unsaved: true as const,
+          path: "/repos/beta",
+          openedAt: "",
+          loaded: { active: false, chatIds: [], workerIds: [] },
+        },
       ],
     },
   };

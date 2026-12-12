@@ -19,9 +19,9 @@ function setup(start: Destination, database: string | null = "/db") {
       { run: { id: "archived" }, archived: true, kind: "project", projectId: "a" },
       { conversationId: "custom", kind: "relay", customAgentId: "assistant" },
     ],
-    openProjects: [
-      { id: "a", workerIds: ["worker"] },
-      { id: "b", workerIds: [] },
+    knownProjects: [
+      { id: "a", instanceId: "a", unsaved: true, path: "/a", loaded: { workerIds: ["worker"] } },
+      { id: "b", instanceId: "b", unsaved: true, path: "/b", loaded: { workerIds: [] } },
     ],
     agentSetup: { enabled: ["codex", "claude"] },
   } as unknown as ShownSnapshot;

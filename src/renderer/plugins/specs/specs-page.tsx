@@ -2,8 +2,10 @@ import { Select, SelectItem, SelectItemGroup, Tag } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type AllSpecs,
+  loadedProjects,
   outdatedSpecSteps,
   type ProjectSpecSummary,
+  recentProjects,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
@@ -130,10 +132,10 @@ export function SpecsPage({
     setFilter(focus.project);
     setSelectedId(focus.specId);
   }, [focus]);
-  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const shown = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
   // A project chat writes its specs into the project shown in the app, so the page leans there.
-  const current = storedProjectId(snapshot.openProjects ?? [], snapshot.projectId);
+  const current = storedProjectId(loadedProjects(snapshot), snapshot.projectId);
   const databaseEpoch = snapshot.databaseEpoch;
   // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.
   const revision = snapshot.pluginRevisions?.specs ?? 0;
@@ -174,7 +176,7 @@ export function SpecsPage({
   const [busy, setBusy] = useState(false);
   // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
   const runtimeOf = (storedId: string | undefined) =>
-    loadedProjectId(snapshot.openProjects ?? [], storedId);
+    loadedProjectId(loadedProjects(snapshot), storedId);
   const chatProject = chat ? runtimeOf(project?.id) : undefined;
   // Where New can start a spec: the filtered project, or each loaded project when showing all.
   const newTargets = chat

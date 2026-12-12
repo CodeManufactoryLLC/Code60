@@ -810,7 +810,6 @@ export class ApplicationHost {
       revision: () => this.revision,
       database: () => this.database,
       databaseError: () => this.databaseError,
-      projectEntries: () => this.projects,
       knownProjects: () => this.knownProjects,
       loadedOnDemand: (owner) => this.onDemand.has(owner),
       indexedChats: (path) => this.chatIndex.chats(path),
@@ -1969,14 +1968,7 @@ export class ApplicationHost {
           ]);
           if (stopped.some((result) => result.status === "rejected"))
             throw new Error("Some project work could not be stopped. The project was kept open.");
-          if (request.type !== "stop-folder") {
-            await this.terminals.closeByProject(owner.id);
-            this.onDemand.keep(owner);
-            this.projectHost.remove(owner);
-            this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
-            await this.saveOpenProjects();
-            if (request.type === "close") this.reindexChats(folder);
-          }
+          if (request.type === "remove") await this.dropRuntime(owner, folder);
           if (request.type === "remove" && this.database) {
             await this.search.clearSearch();
             this.database.remove(folder);
@@ -1987,6 +1979,39 @@ export class ApplicationHost {
         }),
       )
       .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /**
+   * Stops a loaded project's work and unloads its runtime, as idle unloading does. The project
+   * stays known and its chats are listed from storage; a later request by its ID loads it again.
+   * Nothing a person does calls this: they stop a project's work or forget the project.
+   */
+  unloadProject(projectId: string): Promise<void> {
+    const owner = this.projectHost.byId(projectId);
+    return this.projectHost
+      .run(owner, () =>
+        this.exclusive(async () => {
+          if (!this.workspace) throw new Error("This project is no longer open");
+          const folder = this.workspace.dir;
+          const stopped = await Promise.allSettled([this.stopProject()]);
+          if (stopped.some((result) => result.status === "rejected"))
+            throw new Error("Some project work could not be stopped. The project was kept open.");
+          await this.dropRuntime(owner, folder);
+          this.reindexChats(folder);
+          this.poller.invalidate(["history", "files", "worktrees"]);
+          this.changed();
+        }),
+      )
+      .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /** Removes a stopped project's runtime and its terminals, and stops reopening it at startup. */
+  private async dropRuntime(owner: ProjectOwner, folder: string): Promise<void> {
+    await this.terminals.closeByProject(owner.id);
+    this.onDemand.keep(owner);
+    this.projectHost.remove(owner);
+    this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
+    await this.saveOpenProjects();
   }
 
   private async stopProject(force = false): Promise<void> {

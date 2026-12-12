@@ -1,4 +1,5 @@
 import type { KnownProject, OpenProject, PollState, WorktreeListing } from "../bridge/index.js";
+import { loadedProjects, storedProjects } from "../bridge/index.js";
 import { DataTable, type TableOptions } from "./data-table.js";
 import { formatDateTime } from "./date-format.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -29,7 +30,6 @@ export interface WorktreeState {
     | Readonly<Record<string, { detail?: { worktrees: WorktreeListing | null } | undefined }>>
     | undefined;
   snapshot: {
-    openProjects?: readonly OpenProject[] | undefined;
     knownProjects?: readonly KnownProject[] | undefined;
     /** The app snapshot reports one project's worktree poll. */
     polling?: { sources: readonly PollState[] } | undefined;
@@ -57,9 +57,9 @@ export interface WorktreesView {
  * listed project. A filter naming a project no longer loaded shows every project.
  */
 export function worktreesView(state: WorktreeState | undefined, filter: string): WorktreesView {
-  const open = (state?.snapshot.openProjects ?? []).filter((project) => project.path);
+  const open = loadedProjects(state?.snapshot ?? {}).filter((project) => project.path);
   const loaded = new Set(open.flatMap((project) => project.knownId ?? []));
-  const projects = pluginProjects(state?.snapshot.knownProjects ?? [], open).filter((project) =>
+  const projects = pluginProjects(storedProjects(state?.snapshot ?? {}), open).filter((project) =>
     loaded.has(project.id),
   );
   const shown = projects.some((project) => project.id === filter) ? filter : ALL_PROJECTS;

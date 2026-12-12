@@ -12,7 +12,16 @@ function makeState(overrides: Partial<ShownSnapshot> = {}): ShownState {
     projectId: projectUuid,
     databaseEpoch: 3,
     directory: "/Users/dev/demo-repo",
-    openProjects: [{ id: projectUuid, path: "/Users/dev/demo-repo" }],
+    knownProjects: [
+      {
+        id: projectUuid,
+        instanceId: projectUuid,
+        unsaved: true,
+        path: "/Users/dev/demo-repo",
+        openedAt: "",
+        loaded: { active: true, chatIds: [], workerIds: [] },
+      },
+    ],
     chat: {
       kind: "project",
       projectId: projectUuid,

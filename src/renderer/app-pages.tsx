@@ -2,6 +2,7 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
+import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
@@ -254,7 +255,7 @@ export function AppPages(props: AppPagesProps) {
   // Pages that read per-project data reload when a project opens or closes or the database changes.
   const projectsKey = JSON.stringify([
     snapshot?.databaseEpoch,
-    snapshot?.openProjects?.map((p) => p.id),
+    loadedProjects(snapshot ?? {})?.map((p) => p.id),
   ]);
   const views = {
     "mcp-servers": (
@@ -874,7 +875,7 @@ export function AppPages(props: AppPagesProps) {
           provider={snapshot?.orchestration.provider ?? null}
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
-          hasProjects={Boolean(snapshot?.projects.length)}
+          hasProjects={recentProjects(snapshot ?? {}).length > 0}
           onProjects={openProjectFolder}
           onOpen={setSearchTarget}
           onOpenSettings={(section) => {

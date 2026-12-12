@@ -205,7 +205,7 @@ export class HostFactory {
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
    * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
    */
-  async tick(openProjects: readonly string[], epoch?: number): Promise<void> {
+  async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
     if (!builds || this.ticking) return;
     this.ticking = true;
@@ -218,7 +218,7 @@ export class HostFactory {
         // No database is connected.
         return;
       }
-      for (const project of projects.filter((path) => openProjects.includes(path)))
+      for (const project of projects.filter((path) => loadedPaths.includes(path)))
         try {
           await this.step(project, builds);
         } catch {

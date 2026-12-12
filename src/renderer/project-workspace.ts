@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
@@ -58,10 +59,10 @@ export function useProjectWorkspace({
       database,
       directory,
       state?.projectGeneration ?? 0,
-      snapshot?.openProjects
+      snapshot?.knownProjects
         ? {
             id: snapshot.projectId ?? null,
-            openIds: snapshot.openProjects.map((project) => project.id),
+            openIds: loadedProjects(snapshot).map((project) => project.id),
             databaseEpoch: snapshot.databaseEpoch ?? 0,
           }
         : undefined,
@@ -107,7 +108,7 @@ export function useProjectWorkspace({
       if (current()) onShowChat?.(chatEventKey(chat));
       return;
     }
-    if (!snapshot?.openProjects?.some((project) => project.id === projectId))
+    if (!loadedProjects(snapshot ?? {})?.some((project) => project.id === projectId))
       throw new Error("Open this project before using it");
     if (current()) onShowChat?.(projectViewKey(projectId));
   };
@@ -121,7 +122,7 @@ export function useProjectWorkspace({
     if (id === undefined && projectId !== undefined) {
       setRelayWorkerSelection(undefined);
       if (projectId === null) setWorkerSelection(undefined);
-      const owner = snapshot?.openProjects?.find((owner) => owner.id === projectId);
+      const owner = loadedProjects(snapshot ?? {})?.find((owner) => owner.id === projectId);
       if (owner)
         project.retainedScopes
           .find((retained) => retained.project === owner.path)
@@ -129,9 +130,9 @@ export function useProjectWorkspace({
       return;
     }
     const owner = id
-      ? (snapshot?.openProjects?.find(
-          (owner) => owner.id === snapshot.projectId && owner.workerIds.includes(id),
-        ) ?? snapshot?.openProjects?.find((owner) => owner.workerIds.includes(id)))
+      ? (loadedProjects(snapshot ?? {}).find(
+          (owner) => owner.id === snapshot?.projectId && owner.workerIds.includes(id),
+        ) ?? loadedProjects(snapshot ?? {}).find((owner) => owner.workerIds.includes(id)))
       : undefined;
     if (owner && owner.id !== snapshot?.projectId) {
       const current = scope.capture();
@@ -166,7 +167,7 @@ export function useProjectWorkspace({
       setRequestedProjectWorker(undefined);
       return;
     }
-    const owner = snapshot.openProjects?.find((owner) =>
+    const owner = loadedProjects(snapshot)?.find((owner) =>
       owner.workerIds.includes(requestedProjectWorker),
     );
     if (!owner) {
@@ -253,7 +254,7 @@ export function useProjectWorkspace({
       : snapshot?.runs.filter((run) => !run.relay),
     snapshot?.liveIds.filter((id) => !relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => !relayIds.has(id))),
-    snapshot?.openProjects ? scope.transcripts(api) : undefined,
+    loadedProjects(snapshot ?? {}) ? scope.transcripts(api) : undefined,
   );
   const relayTranscripts = useTranscripts(
     api,

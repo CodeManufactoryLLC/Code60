@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenProject, PollState, WorktreeListing } from "../bridge/index.js";
+import type { KnownProject, PollState, WorktreeListing } from "../bridge/index.js";
 import { ALL_PROJECTS } from "./plugins/index.js";
 import {
   findWorktree,
@@ -33,8 +33,15 @@ describe("worktrees of every loaded project", () => {
       createdAt: null,
       sizeBytes: null,
     }) as unknown as WorktreeListing["worktrees"][number];
-  const open = (id: string, path: string, knownId?: string) =>
-    ({ id, path, ...(knownId ? { knownId } : {}) }) as unknown as OpenProject;
+  /** A project loaded as the runtime `id`; without a stored ID the database did not save it. */
+  const open = (id: string, path: string, knownId?: string): KnownProject => ({
+    id: knownId ?? id,
+    instanceId: id,
+    ...(knownId ? {} : { unsaved: true as const }),
+    path,
+    openedAt: "",
+    loaded: { active: false, chatIds: [], workerIds: [] },
+  });
   const state: WorktreeState = {
     projectViews: {
       "runtime-a": {
@@ -46,16 +53,11 @@ describe("worktrees of every loaded project", () => {
       "runtime-c": { detail: { worktrees: { repository: null, worktrees: [] } } },
     },
     snapshot: {
-      openProjects: [
+      knownProjects: [
         open("runtime-a", "/repos/alpha", "stored-a"),
         open("runtime-b", "/repos/beta", "stored-b"),
-        open("runtime-c", "/repos/gamma", "stored-c"),
         open("runtime-d", "/repos/delta"),
-      ],
-      knownProjects: [
-        { id: "stored-a", path: "/repos/alpha", openedAt: "" },
-        { id: "stored-b", path: "/repos/beta", openedAt: "" },
-        { id: "stored-c", path: "/repos/gamma", openedAt: "" },
+        open("runtime-c", "/repos/gamma", "stored-c"),
         { id: "stored-e", path: "/repos/unloaded", openedAt: "" },
       ],
     },

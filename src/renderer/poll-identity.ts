@@ -1,9 +1,11 @@
 import type {
   ApplicationClient,
+  KnownProject,
   Polling,
   PollState,
   ProjectRequestIdentity,
 } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 
 /** Use the displayed source address, never fetch a replacement epoch before Refresh. */
 export function pollRequestIdentity(polling: Polling): ProjectRequestIdentity | undefined {
@@ -34,13 +36,13 @@ export function pollSourceIdentity(
 export async function pollEveryProject(
   api: Pick<ApplicationClient, "poll">,
   snapshot:
-    | { databaseEpoch?: number | undefined; openProjects?: readonly { id: string }[] | undefined }
+    | { databaseEpoch?: number | undefined; knownProjects?: readonly KnownProject[] | undefined }
     | undefined,
 ): Promise<void> {
   const databaseEpoch = snapshot?.databaseEpoch;
   const results = await Promise.allSettled([
     api.poll(["config", "configurations"], { databaseEpoch }),
-    ...(snapshot?.openProjects ?? []).map((project) =>
+    ...loadedProjects(snapshot ?? {}).map((project) =>
       api.poll(["history"], { projectId: project.id, databaseEpoch }),
     ),
   ]);

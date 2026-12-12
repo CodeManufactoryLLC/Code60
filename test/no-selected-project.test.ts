@@ -13,6 +13,7 @@ const forbidden: readonly [RegExp, string][] = [
   [/\b(?:projects|projectHost)\.implied\(/, "ProjectHost.implied"],
   [/\bprojectInstanceId\b/, "the snapshot's projectInstanceId"],
   [/\bselectedProjectId\b/, "a selectedProjectId"],
+  [/\bopenProjects\b/, "the snapshot's openProjects: loaded projects are on knownProjects"],
 ];
 
 async function sources(directory: string): Promise<string[]> {
@@ -43,6 +44,7 @@ it("recognizes each name it forbids", () => {
     "this.ports.projects.implied()",
     "snapshot.projectInstanceId",
     "{ selectedProjectId: id }",
+    "snapshot.openProjects",
   ])
     expect(forbidden.some(([pattern]) => pattern.test(sample))).toBe(true);
   // The renderer's own view state and unrelated words stay allowed.

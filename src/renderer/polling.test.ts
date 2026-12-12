@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenProject, Polling, PollResult, PollState } from "../bridge/index.js";
+import type { Polling, PollResult, PollState } from "../bridge/index.js";
 import { ALL_PROJECTS } from "./plugins/index.js";
 import { pollSourceIdentity } from "./poll-identity.js";
 import { findPollSource, lastResultText, pollingView, pollRows, statusText } from "./polling.js";
@@ -71,13 +71,21 @@ describe("polling page", () => {
     const snapshot = {
       polling,
       databaseEpoch: 4,
-      openProjects: [
-        { id: "runtime-a", knownId: "stored-a", path: "/repos/alpha" },
-        { id: "runtime-b", knownId: "stored-b", path: "/repos/beta" },
-      ] as unknown as OpenProject[],
       knownProjects: [
-        { id: "stored-a", path: "/repos/alpha", openedAt: "" },
-        { id: "stored-b", path: "/repos/beta", openedAt: "" },
+        {
+          id: "stored-a",
+          instanceId: "runtime-a",
+          path: "/repos/alpha",
+          openedAt: "",
+          loaded: { active: false, chatIds: [], workerIds: [] },
+        },
+        {
+          id: "stored-b",
+          instanceId: "runtime-b",
+          path: "/repos/beta",
+          openedAt: "",
+          loaded: { active: false, chatIds: [], workerIds: [] },
+        },
         { id: "stored-c", path: "/repos/gamma", openedAt: "" },
       ],
     };

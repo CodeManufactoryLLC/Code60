@@ -4,7 +4,19 @@ import { prepareFileNavigation, sameFileContext, showsProjectFiles } from "./fil
 import type { ShownSnapshot } from "./shown-view.js";
 
 const scope = { database: "/db", directory: "/project" };
-const open = (id: string, path: string) => ({ openProjects: [{ id, path }] }) as Partial<Snapshot>;
+/** A snapshot field with one project loaded as the runtime `id`, which the database did not save. */
+const open = (id: string, path: string): Partial<Snapshot> => ({
+  knownProjects: [
+    {
+      id,
+      instanceId: id,
+      unsaved: true,
+      path,
+      openedAt: "",
+      loaded: { active: false, chatIds: [], workerIds: [] },
+    },
+  ],
+});
 const snapshot = () =>
   ({ database: scope.database, ...open("instance-a", "/project"), worktrees: null }) as Snapshot;
 describe("project-root file navigation", () => {

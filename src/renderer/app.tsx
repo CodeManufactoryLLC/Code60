@@ -14,6 +14,7 @@ import {
   availableCommands,
   type DesktopRun,
   emptyUserKeymap,
+  loadedProjects,
   type UserKeymap,
 } from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
@@ -306,7 +307,7 @@ export function App({
     tabs,
     database,
     databaseEpoch: snapshot?.databaseEpoch,
-    projects: snapshot?.openProjects ?? [],
+    projects: loadedProjects(snapshot ?? {}),
     chats: snapshot?.chats ?? [],
     runs: navigationRuns,
     selectedId: navigationSelectedId,

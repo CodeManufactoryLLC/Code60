@@ -14,6 +14,21 @@ const run = (
   agentAlive: false,
 });
 
+/** A project loaded at `path`, unsaved, with `workerSummaries` as its workers when given. */
+const loaded = (path: string, workerSummaries?: unknown[]) => ({
+  id: `runtime${path}`,
+  instanceId: `runtime${path}`,
+  unsaved: true,
+  path,
+  openedAt: "",
+  loaded: {
+    active: false,
+    chatIds: [],
+    workerIds: [],
+    ...(workerSummaries ? { workerSummaries } : {}),
+  },
+});
+
 /** Snapshot fields under test; the rest of the snapshot is irrelevant to these ports. */
 function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHeartbeatPorts> = {}) {
   const memory = {
@@ -34,7 +49,7 @@ describe("HostHeartbeat", () => {
   it("lists open project and current directory paths once each", () => {
     const { host } = heartbeat({
       directory: "/repo/a",
-      openProjects: [{ path: "/repo/a" }, { path: "/repo/b" }],
+      knownProjects: [loaded("/repo/a"), loaded("/repo/b")],
     });
     expect(host.repoPaths()).toEqual(["/repo/a", "/repo/b"]);
   });
@@ -52,7 +67,7 @@ describe("HostHeartbeat", () => {
   it("pins and inspects every open project's workers, not only Relay's", () => {
     const stuck = { ...run("stuck", "/wt/s", "running", { stopping: true }), agentAlive: true };
     const { host } = heartbeat({
-      openProjects: [{ path: "/repo/a", workerSummaries: [run("busy", "/wt/busy", "running")] }],
+      knownProjects: [loaded("/repo/a", [run("busy", "/wt/busy", "running")])],
       runs: [stuck] as never,
     });
     const pins = host.pinnedWorktreesAndRuns();

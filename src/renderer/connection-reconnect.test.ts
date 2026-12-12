@@ -162,7 +162,16 @@ const baseSnapshot = {
   events: [],
   chat: relayChat,
   chats: [relayChat],
-  openProjects: [{ id: projectId, path: "/repo" }],
+  knownProjects: [
+    {
+      id: projectId,
+      instanceId: projectId,
+      unsaved: true,
+      path: "/repo",
+      openedAt: "",
+      loaded: { active: false, chatIds: [], workerIds: [] },
+    },
+  ],
   summaryOnly: true,
 } as unknown as Snapshot;
 

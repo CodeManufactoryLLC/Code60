@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopRun, OpenProject, OrchestrationChat, Snapshot } from "../bridge/index.js";
+import type { DesktopRun, KnownProject, OrchestrationChat, Snapshot } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { migrateAppearance, parseTheme } from "./appearance.js";
 import { chatEventKey } from "./chats.js";
@@ -78,7 +78,6 @@ const snapshot = (revision: number, directory = "/repo"): Fixture => ({
   revision,
   database: "/db.sqlite",
   databaseError: null,
-  projects: [],
   configurations: [],
   commands: [],
   directory,
@@ -708,12 +707,18 @@ describe("sessions of every project", () => {
       ...extra,
     }) as DesktopRun;
   const event = (runId: string) => ({ runId }) as unknown as RunEvent;
-  const open = [
-    { id: "runtime-a", knownId: "stored-a", path: "/repos/alpha" },
-    { id: "runtime-b", path: "/repos/beta" },
-  ] as unknown as OpenProject[];
-  const known = [
-    { id: "stored-a", path: "/repos/alpha", openedAt: "" },
+  const loaded = { active: false, chatIds: [], workerIds: [] };
+  // alpha is stored and loaded, beta loaded but not saved, gamma stored and not loaded.
+  const known: KnownProject[] = [
+    { id: "stored-a", instanceId: "runtime-a", path: "/repos/alpha", openedAt: "", loaded },
+    {
+      id: "runtime-b",
+      instanceId: "runtime-b",
+      unsaved: true,
+      path: "/repos/beta",
+      openedAt: "",
+      loaded,
+    },
     { id: "stored-c", path: "/repos/gamma", openedAt: "" },
   ];
 
@@ -729,7 +734,7 @@ describe("sessions of every project", () => {
         "runtime-b": { runs: [run("b1")], events: {} },
       },
       events: { r1: [event("r1")] },
-      snapshot: { runs: [shown, relay, stray, run("z")], openProjects: open, knownProjects: known },
+      snapshot: { runs: [shown, relay, stray, run("z")], knownProjects: known },
     };
     const all = sessionsView(state, ALL_PROJECTS);
     expect(

@@ -45,11 +45,15 @@ function makeContext(
   return { commands, connection, find };
 }
 
-const recent = [{ path: "/work/api" }, { path: "/work/web app" }] as ShownSnapshot["projects"];
+// Stored out of order: the recent list sorts them newest first.
+const recent: NonNullable<ShownSnapshot["knownProjects"]> = [
+  { id: "stored-web", path: "/work/web app", openedAt: "2026-12-01T00:00:00.000Z" },
+  { id: "stored-api", path: "/work/api", openedAt: "2026-12-02T00:00:00.000Z" },
+];
 
 describe("appCommands project and database commands", () => {
   it("opens the folder tree directly, even while runs are active", () => {
-    const { find, connection } = makeContext({ active: true, projects: [] });
+    const { find, connection } = makeContext({ active: true, knownProjects: [] });
     const open = find("project.open");
     expect(open).toMatchObject({ label: "Open project", disabled: false });
     expect(open?.reason).toBeUndefined();
@@ -69,7 +73,7 @@ describe("appCommands project and database commands", () => {
   });
 
   it("needs a database before opening a project", () => {
-    const { find, commands } = makeContext({ projects: recent }, { database: null });
+    const { find, commands } = makeContext({ knownProjects: recent }, { database: null });
     expect(find("project.open")).toMatchObject({
       disabled: true,
       reason: "Connect to a database first",
@@ -78,7 +82,7 @@ describe("appCommands project and database commands", () => {
   });
 
   it("lists recent projects newest first with open, remove and clear", () => {
-    const { commands, connection, find } = makeContext({ projects: recent });
+    const { commands, connection, find } = makeContext({ knownProjects: recent });
     const group = commands.filter((command) => command.group === "Recent projects");
     expect(group.map((command) => command.label)).toEqual([
       "Open recent: api",
@@ -98,17 +102,17 @@ describe("appCommands project and database commands", () => {
   });
 
   it("has no recent group without recent projects", () => {
-    const { commands } = makeContext({ projects: [] });
+    const { commands } = makeContext({ knownProjects: [] });
     expect(commands.some((command) => command.group === "Recent projects")).toBe(false);
   });
 
   it("offers Open database and New database directly", () => {
-    const { find, connection } = makeContext({ projects: [] });
+    const { find, connection } = makeContext({ knownProjects: [] });
     expect(find("database")).toBeUndefined();
     find("database.open")?.run();
     find("database.create")?.run();
     expect(connection.connectDatabase.mock.calls).toEqual([["open"], ["create"]]);
-    const active = makeContext({ active: true, projects: [] });
+    const active = makeContext({ active: true, knownProjects: [] });
     for (const id of ["database.open", "database.create"])
       expect(active.find(id)).toMatchObject({ disabled: true, reason: "Stop active runs first" });
   });

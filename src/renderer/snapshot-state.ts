@@ -1,6 +1,7 @@
 import {
   type DesktopRun,
   expandSnapshot,
+  loadedProjects,
   type RunDeltaBase,
   type Snapshot,
 } from "../bridge/index.js";
@@ -102,10 +103,10 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
       chatEventRevisions[eventKey] = chatEventRevisions[id] ?? -1;
     }
   }
-  if (update.openProjects) {
-    const open = new Set(update.openProjects.map((project) => project.id));
+  if (loadedProjects(update)) {
+    const open = new Set(loadedProjects(update).map((project) => project.id));
     for (const id of Object.keys(projectViews)) if (!open.has(id)) delete projectViews[id];
-    for (const project of update.openProjects) {
+    for (const project of loadedProjects(update)) {
       if (!project.workerSummaries) continue;
       const previous = projectViews[project.id];
       const byId = new Map(previous?.runs.map((run) => [run.record.id, run]));

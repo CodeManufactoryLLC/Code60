@@ -20,7 +20,7 @@ import {
   reconcileSelection,
 } from "./inbox-model.js";
 
-type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "openProjects">;
+type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "knownProjects">;
 
 let counter = 0;
 function alert(overrides: Partial<AlertRecord>): AlertRecord {
@@ -73,15 +73,29 @@ const snapshot: InboxSnapshot = {
     }),
   ],
   runs: [worker("worker-1", "worker-view", [permission("worker-view#3", "worker-view")])],
-  openProjects: [
-    { id: "p-alpha", path: "/work/alpha", active: true, chatIds: ["chat-run"], workerIds: [] },
+  knownProjects: [
+    {
+      id: "p-alpha",
+      instanceId: "p-alpha",
+      unsaved: true,
+      path: "/work/alpha",
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: { active: true, chatIds: ["chat-run"], workerIds: [] },
+    },
     {
       id: "p-beta",
+      instanceId: "p-beta",
+      unsaved: true,
       path: "/work/beta/",
-      active: false,
-      chatIds: [],
-      workerIds: ["worker-1"],
-      workerSummaries: [worker("worker-2", "beta-view", [permission("beta-view#1", "beta-view")])],
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: {
+        active: false,
+        chatIds: [],
+        workerIds: ["worker-1"],
+        workerSummaries: [
+          worker("worker-2", "beta-view", [permission("beta-view#1", "beta-view")]),
+        ],
+      },
     },
   ],
 };

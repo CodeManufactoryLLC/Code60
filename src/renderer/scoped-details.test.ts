@@ -3,6 +3,8 @@ import {
   type DesktopRun,
   type DetailFrame,
   detailScopeKey,
+  type KnownProject,
+  type LoadedProject,
   type OrchestrationChat,
   type Snapshot,
 } from "../bridge/index.js";
@@ -27,6 +29,20 @@ const apply = (state: DesktopState | undefined, update: Fixture) => {
 const eventsOf = (state: DesktopState | undefined) =>
   state && lastShown ? (state.chatEventsByRun[chatEventKey(lastShown)] ?? []) : undefined;
 
+/** A loaded project the database did not save, so its runtime ID is its only ID. */
+const loaded = ({
+  id,
+  path,
+  ...rest
+}: { id: string; path: string } & Partial<LoadedProject>): KnownProject => ({
+  id,
+  instanceId: id,
+  unsaved: true,
+  path,
+  openedAt: "",
+  loaded: { active: false, chatIds: [], workerIds: [], ...rest },
+});
+
 const projectId = "ecbf4965-efc3-48ea-bd30-02738cc2d2dc";
 const chat = {
   kind: "project",
@@ -49,7 +65,7 @@ const snapshot = {
   events: [],
   chat,
   chats: [chat],
-  openProjects: [{ id: projectId, path: "/a" }],
+  knownProjects: [loaded({ id: projectId, path: "/a" })],
 } as unknown as Fixture;
 const detail = (): DetailFrame => ({
   subscriptionId: "subscription",
@@ -187,7 +203,7 @@ it("refreshes inactive worker metadata without letting cached detail frames rewi
   const initial = apply(undefined, {
     ...snapshot,
     summaryOnly: true,
-    openProjects: [...(snapshot.openProjects ?? []), inactive],
+    knownProjects: [...(snapshot.knownProjects ?? []), loaded(inactive)],
   });
   const scope = { kind: "project" as const, projectId: inactive.id, databaseEpoch: 2 };
   const frame: DetailFrame = {
@@ -214,9 +230,13 @@ it("refreshes inactive worker metadata without letting cached detail frames rewi
   const next = apply(initial, {
     ...initial.snapshot,
     revision: 101,
-    openProjects: [
-      ...(snapshot.openProjects ?? []),
-      { ...inactive, workerIds: ["background", "new-worker"], workerSummaries: [complete, added] },
+    knownProjects: [
+      ...(snapshot.knownProjects ?? []),
+      loaded({
+        ...inactive,
+        workerIds: ["background", "new-worker"],
+        workerSummaries: [complete, added],
+      }),
     ],
   });
   const merged = applyDetails(next, { [detailScopeKey(scope)]: frame });
@@ -345,16 +365,21 @@ it("requests explicit selected project/conversation identities and never invents
     requestedDetails({
       ...state,
       // No open project to show, and a chat without its project's identity.
-      snapshot: { ...snapshot, openProjects: [], chats: [unbound] },
+      snapshot: { ...snapshot, knownProjects: [], chats: [unbound] },
     }),
   ).toEqual([]);
   // A page listing every project's details also watches every other loaded project.
-  const other = { ...snapshot.openProjects?.[0], id: "other-project" } as NonNullable<
-    typeof snapshot.openProjects
-  >[number];
+  const other = {
+    ...snapshot.knownProjects?.[0],
+    id: "other-project",
+    instanceId: "other-project",
+  } as KnownProject;
   const both = {
     ...state,
-    snapshot: { ...state.snapshot, openProjects: [...(state.snapshot.openProjects ?? []), other] },
+    snapshot: {
+      ...state.snapshot,
+      knownProjects: [...(state.snapshot.knownProjects ?? []), other],
+    },
   };
   expect(
     requestedDetails(both, undefined, true, undefined, undefined, true).filter(
@@ -369,7 +394,7 @@ it("requests explicit selected project/conversation identities and never invents
   expect(
     requestedDetails({
       ...state,
-      snapshot: { ...snapshot, openProjects: [], database: null, chats: [relay] },
+      snapshot: { ...snapshot, knownProjects: [], database: null, chats: [relay] },
     }),
   ).toEqual([{ kind: "conversation", conversationId: "relay", generation: 1 }]);
 });
@@ -425,7 +450,7 @@ it("retains inactive conversation details without changing selection and drops c
     revision: 101,
     chat: other,
     chats: [other],
-    openProjects: [],
+    knownProjects: [],
   });
   expect(applyDetails(closed, frames)?.chatEventsByRun.chat).toBeUndefined();
 });

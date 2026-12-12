@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { KnownProject } from "../bridge/index.js";
 import {
   type ApplicationClient,
   DEFAULT_EPISODIC_MEMORY_PROMPT,
   type DesktopRun,
+  loadedProjects,
   type MemoryExtractionResult,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
@@ -63,7 +65,7 @@ export function memoryTesterView(
           | {
               projectId?: string | null | undefined;
               databaseEpoch?: number | undefined;
-              openProjects?: readonly { id: string; path: string }[] | undefined;
+              knownProjects?: readonly KnownProject[] | undefined;
             }
           | null
           | undefined;
@@ -71,7 +73,7 @@ export function memoryTesterView(
     | undefined,
   chosen: string | undefined,
 ): MemoryTesterView {
-  const open = (state?.snapshot?.openProjects ?? []).filter((project) => project.path);
+  const open = loadedProjects(state?.snapshot ?? {}).filter((project) => project.path);
   const projects = open.map((project) => ({ id: project.id, label: projectLabel(project.path) }));
   const owner =
     open.find((project) => project.id === chosen) ??

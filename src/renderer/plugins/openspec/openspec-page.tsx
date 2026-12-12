@@ -10,6 +10,7 @@ import type {
   OpenSpecValidation,
   Snapshot,
 } from "../../../bridge/index.js";
+import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ChatMarkdown,
@@ -145,7 +146,7 @@ export function OpenSpecPage({
     if (active && !shown.current) setRefreshes((count) => count + 1);
     shown.current = active;
   }, [active]);
-  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const filtered = projects.find((entry) => entry.id === filter);
   // Several projects listed together; otherwise `project` is the one the page shows.
   const spanning = !filtered && projects.length > 1;

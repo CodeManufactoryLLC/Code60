@@ -1,3 +1,4 @@
+import { loadedProjects, storedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
@@ -81,8 +82,8 @@ export function AppDialogs({
       {setup && snapshot && (
         <NewSession
           snapshot={snapshot}
-          projects={pluginProjects(snapshot.knownProjects ?? [], snapshot.openProjects ?? [])}
-          initialProject={storedProjectId(snapshot.openProjects ?? [], snapshot.projectId)}
+          projects={pluginProjects(storedProjects(snapshot), loadedProjects(snapshot))}
+          initialProject={storedProjectId(loadedProjects(snapshot), snapshot.projectId)}
           busy={busy}
           error={error}
           onClose={() => setSetup(false)}

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApplicationHost } from "../src/application/controller.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
+import { loadedProjects } from "../src/bridge/index.js";
 import type { CoreDeps } from "../src/core/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import { fakeGithub, fakeKeychain, json } from "./support/fake-github.js";
@@ -182,7 +183,7 @@ async function projectsFixture() {
     await fs.mkdir(path);
     origins.set(path, origin);
     await controller.open(path);
-    const opened = controller.snapshot().openProjects?.find((entry) => entry.path === path);
+    const opened = loadedProjects(controller.snapshot()).find((entry) => entry.path === path);
     if (!opened) throw new Error("Project did not open");
     return opened;
   };
@@ -279,7 +280,7 @@ it("refuses an identity that is not a currently open project without asking GitH
     controller.snapshot().knownProjects?.find((entry) => entry.instanceId === instanceId)
       ?.id as string;
   const stored = storedId(widgets.id);
-  await controller.projectAction({ type: "close", projectId: widgets.id });
+  await controller.unloadProject(widgets.id);
   await expect(
     controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch }),
   ).rejects.toThrow(refused);
@@ -314,7 +315,7 @@ it("discards a read whose project closes or whose database is replaced before it
   let release = hold();
   const closing = controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch });
   const closed = expect(closing).rejects.toThrow("no longer open");
-  await controller.projectAction({ type: "close", projectId: widgets.id });
+  await controller.unloadProject(widgets.id);
   release();
   await closed;
 

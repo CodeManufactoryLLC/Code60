@@ -1,4 +1,5 @@
 import type { TerminalTarget } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import { workerLabel } from "./chats.js";
 import type { ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
@@ -78,7 +79,7 @@ export function selectedTerminalSource(
   }
 
   const projectPath =
-    snapshot.openProjects?.find((entry) => entry.id === chat.projectId)?.path ??
+    loadedProjects(snapshot)?.find((entry) => entry.id === chat.projectId)?.path ??
     snapshot.directory ??
     null;
   const projectId = chat.projectId ?? snapshot.projectId ?? null;

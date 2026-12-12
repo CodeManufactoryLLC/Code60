@@ -1,5 +1,6 @@
 import type { DetailFrame } from "./details.js";
 import type { DesktopRun, Snapshot } from "./index.js";
+import { loadedProjects } from "./index.js";
 
 /**
  * Run lists grow with project history, so a live frame carries only the records that changed
@@ -211,7 +212,7 @@ const projectRuns = (id: string) => `project:${id}`;
 const projectIds = (id: string) => `ids:${id}`;
 
 function snapshotInput(snapshot: Snapshot): RunDeltaInput {
-  const projects = snapshot.openProjects ?? [];
+  const projects = loadedProjects(snapshot);
   return {
     lists: [
       // The app's own runs are Relay's workers; a project's runs are listed by project.
@@ -253,13 +254,20 @@ export function encodeSnapshotUpdate(encoder: RunDeltaEncoder, snapshot: Snapsho
   return {
     ...snapshot,
     runs: [],
-    ...(snapshot.openProjects
+    ...(snapshot.knownProjects
       ? {
-          openProjects: snapshot.openProjects.map((project) => ({
-            ...project,
-            workerIds: [],
-            ...(project.workerSummaries ? { workerSummaries: [] } : {}),
-          })),
+          knownProjects: snapshot.knownProjects.map((entry) =>
+            entry.loaded
+              ? {
+                  ...entry,
+                  loaded: {
+                    ...entry.loaded,
+                    workerIds: [],
+                    ...(entry.loaded.workerSummaries ? { workerSummaries: [] } : {}),
+                  },
+                }
+              : entry,
+          ),
         }
       : {}),
     runDelta,
@@ -284,15 +292,22 @@ export function expandSnapshot(
     snapshot: {
       ...snapshot,
       runs: next.lists[RUNS] ?? [],
-      ...(snapshot.openProjects
+      ...(snapshot.knownProjects
         ? {
-            openProjects: snapshot.openProjects.map((project) => ({
-              ...project,
-              workerIds: next.values[projectIds(project.id)] as string[],
-              ...(project.workerSummaries
-                ? { workerSummaries: next.lists[projectRuns(project.id)] ?? [] }
-                : {}),
-            })),
+            knownProjects: snapshot.knownProjects.map((entry) =>
+              entry.loaded && entry.instanceId
+                ? {
+                    ...entry,
+                    loaded: {
+                      ...entry.loaded,
+                      workerIds: next.values[projectIds(entry.instanceId)] as string[],
+                      ...(entry.loaded.workerSummaries
+                        ? { workerSummaries: next.lists[projectRuns(entry.instanceId)] ?? [] }
+                        : {}),
+                    },
+                  }
+                : entry,
+            ),
           }
         : {}),
     },

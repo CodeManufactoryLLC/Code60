@@ -61,6 +61,18 @@ const run = (id: string, relay = false): DesktopRun =>
   }) as DesktopRun;
 const chatA = projectChat(a, "chat-a", "/a");
 const chatB = projectChat(b, "chat-b", "/b");
+const loadedA = {
+  active: true,
+  chatIds: ["chat-a"],
+  workerIds: ["worker-a"],
+  workerSummaries: [run("worker-a")],
+};
+const loadedB = {
+  active: false,
+  chatIds: ["chat-b"],
+  workerIds: ["worker-b"],
+  workerSummaries: [],
+};
 const snapshot = {
   revision: 100,
   database: "/db",
@@ -70,23 +82,9 @@ const snapshot = {
   liveIds: ["relay-worker"],
   events: [],
   chats: [chatA, chatB],
-  openProjects: [
-    {
-      id: a,
-      path: "/a",
-      active: true,
-      chatIds: ["chat-a"],
-      workerIds: ["worker-a"],
-      workerSummaries: [run("worker-a")],
-    },
-    {
-      id: b,
-      path: "/b",
-      active: false,
-      chatIds: ["chat-b"],
-      workerIds: ["worker-b"],
-      workerSummaries: [],
-    },
+  knownProjects: [
+    { id: a, instanceId: a, unsaved: true, path: "/a", openedAt: "", loaded: loadedA },
+    { id: b, instanceId: b, unsaved: true, path: "/b", openedAt: "", loaded: loadedB },
   ],
 } as unknown as Snapshot;
 const frameB: DetailFrame = {
@@ -115,8 +113,20 @@ it("shows the last opened project's chat until the window shows one of its own",
   const state = applyUpdate(undefined, {
     ...snapshot,
     knownProjects: [
-      { id: "known-a", path: "/a", openedAt: "2026-12-01T00:00:00Z", instanceId: a },
-      { id: "known-b", path: "/b", openedAt: "2026-12-02T00:00:00Z", instanceId: b },
+      {
+        id: "known-a",
+        path: "/a",
+        openedAt: "2026-12-01T00:00:00Z",
+        instanceId: a,
+        loaded: loadedA,
+      },
+      {
+        id: "known-b",
+        path: "/b",
+        openedAt: "2026-12-02T00:00:00Z",
+        instanceId: b,
+        loaded: loadedB,
+      },
     ],
   });
   // B was opened last, whatever the backend selected.
@@ -134,8 +144,10 @@ it("shows the last opened project's chat until the window shows one of its own",
     ...state,
     snapshot: {
       ...state.snapshot,
-      openProjects: (state.snapshot.openProjects ?? []).map((project) =>
-        project.id === b ? { ...project, onDemand: true as const } : project,
+      knownProjects: (state.snapshot.knownProjects ?? []).map((entry) =>
+        entry.instanceId === b && entry.loaded
+          ? { ...entry, loaded: { ...entry.loaded, onDemand: true as const } }
+          : entry,
       ),
     },
   };

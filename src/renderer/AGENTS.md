@@ -147,9 +147,10 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   must warn that Undo also rewinds manual edits. Interrupted Undo blocks Send
   until explicit recovery. Rewind revisions invalidate stale transcript caches.
 
-- When `openProjects` is present, project-instance identities supersede the old
-  single-project disposal rules below. Retain each open project's views on
-  navigation; dispose only on actual close or database-instance replacement.
+- Loaded projects are the `knownProjects` entries with `loaded` (read them with
+  `loadedProjects(snapshot)`); their instance identities supersede the old
+  single-project disposal rules below. Retain each loaded project's views on
+  navigation; dispose only when it unloads or the database instance is replaced.
   Project accordions contain project-bound chats and workers. Each project row has a circular + (New Session), red × (Stop Folder)
   and circular disclosure chevron, in that order. Selecting a project never retargets Relay.
   Closing a project and stopping a folder remain distinct backend operations.

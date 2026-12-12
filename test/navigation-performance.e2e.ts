@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects } from "../src/bridge/index.js";
 import { expandNavigation, openNavigation } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -357,7 +358,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     await expect
       .poll(
         async () =>
-          ((await page.evaluate(() => window.code60.snapshot())).openProjects ?? [])
+          loadedProjects(await page.evaluate(() => window.code60.snapshot()))
             .flatMap((project) => project.workerSummaries ?? [])
             .filter((run) => run.record.id.startsWith("seed-")).length,
         { timeout: NAVIGATION_SETTLE_BUDGET_MS },

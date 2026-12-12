@@ -129,7 +129,7 @@ const RUN_CODES = {
  * are left out: Relay already receives their results. Continuing or discarding a run clears it.
  */
 export function collectRunIncidents(
-  snapshot: Pick<Snapshot, "runs" | "openProjects">,
+  snapshot: Pick<Snapshot, "runs" | "knownProjects">,
   since: string,
 ): IncidentEvent[] {
   const events: IncidentEvent[] = [];

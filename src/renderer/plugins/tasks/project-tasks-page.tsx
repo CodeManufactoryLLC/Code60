@@ -7,7 +7,12 @@ import type {
   Snapshot,
   StartFactorySpec,
 } from "../../../bridge/index.js";
-import { PROJECT_TASK_COLUMN_LIMIT, PROJECT_TASK_LIMIT } from "../../../bridge/index.js";
+import {
+  loadedProjects,
+  PROJECT_TASK_COLUMN_LIMIT,
+  PROJECT_TASK_LIMIT,
+  recentProjects,
+} from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
 import {
   AnchoredMenu,
@@ -108,7 +113,7 @@ export function ProjectTasksPage({
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
   const opener = useRef<Element | null>(null);
-  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const pinned = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
   // The list of every project's tasks; the board, and a list filtered to one, show one project.
   const spanning = view === "list" && !pinned && projects.length > 1;

@@ -151,12 +151,23 @@ describe("application operation handlers", () => {
 describe("logs-query", () => {
   function logsHandlers(
     openProjects: { id: string; path: string }[],
-    knownProjects: { id: string; path: string }[] = [],
+    storedProjects: { id: string; path: string }[] = [],
   ) {
     const query = vi.fn((value: unknown) => value);
+    // Loaded projects here have no stored ID: each is an unsaved entry under its runtime ID.
+    const knownProjects = [
+      ...storedProjects.map((project) => ({ ...project, openedAt: "" })),
+      ...openProjects.map((project) => ({
+        ...project,
+        instanceId: project.id,
+        unsaved: true,
+        openedAt: "",
+        loaded: { active: false, chatIds: [], workerIds: [] },
+      })),
+    ];
     const all = applicationOperations(
       ...([
-        { snapshot: () => ({ directory: "/shown", openProjects, knownProjects }) },
+        { snapshot: () => ({ directory: "/shown", knownProjects }) },
         { query },
       ] as unknown as Parameters<typeof applicationOperations>),
     );

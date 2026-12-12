@@ -39,14 +39,11 @@ const known = (id: number, path: string) => ({
   path,
   openedAt: `2026-12-0${id % 9}T00:00:00.000Z`,
 });
-/** The runtime of the loaded known project `id`. */
+/** The known project `id`, loaded with its own runtime. */
 const loaded = (id: number, path: string, active = false) => ({
-  id: uuid(id + 100),
-  knownId: uuid(id),
-  path,
-  active,
-  chatIds: [],
-  workerIds: [],
+  ...known(id, path),
+  instanceId: uuid(id + 100),
+  loaded: { active, chatIds: [], workerIds: [] },
 });
 const page = (snapshot: Partial<Snapshot>) =>
   renderToStaticMarkup(
@@ -64,7 +61,7 @@ const page = (snapshot: Partial<Snapshot>) =>
 
 describe("Projects page", () => {
   it("asks for a project when none is known", () => {
-    const html = page({ projects: [], openProjects: [] });
+    const html = page({ knownProjects: [] });
     expect(html).toContain("Open a project to track its tasks.");
     expect(html).toContain(">Open Project</button>");
     expect(html).not.toContain("New task");
@@ -72,8 +69,7 @@ describe("Projects page", () => {
 
   it("shows the kanban view, project picker and view switcher for known projects", () => {
     const html = page({
-      projects: [known(1, "/code/app"), known(2, "/code/api")],
-      openProjects: [loaded(1, "/code/app", true)],
+      knownProjects: [loaded(1, "/code/app", true), known(2, "/code/api")],
     });
     expect(html).toContain("New task");
     expect(html).toContain('aria-label="Task view"');
@@ -88,15 +84,14 @@ describe("Projects page", () => {
 
   it("lists every known project once in one picker and shows tasks of an unloaded one", () => {
     const both = page({
-      projects: [known(1, "/code/app"), known(2, "/code/old")],
-      openProjects: [loaded(1, "/code/app", true)],
+      knownProjects: [loaded(1, "/code/app", true), known(2, "/code/old")],
     });
     expect(both).not.toContain('label="Open"');
     expect(both).not.toContain('label="Recent"');
     expect(both).toContain(">old<");
     expect(both.match(/>app</g)).toHaveLength(1);
 
-    const unloaded = page({ projects: [known(2, "/code/old")], openProjects: [] });
+    const unloaded = page({ knownProjects: [known(2, "/code/old")] });
     expect(unloaded).toContain("New task");
     expect(unloaded).not.toContain(">Open Project</button>");
     expect(unloaded).toContain('class="project-tasks-path" title="/code/old">old</p>');
@@ -104,8 +99,7 @@ describe("Projects page", () => {
 
   it("hides the project picker with one known project", () => {
     const html = page({
-      projects: [known(1, "/code/app")],
-      openProjects: [loaded(1, "/code/app", true)],
+      knownProjects: [loaded(1, "/code/app", true)],
     });
     expect(html).not.toContain(">Project<");
     expect(html).toContain('class="project-tasks-path" title="/code/app">app</p>');
@@ -269,7 +263,7 @@ describe("Task details on the Projects page", () => {
   });
 
   it("keeps the board and list in a layout without the panel until a task is opened", () => {
-    const html = page({ projects: [known(1, "/code/app")], openProjects: [] });
+    const html = page({ knownProjects: [known(1, "/code/app")] });
     expect(html).not.toContain("project-task-details");
     expect(html).not.toContain("project-tasks-body-details");
   });

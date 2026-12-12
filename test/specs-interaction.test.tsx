@@ -99,12 +99,17 @@ const summary = ({ id, title, steps, revision, updatedAt }: Spec, project = proj
   updatedAt,
   projectId: project,
 });
+/** A loaded test project. It runs under a runtime ID equal to its stored one, for short fixtures. */
+const loadedProject = (id: string, path: string, active = false) => ({
+  id,
+  instanceId: id,
+  path,
+  openedAt: "2026-12-01T00:00:00.000Z",
+  loaded: { active, chatIds: [], workerIds: [] },
+});
 /** Two loaded projects: app (active) and other. */
 const twoProjects = {
-  openProjects: [
-    { id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] },
-    { id: other, path: "/code/other", active: false, chatIds: [], workerIds: [] },
-  ],
+  knownProjects: [loadedProject(projectId, "/code/app", true), loadedProject(other, "/code/other")],
 };
 /** First in app, second in other. */
 const bothProjects = () => ({
@@ -147,25 +152,11 @@ function setup(
     openWebLink: vi.fn(async () => true),
     ...result,
   };
-  const fields = {
+  const snapshot = {
     databaseEpoch: 3,
-    openProjects: open
-      ? [{ id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] }]
-      : [],
+    knownProjects: open ? [loadedProject(projectId, "/code/app", true)] : [],
     pluginRevisions: { specs: 2 },
     ...snapshotFields,
-  };
-  // Each loaded test project runs under a runtime ID equal to its stored one, for short fixtures.
-  const loaded = (fields.openProjects ?? []).map((project) => ({
-    knownId: project.id,
-    ...project,
-  }));
-  const snapshot = {
-    ...fields,
-    openProjects: loaded,
-    projects:
-      snapshotFields.projects ??
-      loaded.map(({ id, path }) => ({ id, path, openedAt: "2026-12-01T00:00:00.000Z" })),
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
@@ -568,7 +559,9 @@ describe("Specs page with the spec assistant", () => {
     const page = setup(
       {},
       false,
-      { projects: [{ id: projectId, path: "/code/app" }] as never },
+      {
+        knownProjects: [{ id: projectId, path: "/code/app", openedAt: "2026-12-01T00:00:00.000Z" }],
+      },
       chat,
     );
     const tree = await page.load();

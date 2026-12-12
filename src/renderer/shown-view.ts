@@ -5,6 +5,7 @@ import type {
   ProjectView,
   Snapshot,
 } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import {
   chatEventKey,
   openedChat,
@@ -75,14 +76,14 @@ export function shownChat(
 }
 
 const openProject = (state: DesktopState, id: string | undefined) =>
-  id && state.snapshot.openProjects?.some((project) => project.id === id) ? id : undefined;
+  id && loadedProjects(state.snapshot)?.some((project) => project.id === id) ? id : undefined;
 
 /**
  * The project a window shows before it has shown any: the open project opened last, preferring
  * one a person opened over one loaded for a request.
  */
 export function initialProject(state: DesktopState | undefined): string | undefined {
-  const open = state?.snapshot.openProjects ?? [];
+  const open = loadedProjects(state?.snapshot ?? {});
   const opened = (id: string) =>
     Date.parse(
       state?.snapshot.knownProjects?.find((known) => known.instanceId === id)?.openedAt ?? "",
@@ -146,7 +147,7 @@ export function shownView(
     snapshot.chats.find((entry) => entry.kind === "relay" && !entry.customAgentId) ??
     NO_CHAT;
   const { projectId } = target;
-  const owner = snapshot.openProjects?.find((project) => project.id === projectId);
+  const owner = loadedProjects(snapshot)?.find((project) => project.id === projectId);
   const view = projectId ? state.projectViews?.[projectId] : undefined;
   const detail = view?.detail;
   const relayRuns = snapshot.runs.filter((run) => run.relay);

@@ -1,4 +1,5 @@
 import type { DesktopRun, KnownProject, OpenProject } from "../bridge/index.js";
+import { loadedProjects, storedProjects } from "../bridge/index.js";
 import type { RunEvent, RunStatus } from "../core/index.js";
 import type { IconName } from "./icons.js";
 import { ALL_PROJECTS, type PluginProject, pluginProjects, projectLabel } from "./plugins/index.js";
@@ -32,7 +33,6 @@ export interface SessionState {
   snapshot: {
     /** Relay's runs, and the shown project's again. */
     runs: readonly DesktopRun[];
-    openProjects?: readonly OpenProject[] | undefined;
     knownProjects?: readonly KnownProject[] | undefined;
   };
 }
@@ -73,8 +73,8 @@ export interface SessionsView {
  * project. A filter naming a project no longer known shows every project.
  */
 export function sessionsView(state: SessionState | undefined, filter: string): SessionsView {
-  const open = state?.snapshot.openProjects ?? [];
-  const known = state?.snapshot.knownProjects ?? [];
+  const open = loadedProjects(state?.snapshot ?? {});
+  const known = storedProjects(state?.snapshot ?? {});
   const projects = pluginProjects(known, open);
   const shown = projects.some((project) => project.id === filter) ? filter : ALL_PROJECTS;
   const all = state ? sessionRows(everySessionRun(state), open, known) : [];

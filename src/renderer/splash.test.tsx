@@ -18,7 +18,9 @@ function render(
     agentSetup: { complete: true },
     orchestration: { provider: "fake" },
     database: "/projects.sqlite",
-    projects: [{ path: "/projects/recent", openedAt: "2026-11-11T10:00:00Z" }],
+    knownProjects: [
+      { id: "stored-recent", path: "/projects/recent", openedAt: "2026-11-11T10:00:00Z" },
+    ],
     active: false,
     ...changes,
   } as Snapshot;

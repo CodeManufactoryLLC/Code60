@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   expandNavigation,
   openChat,
@@ -920,7 +921,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     const current = fixture.gateway.application.snapshot();
     const worker = [
       ...current.runs,
-      ...(current.openProjects ?? []).flatMap((project) => project.workerSummaries ?? []),
+      ...loadedProjects(current).flatMap((project) => project.workerSummaries ?? []),
     ].find((run) => run.record.id === history[0]?.runId);
     // Scheduled runs belong to the scheduler, rather than interactive application runs.
     expect(worker).toBeUndefined();
@@ -1201,9 +1202,11 @@ test("browser: navigation retains two projects and searches their real files", a
     await openProject(page, fixture.directory, "alpha");
     await openProject(page, fixture.directory, "beta");
     const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.openProjects?.map((project) => project.path).sort()).toEqual(
-      repositories.sort(),
-    );
+    expect(
+      loadedProjects(snapshot)
+        .map((project) => project.path)
+        .sort(),
+    ).toEqual(repositories.sort());
     await openFromHome(page, "Search");
     const search = page.getByRole("main", { name: "Search", exact: true });
     await search
@@ -1365,9 +1368,9 @@ test("browser: concurrent project conversations retain their own streaming respo
           const shown = await chat.getAttribute("data-chat-id");
           const chats = await page.evaluate(
             async (path) =>
-              (await window.code60.snapshot()).openProjects?.find(
-                (project) => project.path === path,
-              )?.chatIds ?? [],
+              (await window.code60.snapshot()).knownProjects?.find(
+                (entry) => entry.instanceId && entry.loaded && entry.path === path,
+              )?.loaded?.chatIds ?? [],
             join(fixture.directory, name),
           );
           return shown !== null && chats.includes(shown);
@@ -1490,10 +1493,12 @@ test("browser: chats and workers of different projects open without moving the b
     );
     // The opened worker belongs to alpha's runtime.
     const owners = await page.evaluate(async () =>
-      ((await window.code60.snapshot()).openProjects ?? []).map((project) => ({
-        path: project.path,
-        workers: project.workerIds.length,
-      })),
+      // Loaded projects, as `loadedProjects` derives them, inlined for the page.
+      ((await window.code60.snapshot()).knownProjects ?? []).flatMap((entry) =>
+        entry.instanceId && entry.loaded
+          ? [{ path: entry.path, workers: entry.loaded.workerIds.length }]
+          : [],
+      ),
     );
     expect(owners).toEqual(
       expect.arrayContaining([
@@ -1829,11 +1834,11 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
       await palette.getByRole("combobox").fill(query);
     };
     const openPaths = async () =>
-      ((await page.evaluate(() => window.code60.snapshot())).openProjects ?? []).map(
+      loadedProjects(await page.evaluate(() => window.code60.snapshot())).map(
         (project) => project.path,
       );
     const recentCount = async () =>
-      (await page.evaluate(() => window.code60.snapshot())).projects.length;
+      recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
     // Open project goes straight to the folder tree.
     await search("Open project");

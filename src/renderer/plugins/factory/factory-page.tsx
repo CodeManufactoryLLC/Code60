@@ -1,6 +1,7 @@
 import { Checkbox } from "@carbon/react";
 import { useEffect, useState } from "react";
 import type { AllFactories, Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import type { RowDensity, TableLines, TextStyles } from "../../kit.js";
 import {
   Button as AppButton,
@@ -257,8 +258,8 @@ export function FactoryPage({
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
   const [busy, setBusy] = useState(false);
-  const projects = pluginProjects(snapshot.projects ?? [], snapshot.openProjects ?? []);
-  const current = storedProjectId(snapshot.openProjects ?? [], snapshot.projectId);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const current = storedProjectId(loadedProjects(snapshot), snapshot.projectId);
   const project = selectedPluginProject(projects, chosen ?? current);
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const path = project?.path;

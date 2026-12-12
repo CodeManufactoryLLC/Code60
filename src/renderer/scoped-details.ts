@@ -5,6 +5,7 @@ import {
   type DetailFrame,
   type DetailScope,
   detailScopeKey,
+  loadedProjects,
   type OrchestrationChat,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
@@ -41,7 +42,7 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
   return [
     ...(epoch === undefined
       ? []
-      : (snapshot.openProjects ?? []).map(
+      : loadedProjects(snapshot).map(
           (project): DetailScope => ({
             kind: "project",
             projectId: project.id,
@@ -96,7 +97,7 @@ export function requestedDetails(
     scopes.push({ kind: "project", projectId, databaseEpoch: epoch });
   // A page listing every project's details watches every loaded project while it shows.
   if (everyProject && epoch !== undefined)
-    for (const project of snapshot.openProjects ?? [])
+    for (const project of loadedProjects(snapshot))
       if (project.id !== projectId)
         scopes.push({ kind: "project", projectId: project.id, databaseEpoch: epoch });
   const relayTarget = snapshot.runs.find((run) => run.record.id === workerId)?.relay;

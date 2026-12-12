@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
+  type KnownProject,
+  loadedProjects,
   type OpenProject,
   type Polling,
   type PollKey,
@@ -9,6 +11,7 @@ import {
   type ProjectEntry,
   pollKeys,
   pollRanges,
+  storedProjects,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
@@ -460,15 +463,14 @@ export function pollingView(
   snapshot:
     | {
         polling: Polling;
-        openProjects?: readonly OpenProject[] | undefined;
-        knownProjects?: readonly ProjectEntry[] | undefined;
+        knownProjects?: readonly KnownProject[] | undefined;
       }
     | undefined,
   filter: string,
 ): PollingView {
-  const open = (snapshot?.openProjects ?? []).filter((project) => project.path);
+  const open = loadedProjects(snapshot ?? {}).filter((project) => project.path);
   const loaded = new Set(open.flatMap((project) => project.knownId ?? []));
-  const projects = pluginProjects(snapshot?.knownProjects ?? [], open).filter((project) =>
+  const projects = pluginProjects(storedProjects(snapshot ?? {}), open).filter((project) =>
     loaded.has(project.id),
   );
   const shown = projects.some((project) => project.id === filter) ? filter : ALL_PROJECTS;

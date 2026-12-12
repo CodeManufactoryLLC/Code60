@@ -13,6 +13,7 @@ import type {
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
 import {
+  loadedProjects,
   OPERATIONS,
   type OperationContext,
   type OperationHandlers,
@@ -196,7 +197,7 @@ export function applicationOperations(
         project === undefined
           ? undefined
           : (snapshot.knownProjects?.find((entry) => entry.id === project)?.path ??
-            snapshot.openProjects?.find((entry) => entry.id === project)?.path);
+            loadedProjects(snapshot)?.find((entry) => entry.id === project)?.path);
       if (project !== undefined && directory === undefined)
         throw new Error("This project instance is no longer open");
       return logs.query({

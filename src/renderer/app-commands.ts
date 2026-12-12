@@ -1,4 +1,5 @@
 import type { DesktopRun, Snapshot } from "../bridge/index.js";
+import { recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { pageCommands } from "./navigation.js";
 import type { Command } from "./overlays.js";
@@ -67,7 +68,7 @@ export function appCommands({
       ? "Select a project or worker first"
       : undefined;
   const projectReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
-  const recentProjects = database ? (snapshot?.projects ?? []) : [];
+  const recent = database ? recentProjects(snapshot ?? {}) : [];
   const databaseReason = busy ? waitBusy : snapshot?.active ? "Stop active runs first" : undefined;
   const refreshReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
   const stopAllReason = busy ? waitBusy : !snapshot?.active ? "No active runs" : undefined;
@@ -117,7 +118,7 @@ export function appCommands({
       run: connection.openProjectFolder,
     },
     // Recent projects, newest first, as in a File > Open Recent menu.
-    ...recentProjects.flatMap(({ path }, index): Command[] => [
+    ...recent.flatMap(({ path }, index): Command[] => [
       {
         id: `recent-open-${index}`,
         label: `Open recent: ${pathLabel(path)}`,
@@ -139,7 +140,7 @@ export function appCommands({
         run: () => connection.removeRecentProject(path),
       },
     ]),
-    ...(recentProjects.length > 0
+    ...(recent.length > 0
       ? [
           {
             id: "recent-clear",

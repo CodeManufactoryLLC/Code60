@@ -512,7 +512,6 @@ export interface Snapshot {
   summaryOnly?: true;
   /** At most 128 active subscription UUIDs, with their last publication revisions. */
   detailRevisions?: Record<string, number>;
-  openProjects?: import("./projects.js").OpenProject[];
   /** Every project the database knows, loaded or not, with its stored ID. */
   knownProjects?: import("./projects.js").KnownProject[];
   databaseEpoch?: number;
@@ -530,7 +529,6 @@ export interface Snapshot {
   runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
-  projects: ProjectEntry[];
   configurations: RunConfiguration[];
   commands: Command[];
   /** Bumped after every project task write so open views can reload their list. */

@@ -197,8 +197,8 @@ export class HostPlugins {
    * One Factory step for each open project, against the database of `databaseEpoch`; does nothing
    * while the Factory plugin is off.
    */
-  async factoryTick(openProjects: readonly string[], databaseEpoch?: number): Promise<void> {
-    if (this.states().factory) await this.#factory.tick(openProjects, databaseEpoch);
+  async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
+    if (this.states().factory) await this.#factory.tick(loadedPaths, databaseEpoch);
   }
 
   /** One counter per plugin that has written since the application started. */

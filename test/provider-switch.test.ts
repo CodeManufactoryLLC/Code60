@@ -7,7 +7,7 @@ import { ApplicationHost } from "../src/application/controller.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
 import { RelayService } from "../src/application/relay-service.js";
-import { parseOrchestrationChatAction } from "../src/bridge/index.js";
+import { loadedProjects, parseOrchestrationChatAction } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import {
   FakeAgents,
@@ -36,7 +36,7 @@ afterEach(async () => {
 /** The chat a window shows for the one project open here: its chat opened most recently. */
 function shownChat(controller: ApplicationHost) {
   const snapshot = controller.snapshot();
-  const chat = projectChat(snapshot, snapshot.openProjects?.[0]?.id);
+  const chat = projectChat(snapshot, loadedProjects(snapshot)[0]?.id);
   if (!chat) throw new Error("The project has no chat");
   return chat;
 }

@@ -25,7 +25,15 @@ const snapshot = {
   directory: "/project",
   databaseEpoch: 1,
   projectId: "project",
-  openProjects: [{ id: "project", path: "/project", workerIds: ["worker"] }],
+  knownProjects: [
+    {
+      id: "project",
+      instanceId: "project",
+      unsaved: true,
+      path: "/project",
+      loaded: { workerIds: ["worker"] },
+    },
+  ],
   chat: { kind: "project", projectId: "project", plans: [] },
   runs: [{ record: { id: "worker", status: "finished" } }],
   liveIds: [],
@@ -240,9 +248,16 @@ function WorkerProbe({
       state: {
         snapshot: {
           ...snapshot,
-          openProjects: [
-            ...(snapshot.openProjects ?? []),
-            { id: "other", path: "/other", workerIds: ["far"] },
+          knownProjects: [
+            ...(snapshot.knownProjects ?? []),
+            {
+              id: "other",
+              instanceId: "other",
+              unsaved: true,
+              path: "/other",
+              openedAt: "",
+              loaded: { active: false, chatIds: [], workerIds: ["far"] },
+            },
           ],
           chats,
         },

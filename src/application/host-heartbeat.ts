@@ -1,4 +1,5 @@
 import type { Snapshot } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { MemoryService } from "./memory-service.js";
 import { everyRun } from "./run-summary.js";
 
@@ -20,7 +21,7 @@ export class HostHeartbeat {
   repoPaths(): string[] {
     const snap = this.ports.summary();
     const paths = new Set<string>();
-    for (const project of snap.openProjects ?? []) paths.add(project.path);
+    for (const project of loadedProjects(snap)) paths.add(project.path);
     return [...paths];
   }
 

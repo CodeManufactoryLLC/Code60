@@ -1,4 +1,5 @@
 import type { ApplicationClient, FileContext, Snapshot } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
 export function sameFileContext(
@@ -43,7 +44,7 @@ export async function prepareFileNavigation(
   if (!scope.directory) throw new Error("Open a project to browse files.");
   const latest = await api.snapshot();
   // A delayed read must not navigate a project that closed since, or another database.
-  const open = latest.openProjects?.find((project) =>
+  const open = loadedProjects(latest)?.find((project) =>
     scope.projectId ? project.id === scope.projectId : project.path === scope.directory,
   );
   if (

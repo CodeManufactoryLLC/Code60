@@ -54,6 +54,7 @@ import {
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  loadedProjects,
   type MissionControlEventSink,
   OPERATIONS,
   type OperationHandlers,
@@ -443,7 +444,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   readOpenProjectPaths = () => {
-    return (application.snapshot(true, true).openProjects ?? []).map((entry) => entry.path);
+    return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
   readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
   // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).

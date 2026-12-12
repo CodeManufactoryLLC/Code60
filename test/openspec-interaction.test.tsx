@@ -106,17 +106,17 @@ function setup(result: Partial<OpenSpecApi> = {}, others: readonly string[] = []
   ];
   const snapshot = {
     databaseEpoch: 3,
-    openProjects: [
-      {
-        id: projectId,
-        knownId: projectId,
-        path: "/code/app",
-        active: true,
-        chatIds: [],
-        workerIds: [],
-      },
-    ],
-    projects: known.map((entry) => ({ ...entry, openedAt: "2026-12-01T00:00:00.000Z" })),
+    // app is loaded, under a runtime ID equal to its stored one; the others are not.
+    knownProjects: known.map((entry) => ({
+      ...entry,
+      openedAt: "2026-12-01T00:00:00.000Z",
+      ...(entry.id === projectId
+        ? {
+            instanceId: projectId,
+            loaded: { active: true, chatIds: [], workerIds: [] },
+          }
+        : {}),
+    })),
   } as unknown as Snapshot;
   let tree: Node[] = [];
   const render = (active = true) => {
