@@ -35,23 +35,34 @@ export function scenes(timeline: Timeline): Scene[] {
 
   const board = box(timeline, "factory", "board");
   const review = box(timeline, "factory", "review");
-  // The Building column's card sits one column left of the In review card.
-  const building = { ...review, x: review.x - (review.width + 45) };
+  // The Building column's card sits one column left of the In review card; columns are 240 px apart.
+  const building = { ...review, x: review.x - 240 };
   const agent = box(timeline, "providers-page", "agent");
   const key = box(timeline, "providers-page", "key");
-  // The dialog's box includes the space above its panel; frame the panel itself.
+  // The dialog's box is the whole overlay; its panel starts 96 px lower and is 512 px tall.
   const dialogBox = box(timeline, "providers", "dialog");
-  const dialog = { ...dialogBox, y: dialogBox.y + 64, height: 250 };
+  const dialog = { ...dialogBox, y: dialogBox.y + 96, height: 512 };
   const repair = box(timeline, "workflow-repair", "tasks");
   const activity = box(timeline, "workflow-repair", "activity");
-  const repairRow = crop(repair, { height: 52 });
+  // The task list opens with a 13 px header; the repairing task is the 64 px row under it.
+  const repairRow = crop(repair, { y: repair.y + 13, height: 64 });
   const progress = { x: 96, y: 298, width: 280, height: 284 };
   const workflowView = { x: 96, y: 120, width: 736, height: 600 };
-  const workers = box(timeline, "workers", "workers");
+  // The rows run the sidebar's full width; inset them so the ring stays inside the sidebar.
+  const workerRows = box(timeline, "workers", "workers");
+  const workers = { ...workerRows, x: workerRows.x + 6, width: workerRows.width - 12 };
   const requirements = box(timeline, "spec-requirements", "requirements");
   const specPlan = box(timeline, "spec-plan", "plan");
   const script = box(timeline, "code-mode", "script");
   const calls = box(timeline, "code-mode", "calls");
+  // The calls box spans the whole row, but the script's text ends about 420 px in; the ring also
+  // takes in the script's icon, 22 px left of its text.
+  const scriptBlock = {
+    x: script.x - 28,
+    y: script.y - 4,
+    width: 458,
+    height: calls.y + calls.height - script.y + 6,
+  };
   const worker = box(timeline, "worker-steps", "worker");
   const scriptView = { x: worker.x, y: script.y - 90, width: worker.width, height: 300 };
   const index = box(timeline, "search-index", "table");
@@ -132,7 +143,7 @@ export function scenes(timeline: Timeline): Scene[] {
         <Shot
           {...shot}
           source={span(t("workers") - 0.1, t("mission-control-open") - 0.1, 3.8)}
-          to={pad(workers, 30)}
+          to={pad(workerRows, 30)}
           title="Parallel agents, each in its own Git worktree"
           overlay={(at) => (
             <Callout box={at(workers)} label="Nothing touches your checkout until you apply it" side="below" delay={s(1.1)} />
@@ -170,7 +181,7 @@ export function scenes(timeline: Timeline): Scene[] {
           title="Code Mode: one script instead of twenty tool calls"
           subtitle="Only the result goes back to the model"
           overlay={(at) => (
-            <Callout box={at(union(script, calls))} label="Fewer tokens, fewer round trips" side="below" delay={s(1.2)} />
+            <Callout box={at(scriptBlock)} label="Fewer tokens, fewer round trips" side="below" align="end" delay={s(1.2)} />
           )}
         />
       ),

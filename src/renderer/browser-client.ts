@@ -266,7 +266,6 @@ export function createBrowserClient(
     planAction: (request) => call("plan-action", request),
     readReview: (request) => call("review-read", request),
     taskAction: (request) => call("task-action", request),
-    chatChanges: (request) => call("chat-changes", request),
     reviewAction: (request) => call("review-action", request),
     captureReview: (request) => call("review-capture", request),
     readReviewFile: (request) => call("review-file", request),

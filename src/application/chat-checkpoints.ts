@@ -85,6 +85,14 @@ export type ChatCheckpoint = z.infer<typeof checkpoint>;
 const covers = containedPath;
 
 /** Private rollback evidence. Opening history never authorizes execution or restoration. */
+/** A merge found conflicts and wrote nothing; the proposal lists them. */
+export class IntegrationConflict extends Error {
+  constructor() {
+    super("Worker changes conflict with current files");
+    this.name = "IntegrationConflict";
+  }
+}
+
 export class ChatCheckpoints {
   private state: State = {
     format: 1,
@@ -382,8 +390,7 @@ export class ChatCheckpoints {
         };
         if (!current.sources.includes(proposal.revisionId))
           await this.save({ ...this.state, latest: sourced });
-        if (proposal.conflicts.length)
-          throw new Error("Worker changes conflict with current files");
+        if (proposal.conflicts.length) throw new IntegrationConflict();
         if (!proposal.changes.length) return;
         const entry = {
           project: loop.project,

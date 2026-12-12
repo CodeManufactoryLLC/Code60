@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { ApplicationClient, RelayHistoryMessage } from "../bridge/index.js";
 import { ChatMessage } from "./chat-message.js";
 import { ChatNotice } from "./chat-notice.js";
@@ -17,7 +18,7 @@ export function activitySummary(text: string): string {
  * One message saved before the live conversation. Saved messages are read-only evidence, so
  * they carry no Copy or Undo controls; automatic activity folds its full text into a detail.
  */
-export function SavedMessage({
+export const SavedMessage = memo(function SavedMessage({
   message,
   openLink,
 }: {
@@ -50,4 +51,4 @@ export function SavedMessage({
       />
     </div>
   );
-}
+});

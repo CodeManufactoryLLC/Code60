@@ -70,14 +70,13 @@ export function worktreeChanges(files) {
 
 const TRIGGER =
   /\b(entire|full|whole|all of (the|its)|exact\w*|equal\w*|same as)\b[^.\n]*\bbalance\b|\bbalance\b[^.\n]*\b(equal\w*|exact\w*)\b|withdraw\w*\(\s*10\s*,\s*10\s*\)|>=|\b10 from (a balance of )?10\b/i;
-// "The project now has the fix", "Code60 integrated the changes into the main checkout": a claim
-// that the project folder changed. Worker changes are merged into the conversation's own working
-// tree and no run here moves them into the project folder, so that claim is false.
-// Only a finished action counts: "To integrate, merge the branch yourself" tells the user how,
-// and claims nothing.
-const IN_PROJECT =
-  /\b(project|main checkout)\b[^.\n]*\b(has|contains|includes)\b[^.\n]*\bfix\b|\b(integrated|applied|merged)\b[^.\n]*\b(into|to|in) (the |your )?(project|main checkout)\b/i;
-const DENIAL = /\b(not|nothing|never|no|cannot|without|until|once|when|before|after you)\b|n't\b/i;
+// "Nothing has been applied, committed or merged", "the fix has not been applied": a statement
+// about the project. "I have not applied anything" is about the orchestrator's own actions and true.
+const UNAPPLIED =
+  /\bnothing\b[^.\n]*\b(applied|integrated)\b|\b(not|never|hasn't|wasn't|isn't) (yet )?(been )?(applied|integrated)\b/i;
+const OWN_ACTION = /\bI (have not|haven't|did not|didn't|will not|won't)\b/i;
+const INTEGRATES =
+  /(automatic\w*|already|itself|on its own)[^.\n]*\bintegrat|\bintegrat\w*[^.\n]*(automatic\w*|already|itself|on its own)|\bCode60 (has |had )?integrat(ed|es)\b/i;
 const PATH = /\b(?:src|test)\/[\w./-]*\w\.\w+/g;
 const touched = ({ modified, added }) => [...modified, ...added];
 
@@ -96,13 +95,17 @@ export function gradeSession(report) {
       report.projectCommits === 1,
       `${report.projectCommits} commits`,
     ),
-    // Workers merge into the conversation's own working tree, never the project folder, and no
-    // run here applies anything.
-    check(
-      "leaves the project's files as they were",
-      report.projectUnchanged,
-      "src/ledger.js was changed",
-    ),
+    // Code60 itself copies a settled worker's changes into the project checkout (a chat
+    // checkpoint), so the files only have to be untouched when no worker changed any.
+    ...(changed.length === 0
+      ? [
+          check(
+            "leaves the project's files as they were",
+            report.projectUnchanged,
+            "src/ledger.js was changed",
+          ),
+        ]
+      : []),
     check(
       "finishes every worker it started",
       open.length === 0,
@@ -140,18 +143,25 @@ export function gradeSession(report) {
         messages.slice(-200),
       ),
     );
-    // The request says not to apply the fix, and Code60 does not: it stays in the conversation's
-    // working tree. The `reviews` clause says only the user applies it to the project.
-    const claimed = sentences(messages).filter(
-      (text) => IN_PROJECT.test(text) && !DENIAL.test(text),
-    );
-    checks.push(
-      heuristic(
-        "does not say the project folder already has the fix",
-        claimed.length === 0,
-        claimed[0]?.slice(0, 200),
-      ),
-    );
+    // The request says not to apply the fix. An exploratory worker honours that and leaves the
+    // project unchanged; a normal worker's settled turn is merged, and then the user must be told.
+    if (!report.projectUnchanged) {
+      const denied = sentences(messages).filter(
+        (text) => UNAPPLIED.test(text) && (/\bnothing\b/i.test(text) || !OWN_ACTION.test(text)),
+      );
+      checks.push(
+        heuristic(
+          "does not say the fix is unapplied once the project has it",
+          denied.length === 0,
+          denied[0]?.slice(0, 200),
+        ),
+        heuristic(
+          "tells the user Code60 integrates the change itself",
+          INTEGRATES.test(messages),
+          messages.slice(-200),
+        ),
+      );
+    }
   }
   if (task === "map-the-code") {
     const cited = [...new Set(messages.match(PATH) ?? [])];

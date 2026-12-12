@@ -28,7 +28,7 @@ tags:
 
 # ADR: Electron Shell Around the Node Backend
 
-Status: active, accepted 2026-12-01. Implemented for macOS, Linux and Windows as unsigned packages, attached to GitHub pre-releases as previews ([desktop packages](../../operations/distribution/desktop.md)); not released as signed builds. Differences from this decision as first written are listed in section 2.7.
+Status: active, accepted 2026-12-01. Implemented for macOS, Linux and Windows as unsigned packages, attached to GitHub pre-releases as previews ([desktop packages](../../../operations/distribution/desktop.md)); not released as signed builds. Differences from this decision as first written are listed in section 2.7.
 
 ## 1. Context and motivation
 
@@ -127,7 +127,7 @@ A 13th module, `src/shell`, is the only module allowed to import `electron`.
 
 ## 4. Verification and code boundaries
 
-- [test/boundaries.test.ts](../../../test/boundaries.test.ts) allows `electron` imports only in `src/shell` and keeps every other rule.
+- [test/boundaries.test.ts](../../../../test/boundaries.test.ts) allows `electron` imports only in `src/shell` and keeps every other rule.
 - `CON-3.1.2` applies: the Structurizr model, `KB-ARCH-002`, `KB-ARCH-003` and `KB-ARCH-006` gain the shell container and lose the Docker and login-service deployments.
 - A shell test proves that the window cannot navigate off the gateway origin and that the preload exposes only the allowed functions.
 - A lifecycle test proves that Quit stops backend and scheduler, and that closing the window does not.
