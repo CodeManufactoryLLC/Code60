@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -190,6 +190,55 @@ test("browser: Factory lists every project's Factory in one table", async ({ bro
     await expect(rows.filter({ hasText: "factory-two" })).toContainText("Off");
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: OpenSpec lists every project's changes under its name", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const [name, change] of [
+      ["spec-one", "add-sign-in"],
+      ["spec-two", "add-search"],
+    ] as const) {
+      const repo = join(fixture.directory, name);
+      await mkdir(join(repo, "openspec", "changes", change), { recursive: true });
+      await writeFile(
+        join(repo, "openspec", "changes", change, "tasks.md"),
+        "## 1. Build\n- [x] 1.1 Start\n- [ ] 1.2 Finish\n",
+      );
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "spec-one");
+    await openProject(page, fixture.directory, "spec-two");
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open OpenSpec", exact: true }).click();
+
+    const list = page.getByRole("navigation", { name: "Changes", exact: true });
+    // Projects keep the order the database lists them in, the newest first.
+    await expect(list.getByRole("heading")).toHaveText(["spec-two", "spec-one"]);
+    await expect(list.getByRole("region", { name: "spec-two", exact: true })).toContainText(
+      "add-search1 of 2 tasks done",
+    );
+    // Choosing the other project's change opens it; the filter then narrows the list to one.
+    await list.getByRole("button", { name: /^add-sign-in/ }).click();
+    await expect(page.getByRole("region", { name: "add-sign-in", exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.screenshot({ path: test.info().outputPath("openspec-projects.png") });
+    await page
+      .getByRole("tabpanel", { name: "OpenSpec", exact: true })
+      .getByLabel("Project", { exact: true })
+      .selectOption({ label: "spec-two" });
+    await expect(list.getByRole("heading")).toHaveCount(0);
+    await expect(list.getByRole("button", { name: /^add-sign-in/ })).toHaveCount(0);
+    await expect(list.getByRole("button", { name: /^add-search/ })).toBeVisible();
   } finally {
     await fixture.close();
   }
