@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Provider Authentication
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.14` · **Last update:** `2026-12-05`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Code60 Agent
