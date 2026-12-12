@@ -80,7 +80,7 @@ import {
   toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
-import { type ShownChat, useShownView } from "./shown-view.js";
+import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -374,6 +374,7 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
+    showChat: setShownChat,
   });
   const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
@@ -743,7 +744,9 @@ export function App({
     <KeymapContext.Provider value={keymap}>
       <KeymapStoreContext.Provider value={keymapStore}>
         <ItemCommandsContext.Provider value={itemCommands}>
-          <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>
+          <OpenPageContext.Provider value={openPage}>
+            <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
+          </OpenPageContext.Provider>
         </ItemCommandsContext.Provider>
       </KeymapStoreContext.Provider>
     </KeymapContext.Provider>

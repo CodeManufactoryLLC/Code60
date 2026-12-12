@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   type DesktopRun,
   type DetailFrame,
@@ -8,9 +8,15 @@ import {
   type OrchestrationChat,
   type Snapshot,
 } from "../bridge/index.js";
-import { chatEventKey } from "./chats.js";
+import { chatEventKey, openedChat } from "./chats.js";
 import { applyDetails, requestedDetails } from "./scoped-details.js";
-import { shownGeneration, shownProjectId, shownView, useShownView } from "./shown-view.js";
+import {
+  shownGeneration,
+  shownProjectId,
+  shownView,
+  showOpened,
+  useShownView,
+} from "./shown-view.js";
 import { applyUpdate, type DesktopState } from "./snapshot-state.js";
 
 const a = "ecbf4965-efc3-48ea-bd30-02738cc2d2dc";
@@ -162,4 +168,19 @@ it("moves the project generation when the shown project changes, and only then",
   renderToStaticMarkup(createElement(Probe, { state, shown: chatEventKey(chatB), seen }));
   expect(seen.view?.snapshot.projectInstanceId).toBe(b);
   expect(seen.view?.projectGeneration).toBe(state.projectGeneration + 1);
+});
+
+it("names the chat a new or restart reported making, and shows only that", () => {
+  const opened = { type: "chat-opened", projectId: "a", id: "run" } as const;
+  expect(openedChat(opened)).toBe(
+    chatEventKey({ kind: "project", projectId: "a", run: { id: "run" } } as never),
+  );
+  expect(openedChat(undefined)).toBeUndefined();
+  expect(openedChat({ type: "rewound", checkpointId: "c", text: "" })).toBeUndefined();
+  const show = vi.fn();
+  showOpened(show)(undefined);
+  expect(show).not.toHaveBeenCalled();
+  showOpened(show)(opened);
+  expect(show).toHaveBeenCalledExactlyOnceWith("a:run");
+  expect(() => showOpened(undefined)(opened)).not.toThrow();
 });

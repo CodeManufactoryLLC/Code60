@@ -4761,14 +4761,29 @@ describe("app-wide orchestration chat", {
       ...next,
       expect.objectContaining({ name: "code60-code" }),
     ]);
-    await controller.chats.orchestrationChatAction({ type: "new", projectId: shown().projectId });
+    // New and restart report the chat they made, so the window can show it.
+    const created = await controller.chats.orchestrationChatAction({
+      type: "new",
+      projectId: shown().projectId,
+    });
     await vi.waitFor(() => expect(controller.snapshot().chat.run?.status).toBe("idle"));
+    expect(created).toEqual({
+      type: "chat-opened",
+      projectId: shown().projectId,
+      id: controller.snapshot().chat.run?.id,
+    });
     expect(chatSpecs()[3]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
     ]);
-    await controller.chats.orchestrationChatAction({ type: "restart", id });
+    const restarted = await controller.chats.orchestrationChatAction({ type: "restart", id });
     await vi.waitFor(() => expect(chatSpecs()).toHaveLength(5));
+    expect(restarted).toEqual({
+      type: "chat-opened",
+      projectId: shown().projectId,
+      id: controller.snapshot().chat.run?.id,
+    });
+    expect(restarted?.type === "chat-opened" && restarted.id).not.toBe(id);
     expect(chatSpecs()[4]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,

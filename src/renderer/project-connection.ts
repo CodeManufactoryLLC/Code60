@@ -1,15 +1,19 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { openedChat } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
+import type { ShownChat } from "./shown-view.js";
 
 type ConnectionProps = Pick<
   AppPagesProps,
   "api" | "state" | "busy" | "attempt" | "notify" | "accept" | "setError" | "orchestratorConfigured"
 > & {
   enterApp(): void;
+  /** Shows a chat in this window; undefined follows the chat the backend reports. */
+  showChat?(shown: ShownChat): void;
 };
 
 /**
@@ -27,6 +31,7 @@ export function useProjectConnection({
   setError,
   orchestratorConfigured,
   enterApp,
+  showChat,
 }: ConnectionProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -94,8 +99,11 @@ export function useProjectConnection({
       );
     if (projectId && !hasProjectChat && orchestratorConfigured) {
       try {
-        await api.orchestrationChatAction({ type: "new", projectId });
-        if (current()) accept(await api.snapshot());
+        const created = openedChat(await api.orchestrationChatAction({ type: "new", projectId }));
+        if (current()) {
+          accept(await api.snapshot());
+          showChat?.(created);
+        }
       } catch {
         // Keep the opened project active even if creating its first chat fails, and say so.
         if (current()) accept(latest);
@@ -107,6 +115,8 @@ export function useProjectConnection({
       }
     } else {
       accept(latest);
+      // The opened project's chat is the one the backend now reports.
+      showChat?.(undefined);
     }
     notify(`Opened ${pathLabel(latest.directory)}.`);
   };

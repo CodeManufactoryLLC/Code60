@@ -1,6 +1,6 @@
-import { useMemo, useRef } from "react";
-import type { OrchestrationChat, Snapshot } from "../bridge/index.js";
-import { chatEventKey } from "./chats.js";
+import { createContext, useContext, useMemo, useRef } from "react";
+import type { OrchestrationChat, OrchestrationChatResult, Snapshot } from "../bridge/index.js";
+import { chatEventKey, openedChat } from "./chats.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 /**
@@ -8,6 +8,20 @@ import type { DesktopState } from "./snapshot-state.js";
  * moving a selection in the backend. Absent, the window follows the chat the backend reports.
  */
 export type ShownChat = string | undefined;
+
+/** A chat action's result handler that shows the chat the action reports making, if any. */
+export const showOpened =
+  (show: ((shown: ShownChat) => void) | undefined) => (result: OrchestrationChatResult) => {
+    const opened = openedChat(result);
+    if (opened) show?.(opened);
+  };
+
+/** Shows a chat in this window from anywhere in the app. Absent outside the app shell. */
+export const ShowChatContext = createContext<((shown: ShownChat) => void) | undefined>(undefined);
+
+export function useShowChat() {
+  return useContext(ShowChatContext);
+}
 
 /** A project's view data as its detail stream last sent it. */
 export type ProjectDetail = Pick<

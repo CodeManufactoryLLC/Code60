@@ -285,6 +285,12 @@ it("keeps the active page when stayOnPage is set for chats, workers, custom assi
   expect(context.api.customAgent).toHaveBeenCalledWith({ type: "open", id: "custom-definition" });
   expect(context.onPage).not.toHaveBeenCalled();
 
+  // A new chat is shown by the chat the backend reports making.
+  vi.mocked(context.api.orchestrationChatAction).mockResolvedValueOnce({
+    type: "chat-opened",
+    projectId: "a",
+    id: "fresh",
+  });
   expect(await actions.chatAction({ type: "new", projectId: "a" }, { stayOnPage: true })).toBe(
     true,
   );
@@ -292,5 +298,6 @@ it("keeps the active page when stayOnPage is set for chats, workers, custom assi
     type: "new",
     projectId: "a",
   });
+  expect(context.showChat).toHaveBeenLastCalledWith("a:fresh");
   expect(context.onPage).not.toHaveBeenCalled();
 });

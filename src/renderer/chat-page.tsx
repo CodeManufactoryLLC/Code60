@@ -43,6 +43,7 @@ import { QueuedMessages } from "./queued-messages.js";
 import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
+import { showOpened, useShowChat } from "./shown-view.js";
 import { transcript } from "./transcript.js";
 
 /** Splits draft attachments into the send request's saved references and attached file text. */
@@ -115,6 +116,7 @@ export function ChatPage({
   changes?: { store: ChangedFilesStore; project: string; onOpen(): void } | undefined;
 }) {
   const openPage = useOpenPage();
+  const showChat = useShowChat();
   const id = useId();
   const run = chat?.run;
   const relay = chat?.kind === "relay";
@@ -620,10 +622,14 @@ export function ChatPage({
                     className="small"
                     disabled={busy}
                     onClick={() =>
-                      void action({
-                        type: "restart",
-                        ...chatTarget(run?.id ?? chat?.conversationId, chat),
-                      })
+                      void action(
+                        {
+                          type: "restart",
+                          ...chatTarget(run?.id ?? chat?.conversationId, chat),
+                        },
+                        // The restarted chat has a new run; keep showing it.
+                        showOpened(showChat),
+                      )
                     }
                   >
                     Retry connection
