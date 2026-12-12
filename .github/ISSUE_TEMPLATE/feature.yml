@@ -1,50 +1,16 @@
-name: Feature request
-description: Propose a user-visible improvement with a clear outcome.
-labels: [enhancement, needs-triage]
+name: Suggest an idea
+description: Something Code60 could do better or do next.
+type: Feature
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Search existing issues first. Describe the user need before the implementation.
-        Maintainers review scope against ARCHITECTURE.md before scheduling work.
   - type: textarea
-    id: problem
+    id: goal
     attributes:
-      label: Problem
-      description: Who encounters this problem, and what are they trying to accomplish?
+      label: What are you trying to do?
+      description: The problem matters more than the solution. A sentence or two is fine.
     validations:
       required: true
   - type: textarea
-    id: behavior
+    id: idea
     attributes:
-      label: Desired behavior
-      description: Describe the experience from the user's perspective, including Desktop or CLI scope.
-    validations:
-      required: true
-  - type: textarea
-    id: acceptance
-    attributes:
-      label: Acceptance criteria
-      description: Describe observable outcomes, including error states and keyboard/accessibility behavior where relevant.
-      placeholder: |
-        - [ ] A user can...
-        - [ ] When something fails...
-    validations:
-      required: true
-  - type: textarea
-    id: scope
-    attributes:
-      label: Scope
-      placeholder: |
-        Included:
-        Excluded:
-  - type: textarea
-    id: dependencies
-    attributes:
-      label: Dependencies and related issues
-      description: Link prerequisites or related proposals, if known.
-  - type: textarea
-    id: implementation
-    attributes:
-      label: Implementation notes
-      description: Optional technical guidance, alternatives, or design sketches.
+      label: How might it work?
+      description: Optional.

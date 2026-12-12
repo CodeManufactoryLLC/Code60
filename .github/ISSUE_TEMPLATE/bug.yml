@@ -1,72 +1,33 @@
-name: Bug report
-description: Report a reproducible problem in Code60 (browser interface, desktop app or CLI).
-labels: [bug, needs-triage]
+name: Something is broken
+description: Tell us what went wrong. Two short answers are enough.
+type: Bug
 body:
   - type: markdown
     attributes:
       value: |
-        Search existing issues before submitting. Remove credentials, private prompts,
-        repository content, and personal information from logs and screenshots.
-        Code60 targets macOS, Linux and Windows. Include your OS, architecture and how you run Code60 (Docker image, desktop app or source) below.
+        Thanks for reporting. Please remove passwords, tokens, private prompts and personal
+        information from anything you paste. Security problems go to
+        [SECURITY.md](https://github.com/CodeManufactoryLLC/Code60/blob/main/SECURITY.md#52-reporting-a-vulnerability), not here.
   - type: textarea
-    id: actual
+    id: what
     attributes:
-      label: What happened?
+      label: What happened, and what did you expect?
     validations:
       required: true
-  - type: textarea
-    id: expected
+  - type: input
+    id: version
     attributes:
-      label: What should have happened?
+      label: Version and operating system
+      description: For example "1.0.0-alpha.14 on macOS 15". "Unsure" is fine.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Include a minimal example, or explain what you know if reproduction is intermittent.
-      placeholder: |
-        1. Open the app or run this command...
-        2. ...
-        3. Observe...
-    validations:
-      required: true
-  - type: input
-    id: version
-    attributes:
-      label: App version or commit
-      description: Use Settings → About, the release tag you installed, or the source commit SHA.
-    validations:
-      required: true
-  - type: dropdown
-    id: interface
-    attributes:
-      label: Affected interface
-      options: [Browser interface, Desktop app, CLI, More than one, Unsure]
-    validations:
-      required: true
-  - type: textarea
-    id: environment
-    attributes:
-      label: Environment
-      description: Include Node.js and agent versions when relevant. No credentials or private prompts.
-      placeholder: |
-        Operating system and version:
-        CPU architecture:
-        Installation method:
-        Node.js version:
-        Agent and version:
-    validations:
-      required: true
-  - type: textarea
-    id: impact
-    attributes:
-      label: Impact and frequency
-      description: Does this prevent work? How often does it happen? Is there a workaround?
-    validations:
-      required: true
+      description: Optional, but it helps a lot.
   - type: textarea
     id: evidence
     attributes:
-      label: Logs, screenshots, or other evidence
-      description: Optional. Review attachments and redact sensitive information before posting.
+      label: Logs or screenshots
+      description: Optional.

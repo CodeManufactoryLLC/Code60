@@ -8,7 +8,6 @@ updates:
       time: "09:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 10
-    labels: [maintenance]
     commit-message:
       prefix: chore
       include: scope
@@ -30,7 +29,6 @@ updates:
       time: "09:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 5
-    labels: [maintenance]
     commit-message:
       prefix: chore
       include: scope
