@@ -299,7 +299,6 @@ export function AppPages(props: AppPagesProps) {
         api={api}
         active={!splash && tabs.active === "github"}
         contextKey={projectsKey}
-        selectedProjectId={snapshot?.projectId ?? null}
         pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),

@@ -3,6 +3,7 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { pageCommands } from "./navigation.js";
 import type { Command } from "./overlays.js";
 import { pathLabel } from "./path-label.js";
+import { pollEveryProject } from "./poll-identity.js";
 import type { useProjectConnection } from "./project-connection.js";
 import type { ShownSnapshot } from "./shown-view.js";
 import { updateTabs } from "./tabs.js";
@@ -23,7 +24,6 @@ type CommandContext = Pick<
   connection: ReturnType<typeof useProjectConnection>;
   snapshot: ShownSnapshot | undefined;
   database: string | null;
-  directory: string | null | undefined;
   run: DesktopRun | undefined;
   sessionCommands(run: DesktopRun): Command[];
   setSetup(value: boolean): void;
@@ -43,7 +43,6 @@ export function appCommands({
   notify,
   snapshot,
   database,
-  directory,
   run,
   sessionCommands,
   setSetup,
@@ -70,13 +69,7 @@ export function appCommands({
   const projectReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
   const recentProjects = database ? (snapshot?.projects ?? []) : [];
   const databaseReason = busy ? waitBusy : snapshot?.active ? "Stop active runs first" : undefined;
-  const refreshReason = busy
-    ? waitBusy
-    : !database
-      ? "Connect to a database first"
-      : !directory
-        ? "Open a project first"
-        : undefined;
+  const refreshReason = busy ? waitBusy : !database ? "Connect to a database first" : undefined;
   const stopAllReason = busy ? waitBusy : !snapshot?.active ? "No active runs" : undefined;
   return [
     ...pageCommands(tabs.active, database, (id) => {
@@ -180,18 +173,13 @@ export function appCommands({
     },
     {
       id: "project.poll",
-      label: "Poll project data",
+      label: "Poll every project's data",
       group: "Project",
       icon: "renew",
       disabled: refreshReason !== undefined,
       ...(refreshReason ? { reason: refreshReason } : {}),
       run: () =>
-        void attempt(() =>
-          api.poll(["history", "config", "configurations"], {
-            projectId: snapshot?.projectId ?? undefined,
-            databaseEpoch: snapshot?.databaseEpoch,
-          }),
-        ).then((ok) => {
+        void attempt(() => pollEveryProject(api, snapshot)).then((ok) => {
           if (ok) notify("Project data polled.", "info");
         }),
     },

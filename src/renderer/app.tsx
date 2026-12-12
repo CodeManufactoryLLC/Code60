@@ -410,7 +410,6 @@ export function App({
     notify,
     snapshot,
     database,
-    directory,
     run,
     sessionCommands,
     setSetup,

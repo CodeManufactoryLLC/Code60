@@ -36,7 +36,6 @@ function makeContext(
     notify: () => {},
     snapshot: snapshot as ShownSnapshot | undefined,
     database,
-    directory: "/work/project-1",
     run: undefined,
     sessionCommands: () => [],
     setSetup: () => {},

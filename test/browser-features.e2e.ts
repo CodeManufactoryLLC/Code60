@@ -1646,10 +1646,13 @@ test("browser: GitHub page switches between the open projects' repositories", as
       .click();
     const main = page.getByRole("main", { name: "GitHub", exact: true });
 
-    // The page starts on the sidebar's project (the last one opened) and names the account.
+    // The page starts on the first open repository, whatever chat the window shows, and names
+    // the account; another repository is one pick away.
     const switcher = main.getByRole("combobox", { name: "Repository", exact: true });
-    await expect(switcher).toHaveValue("acme/beta");
+    await expect(switcher).toHaveValue("acme/alpha");
     await expect(switcher.getByRole("option")).toHaveText(["acme/alpha", "acme/beta"]);
+    await switcher.selectOption("acme/beta");
+    await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
     await expect(
       main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
@@ -1749,8 +1752,9 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    // One GraphQL read covers pull requests, their checks and issues.
-    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
+    // One GraphQL read covers pull requests, their checks and issues. The page read alpha when it
+    // opened, so the backend may answer the switch back from that recent read.
+    expect(read.map((request) => request.url.pathname)).toEqual(read.length ? ["/graphql"] : []);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
       expect(readOnlyRequest(request)).toBe(true);
