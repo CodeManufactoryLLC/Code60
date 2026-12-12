@@ -16,6 +16,6 @@ Operational runbooks, installation, distribution, updates, and recovery. Generat
 
 | ID | Title | Kind | Status | Updated | Summary |
 | --- | --- | --- | --- | --- | --- |
-| `KB-OPS-013` | [Releasing Code60](releasing.md) | `runbook` | `active` | `2026-12-03` | Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases. |
+| `KB-OPS-013` | [Releasing Code60](releasing.md) | `runbook` | `active` | `2026-12-12` | Release checklist, version and hotfix conventions, tag-and-dispatch validation, Linux image gates, Docker Hub publishing, and attaching desktop packages to releases. |
 | `KB-OPS-016` | [Branching Strategy](branching.md) | `runbook` | `active` | `2026-12-03` | Branch types, which changes go to main versus a long-lived next/X.Y release branch, how to sync and land a release branch, and why hotfixes on main are never blocked by the next release. |
 | `KB-OPS-017` | [Prompt Evals](prompt-evals.md) | `runbook` | `active` | `2026-12-04` | How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver. |
