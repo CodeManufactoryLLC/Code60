@@ -36,6 +36,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
 import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
+import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
@@ -92,12 +93,34 @@ export function BackendStatus({ connected }: { connected: boolean }) {
   );
 }
 
+/** One background service beside the backend dot: a dot while it runs, a glyph once it is down. */
+export function ServiceStatus({ dot }: { dot: ServiceDot }) {
+  const label = `${dot.label}: ${dot.summary}`;
+  return (
+    <span
+      role="status"
+      className="service-status"
+      data-service={dot.id}
+      data-state={dot.state}
+      data-tooltip={label}
+    >
+      {dot.state === "down" ? (
+        <Misuse size={16} aria-hidden="true" focusable="false" />
+      ) : (
+        <span className="service-status-dot" aria-hidden="true" />
+      )}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 export function PageTabBar({
   appVersion,
   alerts,
   commands,
   workspace,
   connected,
+  services = [],
   theme,
   onThemeChange,
   tabs,
@@ -119,6 +142,8 @@ export function PageTabBar({
   commands?(): void;
   workspace?(close: () => void): import("react").ReactNode;
   connected?: boolean | undefined;
+  /** Background services shown as dots after the backend connection. */
+  services?: readonly ServiceDot[] | undefined;
   theme: Theme;
   onThemeChange(theme: Theme): void;
   canGoBack?: boolean;
@@ -202,6 +227,9 @@ export function PageTabBar({
         {connected !== undefined && (
           <div className="product-header-center">
             <BackendStatus connected={connected} />
+            {services.map((dot) => (
+              <ServiceStatus key={dot.id} dot={dot} />
+            ))}
           </div>
         )}
         <div className="product-utilities">
