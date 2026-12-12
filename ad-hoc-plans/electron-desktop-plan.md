@@ -5,10 +5,10 @@ apps for macOS, Windows and Linux, on x64 and arm64.
 
 This plan sequences the work. The decisions themselves live in four accepted ADRs:
 
-- `KB-ARCH-008` [Electron shell around the Node backend](../knowledge/architecture/decisions/electron-shell.md)
-- `KB-ARCH-009` [Host platform port and OS adapters](../knowledge/architecture/decisions/host-platform-port.md)
-- `KB-ARCH-010` [Layered cross-platform CI](../knowledge/architecture/decisions/cross-platform-ci.md)
-- `KB-ARCH-011` [Desktop distribution targets and retired channels](../knowledge/architecture/decisions/desktop-distribution.md)
+- `KB-ARCH-008` [Electron shell around the Node backend](../knowledge/architecture/decisions/desktop/electron-shell.md)
+- `KB-ARCH-009` [Host platform port and OS adapters](../knowledge/architecture/decisions/desktop/host-platform-port.md)
+- `KB-ARCH-010` [Layered cross-platform CI](../knowledge/architecture/decisions/desktop/cross-platform-ci.md)
+- `KB-ARCH-011` [Desktop distribution targets and retired channels](../knowledge/architecture/decisions/desktop/desktop-distribution.md)
 
 No phase is authorized for implementation by this document. Each phase is its own
 pull request or short series, and each must pass `npm run check:pr`.

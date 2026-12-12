@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { durationText, messageAgeText } from "./chat-presentation.js";
@@ -17,11 +17,16 @@ function MessageTime({ at, visible }: { at: string | undefined; visible: boolean
   const timestamp = at === undefined ? NaN : Date.parse(at);
   const valid = Number.isFinite(timestamp);
   const now = useTicker(visible && valid);
+  // Formatting builds Intl formatters, which is too slow to repeat for every message on each render.
+  const title = useMemo(
+    () => (valid ? formatDateTime(timestamp) : "Message time unavailable"),
+    [valid, timestamp],
+  );
   return (
     <time
       className="message-sent-time"
       dateTime={valid ? new Date(timestamp).toISOString() : undefined}
-      title={valid ? formatDateTime(timestamp) : "Message time unavailable"}
+      title={title}
       aria-live="off"
     >
       {messageAgeText(timestamp, now)}

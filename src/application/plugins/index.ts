@@ -125,6 +125,7 @@ export class HostPlugins {
   #builds: FactoryBuilds | undefined;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
+  readonly #project: PluginHostPorts["project"];
   #saved: PluginSwitches = {};
   /** Settles once saved switches are read; calls wait for it so a switched-off plugin never runs. */
   readonly #loaded: Promise<void>;
@@ -138,6 +139,7 @@ export class HostPlugins {
   constructor({ switches, ...ports }: PluginHostPorts & { switches: PluginSwitchesStore }) {
     this.#switches = switches;
     this.#changed = () => ports.changed();
+    this.#project = ports.project;
     // Unreadable preferences leave every plugin at its default; Settings shows the same state.
     this.#loaded = switches.read().then(
       (saved) => {
@@ -183,6 +185,15 @@ export class HostPlugins {
       specs: specsHandlers(this.#specs),
       factory: factoryHandlers(factory),
     };
+  }
+
+  /**
+   * The canonical folder of a project a plugin page names, checked as plugin requests are: an
+   * open project by id, or a recent one by a path this database knows, with the database epoch.
+   * A spec's plan uses it to run its workflow in the spec's project (#613).
+   */
+  projectFolder(identity: Parameters<PluginHostPorts["project"]>[0]): string {
+    return this.#project(identity);
   }
 
   /** The gateway provides the workflows the Factory builds with once they exist. */

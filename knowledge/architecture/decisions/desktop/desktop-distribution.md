@@ -58,7 +58,7 @@ Each architecture gets its own package. There is no universal macOS binary and n
 
 ### 2.2 Support tiers
 
-A target is listed as Tier 1 in [COMPATIBILITY.md](../../../COMPATIBILITY.md) only when both the L1 job for its OS and the L2 job for that exact target exist and pass (`KB-ARCH-010`, `CON-7.1.4`). A target without a native L2 runner is listed one tier lower until it has one.
+A target is listed as Tier 1 in [COMPATIBILITY.md](../../../../COMPATIBILITY.md) only when both the L1 job for its OS and the L2 job for that exact target exist and pass (`KB-ARCH-010`, `CON-7.1.4`). A target without a native L2 runner is listed one tier lower until it has one.
 
 ### 2.3 Updates
 
