@@ -4,8 +4,10 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
+
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -114,7 +116,7 @@ async function fixture(container: boolean, previewPorts: () => Promise<number[]>
     const connected = await http(gatewayPort, appHost, "/api/connect", {
       method: "POST",
       headers: { origin },
-      body: { version: CODE60_VERSION },
+      body: { version: __CODE60_VERSION__ },
     });
     expect(connected.status).toBe(200);
     const auth = {

@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MissionControlSnapshot } from "../bridge/index.js";
-import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
+
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
 
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
 
@@ -47,7 +49,9 @@ describe("gateway mission-control-snapshot RPC", () => {
         body: JSON.stringify(body),
       });
 
-    const session = (await (await post("/api/connect", { version: CODE60_VERSION })).json()) as {
+    const session = (await (
+      await post("/api/connect", { version: __CODE60_VERSION__ })
+    ).json()) as {
       token: string;
       generation: number;
     };

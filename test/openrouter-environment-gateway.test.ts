@@ -2,9 +2,11 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { CODE60_VERSION } from "../src/core/index.js";
 import { startGateway } from "../src/gateway/server.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
+
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
 
 // Assembled at runtime so repository secret scanning does not flag the fixture.
 const KEY = syntheticSecret("sk", "or", "v1", "gateway", "fixture");
@@ -47,7 +49,7 @@ async function fixture(extra: Record<string, string>) {
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: CODE60_VERSION })).json();
+  const session = await (await post("/api/connect", { version: __CODE60_VERSION__ })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),

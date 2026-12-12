@@ -3,8 +3,10 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { CODE60_VERSION } from "../core/index.js";
 import { startGateway } from "./server.js";
+
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
 
 const owned: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -57,7 +59,7 @@ async function fixture() {
       body: JSON.stringify(value),
       headers: { "Content-Type": "application/json", Origin: origin, ...auth, ...extra },
     });
-  const local = (await post(gateway.origin, "/api/connect", { version: CODE60_VERSION })).value;
+  const local = (await post(gateway.origin, "/api/connect", { version: __CODE60_VERSION__ })).value;
   const auth = {
     "X-Code60-Session": String(local.token),
     "X-Code60-Generation": String(local.generation),
@@ -149,7 +151,7 @@ it("requires LAN-scoped pairing and denies local tokens, management and remote a
   expect(enabled.status).toBe(200);
   const origin = enabled.value.url as string;
   expect((await f.raw(origin, "/api/connection")).value.requirePairing).toBe(true);
-  expect((await f.post(origin, "/api/connect", { version: CODE60_VERSION })).status).toBe(403);
+  expect((await f.post(origin, "/api/connect", { version: __CODE60_VERSION__ })).status).toBe(403);
   expect((await f.raw(origin, "/api/session", { headers: f.auth })).status).toBe(400);
   const management = JSON.parse(
     await readFile(join(f.directory, "state/code60/gateway/connection.json"), "utf8"),
@@ -180,17 +182,19 @@ it("requires LAN-scoped pairing and denies local tokens, management and remote a
   const code = (await f.operation("web-server-code")).value.code;
   expect(code).toMatch(/^[0-9]{3}-[0-9]{3}$/);
   expect(
-    (await f.post(origin, "/api/pair", { version: CODE60_VERSION, code: firstCode })).status,
+    (await f.post(origin, "/api/pair", { version: __CODE60_VERSION__, code: firstCode })).status,
   ).toBe(400);
   expect(
-    (await f.post(f.gateway.origin, "/api/pair", { version: CODE60_VERSION, code })).status,
+    (await f.post(f.gateway.origin, "/api/pair", { version: __CODE60_VERSION__, code })).status,
   ).toBe(400);
   const paired = await f.post(origin, "/api/pair", {
-    version: CODE60_VERSION,
+    version: __CODE60_VERSION__,
     code: String(code).replace("-", ""),
   });
   expect(paired.status).toBe(200);
-  expect((await f.post(origin, "/api/pair", { version: CODE60_VERSION, code })).status).toBe(400);
+  expect((await f.post(origin, "/api/pair", { version: __CODE60_VERSION__, code })).status).toBe(
+    400,
+  );
   const remote = {
     "X-Code60-Session": String(paired.value.token),
     "X-Code60-Generation": String(paired.value.generation),
@@ -228,9 +232,11 @@ it("persists only the preference, throttles pairing and restores listeners witho
   const code = (await f.operation("web-server-code")).value.code;
   for (let index = 0; index < 10; index++)
     expect(
-      (await f.post(origin, "/api/pair", { version: CODE60_VERSION, code: "invalid" })).status,
+      (await f.post(origin, "/api/pair", { version: __CODE60_VERSION__, code: "invalid" })).status,
     ).toBe(400);
-  expect((await f.post(origin, "/api/pair", { version: CODE60_VERSION, code })).status).toBe(429);
+  expect((await f.post(origin, "/api/pair", { version: __CODE60_VERSION__, code })).status).toBe(
+    429,
+  );
   const text = await readFile(join(f.directory, "state/code60/gateway/settings.json"), "utf8");
   expect(JSON.parse(text)).toEqual({ webServerEnabled: true });
   expect(text).not.toContain(code);
@@ -242,7 +248,7 @@ it("persists only the preference, throttles pairing and restores listeners witho
       await f.raw(restoredOrigin, "/api/pair", {
         method: "POST",
         headers: { Origin: restoredOrigin, "Content-Type": "application/json" },
-        body: JSON.stringify({ version: CODE60_VERSION, code }),
+        body: JSON.stringify({ version: __CODE60_VERSION__, code }),
       })
     ).status,
   ).not.toBe(200);
