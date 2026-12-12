@@ -117,13 +117,13 @@ export function appCommands({
       ...(projectReason ? { reason: projectReason } : {}),
       run: connection.openProjectFolder,
     },
-    // Recent projects, newest first, as in a File > Open Recent menu.
+    // Every stored project, most recently opened first.
     ...recent.flatMap(({ path }, index): Command[] => [
       {
         id: `recent-open-${index}`,
-        label: `Open recent: ${pathLabel(path)}`,
+        label: `Open project: ${pathLabel(path)}`,
         hint: path,
-        group: "Recent projects",
+        group: "Projects",
         icon: "folder",
         disabled: projectReason !== undefined,
         ...(projectReason ? { reason: projectReason } : {}),
@@ -131,9 +131,9 @@ export function appCommands({
       },
       {
         id: `recent-remove-${index}`,
-        label: `Remove from recent: ${pathLabel(path)}`,
+        label: `Forget project: ${pathLabel(path)}`,
         hint: path,
-        group: "Recent projects",
+        group: "Projects",
         icon: "close",
         disabled: busy,
         ...(busy ? { reason: waitBusy } : {}),
@@ -144,8 +144,8 @@ export function appCommands({
       ? [
           {
             id: "recent-clear",
-            label: "Clear recent projects",
-            group: "Recent projects",
+            label: "Forget all projects",
+            group: "Projects",
             icon: "trash-can" as const,
             danger: true,
             disabled: busy,

@@ -1815,7 +1815,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
   }
 });
 
-test("browser: Commands open, remove and clear recent projects", async ({ browser }) => {
+test("browser: Commands open, forget and forget all projects", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const name = "sample-project-with-a-long-name-for-the-recent-projects-list";
@@ -1850,12 +1850,12 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect.poll(openPaths).toContain(repo);
     await openProject(page, fixture.directory, "second-project");
 
-    // Recent projects are commands, with the full path beside each name.
-    await search("recent");
-    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open recent: ${name}`) });
+    // Stored projects are commands, with the full path beside each name.
+    await search("Open project:");
+    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open project: ${name}`) });
     await expect(openRepo).toContainText(repo);
     await expect(
-      palette.getByRole("option", { name: /^Open recent: second-project/ }),
+      palette.getByRole("option", { name: /^Open project: second-project/ }),
     ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
     expect(await palette.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -1865,26 +1865,24 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect.poll(openPaths).toContain(repo);
 
     // Remove one project from the list without touching its folder.
-    await search("Remove from recent");
-    await palette.getByRole("option", { name: /^Remove from recent: second-project/ }).click();
-    await expect(
-      page.getByText("Removed second-project from recent projects.", { exact: true }),
-    ).toBeVisible();
+    await search("Forget project");
+    await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
+    await expect(page.getByText("Forgot second-project.", { exact: true })).toBeVisible();
     await expect.poll(recentCount).toBe(1);
 
     // Clearing asks first, and Cancel keeps the list.
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    const confirm = page.getByRole("dialog", { name: "Clear recent projects?", exact: true });
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Forget all projects?", exact: true });
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);
     expect(await recentCount()).toBe(1);
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    await confirm.getByRole("button", { name: "Clear recent projects", exact: true }).click();
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    await confirm.getByRole("button", { name: "Forget all projects", exact: true }).click();
     await expect.poll(recentCount).toBe(0);
     await search("recent");
-    await expect(palette.getByRole("option", { name: /^Open recent/ })).toHaveCount(0);
+    await expect(palette.getByRole("option", { name: /^Open project: / })).toHaveCount(0);
     await page.keyboard.press("Escape");
     for (const path of [repo, second])
       expect(execFileSync("git", ["status", "--porcelain"], { cwd: path, encoding: "utf8" })).toBe(
