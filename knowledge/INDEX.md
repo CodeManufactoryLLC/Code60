@@ -7,6 +7,7 @@ Start here to locate canonical Code60 documentation without reading full specifi
 - [CONSTITUTION.md](../CONSTITUTION.md) — Highest source of authority for agents in this repository (RFC 2119 mandate).
 - [AGENTS.md](../AGENTS.md) — Progressive-disclosure navigation guide for coding agents.
 - [SECURITY.md](../SECURITY.md) — Security policy (`SEC-*` stipulations).
+- [PRIVACY.md](../PRIVACY.md): Privacy policy, in plain language, for Code60 users.
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — System architecture overview.
 
 ## Indexed Documents
