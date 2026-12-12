@@ -1591,6 +1591,7 @@
 @layer carbon-app {
   .carbon-app {
     .agent-choices .agent-choice { display: flex; align-items: center; gap: 1rem; min-block-size: 4rem; }
+    .agent-setup-sharing { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); margin-block: space.$spacing-05 0; max-inline-size: 40rem; }
     .workflow-empty { padding-block: space.$spacing-07; }
     .workflow-empty h2 { @include type.type-style('heading-03'); margin: 0; }
     .workflow-empty p { @include type.type-style('body-01'); margin-block: .5rem 1rem; }

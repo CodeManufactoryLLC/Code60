@@ -19,6 +19,25 @@ import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
+const PRIVACY_POLICY_URL = "https://github.com/CodeManufactoryLLC/code60/blob/main/PRIVACY.md";
+
+/**
+ * What connecting a provider shares, shown before any provider is chosen so that choosing one is
+ * informed consent (Microsoft Store Policies 10.5.2; PRIVACY.md section 3.1). Inline rather than
+ * behind a toggletip: the user needs it to decide (UX-4.2.2).
+ */
+function ProviderSharingNotice({ id }: { id: string }) {
+  return (
+    <p id={id} className="agent-setup-sharing">
+      Your prompts, code and files go to the provider you choose. Disconnect it any time in
+      Integrations → Providers.{" "}
+      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
+        Privacy policy
+      </a>
+    </p>
+  );
+}
+
 export function AgentSetupWizard({
   windowControls,
   snapshot,
@@ -36,6 +55,7 @@ export function AgentSetupWizard({
   onClose(): void;
 }) {
   const codeForm = useId();
+  const sharingNotice = useId();
   const started = useRef(false);
   const closing = useRef(false);
   const attemptInFlight = useRef(false);
@@ -528,7 +548,11 @@ export function AgentSetupWizard({
               </ClickableTile>
             );
             return (
-              <fieldset className="agent-choices" disabled={!session || saving}>
+              <fieldset
+                className="agent-choices"
+                disabled={!session || saving}
+                aria-describedby={sharingNotice}
+              >
                 <legend className="sr-only">{heading}</legend>
                 {groups.map((group) =>
                   group.title ? (
@@ -547,6 +571,7 @@ export function AgentSetupWizard({
               </fieldset>
             );
           })()}
+        {choosing && <ProviderSharingNotice id={sharingNotice} />}
         {!choosing && candidate && (
           <div className="agent-connection">
             {(success || (!starting && session?.detected)) && (

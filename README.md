@@ -205,7 +205,7 @@ New here? [CONTRIBUTING.md](CONTRIBUTING.md) covers reporting problems, finding 
 
 ## Documentation
 
-[FAQ](knowledge/reference/faq/INDEX.md) · [Architecture](ARCHITECTURE.md) · [Capabilities](knowledge/reference/capabilities/INDEX.md) · [MCP integration](MCP.md) · [Security](SECURITY.md) · [Releases](knowledge/operations/releasing.md) · [Recovery runbooks](knowledge/operations/runbooks/INDEX.md) · [Knowledge base](knowledge/INDEX.md)
+[FAQ](knowledge/reference/faq/INDEX.md) · [Architecture](ARCHITECTURE.md) · [Capabilities](knowledge/reference/capabilities/INDEX.md) · [MCP integration](MCP.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Releases](knowledge/operations/releasing.md) · [Recovery runbooks](knowledge/operations/runbooks/INDEX.md) · [Knowledge base](knowledge/INDEX.md)
 
 ## License
 
