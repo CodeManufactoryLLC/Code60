@@ -190,10 +190,13 @@ export function applicationOperations(
 
     "logs-query": ({ project, ...query }) => {
       if (query.scope !== "current") return logs.query(query);
+      // A stored ID names any known project, loaded or not; an instance ID a loaded one.
+      const snapshot = controller.snapshot();
       const directory =
         project === undefined
           ? undefined
-          : controller.snapshot().openProjects?.find((entry) => entry.id === project)?.path;
+          : (snapshot.knownProjects?.find((entry) => entry.id === project)?.path ??
+            snapshot.openProjects?.find((entry) => entry.id === project)?.path);
       if (project !== undefined && directory === undefined)
         throw new Error("This project instance is no longer open");
       return logs.query({

@@ -1528,7 +1528,8 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
     await app(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Logs", exact: true }).click();
     const logs = page.locator("#panel-logs");
-    await logs.getByLabel("Log project scope").selectOption("all");
+    // Logs shows every project's records; with no project known there is nothing to filter on.
+    await expect(logs.getByLabel("Project", { exact: true })).toHaveCount(0);
     const search = logs.getByRole("searchbox", { name: "Search retained logs" });
     await search.fill("Desktop startup completed");
     await search.press("Enter");

@@ -724,7 +724,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "System → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs",
     "none",
     "human-only",
-    "Never exposed to agents, MCP or awareness.",
+    "Shows every project's records, or one known project's chosen in the Project filter. Never exposed to agents, MCP or awareness.",
     "Choose Clear logs to remove retained diagnostics. Cancel keeps them.",
   ),
   feature(

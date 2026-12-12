@@ -136,8 +136,9 @@ const condition = z.strictObject({
 export const logQuerySchema = z.strictObject({
   scope: z.enum(["all", "current"]).default("all"),
   /**
-   * With scope `current`, the open project (by its opaque instance ID) whose records to show;
-   * without one, only app records. The project shown is never assumed.
+   * With scope `current`, the project whose records to show: a known project by its stored ID,
+   * or an open project by its opaque instance ID; without one, only app records. The project
+   * shown is never assumed.
    */
   project: uuid.optional(),
   limit: z.number().int().min(1).max(200).default(100),

@@ -73,7 +73,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear logs to remove retained diagnostics. Cancel keeps them.
-- Limits: Never exposed to agents, MCP or awareness.
+- Limits: Shows every project's records, or one known project's chosen in the Project filter. Never exposed to agents, MCP or awareness.
 - Pages: `logs`
 - Settings sections: none
 - Tools: none
