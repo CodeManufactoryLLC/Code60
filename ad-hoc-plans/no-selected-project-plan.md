@@ -11,11 +11,25 @@ This plan sequences the work. Tracking issue: [#618](https://github.com/CodeManu
 Authorized on 2026-12-10. Each phase is its own pull request or short series, branches
 from the latest `origin/main` in its own worktree, and must pass `npm run check:pr`.
 
-## Status (2026-12-10)
+## Status (2026-12-12)
 
-- P0 (this plan and the ADR): in review.
-- P1a (#613): proposed as its own session.
-- Everything else: not started.
+- P0 to P6 are merged to `main` (#619 to #660). The selection API, the `close` action and the
+  selected-project snapshot fields are gone, and `test/no-selected-project.test.ts` guards
+  against their return.
+- "Close Project" and "Remove Project" are now **Stop project work** and **Forget** in the
+  New chat dialog, their confirmations, the capability text and the FAQ.
+
+Remaining:
+
+- The GitHub page, project-scoped MCP configuration, the health check and the Episodic
+  Memory page still reach only loaded projects, and say "open project" for them. The
+  `SEC-4.5.6` and `SEC-4.5.8` amendments in `KB-ARCH-020` section 2.7 wait for that change;
+  `SECURITY.md` describes today's behavior.
+- The Configurations page was not changed; its table has no project column.
+- Commands still group stored projects as "Recent projects" (Open recent, Remove from
+  recent, Clear recent projects), and controls that add a folder still say "Open Project".
+- The running-app check under Verification has no recorded result.
+- Both open questions below.
 
 ## Agreed decisions (2026-12-10)
 

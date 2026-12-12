@@ -151,13 +151,12 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   `loadedProjects(snapshot)`); their instance identities supersede the old
   single-project disposal rules below. Retain each loaded project's views on
   navigation; dispose only when it unloads or the database instance is replaced.
-  Project accordions contain project-bound chats and workers. Each project row has a circular + (New Session), red × (Stop Folder)
-  and circular disclosure chevron, in that order. Selecting a project never retargets Relay.
-  Closing a project and stopping a folder remain distinct backend operations.
-  Project rows expose only a red circular × with the tooltip “Close Project” and
-  a path-qualified accessible name. Invoke stop-folder with its existing browser
-  confirmation; retain the project and its saved history. Remove the project
-  More menu. Other folders continue; conversation context menus stay independent.
+  Project accordions contain project-bound chats and workers. Selecting a project never retargets Relay.
+  There is no Close Project action (`KB-ARCH-020`). The New chat dialog lists each loaded project
+  with **Stop project work** (`stop-folder`, with its Stop project work confirmation; the project
+  and its saved history stay) and **Forget** (`remove`, with its Forget project confirmation; the
+  folder, saved chats and runs stay on disk). Both carry a name-qualified accessible name.
+  Other folders continue; conversation context menus stay independent.
 - Show only Relay and project-bound conversations, not database-wide legacy chats.
   Put Home first in the sidebar’s page list, followed by Search, Assistants, Projects,
   Providers, Apps and Settings. The Assistants heading opens a database-independent home with

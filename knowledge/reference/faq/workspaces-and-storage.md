@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-05
+updated: 2026-12-12
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-12`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -53,7 +53,7 @@ Each task belongs to one project folder. Code60 saves tasks in the connected dat
 - **Which projects you can use:** The **Projects** page shows tasks for every project Code60 knows, whether or not it is open. You do not need to open a project to edit its tasks.
 - **Seeing every project at once:** The **List** view shows all projects' tasks together, with a **Project** column. Use **Project** to filter to one project. The **Kanban** board always shows one project.
 - **Adding a task from the full list:** The task dialog asks which project the task belongs to.
-- **Closing or removing a project:** Tasks stay when you close a project or remove it from recent projects. A removed project's tasks come back when you open that folder again.
+- **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
 
 ## Data and Storage
