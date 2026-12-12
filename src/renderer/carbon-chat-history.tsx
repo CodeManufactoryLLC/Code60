@@ -342,7 +342,7 @@ export default function CarbonChatHistory({
                             variant="quiet"
                             className="destructive"
                             disabled={navigation.pending}
-                            aria-label={`Close Project ${name}`}
+                            aria-label={`Stop project work in ${name}`}
                             onClick={() => {
                               setNewChatOpen(false);
                               void navigation.projectAction({
@@ -351,15 +351,15 @@ export default function CarbonChatHistory({
                               });
                             }}
                           >
-                            Close Project
+                            Stop project work
                           </AppButton>
                           <AppButton
                             type="button"
                             variant="quiet"
                             className="destructive"
                             disabled={navigation.pending}
-                            aria-label={`Remove Project ${name}`}
-                            title="Close the project and remove it from recent projects. Its folder, chats and runs are kept."
+                            aria-label={`Forget ${name}`}
+                            title="Stop this project's work and remove it from Code60. Its folder, chats and runs are kept."
                             onClick={() => {
                               setNewChatOpen(false);
                               void navigation.projectAction({
@@ -369,7 +369,7 @@ export default function CarbonChatHistory({
                             }}
                           >
                             <Icon name="trash-can" />
-                            Remove Project
+                            Forget
                           </AppButton>
                         </div>
                       </li>

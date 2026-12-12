@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: Every known project has equal footing; Code60 has no selected or open project, loads a project's runtime on demand, keeps view state in the browser, and pages list all projects with a filter.
-updated: 2026-12-10
+updated: 2026-12-12
 code_refs:
   - src/application/project-host.ts
   - src/application/projects.ts
@@ -29,7 +29,7 @@ tags:
 
 # ADR: No Selected Project
 
-Status: active, accepted 2026-12-10. Not yet implemented; the phases are in [no-selected-project-plan.md](../../../ad-hoc-plans/no-selected-project-plan.md).
+Status: active, accepted 2026-12-10. Implemented on `main` as of 2026-12-12, except for the items the plan lists as remaining; the phases are in [no-selected-project-plan.md](../../../ad-hoc-plans/no-selected-project-plan.md).
 
 ## 1. Context and motivation
 

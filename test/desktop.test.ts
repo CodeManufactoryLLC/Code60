@@ -1069,7 +1069,7 @@ describe("retained project runtimes", {
     expect(loadedProjects(controller.snapshot())).toEqual([]);
   });
 
-  it("removes a confirmed project from open and recent projects but keeps its folder", async () => {
+  it("forgets a confirmed project but keeps its folder", async () => {
     await prepareRelay();
     const database = controller.snapshot().database as string;
     const a = await project("remove-a");
@@ -1080,7 +1080,7 @@ describe("retained project runtimes", {
     await controller.projectAction({ type: "remove", projectId: a.id });
     expect(confirm).toHaveBeenLastCalledWith(
       "remove-project",
-      expect.stringContaining(`Close ${a.path}`),
+      expect.stringContaining(`Forget ${a.path}`),
     );
     expect(loadedProjects(controller.snapshot()).map((entry) => entry.path)).toEqual([
       a.path,
