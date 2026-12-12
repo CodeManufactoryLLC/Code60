@@ -19,7 +19,7 @@ import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
 import { DecisionModelPage } from "./decision-model-page.js";
-import { EpisodicMemoryPage } from "./episodic-memory.js";
+import { EpisodicMemoryPage, memoryTesterView } from "./episodic-memory.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -129,10 +129,6 @@ export function AppPages(props: AppPagesProps) {
     }),
     [navigation.projectPending, navigation.conversationPending, splash],
   );
-  const projectRuns = useMemo(
-    () => snapshot?.runs.filter((run) => !run.relay) ?? [],
-    [snapshot?.runs],
-  );
   const {
     scope,
     selected,
@@ -177,6 +173,12 @@ export function AppPages(props: AppPagesProps) {
   // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // The Memory Tester extracts from any loaded project, the window's own until one is chosen.
+  const [memoryProject, setMemoryProject] = useState<string>();
+  const memoryTester = useMemo(
+    () => memoryTesterView(state, memoryProject),
+    [state, memoryProject],
+  );
   // Polling lists the shared sources and every loaded project's own sources.
   const [pollingFilter, setPollingFilter] = useState(ALL_PROJECTS);
   const polling = useMemo(() => pollingView(snapshot, pollingFilter), [snapshot, pollingFilter]);
@@ -537,9 +539,9 @@ export function AppPages(props: AppPagesProps) {
         {database && snapshot ? (
           <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
             <ConfigurationsTable
-              key={scope.viewKey}
+              key={databaseKey}
               tableId="configurations"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setConfigurationEditor("new");
@@ -819,15 +821,10 @@ export function AppPages(props: AppPagesProps) {
     "episodic-memory": (
       <>
         <EpisodicMemoryPage
-          key={scope.viewKey}
+          key={databaseKey}
           api={api}
-          project={
-            snapshot?.projectId && snapshot.databaseEpoch !== undefined
-              ? { projectId: snapshot.projectId, databaseEpoch: snapshot.databaseEpoch }
-              : undefined
-          }
-          directory={directory ?? null}
-          runs={projectRuns}
+          view={memoryTester}
+          onChoose={setMemoryProject}
           data={transcripts}
           provider={orchestratorConfigured ? (snapshot?.orchestration.provider ?? null) : null}
           defaultPrompt={

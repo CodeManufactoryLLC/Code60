@@ -136,9 +136,12 @@ export function transcriptReads(page: string): "all" | "selected" | "none" {
   return allTranscriptPages.has(page) ? "all" : "none";
 }
 
-/** History pages that list every loaded project's transcripts, not only the shown project's. */
+/**
+ * Pages that read every loaded project's transcripts, not only the shown project's: Events and
+ * Messages list them all, and the Memory Tester extracts from any loaded project.
+ */
 export function everyProjectHistory(page: string): boolean {
-  return page === "events" || page === "messages";
+  return page === "events" || page === "messages" || page === "episodic-memory";
 }
 
 /** The runs, live runs and streamed events of every loaded project but the shown one. */

@@ -115,7 +115,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Existing experiment controls.
-- Limits: Separate from application Memory.
+- Limits: Separate from application Memory. Extracts from the loaded project chosen in its Project field.
 - Pages: `episodic-memory`
 - Settings sections: none
 - Tools: none

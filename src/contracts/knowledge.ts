@@ -682,7 +682,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Contributor Tools → Memory Tester",
     "database",
     "human-only",
-    "Separate from application Memory.",
+    "Separate from application Memory. Extracts from the loaded project chosen in its Project field.",
     "Existing experiment controls.",
     "experimental",
   ),

@@ -378,3 +378,34 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await fixture.close();
   }
 });
+
+test("browser: Memory Tester extracts from any loaded project", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["memory-one", "memory-two"]) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo, { recursive: true });
+      await writeFile(join(repo, "README.md"), `# ${name}\n`);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "memory-one");
+    await openProject(page, fixture.directory, "memory-two");
+    await expandNavigation(page, "Contributor Tools");
+    await page.locator("#tab-episodic-memory").click();
+    const picker = page.locator("#panel-episodic-memory").getByLabel("Project", { exact: true });
+    await expect(picker.getByRole("option")).toHaveText(["memory-one", "memory-two"]);
+    await picker.selectOption({ label: "memory-one" });
+    await expect(picker.locator("option:checked")).toHaveText("memory-one");
+    // A project with no sessions has nothing to extract.
+    await expect(
+      page.locator("#panel-episodic-memory").getByRole("button", { name: "Extract from 0 events" }),
+    ).toBeDisabled();
+  } finally {
+    await fixture.close();
+  }
+});

@@ -93,8 +93,8 @@ it.each<[PageId, boolean, boolean, boolean, boolean]>([
   },
 );
 
-it("reads every other loaded project's transcripts while Events or Messages shows", () => {
-  for (const active of ["events", "messages"] as const) {
+it("reads every other loaded project's transcripts on Events, Messages and Memory Tester", () => {
+  for (const active of ["events", "messages", "episodic-memory"] as const) {
     renderToStaticMarkup(<Probe active={active} pending={false} splash={false} />);
     expect(vi.mocked(useTranscripts).mock.lastCall?.[2]).toBe(true);
   }
