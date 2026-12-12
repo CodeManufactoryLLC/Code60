@@ -41,7 +41,7 @@ MCP configuration operations report invalid input, revision conflict, unsafe sto
 
 1. **Interrupted moves and combined resets:** In **Integrations → MCP Servers**, open the actions menu → **Configuration recovery**. Reopen any closed affected project first (replaced owners require a fresh review), then click **Review transaction** to inspect the recorded operation, publication order, scopes, and before/after validity/counts without exposing private bodies.
    - Moves publish destination first (a partially moved server may appear in both files; do not hand-delete either).
-   - Combined resets publish User first, then the selected project, preserving inheritance guards.
+   - Combined resets publish User first, then the project being reset, preserving inheritance guards.
    - Choose **Complete transaction** (writes only missing postimages / completes directory sync) or **Roll back transaction** (restores exact preimages, including a recorded malformed original), or Cancel.
    - Use **Check same recovery request** to inspect an uncertain accepted request by its durable ID; use **Refresh recovery evidence** to capture a fresh review. Startup and close never auto-complete pending journals.
 2. **External edits and conflicts:** A save requires its observed revision (same-byte inode replacement still invalidates stale saves). On conflict, keep your draft in memory, inspect the warning banner, and explicitly **Reset** / reload before re-applying changes.

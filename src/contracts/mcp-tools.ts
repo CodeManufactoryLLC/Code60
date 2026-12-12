@@ -74,7 +74,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
       return {
         ...tool,
         description: tool.description.replaceAll(
-          "in the open project",
+          "in this chat's project",
           "across Relay's execution targets",
         ),
       };
@@ -82,7 +82,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     return {
       ...tool,
       description:
-        "Dispatch one Relay-owned worker to an explicit absolute cwd. No open project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically, unless exploratory is true. No fallback or permission bypass.",
+        "Dispatch one Relay-owned worker to an explicit absolute cwd. No project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically, unless exploratory is true. No fallback or permission bypass.",
       inputSchema: {
         ...tool.inputSchema,
         properties: {
@@ -447,14 +447,14 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_get_context",
     "Get worker context",
-    "Returns the open project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, and how many of the parallel slots this chat's live workers use.",
+    "Returns this chat's project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, and how many of the parallel slots this chat's live workers use.",
     object({}),
     true,
   ),
   control(
     "code60_setup_git",
     "Set up Git",
-    "Inspects or initializes Git and creates the initial commit for the open project when it is not yet a committed Git repository. Call action 'inspect' first to see existing non-ignored files, configured Git author identity, and default branch. Exercise due diligence before committing: watch for sensitive files (such as .env, private keys, or credentials) or unwanted build artifacts, and ask the user with concise multiple-choice options and a clear recommended default before committing sensitive files or making major setup decisions (such as Git author identity or committing existing files versus starting with an empty initial commit). Call action 'setup' to initialize Git (defaulting to branch 'main' when unset) and create the initial commit.",
+    "Inspects or initializes Git and creates the initial commit for this chat's project when it is not yet a committed Git repository. Call action 'inspect' first to see existing non-ignored files, configured Git author identity, and default branch. Exercise due diligence before committing: watch for sensitive files (such as .env, private keys, or credentials) or unwanted build artifacts, and ask the user with concise multiple-choice options and a clear recommended default before committing sensitive files or making major setup decisions (such as Git author identity or committing existing files versus starting with an empty initial commit). Call action 'setup' to initialize Git (defaulting to branch 'main' when unset) and create the initial commit.",
     object(
       {
         ...scopeInput,
@@ -517,7 +517,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_dispatch_agent",
     "Dispatch a worker",
-    "Starts one worker agent over ACP in the open project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
+    "Starts one worker agent over ACP in this chat's project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
     object(
       {
         ...scopeInput,
@@ -573,7 +573,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_list_agents",
     "List workers",
-    "Lists the workers this chat dispatched in the open project, newest first, with status, turns, last stop reason, branch, worktree, and the actions currently available.",
+    "Lists the workers this chat dispatched in this chat's project, newest first, with status, turns, last stop reason, branch, worktree, and the actions currently available.",
     object({}),
     true,
   ),

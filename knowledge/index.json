@@ -1061,7 +1061,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-storage.md",
       "lines": 57,
-      "bytes": 4300,
+      "bytes": 4303,
       "code_refs": [
         "src/application/mcp-configuration-store.ts",
         "src/application/mcp-management.ts",
@@ -1443,7 +1443,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10203,
+      "bytes": 10178,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1532,7 +1532,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 10236,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

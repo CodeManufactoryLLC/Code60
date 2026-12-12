@@ -270,7 +270,7 @@ export class DesktopKnowledge {
     } else if (cap.id === "apply-undo") {
       status = "unknown";
       reason =
-        "Undo depends on the latest request checkpoint and its addressed targets, not the selected project's Git readiness. Zero-edit requests can rewind; direct-folder snapshots may also rewind manual edits.";
+        "Undo depends on the latest request checkpoint and its addressed targets, not the Git readiness of any one project. Zero-edit requests can rewind; direct-folder snapshots may also rewind manual edits.";
       action =
         "Use Undo beside the latest user message; confirm the request, targets and any draft replacement.";
     } else if (cap.status === "placeholder") {
@@ -328,12 +328,12 @@ export class DesktopKnowledge {
         caller.kind === "relay"
           ? "Vector codebase search indexes the latest main branch of any Git repository passed via cwd using Code60's bundled offline ONNX engine."
           : state.gitReady === true
-            ? "Vector codebase search automatically indexes the open project's latest main branch (non-mutating origin fetch when configured) using Code60's bundled offline ONNX engine."
+            ? "Vector codebase search automatically indexes this chat's project's latest main branch (non-mutating origin fetch when configured) using Code60's bundled offline ONNX engine."
             : "Vector codebase search requires a Git repository with at least one commit.";
       action =
         caller.kind === "relay"
           ? "Call code60_search_codebase or code60_codebase_index_status with an explicit absolute cwd."
-          : "Call code60_search_codebase or code60_codebase_index_status in the open project.";
+          : "Call code60_search_codebase or code60_codebase_index_status in this chat's project.";
     } else if (cap.prerequisite === "project" && !state.projectOpen) {
       status = "blocked";
       reason = "Caller has no bound open project.";
