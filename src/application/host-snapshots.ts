@@ -67,6 +67,8 @@ export interface HostSnapshotsPorts {
   projectEntries(): ProjectEntry[];
   /** Every known project, for `knownProjects`; `projectEntries` is only the recent ones. */
   knownProjects(): readonly ProjectEntry[];
+  /** Saved chats of a project read without loading it, once read. */
+  indexedChats(path: string): import("./chat-index.js").ProjectChats | undefined;
   /** Whether a request loaded this runtime rather than a person opening it. */
   loadedOnDemand(owner: ProjectOwner): boolean;
   /** The plugin host: which plugins are on, and each plugin's data revision. */
@@ -511,7 +513,13 @@ export class HostSnapshots {
         const owner = this.ports.projects
           .all()
           .find((candidate) => candidate.key && candidate.state.workspace?.dir === entry.path);
-        return { ...entry, ...(owner ? { instanceId: owner.id } : {}) };
+        if (owner) return { ...entry, instanceId: owner.id };
+        const indexed = this.ports.indexedChats(entry.path);
+        return {
+          ...entry,
+          ...(indexed ? { chats: structuredClone(indexed.chats) } : {}),
+          ...(indexed?.unreadable ? { chatsUnreadable: true as const } : {}),
+        };
       }),
       projects: [...this.ports.projectEntries()],
       configurations: structuredClone(this.ports.configurations()),

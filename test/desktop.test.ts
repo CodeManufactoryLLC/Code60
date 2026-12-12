@@ -733,8 +733,15 @@ describe("retained project runtimes", {
     });
     const b = await project("restart-b");
     const closed = await project("restart-closed");
-    await newChat(closed.id);
+    const closedChat = (await newChat(closed.id)).run?.id as string;
     await controller.projectAction({ type: "close", projectId: closed.id });
+    const knownEntry = (path: string) =>
+      controller.snapshot().knownProjects?.find((entry) => entry.path === path);
+    // A closed project's chats are listed from storage, without loading it.
+    await vi.waitFor(() =>
+      expect(knownEntry(closed.path)?.chats?.map((entry) => entry.id)).toEqual([closedChat]),
+    );
+    expect(knownEntry(a.path)?.chats).toBeUndefined();
     const database = controller.snapshot().database as string;
     const before = controller.snapshot().projects;
     const stored = (snapshot: ReturnType<typeof controller.snapshot>) =>
@@ -750,6 +757,13 @@ describe("retained project runtimes", {
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(a.id);
       expect(restored.openProjects?.map((entry) => entry.id)).not.toContain(b.id);
       expect(restored.projects).toEqual(before); // Startup is not a new human open.
+      // Startup lists the chats of known projects it did not restore, without loading them.
+      await vi.waitFor(() =>
+        expect(knownEntry(closed.path)?.chats).toEqual([
+          { id: closedChat, archived: false, selectedAt: expect.any(Number) },
+        ]),
+      );
+      expect(knownEntry(a.path)?.chats).toBeUndefined();
       // Stored IDs outlive the runtimes: the restored instances are new, the projects are not.
       expect(stored(restored)).toEqual(knownBefore);
       expect(restored.chats.find((entry) => entry.run?.id === id)).toMatchObject({

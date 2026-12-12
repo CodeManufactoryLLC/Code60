@@ -18,6 +18,22 @@ export interface KnownProject {
   path: string;
   openedAt: string;
   instanceId?: string;
+  /**
+   * Saved chats of a project that is not loaded, read without loading it. Absent while the
+   * project is loaded (its live chats are in `chats`) or before its chats were read.
+   */
+  chats?: IndexedChat[];
+  /** Some of its saved chats could not be read. */
+  chatsUnreadable?: true;
+}
+
+/** A saved chat listed from storage; `id` is its run ID, as in `OpenProject.chatIds`. */
+export interface IndexedChat {
+  id: string;
+  title?: string;
+  archived: boolean;
+  /** When the chat was last shown, in milliseconds since the epoch. */
+  selectedAt: number;
 }
 
 export interface OpenProject {
