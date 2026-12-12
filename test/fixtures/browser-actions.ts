@@ -97,9 +97,9 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(database);
-  // Recent projects live in Commands, like File > Open Recent.
+  // Stored projects live in Commands.
   const repo = join(directory, "project with spaces");
-  await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
+  await runCommand(page, "project with spaces", /^Open project: project with spaces/);
   await expect
     .poll(async () => loadedProjects(await page.evaluate(() => window.code60.snapshot())))
     .toContainEqual(expect.objectContaining({ path: repo }));

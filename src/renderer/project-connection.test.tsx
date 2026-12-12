@@ -129,7 +129,7 @@ describe("useProjectConnection", () => {
     expect(failing.notify).toHaveBeenCalledWith("plain.", "error");
   });
 
-  it("needs a database before opening projects or changing recent projects", () => {
+  it("needs a database before opening projects or forgetting projects", () => {
     const { actions, attempt } = connection({ database: null });
     actions.openProjectFolder();
     actions.openRecentProject("/work/api");
@@ -254,14 +254,14 @@ describe("useProjectConnection", () => {
     expect(unconfigured.attempt).not.toHaveBeenCalled();
   });
 
-  it("removes and clears recent projects with a toast", async () => {
+  it("forgets one project and all projects with a toast", async () => {
     const { actions, api, notify, done } = connection();
     actions.removeRecentProject("/work/api");
     actions.clearRecentProjects();
     await done();
     expect(api.removeProject).toHaveBeenCalledWith("/work/api");
-    expect(notify).toHaveBeenCalledWith("Removed api from recent projects.");
-    expect(notify).toHaveBeenCalledWith("Cleared recent projects.");
+    expect(notify).toHaveBeenCalledWith("Forgot api.");
+    expect(notify).toHaveBeenCalledWith("Forgot all projects.");
 
     const declined = connection();
     declined.api.clearProjects.mockResolvedValueOnce(false);

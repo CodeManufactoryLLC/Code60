@@ -41,8 +41,8 @@ export const confirmationPresentation = {
   "undo-request": { title: "Undo this request?", action: "Undo request", danger: true },
   "replace-database": { title: "Replace database?", action: "Replace database", danger: true },
   "clear-history": {
-    title: "Clear recent projects?",
-    action: "Clear recent projects",
+    title: "Forget all projects?",
+    action: "Forget all projects",
     danger: true,
   },
   "remove-project": { title: "Forget project?", action: "Forget project", danger: true },
