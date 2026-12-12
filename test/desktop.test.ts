@@ -1682,6 +1682,38 @@ describe("retained project runtimes", {
     }
   });
 
+  it("reads the worktrees of every project a view watches while Worktrees shows", async () => {
+    await prepareRelay();
+    const a = await project("wt-a");
+    const b = await project("wt-b");
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const listing = vi.spyOn(git as Git, "listWorktrees");
+    const frames = new Map<string, DetailFrame>();
+    for (const owner of [a, b])
+      controller.subscribeDetails(
+        {
+          scope: { kind: "project", projectId: owner.id, databaseEpoch: epoch },
+          subscriptionId: randomUUID(),
+        },
+        (frame) => frames.set(owner.id, frame),
+      );
+    controller.polling.setVisibility({ visible: true, files: false, worktrees: true });
+    await vi.waitFor(() => {
+      const roots = listing.mock.calls.map(([root]) => root);
+      expect(roots).toContain(a.path);
+      expect(roots).toContain(b.path);
+    });
+    // Each project's own detail stream carries its listing, shown or not.
+    for (const owner of [a, b])
+      await vi.waitFor(() =>
+        expect(frames.get(owner.id)).toMatchObject({
+          payload: {
+            worktrees: { worktrees: expect.any(Array) },
+          },
+        }),
+      );
+  });
+
   it("omits hidden worktree sizes and invalidates an in-flight size scan on hide", async () => {
     await prepareRelay();
     const a = await project("a");

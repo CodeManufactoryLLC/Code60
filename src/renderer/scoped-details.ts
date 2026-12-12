@@ -83,6 +83,7 @@ export function requestedDetails(
   active = true,
   shown?: ShownChat,
   lastProject?: string,
+  everyProject = false,
 ): DetailScope[] {
   const snapshot = state?.snapshot;
   if (!snapshot || !active) return [];
@@ -90,8 +91,14 @@ export function requestedDetails(
   // The shown chat's own project, not the project the backend has selected.
   const target = shownTarget(state, shown, lastProject);
   const projectId = target.projectId;
-  if (projectId && snapshot.databaseEpoch !== undefined)
-    scopes.push({ kind: "project", projectId, databaseEpoch: snapshot.databaseEpoch });
+  const epoch = snapshot.databaseEpoch;
+  if (projectId && epoch !== undefined)
+    scopes.push({ kind: "project", projectId, databaseEpoch: epoch });
+  // A page listing every project's details watches every loaded project while it shows.
+  if (everyProject && epoch !== undefined)
+    for (const project of snapshot.openProjects ?? [])
+      if (project.id !== projectId)
+        scopes.push({ kind: "project", projectId: project.id, databaseEpoch: epoch });
   const relayTarget = snapshot.runs.find((run) => run.record.id === workerId)?.relay;
   const targetScope =
     relayTarget &&
@@ -231,11 +238,13 @@ export function useScopedDetails(
   active = true,
   shown?: ShownChat,
   lastProject?: string,
+  /** Watch every loaded project, for a page that lists all of their details. */
+  everyProject = false,
 ) {
   const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
   const scopes = JSON.stringify(
-    requestedDetails(state, workerId, active && connected, shown, lastProject),
+    requestedDetails(state, workerId, active && connected, shown, lastProject, everyProject),
   );
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));
   // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport, error sink, or SSE connection epoch must dispose and re-subscribe detail streams.

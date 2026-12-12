@@ -243,3 +243,54 @@ test("browser: OpenSpec lists every project's changes under its name", async ({ 
     await fixture.close();
   }
 });
+
+test("browser: Worktrees lists every loaded project's worktrees in one table", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["tree-one", "tree-two"]) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo, { recursive: true });
+      await writeFile(join(repo, "README.md"), `# ${name}\n`);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      commitFixture(repo);
+    }
+    // The first project has a second worktree of its own.
+    execFileSync(
+      "git",
+      ["worktree", "add", "-q", "-b", "side", join(fixture.directory, "tree-one-side")],
+      { cwd: join(fixture.directory, "tree-one") },
+    );
+    const { page } = await fixture.open();
+    page.setDefaultTimeout(10_000);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "tree-one");
+    await openProject(page, fixture.directory, "tree-two");
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Open Worktrees", exact: true }).click();
+
+    const panel = page.getByRole("main", { name: "Worktrees", exact: true });
+    const table = panel.getByRole("table");
+    const row = (path: string) =>
+      table.getByRole("row").filter({ hasText: join(fixture.directory, path) });
+    // Both projects' worktrees, each named by its project, whatever chat the window shows.
+    await expect(row("tree-one-side")).toContainText("tree-one");
+    await expect(row("tree-two")).toContainText("tree-two");
+    await expect(table.getByRole("row")).toHaveCount(4);
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.screenshot({ path: test.info().outputPath("worktrees-projects.png") });
+    await page
+      .getByRole("tabpanel", { name: "Worktrees", exact: true })
+      .getByLabel("Project", { exact: true })
+      .selectOption({ label: "tree-one" });
+    await expect(row("tree-two")).toHaveCount(0);
+    await expect(row("tree-one-side")).toBeVisible();
+    await expect(table.getByRole("row")).toHaveCount(3);
+  } finally {
+    await fixture.close();
+  }
+});

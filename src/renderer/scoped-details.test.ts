@@ -349,6 +349,23 @@ it("requests explicit selected project/conversation identities and never invents
       snapshot: { ...snapshot, openProjects: [], chats: [unbound] },
     }),
   ).toEqual([]);
+  // A page listing every project's details also watches every other loaded project.
+  const other = { ...snapshot.openProjects?.[0], id: "other-project" } as NonNullable<
+    typeof snapshot.openProjects
+  >[number];
+  const both = {
+    ...state,
+    snapshot: { ...state.snapshot, openProjects: [...(state.snapshot.openProjects ?? []), other] },
+  };
+  expect(
+    requestedDetails(both, undefined, true, undefined, undefined, true).filter(
+      (scope) => scope.kind === "project",
+    ),
+  ).toEqual([
+    { kind: "project", projectId, databaseEpoch: 2 },
+    { kind: "project", projectId: "other-project", databaseEpoch: 2 },
+  ]);
+  expect(requestedDetails(both).filter((scope) => scope.kind === "project")).toHaveLength(1);
   const relay = { ...chat, kind: "relay", conversationId: "relay" } as OrchestrationChat;
   expect(
     requestedDetails({

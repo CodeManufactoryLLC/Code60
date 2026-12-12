@@ -119,6 +119,8 @@ export function App({
       !isNavigationHome(tabs.active) && !projectNavigationPending.current,
       shownChatKey,
       lastProject.current,
+      // Sessions and Worktrees list the events and worktrees of every loaded project.
+      tabs.active === "sessions" || tabs.active === "worktrees",
     ),
     shownChatKey,
     lastProject,

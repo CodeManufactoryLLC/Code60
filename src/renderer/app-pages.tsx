@@ -54,7 +54,6 @@ import {
   openSpecApi,
   ProjectFilter,
   ProjectTasksPage,
-  pluginProjects,
   projectTasksApi,
   SpecsPage,
   specsApi,
@@ -79,7 +78,7 @@ import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
 import { WorkflowsPage } from "./workflows.js";
-import { WorktreesPage } from "./worktrees.js";
+import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 export function AppPages(props: AppPagesProps) {
   const { updates } = props;
@@ -178,6 +177,9 @@ export function AppPages(props: AppPagesProps) {
   // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
+  const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
+  const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
   const parentHome = (page: "tables" | "advanced" | "experiments") => (
     <NavigationHomePage
       page={page}
@@ -731,12 +733,11 @@ export function AppPages(props: AppPagesProps) {
       <>
         {
           <WorktreesPage
-            key={scope.viewKey}
-            workspace={workspace}
-            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace })}
-            listing={snapshot?.worktrees ?? null}
-            pollState={snapshot?.polling.sources.find((source) => source.key === "worktrees")}
-            directory={directory ?? null}
+            key={databaseKey}
+            workspace={database ?? undefined}
+            view={worktrees}
+            onFilter={setWorktreeFilter}
+            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace: database ?? "" })}
             lines={lines}
             density={density}
             fit={fit}
