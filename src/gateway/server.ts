@@ -469,6 +469,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
     (name) => interactions.confirm("delete-workflow-template", name),
+    (project) => application.plugins.projectFolder(project),
   );
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,

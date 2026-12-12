@@ -18,6 +18,7 @@ import type { Projects } from "./host-project-state.js";
 import { type GlobalEvidenceReader, ProjectSearch } from "./project-search.js";
 import { projectEvidenceReader, type SearchLiveHistory } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
+import type { IndexedPaths } from "./search-evidence.js";
 
 /** What database-wide Search reads from the application host that owns it. */
 export interface HostSearchPorts {
@@ -41,6 +42,8 @@ export interface HostSearchPorts {
   activePrompts(): PromptTemplates;
   /** Active memories sharing a keyword with the query, as the Memories page lists them. */
   memories(query: string): Promise<readonly MemoryRecord[]>;
+  /** Files a project's existing Codebase Index ranks for the query; null when it has none. */
+  indexedPaths: IndexedPaths;
   revision(): number;
   /** Publishes a new snapshot. */
   changed(): void;
@@ -147,7 +150,13 @@ export class HostSearch {
     return this.projectSearch.search(
       request,
       projects,
-      projectEvidenceReader(this.ports.deps, this.ports.env, database.path, live),
+      projectEvidenceReader(
+        this.ports.deps,
+        this.ports.env,
+        database.path,
+        live,
+        this.ports.indexedPaths,
+      ),
       () => {
         if (
           this.ports.closing() ||

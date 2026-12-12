@@ -52,6 +52,7 @@
     "knowledge/architecture/INDEX.md",
     "knowledge/architecture/c4/INDEX.md",
     "knowledge/architecture/decisions/INDEX.md",
+    "knowledge/architecture/decisions/desktop/INDEX.md",
     "knowledge/governance/INDEX.md",
     "knowledge/operations/INDEX.md",
     "knowledge/operations/distribution/INDEX.md",
@@ -535,9 +536,9 @@
       "status": "active",
       "summary": "Code60 ships as an Electron desktop app whose shell only hosts a window, tray and updater around the unchanged Node gateway and browser SPA.",
       "updated": "2026-12-03",
-      "path": "knowledge/architecture/decisions/electron-shell.md",
+      "path": "knowledge/architecture/decisions/desktop/electron-shell.md",
       "lines": 135,
-      "bytes": 7372,
+      "bytes": 7378,
       "code_refs": [
         "src/gateway",
         "src/renderer",
@@ -568,7 +569,7 @@
       "status": "active",
       "summary": "All OS-native behavior sits behind one HostPlatform port in src/platform with darwin, linux and win32 adapters verified by a shared contract suite.",
       "updated": "2026-12-02",
-      "path": "knowledge/architecture/decisions/host-platform-port.md",
+      "path": "knowledge/architecture/decisions/desktop/host-platform-port.md",
       "lines": 139,
       "bytes": 9780,
       "code_refs": [
@@ -604,7 +605,7 @@
       "status": "active",
       "summary": "Pull requests stay gated on Linux; macOS and Windows runners execute only a small platform contract layer, with packaged smoke tests nightly.",
       "updated": "2026-12-03",
-      "path": "knowledge/architecture/decisions/cross-platform-ci.md",
+      "path": "knowledge/architecture/decisions/desktop/cross-platform-ci.md",
       "lines": 115,
       "bytes": 6835,
       "code_refs": [
@@ -640,9 +641,9 @@
       "status": "active",
       "summary": "Code60 distributes signed Electron packages for five OS and architecture targets and retires the Docker image, CLI installer and login services.",
       "updated": "2026-12-03",
-      "path": "knowledge/architecture/decisions/desktop-distribution.md",
+      "path": "knowledge/architecture/decisions/desktop/desktop-distribution.md",
       "lines": 123,
-      "bytes": 6831,
+      "bytes": 6834,
       "code_refs": [
         "COMPATIBILITY.md",
         "docker",
@@ -945,6 +946,40 @@
         "workflows",
         "github",
         "security"
+      ]
+    },
+    {
+      "id": "KB-ARCH-020",
+      "title": "ADR: No Selected Project",
+      "domain": "architecture",
+      "kind": "adr",
+      "status": "active",
+      "summary": "Every known project has equal footing; Code60 has no selected or open project, loads a project's runtime on demand, keeps view state in the browser, and pages list all projects with a filter.",
+      "updated": "2026-12-10",
+      "path": "knowledge/architecture/decisions/no-selected-project.md",
+      "lines": 105,
+      "bytes": 7056,
+      "code_refs": [
+        "src/application/project-host.ts",
+        "src/application/projects.ts",
+        "src/application/controller.ts",
+        "src/application/host-snapshots.ts",
+        "src/application/host-chats.ts",
+        "src/bridge/projects.ts",
+        "src/bridge/project-identity.ts",
+        "src/renderer/scoped-details.ts",
+        "src/renderer/plugins/projects.tsx"
+      ],
+      "related": [
+        "KB-ARCH-013",
+        "KB-ARCH-016",
+        "KB-ARCH-019"
+      ],
+      "tags": [
+        "adr",
+        "projects",
+        "multi-project",
+        "renderer"
       ]
     },
     {
@@ -1389,7 +1424,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/operations/getting-started/first-provider-and-project.md",
       "lines": 92,
-      "bytes": 5986,
+      "bytes": 5949,
       "code_refs": [
         "src/renderer/providers-page.tsx",
         "src/application/provider-setup-policy.ts",
@@ -1443,7 +1478,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10178,
+      "bytes": 10235,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1465,7 +1500,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10140,
+      "bytes": 10161,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1601,7 +1636,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 9420,
+      "bytes": 9555,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1756,8 +1791,8 @@
       "summary": "Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.",
       "updated": "2026-12-10",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
-      "lines": 107,
-      "bytes": 9807,
+      "lines": 109,
+      "bytes": 9931,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
@@ -1946,7 +1981,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 5784,
+      "bytes": 5792,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

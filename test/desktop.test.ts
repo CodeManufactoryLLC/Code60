@@ -7040,9 +7040,10 @@ describe("orchestrated workers over ACP", {
 
     /**
      * A captured task review. Under Relay a chat dispatches workers only for a person's request,
-     * so its workers' changes merge into the chat's working tree on their own, while the worker
-     * keeps working ("automatic") or once it settles ("chat"), unless they conflict ("conflict"). A session started by hand has no chat, so its review is
-     * prepared and applied to the project folder by hand ("manual").
+     * so its workers' changes merge into the project folder on their own, while the worker keeps
+     * working ("automatic") or once it settles ("chat"), unless they conflict ("conflict"). A
+     * session started by hand has no chat, so its review is prepared and applied to the project
+     * folder by hand ("manual").
      */
     async function taskFixture(
       content = Buffer.from("after\n"),
@@ -7056,23 +7057,8 @@ describe("orchestrated workers over ACP", {
       const after = "2".repeat(40);
       await fs.mkdir(join(project, ".git"), { recursive: true });
       await fs.writeFile(join(project, "task.txt"), "before\n");
-      // The conversation's own working tree starts as a copy of the project's saved files.
-      const addWorktree = git.addWorktree.bind(git);
-      git.addWorktree = async (spec, signal) => {
-        await addWorktree(spec, signal);
-        if (!spec.branch.startsWith("code60/chat-")) return;
-        await fs.mkdir(join(spec.path, ".git"), { recursive: true });
-        // A conflicting working tree already holds a person's edit when the worker's change arrives.
-        if (mode === "conflict") await fs.writeFile(join(spec.path, "task.txt"), "human edit\n");
-        else await fs.copyFile(join(project, "task.txt"), join(spec.path, "task.txt"));
-      };
-      const unchanged = async (path: string) =>
-        (await fs.readFile(join(path, "task.txt"), "utf8").catch(() => "")) === "before\n";
       const tasks = {
-        // Worker checkouts hold the change; the project and an unmerged working tree do not.
-        snapshot: vi.fn(async (path: string) =>
-          path === project || (await unchanged(path)) ? base : commit,
-        ),
+        snapshot: vi.fn(async (path: string) => (path === project ? base : commit)),
         tree: vi.fn(async (_path: string, revision: string) => ({
           "task.txt": { mode: "100644", oid: revision === base ? before : after },
         })),
@@ -7084,7 +7070,7 @@ describe("orchestrated workers over ACP", {
         }),
         merge: vi.fn<TaskGit["merge"]>(async (_base, _current, proposed) => proposed),
         identity: vi.fn(async () => "unchanged-head-and-index"),
-        lockPath: async (path: string) => join(path, ".git", "task.lock"),
+        lockPath: async () => join(project, ".git", "task.lock"),
       } satisfies TaskGit;
       Object.assign(git, {
         tasks,
@@ -7136,8 +7122,12 @@ describe("orchestrated workers over ACP", {
           worktree: project,
         };
       }
-      // Every merge conflicts, so the chat's working tree keeps its files until a person decides.
-      if (mode === "conflict") tasks.merge.mockResolvedValue(null);
+      // The project already holds a person's edit and every merge conflicts, so a settled
+      // worker's turn writes nothing and goes back to the chat.
+      if (mode === "conflict") {
+        await fs.writeFile(join(project, "task.txt"), "human edit\n");
+        tasks.merge.mockResolvedValue(null);
+      }
       const { call, scope } = await setup();
       if (automatic) {
         await chatAction({
@@ -7158,19 +7148,14 @@ describe("orchestrated workers over ACP", {
       const identity = { project, reviewId, ...shown() };
       // The worker's settled turn starts its own capture; let it finish so this one is the latest.
       await vi.waitFor(() => expect(shownState().reviewCaptures.size).toBe(0));
-      const captured = controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
-      // The capture stops at the conflict and leaves it for the person to resolve.
-      if (mode === "conflict") await expect(captured).rejects.toThrow("conflict");
-      else await captured;
+      await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
       const review = await controller.reviewing.readReview({
         ...identity,
         requestId: randomUUID(),
       });
       const revisionId = review.revisions.at(-1)?.id;
       if (!revisionId) throw new Error("Missing task revision");
-      const worktree = shownChat().integration?.worktree;
-      if (!worktree) throw new Error("Missing conversation working tree");
-      return { identity, revisionId, tasks, call, scope, worker, worktree };
+      return { identity, revisionId, tasks, call, scope, worker, worktree: project };
     }
 
     it("reports a session's review to the chat the request names, never the chat shown", async () => {
@@ -7209,150 +7194,109 @@ describe("orchestrated workers over ACP", {
     });
 
     it("keeps a busy worker and its settled sibling read-only until every captured turn settles", async () => {
-      const { identity, call, scope, worker, worktree } = await taskFixture(
+      const { identity, call, scope, worker } = await taskFixture(
         Buffer.from("after\n"),
         "automatic",
       );
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("before\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       const sibling = await dispatch(call, scope, "settled sibling", "sibling");
       await vi.waitFor(() => expect(session(sibling)?.turnActive).toBe(false));
       await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("before\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       session(worker)?.endTurn("end_turn");
       // Integration writes several private journals; each is a native helper launch on Windows.
       await vi.waitFor(
-        async () => expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n"),
+        async () =>
+          expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n"),
         { timeout: 10_000 },
       );
-      // Workers merge into the conversation's own working tree, never the project folder.
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
+      // Nothing waits in a separate working tree for an Apply step.
+      expect(git.worktrees.filter((spec) => spec.branch.startsWith("code60/chat-"))).toEqual([]);
     });
 
-    it("reaches the project folder only through Apply, which Undo takes back", async () => {
-      const { identity, worker, worktree, tasks } = await taskFixture(
-        Buffer.from("after\n"),
-        "automatic",
-      );
-      const chatId = shownChat().run?.id as string;
-      const address = { ...shown(), project: identity.project, chatId };
+    it("hands a merge conflict back to the orchestrator and writes nothing", async () => {
+      const { identity, worker, tasks } = await taskFixture(Buffer.from("after\n"), "automatic");
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
-      session(worker)?.endTurn("end_turn");
-      await vi.waitFor(
-        async () => expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n"),
-        { timeout: UNIT_CONDITION_WAIT_MS },
-      );
-      git.files = [{ path: "task.txt", status: "modified" }];
-      expect(await controller.changes.chatChanges({ ...address, type: "status" })).toMatchObject({
-        available: true,
-        worktree,
-        branch: expect.stringMatching(/^code60\/chat-/),
-        pending: ["task.txt"],
-        pendingCount: 1,
-        undoable: false,
-        conflicts: [],
-        recovery: false,
-      });
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
-      await expect(controller.changes.chatChanges({ ...address, type: "undo" })).rejects.toThrow(
-        "Nothing from this conversation is applied",
-      );
-      await expect(controller.changes.chatChanges({ ...address, type: "recover" })).rejects.toThrow(
-        "No interrupted operation",
-      );
-      await expect(controller.changes.chatChanges({ ...address, type: "resolve" })).rejects.toThrow(
-        "Apply again to refresh the conflicts",
-      );
-      expect(await controller.changes.chatChanges({ ...address, type: "apply" })).toMatchObject({
-        applied: 1,
-        undoable: true,
-        conflicts: [],
-      });
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n");
-      // Nothing new in the working tree, so a second Apply writes nothing.
-      expect(await controller.changes.chatChanges({ ...address, type: "apply" })).toMatchObject({
-        applied: 0,
-      });
-      expect(await controller.changes.chatChanges({ ...address, type: "undo" })).toMatchObject({
-        undoable: false,
-      });
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n");
-      await expect(
-        controller.changes.chatChanges({ ...address, chatId: "missing", type: "status" }),
-      ).rejects.toThrow("Unknown conversation");
-      expect(tasks.snapshot).toHaveBeenCalledWith(worktree, undefined, expect.any(AbortSignal));
-    });
-
-    it("writes nothing on a project conflict and hands the revision to the orchestrator", async () => {
-      const { identity, worker, worktree, tasks } = await taskFixture(
-        Buffer.from("after\n"),
-        "automatic",
-      );
-      const chatId = shownChat().run?.id as string;
-      const address = { ...shown(), project: identity.project, chatId };
-      await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
-      const woken = chatPrompts().length;
-      session(worker)?.endTurn("end_turn");
-      await vi.waitFor(
-        async () => expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n"),
-        { timeout: UNIT_CONDITION_WAIT_MS },
-      );
-      // The worker's update wakes the chat once its events are delivered; let that turn finish
-      // first, or it would overlap the request below.
-      await vi.waitFor(() => expect(chatPrompts().length).toBeGreaterThan(woken));
-      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      // The user edits the same lines while the worker is still busy.
       await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
-      const conflicted = await controller.changes.chatChanges({ ...address, type: "apply" });
-      expect(conflicted).toMatchObject({ applied: 0, undoable: false });
-      expect(conflicted.conflicts).toEqual([
-        { path: "task.txt", reason: expect.stringContaining("conflict") },
-      ]);
+      const before = chatPrompts().length;
+      const handedBack = () =>
+        chatPrompts()
+          .slice(before)
+          .filter((prompt) => prompt.includes("Preserve the user's current project edits."));
+      session(worker)?.endTurn("end_turn");
+      await vi.waitFor(() => expect(handedBack()).toHaveLength(1), {
+        timeout: UNIT_CONDITION_WAIT_MS,
+      });
+      expect(handedBack()[0]).toContain('"task.txt"');
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
-      const prompts = chatPrompts().length;
-      await controller.changes.chatChanges({ ...address, type: "resolve" });
-      await vi.waitFor(() => expect(chatPrompts().length).toBeGreaterThan(prompts));
-      expect(chatPrompts().at(-1)).toContain("Preserve the user's current project edits.");
-      expect(chatPrompts().at(-1)).toContain('"task.txt"');
-      // The unrevised file is refused until a worker changes it against the project's edit.
-      const again = await controller.changes.chatChanges({ ...address, type: "apply" });
-      expect(again.conflicts[0]?.reason).toContain("Revise this conflicting worker file");
-      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
+      // One request, and the capture itself did not fail.
+      await vi.waitFor(async () => {
+        const review = await controller.reviewing.readReview({
+          ...identity,
+          requestId: randomUUID(),
+        });
+        expect(review.error).toBeUndefined();
+        expect(review.submissions.map((batch) => batch.state)).toEqual(["delivered"]);
+      });
     });
 
-    it("gives each conversation its own working tree", async () => {
-      const { worktree, call } = await taskFixture(undefined, "chat");
-      const first = shownChat().run?.id as string;
-      await chatAction({ type: "new", projectId: shown().projectId });
-      await vi.waitFor(() => {
-        expect(shownChat().run?.id).not.toBe(first);
-        expect(chatStatus()).toBe("idle");
+    it("never merges an exploratory worker and keeps it apart from the request's review", async () => {
+      const { identity, call, scope } = await taskFixture(Buffer.from("after\n"), "automatic");
+      const started = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "explore",
+        prompt: "HANG explore",
+        exploratory: true,
       });
-      expect(shownChat().integration).toBeUndefined();
-      await chatAction({
-        type: "send",
-        id: shownChat().run?.id as string,
-        text: "Second human task",
+      expect(started.status, started.body.error).toBe(200);
+      expect(started.body.result).toMatchObject({ exploratory: true });
+      const explorer = started.body.result.runId as string;
+      const explored = started.body.result.reviewId as string;
+      expect(explored).not.toBe(identity.reviewId);
+      const mixed = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "mix-normal",
+        prompt: "normal",
+        reviewId: explored,
       });
-      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-      const other = caller(agents.specs.length - 1);
-      const context = await other("code60_get_context");
-      expect(context.body.result.worktree).toBeNull();
-      await dispatch(other, context.body.result.scope as string, "second conversation");
-      const second = shownChat().integration?.worktree;
-      expect(second).toBeDefined();
-      expect(second).not.toBe(worktree);
-      expect((await other("code60_get_context")).body.result.worktree).toBe(second);
-      expect((await call("code60_get_context")).body.result.worktree).toBe(worktree);
-      expect(
-        git.worktrees
-          .filter((spec) => spec.branch.startsWith("code60/chat-"))
-          .map((spec) => spec.branch),
-      ).toHaveLength(2);
+      expect(mixed.body.error).toContain("This review is exploratory");
+      const mixedExploratory = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "mix-exploratory",
+        prompt: "exploratory",
+        reviewId: identity.reviewId,
+        exploratory: true,
+      });
+      expect(mixedExploratory.body.error).toContain("merged into the project");
+      await vi.waitFor(() => expect(session(explorer)?.turnActive).toBe(true));
+      session(explorer)?.endTurn("end_turn");
+      const exploratory = { ...identity, reviewId: explored };
+      await vi.waitFor(
+        async () => {
+          await controller.reviewing.captureReview({ ...exploratory, requestId: randomUUID() });
+          const review = await controller.reviewing.readReview({
+            ...exploratory,
+            requestId: randomUUID(),
+          });
+          expect(review.exploratory).toBe(true);
+          expect(review.revisions.at(-1)?.files.map((file) => file.path)).toEqual(["task.txt"]);
+        },
+        { timeout: UNIT_CONDITION_WAIT_MS },
+      );
+      // Its only worker has settled and been captured, yet the project folder is untouched.
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
+    });
+
+    it("gives no conversation a separate working tree", async () => {
+      const { call } = await taskFixture(undefined, "chat");
+      expect((await call("code60_get_context")).body.result).not.toHaveProperty("worktree");
+      expect(git.worktrees.filter((spec) => spec.branch.startsWith("code60/chat-"))).toEqual([]);
     });
 
     it("prepares, previews, applies and undoes through the real controller and task store", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture();
+      const { identity, revisionId, tasks } = await taskFixture();
       expect(await controller.reviewing.taskAction({ ...identity, type: "status" })).toMatchObject({
         available: true,
         canPrepare: true,
@@ -7390,9 +7334,7 @@ describe("orchestrated workers over ACP", {
         operationId,
       });
       expect(applied).toMatchObject({ undoId: operationId, operation: { status: "applied" } });
-      // A session started by hand has no conversation working tree: Apply writes the project.
-      expect(worktree).toBe(identity.project);
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("after\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n");
       expect(
         (await controller.reviewing.taskAction({ ...identity, type: "apply", operationId }))
           .operation?.status,
@@ -7401,7 +7343,7 @@ describe("orchestrated workers over ACP", {
         (await controller.reviewing.taskAction({ ...identity, type: "undo", operationId }))
           .operation?.status,
       ).toBe("undone");
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("before\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       expect(
         (await controller.reviewing.taskAction({ ...identity, type: "undo", operationId }))
           .operation?.status,
@@ -7440,7 +7382,7 @@ describe("orchestrated workers over ACP", {
     );
 
     it("rejects stale revisions, changed worker snapshots and incomplete captures", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture();
+      const { identity, revisionId, tasks } = await taskFixture();
       await expect(
         controller.reviewing.taskAction({
           ...identity,
@@ -7463,7 +7405,7 @@ describe("orchestrated workers over ACP", {
       await expect(
         controller.reviewing.taskAction({ ...identity, type: "apply", operationId }),
       ).rejects.toThrow("Worker files changed");
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("before\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
       await expect(
         controller.reviewing.taskAction({ ...identity, type: "apply", operationId }),
@@ -7560,8 +7502,8 @@ describe("orchestrated workers over ACP", {
     );
 
     it("routes conflict revision requests only through the owning conversation", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture(undefined, "conflict");
-      await fs.writeFile(join(worktree, "task.txt"), "human edit\n");
+      const { identity, revisionId, tasks } = await taskFixture(undefined, "conflict");
+      await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
       const prepared = await controller.reviewing.taskAction({
         ...identity,
@@ -7583,11 +7525,11 @@ describe("orchestrated workers over ACP", {
       await expect(
         controller.reviewing.taskAction({ ...identity, type: "revise", operationId }),
       ).rejects.toThrow("Reconnect this review");
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("human edit\n");
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
     });
     it("settles project cleanup ahead of queued conflict feedback without later writing it", async () => {
-      const { identity, revisionId, tasks, worktree } = await taskFixture(undefined, "conflict");
-      await fs.writeFile(join(worktree, "task.txt"), "human edit\n");
+      const { identity, revisionId, tasks } = await taskFixture(undefined, "conflict");
+      await fs.writeFile(join(identity.project, "task.txt"), "human edit\n");
       tasks.merge.mockResolvedValue(null);
       const prepared = await controller.reviewing.taskAction({
         ...identity,
@@ -7600,6 +7542,11 @@ describe("orchestrated workers over ACP", {
         exclusive<T>(operation: () => Promise<T>): Promise<T>;
         stopProject(): Promise<void>;
       };
+      // The settled worker's own conflict was already handed back; the revise below adds nothing.
+      const handedBack = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
       const chatExclusive = controller.chats.chatExclusive.bind(controller.chats);
       let cleanup: Promise<void> | undefined;
       vi.spyOn(controller.chats, "chatExclusive").mockImplementationOnce((session, operation) => {
@@ -7615,9 +7562,11 @@ describe("orchestrated workers over ACP", {
         ...identity,
         requestId: randomUUID(),
       });
-      expect(review.comments).toEqual([]);
-      expect(review.submissions).toEqual([]);
-      expect(await fs.readFile(join(worktree, "task.txt"), "utf8")).toBe("human edit\n");
+      expect(review.comments).toEqual(handedBack.comments);
+      expect(review.submissions.map((batch) => batch.id)).toEqual(
+        handedBack.submissions.map((batch) => batch.id),
+      );
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("human edit\n");
     });
   });
 

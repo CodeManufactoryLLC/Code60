@@ -103,6 +103,13 @@ describe("HostPlugins", () => {
   }
   const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 
+  it("resolves a project folder through the host's project port, as plugin requests do", () => {
+    const project = vi.fn(() => "/work/spec-project");
+    const { plugins } = host({ project });
+    expect(plugins.projectFolder(identity)).toBe("/work/spec-project");
+    expect(project).toHaveBeenCalledWith(identity);
+  });
+
   it("parses input, counts revisions per plugin and publishes each write", async () => {
     const { plugins, changed } = host();
     expect(plugins.revisions()).toEqual({});

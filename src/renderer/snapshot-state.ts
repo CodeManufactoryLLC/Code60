@@ -92,11 +92,12 @@ export function applyUpdate(state: DesktopState | undefined, frame: Snapshot): D
       continue;
     }
     const previous = rewound ? undefined : previousChats?.[eventKey];
-    const merged = [...(previous ?? [])];
     const after = previous ? (state?.chatEventRevisions?.[eventKey] ?? -1) : -1;
-    for (const entry of chat.events) {
-      if (entry.revision > after && entry.event.runId === id) merged.push(entry.event);
-    }
+    const added = chat.events
+      .filter((entry) => entry.revision > after && entry.event.runId === id)
+      .map((entry) => entry.event);
+    // An update with nothing new for this chat keeps its array, so its transcript is not rebuilt.
+    const merged = previous && !added.length ? previous : [...(previous ?? []), ...added];
     chatEventsByRun[id] = merged;
     if (eventKey !== id) {
       chatEventsByRun[eventKey] = merged;

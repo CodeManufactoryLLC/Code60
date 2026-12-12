@@ -45,6 +45,7 @@ import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
+import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
 import type { HostPlans } from "./host-plans.js";
@@ -85,6 +86,8 @@ export interface HostChatsPorts {
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
   chatTools: HostChatTools;
+  /** Lands chat changes saved apart by earlier builds into the project folder. */
+  changes: Pick<HostChatChanges, "landLegacy">;
   ragIndex: HostRag;
   closing(): boolean;
   forceClosing(): boolean;
@@ -509,6 +512,14 @@ export class HostChats {
               "Saved chat history is missing or unsafe. Its files were preserved. Start a new chat, or repair the saved files before continuing.";
           }
         }
+        // Chats saved by builds that kept their changes apart hand them to the project once.
+        const legacy = this.ports.projects.current.state.conversations.sessions.filter(
+          (session) => session.integration,
+        );
+        void legacy.reduce(
+          (previous, session) => previous.then(() => this.ports.changes.landLegacy(session)),
+          Promise.resolve(),
+        );
         const available = this.ports.projects.current.state.conversations.sessions
           .filter((session) => !session.archived)
           .sort((a, b) => b.selectedAt - a.selectedAt);
@@ -1095,7 +1106,6 @@ export class HostChats {
       session.restored = true;
       this.ports.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
-      session.integrationRevision++;
       const dispatched = [
         ...workers,
         ...this.ports.projects.current.state.conversations

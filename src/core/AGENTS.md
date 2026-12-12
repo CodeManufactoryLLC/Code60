@@ -36,10 +36,9 @@
   minimum age, keeping `run.json` and `events.jsonl`). Desktop task snapshots may use internal refs.
   Authorized desktop requests automatically integrate isolated working-file edits
   through guarded journals; message Undo requires human confirmation. A project
-  chat integrates into its own `code60/chat-*` working tree, created by
-  `createIntegrationWorktree` from a private snapshot of the project's saved
-  files, never into the project folder; only a human Apply writes that tree's
-  changes to the project, through the same journals. A staged workflow
+  chat integrates straight into the project folder through those journals;
+  concurrent chats' merges take turns per checkout and are three-way, so a
+  conflict writes nothing and goes back to the worker. A staged workflow
   (`KB-ARCH-017`, approved exception) may commit to, merge between and remove
   only its own `code60/workflow-*` integration and lane branches and their
   worktrees under its state folder: it commits a lane when a verifier accepts

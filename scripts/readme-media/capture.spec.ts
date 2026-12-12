@@ -421,7 +421,7 @@ test("README capture", async ({ browser }) => {
     await app.mark("mission-control-done", { trends, events });
     await still(page, "mission-control-trends-done", trends, 8);
 
-    // 8. Review the diff, then Apply to project.
+    // 8. Review the diff.
     log("reviewing the diff");
     await openRelay(page);
     await page.getByRole("button", { name: "Close chat history", exact: true }).click();

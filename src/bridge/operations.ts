@@ -46,7 +46,6 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
-import { parseChatChangesAction } from "./chat-changes.js";
 import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
@@ -389,7 +388,6 @@ export const OPERATIONS = {
     .returns<Bridge.RelayReviewResponse>()
     .accepts<Bridge.RelayReviewRequest>(),
   "task-action": op(parseTaskAction).returns<Bridge.TaskView>(),
-  "chat-changes": op(parseChatChangesAction).returns<Bridge.ChatChangesView>(),
   "review-action": op(parseReviewAction).returns<string>(),
   "review-read": op(parseReviewRead).returns<Bridge.Review>(),
   "review-capture": op(parseReviewRead).returns<void>(),

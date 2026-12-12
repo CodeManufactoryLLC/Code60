@@ -4,6 +4,7 @@ import {
   type AllSpecs,
   loadedProjects,
   outdatedSpecSteps,
+  type PluginProjectRequest,
   type ProjectSpecSummary,
   recentProjects,
   renderSpecNew,
@@ -405,13 +406,17 @@ export function SpecsPage({
                         open: workflows.open,
                         read: api.readWorkflow,
                         start: () =>
-                          workflows.start(specPlanWorkflow(spec), (record) =>
-                            api.linkRun({
-                              ...identity,
-                              id: spec.id,
-                              revision: spec.revision,
-                              workflowId: record.id,
-                            }),
+                          workflows.start(
+                            specPlanWorkflow(spec),
+                            (record) =>
+                              api.linkRun({
+                                ...identity,
+                                id: spec.id,
+                                revision: spec.revision,
+                                workflowId: record.id,
+                              }),
+                            // The plan runs in the spec's own project, whatever else is shown.
+                            identity,
                           ),
                       }
                     : undefined
@@ -442,10 +447,14 @@ export function SpecsPage({
 /** The Workflows page, as the Specs page uses it. */
 export interface SpecWorkflows {
   open(workflowId: string): void;
-  /** Opens the workflow wizard with these tasks; `created` hears which workflow was started. */
+  /**
+   * Opens the workflow wizard with these tasks, its repository fixed to the spec's `project`;
+   * `created` hears which workflow was started.
+   */
   start(
     draft: Pick<WorkflowDraft, "name" | "tasks">,
     created: (record: WorkflowRecord) => Promise<unknown>,
+    project: PluginProjectRequest,
   ): void;
 }
 

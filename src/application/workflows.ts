@@ -98,6 +98,12 @@ type Approval = {
   recordId?: string;
 };
 
+/** The project a `projectRepository` request names: a known project's stored ID. */
+export type WorkflowProjectRequest = Omit<
+  Extract<WorkflowRequest, { action: "projectRepository" }>,
+  "action" | "formId"
+>;
+
 export class WorkflowCheckoutBusyError extends Error {
   constructor() {
     super("A workflow is already active or uncertain for this checkout");
@@ -138,6 +144,8 @@ export class DesktopWorkflows {
   private choices = new Map<string, Choice>();
   private approvals = new Map<string, Approval>();
   private forms = new Map<string, number>();
+  /** Forms whose repository is a project's, fixed for the life of the form (a spec's plan). */
+  private pinnedForms = new Set<string>();
   private drafts = new Map<
     string,
     { requestId: string; abort: AbortController; done: Promise<unknown> }
@@ -168,6 +176,8 @@ export class DesktopWorkflows {
     },
     /** Asks the person to confirm deleting the named template. */
     private readonly confirmTemplateDelete?: (name: string) => Promise<boolean>,
+    /** The canonical folder of the project a request names, checked by the application host. */
+    private readonly projectFolder?: (project: WorkflowProjectRequest) => string,
   ) {
     this.root = code60Paths(env).workflows;
     this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
@@ -674,6 +684,17 @@ export class DesktopWorkflows {
       throw new Error("Workflow repository changed");
   }
 
+  /** Verify that a folder is a Git repository root with a commit, then offer it to the form. */
+  private async offerFolder(formId: string, folder: string, notRoot: string) {
+    const path = await realpath(folder);
+    const repo = await this.deps.git.repoInfo(path);
+    if (repo.topLevel !== path) throw new Error(notRoot);
+    await this.deps.git.resolveCommit(path, "HEAD");
+    const identity = await workflowDirectoryIdentity(path);
+    const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
+    return this.offer(formId, path, identity, gitIdentity);
+  }
+
   /** Offer a verified repository to one form as an opaque, expiring choice. */
   private offer(formId: string, path: string, identity: string, gitIdentity: string) {
     this.drafts.get(formId)?.abort.abort();
@@ -851,6 +872,7 @@ export class DesktopWorkflows {
       const draft = this.drafts.get(request.formId);
       draft?.abort.abort();
       this.forms.delete(request.formId);
+      this.pinnedForms.delete(request.formId);
       for (const [key, choice] of this.choices)
         if (choice.formId === request.formId) this.choices.delete(key);
       for (const [key, approval] of this.approvals)
@@ -917,16 +939,26 @@ export class DesktopWorkflows {
     )
       return this.templateAction(request, generation);
     if (request.action === "pickRepository") {
+      if (this.pinnedForms.has(request.formId))
+        throw new Error("This workflow runs in its spec's project");
       const selected = await this.pick();
       if (generation !== this.generation) throw new Error("Workflow view changed");
       if (!selected) return null;
-      const path = await realpath(selected);
-      const repo = await this.deps.git.repoInfo(path);
-      if (repo.topLevel !== path) throw new Error("Choose the repository root");
-      await this.deps.git.resolveCommit(path, "HEAD");
-      const identity = await workflowDirectoryIdentity(path);
-      const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
-      return this.offer(request.formId, path, identity, gitIdentity);
+      return this.offerFolder(request.formId, selected, "Choose the repository root");
+    }
+    if (request.action === "projectRepository") {
+      const { action: _action, formId, ...project } = request;
+      if (!this.projectFolder) throw new Error("Projects are unavailable");
+      const folder = this.projectFolder(project);
+      // Pin before the checks so a failed offer still refuses the chooser for this form.
+      this.pinnedForms.add(formId);
+      const choice = await this.offerFolder(
+        formId,
+        folder,
+        "The project folder is not the root of a Git repository",
+      );
+      if (generation !== this.generation) throw new Error("Workflow view changed");
+      return choice;
     }
     if (request.action === "review") {
       this.form(request.formId, request.revision);

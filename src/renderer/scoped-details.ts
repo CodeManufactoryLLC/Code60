@@ -7,13 +7,29 @@ import {
   detailScopeKey,
   loadedProjects,
   type OrchestrationChat,
+  type SequencedEvent,
 } from "../bridge/index.js";
+import type { RunEvent } from "../core/index.js";
 import { randomId } from "./browser-platform.js";
 import { chatEventKey } from "./chats.js";
 import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
 import { type ShownChat, shownChat, shownTarget } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
+
+/**
+ * A frame's events without their revisions. Details are applied again on every app update, so the
+ * same frame must give the same array or every transcript is rebuilt when nothing in it changed.
+ */
+const frameEvents = new WeakMap<readonly SequencedEvent[], RunEvent[]>();
+function eventsOf(entries: readonly SequencedEvent[]): RunEvent[] {
+  let events = frameEvents.get(entries);
+  if (!events) {
+    events = entries.map((entry) => entry.event);
+    frameEvents.set(entries, events);
+  }
+  return events;
+}
 
 function conversationScope(
   chat: OrchestrationChat,
@@ -164,7 +180,7 @@ export function applyDetails(
       const eventKey = chatEventKey(payload.chat);
       const events =
         frame.revision >= (state.chatEventRevisions?.[eventKey] ?? -1)
-          ? payload.chat.events.map((entry) => entry.event)
+          ? eventsOf(payload.chat.events)
           : (state.chatEventsByRun[eventKey] ?? []);
       next = {
         ...next,

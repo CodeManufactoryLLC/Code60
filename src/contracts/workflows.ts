@@ -250,6 +250,17 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   }),
   /** Reuse the repository a template last started in; the backend holds and rechecks it. */
   z.strictObject({ action: z.literal("templateRepository"), formId: id, templateId: id }),
+  /**
+   * Use a project's repository and keep it for the life of the form (a spec's plan runs in the
+   * spec's project). The project is named as plugin requests name it, by its stored ID with the
+   * database epoch; the backend resolves and checks it.
+   */
+  z.strictObject({
+    action: z.literal("projectRepository"),
+    formId: id,
+    projectId: id,
+    databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  }),
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;
 export type WorkflowDraft = z.infer<typeof workflowDraftSchema>;

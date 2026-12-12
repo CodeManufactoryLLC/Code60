@@ -1,7 +1,11 @@
 # Git-native worker integration plan
 
-Status: proposed on 2026-12-05, not authorized. No phase may start until the owner
-approves this plan and the guardrail changes in "Rule changes".
+Status: superseded on 2026-12-10. The owner decided that project chats merge their
+workers straight into the project folder, like a coding agent working in that folder,
+with no per-chat working tree and no human landing step. The rest of this document is
+kept as a record of the proposal.
+
+Original status: proposed on 2026-12-05, not authorized.
 
 Project chats integrate their workers with private snapshot commits, a per-chat
 working tree and file-by-file journaled merges. This plan replaces the worker-to-chat

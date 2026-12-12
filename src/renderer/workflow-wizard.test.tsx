@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ApplicationClient, WorkflowDraft } from "../bridge/index.js";
+import type { ApplicationClient, PluginProjectRequest, WorkflowDraft } from "../bridge/index.js";
 import { WorkflowForm } from "./workflow-form.js";
+import { offerProjectRepository, pinProjectRepository } from "./workflow-template-form.js";
 import {
   focusWorkflowWizardPage,
   mergeGeneratedWorkflow,
@@ -128,6 +129,77 @@ it("opens on the Setup page with a step indicator and no advanced fields", () =>
   expect(markup).not.toContain(">Back<");
   expect(markup).not.toContain("Repairs per worker");
   expect(markup).not.toContain("Start workflow</button>");
+});
+
+it("opens a spec's workflow without the repository chooser", () => {
+  const markup = renderToStaticMarkup(
+    <WorkflowForm
+      api={{} as ApplicationClient}
+      project={{ projectId: crypto.randomUUID(), databaseEpoch: 2 }}
+      initialDefinition={{ name: "Spec plan", tasks: [task("Parse")] }}
+      providers={[{ id: "claude", name: "Claude", ready: true }]}
+      defaultProvider="claude"
+      providerReady
+      active={false}
+      onProvider={() => {}}
+      onCreated={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  expect(markup).toContain("The spec&#x27;s project");
+  expect(markup).not.toContain("Choose repository");
+});
+
+it("asks the backend for the spec's project repository by identity, never by choosing", async () => {
+  const sent: unknown[] = [];
+  const api = {
+    workflow: async (request: unknown) => {
+      sent.push(request);
+      return { token: crypto.randomUUID(), label: "/work/spec-project" };
+    },
+  } as unknown as ApplicationClient;
+  const formId = crypto.randomUUID();
+  const projectId = crypto.randomUUID();
+  await expect(
+    offerProjectRepository(api, formId, { projectId, databaseEpoch: 4 }),
+  ).resolves.toMatchObject({ label: "/work/spec-project" });
+  expect(sent).toEqual([{ action: "projectRepository", formId, databaseEpoch: 4, projectId }]);
+  await expect(
+    offerProjectRepository(api, formId, { projectId } as PluginProjectRequest),
+  ).rejects.toThrow("Connect to a database first.");
+  expect(sent).toHaveLength(1);
+});
+
+it("makes the spec's project the form's repository, or says why it cannot", async () => {
+  const token = crypto.randomUUID();
+  const choice = { token, label: "/work/spec-project" };
+  const calls: string[] = [];
+  let draft = { name: "Plan", repositoryToken: crypto.randomUUID() } as WorkflowDraft;
+  const form = (alive = true) => ({
+    alive: { current: alive },
+    setRepository: (repository: { label: string }) => calls.push(`repository:${repository.label}`),
+    setDraft: (update: (latest: WorkflowDraft) => WorkflowDraft) => {
+      draft = update(draft);
+    },
+    setError: (message: string) => calls.push(`error:${message}`),
+  });
+  const project = { projectId: crypto.randomUUID(), databaseEpoch: 1 };
+  const offering = { workflow: async () => choice } as unknown as ApplicationClient;
+  await pinProjectRepository(offering, crypto.randomUUID(), project, form());
+  expect(calls).toEqual(["repository:/work/spec-project"]);
+  expect(draft.repositoryToken).toBe(token);
+
+  calls.length = 0;
+  await pinProjectRepository(offering, crypto.randomUUID(), project, form(false));
+  const refusing = {
+    workflow: async () => {
+      throw new Error("Open the project first");
+    },
+  } as unknown as ApplicationClient;
+  await pinProjectRepository(refusing, crypto.randomUUID(), project, form(false));
+  expect(calls).toEqual([]);
+  await pinProjectRepository(refusing, crypto.randomUUID(), project, form());
+  expect(calls).toEqual(["error:Open the project first."]);
 });
 
 const review = (approvalId = crypto.randomUUID()) => ({
@@ -373,6 +445,38 @@ describe("workflow wizard pages", () => {
     expect(none).not.toContain("Change repository");
     expect(none).toContain("No verified provider");
     expect(none).toContain("Connect a provider");
+  });
+
+  it("shows a spec's project as the fixed repository, with no way to change it (#613)", () => {
+    const locked = renderToStaticMarkup(
+      <WorkflowSetupPage
+        formId={host.formId}
+        repositoryLabel="/work/spec-project"
+        repositoryLocked
+        providers={providers}
+        selectedProvider="claude"
+        title=""
+        actions={actions()}
+        onProvider={() => {}}
+      />,
+    );
+    expect(locked).toContain('workflow-repository-name">/work/spec-project</span>');
+    expect(locked).not.toContain("Change repository");
+    expect(locked).not.toContain("Choose repository");
+    const pending = renderToStaticMarkup(
+      <WorkflowSetupPage
+        formId={host.formId}
+        repositoryLabel={undefined}
+        repositoryLocked
+        providers={providers}
+        selectedProvider="claude"
+        title=""
+        actions={actions()}
+        onProvider={() => {}}
+      />,
+    );
+    expect(pending).toContain("The spec&#x27;s project");
+    expect(pending).not.toContain("Choose repository");
   });
 
   it("renders the Describe conversation, drafting status and the no-provider path", () => {

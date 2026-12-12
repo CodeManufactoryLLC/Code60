@@ -517,7 +517,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_dispatch_agent",
     "Dispatch a worker",
-    "Starts one worker agent over ACP in this chat's project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
+    "Starts one worker agent over ACP in this chat's project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends, and merges that turn into the project folder unless exploratory is true. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
     object(
       {
         ...scopeInput,
@@ -564,6 +564,11 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           minLength: 1,
           maxLength: 64,
           description: "Per-turn timeout such as 30m or 1h30m. Defaults to the configured timeout.",
+        },
+        exploratory: {
+          type: "boolean",
+          description:
+            "true keeps this worker's changes in its own worktree and a review of its own: Code60 never merges them into the project. Use it when the user asks not to change the project, and for attempts you read but do not keep.",
         },
       },
       ["scope", "requestId", "prompt"],
