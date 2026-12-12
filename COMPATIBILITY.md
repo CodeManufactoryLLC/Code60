@@ -123,7 +123,7 @@ Commands that first-party plugins run from your own installation. Code60 never i
 
 Keeping this page current is required by section 7 of [CONSTITUTION.md](CONSTITUTION.md) (`CON-7.1.1` to `CON-7.1.5`). [`test/compatibility-matrix.test.ts`](test/compatibility-matrix.test.ts) fails `npm run check` when a version stated here differs from the code, or when a Tier 1 or Tier 2 row has no evidence.
 
-Change the code first, then this page, in the same pull request:
+Change the code first, then this page, in the same pull request. `npm run upkeep:bump -- <target>` does steps 1 to 3 and the tables for the pins it knows (`-- --list` names them):
 
 1. Protocol versions, ACP adapter pins, bundled MCP servers (repeated in [`mcp.default.json`](mcp.default.json)) and tested plugin tools: [`src/contracts/compatibility.ts`](src/contracts/compatibility.ts).
 2. Provider release pins: [`src/application/provider-artifacts.ts`](src/application/provider-artifacts.ts). Update each integrity hash together with its version.
