@@ -16,6 +16,8 @@ code_refs:
   - scripts/package-desktop.mjs
   - src/platform/payload-descriptor.mjs
   - .github/dependabot.yml
+  - scripts/upkeep-report.mjs
+  - .github/workflows/upkeep-report.yml
 related:
   - KB-OPS-013
   - KB-OPS-017
@@ -32,10 +34,11 @@ tags:
 
 Work nobody is prompted to do by a failing test: drift between Code60's pins and the outside world. Each pass, copy one section's checklist into a GitHub issue titled `Upkeep: <cadence> <date>` with the `maintenance` label, tick items, and link the PRs it produces. Pin bumps follow [COMPATIBILITY.md](../../../COMPATIBILITY.md#updating-this-page) (`CON-7.1.1` to `CON-7.1.5`); releases follow [releasing.md](../releasing.md).
 
-Already automated (read the results; do not redo the work): Dependabot npm and Actions PRs (Mondays), Security review (secret scan, CodeQL and lockfile audit, Mondays), nightly CI, Desktop packages, Windows tests and Flake hunt, and the weekly Flake report.
+Already automated (read the results; do not redo the work): Dependabot npm and Actions PRs (Mondays), Security review (secret scan, CodeQL and lockfile audit, Mondays), nightly CI, Desktop packages, Windows tests and Flake hunt, the weekly Flake report, and the weekly **Upkeep report** (`upkeep-report.yml`, Mondays). The Upkeep report rewrites one open issue titled `Upkeep report` with newer provider, adapter, MCP server and tool releases, new MCP, ACP and GitHub API revisions, Node.js security releases, advisories for run-time packages, pinned downloads that stopped answering, GitHub App permission drift, the OpenRouter default model, quarantine expiry and `next/*` branches behind `main`. Run it locally with `npm run upkeep:report`; with a `GH_TOKEN` that can see the private GitHub App it checks the app too.
 
 ## 2. Weekly
 
+- [ ] Read the `Upkeep report` issue. Fix or open an issue for each **Needs attention** row; plan the **Update available** rows into the monthly pass.
 - [ ] Triage `maintenance` Dependabot PRs. Review each major on its own; never group majors.
 - [ ] Read Monday's Security review run and the open code scanning and Dependabot alerts on GitHub. Fix, or open an issue with a date.
 - [ ] Check the nightly runs of `ci.yml`, `desktop.yml` and `windows-tests.yml`, and the Flake report.
@@ -43,6 +46,8 @@ Already automated (read the results; do not redo the work): Dependabot npm and A
 - [ ] Merge `main` into each open `next/*` branch ([branching.md](../branching.md#sync-a-next-release-branch-with-main)).
 
 ## 3. Monthly
+
+The Upkeep report finds new versions; these items are the reading and judgment it cannot do.
 
 ### 3.1 Protocols
 
