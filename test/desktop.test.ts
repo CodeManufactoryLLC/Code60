@@ -8372,32 +8372,31 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     expect(denied).toHaveBeenCalledWith(roots[0]);
     expect(controller.snapshot().openProjects).toEqual(initial.openProjects);
     const accept = vi.fn(async () => true);
-    for (const source of [first, second, first]) {
+    for (const [index, source] of [first, second, first].entries()) {
       const target = await controller.search.openSearchSource(
         { ...identity, sourceId: source.id },
         accept,
       );
       expect(target?.revision).toBe(controller.snapshot().revision);
       expect(target?.source.project.path).toBe(source.project?.path);
-      expect(controller.snapshot().directory).toBe(source.project?.path);
-      const projectId = controller
-        .snapshot()
-        .runs.find((run) => run.record.id === "duplicate-id")?.projectId;
-      expect(projectId).toBe(projectIdOf(source.project?.path));
+      expect(target?.projectId).toBe(projectIdOf(source.project?.path));
+      // Opening a closed project shows it as before; an open one is shown by the window alone.
+      expect(controller.snapshot().directory).toBe(index < 2 ? source.project?.path : roots[1]);
+      const projectId = target?.projectId;
       expect(
         await controller.runs.action({ type: "events", id: "duplicate-id", projectId }),
       ).toEqual(expect.arrayContaining([expect.objectContaining({ text: source.text })]));
     }
     expect(accept).toHaveBeenCalledTimes(2);
     // Naming a project reads its copy of the id even while another project is shown.
-    expect(controller.snapshot().directory).toBe(roots[0]);
+    expect(controller.snapshot().directory).toBe(roots[1]);
     expect(
       await controller.runs.action({
         type: "events",
         id: "duplicate-id",
-        projectId: projectIdOf(roots[1]),
+        projectId: projectIdOf(roots[0]),
       }),
-    ).toEqual(expect.arrayContaining([expect.objectContaining({ text: second.text })]));
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ text: first.text })]));
   });
   it("rechecks the database after confirmation and keeps new registry members for the next submission", async () => {
     const { database, identity } = await fixture();

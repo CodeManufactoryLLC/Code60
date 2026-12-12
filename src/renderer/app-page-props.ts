@@ -48,6 +48,8 @@ export interface AppPagesProps {
   attempt(operation: () => Promise<unknown>, current?: () => boolean): Promise<boolean>;
   notify(text: string, tone?: ToastTone, action?: ToastMessage["action"]): void;
   openChat(id: string, compose?: boolean, eventIndex?: number): void;
+  /** Shows a project's chat in this window: the one that is or started `runId`, if any. */
+  showProject(projectId: string, runId?: string, current?: () => boolean): Promise<void>;
   openReview(id: string): void;
   openRelay(): Promise<void>;
   requestedWorkflow: import("./workflow-template-form.js").WorkflowPageRequest | null;

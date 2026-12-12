@@ -30,6 +30,32 @@ export function conversationTitle(
 export const conversationId = (chat: OrchestrationChat): string | undefined =>
   chat.run?.id ?? (chat.kind === "relay" ? chat.conversationId : undefined);
 
+/** A chat the window can show: not archived, unless replies still wait to be sent. */
+export function canOpenChat(chat: OrchestrationChat, id: string | null): boolean {
+  return conversationId(chat) === id && (!chat.archived || Boolean(chat.run?.pending.length));
+}
+
+/**
+ * The chat that shows a project's run: the chat that is that run or started it, else the
+ * project's first chat the window can show.
+ */
+export function projectChat(
+  chats: readonly OrchestrationChat[],
+  projectId: string,
+  runId?: string,
+): OrchestrationChat | undefined {
+  const open = chats.filter(
+    (chat) =>
+      chat.kind !== "relay" &&
+      chat.projectId === projectId &&
+      canOpenChat(chat, conversationId(chat) ?? null),
+  );
+  return (
+    (runId && open.find((chat) => chat.run?.id === runId || chat.workers?.includes(runId))) ||
+    open[0]
+  );
+}
+
 export function hasConversationRun(
   chats: readonly OrchestrationChat[],
   runs: readonly DesktopRun[],

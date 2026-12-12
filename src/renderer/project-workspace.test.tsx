@@ -200,3 +200,111 @@ it("discards delayed Browse Files when a different worker is selected in the sam
   await browsing;
   expect(panel.snapshot()).toBe(before);
 });
+
+function WorkerProbe({
+  api,
+  chats,
+  onShowChat,
+  capture,
+}: {
+  api: ApplicationClient;
+  chats: unknown[];
+  onShowChat(key: string | undefined): void;
+  capture(workspace: ReturnType<typeof useProjectWorkspace>): void;
+}) {
+  capture(
+    useProjectWorkspace({
+      api,
+      state: {
+        snapshot: {
+          ...snapshot,
+          openProjects: [
+            ...(snapshot.openProjects ?? []),
+            { id: "other", path: "/other", workerIds: ["far"] },
+          ],
+          chats,
+        },
+        events: {},
+        projectGeneration: 1,
+      } as unknown as DesktopState,
+      tabs: { ...initialTabs, active: "chat" },
+      splash: false,
+      navigationPending: false,
+      setTabs: vi.fn(),
+      setError: vi.fn(),
+      notify: vi.fn(),
+      setBusy: vi.fn(),
+      onWorkerSelection: vi.fn(),
+      onShowChat,
+    }),
+  );
+  return null;
+}
+
+it("opens another project's worker by showing the chat that started it, without selecting that project", async () => {
+  const api = {
+    orchestrationChatAction: vi.fn(async () => undefined),
+    projectAction: vi.fn(async () => undefined),
+  } as unknown as ApplicationClient;
+  const onShowChat = vi.fn();
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <WorkerProbe
+      api={api}
+      chats={[
+        { kind: "project", projectId: "other", run: { id: "first", pending: [] } },
+        {
+          kind: "project",
+          projectId: "other",
+          run: { id: "owner", pending: [] },
+          workers: ["far"],
+        },
+      ]}
+      onShowChat={onShowChat}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  await expect(workspace?.selectWorker("far")).resolves.toBe(true);
+  expect(api.orchestrationChatAction).toHaveBeenCalledWith({
+    type: "open",
+    projectId: "other",
+    id: "owner",
+  });
+  expect(onShowChat).toHaveBeenCalledWith("other:owner");
+  // Showing the project alone opens its first chat.
+  await workspace?.showProject("other");
+  expect(api.orchestrationChatAction).toHaveBeenLastCalledWith({
+    type: "open",
+    projectId: "other",
+    id: "first",
+  });
+  expect(onShowChat).toHaveBeenLastCalledWith("other:first");
+  expect(api.projectAction).not.toHaveBeenCalled();
+});
+
+it("still selects a project with no chat to show, and lets the window follow the backend", async () => {
+  const api = {
+    orchestrationChatAction: vi.fn(async () => undefined),
+    projectAction: vi.fn(async () => undefined),
+  } as unknown as ApplicationClient;
+  const onShowChat = vi.fn();
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <WorkerProbe
+      api={api}
+      chats={[
+        { kind: "project", projectId: "other", archived: true, run: { id: "old", pending: [] } },
+      ]}
+      onShowChat={onShowChat}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  await expect(workspace?.selectWorker("far")).resolves.toBe(true);
+  expect(api.projectAction).toHaveBeenCalledWith({ type: "select", projectId: "other" });
+  expect(api.orchestrationChatAction).not.toHaveBeenCalled();
+  expect(onShowChat).toHaveBeenCalledWith(undefined);
+});

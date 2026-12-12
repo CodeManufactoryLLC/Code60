@@ -974,11 +974,6 @@ export class ApplicationHost {
       assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
       databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
       openDirectory: (directory) => this.openDirectory(directory),
-      selectProject: (id) => this.selectProject(id),
-      showProjects: () => {
-        this.relaySelected = false;
-      },
-      loadChatHistory: (session) => this.chats.loadChatHistory(session),
       requireEnabled: (provider) => this.requireEnabled(provider),
       orchestration: () => this.orchestration,
       config: () => this.config,
