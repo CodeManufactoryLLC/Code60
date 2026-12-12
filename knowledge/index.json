@@ -342,8 +342,8 @@
       "summary": "Rules for versioning the release, wire protocols, stored data, caches, content ids and footprint so breaking changes, mismatches and upgrades are identified consistently.",
       "updated": "2026-12-12",
       "path": "knowledge/governance/versioning-standards.md",
-      "lines": 133,
-      "bytes": 9953,
+      "lines": 135,
+      "bytes": 10135,
       "rule_prefix": "VER",
       "code_refs": [
         "src/contracts/versions.ts",

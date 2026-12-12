@@ -47,6 +47,7 @@ import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { usePageTransition } from "./page-transition.js";
+import { PAGE_VERSION } from "./page-version.js";
 import {
   ALL_PROJECTS,
   FactoryPage,
@@ -344,7 +345,7 @@ export function AppPages(props: AppPagesProps) {
             }
           })();
         }}
-        {...(snapshot?.versions?.code60 ? { clientVersion: snapshot.versions.code60 } : {})}
+        clientVersion={PAGE_VERSION}
         onNotify={notify}
         onAskChat={(prompt) => {
           prefillChatDraft("code60.orchestrationDraft:relay", prompt);

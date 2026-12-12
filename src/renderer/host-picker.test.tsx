@@ -285,7 +285,7 @@ describe("HostPicker", () => {
   it("renders a standard folder chooser: a tree, New folder, Cancel and Choose folder", () => {
     const html = renderToStaticMarkup(
       <HostPicker
-        session={{ token: "t", generation: 1, controlling: true, version: 1 }}
+        session={{ token: "t", generation: 1, controlling: true, version: "1.0.0" }}
         interaction={{
           id: "00000000-0000-0000-0000-000000000001",
           kind: "pick",
@@ -305,7 +305,7 @@ describe("HostPicker", () => {
     expect(html).toContain("None");
     const repository = renderToStaticMarkup(
       <HostPicker
-        session={{ token: "t", generation: 1, controlling: true, version: 1 }}
+        session={{ token: "t", generation: 1, controlling: true, version: "1.0.0" }}
         interaction={{
           id: "00000000-0000-0000-0000-000000000002",
           kind: "pick",

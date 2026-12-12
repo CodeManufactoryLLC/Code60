@@ -44,10 +44,10 @@ import {
 } from "react";
 import {
   type ApplicationClient,
+  buildMismatchMessage,
   formatHealthBytes,
   formatHealthDuration,
   formatHealthReport,
-  GATEWAY_VERSION,
   HEALTH_CHECK_IDS,
   HEALTH_GROUP_IDS,
   HEALTH_GROUP_LABELS,
@@ -505,16 +505,15 @@ function EnvironmentList({
         </StructuredListRow>
         <StructuredListRow>
           <StructuredListCell noWrap className="health-env-property">
-            Code60 &amp; Gateway
+            Code60
           </StructuredListCell>
           <StructuredListCell>
             <EntityMetadataCard
               compact
-              label="Code60 and Gateway versions"
+              label="Code60 versions"
               fields={[
                 { label: "Backend", value: env.code60Version, mono: true },
                 clientVersion ? { label: "Client", value: clientVersion, mono: true } : false,
-                { label: "Gateway", value: `v${env.gatewayVersion}`, mono: true },
                 { label: "Install mode", value: env.installMode },
               ]}
             />
@@ -733,29 +732,19 @@ export function HealthCheckPage({
         };
       }
       if (check.id === "backend-version") {
-        const gatewayMatch = snapshot.environment.gatewayVersion === GATEWAY_VERSION;
-        const versionMismatch =
-          Boolean(clientVersion) && clientVersion !== snapshot.environment.code60Version;
-        if (!gatewayMatch) {
+        const backend = snapshot.environment.code60Version;
+        if (clientVersion && clientVersion !== backend) {
           return {
             ...check,
             status: "error" as const,
-            summary: `Incompatible Gateway protocol: backend v${snapshot.environment.gatewayVersion} vs client v${GATEWAY_VERSION}.`,
-            detail: "Reload the browser tab or run code60 open after updating.",
-          };
-        }
-        if (versionMismatch) {
-          return {
-            ...check,
-            status: "warning" as const,
-            summary: `Backend ${snapshot.environment.code60Version} differs from loaded browser client ${clientVersion}.`,
-            detail: "Refresh the browser tab to load matching client assets.",
+            summary: buildMismatchMessage(clientVersion, backend),
+            detail: "Reload the browser tab, or run code60 open after updating.",
           };
         }
         return {
           ...check,
           status: "healthy" as const,
-          summary: `Compatible: backend ${snapshot.environment.code60Version} (Gateway v${snapshot.environment.gatewayVersion}).`,
+          summary: `Compatible: this page and the backend both run Code60 ${backend}.`,
         };
       }
       return check;
@@ -899,7 +888,6 @@ export function HealthCheckPage({
         {
           includeHostContext: includeHostInReport,
           ...(clientVersion ? { clientVersion } : {}),
-          clientGatewayVersion: GATEWAY_VERSION,
           clientOnline,
         },
       );

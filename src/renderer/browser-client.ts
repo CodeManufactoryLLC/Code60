@@ -1,8 +1,9 @@
 import {
   type ApplicationClient,
   type BrowserSession,
+  buildMismatchMessage,
+  connectionStatusSchema,
   GATEWAY_LIMITS,
-  GATEWAY_VERSION,
   type GatewayFrame,
   type OperationInput,
   type OperationName,
@@ -12,6 +13,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { genericErrorMessage } from "./error-message.js";
+import { PAGE_VERSION } from "./page-version.js";
 
 declare global {
   interface Window {
@@ -20,12 +22,17 @@ declare global {
 }
 
 const sessionKey = "code60.browserSession.v1";
-export function savedBrowserSession(): BrowserSession | null {
+function savedBrowserSession(): BrowserSession | null {
   try {
     return JSON.parse(sessionStorage.getItem(sessionKey) ?? "null") as BrowserSession | null;
   } catch {
     return null;
   }
+}
+/** The saved session, kept only when the backend that issued it ran this page's version. */
+export function resumableSession(): BrowserSession | null {
+  const saved = savedBrowserSession();
+  return saved && !otherBuild(saved.version) ? saved : null;
 }
 export function saveBrowserSession(session: BrowserSession | null) {
   if (session) sessionStorage.setItem(sessionKey, JSON.stringify(session));
@@ -126,11 +133,21 @@ export const pairBrowser = (code: string) => {
     : compact.toLowerCase();
   return browserRequest<BrowserSession>("/api/pair", null, {
     code: normalized,
-    version: GATEWAY_VERSION,
+    version: PAGE_VERSION,
   });
 };
+/** The reload message when the backend runs another Code60 version than this page (VER-3.1.1). */
+export const otherBuild = (backend: string | number): string | undefined =>
+  backend === PAGE_VERSION ? undefined : buildMismatchMessage(PAGE_VERSION, backend);
+/** The backend's pairing policy, refused when the backend runs another Code60 version. */
+export async function connectionPolicy() {
+  const policy = connectionStatusSchema.parse(await browserRequest("/api/connection", null));
+  const mismatch = otherBuild(policy.version);
+  if (mismatch) throw new Error(mismatch);
+  return policy;
+}
 export const connectBrowser = () =>
-  browserRequest<BrowserSession>("/api/connect", null, { version: GATEWAY_VERSION });
+  browserRequest<BrowserSession>("/api/connect", null, { version: PAGE_VERSION });
 
 class BrowserEvents {
   private readonly listeners = new Map<string, Set<(value: unknown) => void>>();

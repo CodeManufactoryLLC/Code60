@@ -2,7 +2,13 @@ import { z } from "zod";
 import { isAbsoluteLocalPath } from "../contracts/index.js";
 
 z.config({ jitless: true });
-export const GATEWAY_VERSION = 1;
+/**
+ * Version of the backend's private management protocol (`/management/*` and connection.json),
+ * which the desktop shell and `code60 open` speak. The shell keeps its own copy in
+ * `src/shell/protocol.ts`; a test pins the two together. The browser protocol has no number of
+ * its own: a page and its backend compare their Code60 versions instead (VER-3.1.1).
+ */
+export const BACKEND_PROTOCOL_VERSION = 1;
 export const GATEWAY_LIMITS = {
   requestBytes: 2 * 1024 * 1024,
   responseBytes: 16 * 1024 * 1024,
@@ -163,13 +169,25 @@ export const interactionAnswerSchema = z.strictObject({
   disableAutoApprove: z.boolean().optional(),
   acknowledgeWarning: z.boolean().optional(),
 });
+/**
+ * The Code60 version a page or backend was built from. Pages from before versions were compared
+ * sent the old gateway protocol number instead, so a number is accepted only to be refused with
+ * a message that says to reload.
+ */
+const buildVersionSchema = z.union([z.string().min(1).max(64), z.number().int()]);
+type BuildVersion = z.infer<typeof buildVersionSchema>;
+const describeBuild = (version: BuildVersion) =>
+  typeof version === "string" ? `Code60 ${version}` : "an earlier Code60 version";
+/** The refusal when a page and its backend come from different builds (VER-3.1.1, VER-8.1.1). */
+export const buildMismatchMessage = (page: BuildVersion, backend: BuildVersion) =>
+  `This page is from ${describeBuild(page)}, but the backend runs ${describeBuild(backend)}. Reload the page.`;
 export const pairingRequestSchema = z.strictObject({
   code: z.string().regex(/^(?:[a-f0-9]{16}|[0-9]{3}-?[0-9]{3})$/),
-  version: z.literal(GATEWAY_VERSION),
+  version: buildVersionSchema,
 });
-export const connectionRequestSchema = z.strictObject({ version: z.literal(GATEWAY_VERSION) });
+export const connectionRequestSchema = z.strictObject({ version: buildVersionSchema });
 export const connectionStatusSchema = z.strictObject({
-  version: z.literal(GATEWAY_VERSION),
+  version: buildVersionSchema,
   requirePairing: z.boolean(),
   /** Present only for a loopback page while contributor dev telemetry is on (SEC-3.3). */
   devTelemetry: z.literal(true).optional(),
@@ -230,5 +248,6 @@ export interface BrowserSession {
   token: string;
   generation: number;
   controlling: boolean;
-  version: number;
+  /** The backend's Code60 version; a page from another version reconnects instead of resuming. */
+  version: string;
 }

@@ -93,10 +93,13 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "wire",
     scheme: "equal",
     public: false,
-    sources: [source("src/bridge/gateway.ts", "GATEWAY_VERSION")],
+    sources: [
+      source("src/renderer/page-version.ts", "PAGE_VERSION"),
+      source("vite.config.ts", "__CODE60_VERSION__"),
+      source("src/gateway/server.ts", "buildMismatchMessage(version, CODE60_VERSION)"),
+    ],
     mismatch:
-      "The browser drops a session with another version and the health check reports an incompatible Gateway protocol with both versions.",
-    gap: "Nothing forces a version bump when a gateway request, response or event schema changes (VER-3.1.2).",
+      "The backend refuses to connect or pair a page built from another Code60 version (HTTP 409), and the page says to reload it, naming both versions.",
   },
   {
     id: "backend-management-protocol",
@@ -106,11 +109,12 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: true,
     sources: [
       source("src/shell/protocol.ts", "BACKEND_PROTOCOL_VERSION"),
+      source("src/bridge/gateway.ts", "BACKEND_PROTOCOL_VERSION"),
       source("src/platform/management-client.ts", "value.version !== version"),
     ],
     mismatch:
       'A connection.json with another version is refused with "Backend connection is invalid. Restart Code60."',
-    gap: "Tied to GATEWAY_VERSION by a test and matched exactly, though a shell can meet a backend from another install; it needs its own accepted range (VER-3.1.3, VER-3.2.1) and a message naming both versions (VER-8.1.1).",
+    gap: "Matched exactly, though a shell can meet a backend from another install; it needs an accepted range (VER-3.2.1) and a message naming both versions (VER-8.1.1).",
   },
   {
     id: "automation-protocol",
