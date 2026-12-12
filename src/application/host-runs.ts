@@ -474,7 +474,7 @@ export class HostRuns {
   async start(request: StartRequest): Promise<string[]> {
     const owner =
       request.projectId === undefined
-        ? this.ports.projects.implied()
+        ? this.ports.projects.callerScope()
         : this.ports.projects.byId(request.projectId);
     if (request.projectId !== undefined && request.databaseEpoch !== owner.epoch)
       throw new Error("The launch database changed.");
@@ -652,7 +652,7 @@ export class HostRuns {
       .find((owner) => owner.state.history.some((run) => run.record.id === request.id));
     try {
       return this.ports.projects.run(
-        owner ?? this.ports.projects.implied("The diff workspace is no longer current"),
+        owner ?? this.ports.projects.callerScope("The diff workspace is no longer current"),
         () => this.readProjectDiff(request),
       );
     } catch (cause) {
@@ -731,7 +731,7 @@ export class HostRuns {
       );
     return (
       holders[0] ??
-      this.ports.projects.implied(
+      this.ports.projects.callerScope(
         action.type === "permission"
           ? "This approval request is no longer pending"
           : "This session is no longer open",

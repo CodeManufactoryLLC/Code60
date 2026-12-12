@@ -118,7 +118,7 @@ export class HostPolling {
       };
     }
     // Polling follows the views: the project shown and every project a view watches.
-    return this.projectPollOwner(this.ports.projects.scopeOrSelected);
+    return this.projectPollOwner(this.ports.projects.scopeOrApplication);
   }
 
   /** Every loaded project's poll owner, for the snapshot's per-project sources. */
@@ -132,7 +132,7 @@ export class HostPolling {
       keys: ["history", "worktrees", "files"],
       alive: () => !owner.closed && owner.epoch === this.ports.projects.databaseEpoch,
       active: () => [...owner.state.batches.values()].some((batch) => batch.active),
-      visible: () => owner === this.ports.projects.selected || this.ports.watched(owner),
+      visible: () => this.ports.watched(owner),
       available: (source) =>
         source === "files" ? owner.state.fileContext !== null : owner.state.workspace !== undefined,
       read: (source, current) =>
@@ -158,7 +158,7 @@ export class HostPolling {
       const owner = this.ports.projects.current;
       const visible = () =>
         current() &&
-        (owner === this.ports.projects.selected || this.ports.watched(owner)) &&
+        this.ports.watched(owner) &&
         this.visibility.visible &&
         this.visibility.worktrees;
       const worktrees = await readWorktrees(this.ports.deps, workspace, {

@@ -1722,6 +1722,14 @@ describe("retained project runtimes", {
     const listing = vi.spyOn(git as Git, "listWorktrees");
     await controller.polling.poll(["worktrees"], { projectId: a.id, databaseEpoch: epoch });
     expect(listing).toHaveBeenLastCalledWith(a.path, expect.objectContaining({ sizes: false }));
+    // A window watches the project: sizes are measured only while it shows them.
+    controller.subscribeDetails(
+      {
+        scope: { kind: "project", projectId: a.id, databaseEpoch: epoch },
+        subscriptionId: randomUUID(),
+      },
+      () => {},
+    );
     controller.polling.setVisibility({ visible: true, files: false, worktrees: true });
     listing.mockImplementationOnce(async (_root, options) => {
       expect(options?.sizes).toBe(true);
@@ -2072,12 +2080,15 @@ describe("retained project runtimes", {
       release();
       await pending;
       expect(projectView().worktrees?.repository).toBe("b");
-      // Polling still reports the project opened last (the Polling page moves later), so
-      // opening A again shows A's sources.
+      // Each project reports its own sources; none is the selected one.
       await openProject(a.path);
       expect(projectView().worktrees?.repository).toBe("a");
       expect(
-        controller.snapshot().polling.sources.find((source) => source.key === "worktrees"),
+        controller
+          .snapshot()
+          .polling.projects?.find(
+            (source) => source.key === "worktrees" && source.scope?.id === a.id,
+          ),
       ).toMatchObject({ scope: { kind: "target", id: a.id }, history: [expect.anything()] });
       await expect(controller.polling.poll(["history"], {})).rejects.toThrow("database epoch");
       await expect(controller.polling.poll(["history"], { databaseEpoch: epoch })).rejects.toThrow(
@@ -3583,7 +3594,7 @@ describe("desktop orchestration", () => {
     await controller.polling.setFileContext(context);
     expect(projectView().files?.preview?.text).toBe("before");
     await fs.writeFile(join(project, "preview.txt"), "after");
-    await controller.polling.poll(["files"]);
+    await controller.polling.poll(["files"], shown());
     expect(projectView().files?.preview?.text).toBe("after");
     await expect(controller.polling.setFileContext({ ...context, root: "/" })).rejects.toThrow(
       /root/,
@@ -3597,7 +3608,7 @@ describe("desktop orchestration", () => {
     vi.spyOn(git, "listWorktrees").mockResolvedValue([
       { path: worktree, branch: "worker", createdAt: null, sizeBytes: null },
     ]);
-    await controller.polling.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"], shown());
     await controller.polling.setFileContext({ ...context, root: worktree });
     expect(projectView().files?.preview?.text).toBe("worker");
     await openProject(worktree);
@@ -3608,24 +3619,31 @@ describe("desktop orchestration", () => {
   });
 
   it("lists the open repository's worktrees and propagates inventory errors", async () => {
-    await expect(controller.polling.poll(["worktrees"])).rejects.toThrow(/not available/);
+    // With no project open there is nothing to name.
+    await expect(controller.polling.poll(["worktrees"], shown())).rejects.toThrow(
+      /project identity/,
+    );
     await openProject(directory);
     const worktrees = [
       { path: directory, branch: "main", createdAt: null, sizeBytes: 42 },
       { path: "/external/worktree", branch: null, createdAt: null, sizeBytes: null },
     ];
     const list = vi.spyOn(git, "listWorktrees").mockResolvedValue(worktrees);
-    await controller.polling.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"], shown());
     expect(projectView().worktrees).toEqual({
       repository: basename(directory),
       worktrees,
     });
     expect(list).toHaveBeenCalledWith(directory, expect.objectContaining({ sizes: false }));
     list.mockRejectedValueOnce(new Error("Cannot list worktrees"));
-    await expect(controller.polling.poll(["worktrees"])).rejects.toThrow("Cannot list worktrees");
+    await expect(controller.polling.poll(["worktrees"], shown())).rejects.toThrow(
+      "Cannot list worktrees",
+    );
     // A failed poll keeps the last successful listing and records the error.
     expect(projectView().worktrees?.worktrees).toEqual(worktrees);
-    const state = controller.snapshot().polling.sources.find((s) => s.key === "worktrees");
+    const state = controller
+      .snapshot()
+      .polling.projects?.find((s) => s.key === "worktrees" && s.scope?.id === shown().projectId);
     expect(state).toMatchObject({ failures: 1, lastError: "Cannot list worktrees" });
     expect(state?.history.map((result) => result.ok)).toEqual([true, false]);
     await controller.projectAction({ type: "close", projectId: shown().projectId });
@@ -3665,7 +3683,7 @@ describe("desktop orchestration", () => {
     };
     await openProject(directory);
     const list = vi.spyOn(git, "listWorktrees");
-    await controller.polling.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"], shown());
     expect(projectView().worktrees).toEqual({ repository: null, worktrees: [] });
     expect(list).not.toHaveBeenCalled();
   });
@@ -3846,7 +3864,7 @@ describe("desktop orchestration", () => {
     await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(agents.sessions[0]?.stops.length).toBeGreaterThan(0));
     await vi.waitFor(async () => {
-      await controller.polling.poll(["history", "config", "configurations"]);
+      await controller.polling.poll(["history", "config", "configurations"], shown());
       expect(shownRuns().find((run) => run.record.id === first)?.record.status).toBe("finished");
     });
     expect(controller.active).toBe(true);
@@ -3860,7 +3878,7 @@ describe("desktop orchestration", () => {
     );
     await controller.runs.action({ type: "finish", id: second as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.polling.poll(["history", "config", "configurations"]);
+    await controller.polling.poll(["history", "config", "configurations"], shown());
     expect(shownRuns().every((run) => run.record.status === "finished")).toBe(true);
     expect(shownEvents()).toEqual(expect.arrayContaining(events));
   });
@@ -3909,7 +3927,7 @@ describe("desktop orchestration", () => {
     await controller.runs.action({ type: "finish", id: first });
     await vi.waitFor(() => expect(reading).toBe(true));
     const thirdStart = controller.runs.start({ ...request, ...shown() });
-    const refresh = controller.polling.poll(["history", "config", "configurations"]);
+    const refresh = controller.polling.poll(["history", "config", "configurations"], shown());
     expect(controller.active).toBe(true);
     expect(agents.sessions).toHaveLength(2);
     release();
@@ -3937,7 +3955,7 @@ describe("desktop orchestration", () => {
     // The failed status is published before its record is saved and the batch settles;
     // only a history refresh after that drops the batch from the live set.
     await vi.waitFor(async () => {
-      await controller.polling.poll(["history", "config", "configurations"]);
+      await controller.polling.poll(["history", "config", "configurations"], shown());
       expect(shownLiveIds()).toEqual([first]);
     });
     expect(controller.active).toBe(true);
@@ -5259,7 +5277,7 @@ describe("app-wide orchestration chat", {
       currentEpoch(),
     );
     git.listedWorktrees = [{ path: directory, branch: "main", createdAt: null, sizeBytes: 42 }];
-    await controller.polling.poll(["worktrees"]);
+    await controller.polling.poll(["worktrees"], shown());
     const [runId] = await controller.runs.start({
       ...request,
       ...shown(),
@@ -5315,7 +5333,7 @@ describe("app-wide orchestration chat", {
 
     await controller.runs.action({ type: "finish", id: runId as string });
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.polling.poll(["history"]);
+    await controller.polling.poll(["history"], shown());
     const historical = await call("code60_search_messages", { query: "Streamed reply" });
     expect(historical.body.result.total).toBe(1);
     expect((await call("code60_search_events", { query: "Streamed " })).body.result.rows).toEqual(
@@ -8175,7 +8193,7 @@ describe("orchestrated workers over ACP", {
     const { call, scope } = await setup();
     const runId = await dispatch(call, scope, "HANG work");
     await vi.waitFor(() => expect(session(runId)?.turnActive).toBe(true));
-    await controller.polling.poll(["history"]);
+    await controller.polling.poll(["history"], shown());
     const store = shownState().workspace?.store;
     if (!store) throw new Error("Missing fixture workspace");
     const list = store.list.bind(store);
@@ -8191,7 +8209,7 @@ describe("orchestrated workers over ACP", {
       await gate;
       return records;
     });
-    const pending = controller.polling.poll(["history"]);
+    const pending = controller.polling.poll(["history"], shown());
     try {
       await vi.waitFor(() => expect(captured).toBe(true));
       expect((await call("code60_stop_agent", { scope, runId })).status).toBe(200);
@@ -8203,7 +8221,7 @@ describe("orchestrated workers over ACP", {
         status: "cancelled",
         actions: ["resume"],
       });
-      await controller.polling.poll(["history"]);
+      await controller.polling.poll(["history"], shown());
       expect((await store.read(runId)).status).toBe("cancelled");
       expect(shownRuns().find((run) => run.record.id === runId)?.view).toBeUndefined();
     } finally {
@@ -8219,7 +8237,7 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(session(runId)?.turnActive).toBe(true));
     expect((await call("code60_stop_agent", { scope, runId })).status).toBe(200);
     await vi.waitFor(() => expect(controller.active).toBe(false));
-    await controller.polling.poll(["history"]);
+    await controller.polling.poll(["history"], shown());
     await vi.waitFor(() => expect(chatPrompts().at(-1)).toContain("cancelled after turn 1"));
     const listed = await call("code60_list_agents");
     expect(listed.body.result.workers[0]).toMatchObject({

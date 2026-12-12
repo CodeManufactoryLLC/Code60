@@ -43,7 +43,6 @@ const snapshot = {
   revision: 100,
   database: "/db",
   databaseEpoch: 2,
-  projectInstanceId: projectId,
   directory: "/a",
   runs: [],
   liveIds: [],

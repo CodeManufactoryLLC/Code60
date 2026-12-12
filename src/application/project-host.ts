@@ -38,7 +38,6 @@ export class ProjectHost<State> {
   private readonly projects = new Map<string, ProjectRuntime<State>>();
   private epoch = 0;
   private defaultRuntime: ProjectRuntime<State>;
-  private selectedRuntime: ProjectRuntime<State>;
 
   /**
    * @param knownPath The folder of a known project by its stored ID, so a request may name a
@@ -49,7 +48,6 @@ export class ProjectHost<State> {
     private readonly knownPath: (id: string) => string | undefined = () => undefined,
   ) {
     this.defaultRuntime = this.make(null);
-    this.selectedRuntime = this.defaultRuntime;
   }
 
   private make(key: string | null): ProjectRuntime<State> {
@@ -57,9 +55,9 @@ export class ProjectHost<State> {
   }
 
   /**
-   * The project the running operation was scoped to with `run`. There is no fallback to the
-   * selected project: an entry point names its scope with `resolve`, `byId`, `implied` or
-   * `selected` before any code reads project state.
+   * The project the running operation was scoped to with `run`. There is no selected project
+   * to fall back to: an entry point names its scope with `resolve`, `byId` or `callerScope`
+   * before any code reads project state.
    */
   get current(): ProjectRuntime<State> {
     const scope = this.context.getStore();
@@ -72,17 +70,12 @@ export class ProjectHost<State> {
     return this.context.getStore();
   }
 
-  /** The project shown in the interface. View state, never a command's implicit target. */
-  get selected(): ProjectRuntime<State> {
-    return this.selectedRuntime;
-  }
-
   /**
-   * The running scope, else the selected project. Only application lifecycle, serialization
-   * and view publication may use this; a project command uses `resolve` or `implied`.
+   * The running scope, else the application's own runtime, which holds no project. For
+   * application lifecycle and listeners only; a project command uses `resolve` or `callerScope`.
    */
-  get scopeOrSelected(): ProjectRuntime<State> {
-    return this.context.getStore() ?? this.selectedRuntime;
+  get scopeOrApplication(): ProjectRuntime<State> {
+    return this.context.getStore() ?? this.defaultRuntime;
   }
 
   /**
@@ -90,7 +83,7 @@ export class ProjectHost<State> {
    * are open at once, so outside a scope the command is refused rather than sent to the
    * project shown.
    */
-  implied(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
+  callerScope(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
     const scope = this.context.getStore();
     if (scope) return scope;
     throw new Error(refusal);
@@ -102,7 +95,7 @@ export class ProjectHost<State> {
     databaseEpoch?: number | undefined;
   }): ProjectRuntime<State> {
     const runtime =
-      identity.projectId === undefined ? this.implied() : this.byId(identity.projectId);
+      identity.projectId === undefined ? this.callerScope() : this.byId(identity.projectId);
     this.assertCurrent(runtime);
     if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== runtime.epoch)
       throw new Error("This project or database instance is no longer open");
@@ -150,11 +143,6 @@ export class ProjectHost<State> {
     return runtime;
   }
 
-  select(runtime: ProjectRuntime<State>): void {
-    this.assertCurrent(runtime);
-    this.selectedRuntime = runtime;
-  }
-
   assertCurrent(runtime: ProjectRuntime<State>): void {
     if (
       runtime.closed ||
@@ -171,8 +159,6 @@ export class ProjectHost<State> {
       throw new Error("The application context cannot be closed");
     runtime.closed = true;
     this.projects.delete(runtime.key ?? "");
-    if (this.selectedRuntime === runtime)
-      this.selectedRuntime = [...this.projects.values()].at(-1) ?? this.defaultRuntime;
   }
 
   /** Cleanup is deliberately external, so failure cannot silently forget a process owner. */
@@ -181,7 +167,6 @@ export class ProjectHost<State> {
     this.projects.clear();
     this.epoch++;
     this.defaultRuntime = this.make(null);
-    this.selectedRuntime = this.defaultRuntime;
   }
 
   run<T>(runtime: ProjectRuntime<State>, operation: () => T): T {
@@ -190,7 +175,7 @@ export class ProjectHost<State> {
 
   /** EventEmitter listeners do not inherit the registration's async context. */
   bind<Args extends unknown[]>(listener: (...args: Args) => void): (...args: Args) => void {
-    const runtime = this.scopeOrSelected;
+    const runtime = this.scopeOrApplication;
     return (...args) => {
       if (runtime.closed || runtime.epoch !== this.epoch) return;
       this.run(runtime, () => listener(...args));

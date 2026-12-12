@@ -962,9 +962,9 @@ export class ApplicationHost {
       setOrchestration: (value) => {
         this.orchestration = value;
       },
-      // A primary provider change is application-wide; it restarts the chat that is shown.
+      // A primary provider change is application-wide; it restarts the caller's project chat.
       resetChatIdentity: () => {
-        this.projectHost.scopeOrSelected.state.chatKey = "";
+        this.projectHost.scopeOrApplication.state.chatKey = "";
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay.beginProviderChange(),
@@ -1252,10 +1252,11 @@ export class ApplicationHost {
     );
   }
 
-  /** True while the scoped project, or the selected one outside a scope, has a live batch. */
+  /** True while the scoped project, or outside a scope any open project, has a live batch. */
   get active(): boolean {
-    return [...this.projectHost.scopeOrSelected.state.batches.values()].some(
-      (batch) => batch.active,
+    const scope = this.projectHost.scope;
+    return (scope ? [scope] : this.projectHost.all()).some((owner) =>
+      [...owner.state.batches.values()].some((batch) => batch.active),
     );
   }
 
@@ -1337,7 +1338,7 @@ export class ApplicationHost {
     );
   }
 
-  private changed(projectId: string | null = this.projectHost.scopeOrSelected.id): void {
+  private changed(projectId: string | null = this.projectHost.scopeOrApplication.id): void {
     const owner =
       projectId === this.projectHost.fallback.id
         ? this.projectHost.fallback
@@ -1405,12 +1406,14 @@ export class ApplicationHost {
   }
 
   /**
-   * Serializes an application lifecycle operation in the project shown. Restoring, connecting
-   * a database and opening a folder are what open, replace and close the selection, so the
-   * selected project is their subject and not an implicit target.
+   * Serializes an application lifecycle operation in its caller's scope, else the application's
+   * own runtime. Restoring, connecting a database and opening a folder name the project they
+   * open; no project is their implicit target.
    */
   private lifecycle<T>(operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () => this.exclusive(operation));
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
+      this.exclusive(operation),
+    );
   }
 
   /** Reconnects to the database remembered from the previous launch, optionally initializing the default database when none is selected. */
@@ -1865,12 +1868,8 @@ export class ApplicationHost {
     return owner;
   }
 
-  /**
-   * Records the project a person opened last. The Polling page and the warnings still follow
-   * it until those pages list every project; nothing a window shows depends on it.
-   */
+  /** A project a person opened starts polling, and windows hear about it. */
   private openedLast(owner: ProjectOwner): void {
-    this.projectHost.select(owner);
     this.projectHost.run(owner, () => this.poller.context(this.active));
     this.changed(owner.id);
   }
@@ -1896,7 +1895,7 @@ export class ApplicationHost {
     this.assertDatabaseRequest(request.target.databaseEpoch);
     const owner = request.target.projectId
       ? this.projectHost.byId(request.target.projectId)
-      : this.projectHost.implied();
+      : this.projectHost.callerScope();
     if (owner.closed) throw new Error("This project is no longer open");
     const workspace = owner.state.workspace;
     if (!workspace) throw new Error("Choose a folder first");
@@ -2055,7 +2054,7 @@ export class ApplicationHost {
 
   /** A database write that opens, replaces or closes the project shown: see `lifecycle`. */
   private lifecycleWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () =>
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
       this.databaseWrite(epoch, operation),
     );
   }

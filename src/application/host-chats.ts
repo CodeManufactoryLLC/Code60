@@ -397,8 +397,8 @@ export class HostChats {
         : undefined,
     );
     // Application-wide: every open project's chat is synchronized, and a restart applies to
-    // the caller's project or, outside a scope, the one shown.
-    const current = this.ports.projects.scopeOrSelected;
+    // the caller's project only; outside a scope no chat restarts.
+    const current = this.ports.projects.scope;
     // A window loads a chat's history when it opens the chat.
     for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
@@ -1216,7 +1216,7 @@ export class HostChats {
           ? this.ports.projects.byId(request.projectId)
           : id
             ? holder
-            : this.ports.projects.implied(
+            : this.ports.projects.callerScope(
                 this.ports.projects.all().some((entry) => entry.state.workspace)
                   ? "This request needs the current project identity"
                   : "Open a project to create or use a project chat.",

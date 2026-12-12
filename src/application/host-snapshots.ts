@@ -276,7 +276,7 @@ export class HostSnapshots {
   }
 
   snapshot(allEvents = true, summaries = false): Snapshot {
-    return this.ports.projects.run(this.ports.projects.selected, () =>
+    return this.ports.projects.run(this.ports.projects.fallback, () =>
       this.currentSnapshot(allEvents, summaries),
     );
   }
@@ -544,6 +544,15 @@ export class HostSnapshots {
       active: this.ports.active(),
       warnings: [
         ...this.ports.projects.current.state.warnings,
+        // Every open project's own warnings, each named by its project: none is selected.
+        ...this.ports.projects.all().flatMap((owner) => {
+          const dir = owner.state.workspace?.dir;
+          return owner === this.ports.projects.current
+            ? []
+            : owner.state.warnings.map((warning) =>
+                dir ? `${basename(dir)}: ${warning}` : warning,
+              );
+        }),
         ...this.ports.projectSessionWarnings(),
         ...(this.ports.planTimingFailure()
           ? [

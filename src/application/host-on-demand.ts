@@ -110,7 +110,6 @@ export class HostOnDemand {
     const state = owner.state;
     return (
       !this.leases.has(owner) &&
-      owner !== this.ports.projects.selected &&
       state.batches.size === 0 &&
       // A restored chat keeps its saved run; only a live process or task is work.
       !state.conversations.sessions.some(
