@@ -67,6 +67,11 @@ import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
 export interface HostChatsPorts {
+  /**
+   * Runs an operation with the project a request names loaded and held. A stored ID of a
+   * project that is not loaded loads it; any other ID runs the operation as it is.
+   */
+  withProject<T>(projectId: string, operation: () => Promise<T>): Promise<T>;
   deps: CoreDeps;
   dialogs: DesktopDialogs;
   helpers: HelperDirectory;
@@ -1165,7 +1170,19 @@ export class HostChats {
   }
 
   orchestrationChatAction(value: OrchestrationChatAction): Promise<OrchestrationChatResult> {
-    const request = parseOrchestrationChatAction(value);
+    let request: OrchestrationChatAction;
+    try {
+      request = parseOrchestrationChatAction(value);
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    const projectId = "projectId" in request ? request.projectId : undefined;
+    return projectId
+      ? this.ports.withProject(projectId, () => this.chatAction(request))
+      : this.chatAction(request);
+  }
+
+  private chatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {
     const id = "id" in request && request.id ? request.id : undefined;
     // A chat belongs to the open project that holds its session, whichever project is shown.
     const holder = id
@@ -1219,7 +1236,7 @@ export class HostChats {
     }
     if (!owner) return Promise.reject(new Error("This orchestration chat is no longer current"));
     if (owner !== this.ports.projects.scope)
-      return this.ports.projects.run(owner, () => this.orchestrationChatAction(request));
+      return this.ports.projects.run(owner, () => this.chatAction(request));
     if (!owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
     // A provider operation inside exclusive() may itself be waiting for this decision.
@@ -1260,7 +1277,14 @@ export class HostChats {
         await this.switchChatProvider(session, request.provider);
         return;
       }
-      if (request.type === "select") {
+      if (request.type === "open") {
+        await this.loadChatHistory(session).catch(() => {
+          session.chatError =
+            "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
+        });
+        session.selectedAt = Date.now();
+        await this.saveChat(session);
+      } else if (request.type === "select") {
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
         this.ports.projects.current.state.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {

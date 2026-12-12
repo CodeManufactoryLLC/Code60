@@ -682,7 +682,7 @@ describe("retained project runtimes", {
     await controller.projectAction({ type: "close", projectId: a.id });
     const recent = controller.snapshot().projects;
     // biome-ignore lint/complexity/useLiteralKeys: shortens the idle delay for this test only
-    controller["idleUnloadMs"] = 20;
+    controller["onDemand"].idleUnloadMs = 20;
     const instance = () =>
       controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)?.instanceId;
     const byStored = { project: a.path, projectId: stored, databaseEpoch: epoch };
@@ -704,8 +704,8 @@ describe("retained project runtimes", {
     // A project on show is not idle, so it stays loaded until it is no longer shown.
     await controller.git.checkGit(byStored);
     const shown = instance() as string;
-    type Idle = { projectIdle(owner: unknown): boolean };
-    const idle = vi.spyOn(controller as unknown as Idle, "projectIdle");
+    // biome-ignore lint/complexity/useLiteralKeys: observes the private idle check
+    const idle = vi.spyOn(controller["onDemand"], "idle");
     await controller.projectAction({ type: "select", projectId: shown });
     // The idle check ran and found the project on show, so it kept it.
     await vi.waitFor(() => expect(idle.mock.results.some((result) => !result.value)).toBe(true));
@@ -716,6 +716,79 @@ describe("retained project runtimes", {
     // A forgotten project is not known, so its stored ID loads nothing.
     await controller.removeProject(a.path, epoch);
     await expect(controller.git.checkGit(byStored)).rejects.toThrow("no longer open");
+  });
+
+  it("lets a view watch a known project without opening it, and unloads it once unwatched", async () => {
+    await prepareRelay();
+    const a = await project("watch-a");
+    const b = await project("watch-b");
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)
+      ?.id as string;
+    await controller.projectAction({ type: "close", projectId: a.id });
+    // biome-ignore lint/complexity/useLiteralKeys: shortens the idle delay for this test only
+    controller["onDemand"].idleUnloadMs = 20;
+    const instance = () =>
+      controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)?.instanceId;
+    const request: DetailRequest = {
+      subscriptionId: randomUUID(),
+      scope: { kind: "project", projectId: stored, databaseEpoch: epoch },
+    };
+    await controller.loadDetailProject(request);
+    const frames: DetailFrame[] = [];
+    controller.subscribeDetails(request, (frame) => frames.push(frame));
+    const loaded = instance() as string;
+    expect(controller.readDetails(request)).toMatchObject({
+      payload: { kind: "project", projectId: loaded, directory: a.path },
+    });
+    expect(controller.snapshot().projectInstanceId).toBe(b.id);
+    // While watched it is not idle, even after a request that held it ends.
+    // biome-ignore lint/complexity/useLiteralKeys: observes the private idle check
+    const idle = vi.spyOn(controller["onDemand"], "idle");
+    await controller.git.checkGit({ project: a.path, projectId: stored, databaseEpoch: epoch });
+    await vi.waitFor(() => expect(idle.mock.results.some((result) => !result.value)).toBe(true));
+    expect(instance()).toBe(loaded);
+    idle.mockRestore();
+    controller.unsubscribeDetails({ subscriptionId: request.subscriptionId });
+    await vi.waitFor(() => expect(instance()).toBeUndefined());
+  });
+
+  it("opens a closed project's chat without showing it, and lists chats past the startup index", async () => {
+    await prepareRelay();
+    const a = await project("open-chat-a");
+    const chat = (await newChat(a.id)).run?.id as string;
+    const b = await project("open-chat-b");
+    const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === a.path)
+      ?.id as string;
+    await controller.projectAction({ type: "close", projectId: a.id });
+    // biome-ignore lint/complexity/useLiteralKeys: shortens the idle delay for this test only
+    controller["onDemand"].idleUnloadMs = 20;
+    const known = () => controller.snapshot().knownProjects?.find((entry) => entry.path === a.path);
+    await vi.waitFor(() => expect(known()?.chats?.map((entry) => entry.id)).toEqual([chat]));
+    const before = known()?.chats?.[0]?.selectedAt as number;
+    const shown = controller.snapshot().chat.run?.id;
+    await controller.chats.orchestrationChatAction({ type: "open", projectId: stored, id: chat });
+    // Opening reads the chat in its own project; the project and chat shown stay as they were.
+    expect(known()?.instanceId).toBeDefined();
+    expect(controller.snapshot().chats.find((entry) => entry.run?.id === chat)).toMatchObject({
+      projectId: known()?.instanceId,
+      restored: true,
+    });
+    expect(controller.snapshot().projectInstanceId).toBe(b.id);
+    expect(controller.snapshot().chat.run?.id).toBe(shown);
+    // A restored chat is not running work, so the project unloads once idle; its chat is
+    // listed again from storage, marked as shown later.
+    await vi.waitFor(() => expect(known()?.instanceId).toBeUndefined());
+    await vi.waitFor(() => expect(known()?.chats?.[0]?.selectedAt).toBeGreaterThan(before));
+    // Projects past the ones startup indexed are listed on request, by stored ID.
+    // biome-ignore lint/complexity/useLiteralKeys: clears the index as for an unindexed project
+    controller["chatIndex"].clear();
+    expect(known()?.chats).toBeUndefined();
+    await controller.projectAction({ type: "index-chats", projectId: stored });
+    expect(known()?.chats?.map((entry) => entry.id)).toEqual([chat]);
+    await expect(
+      controller.projectAction({ type: "index-chats", projectId: randomUUID() }),
+    ).rejects.toThrow("no longer open");
   });
 
   it("restores open projects and stopped chats on Relay without starting project providers", async () => {
@@ -1410,8 +1483,6 @@ describe("retained project runtimes", {
       const bad = vi.fn(() => {
         throw new Error("Listener gone");
       });
-      controller.subscribe(bad, true);
-      controller.subscribe(good, true);
       for (const [projectId, emit] of [
         [a.id, aFrames],
         [b.id, bFrames],
@@ -1423,6 +1494,12 @@ describe("retained project runtimes", {
           },
           emit,
         );
+      // A watched project starts polling like the project shown; let that settle first.
+      await vi.advanceTimersByTimeAsync(100);
+      aFrames.mockClear();
+      bFrames.mockClear();
+      controller.subscribe(bad, true);
+      controller.subscribe(good, true);
       await controller.polling.poll(["history"], { projectId: b.id, databaseEpoch: epoch });
       await vi.advanceTimersByTimeAsync(100);
       expect(aFrames).not.toHaveBeenCalled();

@@ -28,7 +28,7 @@ import { samePath } from "../platform/index.js";
 import { readFiles } from "./files.js";
 import type { HostChats } from "./host-chats.js";
 import type { HostMemoryExtraction } from "./host-memory-extraction.js";
-import type { Projects } from "./host-project-state.js";
+import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostProviders } from "./host-providers.js";
 import type { HostSearch } from "./host-search.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -51,6 +51,8 @@ export interface HostPollingPorts {
   hasActiveWork(): boolean;
   /** True while the current project has a live batch. */
   active(): boolean;
+  /** Whether a view watches this project; a watched project polls as if shown. */
+  watched(owner: ProjectOwner): boolean;
   readonly database: ProjectDatabase | undefined;
   requireDatabase(): ProjectDatabase;
   /** Checks the database epoch a request captured. */
@@ -115,14 +117,14 @@ export class HostPolling {
           ),
       };
     }
-    // Polling follows the view: the scoped project, or outside a scope the project shown.
+    // Polling follows the views: the project shown and every project a view watches.
     const owner = this.ports.projects.scopeOrSelected;
     return {
       scope: { kind: "target", id: owner.id },
       keys: ["history", "worktrees", "files"],
       alive: () => !owner.closed && owner.epoch === this.ports.projects.databaseEpoch,
       active: () => [...owner.state.batches.values()].some((batch) => batch.active),
-      visible: () => owner === this.ports.projects.selected,
+      visible: () => owner === this.ports.projects.selected || this.ports.watched(owner),
       available: (source) =>
         source === "files" ? owner.state.fileContext !== null : owner.state.workspace !== undefined,
       read: (source, current) =>
@@ -148,7 +150,7 @@ export class HostPolling {
       const owner = this.ports.projects.current;
       const visible = () =>
         current() &&
-        owner === this.ports.projects.selected &&
+        (owner === this.ports.projects.selected || this.ports.watched(owner)) &&
         this.visibility.visible &&
         this.visibility.worktrees;
       const worktrees = await readWorktrees(this.ports.deps, workspace, {

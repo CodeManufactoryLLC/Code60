@@ -1013,6 +1013,15 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
   }),
   z.strictObject({ type: z.literal("select"), id: configurationIdSchema }),
+  /**
+   * Reads a chat's history and marks it recently shown, loading its project when needed,
+   * without changing what is shown.
+   */
+  z.strictObject({
+    type: z.literal("open"),
+    projectId: z.string().uuid(),
+    id: configurationIdSchema,
+  }),
   z.strictObject({ type: z.literal("archive"), id: configurationIdSchema }),
   z.strictObject({
     type: z.literal("rename"),

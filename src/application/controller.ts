@@ -85,6 +85,7 @@ import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
+import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
@@ -346,15 +347,23 @@ export class ApplicationHost {
   private readonly chatIndex = new ChatIndex(() => this.changed());
   /** Folder loads under way, so concurrent loads of one folder share one runtime. */
   private readonly loading = new Map<string, Promise<ProjectOwner>>();
-  /**
-   * Runtimes a request loaded by stored ID rather than a person opening them: never selected,
-   * saved as open or moved up the recent list, and unloaded once unleased and idle.
-   */
-  private readonly onDemand = new Set<ProjectOwner>();
-  private readonly leases = new Map<ProjectOwner, number>();
-  private readonly idleTimers = new Map<ProjectOwner, ReturnType<typeof setTimeout>>();
-  /** How long an on-demand runtime stays loaded after its last use. */
-  private idleUnloadMs = 5 * 60_000;
+  private readonly onDemand: HostOnDemand = new HostOnDemand({
+    projects: this.projectHost,
+    knownProjects: () => this.knownProjects,
+    openPaths: () => this.projectSessionPaths,
+    loading: (path) => this.loading.get(path),
+    load: (path) => this.loadRuntime(path, true),
+    closing: () => this.closing,
+    exclusive: (operation) => this.exclusive(operation),
+    stop: (owner) => this.projectHost.run(owner, () => this.stopProject()),
+    ownsTerminals: (projectId) => this.terminals.ownsProject(projectId),
+    watches: (projectIds) => this.details.watches(projectIds),
+    unloaded: (owner) => {
+      this.reindexChats(owner.key);
+      this.changed();
+    },
+    changed: () => this.changed(),
+  });
   private configurations: RunConfiguration[] = [];
   /** Template edits saved in the connected database. */
   private savedPrompts: Partial<PromptTemplates> = {};
@@ -494,7 +503,7 @@ export class ApplicationHost {
     if (!this.knownProjects.some((entry) => entry.id === stored))
       return this.loadedProjectRequest(request, operation);
     this.assertDatabaseRequest(request.databaseEpoch);
-    return this.leaseProject(stored, () => this.loadedProjectRequest(request, operation));
+    return this.onDemand.lease(stored, () => this.loadedProjectRequest(request, operation));
   }
 
   private async loadedProjectRequest<T>(
@@ -1060,6 +1069,10 @@ export class ApplicationHost {
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.chats = new HostChats({
+      withProject: (projectId, operation) =>
+        this.knownProjects.some((entry) => entry.id === projectId)
+          ? this.onDemand.lease(projectId, operation)
+          : operation(),
       deps: this.deps,
       dialogs: this.dialogs,
       helpers: this.helpers,
@@ -1121,6 +1134,7 @@ export class ApplicationHost {
       chats: this.chats,
       hasActiveWork: () => this.hasActiveWork,
       active: () => this.active,
+      watched: (owner) => this.onDemand.watched(owner),
       get database() {
         return host.database;
       },
@@ -1257,12 +1271,33 @@ export class ApplicationHost {
     return () => listeners.delete(listener);
   }
 
+  /**
+   * Loads the known project a detail request names by its stored ID, so a view can watch any
+   * known project. The subscription that follows keeps it loaded until it ends.
+   */
+  async loadDetailProject(value: DetailRequest): Promise<void> {
+    const { scope } = parseDetailRequest(value);
+    if (scope.kind === "target" || !scope.projectId) return;
+    const stored = scope.projectId;
+    if (!this.knownProjects.some((entry) => entry.id === stored)) return;
+    this.assertDatabaseRequest(scope.databaseEpoch);
+    const owner = await this.onDemand.ensure(stored);
+    // Nothing watches it yet; check again later in case no subscription follows.
+    this.onDemand.scheduleUnload(owner);
+  }
+
   subscribeDetails(value: DetailRequest, emit: (frame: DetailFrame) => void): void {
     const request = parseDetailRequest(value);
     this.details.subscribe(request, this.revision, {
       ...this.snapshots.detailSource(request.scope, request.subscriptionId),
       emit,
     });
+    // A watched project polls as if shown.
+    const { scope } = request;
+    if (scope.kind !== "target" && scope.projectId) {
+      const owner = this.projectHost.byId(scope.projectId);
+      this.projectHost.run(owner, () => this.poller.context(this.active));
+    }
   }
 
   readDetails(value: DetailRequest): DetailFrame {
@@ -1271,11 +1306,20 @@ export class ApplicationHost {
 
   unsubscribeDetails(value: unknown): void {
     this.details.unsubscribe(parseDetailIdentity(value).subscriptionId);
+    this.unwatched();
   }
 
   clearDetailSubscriptions(): void {
     this.knowledgeModel.knowledge.resetRenderer();
     this.details.clear();
+    this.unwatched();
+  }
+
+  /** A view stopped watching: projects it showed stop polling, and on-demand ones may unload. */
+  private unwatched(): void {
+    if (this.closing) return;
+    this.poller.context(this.active);
+    this.onDemand.recheck();
   }
 
   setRelayFileContext(value: unknown): void {
@@ -1739,7 +1783,7 @@ export class ApplicationHost {
       if (!restoring) await this.saveOpenProjects();
       return;
     }
-    if (previous) this.keepProject(previous);
+    if (previous) this.onDemand.keep(previous);
     const owner = previous ?? (await this.loadRuntime(dir, restoring));
     this.projectSessionPaths = paths;
     if (!restoring) {
@@ -1754,97 +1798,22 @@ export class ApplicationHost {
     }
   }
 
-  /**
-   * The runtime of a known project by its stored ID, loading it on demand. A load here is not a
-   * person opening the project, so it changes neither the selection, the saved open projects
-   * nor the recent list.
-   */
-  private async ensureProject(id: string): Promise<ProjectOwner> {
-    const known = this.knownProjects.find((entry) => entry.id === id);
-    if (!known) throw new Error("This project instance is no longer open");
-    const loaded = this.projectHost.find(known.path) ?? (await this.loading.get(known.path));
-    if (loaded) return loaded;
-    const epoch = this.projectHost.databaseEpoch;
-    const owner = await this.loadRuntime(known.path, true);
-    // A person may have opened it meanwhile; only a load of our own is on demand.
-    if (!this.projectSessionPaths.includes(known.path)) this.onDemand.add(owner);
-    if (epoch !== this.projectHost.databaseEpoch)
-      throw new Error("This project or database instance is no longer open");
-    this.changed();
-    return owner;
+  /** Lists a known project's saved chats, as for one past the most recent that startup read. */
+  private async indexChats(storedId: string): Promise<void> {
+    const known = this.knownProjects.find((entry) => entry.id === storedId);
+    if (!known || !this.database) throw new Error("This project instance is no longer open");
+    await this.chatIndex.refresh(this.database.path, [known.path]);
   }
 
-  /** Runs an operation with a known project loaded and held, so it cannot unload meanwhile. */
-  private async leaseProject<T>(id: string, operation: () => Promise<T>): Promise<T> {
-    const owner = await this.ensureProject(id);
-    this.leases.set(owner, (this.leases.get(owner) ?? 0) + 1);
-    try {
-      return await operation();
-    } finally {
-      const left = (this.leases.get(owner) ?? 1) - 1;
-      if (left > 0) this.leases.set(owner, left);
-      else this.leases.delete(owner);
-      this.scheduleUnload(owner);
-    }
-  }
-
-  /** A database switch or shutdown revokes every runtime, so no unload is left to run. */
   /** A project that unloads may have changed its chats: list them again from storage. */
   private reindexChats(path: string | null | undefined): void {
     if (path && this.database) void this.chatIndex.refresh(this.database.path, [path]);
   }
 
+  /** A database switch or shutdown revokes every runtime, so no unload is left to run. */
   private forgetLoadsOnDemand(): void {
     this.chatIndex.clear();
-    for (const timer of this.idleTimers.values()) clearTimeout(timer);
-    this.idleTimers.clear();
-    this.onDemand.clear();
-    this.leases.clear();
-  }
-
-  /** A person opened an on-demand runtime: it stays loaded like any open project. */
-  private keepProject(owner: ProjectOwner): void {
-    this.onDemand.delete(owner);
-    clearTimeout(this.idleTimers.get(owner));
-    this.idleTimers.delete(owner);
-  }
-
-  private scheduleUnload(owner: ProjectOwner): void {
-    if (!this.onDemand.has(owner) || this.idleTimers.has(owner) || this.closing) return;
-    const timer = setTimeout(() => {
-      this.idleTimers.delete(owner);
-      void this.unloadIfIdle(owner).catch(() => {});
-    }, this.idleUnloadMs);
-    timer.unref?.();
-    this.idleTimers.set(owner, timer);
-  }
-
-  /** Nothing holds, shows, runs or watches the project: unloading it loses nothing. */
-  private projectIdle(owner: ProjectOwner): boolean {
-    const state = owner.state;
-    const knownId = this.knownProjects.find((entry) => entry.path === owner.key)?.id;
-    return (
-      !this.leases.has(owner) &&
-      owner !== this.projectHost.selected &&
-      state.batches.size === 0 &&
-      !state.conversations.sessions.some((session) => session.run || session.chat) &&
-      state.reviewCaptures.size === 0 &&
-      !state.taskOperation &&
-      !this.terminals.ownsProject(owner.id) &&
-      !this.details.watches([owner.id, ...(knownId ? [knownId] : [])])
-    );
-  }
-
-  private unloadIfIdle(owner: ProjectOwner): Promise<void> {
-    return this.exclusive(async () => {
-      if (!this.onDemand.has(owner) || owner.closed) return;
-      if (!this.projectIdle(owner)) return this.scheduleUnload(owner);
-      await this.projectHost.run(owner, () => this.stopProject());
-      this.onDemand.delete(owner);
-      this.projectHost.remove(owner);
-      this.reindexChats(owner.key);
-      this.changed();
-    });
+    this.onDemand.forget();
   }
 
   /**
@@ -1984,7 +1953,9 @@ export class ApplicationHost {
   }
 
   projectAction(value: ProjectAction): Promise<void> {
-    const request = parseProjectAction(value);
+    const parsed = parseProjectAction(value);
+    if (parsed.type === "index-chats") return this.indexChats(parsed.projectId);
+    const request = { ...parsed, type: parsed.type };
     const owner = this.projectHost.byId(request.projectId);
     return this.projectHost
       .run(owner, () =>
@@ -2003,7 +1974,7 @@ export class ApplicationHost {
           if (request.type !== "stop-folder") {
             await this.terminals.closeByProject(owner.id);
             if (this.projectHost.selected === owner) this.relaySelected = true;
-            this.keepProject(owner);
+            this.onDemand.keep(owner);
             this.projectHost.remove(owner);
             this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
             await this.saveOpenProjects();
