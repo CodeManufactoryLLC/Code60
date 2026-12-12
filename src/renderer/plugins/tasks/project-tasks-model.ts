@@ -4,7 +4,6 @@ import {
   type ProjectTaskColumn,
   type ProjectTaskIdentity,
   type ProjectTaskStatus,
-  projectTaskColumnNameSchema,
   projectTaskFieldsSchema,
   projectTaskTagKey,
   type SaveProjectTask,
@@ -15,10 +14,10 @@ export const TASK_VIEW_STORAGE_KEY = "code60.projectTasks.view";
 /** Drag payload type, so the board ignores unrelated drops such as files or text. */
 export const TASK_DRAG_TYPE = "application/x-code60-project-task";
 
+/** What the editor changes; a task's column changes only by moving it. */
 export interface TaskDraft {
   name: string;
   description: string;
-  status: ProjectTaskStatus;
   tags: string[];
 }
 export type TaskDraftProblems = Partial<Record<keyof TaskDraft, string>>;
@@ -34,9 +33,9 @@ export function tasksByStatus(
   tasks: readonly ProjectTask[],
   columns: readonly ProjectTaskColumn[],
 ): Record<ProjectTaskStatus, ProjectTask[]> {
-  const result: Record<ProjectTaskStatus, ProjectTask[]> = Object.fromEntries(
+  const result = Object.fromEntries(
     columns.map((column) => [column.id, [] as ProjectTask[]]),
-  );
+  ) as Record<ProjectTaskStatus, ProjectTask[]>;
   const first = columns[0]?.id;
   for (const task of tasks) {
     const status = Object.hasOwn(result, task.status) ? task.status : first;
@@ -178,21 +177,15 @@ export function placeholderSlot(
   return index >= current ? index + 1 : index;
 }
 
-export const emptyTaskDraft = (status: ProjectTaskStatus = "backlog"): TaskDraft => ({
-  name: "",
-  description: "",
-  status,
-  tags: [],
-});
+export const emptyTaskDraft = (): TaskDraft => ({ name: "", description: "", tags: [] });
 
 export const taskDraft = (task: ProjectTask): TaskDraft => ({
   name: task.name,
   description: task.description,
-  status: task.status,
   tags: [...task.tags],
 });
 
-const DRAFT_FIELDS = ["name", "description", "status", "tags"] as const;
+const DRAFT_FIELDS = ["name", "description", "tags"] as const;
 
 export function taskDraftProblems(draft: TaskDraft): TaskDraftProblems {
   const result = projectTaskFieldsSchema.safeParse(draft, { jitless: true });
@@ -272,7 +265,6 @@ export function taskSaveRequest(
     ...identity,
     name: draft.name,
     description: draft.description,
-    status: draft.status,
     tags: draft.tags,
     ...(existing ? { id: existing.id, revision: existing.revision } : {}),
   };
@@ -455,69 +447,6 @@ export const placeAnnouncement = (
   count: number,
   column: string,
 ) => `Moved ${task.name} to position ${index + 1} of ${count} in ${column}.`;
-
-/** The column name typed in the column dialog, or why it can't be saved. */
-export function columnNameProblem(
-  name: string,
-  columns: readonly ProjectTaskColumn[],
-  except?: string,
-): string | undefined {
-  const result = projectTaskColumnNameSchema.safeParse(name, { jitless: true });
-  if (!result.success) return result.error.issues[0]?.message;
-  const key = projectTaskTagKey(name.trim());
-  return columns.some((column) => column.id !== except && projectTaskTagKey(column.name) === key)
-    ? "Another column has this name"
-    : undefined;
-}
-
-export interface ColumnActionHandlers {
-  rename(column: ProjectTaskColumn): void;
-  place(column: ProjectTaskColumn, index: number): void;
-  remove(column: ProjectTaskColumn): void;
-}
-
-/**
- * A column's More actions: [Rename], [Move left, Move right], [Delete]. A column the Factory
- * owns (`locked`) can be moved but not renamed or deleted.
- */
-export function columnActions(
-  column: ProjectTaskColumn,
-  columns: readonly ProjectTaskColumn[],
-  busy: boolean,
-  handlers: ColumnActionHandlers,
-  locked = false,
-): TaskAction[][] {
-  const index = columns.findIndex((entry) => entry.id === column.id);
-  const move = (label: string, to: number, allowed: boolean): TaskAction => ({
-    id: `project-task-column-${label.toLowerCase().replace(" ", "-")}-${column.id}`,
-    label,
-    disabled: busy || !allowed,
-    run: () => handlers.place(column, to),
-  });
-  return [
-    [
-      {
-        id: `project-task-column-rename-${column.id}`,
-        label: "Rename",
-        disabled: busy || locked,
-        run: () => handlers.rename(column),
-      },
-    ],
-    [
-      move("Move left", index - 1, index > 0),
-      move("Move right", index + 1, index < columns.length - 1),
-    ],
-    [
-      {
-        id: `project-task-column-delete-${column.id}`,
-        label: "Delete",
-        danger: true,
-        disabled: busy || locked || columns.length < 2,
-        run: () => handlers.remove(column),
-      },
-    ],
-  ];
-}
 
 /** The task the details panel shows, read live so it follows moves and edits. */
 export const detailsTask = (

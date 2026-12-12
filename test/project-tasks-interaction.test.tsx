@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_PROJECT_TASK_COLUMNS,
+  FACTORY_COLUMN_IDS,
+  PROJECT_TASK_COLUMNS,
   type ProjectTask,
   type Snapshot,
 } from "../src/bridge/index.js";
@@ -32,12 +33,10 @@ import { DataTable } from "../src/renderer/data-table.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { ProjectFilter } from "../src/renderer/plugins/projects.js";
 import { ProjectTaskBoard } from "../src/renderer/plugins/tasks/project-task-board.js";
-import { ProjectTaskColumnDialog } from "../src/renderer/plugins/tasks/project-task-column-dialog.js";
 import { ProjectTaskDetails } from "../src/renderer/plugins/tasks/project-task-details.js";
 import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
 import { ProjectTaskList } from "../src/renderer/plugins/tasks/project-task-list.js";
 import {
-  columnActions,
   emptyTaskDraft,
   TASK_DRAG_TYPE,
   TASK_VIEW_STORAGE_KEY,
@@ -118,7 +117,7 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
-const columns = DEFAULT_PROJECT_TASK_COLUMNS;
+const columns = PROJECT_TASK_COLUMNS;
 const event = (extra: Props = {}) => ({
   preventDefault: vi.fn(),
   stopPropagation: vi.fn(),
@@ -185,14 +184,6 @@ describe("board interaction", () => {
                 columns,
                 column,
               ),
-            columnActions: (column) =>
-              columnActions(column, columns, state.busy, {
-                rename() {},
-                place() {},
-                remove() {},
-              }),
-            addColumnDisabled: false,
-            onAddColumn() {},
             onPlace,
             onOpen,
           }),
@@ -296,7 +287,7 @@ describe("board interaction", () => {
       "onKeyDown",
       event({ key: "ArrowRight", altKey: true, target: element, currentTarget: element }),
     );
-    expect(board.onPlace).toHaveBeenLastCalledWith(first, "ready", 0);
+    expect(board.onPlace).toHaveBeenLastCalledWith(first, "factory-spec", 0);
     board.onPlace.mockClear();
     const edge = event({ key: "ArrowUp", altKey: true, target: element, currentTarget: element });
     call(props, "onKeyDown", edge);
@@ -371,18 +362,18 @@ describe("board interaction", () => {
     board.render();
     expect(board.card(first.id).props.className).toContain("project-task-card-dragging");
 
-    // Over the Ready column, below its only card: the placeholder goes after it.
+    // Over the Spec column, below its only card: the placeholder goes after it.
     const cards: FakeElement[] = [];
-    const ready = new FakeElement({ children: cards });
-    const readyCard = Object.assign(
-      new FakeElement({ parent: ready, rect: { top: 0, height: 40 } }),
+    const spec = new FakeElement({ children: cards });
+    const specCard = Object.assign(
+      new FakeElement({ parent: spec, rect: { top: 0, height: 40 } }),
       {
         dataset: { taskId: uuid(9) },
       },
     );
-    cards.push(readyCard);
-    const over = event({ dataTransfer, clientY: 100, currentTarget: ready });
-    call(board.column("ready"), "onDragOver", over);
+    cards.push(specCard);
+    const over = event({ dataTransfer, clientY: 100, currentTarget: spec });
+    call(board.column("factory-spec"), "onDragOver", over);
     expect(over.preventDefault).toHaveBeenCalled();
     expect(dataTransfer.dropEffect).toBe("move");
     let placeholder = board
@@ -392,18 +383,21 @@ describe("board interaction", () => {
     expect(placeholder?.props.style).toEqual({ blockSize: 48 });
     // The same slot again changes nothing.
     call(
-      board.column("ready"),
+      board.column("factory-spec"),
       "onDragOver",
-      event({ dataTransfer, clientY: 100, currentTarget: ready }),
+      event({ dataTransfer, clientY: 100, currentTarget: spec }),
     );
 
     // Leaving for an element outside the column hides it; moving within the column does not.
-    call(board.column("ready"), "onDragLeave", { currentTarget: ready, relatedTarget: readyCard });
+    call(board.column("factory-spec"), "onDragLeave", {
+      currentTarget: spec,
+      relatedTarget: specCard,
+    });
     placeholder = board
       .render()
       .find((node) => node.props.className === "project-task-card-placeholder");
     expect(placeholder).toBeDefined();
-    call(board.column("ready"), "onDragLeave", { currentTarget: ready, relatedTarget: null });
+    call(board.column("factory-spec"), "onDragLeave", { currentTarget: spec, relatedTarget: null });
     placeholder = board
       .render()
       .find((node) => node.props.className === "project-task-card-placeholder");
@@ -413,15 +407,15 @@ describe("board interaction", () => {
     const foreign = event({
       dataTransfer: { types: ["text/plain"] },
       clientY: 0,
-      currentTarget: ready,
+      currentTarget: spec,
     });
-    call(board.column("ready"), "onDragOver", foreign);
+    call(board.column("factory-spec"), "onDragOver", foreign);
     expect(foreign.preventDefault).not.toHaveBeenCalled();
 
-    const drop = event({ dataTransfer, clientY: 100, currentTarget: ready });
-    call(board.column("ready"), "onDrop", drop);
+    const drop = event({ dataTransfer, clientY: 100, currentTarget: spec });
+    call(board.column("factory-spec"), "onDrop", drop);
     expect(drop.preventDefault).toHaveBeenCalled();
-    expect(board.onPlace).toHaveBeenCalledWith(first, "ready", 1);
+    expect(board.onPlace).toHaveBeenCalledWith(first, "factory-spec", 1);
     expect(board.render().some((node) => String(node.props.className).includes("dragging"))).toBe(
       false,
     );
@@ -431,9 +425,9 @@ describe("board interaction", () => {
     const unknown = event({
       dataTransfer: { getData: () => "" },
       clientY: 0,
-      currentTarget: ready,
+      currentTarget: spec,
     });
-    call(board.column("ready"), "onDrop", unknown);
+    call(board.column("factory-spec"), "onDrop", unknown);
     expect(unknown.preventDefault).not.toHaveBeenCalled();
     expect(board.onPlace).not.toHaveBeenCalled();
 
@@ -497,7 +491,6 @@ describe("task dialog tags", () => {
           ProjectTaskDialog({
             editing: false,
             initial,
-            columns,
             knownTags: ["api"],
             busy: false,
             error: "",
@@ -668,18 +661,12 @@ describe("page details wiring", () => {
   const second = task({ id: uuid(2), name: "Ship", position: 1 });
   function setup(view: "board" | "list") {
     stored[TASK_VIEW_STORAGE_KEY] = view;
-    const board = { columns: [...columns], tasks: [first, second] };
+    const board = { tasks: [first, second] };
     const api = {
       projectTasks: vi.fn(async () => board),
       placeProjectTask: vi.fn(async () => undefined),
-      saveProjectTask: vi.fn(),
+      saveProjectTask: vi.fn(async () => board),
       deleteProjectTask: vi.fn(async () => undefined),
-      saveProjectTaskColumn: vi.fn(async () => ({
-        ...board,
-        columns: [...columns, { id: uuid(70), name: "QA" }],
-      })),
-      placeProjectTaskColumn: vi.fn(async () => board),
-      deleteProjectTaskColumn: vi.fn(async () => board),
     };
     const snapshot = {
       databaseEpoch: 1,
@@ -747,9 +734,9 @@ describe("page details wiring", () => {
 
     // Placing from the board saves through the session.
     page.render();
-    call(page.find(ProjectTaskBoard), "onPlace", first, "ready", 0);
+    call(page.find(ProjectTaskBoard), "onPlace", first, "factory-spec", 0);
     expect(page.api.placeProjectTask).toHaveBeenCalledWith(
-      expect.objectContaining({ id: first.id, status: "ready", index: 0 }),
+      expect.objectContaining({ id: first.id, status: "factory-spec", index: 0 }),
     );
     await settle();
   });
@@ -783,7 +770,7 @@ describe("page details wiring", () => {
     const labels = (menu.groups as TaskAction[][]).flat().map((action) => action.label);
     // The list has no column order to reorder within.
     expect(labels).not.toContain("Move up");
-    expect(labels).toContain("Move to Ready");
+    expect(labels).toContain("Move to Spec");
 
     // Delete closes the menu and deletes through the session.
     const remove = (menu.groups as TaskAction[][])
@@ -804,53 +791,35 @@ describe("page details wiring", () => {
     expect(page.find(ProjectTaskDialog)).toBeDefined();
   });
 
-  it("adds and renames columns from the board and moves or deletes them from a column menu", async () => {
+  it("shows the fixed columns with no column controls, and edits a task without moving it", async () => {
     const page = setup("board");
     page.render();
     await settle();
     page.render();
-    call(page.find(ProjectTaskBoard), "onAddColumn");
-    page.render();
-    const dialog = () => page.find(ProjectTaskColumnDialog);
-    expect(dialog()).toMatchObject({ column: undefined });
-    call(dialog(), "onSave", "QA");
-    expect(page.api.saveProjectTaskColumn).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "QA" }),
-    );
-    await settle();
-    page.render();
-    expect(dialog()).toBeUndefined();
-    expect(page.find(ProjectTaskBoard).columns).toHaveLength(5);
+    const board = page.find(ProjectTaskBoard);
+    expect(board.columns).toBe(PROJECT_TASK_COLUMNS);
+    for (const removed of ["columnActions", "addColumnDisabled", "onAddColumn"])
+      expect(board).not.toHaveProperty(removed);
 
-    const menu = (name: string) => {
-      const column = (page.find(ProjectTaskBoard).columns as { name: string }[]).find(
-        (entry) => entry.name === name,
-      );
-      return (call(page.find(ProjectTaskBoard), "columnActions", column) as TaskAction[][]).flat();
-    };
-    menu("Ready")
-      .find((action) => action.label === "Rename")
-      ?.run();
+    // Edit opens the editor on the task's fields only; saving sends no column.
+    const edit = (call(board, "actions", second, [first, second]) as TaskAction[][])
+      .flat()
+      .find((action) => action.label === "Edit");
+    edit?.run();
     page.render();
-    expect(dialog()).toMatchObject({ column: { id: "ready", name: "Ready" } });
-    call(dialog(), "onClose");
-    page.render();
-    expect(dialog()).toBeUndefined();
-
-    menu("Ready")
-      .find((action) => action.label === "Move right")
-      ?.run();
-    expect(page.api.placeProjectTaskColumn).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "ready", index: 2 }),
-    );
-    await settle();
-    page.render();
-    menu("Done")
-      .find((action) => action.label === "Delete")
-      ?.run();
-    expect(page.api.deleteProjectTaskColumn).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "done" }),
-    );
+    const dialog = page.find(ProjectTaskDialog);
+    expect(dialog).not.toHaveProperty("columns");
+    expect(dialog.initial).toEqual({ name: "Ship", description: "", tags: [] });
+    call(dialog, "onSave", { name: "Ship it", description: "", tags: [] });
+    expect(page.api.saveProjectTask).toHaveBeenCalledWith({
+      projectId: uuid(10),
+      databaseEpoch: 1,
+      id: second.id,
+      revision: second.revision,
+      name: "Ship it",
+      description: "",
+      tags: [],
+    });
     await settle();
   });
 });
@@ -863,18 +832,15 @@ describe("every project's tasks in the list", () => {
   function setup(allTasks?: () => Promise<unknown>) {
     stored[TASK_VIEW_STORAGE_KEY] = "list";
     const boards = [
-      { projectId: api, columns: [...columns], tasks: [theirs] },
-      { projectId: app, columns: [...columns], tasks: [mine] },
+      { projectId: api, tasks: [theirs] },
+      { projectId: app, tasks: [mine] },
     ];
     const client = {
-      projectTasks: vi.fn(async () => ({ columns: [...columns], tasks: [mine] })),
+      projectTasks: vi.fn(async () => ({ tasks: [mine] })),
       allProjectTasks: vi.fn(allTasks ?? (async () => ({ boards, omitted: 1 }))),
       placeProjectTask: vi.fn(),
-      saveProjectTask: vi.fn(async () => ({ columns: [...columns], tasks: [theirs] })),
-      deleteProjectTask: vi.fn(async () => ({ columns: [...columns], tasks: [] })),
-      saveProjectTaskColumn: vi.fn(),
-      placeProjectTaskColumn: vi.fn(),
-      deleteProjectTaskColumn: vi.fn(),
+      saveProjectTask: vi.fn(async () => ({ tasks: [theirs] })),
+      deleteProjectTask: vi.fn(async () => ({ tasks: [] })),
     };
     /** A loaded known project, under a runtime ID equal to its stored one. */
     const loaded = (id: string, path: string, active: boolean) => ({
@@ -964,11 +930,17 @@ describe("every project's tasks in the list", () => {
     call(dialog().project as Props, "onChoose", api);
     page.render();
     expect((dialog().project as Props).value).toBe(api);
-    call(dialog(), "onSave", { ...emptyTaskDraft("backlog"), name: "Docs for API" });
+    // A new task names no column: the backend puts it at the top of Backlog.
+    expect(dialog().initial).toEqual(emptyTaskDraft());
+    call(dialog(), "onSave", { ...emptyTaskDraft(), name: "Docs for API" });
     await settle();
-    expect(page.client.saveProjectTask).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: api, name: "Docs for API" }),
-    );
+    expect(page.client.saveProjectTask).toHaveBeenCalledWith({
+      projectId: api,
+      databaseEpoch: 1,
+      name: "Docs for API",
+      description: "",
+      tags: [],
+    });
   });
 
   it("shows one project's tasks when filtered, as before", async () => {
@@ -996,16 +968,7 @@ describe("every project's tasks in the list", () => {
 
 describe("Factory on the board", () => {
   const first = task();
-  const factoryColumns = [
-    ...columns,
-    { id: "factory-spec", name: "Spec" },
-    { id: "factory-queued", name: "Queued" },
-  ];
-  const board = {
-    columns: factoryColumns,
-    tasks: [first],
-    locked: ["factory-spec", "factory-queued"],
-  };
+  const board = { tasks: [first], locked: [...FACTORY_COLUMN_IDS] };
   function setup(withFactory = true) {
     stored[TASK_VIEW_STORAGE_KEY] = "board";
     const api = { projectTasks: vi.fn(async () => board) };
@@ -1087,7 +1050,7 @@ describe("Factory on the board", () => {
     expect(page.factory.openSpecs).not.toHaveBeenCalled();
   });
 
-  it("locks the Factory columns and offers only the others for a new task", async () => {
+  it("locks the Factory columns and edits a task without offering a column", async () => {
     const page = setup(false);
     page.render();
     await settle();
@@ -1099,24 +1062,15 @@ describe("Factory on the board", () => {
       "Move down",
       "Move to top",
       "Move to bottom",
-      "Move to Ready",
-      "Move to In-Progress",
       "Move to Done",
       "Delete",
     ]);
-    const spec = factoryColumns[4];
-    const disabled = (call(page.find(ProjectTaskBoard), "columnActions", spec) as TaskAction[][])
-      .flat()
-      .filter((action) => action.disabled)
-      .map((action) => action.label);
-    expect(disabled).toEqual(["Rename", "Delete"]);
     page
       .menu()
       .find((action) => action.label === "Edit")
       ?.run();
     page.render();
-    expect(
-      (page.find(ProjectTaskDialog).columns as { id: string }[]).map((column) => column.id),
-    ).toEqual(["backlog", "ready", "in-progress", "done"]);
+    expect(page.find(ProjectTaskDialog)).not.toHaveProperty("columns");
+    expect(page.find(ProjectTaskDialog).initial).not.toHaveProperty("status");
   });
 });

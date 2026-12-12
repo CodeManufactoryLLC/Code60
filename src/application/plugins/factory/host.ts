@@ -5,7 +5,6 @@ import {
   type AllFactoriesRequest,
   FACTORY_BRANCH_PREFIX,
   FACTORY_COLUMN_IDS,
-  FACTORY_COLUMNS,
   FACTORY_LIMITS,
   FACTORY_RESTART_COLUMNS,
   FACTORY_SPEC_COLUMNS,
@@ -16,7 +15,7 @@ import {
   type FactoryReview,
   factoryProtectedPath,
   isFactoryColumn,
-  PROJECT_TASK_COLUMN_LIMIT,
+  NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
   renderFactoryRepair,
@@ -151,7 +150,6 @@ export class HostFactory {
       const saved = factory.state(project);
       if (saved.revision !== request.revision)
         throw new Error("The Factory changed. Reload and try again.");
-      if (request.enabled) this.addColumns(project);
       const at = this.ports.now();
       factory.save(
         project,
@@ -814,10 +812,7 @@ export class HostFactory {
       !settings.requireChecks &&
       elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
     if (checks === "success" || quiet) {
-      const done = this.tasks()
-        .projectColumns(project)
-        .some((column) => column.id === "done");
-      await this.change(project, taskId, done ? "done" : null, {
+      await this.change(project, taskId, "done", {
         stage: undefined,
         note:
           checks === "success"
@@ -1044,7 +1039,7 @@ export class HostFactory {
     this.ports.changed();
   }
 
-  /** A spec was deleted: its task leaves the Factory columns and loses the link. */
+  /** A spec was deleted: its task goes back to Backlog and loses the link. */
   specDeleted(project: string, specId: string): void {
     const factory = this.factory();
     const item = factory.itemOfSpec(project, specId);
@@ -1052,11 +1047,10 @@ export class HostFactory {
     factory.deleteItem(project, item.taskId);
     const tasks = this.tasks();
     const task = tasks.projectTasks(project).find((entry) => entry.id === item.taskId);
-    const home = tasks.projectColumns(project).find((column) => !isFactoryColumn(column.id));
-    if (task && home && FACTORY_SPEC_COLUMNS.includes(task.status as FactoryColumnId)) {
+    if (task && FACTORY_SPEC_COLUMNS.includes(task.status as FactoryColumnId)) {
       tasks.placeProjectTask(
         project,
-        { id: task.id, revision: task.revision, status: home.id, index: 0 },
+        { id: task.id, revision: task.revision, status: NEW_PROJECT_TASK_STATUS, index: 0 },
         this.ports.now(),
       );
       this.notices.tasks();
@@ -1078,25 +1072,6 @@ export class HostFactory {
         return taskName === undefined ? item : { ...item, taskName };
       }),
     };
-  }
-
-  /** Adds the missing Factory columns in order, before Done when the board has it. */
-  private addColumns(project: string): void {
-    const tasks = this.tasks();
-    const columns = tasks.projectColumns(project);
-    const missing = FACTORY_COLUMNS.filter(
-      (column) => !columns.some((entry) => entry.id === column.id),
-    );
-    const room = PROJECT_TASK_COLUMN_LIMIT - columns.length;
-    if (missing.length > room)
-      throw new Error(
-        `The Factory adds ${plural(missing.length, "column")} and the board has room for ${room}. Delete ${plural(missing.length - room, "column")} first.`,
-      );
-    const done = columns.findIndex((column) => column.id === "done");
-    for (const [offset, column] of missing.entries()) {
-      tasks.createProjectColumn(project, { ...column });
-      if (done >= 0) tasks.placeProjectColumn(project, column.id, done + offset);
-    }
   }
 
   private specOf(project: string, id: string): Spec | undefined {

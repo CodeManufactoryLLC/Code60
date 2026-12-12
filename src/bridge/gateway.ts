@@ -60,11 +60,6 @@ export const confirmationPresentation = {
   },
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
   "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
-  "delete-project-task-column": {
-    title: "Delete column?",
-    action: "Delete column",
-    danger: true,
-  },
   "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },
   "archive-openspec-change": {
     title: "Archive OpenSpec change?",

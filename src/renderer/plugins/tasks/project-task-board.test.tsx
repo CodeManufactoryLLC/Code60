@@ -1,12 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import {
-  DEFAULT_PROJECT_TASK_COLUMNS,
-  type ProjectTask,
-  type ProjectTaskColumn,
-} from "../../../bridge/index.js";
+import { PROJECT_TASK_COLUMNS, type ProjectTask } from "../../../bridge/index.js";
 import { ProjectTaskBoard } from "./project-task-board.js";
-import { columnActions, taskActions } from "./project-tasks-model.js";
+import { taskActions } from "./project-tasks-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
@@ -21,16 +17,10 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
-const handlers = { rename() {}, place() {}, remove() {} };
-const board = (
-  tasks: ProjectTask[],
-  busy = false,
-  columns: readonly ProjectTaskColumn[] = DEFAULT_PROJECT_TASK_COLUMNS,
-  addColumnDisabled = false,
-) =>
+const board = (tasks: ProjectTask[], busy = false) =>
   renderToStaticMarkup(
     <ProjectTaskBoard
-      columns={columns}
+      columns={PROJECT_TASK_COLUMNS}
       tasks={tasks}
       active
       busy={busy}
@@ -39,29 +29,39 @@ const board = (
           entry,
           busy,
           { close() {}, edit() {}, place() {}, remove() {} },
-          columns,
+          PROJECT_TASK_COLUMNS,
           column,
         )
       }
-      columnActions={(column) => columnActions(column, columns, busy, handlers)}
-      addColumnDisabled={addColumnDisabled}
-      onAddColumn={vi.fn()}
       onPlace={vi.fn()}
       onOpen={vi.fn()}
     />,
   );
 
 describe("Project task board", () => {
-  it("renders four labelled columns with counts, cards and keyboard actions", () => {
+  it("renders the eight fixed columns in order with counts, cards and keyboard actions", () => {
     const html = board([
       task(),
       task({ id: uuid(2), name: "Ship", status: "done", description: "" }),
     ]);
-    for (const heading of ["Backlog", "Ready", "In-Progress", "Done"])
-      expect(html).toContain(`${heading} <span class="project-task-count">`);
-    expect(html).toContain("(1)</span>");
-    expect(html).toContain("(0)</span>");
-    expect(html.match(/No tasks/g)).toHaveLength(2);
+    expect(html).toContain('style="--project-task-columns:8"');
+    const headings = [...html.matchAll(/<h2[^>]*>([^<]+) <span class="project-task-count">/g)].map(
+      (match) => match[1],
+    );
+    expect(headings).toEqual([
+      "Backlog",
+      "Spec",
+      "Queued",
+      "Building",
+      "In review",
+      "Deploying",
+      "Needs attention",
+      "Done",
+    ]);
+    expect(html).toContain('Backlog <span class="project-task-count">(1)</span>');
+    expect(html).toContain('Done <span class="project-task-count">(1)</span>');
+    expect(html).toContain('Spec <span class="project-task-count">(0)</span>');
+    expect(html.match(/No tasks/g)).toHaveLength(6);
     expect(html).toContain('aria-label="More actions for Write docs"');
     // The name is plain text: a click opens details and editing goes through More actions.
     expect(html).toContain('<h3 class="project-task-card-name">Write docs</h3>');
@@ -87,32 +87,25 @@ describe("Project task board", () => {
     const html = board([task()], true);
     expect(html).toContain('draggable="false"');
     expect(html).toMatch(/aria-label="More actions for Write docs"[^>]*disabled=""/);
-    expect(html).toMatch(/aria-label="More actions for column Backlog"[^>]*disabled=""/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*New column<\/button>/);
   });
 
-  it("renders custom columns with their own menus, then New column", () => {
-    const columns = [
-      { id: uuid(70), name: "Todo" },
-      { id: "done", name: "Shipped" },
-    ];
-    const html = board(
-      [task({ status: uuid(70), tags: ["UI", "bug"] }), task({ id: uuid(2), status: "done" })],
-      false,
-      columns,
-    );
-    expect(html).toContain('style="--project-task-columns:2"');
-    expect(html).toContain('Todo <span class="project-task-count">(1)</span>');
-    expect(html).toContain('Shipped <span class="project-task-count">(1)</span>');
-    expect(html).not.toContain("Backlog");
-    expect(html).toContain('aria-label="More actions for column Todo"');
-    expect(html).toContain('aria-label="More actions for column Shipped"');
-    expect(html).toContain('aria-label="Write docs, Todo, UI, bug"');
+  it("has no column controls: no New column button and no column menus", () => {
+    for (const html of [board([task()]), board([], true)]) {
+      expect(html).not.toContain("New column");
+      expect(html).not.toContain("More actions for column");
+    }
+  });
+
+  it("labels a card with its column and tags and lists the tags", () => {
+    const html = board([
+      task({ status: "factory-review", tags: ["UI", "bug"] }),
+      task({ id: uuid(2), status: "done" }),
+    ]);
+    expect(html).toContain('In review <span class="project-task-count">(1)</span>');
+    expect(html).toContain('Done <span class="project-task-count">(1)</span>');
+    expect(html).toContain('Backlog <span class="project-task-count">(0)</span>');
+    expect(html).toContain('aria-label="Write docs, In review, UI, bug"');
     expect(html).toContain('<ul class="project-task-card-tags" aria-label="Tags">');
     expect(html).toContain(">UI</");
-    expect(html.indexOf("Shipped")).toBeLessThan(html.indexOf("New column"));
-    expect(board([], false, columns, true)).toMatch(
-      /<button[^>]*disabled=""[^>]*>.*New column<\/button>/,
-    );
   });
 });
