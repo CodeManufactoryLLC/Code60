@@ -17,6 +17,7 @@ code_refs:
   - src/platform/payload-descriptor.mjs
   - .github/dependabot.yml
   - scripts/upkeep-report.mjs
+  - scripts/bump-pin.mjs
   - .github/workflows/upkeep-report.yml
 related:
   - KB-OPS-013
@@ -32,7 +33,7 @@ tags:
 
 ## 1. Scope
 
-Work nobody is prompted to do by a failing test: drift between Code60's pins and the outside world. Each pass, copy one section's checklist into a GitHub issue titled `Upkeep: <cadence> <date>` with the `maintenance` label, tick items, and link the PRs it produces. Pin bumps follow [COMPATIBILITY.md](../../../COMPATIBILITY.md#updating-this-page) (`CON-7.1.1` to `CON-7.1.5`); releases follow [releasing.md](../releasing.md).
+Work nobody is prompted to do by a failing test: drift between Code60's pins and the outside world. Each pass, copy one section's checklist into a GitHub issue titled `Upkeep: <cadence> <date>` with the `maintenance` label, tick items, and link the PRs it produces. Pin bumps follow [COMPATIBILITY.md](../../../COMPATIBILITY.md#updating-this-page) (`CON-7.1.1` to `CON-7.1.5`); releases follow [releasing.md](../releasing.md). `npm run upkeep:bump -- <target>[@version]` rewrites every copy of a pin (versions, URLs, npm integrity, Node.js archive hashes, the Docker digest), writes nothing if any copy has moved, and lists lines naming the old pin for you to read; `-- --list` names the targets and `--dry-run` only reports.
 
 Already automated (read the results; do not redo the work): Dependabot npm and Actions PRs (Mondays), Security review (secret scan, CodeQL and lockfile audit, Mondays), nightly CI, Desktop packages, Windows tests and Flake hunt, the weekly Flake report, and the weekly **Upkeep report** (`upkeep-report.yml`, Mondays). The Upkeep report rewrites one open issue titled `Upkeep report` with newer provider, adapter, MCP server and tool releases, new MCP, ACP and GitHub API revisions, Node.js security releases, advisories for run-time packages, pinned downloads that stopped answering, GitHub App permission drift, the OpenRouter default model, quarantine expiry and `next/*` branches behind `main`. Run it locally with `npm run upkeep:report`; with a `GH_TOKEN` that can see the private GitHub App it checks the app too.
 
@@ -62,20 +63,20 @@ For each provider, compare the pin with the latest release and read its changelo
 - [ ] Claude Code and `@agentclientprotocol/claude-agent-acp`.
 - [ ] Codex (`@openai/codex`) and `@agentclientprotocol/codex-acp` (adapter must match the Codex minor).
 - [ ] GitHub Copilot CLI, Factory Droid, OpenCode, Antigravity, Kiro.
-- [ ] Bump in `provider-artifacts.ts` (version and integrity hash together, every OS target) and adapters in `compatibility.ts`; run the setup e2e tests and sign in by hand once.
+- [ ] Bump with `npm run upkeep:bump -- <id>` (`claude`, `copilot`, `droid`, `opencode`, `codex`, `claude-acp`, `codex-acp`). Antigravity and Kiro are by hand in `provider-artifacts.ts` (version and integrity hash together, every OS target). Run the setup e2e tests and sign in by hand once.
 - [ ] Code Mode: `npm run test:code-mode:live -- --provider <id>` (billed) for a provider worth moving to **On**.
 
 ### 3.3 Bundled tools and models
 
-- [ ] `@playwright/mcp` (pinned in `mcp.default.json`, `src/contracts/mcp-management.ts` and `src/application/browser-client.ts`) and `@upstash/context7-mcp` (first two). Bump every copy together.
+- [ ] `@playwright/mcp` and `@upstash/context7-mcp` (`BUNDLED_MCP_PACKAGES`, repeated in `mcp.default.json`): `npm run upkeep:bump -- playwright` or `context7`.
 - [ ] Contributor tools Dependabot cannot see: gitleaks `VERSION` in `scripts/scan-secrets.mjs`, TLA+ tools in `scripts/tla.mjs`, the Structurizr image in `scripts/c4.mjs`. Change version and hash or digest together.
-- [ ] OpenSpec: `OPENSPEC_TESTED_VERSION`; check a new major against the JSON the plugin reads.
+- [ ] OpenSpec: `OPENSPEC_TESTED_VERSION` (`npm run upkeep:bump -- openspec`); check a new major against the JSON the plugin reads.
 - [ ] Hugging Face revisions in `scripts/prepare-models.mjs` still download (`npm run prepare:models`).
 - [ ] OpenRouter still serves the default Code60 Agent model in `src/commuter/agent.ts`. A model change stales prompt evals ([prompt-evals.md](../prompt-evals.md)).
 
 ### 3.4 Runtimes
 
-- [ ] Node 24 security releases. One bump touches: `docker/Dockerfile` (tag and digest; Dependabot has no Docker entry), `BACKEND_NODE` with per-target hashes in `scripts/package-desktop.mjs`, `scripts/package-docker.mjs`, `nodeRange` in `src/platform/payload-descriptor.mjs`, `node-version` in `desktop.yml` and `release-desktop.yml`, and COMPATIBILITY.md.
+- [ ] Node 24 security releases: `npm run upkeep:bump -- node` moves both Dockerfiles (tag and digest; Dependabot has no Docker entry), `BACKEND_NODE` with per-target hashes, `scripts/package-docker.mjs`, `node-version` in `desktop.yml` and `release-desktop.yml`, and the docs. It leaves `nodeRange` in `src/platform/payload-descriptor.mjs` and the `>=` minimums in the docs: raise those by hand when older releases are unsafe.
 - [ ] Electron security releases and support window (latest three majors); keep `electron`, `electron-builder` and `electron-updater` current, and the Electron version in COMPATIBILITY.md equal to `package.json`.
 - [ ] GitHub Actions runner images (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `windows-2025`, `windows-11-arm`): deprecation notices and brownout dates.
 

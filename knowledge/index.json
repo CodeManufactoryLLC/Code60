@@ -1477,8 +1477,8 @@
       "summary": "Recurring checklist that keeps Code60 current with protocols, vendor harness pins, runtimes, external services, CI and security hygiene.",
       "updated": "2026-12-12",
       "path": "knowledge/operations/runbooks/project-upkeep.md",
-      "lines": 118,
-      "bytes": 8263,
+      "lines": 119,
+      "bytes": 8770,
       "code_refs": [
         "src/contracts/compatibility.ts",
         "src/application/provider-artifacts.ts",
@@ -1490,6 +1490,7 @@
         "src/platform/payload-descriptor.mjs",
         ".github/dependabot.yml",
         "scripts/upkeep-report.mjs",
+        "scripts/bump-pin.mjs",
         ".github/workflows/upkeep-report.yml"
       ],
       "related": [
