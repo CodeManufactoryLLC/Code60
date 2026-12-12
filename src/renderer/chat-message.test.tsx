@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ChatMessage } from "./chat-message.js";
+import { ChatMessage, sameMessage } from "./chat-message.js";
 
 describe("shared chat presentation", () => {
   it("renders safe assistant Markdown and exact-source Copy in an accessible article", () => {
@@ -44,6 +44,18 @@ describe("shared chat presentation", () => {
     );
     expect(literal).toContain("**raw** &lt;unsafe&gt;");
     expect(literal).toContain('data-variant="human"');
+  });
+  it("skips a row whose rebuilt block shows the same message, and renders one that changed", () => {
+    const openLink = vi.fn();
+    const row = (text: string, extra: object = {}) => ({
+      block: { key: "4", type: "message" as const, text },
+      openLink,
+      ...extra,
+    });
+    expect(sameMessage(row("A reply"), row("A reply"))).toBe(true);
+    expect(sameMessage(row("A reply"), row("A reply grows"))).toBe(false);
+    expect(sameMessage(row("A reply"), row("A reply", { className: "search-match" }))).toBe(false);
+    expect(sameMessage(row("A reply", { visible: true }), row("A reply"))).toBe(false);
   });
   it("omits Copy and time while a prompt is only a local echo", () => {
     const html = renderToStaticMarkup(

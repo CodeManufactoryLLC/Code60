@@ -26,16 +26,6 @@
   padding-right: 8px;
 }
 
-.app:has(.window-background) .app-footer {
-  background: transparent;
-}
-
-.app:has(.sidebar[data-open="false"]) .footer-sidebar {
-  flex-basis: auto;
-  flex-shrink: 1;
-  max-width: min(420px, calc(100vw - 140px));
-}
-
 .update-indicator {
   display: inline-flex;
   align-items: center;

@@ -2,43 +2,43 @@
   "home": {
     "transcriptReads": 0,
     "responseKiB": 0,
-    "hiddenRenders": 399,
-    "commits": 6
+    "hiddenRenders": 0,
+    "commits": 7
   },
   "search": {
     "transcriptReads": 0,
-    "responseKiB": 13,
-    "hiddenRenders": 790,
-    "commits": 9
+    "responseKiB": 14,
+    "hiddenRenders": 0,
+    "commits": 6
   },
   "search-again": {
     "transcriptReads": 0,
     "responseKiB": 0,
-    "hiddenRenders": 158,
+    "hiddenRenders": 0,
     "commits": 2
   },
   "assistants": {
     "transcriptReads": 0,
-    "responseKiB": 9,
-    "hiddenRenders": 632,
+    "responseKiB": 10,
+    "hiddenRenders": 0,
     "commits": 7
   },
   "usage": {
     "transcriptReads": 0,
     "responseKiB": 1,
-    "hiddenRenders": 543,
+    "hiddenRenders": 0,
     "commits": 7
   },
   "chat": {
     "transcriptReads": 0,
     "responseKiB": 4,
-    "hiddenRenders": 825,
+    "hiddenRenders": 216,
     "commits": 13
   },
   "home-return": {
     "transcriptReads": 0,
     "responseKiB": 0,
-    "hiddenRenders": 399,
+    "hiddenRenders": 0,
     "commits": 5
   }
 }

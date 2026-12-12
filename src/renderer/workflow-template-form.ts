@@ -1,6 +1,7 @@
 import {
   type ApplicationClient,
   isStagedWorkflow,
+  type PluginProjectRequest,
   parameterizeWorkflowTemplate,
   type RendererAutomationActionDraft,
   renderWorkflowTemplate,
@@ -505,6 +506,53 @@ export interface WorkflowDraftRequest {
   nonce: number;
   /** Hears which workflow the person started from the draft. */
   created(record: WorkflowRecord): Promise<unknown>;
+  /** The project whose repository the workflow must use; the wizard does not let it change. */
+  project: PluginProjectRequest;
+}
+
+/**
+ * Offer a project's repository to this form and fix it there: the backend resolves the project,
+ * checks it is a Git repository root and refuses the chooser for the rest of the form.
+ */
+export async function offerProjectRepository(
+  api: Api,
+  formId: string,
+  project: PluginProjectRequest,
+): Promise<WorkflowRepository> {
+  if (project.databaseEpoch === undefined) throw new Error("Connect to a database first.");
+  return (await api.workflow({
+    action: "projectRepository",
+    formId,
+    databaseEpoch: project.databaseEpoch,
+    ...(project.projectId !== undefined ? { projectId: project.projectId } : {}),
+    ...(project.projectPath !== undefined ? { projectPath: project.projectPath } : {}),
+  })) as WorkflowRepository;
+}
+
+/**
+ * Offer the project's repository to the form and make it the form's repository, or show why it
+ * cannot be used. Nothing changes once the form has closed.
+ */
+export async function pinProjectRepository(
+  api: Api,
+  formId: string,
+  project: PluginProjectRequest,
+  form: {
+    alive: { current: boolean };
+    setRepository(choice: WorkflowRepository): void;
+    setDraft(update: (latest: WorkflowDraft) => WorkflowDraft): void;
+    setError(message: string): void;
+  },
+): Promise<void> {
+  try {
+    const choice = await offerProjectRepository(api, formId, project);
+    if (!form.alive.current) return;
+    form.setRepository(choice);
+    form.setDraft((latest) => ({ ...latest, repositoryToken: choice.token }));
+  } catch (cause) {
+    if (form.alive.current)
+      form.setError(errorMessage(cause, "Could not use the spec's project as the repository."));
+  }
 }
 /** What another page asks of the Workflows page: open one workflow, or the wizard with tasks. */
 export type WorkflowPageRequest = { id: string; nonce: number } | WorkflowDraftRequest;

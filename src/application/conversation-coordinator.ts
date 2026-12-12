@@ -48,10 +48,8 @@ const UPDATE_BATCH = 20;
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
   checkpoints: ChatCheckpoints | undefined;
-  /** This conversation's own working tree; its workers merge here, never into the project. */
+  /** A separate working tree from an earlier build, until its changes are landed in the project. */
   integration: ChatIntegration | undefined;
-  /** Bumped when that working tree or its application to the project folder changes. */
-  integrationRevision = 0;
   rewinding = false;
   readonly writableReviews = new Set<string>();
   readonly replies = new ConversationReplies();
