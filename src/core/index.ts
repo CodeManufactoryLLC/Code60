@@ -46,6 +46,7 @@ export type { AgentMcpServer, AgentSpec } from "../agents/index.js";
 export { ACP_PROTOCOL_VERSION } from "../agents/index.js";
 export { defaultableSelections } from "../contracts/index.js";
 export type {
+  CodebaseFolderState,
   CodebaseGitOps,
   CodebaseMainSnapshot,
   Git,

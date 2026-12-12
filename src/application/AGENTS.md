@@ -432,9 +432,11 @@ launches a process, retries a business call or discovers/kills processes by name
 
 CodebaseIndexService owns private repository indexing (`$XDG_STATE_HOME/code60/codebase-index/index.sqlite`)
 and the lazy ONNX sidecar (`codebase-worker.ts`), separate from manual RAG and `memory.sqlite`.
-Sync `origin/main` (falling back to local `main`/`HEAD`) via `core`'s injected Git port without mutating
-working trees, indexes or local branches. Key indexes by canonical `git-common-dir` so worktrees share
-one index. Expose read-only `code60_search_codebase` and `code60_codebase_index_status` on Relay/Custom
+Index the folder's checked-out commit (`HEAD`), the files workers start from, via `core`'s injected Git
+port without mutating working trees, indexes or local branches. Never index the remote: fetch
+`origin/main` only to report how far the folder is behind it (`folder` in search and status results,
+`code60_get_context` and `code60_create_plan`). Key indexes by canonical `git-common-dir` so worktrees
+share one index, which follows the folder asked about most recently. Expose read-only `code60_search_codebase` and `code60_codebase_index_status` on Relay/Custom
 Assistants (explicit `cwd`), Project Orchestrators (bound project) and via gateway `McpRuntimePorts.expose`
 (`code60-code`) to SubAgents, Workflows and Scheduled Agents. Keep inline search wait budgets under the
 MCP broker request timeout and stop the sidecar on shutdown.

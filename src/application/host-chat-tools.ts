@@ -133,7 +133,7 @@ export interface HostChatToolsPorts {
   knowledgeModel: HostKnowledge;
   snapshots: HostSnapshots;
   githubService: GithubService;
-  codebase: Pick<CodebaseIndexService, "callTool">;
+  codebase: Pick<CodebaseIndexService, "callTool" | "folder">;
   agentSetup: AgentSetup;
   poller: Pick<ScopedPoller, "snapshot">;
   /** True when the application-owned Relay runtime is present. */
@@ -553,17 +553,21 @@ export class HostChatTools {
       case "code60_create_plan": {
         const request = parseControlArgs(name, args);
         return this.ports.chatExclusive(session, async () => {
-          const plan = await (await this.ports.planning.plans(session)).create(
-            request,
-            this.ports.projects.current.state.workspace?.dir ?? null,
-          );
+          const project = this.ports.projects.current.state.workspace?.dir ?? null;
+          const plan = await (await this.ports.planning.plans(session)).create(request, project);
           const task = session.tasks.find((task) => task.id === session.taskId);
           if (task && !task.planIds.includes(plan.id)) {
             task.planIds.push(plan.id);
             await this.ports.saveChat(session);
           }
           this.ports.changed();
-          return { ...plan, markdown: planMarkdown(plan) };
+          // Plan tasks run in the folder as it is now, so say so when it is behind or has edits.
+          const folder = project ? await this.ports.codebase.folder(project) : null;
+          return {
+            ...plan,
+            markdown: planMarkdown(plan),
+            ...(folder?.notice ? { folder } : {}),
+          };
         });
       }
       case "code60_read_plan": {
@@ -642,6 +646,7 @@ export class HostChatTools {
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
             gitReadiness: workspace ? await this.ports.git.checkProjectGit(workspace.dir) : null,
+            folder: workspace?.repo ? await this.ports.codebase.folder(workspace.dir) : null,
             providers: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
             defaultProvider: this.ports.orchestration().provider,
             turnTimeout: config.turnTimeout,

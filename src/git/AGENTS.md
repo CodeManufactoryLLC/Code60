@@ -37,7 +37,9 @@
 
 - Codebase indexing reads (`codebase.ts`) use non-mutating `git fetch --no-tags --quiet origin main`
   with `GIT_TERMINAL_PROMPT=0` and stream blobs via `git ls-tree` and `git cat-file --batch` without
-  modifying working files, staging indexes or local branches.
+  modifying working files, staging indexes or local branches. `folderState` reads a folder's `HEAD`,
+  its distance from the fetched remote default branch and its uncommitted entry count with
+  `git --no-optional-locks status`, so it never rewrites the user's index.
 - Windows long paths: on Windows every Code60 `git` command runs with `-c core.longpaths=true`
   (`ownGitArgs`), and worktree creation first runs `git config --local core.longpaths true` in the
   repository (`worktreeConfigCommands`) so an agent's own `git` commands in the worktree can check
