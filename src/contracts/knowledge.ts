@@ -1043,9 +1043,18 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks, OpenSpec, Specs and Factory plugins.",
+      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off (KB-ARCH-016), and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
     tags: ["capabilities", "plugins", "settings", "reference"],
-    capabilities: ["plugins", "project-tasks", "openspec", "specs", "factory"],
+    capabilities: ["plugins", "project-tasks", "openspec"],
+  },
+  {
+    id: "specs-and-factory",
+    kbId: "KB-REF-021",
+    title: "Capabilities: Specs and Factory Plugins",
+    summary:
+      "Generated capability specs for the Specs plugin (steps, context and Run plan) and the Factory plugin that builds approved specs. Other plugins are in KB-REF-020.",
+    tags: ["capabilities", "plugins", "specs", "factory", "reference"],
+    capabilities: ["specs", "factory"],
   },
 ];
 
