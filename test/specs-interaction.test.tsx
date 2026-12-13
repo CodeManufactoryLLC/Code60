@@ -74,6 +74,7 @@ const spec = (id: string, title: string): Spec => ({
   ],
   design: null,
   plan: null,
+  context: [],
   steps: {
     intent: { status: "approved", approvedAt: "2026-12-06T10:00:00.000Z" },
     requirements: { status: "draft" },
@@ -86,12 +87,13 @@ const spec = (id: string, title: string): Spec => ({
 });
 const first = spec("8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a10", "Inbox alerts");
 const second = spec("8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a11", "Desktop alerts");
-const summary = ({ id, title, steps, revision, updatedAt }: Spec) => ({
+const summary = ({ id, title, steps, revision, updatedAt, context }: Spec) => ({
   id,
   title,
   steps,
   revision,
   updatedAt,
+  contextItems: context.length,
 });
 
 afterEach(() => {

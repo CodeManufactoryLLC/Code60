@@ -85,6 +85,7 @@ const spec: Spec = {
     sections: [{ title: "Attention store", requirementIds: ["REQ-1.1"], body: "From run events." }],
   },
   plan: null,
+  context: [],
   steps: {
     ...steps("approved", "approved", "draft"),
     intent: { status: "approved", approvedAt: "2026-12-04T10:00:00.000Z" },

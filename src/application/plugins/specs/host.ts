@@ -74,6 +74,7 @@ export const newSpec = (title: string, intent: string, at: string): Spec => ({
   design: null,
   plan: null,
   steps: emptySteps(),
+  context: [],
   revision: 1,
   createdAt: at,
   updatedAt: at,

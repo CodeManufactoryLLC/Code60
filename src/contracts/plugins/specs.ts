@@ -42,6 +42,15 @@ export const SPEC_LIMITS = {
   taskDetails: 4_000,
   needs: 20,
   dependsOn: 20,
+  /** Context items (notes, project files, links) on one spec. */
+  contextItems: 20,
+  /** Characters in one note's or one file's text. */
+  contextItem: 20_000,
+  /** Characters across the text of all of a spec's context items. */
+  contextTotal: 100_000,
+  contextTitle: 160,
+  contextPath: 1_024,
+  contextUrl: 2_048,
 } as const;
 
 /**
@@ -336,6 +345,136 @@ export const specRunSchema = z.strictObject({
 });
 export type SpecRun = z.infer<typeof specRunSchema>;
 
+const contextId = z.string().uuid();
+
+/** An http: or https: address; links are saved as given and never fetched. */
+export const specContextUrlSchema = z
+  .string()
+  .max(SPEC_LIMITS.contextUrl, `Use at most ${SPEC_LIMITS.contextUrl} characters`)
+  .refine((value) => {
+    if (value !== value.trim() || !URL.canParse(value)) return false;
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  }, "Enter an http or https address");
+
+const absolutePath = /^(?:[\\/]|[A-Za-z]:)/;
+/** A path inside the spec's project folder, relative to it: never absolute, never through `..`. */
+export const specContextPathSchema = line(SPEC_LIMITS.contextPath)
+  .refine((value) => !absolutePath.test(value), "Use a path relative to the project folder")
+  .refine(
+    (value) => !value.split(/[\\/]/).includes(".."),
+    "Use a path inside the project folder, without '..'",
+  );
+
+const contextTitle = line(SPEC_LIMITS.contextTitle);
+const contextText = text(SPEC_LIMITS.contextItem);
+
+/**
+ * Background a person gives a spec: a note, the text of a project file copied when attached, or
+ * a link. Only the person changes context; chats can read it. It sits beside the four steps, so
+ * changing it never returns a step to draft.
+ */
+export const specContextItemSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    id: contextId,
+    kind: z.literal("note"),
+    title: contextTitle,
+    text: contextText,
+    addedAt: timestamp,
+    updatedAt: timestamp,
+  }),
+  z.strictObject({
+    id: contextId,
+    kind: z.literal("file"),
+    path: specContextPathSchema,
+    /** The file's text when it was attached or last refreshed. */
+    text: contextText,
+    copiedAt: timestamp,
+    addedAt: timestamp,
+  }),
+  z.strictObject({
+    id: contextId,
+    kind: z.literal("link"),
+    url: specContextUrlSchema,
+    label: contextTitle.optional(),
+    addedAt: timestamp,
+  }),
+]);
+export type SpecContextItem = z.infer<typeof specContextItemSchema>;
+export type SpecContextKind = SpecContextItem["kind"];
+
+/** What a person adds; the host fills in the id, the times and a file's text. */
+export const specContextItemInputSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("note"), title: contextTitle, text: contextText }),
+  z.strictObject({ kind: z.literal("file"), path: specContextPathSchema }),
+  z.strictObject({
+    kind: z.literal("link"),
+    url: specContextUrlSchema,
+    label: contextTitle.optional(),
+  }),
+]);
+export type SpecContextItemInput = z.infer<typeof specContextItemInputSchema>;
+
+/** Changes to a note or a link; files change only by Refresh. A null label removes it. */
+export const specContextChangesSchema = z.discriminatedUnion("kind", [
+  z
+    .strictObject({
+      kind: z.literal("note"),
+      title: contextTitle.optional(),
+      text: contextText.optional(),
+    })
+    .refine((changes) => changes.title !== undefined || changes.text !== undefined, "No changes"),
+  z
+    .strictObject({
+      kind: z.literal("link"),
+      url: specContextUrlSchema.optional(),
+      label: contextTitle.nullable().optional(),
+    })
+    .refine((changes) => changes.url !== undefined || changes.label !== undefined, "No changes"),
+]);
+export type SpecContextChanges = z.infer<typeof specContextChangesSchema>;
+
+/** Characters an item counts against the limits: a note's or a file's text; a link counts none. */
+export const specContextItemSize = (item: { kind: SpecContextKind; text?: string }): number =>
+  item.kind === "link" ? 0 : (item.text?.length ?? 0);
+
+const characters = (count: number) => count.toLocaleString("en-US");
+
+/**
+ * The first context limit `context` breaks, as a sentence the Specs page can show, or undefined
+ * when it keeps every limit. The host checks the context a change would leave before saving it.
+ */
+export function specContextProblems(
+  context: readonly { kind: SpecContextKind; text?: string }[],
+): string | undefined {
+  if (context.length > SPEC_LIMITS.contextItems)
+    return `A spec can have at most ${SPEC_LIMITS.contextItems} context items`;
+  for (const item of context) {
+    const size = specContextItemSize(item);
+    if (size > SPEC_LIMITS.contextItem)
+      return `This ${item.kind} is ${characters(size)} characters; one item can be at most ${characters(SPEC_LIMITS.contextItem)}`;
+  }
+  const total = context.reduce((sum, item) => sum + specContextItemSize(item), 0);
+  if (total > SPEC_LIMITS.contextTotal)
+    return `The spec's context would be ${characters(total)} characters; the total can be at most ${characters(SPEC_LIMITS.contextTotal)}`;
+  return undefined;
+}
+
+export const specContextSchema = z
+  .array(specContextItemSchema)
+  .max(
+    SPEC_LIMITS.contextItems,
+    `A spec can have at most ${SPEC_LIMITS.contextItems} context items`,
+  )
+  .superRefine((items, issues) => {
+    // `max` already reports too many items.
+    if (items.length > SPEC_LIMITS.contextItems) return;
+    if (!unique(items.map((item) => item.id)))
+      issues.addIssue({ code: "custom", message: "Each context item id must be unique" });
+    const problem = specContextProblems(items);
+    if (problem) issues.addIssue({ code: "custom", message: problem });
+  });
+
 /** A spec as saved. Steps after the first unapproved step may hold drafts from earlier rounds. */
 export const specSchema = z.strictObject({
   id: z.string().uuid(),
@@ -346,19 +485,23 @@ export const specSchema = z.strictObject({
   plan: specPlanSchema.nullable(),
   steps: specStepsSchema,
   run: specRunSchema.optional(),
+  /** Absent in specs saved before context existed, so they read as having none. */
+  context: specContextSchema.default([]),
   revision: counter,
   createdAt: timestamp,
   updatedAt: timestamp,
 });
 export type Spec = z.infer<typeof specSchema>;
 
-export const specSummarySchema = specSchema.pick({
-  id: true,
-  title: true,
-  steps: true,
-  revision: true,
-  updatedAt: true,
-});
+export const specSummarySchema = specSchema
+  .pick({
+    id: true,
+    title: true,
+    steps: true,
+    revision: true,
+    updatedAt: true,
+  })
+  .extend({ contextItems: z.number().int().min(0).max(SPEC_LIMITS.contextItems) });
 export type SpecSummary = z.infer<typeof specSummarySchema>;
 
 export const specListSchema = z.strictObject({

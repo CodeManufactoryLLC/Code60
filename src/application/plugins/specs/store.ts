@@ -18,7 +18,10 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
   ],
 };
 
-type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps" | "run">;
+type SpecContent = Pick<
+  Spec,
+  "intent" | "requirements" | "design" | "plan" | "steps" | "run" | "context"
+>;
 
 /** Specs in the connected database, keyed by project path. */
 export interface SpecStore {
@@ -41,8 +44,9 @@ function readSpec(row: Record<string, unknown>): Spec {
   } catch {
     throw new Error("This spec is unreadable");
   }
+  // Specs saved before context existed have no `context`; the schema reads them as having none.
   return parseValue(specSchema, {
-    ...(content as SpecContent),
+    ...(content as Partial<SpecContent>),
     id: row.id,
     title: row.title,
     revision: row.revision,
@@ -58,6 +62,7 @@ const contentOf = (spec: Spec): string =>
     design: spec.design,
     plan: spec.plan,
     steps: spec.steps,
+    context: spec.context,
     ...(spec.run ? { run: spec.run } : {}),
   } satisfies SpecContent);
 
@@ -80,6 +85,7 @@ export function specStore(store: PluginStore): SpecStore {
                 steps: spec.steps,
                 revision: spec.revision,
                 updatedAt: spec.updatedAt,
+                contextItems: spec.context.length,
               },
             ];
           } catch {
