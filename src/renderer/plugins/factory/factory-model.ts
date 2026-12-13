@@ -132,6 +132,8 @@ interface FactoryStageSpec {
   note?: string | undefined;
   /** The pull request the Factory opened for it. */
   pull?: number | undefined;
+  /** The workflow Open Workflow shows; absent while there is none to show. */
+  workflowId?: string | undefined;
 }
 
 /** One stage of a Factory and the specs in it, in the order the page lists them. */
@@ -140,6 +142,21 @@ export interface FactoryStage {
   name: string;
   specs: FactoryStageSpec[];
 }
+
+/**
+ * The stages whose specs can show a Factory workflow: from Building on. Drafting Spec and Queued
+ * never do, even when an earlier build left a workflow on the task.
+ */
+export const WORKFLOW_STAGES: ReadonlySet<FactoryStage["id"]> = new Set<FactoryStage["id"]>([
+  "factory-building",
+  "factory-review",
+  "factory-deploying",
+  "done",
+  "factory-attention",
+]);
+
+/** Why Open Workflow is disabled on a spec with no workflow to show. */
+export const OPEN_WORKFLOW_UNAVAILABLE = "Available once the Factory starts building this spec.";
 
 /** What a spec in progress waits for, when the Factory has no note of its own on it. */
 const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
@@ -187,6 +204,9 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
           name: task.name,
           note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
           pull: item?.pull,
+          // The item's workflowId is always the latest run, a repair included; the first build's
+          // buildWorkflowId is never shown.
+          workflowId: WORKFLOW_STAGES.has(id) ? item?.workflowId : undefined,
         };
       }),
   }));

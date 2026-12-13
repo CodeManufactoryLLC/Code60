@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { FACTORY_DEFAULT_SETTINGS, type Factory } from "../../../bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type Factory, type ProjectTask } from "../../../bridge/index.js";
 import { factoryApi } from "./factory-api.js";
 import {
   draftSettings,
   factoryCandidates,
   factoryCards,
   factoryNotes,
+  factoryStages,
+  OPEN_WORKFLOW_UNAVAILABLE,
   SETTINGS_GROUPS,
   settingsDraft,
   settingsGroup,
+  WORKFLOW_STAGES,
 } from "./factory-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -159,5 +162,95 @@ describe("every project's Factory", () => {
     expect(settingsGroup("protectedPaths")).toBe("merge");
     for (const field of Object.keys(settingsDraft(FACTORY_DEFAULT_SETTINGS)))
       expect(SETTINGS_GROUPS).toContain(settingsGroup(field as "baseBranch"));
+  });
+});
+
+describe("the workflow each Factory stage row opens", () => {
+  const task = (n: number, status: ProjectTask["status"]): ProjectTask => ({
+    id: uuid(n),
+    specId: uuid(100 + n),
+    name: `Task ${n}`,
+    tags: [],
+    status,
+    position: n,
+    revision: 1,
+    createdAt: "2026-12-10T08:00:00.000Z",
+    updatedAt: "2026-12-10T08:00:00.000Z",
+  });
+  const workflow = (n: number) => uuid(200 + n);
+  const rows = (tasks: ProjectTask[], items: Factory["items"]) =>
+    Object.fromEntries(
+      factoryStages(tasks, factory({ items })).map((stage) => [
+        stage.id,
+        stage.specs.map((spec) => spec.workflowId),
+      ]),
+    );
+  const statuses = [
+    "spec",
+    "ready",
+    "factory-queued",
+    "factory-building",
+    "factory-review",
+    "factory-deploying",
+    "done",
+    "factory-attention",
+  ] as const;
+
+  it("gives a workflow only from Building on, even when an earlier build left one", () => {
+    const tasks = statuses.map((status, n) => task(n + 1, status));
+    const items = tasks.map((entry, n) => ({
+      taskId: entry.id,
+      specId: entry.specId,
+      workflowId: workflow(n + 1),
+    }));
+    expect(rows(tasks, items)).toEqual({
+      drafting: [undefined, undefined],
+      "factory-queued": [undefined],
+      "factory-building": [workflow(4)],
+      "factory-review": [workflow(5)],
+      "factory-deploying": [workflow(6)],
+      done: [workflow(7)],
+      "factory-attention": [workflow(8)],
+    });
+    expect([...WORKFLOW_STAGES].sort()).toEqual([
+      "done",
+      "factory-attention",
+      "factory-building",
+      "factory-deploying",
+      "factory-review",
+    ]);
+  });
+
+  it("gives none in Needs attention when the Factory never started a workflow", () => {
+    const stuck = task(1, "factory-attention");
+    expect(
+      rows([stuck], [{ taskId: stuck.id, specId: stuck.specId, note: "The plan has no steps." }])[
+        "factory-attention"
+      ],
+    ).toEqual([undefined]);
+    // Nor for a task the Factory holds no item for.
+    expect(rows([stuck], [])["factory-attention"]).toEqual([undefined]);
+  });
+
+  it("gives the latest workflow after a repair, not the first build", () => {
+    const repaired = task(1, "factory-review");
+    expect(
+      rows(
+        [repaired],
+        [
+          {
+            taskId: repaired.id,
+            specId: repaired.specId,
+            workflowId: workflow(2),
+            buildWorkflowId: workflow(1),
+            stage: "review",
+          },
+        ],
+      )["factory-review"],
+    ).toEqual([workflow(2)]);
+  });
+
+  it("says why a row has no workflow to open", () => {
+    expect(OPEN_WORKFLOW_UNAVAILABLE).toBe("Available once the Factory starts building this spec.");
   });
 });
