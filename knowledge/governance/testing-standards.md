@@ -77,6 +77,6 @@ This policy governs automated unit, integration, seam, and browser end-to-end ve
 
 ### 1.8 Operating-system seam
 
-- `TEST-1.8.1` Production code outside `src/platform` MUST reach operating-system behavior through the host platform port (`KB-ARCH-009`); `npm run check:platform-seam` MUST fail any new platform check, signal name, octal file mode, user-identity call, system path, or service-manager command outside that module, and its baseline in `test/platform-seam-baseline.json` MUST only shrink.
+- `TEST-1.8.1` Production code outside `src/platform` MUST reach operating-system behavior through the host platform port; `npm run check:platform-seam` MUST fail any new platform check, signal name, octal file mode, user-identity call, system path, or service-manager command outside that module, and its baseline in `test/platform-seam-baseline.json` MUST only shrink.
 - `TEST-1.8.2` Every host adapter and the in-memory fake (`createFakeHost`) MUST pass the adapter contract suite in `test/support/host-contract.ts` unchanged, and the `platform` CI job MUST run that suite on every supported operating system within its ten-minute budget.
 - `TEST-1.8.3` Tests above `src/platform` SHOULD use `createFakeHost` instead of stubbing `process`, and a test that needs a real operating-system effect MUST live in `src/platform`.

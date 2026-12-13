@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { expect, it } from "vitest";
 
-// KB-ARCH-020: Code60 has no selected project. Every known project is usable at any time, and a
+// Code60 has no selected project. Every known project is usable at any time, and a
 // command names the project it addresses. These names belonged to the old selection; none may
 // come back in shipped code.
 const forbidden: readonly [RegExp, string][] = [

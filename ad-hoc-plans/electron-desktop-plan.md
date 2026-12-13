@@ -3,12 +3,7 @@
 Convert Code60 from a Docker-distributed browser application into Electron desktop
 apps for macOS, Windows and Linux, on x64 and arm64.
 
-This plan sequences the work. The decisions themselves live in four accepted ADRs:
-
-- `KB-ARCH-008` [Electron shell around the Node backend](../knowledge/architecture/decisions/desktop/electron-shell.md)
-- `KB-ARCH-009` [Host platform port and OS adapters](../knowledge/architecture/decisions/desktop/host-platform-port.md)
-- `KB-ARCH-010` [Layered cross-platform CI](../knowledge/architecture/decisions/desktop/cross-platform-ci.md)
-- `KB-ARCH-011` [Desktop distribution targets and retired channels](../knowledge/architecture/decisions/desktop/desktop-distribution.md)
+This plan sequences the work.
 
 No phase is authorized for implementation by this document. Each phase is its own
 pull request or short series, and each must pass `npm run check:pr`.
@@ -131,7 +126,7 @@ Done:
 - L1 `platform` CI job on `ubuntu-24.04` and `macos-15` with a ten-minute
   timeout, selected by `ci-impact.mjs` only for changes that can affect the OS
   seam. Backend changes outside `src/platform` do not select it.
-- Governance: `TEST-1.8.1` to `TEST-1.8.3`, `KB-ARCH-009` and `KB-ARCH-010`
+- Governance: `TEST-1.8.1` to `TEST-1.8.3`
   updated to what was built.
 
 Carried forward:
@@ -140,7 +135,7 @@ Carried forward:
   credential store are still POSIX implementations inside `src/platform`. They
   become port members in phase 4, when the Windows adapter needs them.
 - **Per-OS flake containment** (a platform field in the quarantine list and the
-  flake ledger, and the nightly hunt on every OS) from `KB-ARCH-010` section 2.7.
+  flake ledger, and the nightly hunt on every OS).
 - **First CI run of the `platform` job.** It has passed locally on macOS arm64
   only; its ten-minute budget is unverified on hosted runners.
 

@@ -1,4 +1,4 @@
-// Signed release metadata for the desktop updater (SEC-4.4.5, KB-ARCH-011 section 2.3). One small
+// Signed release metadata for the desktop updater (SEC-4.4.5). One small
 // file per target lists the version and the SHA-512 of every package in a release, with an
 // Ed25519 signature beside it. A Linux AppImage downloads an update only when the package it is
 // about to fetch is listed here, under a signature made by the key the running app was built with.

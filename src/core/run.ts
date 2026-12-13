@@ -872,7 +872,7 @@ export class Run {
   }
 
   /**
-   * Pauses this run (KB-ARCH-013 section 2.8). `turnEnd` lets the current turn finish first;
+   * Pauses this run. `turnEnd` lets the current turn finish first;
    * `now` cancels it. An idle run pauses at once either way. Resolves when the run is paused, or
    * has ended instead. Headless runs are one turn and can only stop.
    */

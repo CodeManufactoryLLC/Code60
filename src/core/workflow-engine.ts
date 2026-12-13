@@ -127,7 +127,7 @@ const planSchema = z
       .string()
       .regex(/^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/)
       .optional(),
-    /** A coordinating agent takes part in a plan with stages (KB-ARCH-017 section 2.6). */
+    /** A coordinating agent takes part in a plan with stages. */
     coordinator: z.boolean().optional(),
     /**
      * The provider of the verifier and of the coordinator, when it is not `provider`. The worker
@@ -140,7 +140,7 @@ const planSchema = z
     maxParallel: z.number().int().min(1).max(WORKFLOW_PARALLEL_LIMIT).optional(),
   })
   .superRefine((plan, context) => {
-    // Stages, lanes and needs (KB-ARCH-017 section 2.1).
+    // Stages, lanes and needs.
     for (const message of workflowStageProblems(plan.tasks))
       context.addIssue({ code: "custom", message });
     if (
@@ -201,7 +201,7 @@ const planProviders = (plan: WorkflowEnginePlan): string[] => [
 
 const coordinatorText = z.string().trim().min(1).max(8_192);
 /**
- * What the coordinator may answer at each decision point (KB-ARCH-017 section 2.6). No answer
+ * What the coordinator may answer at each decision point. No answer
  * accepts a task, changes the plan or decides a permission.
  */
 const coordinatorReplies = {
@@ -283,7 +283,7 @@ const sharedShape = {
   failure: z.string().optional(),
   attempts: z.array(z.string()),
   pauseAt: z.enum(["turnEnd", "now"]).optional(),
-  /** The lane worktrees of a staged plan that exist now, by lane name (KB-ARCH-017 2.3). */
+  /** The lane worktrees of a staged plan that exist now, by lane name. */
   lanes: z.record(z.string(), z.object({ path: z.string(), branch: z.string() })).optional(),
   /** The stages whose merged work passed the coordinator's check, or the person let pass. */
   checked: z.array(z.number().int()).optional(),
@@ -299,7 +299,7 @@ const sharedShape = {
   cursor: z.number().int().min(0).default(0),
 };
 /**
- * One task's state (KB-ARCH-017 section 2.2). `pending`: not started. `active`: the engine has
+ * One task's state. `pending`: not started. `active`: the engine has
  * begun it. `accepted`: its verifier accepted it. `failed`: it used up its retries.
  */
 const slotSchema = z.object({
@@ -315,7 +315,7 @@ const slotSchema = z.object({
 type TaskSlot = z.infer<typeof slotSchema>;
 
 /**
- * The workflow fields of a parent run record (KB-ARCH-013 section 2.3). The kernel stores them
+ * The workflow fields of a parent run record. The kernel stores them
  * and never reads them. Sessions, time and the pause live in the record's own fields.
  */
 const storedSchema = z
@@ -705,7 +705,7 @@ class ChildRun {
 }
 
 /**
- * The deterministic workflow layer on the execution kernel (KB-ARCH-013 section 2.3). A workflow
+ * The deterministic workflow layer on the execution kernel. A workflow
  * is a parent run record; each worker and verifier session is a child run linked to it. Sessions,
  * turns, permission asks, active time, the workspace, pause and resume, and the ledger are the
  * kernel's. Plans, verification, retries and repair are decided here.
@@ -1879,7 +1879,7 @@ export class WorkflowEngine {
     void this.save(r, "needs_input", question);
   }
 
-  // ----- Lanes of a staged plan (KB-ARCH-017 sections 2.3 and 2.4) -----
+  // ----- Lanes of a staged plan -----
 
   /** The branch accepted tasks are merged into: the workflow's own, or the caller's. */
   private integrationBranch(r: StoredRun): string | undefined {
@@ -2361,7 +2361,7 @@ export class WorkflowEngine {
   }
 
   /**
-   * The scheduler loop (KB-ARCH-017 section 2.2): works on every ready task at the same time,
+   * The scheduler loop: works on every ready task at the same time,
    * up to `maxParallel`, each in its own loop, and looks again whenever one of them stops or an
    * answer arrives.
    */
@@ -2682,7 +2682,7 @@ export class WorkflowEngine {
     }
   }
 
-  // ----- The coordinator (KB-ARCH-017 section 2.6) -----
+  // ----- The coordinator -----
 
   /**
    * Asks the coordinator at one decision point, in the workflow's queue of lane and merge steps,

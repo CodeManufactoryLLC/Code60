@@ -14,8 +14,6 @@ code_refs:
   - .github/workflows/desktop.yml
 related:
   - KB-OPS-014
-  - KB-ARCH-009
-  - KB-ARCH-011
 tags:
   - distribution
   - windows

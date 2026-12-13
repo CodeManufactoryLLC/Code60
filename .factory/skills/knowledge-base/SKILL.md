@@ -24,7 +24,7 @@ Every leaf document and index is checked automatically by `npm run kb:check`:
 Workflow:
 
 1. Choose the domain folder matching `domain` (`governance/`, `architecture/`, `subsystems/`, `operations/`, or `reference/`). If a topic needs multiple files, create a semantic subfolder (for example, `knowledge/subsystems/mcp/`) and split cleanly so every leaf stays well below 150 lines / 10 KiB.
-2. Start from `knowledge/templates/` (`normative.md`, `adr.md`, `subsystem.md`, or `runbook.md`) and fill YAML frontmatter conforming to [knowledge/schema.json](../../../knowledge/schema.json).
+2. Start from `knowledge/templates/` (`normative.md`, `subsystem.md`, or `runbook.md`) and fill YAML frontmatter conforming to [knowledge/schema.json](../../../knowledge/schema.json).
 3. For normative docs (`rule_prefix` set), follow RFC 2119: one stipulation per line with sequential `<PREFIX>-<section>.<subsection>.<number>` IDs, uppercase RFC 2119 keywords, and zero lowercase RFC 2119 words in prose.
 4. Update canonical files in place; never prepend override banners or dump large monolithic files into `knowledge/`.
 5. Regenerate all nested `INDEX.md` files and `knowledge/index.json`, then verify:

@@ -440,7 +440,7 @@ it("runs a plan with stages without a coordinator when it is turned off", async 
     const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
     expect(read.record.snapshot?.status).toBe("completed");
   }, STAGED_RUN_WAIT_MS);
-  // The defaults of KB-ARCH-017 section 2.6 applied: no briefing and no check of the stage.
+  // The coordinator defaults applied: no briefing and no check of the stage.
   expect(f.coordinatorPoints).toEqual([]);
   expect(f.startedSpecs.some((spec) => spec.cwd === record.worktree)).toBe(false);
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");

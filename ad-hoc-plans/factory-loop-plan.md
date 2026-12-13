@@ -4,8 +4,6 @@ Get Code60 to a stable beta with a basic, unattended factory loop: a task on the
 board becomes an approved spec, the Factory builds it, opens a pull request, has it
 reviewed, repairs it, merges it and follows the build.
 
-The decision lives in `KB-ARCH-019`
-[ADR: Project Factory Loop](../knowledge/architecture/decisions/factory-loop.md).
 This plan sequences the work and holds the draft security rules.
 
 No phase is authorized for implementation by this document. Each phase is its own
@@ -24,7 +22,7 @@ pull request or short series, and each must pass `npm run check:pr`.
 
 ### Phase 1: Factory plugin, board columns and the spec link (done)
 
-- New first-party plugin `factory` (`KB-ARCH-016`): per-project configuration and
+- New first-party plugin `factory`: per-project configuration and
   one saved state per task, in the connected database.
 - When the Factory is on, the board shows the fixed columns Backlog, Spec, Queued,
   Building, In review, Deploying, Done and Needs attention. The backend moves cards

@@ -1,6 +1,6 @@
 ---
 feature: OpenSpec plugin
-spec: src/contracts/plugins/openspec.ts (capability entry); knowledge/architecture/decisions/plugin-seam.md (KB-ARCH-016)
+spec: src/contracts/plugins/openspec.ts (capability entry)
 owners: Matthew Holliday
 code_refs:
   - src/contracts/plugins/openspec.ts#OPENSPEC_PLUGIN
@@ -15,7 +15,7 @@ code_refs:
 last_verified: 6010b8b5 on 2026-12-06
 review_triggers:
   - "@fission-ai/openspec major or minor release"
-  - KB-ARCH-016 amended
+  - build-time plugin seam amended
   - src/platform spawnOwnedProcess signature change
 ---
 
@@ -35,7 +35,7 @@ It deliberately does **not**: install or update OpenSpec, edit any file itself, 
 changes, follow symbolic links, give agents or MCP clients access, or render raw HTML or remote
 images. The user-facing contract is the capability entry in
 [`src/contracts/plugins/openspec.ts`](../src/contracts/plugins/openspec.ts); the architecture it
-sits on is [KB-ARCH-016](../knowledge/architecture/decisions/plugin-seam.md).
+sits on is the build-time plugin seam.
 
 ## 2. How it works
 
@@ -171,7 +171,7 @@ slow folder read look the same from the outside (see Known debt).
 - **OpenSpec changes its folder layout or heading conventions** (for example, a new delta
   operation besides ADDED, MODIFIED, REMOVED, RENAMED). Update `parse.ts`, the
   `OPENSPEC_DELTA_OPERATIONS` enum and `DELTA_HEADINGS` together.
-- **KB-ARCH-016 changes** (ports, `plugin-call`, revisions, boundary rules).
+- **Plugin seam changes** (ports, `plugin-call`, revisions, boundary rules).
 - **`spawnOwnedProcess` or Windows shim handling changes** in `src/platform`; re-run
   `test/openspec-cli.test.ts` on Windows.
 - **Agent or MCP access is requested.** The capability is `human-only` today; adding agent
@@ -203,7 +203,6 @@ The real OpenSpec 1.14.2 was checked by hand only (COMPATIBILITY.md, Tier 2).
   and moved Project Tasks onto it (commit `dce45ce8`).
 - [#544](https://github.com/CodeManufactoryLLC/Code60/pull/544) feat(openspec): validate, archive and create with the openspec CLI (squashed into
   `dce45ce8`).
-- [KB-ARCH-016](../knowledge/architecture/decisions/plugin-seam.md): build-time plugin seam.
 
 ## 12. Retirement
 

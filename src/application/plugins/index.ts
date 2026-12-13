@@ -42,7 +42,7 @@ export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
   TASKS_MIGRATIONS,
   SPECS_MIGRATIONS,
   FACTORY_MIGRATIONS,
-  // Last: it reads and fills the tables of all three (KB-ARCH-019).
+  // Last: it reads and fills the tables of all three.
   PAIRING_MIGRATIONS,
 ];
 
@@ -119,7 +119,7 @@ export function preferenceSwitches(preferences: {
 }
 
 /**
- * Routes `plugin-call` to plugin hosts (KB-ARCH-016). Input is parsed with the method's bridge
+ * Routes `plugin-call` to plugin hosts. Input is parsed with the method's bridge
  * schema before a host sees it, and results are checked before they leave the backend.
  */
 export class HostPlugins {
@@ -169,8 +169,8 @@ export class HostPlugins {
       () => this.#builds,
     );
     this.#factory = factory;
-    // A task and its spec are made, moved and removed together whichever plugins are on
-    // (KB-ARCH-019); only stopping a build needs the Factory.
+    // A task and its spec are made, moved and removed together whichever plugins are on;
+    // only stopping a build needs the Factory.
     const pairs = new TaskSpecPairs(
       () => ports.storage(),
       { tasks: () => tasks.changed(), specs: () => specs.changed() },
@@ -252,7 +252,7 @@ export class HostPlugins {
   }
 
   /**
-   * A project chat's spec tool call (KB-ARCH-016 Specs). The chat names no project: `scope` is
+   * A project chat's spec tool call (Specs plugin). The chat names no project: `scope` is
    * the chat's own project and the database epoch it runs against.
    */
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {

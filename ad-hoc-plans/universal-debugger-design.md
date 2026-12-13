@@ -495,7 +495,7 @@ Respecting the boundaries in `ARCHITECTURE.md` and `test/boundaries.test.ts`:
 | `bridge` | `debugger.ts` | Typed `ApplicationClient` RPC |
 | `gateway` | routes, MCP broker | HTTP route and the three orchestration tools |
 | `renderer` | `debugger.tsx`, `debug-action.tsx`, `decision-inbox.tsx` | Debugger page, the shared Debug action, inline chat notices with Undo, the grant section of the workflow and job forms |
-| `platform` | none | OS behavior stays behind existing probes (`KB-ARCH-009`) |
+| `platform` | none | OS behavior stays behind existing probes |
 
 The C4 change is one component in `code60-gateway-components` and one runtime flow
 (`CON-3.1.2`).

@@ -52,7 +52,7 @@ export interface RecordStore {
   read(id: string): Promise<RunRecord>;
   readEvents(id: string): Promise<RunEvent[]>;
   /**
-   * Cursor read (KB-ARCH-013 section 2.6): the events after sequence number `after`, in order,
+   * Cursor read: the events after sequence number `after`, in order,
    * and the cursor to pass next time. `after: 0` reads from the start. An event saved without a
    * sequence number takes the one after its predecessor.
    */

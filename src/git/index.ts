@@ -84,7 +84,7 @@ export interface Git {
   /** Prunes stale worktree administrative metadata whose working tree directory is gone. */
   pruneWorktrees?(repoDir: string, expire: string, signal?: AbortSignal): Promise<void>;
   /**
-   * Staged workflows (KB-ARCH-017): commits every change in a worktree to the `code60/*` branch
+   * Staged workflows: commits every change in a worktree to the `code60/*` branch
    * checked out there. Resolves with the branch tip, which is unchanged when nothing differed.
    */
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;

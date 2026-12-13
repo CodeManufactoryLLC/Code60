@@ -56,7 +56,7 @@ const spec = (change: Partial<Spec> = {}): Spec =>
     ...change,
   });
 
-describe("running a spec's plan (KB-ARCH-017 section 2.8)", () => {
+describe("running a spec's plan", () => {
   it("turns an approved plan into workflow tasks in stages and lanes", () => {
     const workflow = specPlanWorkflow(spec());
     expect(workflow.name).toBe("CSV export");

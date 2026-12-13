@@ -31,7 +31,7 @@ export const workflowOriginSchema = z.discriminatedUnion("kind", [
     executionId: id,
     scheduledFor: z.iso.datetime().nullable(),
   }),
-  /** Started by a project's Factory for a task whose spec a person approved (KB-ARCH-019). */
+  /** Started by a project's Factory for a task whose spec a person approved. */
   z.strictObject({
     kind: z.literal("factory"),
     taskId: id,
@@ -50,7 +50,7 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
-  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  /** Who verifies and coordinates, and how many tasks run at once. */
   ...workflowRoleSettingsShape(providerIdSchema),
   /** The template and values the tasks came from; the backend decides `modified` at review. */
   template: workflowTemplateUseSchema.optional(),

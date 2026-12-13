@@ -1,6 +1,6 @@
 import { devTelemetry } from "../../platform/index.js";
 
-/** Subscribers to kernel events and notices (KB-ARCH-013 section 2.6). */
+/** Subscribers to kernel events and notices. */
 export interface Fanout<A extends unknown[]> {
   /** Adds a listener and returns the function that removes it. */
   add(listener: (...args: A) => unknown): () => void;

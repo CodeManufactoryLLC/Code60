@@ -265,7 +265,7 @@ describe("TaskSpecPairs", () => {
 });
 
 describe("pairTasksAndSpecs", () => {
-  /** A database from before KB-ARCH-019: no task has a spec, and the Factory linked some. */
+  /** A database from before every task had a spec: no task has a spec, and the Factory linked some. */
   function legacy() {
     const store = memoryStore(false);
     const specs = specStore(store);

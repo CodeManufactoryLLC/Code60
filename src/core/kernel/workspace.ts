@@ -45,7 +45,7 @@ export function checkWorkspaceRequest(
 }
 
 /**
- * K7: decides where a run works (KB-ARCH-013 section 2.2). Direct always uses the supplied
+ * K7: decides where a run works. Direct always uses the supplied
  * directory, even inside Git; `worktree` and `requireIsolation` never fall back to it. Nothing is
  * created here: `createWorktree` does that when the run starts.
  */

@@ -877,7 +877,7 @@ export interface ApplicationClient {
   deleteCommand(request: DeleteCommand, databaseEpoch?: number): Promise<boolean>;
   /** Settings → Plugins: turns a first-party plugin on or off for every database. */
   setPluginEnabled(request: import("./plugins/index.js").PluginEnabled): Promise<void>;
-  /** Calls method `method` of a first-party plugin (KB-ARCH-016). */
+  /** Calls method `method` of a first-party plugin. */
   pluginCall<
     P extends import("../contracts/index.js").PluginId,
     M extends import("./plugins/index.js").PluginMethodName<P>,

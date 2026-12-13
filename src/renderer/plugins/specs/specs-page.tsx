@@ -183,7 +183,7 @@ export function SpecsPage({
         : Promise.reject(new Error("Choose a spec")),
     "Could not read the spec.",
   );
-  // The spec's task (KB-ARCH-019), read again after any task write, such as the Factory's. Only
+  // The spec's task, read again after any task write, such as the Factory's. Only
   // a page that can act on the task reads it.
   const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
   const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
@@ -539,7 +539,7 @@ function usePlanRun(
   return state?.id === workflowId ? state.run : { state: "loading" };
 }
 
-/** What the Specs page can do with a spec's task (KB-ARCH-019), from the plugins that are on. */
+/** What the Specs page can do with a spec's task, from the plugins that are on. */
 export interface SpecWork {
   /** Add To Factory Queue; absent while the Factory plugin is off. */
   queue?(request: QueueFactoryTask): Promise<unknown>;
@@ -737,7 +737,7 @@ export function SpecView({
   busy: boolean;
   /** Absent where the plan cannot be run, such as a page with no Workflows page behind it. */
   run?: SpecRunControls | undefined;
-  /** The spec's task and what the page can do with it (KB-ARCH-019). */
+  /** The spec's task and what the page can do with it. */
   work?: SpecTaskControls | undefined;
   /** The page is shown; a hidden page closes the step's menu. */
   active?: boolean;

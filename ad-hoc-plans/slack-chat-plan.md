@@ -3,8 +3,6 @@
 Let a person use Code60 from Slack when they are away from the computer that runs
 it: talk to Relay and project chats, start and stop work, and answer approvals.
 
-The decision lives in `KB-ARCH-012`
-[ADR: Two-way Slack chat channel](../knowledge/architecture/decisions/slack-chat-channel.md).
 This plan sequences the work.
 
 No phase is authorized for implementation by this document. Each phase is its own
@@ -44,7 +42,7 @@ Goal: choose the library with evidence.
   scopes `chat:write`, `im:history`, `im:read` and `im:write`; event `message.im`;
   interactivity on. Request no other scope.
 - Outcome: Chat SDK, or `@slack/socket-mode` with `@slack/web-api`, behind the
-  `ChatChannel` port. Record the result in `KB-ARCH-012`.
+  `ChatChannel` port. Record the result in this plan.
 
 ## Phase 1: channel foundation and linking
 

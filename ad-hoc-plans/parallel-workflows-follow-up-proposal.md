@@ -5,9 +5,7 @@ section 8, and with the fixes of section 7. Part B is implemented, with the reco
 default of decision 5. Part C is implemented, with the recommended default of decision 4;
 section 3.3 says how its copies are placed.
 
-It builds on `KB-ARCH-017`
-([parallel-workflows.md](../knowledge/architecture/decisions/parallel-workflows.md)) and
-its plan ([parallel-workflows-plan.md](parallel-workflows-plan.md)), merged in
+It builds on the parallel workflows plan ([parallel-workflows-plan.md](parallel-workflows-plan.md)), merged in
 [CodeManufactoryLLC/Code60#574](https://github.com/CodeManufactoryLLC/Code60/pull/574).
 It changes none of their decisions and no `SEC-*`, `UX-*` or `TEST-*` stipulation.
 
@@ -33,7 +31,7 @@ Findings from the code on `main` at `e6333bc5`:
 | 3 | The drafting assistant drops stages. Its request carries tasks without placement and its prompt asks for name, instructions, verification and checks only. | `draft` in `workflowRequestSchema`; `utility.workflow-draft`; the known limit in the Phase 6 notes of the plan |
 | 4 | A template task cannot hold a stage or a lane, and its copies run in order. | `templateTaskSchema` and `repeat` in `src/contracts/workflow-templates.ts` |
 | 5 | The number of tasks at once is fixed at 4 for every workflow. No person and no caller can change it. | `maxParallel` in `WorkflowEngineOptions`; `src/application/workflows.ts` does not pass it |
-| 6 | Every workflow with stages gets a coordinator. A person cannot run one without it, though the engine can. | `coordinator: true` in `src/application/workflows.ts`; `KB-ARCH-017` section 2.6 |
+| 6 | Every workflow with stages gets a coordinator. A person cannot run one without it, though the engine can. | `coordinator: true` in `src/application/workflows.ts` |
 
 ## 3. Proposal
 
@@ -91,7 +89,7 @@ As built:
 
 - A different agent for one task, and a model chosen per role. Workflows cannot choose a
   model at all today.
-- One limit shared by every workflow and chat. `KB-ARCH-017` section 2.5 kept them apart.
+- One limit shared by every workflow and chat. The parallel workflows design kept them apart.
 - Any change to what the coordinator may do.
 
 ## 5. Phases
@@ -112,7 +110,7 @@ Each part is its own pull request and must pass `npm run check:pr`.
   provider; a record saved without `agents` runs as before; "Tasks at once" of 1 runs a
   stage one task at a time.
 - A test proves a workflow with stages and the coordinator off completes on the
-  defaults of `KB-ARCH-017` section 2.6.
+  coordinator defaults.
 - Contract tests prove every filled-in template either passes `workflowStageProblems` or
   is refused with an issue that names the parameter to correct.
 - Renderer tests cover the stage switch, each stage problem and a copied staged workflow.
@@ -125,13 +123,10 @@ Each part is its own pull request and must pass `npm run check:pr`.
 
 These were left out of date by #571 and #574. Part A can carry them.
 
-- `KB-ARCH-017` says `status: draft` and "proposed", though its six phases are merged.
 - `parallel-workflows-plan.md` says Phases 1 to 6 are "not yet merged".
 - The Workflows capability text still says "local SQLite state and private Git
   snapshots". Workflows are on run records and merge commits on their own branches.
 - `KB-REF-016` still describes a workflow as sequential tasks only.
-- `git-native-integration-plan.md` plans to use `KB-ARCH-017` for its own ADR. That
-  number is taken.
 
 ## 8. Open decisions
 

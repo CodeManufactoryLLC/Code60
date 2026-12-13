@@ -64,7 +64,7 @@ export function migrateLegacyAdapterCommand(
 export const OPENSPEC_TESTED_VERSION = "1.14.2";
 
 /**
- * Where Code Mode stands for one provider (`KB-ARCH-018`).
+ * Where Code Mode stands for one provider.
  * - `on`: the provider passed the Code Mode smoke run (`npm run test:code-mode:live -- --provider
  *   <id>`), so its chats and workers receive the script server in place of their connectors.
  * - `own`: the harness already puts every server behind a Code Mode of its own, so it keeps

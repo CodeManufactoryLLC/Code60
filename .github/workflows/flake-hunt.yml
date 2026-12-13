@@ -1,7 +1,7 @@
 name: Flake hunt
 # Not a required check. Runs the full unit suite in shuffled order, with no retries, so flakes
 # and order dependence surface before a pull request trips over them. The platform contract suite
-# (KB-ARCH-010, layer L1) is repeated the same way on Linux, macOS and Windows, so native flakes
+# (layer L1) is repeated the same way on Linux, macOS and Windows, so native flakes
 # are found away from pull requests.
 on:
   schedule:

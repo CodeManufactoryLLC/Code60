@@ -30,7 +30,7 @@ export interface FactoryBuildStart {
 }
 
 /**
- * The workflows a Factory builds with (KB-ARCH-019). The gateway provides it once the workflow
+ * The workflows a Factory builds with. The gateway provides it once the workflow
  * service exists; until then the Factory starts nothing.
  */
 export interface FactoryBuilds {

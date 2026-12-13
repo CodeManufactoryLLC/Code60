@@ -1,6 +1,6 @@
 # Code Mode Phase 0 Findings
 
-Status: complete, 2026-12-09. Evidence for [code-mode-plan.md](code-mode-plan.md) phase 0 and for the decision record [code-mode.md](../knowledge/architecture/decisions/code-mode.md) (`KB-ARCH-018`).
+Status: complete, 2026-12-09. Evidence for [code-mode-plan.md](code-mode-plan.md) phase 0.
 
 Environment for every measurement here: macOS on arm64, Node.js 24.22.0, `quickjs-wasi` 3.6.2 and `@earendil-works/pi-codemode` 1.8.0 as installed by this repository's lockfile. The spike scripts were throwaway and are not committed; phase 1 turns each case into a hermetic test.
 

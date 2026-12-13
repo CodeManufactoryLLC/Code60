@@ -29,7 +29,7 @@ When this plan is done, a person with a project open can:
 
 ### 3.1 A first-party plugin
 
-Readiness ships as plugin `readiness` through the build-time plugin seam (`KB-ARCH-016`), like OpenSpec:
+Readiness ships as plugin `readiness` through the build-time plugin seam, like OpenSpec:
 
 | Layer | Location | Holds |
 | --- | --- | --- |
@@ -122,12 +122,11 @@ The page cannot start workers itself. Like the Specs plugin's `SpecChat` port, t
 
 Each phase is one small pull request from `origin/main`, running `npm run check` before commit and `npm run check:pr` before push.
 
-### Phase 0: decision records
+### Phase 0: rules and reference
 
-- ADR "Readiness reports" (next free `KB-ARCH` number; `KB-ARCH-018` is now Code Mode) with the decisions in section 3.
 - `SECURITY.md` section 1.7 (section 6 of this plan), with the tests that will enforce each line listed as pending.
 - A reference page for the ORR criteria set version Code60 implements, under `knowledge/reference/`, within KB size limits.
-- Done when `npm run kb:check` passes and the ADR is accepted.
+- Done when `npm run kb:check` passes and the owner approves the rules.
 
 ### Phase 1: catalog and scoring
 

@@ -2,7 +2,7 @@ name: Windows tests
 # Not a required check. Runs the application test suite on Windows every night, away from pull
 # requests: the suite takes several times longer there, because every private-storage check runs
 # the host helper. A green run here is the evidence COMPATIBILITY.md asks for before Windows moves
-# up a support tier. The platform contract (KB-ARCH-010, layer L1) still gates pull requests in CI.
+# up a support tier. The platform contract (layer L1) still gates pull requests in CI.
 on:
   schedule:
     - cron: "23 6 * * *"

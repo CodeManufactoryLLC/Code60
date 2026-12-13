@@ -81,7 +81,7 @@ export function summarizeChecks(runs: readonly GithubCheckRun[], total: number):
 }
 
 /**
- * What Code60 does on GitHub, named for Code60 rather than for the API (KB-ARCH-015). Results
+ * What Code60 does on GitHub, named for Code60 rather than for the API. Results
  * are bounded Code60 shapes; failures are `GithubError`, except that a caller's cancellation
  * passes through. Only the adapter knows HTTP or the library behind it.
  */

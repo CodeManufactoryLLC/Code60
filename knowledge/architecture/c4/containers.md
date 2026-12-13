@@ -15,7 +15,6 @@ related:
   - KB-ARCH-001
   - KB-ARCH-003
   - KB-ARCH-004
-  - KB-ARCH-008
 tags:
   - c4
   - architecture
@@ -49,7 +48,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | --- | --- | --- |
 | **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks) + JSON chats, plans, reviews, checkpoints, RAG index. |
 | **Memory Database** | `$XDG_STATE_HOME/code60/memory/memory.sqlite` | SQLite `user_version = 2` (FTS5 + 768-dim vector blobs). |
-| **Operational Stores** | `$XDG_STATE_HOME/code60/{workflows/engine/runs/,usage/usage.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns), workflow run records (parent and child `run.json` plus `events.jsonl`, `KB-ARCH-013`; an older `workflows.sqlite` is imported once) and private CAS JSON. |
+| **Operational Stores** | `$XDG_STATE_HOME/code60/{workflows/engine/runs/,usage/usage.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns), workflow run records (parent and child `run.json` plus `events.jsonl`; an older `workflows.sqlite` is imported once) and private CAS JSON. |
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap, `SEC-3.2.1`). |
 | **Config, MCP & Install State** | `$XDG_CONFIG_HOME/code60/{config.json,mcp.json}`, `<project>/.code60/mcp.json`, `$XDG_STATE_HOME/code60/{gateway,mcp-*}/`, `$XDG_DATA_HOME/code60/{activations,providers}/` | Guarded atomic JSON, transactional journals/backups, service metadata, and versioned activations. |
 | **Offline Embedding Model** | `models/jinaai/jina-embeddings-v2-base-code` | Bundled read-only INT8 ONNX model (`allowRemoteModels = false`). |

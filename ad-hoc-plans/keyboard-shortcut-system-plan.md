@@ -8,7 +8,7 @@ decisions (section 9) use their recommended defaults until the owner decides oth
 Where the build differs from the plan below:
 
 - **Phase 4 is blocked.** `src/shell/AGENTS.md` says the shell adds no IPC channels, preload
-  script or second control path, and `KB-ARCH-008` keeps the window without a bridge to the
+  script or second control path, and the desktop shell design keeps the window without a bridge to the
   shell (`SEC-1.6.2`). Native menu accelerators need such a bridge, so they wait for an owner
   decision to amend those rules. Section 5.5 is unchanged so the design is ready then.
 - **Storage.** The keymap is saved under a `keybindings` key in `desktop.json` through

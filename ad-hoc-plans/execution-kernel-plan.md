@@ -3,8 +3,6 @@
 Give Code60 one execution kernel in `src/core` that every agent session runs on:
 chats, Relay, scheduled jobs, workflows, one-shot helpers and future channels.
 
-The decision lives in `KB-ARCH-013`
-[ADR: Execution kernel in src/core](../knowledge/architecture/decisions/execution-kernel.md).
 This plan sequences the work.
 
 Phases 0 to 3 were authorized on 2026-12-04 and Phases 4 to 8 on 2026-12-07. Each phase

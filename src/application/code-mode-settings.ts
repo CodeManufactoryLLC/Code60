@@ -8,7 +8,7 @@ import type { DesktopPreferences } from "./preferences.js";
 /**
  * Settings → Providers: the providers a person turned Code Mode off for, saved in desktop
  * preferences. A change applies to sessions that start after it; a session keeps what it was
- * given when it started (`KB-ARCH-018`).
+ * given when it started.
  */
 export class CodeModeSettings {
   private off: CodeModeOff = {};

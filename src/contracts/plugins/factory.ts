@@ -10,7 +10,7 @@ import {
 z.config({ jitless: true });
 
 /**
- * The Factory (KB-ARCH-019): one per project, off until a person turns it on. These task statuses
+ * The Factory: one per project, off until a person turns it on. These task statuses
  * are its own: a person puts a task in Queued with Add To Factory Queue, and only the Factory moves
  * it on from there. Needs attention also holds a manual run that did not complete.
  */

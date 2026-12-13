@@ -238,7 +238,7 @@ export const WORKFLOW_VERDICT_REPAIR =
   "Your verdict could not be parsed. Return the specified JSON verdict and evidence.";
 
 /**
- * Hardcoded instructions for a workflow coordinator turn (KB-ARCH-017 section 2.6). The data that
+ * Hardcoded instructions for a workflow coordinator turn. The data that
  * follows names one decision point; the coordinator answers that point only.
  */
 export const WORKFLOW_COORDINATOR_INSTRUCTIONS = [

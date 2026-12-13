@@ -198,7 +198,7 @@ export async function createOrchestrator(
     warned.add(message);
     warnings.publish(message);
   };
-  // Subscribers never change execution: a failing one is reported once and skipped (KB-ARCH-013).
+  // Subscribers never change execution: a failing one is reported once and skipped.
   const subscriberFailed = () => warn("An event subscriber failed.");
   const events = createFanout<[RunEvent, EventDelivery]>(subscriberFailed);
   const changes = createFanout<[]>(subscriberFailed);

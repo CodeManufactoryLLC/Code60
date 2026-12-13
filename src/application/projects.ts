@@ -59,7 +59,7 @@ export interface ProjectDatabase {
   command(name: string): Command | undefined;
   saveCommand(command: Command): void;
   deleteCommand(id: string): void;
-  /** The database as first-party plugins see it, for their own tables (KB-ARCH-016). */
+  /** The database as first-party plugins see it, for their own tables. */
   pluginStore(): PluginStore;
   close(): void;
 }
@@ -171,7 +171,7 @@ function prepare(db: DatabaseSync, path: string): void {
     }
   } else if (schema !== SCHEMA)
     throw new Error(`${path} has an unsupported Code60 database format`);
-  // A current core schema can still have plugin tables that are behind (KB-ARCH-016).
+  // A current core schema can still have plugin tables that are behind.
   const store = sqliteStore(db);
   if (pluginsBehind(store, PLUGIN_MIGRATIONS))
     store.transaction(() => migratePlugins(store, PLUGIN_MIGRATIONS));

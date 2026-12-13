@@ -1,4 +1,4 @@
-/** Kept for existing imports; session resources live in the execution kernel (KB-ARCH-013). */
+/** Kept for existing imports; session resources live in the execution kernel. */
 export {
   type ScriptCallReport,
   type SessionResourceControls,

@@ -37,7 +37,7 @@ const RUN_ENDED: Partial<Record<FactoryBuildState, ProjectTaskStatus>> = {
 
 /**
  * Human-only per-project tasks in the connected database, keyed by project path. Every task has
- * one spec (KB-ARCH-019): `pairs` makes and removes them together.
+ * one spec: `pairs` makes and removes them together.
  */
 export class HostProjectTasks {
   constructor(

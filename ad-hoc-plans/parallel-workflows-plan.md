@@ -3,8 +3,6 @@
 Let the workflow engine run the tasks of one stage at the same time, with one worktree per
 lane and an engine-owned coordinator agent, so an approved spec plan can run as a workflow.
 
-The decision lives in `KB-ARCH-017`
-[ADR: Parallel Workflows with a Coordinator Role](../knowledge/architecture/decisions/parallel-workflows.md).
 This plan sequences the work.
 
 The owner said "implement the plan" on 2026-12-07. Each phase is its own pull request or
@@ -83,7 +81,7 @@ Every phase before Phase 4 keeps running one task at a time, so each can ship al
 
 - Move the `maxParallel` queue from `orchestrator.ts` into `src/core/kernel` (K6), behind
   the same behavior for chats.
-- Update `KB-ARCH-013` section 2.2 wording only if the kernel surface changes.
+- Update the kernel docs only if the kernel surface changes.
 - Done when: orchestrator tests pass unchanged against the kernel queue.
 - Implemented as `createAdmission` in `src/core/kernel/admission.ts`. Finding: the
   orchestrator's limit is per `prepareRuns` call, not one limit for the whole app, and that

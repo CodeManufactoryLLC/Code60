@@ -9,7 +9,7 @@ const SOURCE_FILE = /\.(?:[cm]?ts|tsx|mjs)$/;
 const TEST_FILE = /\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/;
 
 /**
- * OS-specific constructs that belong behind the host platform port (KB-ARCH-009). Each is held to
+ * OS-specific constructs that belong behind the host platform port. Each is held to
  * a shrinking baseline outside src/platform; the advice names the port member to use instead.
  */
 export const RULES = {

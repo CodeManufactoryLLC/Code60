@@ -11,10 +11,10 @@ import type { PluginMigrations, PluginStore } from "../store.js";
 /**
  * Version 1 is the table Project Tasks created as core schema 7, so upgrades keep every task.
  * Version 2 rebuilds it without the fixed-status check and with tags (a JSON array), and adds
- * per-project columns. Version 3 fixes every board to the Factory's columns (KB-ARCH-019): tasks of
+ * per-project columns. Version 3 fixes every board to the Factory's columns: tasks of
  * any other column go to Backlog, after its own tasks and in their old board order, and the saved
  * columns go away. A moved task gets a new revision, so an edit made before the move is refused.
- * Version 4 gives every task a spec (KB-ARCH-019): it adds the link, merges Backlog and the
+ * Version 4 gives every task a spec: it adds the link, merges Backlog and the
  * Factory's Spec column into Spec, and cuts names to a spec title's length. `PAIRING_MIGRATIONS`
  * then fills in the links, once every plugin's tables exist.
  */

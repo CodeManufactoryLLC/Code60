@@ -4,12 +4,12 @@ Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser applicati
 
 ## Accepted Direction: Electron Desktop Apps
 
-Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The decision is recorded in four ADRs under [knowledge/architecture/decisions/INDEX.md](knowledge/architecture/decisions/INDEX.md), and the work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
+Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
 
-- [`KB-ARCH-008`](knowledge/architecture/decisions/desktop/electron-shell.md): Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
-- [`KB-ARCH-009`](knowledge/architecture/decisions/desktop/host-platform-port.md): all OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
-- [`KB-ARCH-010`](knowledge/architecture/decisions/desktop/cross-platform-ci.md): pull requests stay gated on Linux; other operating systems run a small contract layer.
-- [`KB-ARCH-011`](knowledge/architecture/decisions/desktop/desktop-distribution.md): five desktop targets; the Docker image, CLI installer and login services are retired.
+- Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
+- All OS-native behavior sits behind one `HostPlatform` port in `src/platform`.
+- Pull requests stay gated on Linux; other operating systems run a small contract layer.
+- Five desktop targets; the Docker image, CLI installer and login services are retired.
 
 The platform port and the shell are implemented for macOS, Linux and Windows, with unsigned packages for all five targets and an update mechanism that stays off until packages are signed; release signing and the retirement of the Docker image are not done. The C4 model and the module table describe the code as it is, and each is amended in the pull request that changes the code it describes (`CON-3.1.2`).
 
@@ -27,7 +27,7 @@ Code60's canonical architecture is modeled in modular Structurizr DSL at [archit
 
 ## Module Boundaries (`src/`)
 
-All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` (`KB-ARCH-013`) may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`. First-party plugins (`KB-ARCH-016`) follow the same pattern: hosts in `src/application/plugins/` import only `bridge`, `platform` and themselves, and views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `src/renderer/kit.ts`:
+All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts](test/boundaries.test.ts) (cross-module imports must use `../<module>/index.js`; `renderer`, `bridge`, and `contracts` cannot import `node:*`; only `shell` may import `electron`). Inside `core`, the execution kernel `src/core/kernel/` may import only `agents`, `git`, `contracts`, `platform` and other kernel files, and the rest of `core` reaches it only through `core/kernel/index.js`. First-party plugins follow the same pattern: hosts in `src/application/plugins/` import only `bridge`, `platform` and themselves, and views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `src/renderer/kit.ts`:
 
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |

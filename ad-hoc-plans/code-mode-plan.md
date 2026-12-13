@@ -1,6 +1,6 @@
 # Code Mode Plan
 
-Status: phase 0 complete, 2026-12-09; see [code-mode-phase-0-findings.md](code-mode-phase-0-findings.md) and the decision record [code-mode.md](../knowledge/architecture/decisions/code-mode.md) (`KB-ARCH-018`). Phase 1 not started.
+Status: phase 0 complete, 2026-12-09; see [code-mode-phase-0-findings.md](code-mode-phase-0-findings.md). Phase 1 not started.
 
 Decided by the owner on 2026-12-08:
 
@@ -45,7 +45,7 @@ Code Mode is one more exposed server on that path. The broker, the adapter and `
 
 The adapter stays a fixed relay. The script runs in a sandbox owned by the application layer, which already holds the session's connector clients.
 
-Engine, confirmed by the phase 0 spike: QuickJS compiled to WebAssembly, one worker thread and one VM per call. Reasons: no native build (matters for the Electron packaging in `KB-ARCH-008` to `KB-ARCH-014`), the same behavior on macOS, Linux and Windows, and hard memory and time limits. The script gets no filesystem, network, process, timers or module loading. Its only capability is `tools.*`, and each call crosses to the host as a message.
+Engine, confirmed by the phase 0 spike: QuickJS compiled to WebAssembly, one worker thread and one VM per call. Reasons: no native build (matters for the Electron packaging), the same behavior on macOS, Linux and Windows, and hard memory and time limits. The script gets no filesystem, network, process, timers or module loading. Its only capability is `tools.*`, and each call crosses to the host as a message.
 
 The sandbox is not written from scratch. `@earendil-works/pi-codemode` already ships with the built-in agent and provides the worker, the limits and the TypeScript declaration renderer. Code60 uses it behind its own small port and adds a call budget, a memory limit and the turn deadline.
 
@@ -124,7 +124,7 @@ Each phase is one or more small pull requests.
 
 | Phase | Delivers | Done when |
 | --- | --- | --- |
-| 0. Decisions (done) | Sandbox spike, OpenCode and built-in agent findings, decision record `KB-ARCH-018` | Decision record accepted by the owner: `KB-ARCH-018` status flipped from `draft` to `active` and `npm run kb:index` rerun, before the phase 1 pull request merges |
+| 0. Decisions (done) | Sandbox spike, OpenCode and built-in agent findings | Findings accepted by the owner before the phase 1 pull request merges |
 | 1. Core, no sessions | Contracts, the sandbox port over `pi-codemode` with limits, call budget and cancellation | Hermetic tests with fake tools cover success, throw, timeout, memory limit, cancel, call log, truncation, and no state shared between two calls |
 | 2. Wiring, read-only | `code60_code` exposed to sessions behind the experiment switch, with codebase search only; nested events | A scripted ACP fake calls `search` then `execute`; one manual smoke per harness |
 | 3. Connectors | Managed connectors under `tools.*`, `execute` approval carrying the script, replay rules, direct servers withheld | Approve, deny and revoke tests for `execute`; partial-failure test; connector reconnect still works |

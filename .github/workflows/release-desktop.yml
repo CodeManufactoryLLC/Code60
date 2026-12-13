@@ -1,5 +1,5 @@
 name: Release desktop packages (dry run)
-# Layer L3 of KB-ARCH-010 for Windows, as a dry run. It compiles nothing and publishes nothing: it
+# Layer L3 of the cross-platform CI for Windows, as a dry run. It compiles nothing and publishes nothing: it
 # takes the package trees an accepted Desktop packages run built and tested, checks them against
 # what that run recorded, signs them, wraps them in installers, and checks every signature.
 #

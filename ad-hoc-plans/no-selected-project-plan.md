@@ -4,8 +4,6 @@ Give every known project equal footing: no selected project, no open/recent spli
 runtimes loaded on demand, view state in the browser, and pages that list all projects
 with a filter.
 
-The decision lives in `KB-ARCH-020`
-[ADR: No Selected Project](../knowledge/architecture/decisions/no-selected-project.md).
 This plan sequences the work. Tracking issue: [#618](https://github.com/CodeManufactoryLLC/Code60/issues/618).
 
 Authorized on 2026-12-10. Each phase is its own pull request or short series, branches
@@ -24,7 +22,7 @@ Remaining:
 
 - The GitHub page, project-scoped MCP configuration, the health check and the Episodic
   Memory page still reach only loaded projects, and say "open project" for them. The
-  `SEC-4.5.6` and `SEC-4.5.8` amendments in `KB-ARCH-020` section 2.7 wait for that change;
+  `SEC-4.5.6` and `SEC-4.5.8` amendments wait for that change;
   `SECURITY.md` describes today's behavior.
 - The Configurations page was not changed; its table has no project column.
 - Controls that add a folder still say "Open Project". Commands list stored projects as
@@ -54,8 +52,7 @@ Remaining:
 
 ## P0: decision and docs
 
-- Move the four desktop ADRs into `decisions/desktop/` so the folder stays within
-  `CON-2.1.2`; add `KB-ARCH-020` and this plan.
+- Add this plan.
 
 ## P1a: pin a spec's workflow to its project (#613)
 
