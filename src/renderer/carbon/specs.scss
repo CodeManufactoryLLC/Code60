@@ -1137,3 +1137,87 @@ $chat-width: min(30rem, 45vw);
     border-inline-start: 3px solid var(--cds-support-warning);
   }
 }
+
+// An open spec: its line of stages and its facts, then its tabs. The page is the one scroll.
+@layer carbon-app {
+  .spec-standing {
+    display: grid;
+    gap: space.$spacing-05;
+    margin-block-end: space.$spacing-05;
+  }
+
+  .spec-line {
+    margin: 0;
+  }
+
+  .spec-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03 space.$spacing-07;
+    margin: 0;
+
+    dt {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+    }
+
+    dd {
+      margin: space.$spacing-01 0 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .spec-tab-panel {
+    padding: space.$spacing-05 0 0;
+  }
+
+  .spec-pull-request,
+  .spec-activity,
+  .spec-build {
+    display: grid;
+    gap: space.$spacing-04;
+    max-width: 48rem;
+
+    p {
+      margin: 0;
+    }
+
+    h3 {
+      @include type.type-style('heading-02');
+      margin: space.$spacing-03 0 space.$spacing-02;
+    }
+  }
+
+  .spec-build {
+    max-width: none;
+  }
+
+  .spec-findings {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .spec-attention {
+    padding: space.$spacing-05;
+    border-inline-start: 3px solid var(--cds-support-error);
+    background: var(--cds-layer-01);
+  }
+
+  .spec-timeline {
+    display: grid;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    time {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+      margin-inline-end: space.$spacing-03;
+    }
+
+    li[data-failed] {
+      color: var(--cds-text-error);
+    }
+  }
+}
