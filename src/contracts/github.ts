@@ -47,7 +47,12 @@ export type GithubProblem =
   | "network"
   | "invalid-response"
   /** GitHub refused a write because of the item's state, such as a pull request it cannot merge. */
-  | "conflict";
+  | "conflict"
+  /**
+   * GitHub refused a change made through a GitHub App sign-in, and the Code60 GitHub App is not
+   * installed on the repository. Reads of a public repository work without it; changes do not.
+   */
+  | "app-not-installed";
 
 export interface GithubAccount {
   login: string;
@@ -94,6 +99,9 @@ export const GITHUB_APP: { clientId: string; slug: string } | null = {
   clientId: "Iv23liADXurbv05usY9O",
   slug: "code60-github-plugin",
 };
+/** Where the user picks the repositories the Code60 GitHub App, and so Code60, can change. */
+export const githubAppInstallUrl = (slug: string): string =>
+  `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
 /** Where the user enters a sign-in code. Fixed: never a URL from a GitHub response. */
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 

@@ -697,6 +697,13 @@ it("says what each change did, might have done, or why GitHub refused it", () =>
     kind: "error",
     text: "Could not merge pull request #42: GitHub refused this change in the item's current state",
   });
+  expect(
+    githubWriteNotice(merge, { done: false, problem: "app-not-installed", uncertain: false }),
+  ).toEqual({
+    kind: "error",
+    text: "Could not merge pull request #42: The Code60 GitHub App is not installed on this repository",
+    install: true,
+  });
 });
 
 it("writes through the shown repository's project, then reads the list again", async () => {

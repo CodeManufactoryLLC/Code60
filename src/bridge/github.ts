@@ -27,6 +27,7 @@ export {
   GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
+  githubAppInstallUrl,
   githubFactoryPullSchema,
   isGithubTool,
   isGithubWriteTool,

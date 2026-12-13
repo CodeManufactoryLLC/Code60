@@ -1,13 +1,15 @@
-import type {
-  GithubAccount,
-  GithubChecks,
-  GithubFactoryPull,
-  GithubFactoryPullState,
-  GithubIssue,
-  GithubProblem,
-  GithubPullRequest,
-  GithubRepository,
-  GithubWrite,
+import {
+  GITHUB_APP,
+  type GithubAccount,
+  type GithubChecks,
+  type GithubFactoryPull,
+  type GithubFactoryPullState,
+  type GithubIssue,
+  type GithubProblem,
+  type GithubPullRequest,
+  type GithubRepository,
+  type GithubWrite,
+  githubAppInstallUrl,
 } from "../bridge/index.js";
 
 const MESSAGES: Record<GithubProblem, string> = {
@@ -18,6 +20,9 @@ const MESSAGES: Record<GithubProblem, string> = {
   network: "Could not reach GitHub.",
   "invalid-response": "GitHub sent an unexpected response.",
   conflict: "GitHub refused this change in the item's current state.",
+  "app-not-installed": GITHUB_APP
+    ? `The Code60 GitHub App is not installed on this repository, so Code60 cannot change it. Install it at ${githubAppInstallUrl(GITHUB_APP.slug)}, then try again.`
+    : "The Code60 GitHub App is not installed on this repository, so Code60 cannot change it. Install it on GitHub, then try again.",
 };
 
 /**
@@ -166,6 +171,11 @@ export interface GithubPort {
    * Code60 sends (SEC-4.5.4), sent once and never retried.
    */
   enqueue(token: string, pullId: string, head: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Whether the Code60 GitHub App is installed on `repository` for the signed-in user: a fixed
+   * REST read of the user's installations. Only meaningful for a GitHub App sign-in.
+   */
+  appInstalled(token: string, repository: GithubRepository, signal?: AbortSignal): Promise<boolean>;
   /** Drop every answer remembered for conditional requests, as when the token changes. */
   forget(): void;
 }

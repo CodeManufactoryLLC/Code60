@@ -31,6 +31,7 @@ import {
   type GithubPullRequest,
   type GithubRepository,
   type GithubWrite,
+  githubAppInstallUrl,
 } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { DropdownMenu } from "./carbon/dropdown-menu.js";
@@ -113,9 +114,9 @@ const tokenKindText = {
   app: "GitHub sign-in",
   other: undefined,
 };
-/** Where the user picks the repositories the Code60 GitHub App, and so Code60, can reach. */
-export const githubAppInstallUrl = (slug: string) =>
-  `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
+
+export { githubAppInstallUrl };
+
 const signInFailedText = {
   denied: "GitHub sign-in was cancelled on GitHub",
   expired: "The sign-in code expired before it was entered",
@@ -741,6 +742,7 @@ function Repository({
   const target = targets.find((entry) => githubRepositoryKey(entry.repository) === view.selected);
   const repository = target?.repository ?? overview?.repository ?? null;
   const status = overview ? overviewText[overview.state] : undefined;
+  const app = typeof view.connection === "object" ? view.connection.app : undefined;
   return (
     <div className="github-repository">
       {view.listError && (
@@ -823,6 +825,14 @@ function Repository({
           hideCloseButton={!onDismissNotice}
           onCloseButtonClick={() => onDismissNotice?.()}
         />
+      )}
+      {notice && view.writeNotice?.install && app && (
+        <p className="github-token-help">
+          <a href={githubAppInstallUrl(app.slug)} {...external}>
+            Install the Code60 app on this repository
+          </a>
+          , then try again.
+        </p>
       )}
       {overview?.state === "ready" && overview.repository && (
         <RepositoryLists
