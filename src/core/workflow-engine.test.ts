@@ -585,6 +585,67 @@ describe("WorkflowEngine", () => {
     expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
   });
 
+  it("has the agent decide its own question when nobody attends the workflow (SEC-2.3.3)", async () => {
+    const prompts: string[] = [];
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      prompts.push(prompt);
+      const text = !prompt.startsWith("Implement")
+        ? { kind: "verdict", decision: "accept", reason: "ok" }
+        : prompt.includes("No person is available")
+          ? { kind: "result", summary: "chose the narrower option" }
+          : { kind: "question", question: "Should I also edit the files T4 owns?" };
+      emit({ type: "message", text: JSON.stringify(text) });
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "question-unattended",
+      unattended: true,
+      tasks: [{ name: "Unattended task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    const kinds = (await engine.events(run.runId, 0)).map((e) => e.kind);
+    expect(kinds).not.toContain("needs_input");
+    expect(kinds).toContain("unattended_decision");
+    expect(
+      prompts.some(
+        (prompt) =>
+          prompt.startsWith("Implement") &&
+          prompt.includes("Decision: Should I also edit the files T4 owns?"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails a task whose agent keeps asking when nobody attends the workflow", async () => {
+    let asked = 0;
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      if (prompt.startsWith("Implement")) asked++;
+      emit({ type: "message", text: JSON.stringify({ kind: "question", question: "Which?" }) });
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "question-unattended-loop",
+      unattended: true,
+      repairs: 0,
+      retries: 0,
+      tasks: [{ name: "Unattended task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+    expect(engine.status(run.runId).reason).toContain("kept asking questions");
+    // The first question and the three it was told to decide itself.
+    expect(asked).toBe(4);
+    expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
+  });
+
   describe("on run records", () => {
     const reply = (emit: TurnContext["emit"], prompt: string, summary = "ok") =>
       emit({
@@ -1629,6 +1690,54 @@ describe("WorkflowEngine", () => {
                 worker(prompt) && prompt.includes("Coordinator answer: Blue, as the design says."),
             ),
           ).toBe(true);
+        });
+
+        it("has the agent decide a question the coordinator escalates when nobody attends", async () => {
+          const prompts: string[] = [];
+          const points: string[] = [];
+          const { agents } = team(
+            {},
+            ({ prompt, emit }) => {
+              prompts.push(prompt);
+              if (!worker(prompt) || prompt.includes("No person is available")) return;
+              say(emit, { kind: "question", question: "Which color?" });
+              return true;
+            },
+            points,
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("unattended-question", [task("T1", 1, "Lane A")], { unattended: true }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(points).toContain("question");
+          expect(kindsOf(run.runId)).toContain("unattended_decision");
+          expect(kindsOf(run.runId)).not.toContain("needs_input");
+        });
+
+        it("fails a stage whose check still fails when nobody attends", async () => {
+          const { agents } = team({
+            stage_barrier: () => ({
+              kind: "stage",
+              decision: "repair",
+              task: "T1",
+              reason: "The merged tests fail.",
+            }),
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("unattended-barrier", [task("T1", 1, "Lane A")], {
+              unattended: true,
+              repairs: 0,
+            }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+          await engine.close();
+          expect(engine.status(run.runId).reason).toBe(
+            "The coordinator's check of stage 1 still fails: The merged tests fail.",
+          );
+          expect(kindsOf(run.runId)).not.toContain("needs_input");
         });
 
         it("leaves a permission to the person and never asks the coordinator about it", async () => {

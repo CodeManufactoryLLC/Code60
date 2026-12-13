@@ -233,6 +233,14 @@ export const WORKFLOW_VERIFIER_INSTRUCTIONS =
 export const WORKFLOW_QUESTION_SUFFIX =
   'Only for a genuine decision about intent or scope, end with {"kind":"question","question":"decision needed"}.';
 
+/**
+ * Sent in the asking agent's next turn when nobody attends the workflow (a Factory build) and the
+ * coordinator did not settle the question: the agent decides, so the run never waits for a person.
+ */
+export function renderWorkflowUnattendedDecision(question: string): string {
+  return `Decision: ${question}\nNo person is available to answer during this run. Decide it yourself: choose the option that keeps closest to the task's instructions and does the least beyond them, continue, and say what you chose and why in your final summary. Do not ask this again.`;
+}
+
 /** Sent as `feedback` in the next verifier turn when its verdict could not be parsed. */
 export const WORKFLOW_VERDICT_REPAIR =
   "Your verdict could not be parsed. Return the specified JSON verdict and evidence.";
