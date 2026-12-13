@@ -1,5 +1,5 @@
 import { IconButton, Tag, Tile } from "@carbon/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AllFactories, FactorySettings, Snapshot } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
@@ -103,6 +103,7 @@ export function FactoryPage({
   snapshot,
   onOpenProject,
   onOpenSpec,
+  onOpenWorkflow,
   active = true,
 }: {
   api: FactoryApi;
@@ -111,6 +112,8 @@ export function FactoryPage({
   onOpenProject(): void;
   /** Opens a spec of the project on the Specs page; absent while the Specs plugin is off. */
   onOpenSpec?: ((projectId: string, specId: string) => void) | undefined;
+  /** Opens a workflow run on the Workflows page. */
+  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether the page is in front. Leaving it closes an open Factory, so it opens on the cards. */
   active?: boolean;
 }) {
@@ -120,6 +123,10 @@ export function FactoryPage({
   const [factoryRead, setFactoryRead] = useState<FactoryRead>({ state: "loading" });
   const [tasksRead, setTasksRead] = useState<FactoryTasksRead>({ state: "loading" });
   const [busy, setBusy] = useState(false);
+  // Set while a spec's workflow is checked before it opens, so its buttons wait.
+  const [opening, setOpening] = useState(false);
+  // Why the last Open Workflow did not open, shown on the Specs tab.
+  const [workflowError, setWorkflowError] = useState<string>();
   // A change on this page raises it, so the cards read every Factory again.
   const [changes, setChanges] = useState(0);
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
@@ -163,6 +170,17 @@ export function FactoryPage({
   const open = (card: FactoryCard, tab: FactoryDetailTab = "specs") =>
     setDetail({ cardId: card.id, tab });
   const openCard = detail && cards.find((card) => card.id === detail.cardId);
+  // Counts each Factory shown, so a check that ends after it closed or changed does nothing.
+  const visit = useRef(0);
+  // Whether a check is running, so a second click before the buttons disable does nothing.
+  const checking = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another Factory, or none, starts clear.
+  useEffect(() => {
+    visit.current += 1;
+    checking.current = false;
+    setOpening(false);
+    setWorkflowError(undefined);
+  }, [detail?.cardId]);
   const detailTarget = openCard ? identity(openCard.id) : undefined;
   // Raised to read the open Factory again when it had not checked its queues yet, so the
   // countdown to its next pull can start.
@@ -240,6 +258,32 @@ export function FactoryPage({
       )
       .finally(() => setBusy(false));
   };
+  /** Opens a spec's workflow once it is known to exist; nothing here writes. */
+  const openWorkflow = async (workflowId: string) => {
+    if (!onOpenWorkflow || checking.current) return;
+    const mine = visit.current;
+    checking.current = true;
+    setWorkflowError(undefined);
+    setOpening(true);
+    try {
+      const record = await api.readWorkflow(workflowId);
+      if (visit.current !== mine) return;
+      if (record) onOpenWorkflow(workflowId);
+      else
+        setWorkflowError(
+          "Could not find this spec's workflow. It may have been removed after its task finished.",
+        );
+    } catch (cause) {
+      if (visit.current === mine)
+        setWorkflowError(`Could not open the workflow. ${errorMessage(cause, "Try again.")}`);
+    } finally {
+      // A check from an earlier visit leaves the buttons to the visit that cleared it.
+      if (visit.current === mine) {
+        checking.current = false;
+        setOpening(false);
+      }
+    }
+  };
   const create = (projectId: string, settings: FactorySettings) => {
     const target = identity(projectId);
     if (!target) return;
@@ -283,9 +327,15 @@ export function FactoryPage({
         tab={detail?.tab ?? "specs"}
         busy={busy}
         error={detail?.error}
-        onTab={(tab) => setDetail((current) => (current ? { ...current, tab } : current))}
+        onTab={(tab) => {
+          setWorkflowError(undefined);
+          setDetail((current) => (current ? { ...current, tab } : current));
+        }}
         onSave={save}
         onOpenSpec={onOpenSpec && ((specId) => onOpenSpec(openCard.id, specId))}
+        onOpenWorkflow={onOpenWorkflow && ((workflowId) => void openWorkflow(workflowId))}
+        opening={opening}
+        workflowError={workflowError}
       />
     );
   return (
