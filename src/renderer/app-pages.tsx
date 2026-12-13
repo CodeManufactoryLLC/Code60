@@ -669,6 +669,7 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           onOpenProject={() => void openProjectFolder()}
           active={!splash && tabs.active === "factory"}
+          onOpenWorkflow={onOpenWorkflow}
           onOpenSpec={
             snapshot.plugins?.specs
               ? (project, specId) => {
