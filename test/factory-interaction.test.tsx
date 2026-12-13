@@ -44,6 +44,7 @@ import {
   factoryNextPull,
   factoryStages,
   nextPullText,
+  OPEN_WORKFLOW_UNAVAILABLE,
 } from "../src/renderer/plugins/factory/factory-model.js";
 import { FactoryCardView, FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
@@ -785,6 +786,122 @@ describe("Factory settings dialog", () => {
       "Could not read the project's tasks. Tasks is off.",
     );
     expect(reading.some((node) => node.type === FactoryFlow)).toBe(false);
+  });
+
+  it("offers Open Workflow in every spec row, saying why while it cannot", () => {
+    const statuses = [
+      "spec",
+      "factory-queued",
+      "factory-building",
+      "factory-review",
+      "factory-deploying",
+      "factory-attention",
+      "done",
+    ];
+    const id = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
+    const tasks = statuses.map((status, n) => ({
+      id: id(n),
+      specId: `00000000-0000-4000-8000-00000000030${n}`,
+      name: `Task ${n}`,
+      status,
+      tags: [],
+      position: n,
+      revision: 1,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    })) as unknown as ProjectTask[];
+    // Every task has an item with a workflow, except the one needing attention.
+    const factory: Factory = {
+      ...on,
+      items: tasks.map((entry, n) => ({
+        taskId: entry.id,
+        specId: entry.specId,
+        ...(entry.status === "factory-attention" ? {} : { workflowId: `workflow-${n}` }),
+      })),
+    };
+    const stages = factoryStages(tasks, factory);
+    expect(stages.every((stage) => stage.specs.length === 1)).toBe(true);
+    const rowsOf = (stage: FactoryStage, props: Record<string, unknown>) =>
+      elements(FactoryStageCard({ stage, ...props }))
+        .filter((node) => node.type === "details")
+        .map((row) => elements(row.props.children));
+
+    // Every row in every stage has the button, with and without Open in spec editor, next to it.
+    for (const stage of stages) {
+      for (const props of [{ onOpenSpec: vi.fn() }, {}]) {
+        for (const row of rowsOf(stage, { ...props, onOpenWorkflow: vi.fn() })) {
+          const actions = row.find((node) => node.props.className === "factory-spec-row-actions");
+          const inside = elements(actions?.props.children);
+          expect(button(inside, "Open Workflow"), stage.id).toBeDefined();
+          expect(button(inside, "Open in spec editor") !== undefined, stage.id).toBe(
+            "onOpenSpec" in props,
+          );
+        }
+      }
+    }
+
+    // Without a workflow the button is disabled and described by the reason beside it.
+    for (const stageId of ["drafting", "factory-queued", "factory-attention"]) {
+      const stage = stages.find((entry) => entry.id === stageId) as FactoryStage;
+      const [row] = rowsOf(stage, { onOpenWorkflow: vi.fn() });
+      const open = button(row ?? [], "Open Workflow");
+      expect(open?.props.disabled, stageId).toBe(true);
+      const reason = row?.find((node) => text(node) === OPEN_WORKFLOW_UNAVAILABLE);
+      expect(reason?.props.className).toBe("factory-stage-spec-meta");
+      expect(reason?.props.id).toBeTruthy();
+      expect(open?.props["aria-describedby"]).toBe(reason?.props.id);
+    }
+
+    // With a workflow it is enabled, with no reason, unless nothing can open it or one is opening.
+    const building = stages.find((entry) => entry.id === "factory-building") as FactoryStage;
+    const onOpenWorkflow = vi.fn();
+    const card = elements(FactoryStageCard({ stage: building, onOpenWorkflow }));
+    const details = card.find((node) => node.type === "details");
+    const row = elements(details?.props.children);
+    const open = button(row, "Open Workflow");
+    expect(open?.props.disabled).toBe(false);
+    expect(open?.props["aria-describedby"]).toBeUndefined();
+    expect(row.some((node) => text(node) === OPEN_WORKFLOW_UNAVAILABLE)).toBe(false);
+    const [opening] = rowsOf(building, { onOpenWorkflow, opening: true });
+    expect(button(opening ?? [], "Open Workflow")?.props.disabled).toBe(true);
+    const [unwired] = rowsOf(building, {});
+    expect(button(unwired ?? [], "Open Workflow")?.props.disabled).toBe(true);
+
+    // Selecting it opens the row's latest workflow without toggling the row.
+    const stopPropagation = vi.fn();
+    call(open?.props.onClick, { stopPropagation });
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(onOpenWorkflow).toHaveBeenCalledExactlyOnceWith("workflow-2");
+    expect(details?.props.open).toBeUndefined();
+    expect(details?.props.onToggle).toBeUndefined();
+    expect(details?.props.onClick).toBeUndefined();
+
+    // The detail page and flowchart pass both props down to every card.
+    const chart = elements(FactoryFlow({ stages, onOpenWorkflow, opening: true }));
+    const cards = chart.filter((node) => node.type === FactoryStageCard);
+    expect(cards).toHaveLength(stages.length);
+    for (const each of cards) {
+      expect(each.props).toMatchObject({ onOpenWorkflow, opening: true });
+    }
+    const page = elements(
+      FactoryDetail({
+        card: { id: projectId, name: "app", path: "/code/app", enabled: true, attention: 0 },
+        open: true,
+        factory: { state: "ready", factory },
+        tasks: { state: "ready", tasks },
+        tab: "specs",
+        busy: false,
+        error: undefined,
+        onTab: vi.fn(),
+        onSave: vi.fn(),
+        onOpenWorkflow,
+        opening: false,
+      }),
+    );
+    expect(page.find((node) => node.type === FactoryFlow)?.props).toMatchObject({
+      onOpenWorkflow,
+      opening: false,
+    });
   });
 });
 

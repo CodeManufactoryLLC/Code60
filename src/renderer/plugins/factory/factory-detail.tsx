@@ -1,5 +1,5 @@
 import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useId, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
@@ -9,6 +9,7 @@ import {
   factoryNextPull,
   factoryStages,
   nextPullText,
+  OPEN_WORKFLOW_UNAVAILABLE,
 } from "./factory-model.js";
 import {
   FACTORY_SETTINGS_FORM_ID,
@@ -51,15 +52,23 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
 
 /**
  * One stage as a card of the flowchart: its name as a heading, how many specs it holds, and a
- * collapsed row for each spec, showing only its title until it is opened.
+ * collapsed row for each spec, showing only its title until it is opened. Opened, a row offers to
+ * open the spec in the spec editor and to open the workflow building it, or says why it cannot.
  */
 export function FactoryStageCard({
   stage,
   onOpenSpec,
+  onOpenWorkflow,
+  opening,
 }: {
   stage: FactoryStage;
   onOpenSpec?: ((specId: string) => void) | undefined;
+  /** Opens a workflow run on the Workflows page. */
+  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
+  /** Whether a workflow is being checked before it opens: every Open Workflow button waits. */
+  opening?: boolean | undefined;
 }) {
+  const reasonPrefix = useId();
   const heading = `factory-stage-${stage.id}`;
   const count = stage.specs.length;
   return (
@@ -70,26 +79,48 @@ export function FactoryStageCard({
       </header>
       {count > 0 && (
         <ul className="factory-stage-specs" aria-label={`Specs in ${stage.name}`}>
-          {stage.specs.map((spec) => (
-            <li key={spec.taskId}>
-              <details className="factory-spec-row">
-                <summary>
-                  <span className="factory-spec-row-title">{spec.name}</span>
-                </summary>
-                <div className="factory-spec-row-body">
-                  {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
-                  {spec.pull !== undefined && (
-                    <p className="factory-stage-spec-meta">Pull request #{spec.pull}</p>
-                  )}
-                  {onOpenSpec && (
-                    <AppButton onClick={() => onOpenSpec(spec.specId)}>
-                      Open in spec editor
-                    </AppButton>
-                  )}
-                </div>
-              </details>
-            </li>
-          ))}
+          {stage.specs.map((spec) => {
+            const { workflowId } = spec;
+            const reasonId = `${reasonPrefix}-${spec.taskId}-workflow`;
+            return (
+              <li key={spec.taskId}>
+                <details className="factory-spec-row">
+                  <summary>
+                    <span className="factory-spec-row-title">{spec.name}</span>
+                  </summary>
+                  <div className="factory-spec-row-body">
+                    {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
+                    {spec.pull !== undefined && (
+                      <p className="factory-stage-spec-meta">Pull request #{spec.pull}</p>
+                    )}
+                    <div className="factory-spec-row-actions">
+                      {onOpenSpec && (
+                        <AppButton onClick={() => onOpenSpec(spec.specId)}>
+                          Open in spec editor
+                        </AppButton>
+                      )}
+                      <AppButton
+                        variant="secondary"
+                        disabled={!workflowId || !onOpenWorkflow || opening === true}
+                        aria-describedby={workflowId ? undefined : reasonId}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (workflowId) onOpenWorkflow?.(workflowId);
+                        }}
+                      >
+                        Open Workflow
+                      </AppButton>
+                      {!workflowId && (
+                        <p className="factory-stage-spec-meta" id={reasonId}>
+                          {OPEN_WORKFLOW_UNAVAILABLE}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -118,9 +149,13 @@ const ATTENTION_FROM = [5, 7, 9];
 export function FactoryFlow({
   stages,
   onOpenSpec,
+  onOpenWorkflow,
+  opening,
 }: {
   stages: readonly FactoryStage[];
   onOpenSpec?: ((specId: string) => void) | undefined;
+  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
+  opening?: boolean | undefined;
 }) {
   const main = stages.filter((stage) => FLOW_PLACES[stage.id].column === 1);
   return (
@@ -133,7 +168,12 @@ export function FactoryFlow({
             className="factory-flow-cell"
             style={{ "--flow-row": place.row, "--flow-column": place.column } as CSSProperties}
           >
-            <FactoryStageCard stage={stage} onOpenSpec={onOpenSpec} />
+            <FactoryStageCard
+              stage={stage}
+              onOpenSpec={onOpenSpec}
+              onOpenWorkflow={onOpenWorkflow}
+              opening={opening}
+            />
           </div>
         );
       })}
@@ -172,6 +212,8 @@ export function FactoryDetail({
   onTab,
   onSave,
   onOpenSpec,
+  onOpenWorkflow,
+  opening,
 }: {
   card: FactoryCard;
   /** Whether the project is open: the Factory only works on an open project. */
@@ -186,6 +228,10 @@ export function FactoryDetail({
   onSave(settings: FactorySettings, enabled: boolean): void;
   /** Opens a spec on the Specs page; absent while the Specs plugin is off. */
   onOpenSpec?: ((specId: string) => void) | undefined;
+  /** Opens a spec's latest workflow run on the Workflows page. */
+  onOpenWorkflow?: ((workflowId: string) => void) | undefined;
+  /** Whether a workflow is being checked before it opens. */
+  opening?: boolean | undefined;
 }) {
   const stages =
     factory.state === "ready" && tasks.state === "ready"
@@ -213,7 +259,14 @@ export function FactoryDetail({
               {(factory.state === "loading" || tasks.state === "loading") && (
                 <p className="empty">Reading the Factory…</p>
               )}
-              {stages && <FactoryFlow stages={stages} onOpenSpec={onOpenSpec} />}
+              {stages && (
+                <FactoryFlow
+                  stages={stages}
+                  onOpenSpec={onOpenSpec}
+                  onOpenWorkflow={onOpenWorkflow}
+                  opening={opening}
+                />
+              )}
             </TabPanel>
             <TabPanel>
               {error && <ErrorNotice message={error} />}
