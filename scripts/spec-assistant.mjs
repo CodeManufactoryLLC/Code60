@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { PROJECT, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the spec assistant eval (E14 in ad-hoc-plans/prompt-eval-claims.md): the
+// Pure parts of the spec assistant eval (E14): the
 // conversations, the spec tools they reach, and the graders. No provider calls, so the routine
 // suite can test them.
 //

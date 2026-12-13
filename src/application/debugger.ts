@@ -114,7 +114,7 @@ const emptyState = (): DebugPersistedState => ({
 });
 
 /**
- * The Supervisor (ad-hoc-plans/autonomy-supervisor-design.md). Keeps the case list in
+ * The Supervisor. Keeps the case list in
  * `$XDG_STATE_HOME/code60/debugger`, folds in what Health Check, Heartbeat and the failure
  * sources report, and walks every open case up one ladder: a catalog repair within its budget,
  * then a brief to Relay, then one question for a person. A repair runs the one Heartbeat action

@@ -4,7 +4,7 @@ Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser applicati
 
 ## Accepted Direction: Electron Desktop Apps
 
-Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The work is sequenced in [ad-hoc-plans/electron-desktop-plan.md](ad-hoc-plans/electron-desktop-plan.md):
+Code60 is being converted to Electron desktop apps for macOS, Windows and Linux. The direction:
 
 - Electron is a thin shell around the unchanged Node backend, in a new `src/shell` module.
 - All OS-native behavior sits behind one `HostPlatform` port in `src/platform`.

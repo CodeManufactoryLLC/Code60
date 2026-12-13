@@ -252,8 +252,7 @@ export function filterChatHistoryItems(
 
 /**
  * The conversation rows as keyboard items: letters on a focused row, the palette's item group and
- * previous or next conversation all read these actions
- * (ad-hoc-plans/keyboard-shortcut-system-plan.md, sections 4.3 and 4.4).
+ * previous or next conversation all read these actions.
  */
 export function conversationItemSource(
   sections: () => readonly ChatHistorySection[],

@@ -17,10 +17,9 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const NPM = "https://registry.npmjs.org";
 const execute = promisify(execFile);
 
-/** Files a bump never rewrites: lockfiles, dated plans, and tests whose pins are made up. */
+/** Files a bump never rewrites: lockfiles and tests whose pins are made up. */
 export const UNTOUCHED = Object.freeze([
   /(^|\/)package-lock\.json$/,
-  /^ad-hoc-plans\//,
   /^test\/upkeep-report\.test\.mjs$/,
   /^test\/bump-pin\.test\.mjs$/,
 ]);

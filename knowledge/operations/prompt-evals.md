@@ -24,7 +24,7 @@ tags:
 
 # Prompt Evals
 
-The rules are in [Prompt Evaluation Standards](../governance/prompt-eval-standards.md) (`KB-GOV-005`). Claim rationale and the history of past runs are in [prompt-eval-claims.md](../../ad-hoc-plans/prompt-eval-claims.md).
+The rules are in [Prompt Evaluation Standards](../governance/prompt-eval-standards.md) (`KB-GOV-005`).
 
 ## What the checks need
 

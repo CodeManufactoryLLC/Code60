@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the delegation eval (E5 in ad-hoc-plans/prompt-eval-claims.md): the requests, the
+// Pure parts of the delegation eval (E5): the requests, the
 // project file that tempts a direct edit, and the graders. No provider calls, so the routine
 // suite can test them.
 //

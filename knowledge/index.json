@@ -940,7 +940,7 @@
       "updated": "2026-12-04",
       "path": "knowledge/operations/prompt-evals.md",
       "lines": 72,
-      "bytes": 3891,
+      "bytes": 3772,
       "code_refs": [
         "src/contracts/prompt-evals.ts",
         "src/contracts/prompt-catalog.ts",

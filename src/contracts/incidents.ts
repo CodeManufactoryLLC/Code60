@@ -11,7 +11,7 @@ import {
 z.config({ jitless: true });
 
 /**
- * Relay's part of the escalation ladder (ad-hoc-plans/autonomy-supervisor-design.md, rung 3).
+ * Relay's part of the escalation ladder (rung 3).
  * The Supervisor hands Relay a brief for each case it could not repair, and Relay acts on it
  * through these tools. They are offered to the built-in Relay only, never to Custom Assistants,
  * project chats or workers (`SEC-1.3.8`), and they can do nothing the repair catalog cannot.

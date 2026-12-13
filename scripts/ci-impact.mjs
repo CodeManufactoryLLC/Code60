@@ -30,7 +30,7 @@ function forPath(path) {
     return everything;
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
-    /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
+    /^(?:docs|knowledge|\.factory\/skills)\/.+\.md$/.test(path) ||
     /^knowledge\/(?:index|schema)\.json$/.test(path) ||
     /^architecture\/structurizr\/.+\.dsl$/.test(path) ||
     /^\.devcontainer\/README\.md$/.test(path) ||

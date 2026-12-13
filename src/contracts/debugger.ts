@@ -15,7 +15,7 @@ z.config({ jitless: true });
 /**
  * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
  * Check, Heartbeat, and failures of runs, scheduled jobs and workflows) or by a person. Each open
- * case climbs a fixed ladder (ad-hoc-plans/autonomy-supervisor-design.md): the Supervisor repairs
+ * case climbs a fixed ladder: the Supervisor repairs
  * it from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */

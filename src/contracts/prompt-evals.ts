@@ -22,7 +22,7 @@ export type PromptEvalTier = "single" | "conversation" | "session";
 export interface PromptEvalDefinition {
   /** Results folder and record file name, as passed to `openLive` / `runCheckedEval`. */
   name: string;
-  /** Row in ad-hoc-plans/prompt-eval-claims.md. */
+  /** Short eval ID (E1, E2, ...) that the eval scripts cite. */
   claimsId: string;
   /** The npm script that runs it live. */
   script: string;

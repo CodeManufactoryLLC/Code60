@@ -1,6 +1,6 @@
 import { check, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the workflow coordinator eval (E15 in ad-hoc-plans/prompt-eval-claims.md): the
+// Pure parts of the workflow coordinator eval (E15): the
 // cases and their graders. No I/O and no provider calls, so the routine suite can test them.
 //
 // Each case is one turn of a workflow with stages, built with Code60's own
