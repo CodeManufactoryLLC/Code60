@@ -563,9 +563,7 @@ export function planStatusNote(task: SpecTask | undefined, queueing: boolean): s
   if (!task || task.status === "ready")
     return [
       "Every step is approved.",
-      queueing
-        ? "Add To Factory Queue lets this project's Factory build it unattended."
-        : "Turn on the Factory plugin in Settings → Plugins to queue it for the Factory.",
+      queueing ? "Add To Factory Queue lets this project's Factory build it unattended." : "",
       "Run Manually opens a workflow with the plan's tasks that you review and start.",
       queueing && task && !task.factoryOn
         ? "This project's Factory is off, so a queued spec waits until you turn it on."

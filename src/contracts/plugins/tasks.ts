@@ -166,6 +166,7 @@ export const TASKS_PLUGIN = {
   id: "tasks",
   label: "Project Tasks",
   defaultEnabled: true,
+  switchable: false,
   page: {
     id: "projects",
     initialOrder: 37,

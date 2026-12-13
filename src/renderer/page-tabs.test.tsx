@@ -157,7 +157,7 @@ describe("database connection navigation", () => {
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("lists every plugin's page and drops it while the plugin is switched off", () => {
+  it("lists every plugin's page and drops an optional plugin's page while it is switched off", () => {
     const rows = (html: string) =>
       [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
     const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
@@ -165,9 +165,12 @@ describe("database connection navigation", () => {
     try {
       showPlugins(Object.fromEntries(PLUGINS.map((plugin) => [plugin.id, false])));
       const html = navigation("/db");
-      for (const page of pluginPages) {
-        expect(rows(html)).not.toContain(page);
-        expect(html).not.toContain(`aria-controls="panel-${page}"`);
+      for (const plugin of PLUGINS) {
+        const page = plugin.page.id;
+        if (plugin.switchable) {
+          expect(rows(html)).not.toContain(page);
+          expect(html).not.toContain(`aria-controls="panel-${page}"`);
+        } else expect(rows(html)).toContain(page);
       }
       expect(rows(html)).toContain("plugins");
     } finally {

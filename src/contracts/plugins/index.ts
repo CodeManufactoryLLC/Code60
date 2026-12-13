@@ -16,10 +16,22 @@ export const PLUGIN_IDS: readonly PluginId[] = PLUGINS.map((plugin) => plugin.id
 /** Saved on/off choices, keyed by plugin id; a missing entry means the plugin's default. */
 export type PluginSwitches = Partial<Record<string, boolean>>;
 
-/** Whether each plugin is on, from the saved switches and each plugin's default. */
+/** The plugins Settings → Plugins can turn off; the others are always on. */
+export const SWITCHABLE_PLUGINS = PLUGINS.filter((plugin) => plugin.switchable);
+/** Whether Settings → Plugins can turn plugin `id` off. */
+export const pluginSwitchable = (id: string): boolean =>
+  SWITCHABLE_PLUGINS.some((plugin) => plugin.id === id);
+
+/**
+ * Whether each plugin is on, from the saved switches and each plugin's default. A plugin that
+ * cannot be switched is on whatever was saved for it before it became part of the core.
+ */
 export function pluginStates(saved: PluginSwitches | undefined): Record<PluginId, boolean> {
   return Object.fromEntries(
-    PLUGINS.map((plugin) => [plugin.id, saved?.[plugin.id] ?? plugin.defaultEnabled]),
+    PLUGINS.map((plugin) => [
+      plugin.id,
+      plugin.switchable ? (saved?.[plugin.id] ?? plugin.defaultEnabled) : true,
+    ]),
   ) as Record<PluginId, boolean>;
 }
 /** Plugin pages, spread into the navigation page list. */

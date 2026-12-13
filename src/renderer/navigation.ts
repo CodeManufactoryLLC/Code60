@@ -1,11 +1,11 @@
 import {
   type Group,
   type ParentPageId,
-  PLUGINS,
   type PluginId,
   pages,
   parentPageIds,
   type PageDefinition as SharedPageDefinition,
+  SWITCHABLE_PLUGINS,
   settingsSections,
 } from "../bridge/index.js";
 import { pageCommandId } from "./command-registry.js";
@@ -68,11 +68,14 @@ export function pageGroup(id: PageId | SettingsSectionId) {
 let switchedOff: ReadonlySet<PageId> = new Set();
 /**
  * Records which plugins are on, from each snapshot (Settings → Plugins). Pages of switched-off
- * plugins leave the sidebar, Home and Commands until they are switched on again.
+ * plugins leave the sidebar, Home and Commands until they are switched on again; the pages of
+ * Projects, Specs and Factory never leave, since those plugins cannot be switched off.
  */
 export function showPlugins(states: Partial<Record<PluginId, boolean>> | undefined): void {
   switchedOff = new Set(
-    PLUGINS.filter((plugin) => states?.[plugin.id] === false).map((plugin) => plugin.page.id),
+    SWITCHABLE_PLUGINS.filter((plugin) => states?.[plugin.id] === false).map(
+      (plugin) => plugin.page.id,
+    ),
   );
 }
 /** True for the page of a switched-off plugin. */

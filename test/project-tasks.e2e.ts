@@ -142,11 +142,13 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
-    // The Factory plugin is on from the start (SEC-2.3.1); each project's Factory is not.
+    // The Factory is part of Code60 and always on, so Plugins has no switch for it; each project's
+    // Factory stays off until a person turns it on (SEC-2.3.1).
     await expandNavigation(page, "Settings");
     const nav = await openNavigation(page);
     await nav.getByRole("tab", { name: "Plugins", exact: true }).click();
-    await expect(page.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "OpenSpec", exact: true })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Factory", exact: true })).toHaveCount(0);
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);

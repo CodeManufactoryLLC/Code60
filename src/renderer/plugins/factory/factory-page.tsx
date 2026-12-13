@@ -134,10 +134,8 @@ export function FactoryPage({
   // A spec approval in any window changes what the Factory holds, so every page reads again.
   const revision = snapshot.pluginRevisions?.factory ?? 0;
   const tasksRevision = snapshot.pluginRevisions?.tasks ?? 0;
-  // The page can mount while the plugin is off, so switching it on reads again.
-  const on = snapshot.plugins?.factory === true;
   const listKey =
-    epoch === undefined ? undefined : `${epoch}:${revision}:${tasksRevision}:${on}:${changes}`;
+    epoch === undefined ? undefined : `${epoch}:${revision}:${tasksRevision}:${changes}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
   useEffect(() => {
     if (epoch === undefined) return;

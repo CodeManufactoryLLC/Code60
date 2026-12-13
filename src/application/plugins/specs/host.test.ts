@@ -632,8 +632,8 @@ describe("Specs", () => {
     await expect(plugins.invoke("specs", "listAll", identity)).rejects.toThrow();
   });
 
-  it("refuses chat tools while Specs is turned off", async () => {
+  it("answers chat tools even when Specs was switched off before it became part of the core", async () => {
     const { tool } = host({}, { specs: false });
-    await expect(tool("code60_list_specs", {})).rejects.toThrow("Specs is turned off");
+    await expect(tool("code60_list_specs", {})).resolves.toBeDefined();
   });
 });

@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.
+summary: Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -26,12 +26,12 @@ Schema version: 1
 
 - ID: `plugins`
 - Status: shipped
-- Purpose: Turn first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit.
-- Access: Settings → Plugins → the switch beside each plugin
+- Purpose: Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Project Tasks, Specs and Factory are the core of Code60 and are always on.
+- Access: Settings → Plugins → the switch beside each optional plugin
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Lists every plugin that ships with this version of Code60 (Project Tasks, OpenSpec, Specs, Factory); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
+- Limits: Lists every optional plugin that ships with this version of Code60 (OpenSpec); Code60 does not install plugins from anywhere else. Project Tasks, Specs, Factory are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
 - Pages: none
 - Settings sections: `plugins`
 - Tools: none
