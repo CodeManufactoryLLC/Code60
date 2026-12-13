@@ -5652,6 +5652,89 @@ describe("app-wide orchestration chat", {
     expect(chatAgents()[0]?.stops).toEqual([]);
   });
 
+  it("frees an archived saved chat's transcript and leaves a live archived chat's session alone (#677)", async () => {
+    agents.script = (_text, session) => {
+      session.update({ type: "message", text: "Reply" });
+      return "end_turn";
+    };
+    const read = await ready();
+    const live = (await newProjectChat()).run?.id as string;
+    for (const id of [read, live]) {
+      await chatAction({ type: "send", id, text: `Request ${id}` });
+      await vi.waitFor(() =>
+        expect(projectChatViews().find((chat) => chat.run?.id === id)?.title).toBeTruthy(),
+      );
+    }
+    await controller.unloadProject(shown().projectId);
+    await openProject(directory);
+    const session = (id: string) =>
+      shownState().conversations.sessions.find((entry) => entry.run?.id === id);
+    // Reading the saved chat loads its transcript; continuing the other starts its session.
+    await chatAction({ type: "show", id: read });
+    expect(session(read)?.chatEvents.length).toBeGreaterThan(0);
+    await chatAction({ type: "send", id: live, text: "Continue" });
+    await vi.waitFor(() => expect(session(live)?.run?.status).toBe("idle"));
+    await chatAction({ type: "new", projectId: shown().projectId });
+    const starts = agents.sessions.length;
+    const stops = agents.sessions.map((agent) => agent.stops.length);
+    await chatAction({ type: "archive", id: read });
+    await chatAction({ type: "archive", id: live });
+    expect(session(read)?.chatEvents).toEqual([]);
+    expect(session(read)?.releasedRevision).toEqual(expect.any(Number));
+    expect(session(live)?.chat).toBeDefined();
+    expect(session(live)?.chatEvents.length).toBeGreaterThan(0);
+    expect(agents.sessions).toHaveLength(starts);
+    expect(agents.sessions.map((agent) => agent.stops.length)).toEqual(stops);
+    expect(projectChatViews().find((chat) => chat.run?.id === read)).toMatchObject({
+      archived: true,
+      run: { id: read },
+    });
+  });
+
+  it("keeps only the most recently opened restored transcripts and reloads the others once (#677)", async () => {
+    agents.script = (_text, session) => {
+      session.update({ type: "message", text: "Reply" });
+      return "end_turn";
+    };
+    const ids = [await ready()];
+    while (ids.length < 6) ids.push((await newProjectChat()).run?.id as string);
+    for (const id of ids) {
+      await chatAction({ type: "send", id, text: `Request ${id}` });
+      await vi.waitFor(() =>
+        expect(projectChatViews().find((chat) => chat.run?.id === id)?.run?.status).toBe("idle"),
+      );
+    }
+    await vi.waitFor(() =>
+      expect(projectChatViews().filter((chat) => chat.title).length).toBe(ids.length),
+    );
+    await controller.unloadProject(shown().projectId);
+    await openProject(directory);
+    const sessions = () => shownState().conversations.sessions;
+    const current = () => shownState().conversations.current;
+    for (const id of ids) await chatAction({ type: "show", id });
+    const loaded = sessions().filter(
+      (session) => session !== current() && session.chatEvents.length > 0,
+    );
+    expect(loaded).toHaveLength(3);
+    const released = sessions().find(
+      (session) => session !== current() && session.chatEvents.length === 0,
+    );
+    const releasedId = released?.run?.id as string;
+    expect(ids).toContain(releasedId);
+    const revision = released?.releasedRevision;
+    expect(revision).toEqual(expect.any(Number));
+    await chatAction({ type: "show", id: releasedId });
+    const prompts = shownChat().events.flatMap(({ event }) =>
+      event.type === "prompt" ? [event.text] : [],
+    );
+    expect(prompts).toEqual([`Request ${releasedId}`]);
+    // Reloaded events keep the revision views last saw, so a kept copy is not appended again.
+    expect(shownChat().events.map((entry) => entry.revision)).toEqual(
+      shownChat().events.map(() => revision),
+    );
+    expect(released?.releasedRevision).toBeUndefined();
+  });
+
   it("creates private chat folders, routes background turns, and retains independent transcripts", async () => {
     agents.script = () => "hang";
     const firstId = await ready();
