@@ -21,4 +21,10 @@ export interface PluginHostPorts {
   now(): string;
   /** Bumps this plugin's revision and publishes a new snapshot. */
   changed(): void;
+  /**
+   * The UTF-8 text of a file inside `project`, by a path relative to it. Throws, with a sentence
+   * a person can read, for a file outside the project's real path (a symlink out included), a
+   * file over `maxBytes`, or content that is not text.
+   */
+  readProjectText(project: string, relativePath: string, maxBytes: number): Promise<string>;
 }
