@@ -7,6 +7,7 @@ import {
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
 import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+import { TIMER_ID_PATTERN, type TimerSummary } from "./timers.js";
 
 export {
   APPLICATION_CAPABILITIES,
@@ -156,6 +157,7 @@ export * from "./relay-reviews.js";
 export * from "./run-delta.js";
 export * from "./task-context.js";
 export * from "./terminal.js";
+export * from "./timers.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
@@ -990,6 +992,8 @@ export interface OrchestrationChat {
   queued?: QueuedMessage[];
   /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
   queueHeld?: boolean;
+  /** Timers the chat set for itself, soonest first; absent when it has none. */
+  timers?: TimerSummary[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1097,6 +1101,12 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     itemId: z.string().uuid(),
   }),
   z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
+  /** Cancels a timer a project chat set for itself with `code60_set_timer`. */
+  z.strictObject({
+    type: z.literal("cancel-timer"),
+    id: runIdSchema,
+    timerId: z.string().regex(TIMER_ID_PATTERN),
+  }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),
     id: configurationIdSchema.nullable(),
