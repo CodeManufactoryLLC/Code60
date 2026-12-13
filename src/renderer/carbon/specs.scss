@@ -1146,8 +1146,42 @@ $chat-width: min(30rem, 45vw);
     margin-block-end: space.$spacing-05;
   }
 
-  .spec-line {
+  // Carbon gives each step at least 8rem, wider than the spec's column beside the chat; the seven
+  // steps share the width instead, and a label that does not fit is cut with an ellipsis.
+  .spec-standing .spec-line.cds--progress {
     margin: 0;
+    min-inline-size: 0;
+
+    .cds--progress-step,
+    .cds--progress-line,
+    .cds--progress-label {
+      min-inline-size: 0;
+    }
+
+    .cds--progress-step {
+      flex: 1 1 0;
+    }
+
+    // The app centres a button's content, which would draw the line through the labels.
+    .cds--progress-step-button {
+      align-items: flex-start;
+    }
+
+    .cds--progress-line {
+      inset-block-start: 0;
+    }
+
+    .cds--progress-label {
+      margin-inline-end: space.$spacing-02;
+    }
+
+    .cds--progress-text,
+    .cds--progress-label {
+      max-inline-size: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 
   .spec-facts {
