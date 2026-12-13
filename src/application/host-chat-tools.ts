@@ -9,6 +9,7 @@ import type {
   SpecTool,
   SpecToolResult,
   StartRequest,
+  WorkflowToolLink,
 } from "../bridge/index.js";
 import {
   isActivityTool,
@@ -19,6 +20,7 @@ import {
   isMcpControlTool,
   isSpecTool,
   isTimerTool,
+  isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
@@ -58,6 +60,7 @@ import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import { captureTask } from "./task-context.js";
+import type { WorkflowChatTools } from "./workflow-chat-tools.js";
 
 function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
   const completed: number[] = [];
@@ -191,7 +194,47 @@ function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
 export class HostChatTools {
+  /** The Workflow tools, attached by the gateway that owns `DesktopWorkflows`. */
+  #workflows: Pick<WorkflowChatTools, "call"> | undefined;
+
   constructor(private readonly ports: HostChatToolsPorts) {}
+
+  attachWorkflowTools(tools: Pick<WorkflowChatTools, "call">): void {
+    this.#workflows = tools;
+  }
+
+  /** A Workflow tool call in the chat's own project, which needs a ready Git repository. */
+  private async workflowTool(name: string, args: unknown, session: ChatSession) {
+    if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
+    const runtime = this.ports.projects.current;
+    const project = runtime.state.workspace?.dir;
+    if (!project) throw new Error("Open a project before working on Workflows");
+    const readiness = await this.ports.git.checkProjectGit(project);
+    if (readiness.status !== "ready")
+      throw new Error(`Set up Git to use Workflows. ${readiness.message}`);
+    const chatId = session.chat?.runs()[0]?.id ?? session.saved?.runId;
+    if (!chatId) throw new Error("This chat is not running.");
+    if (!this.#workflows) throw new Error("Workflows are unavailable.");
+    const result = await this.#workflows.call(name, args, {
+      projectDir: project,
+      chatId,
+      projectId: runtime.id,
+    });
+    // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
+    const link = (result as { link?: WorkflowToolLink } | null)?.link;
+    if (link && session.chat?.runs()[0]?.id === chatId) {
+      try {
+        session.chat.note(chatId, {
+          text: link.name,
+          kind: "workflow",
+          ...("workflowId" in link ? { workflowId: link.workflowId } : { draftId: link.draftId }),
+        });
+      } catch {
+        /* The call succeeded; only its note in the transcript is missing. */
+      }
+    }
+    return result;
+  }
 
   async callChatTool(
     name: string,
@@ -289,6 +332,7 @@ export class HostChatTools {
       }
       return result;
     }
+    if (isWorkflowTool(name)) return this.workflowTool(name, args, session);
     if (isTimerTool(name)) {
       const result = session.timers.call(name, args, session.taskId);
       this.ports.changed();

@@ -14,7 +14,9 @@ export interface Block {
   /** Expandable detail, such as the summary a handoff note refers to. */
   detail?: string;
   /** Distinguishes inline user-facing notes (such as provider handoffs) from collapsed activity notes. */
-  kind?: "handoff";
+  kind?: "handoff" | "workflow";
+  /** For a `workflow` note: the Workflow or draft to open on the Workflows page. */
+  workflow?: { workflowId?: string; draftId?: string };
   /** Set on prompts Code60 generated instead of the user. */
   automatic?: boolean;
   mcp?: Extract<RunEvent, { type: "toolCall" }>["mcp"];
@@ -137,6 +139,14 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           text: event.text,
           ...(event.detail === undefined ? {} : { detail: event.detail }),
           ...(event.kind === undefined ? {} : { kind: event.kind }),
+          ...(event.kind === "workflow"
+            ? {
+                workflow: {
+                  ...(event.workflowId ? { workflowId: event.workflowId } : {}),
+                  ...(event.draftId ? { draftId: event.draftId } : {}),
+                },
+              }
+            : {}),
         });
         continue;
     }

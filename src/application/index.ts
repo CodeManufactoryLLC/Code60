@@ -45,6 +45,7 @@ export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";
 export { providerAgents } from "./provider-runtime.js";
+export { WorkflowChatTools } from "./workflow-chat-tools.js";
 export {
   DesktopWorkflows,
   WorkflowCheckoutBusyError,

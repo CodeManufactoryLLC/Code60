@@ -4,6 +4,7 @@ import type {
   ApplicationClient,
   WorkflowTemplateParameter as Parameter,
   WorkflowDraft,
+  WorkflowDraftRecord,
   WorkflowRecord,
   WorkflowTemplate,
 } from "../bridge/index.js";
@@ -26,6 +27,7 @@ import {
   updateWorkflowTemplateParameter,
   type WorkflowsPageHost,
   type WorkflowTemplateEditorHost,
+  workflowDraftSeed,
   workflowOriginLabel,
   workflowsPageActions,
   workflowTemplateBlocker,
@@ -52,7 +54,7 @@ import {
   WorkflowWizardNav,
   WorkflowWizardProgress,
 } from "./workflow-wizard-pages.js";
-import { WorkflowHistoryRow, WorkflowTemplateRow } from "./workflows.js";
+import { WorkflowDraftRow, WorkflowHistoryRow, WorkflowTemplateRow } from "./workflows.js";
 
 const template: WorkflowTemplate = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -571,6 +573,12 @@ describe("templates outside the wizard", () => {
         },
       }),
     ).toBe("Scheduled, from template Fix {{ticket}}");
+    expect(
+      workflowOriginLabel({
+        definition,
+        origin: { kind: "chat", chatId: "chat-1", projectId: template.id },
+      }),
+    ).toBe("Chat");
   });
 
   it("fills a scheduled job and says when it falls behind its template", () => {
@@ -760,6 +768,8 @@ describe("template editor actions", () => {
   });
 });
 
+const randomDraft = "55555555-5555-4555-8555-555555555555";
+
 describe("workflows page actions", () => {
   const record = {
     id: "33333333-3333-4333-8333-333333333333",
@@ -768,9 +778,22 @@ describe("workflows page actions", () => {
     state: "submitted",
     definition: { ...draft, name: "Fix A-1", tasks: filledTasks },
   } as unknown as WorkflowRecord;
-  function page() {
+  const saved: WorkflowDraftRecord = {
+    id: "44444444-4444-4444-8444-444444444444",
+    repository: "/work/repo",
+    repositoryIdentity: "repo",
+    definition: { ...draft, name: "From chat", tasks: filledTasks },
+    baseBranch: "main",
+    revision: 2,
+    createdAt: "2026-12-03T00:00:00.000Z",
+    updatedAt: "2026-12-03T00:00:00.000Z",
+    createdBy: { kind: "chat", chatId: "chat-1" },
+    history: [],
+  };
+  function page(drafts: WorkflowDraftRecord[] = []) {
     const calls: string[] = [];
     const host: WorkflowsPageHost = {
+      findDraft: async (id) => drafts.find((entry) => entry.id === id),
       setSeed: (seed) => calls.push(`seed:${seed ? seed.draft.name : "none"}`),
       setActionError: (message) => calls.push(`error:${message}`),
       setUsing: (using) => calls.push(`using:${using?.id ?? "none"}`),
@@ -857,6 +880,43 @@ describe("workflows page actions", () => {
       "view:1",
       `selected:${record.id}`,
     ]);
+  });
+
+  it("opens a chat's draft in the wizard fixed to its project, and deletes it", async () => {
+    const { calls, actions } = page([saved]);
+    actions.requested({ draftId: saved.id, nonce: 3 });
+    await expect.poll(() => calls.at(-1)).toBe("creating:true");
+    expect(calls).toEqual([
+      "editing:none",
+      "copied:none",
+      "using:none",
+      "seed:From chat",
+      "selected:null",
+      "creating:true",
+    ]);
+    calls.length = 0;
+    actions.requested({ draftId: randomDraft, nonce: 4 });
+    await expect.poll(() => calls.at(-1)).toBe("view:1");
+    expect(calls).toContain("error:That draft was started or deleted.");
+
+    calls.length = 0;
+    actions.draft(saved).open();
+    actions.draft(saved).remove();
+    expect(calls).toEqual(["seed:From chat", "selected:null", "creating:true", "act:deleteDraft"]);
+    expect(workflowDraftSeed(saved)).toMatchObject({
+      draftId: saved.id,
+      draft: { name: "From chat" },
+    });
+    const row = renderToStaticMarkup(
+      <table>
+        <tbody>
+          <WorkflowDraftRow draft={saved} busy={false} row={actions.draft(saved)} />
+        </tbody>
+      </table>,
+    );
+    expect(row).toContain("Open draft From chat");
+    expect(row).toContain("Delete draft From chat");
+    expect(row).toContain("Chat");
   });
 
   it("opens the template editor, saves and deletes", () => {

@@ -12,3 +12,22 @@ export const OpenPageContext = createContext<((page: RenderedPageId) => void) | 
 export function useOpenPage() {
   return useContext(OpenPageContext);
 }
+
+/** Where on the Workflows page to go: one Workflow, or a saved draft opened in the wizard. */
+export type WorkflowTarget = { workflowId: string } | { draftId: string };
+
+/** Opens the Workflows page at one Workflow or draft; absent outside the app shell. */
+export const OpenWorkflowContext = createContext<((target: WorkflowTarget) => void) | undefined>(
+  undefined,
+);
+
+export function useOpenWorkflow() {
+  return useContext(OpenWorkflowContext);
+}
+
+/** Opens a chat by its run ID; absent outside the app shell. */
+export const OpenChatContext = createContext<((chatId: string) => void) | undefined>(undefined);
+
+export function useOpenChat() {
+  return useContext(OpenChatContext);
+}

@@ -210,6 +210,7 @@ async function fixture(options?: { failStart?: boolean }) {
   const open = (
     confirm?: (name: string) => Promise<boolean>,
     projectFolder?: ConstructorParameters<typeof DesktopWorkflows>[7],
+    confirmDraftDelete?: (name: string) => Promise<boolean>,
   ) => {
     const service = new DesktopWorkflows(
       env,
@@ -220,6 +221,7 @@ async function fixture(options?: { failStart?: boolean }) {
       undefined,
       confirm,
       projectFolder,
+      confirmDraftDelete,
     );
     services.push(service);
     return service;
@@ -958,4 +960,200 @@ it("rejects template requests with unknown fields or oversized parameters", asyn
       },
     }),
   ).rejects.toThrow();
+});
+
+const chat = { kind: "chat" as const, chatId: "chat-1" };
+const chatOrigin = (projectId = randomUUID()) => ({ ...chat, projectId });
+const definition = {
+  name: "Chat workflow",
+  provider: "claude",
+  tasks: [task],
+  repairs: 1,
+  retries: 0,
+  autoApprove: true,
+};
+
+it("keeps chat drafts per project, refuses stale revisions and lists them on the page", async () => {
+  const f = await fixture();
+  const branch = git(f.repo, "branch", "--show-current");
+  const created = await f.service.saveDraft(f.repo, { definition }, chat);
+  expect(created).toMatchObject({ revision: 1, baseBranch: branch, createdBy: chat });
+  expect(created.history).toEqual([
+    expect.objectContaining({ action: "create", chatId: "chat-1" }),
+  ]);
+
+  const renamed = { ...definition, name: "Renamed" };
+  const saved = await f.service.saveDraft(
+    f.repo,
+    { draftId: created.id, revision: 1, definition: renamed },
+    chat,
+  );
+  expect(saved.revision).toBe(2);
+  await expect(
+    f.service.saveDraft(f.repo, { draftId: created.id, revision: 1, definition }, chat),
+  ).rejects.toThrow("Draft changed; current revision is 2.");
+  await expect(
+    f.service.saveDraft(f.repo, { definition, baseBranch: "no-such-branch" }, chat),
+  ).rejects.toThrow("does not exist");
+  await expect(
+    f.service.saveDraft(f.repo, { definition: { ...definition, provider: "missing" } }, chat),
+  ).rejects.toThrow("not verified");
+
+  const list = (await f.service.request({ action: "list" })) as WorkflowList;
+  expect(list.drafts?.map((draft) => draft.definition.name)).toEqual(["Renamed"]);
+  const { identity } = await f.service.projectIdentity(f.repo);
+  expect((await f.service.projectDraft(identity, created.id)).revision).toBe(2);
+  await expect(f.service.projectDraft("elsewhere", created.id)).rejects.toThrow(
+    "This Workflow belongs to another project.",
+  );
+  await expect(f.service.projectWorkflow(identity, created.id)).rejects.toThrow(
+    "That id is a draft. Read it with draftId.",
+  );
+
+  await expect(f.service.deleteDraft(f.repo, created.id, 1)).rejects.toThrow(
+    "Draft changed; current revision is 2.",
+  );
+  await f.service.deleteDraft(f.repo, created.id, 2);
+  expect((await f.service.projectWorkflows(identity)).drafts).toEqual([]);
+  expect(f.startAgent).not.toHaveBeenCalled();
+});
+
+it("starts a chat draft on its own branch, drops the draft and refuses edits to it", async () => {
+  const f = await fixture();
+  const origin = chatOrigin();
+  const draft = await f.service.saveDraft(f.repo, { definition }, chat);
+  await expect(f.service.startDraft(f.repo, draft.id, 2, origin)).rejects.toThrow(
+    "Draft changed; current revision is 1.",
+  );
+  const record = await f.service.startDraft(f.repo, draft.id, 1, origin);
+  expect(record).toMatchObject({ origin, baseBranch: draft.baseBranch });
+  expect(record.definition).toMatchObject({ repairs: 1, retries: 0, autoApprove: true });
+  await waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  // Agents work from committed files only.
+  expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("original\n");
+  expect(await readFile(join(f.repo, "file.txt"), "utf8")).toBe("saved\n");
+
+  const { identity } = await f.service.projectIdentity(f.repo);
+  const listed = await f.service.projectWorkflows(identity);
+  expect(listed.drafts).toEqual([]);
+  expect(listed.entries.map((entry) => entry.id)).toEqual([record.id]);
+  await expect(f.service.deleteDraft(f.repo, record.id, 1)).rejects.toThrow(
+    "Started Workflows can't be deleted.",
+  );
+  await expect(
+    f.service.saveDraft(f.repo, { draftId: record.id, revision: 1, definition }, chat),
+  ).rejects.toThrow("Started Workflows can't be edited; steer it instead.");
+  const started = await f.service.projectEvents(identity, record.id, 0);
+  expect(started.events.find((event) => event.kind === "started")?.detail).toMatchObject({
+    origin,
+  });
+
+  // A second Workflow in the same checkout is refused and its draft is kept.
+  const second = await f.service.saveDraft(f.repo, { definition }, chat);
+  await expect(f.service.startDraft(f.repo, second.id, 1, origin)).rejects.toThrow(
+    "already active",
+  );
+  expect((await f.service.projectWorkflows(identity)).drafts.map((d) => d.id)).toEqual([second.id]);
+  await f.service.control(identity, record.id, { action: "stop" }, chat);
+});
+
+it("controls a project Workflow from a chat only as its state allows", async () => {
+  const f = await fixture();
+  const record = await f.start({ autoApprove: false });
+  const { identity } = await f.service.projectIdentity(f.repo);
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await expect(
+    f.service.control("elsewhere", record.id, { action: "pause" }, chat),
+  ).rejects.toThrow("This Workflow belongs to another project.");
+  await expect(f.service.control(identity, record.id, { action: "resume" }, chat)).rejects.toThrow(
+    "Can't resume: the Workflow is running.",
+  );
+
+  const steered = await f.service.control(
+    identity,
+    record.id,
+    { action: "steer", message: "Keep it small." },
+    chat,
+  );
+  expect(steered.snapshot?.status).toBe("running");
+  const paused = await f.service.control(identity, record.id, { action: "pause" }, chat);
+  expect(paused.snapshot?.status).toBe("paused");
+  await expect(
+    f.service.control(identity, record.id, { action: "steer", message: "More." }, chat),
+  ).resolves.toBeDefined();
+  const resumed = await f.service.control(identity, record.id, { action: "resume" }, chat);
+  expect(resumed.snapshot?.status).toBe("running");
+
+  // The held permission ask is the person's to answer.
+  await waitFor(() => expect(f.workerPrompts()).toBe(2));
+  f.release();
+  let questionId = "";
+  await waitFor(async () => {
+    const read = await f.service.projectWorkflow(identity, record.id);
+    expect(read.snapshot?.decisions?.[0]?.kind).toBe("permission");
+    questionId = read.snapshot?.decisions?.[0]?.id ?? "";
+  });
+  await expect(
+    f.service.control(
+      identity,
+      record.id,
+      { action: "answer", questionId, answer: "opt-allow" },
+      chat,
+    ),
+  ).rejects.toThrow("Permission requests are answered by the person on the Workflows page.");
+
+  const stopped = await f.service.control(identity, record.id, { action: "stop" }, chat);
+  expect(stopped.snapshot?.status).toBe("cancelled");
+  await expect(f.service.control(identity, record.id, { action: "pause" }, chat)).rejects.toThrow(
+    "Can't pause: the Workflow is cancelled.",
+  );
+  const events = await f.service.projectEvents(identity, record.id, 0);
+  const actors = events.events
+    .filter((event) => ["message", "pause_requested", "resumed", "cancelled"].includes(event.kind))
+    .map((event) => event.detail.actor);
+  expect(actors).toEqual([chat, chat, chat, chat, chat]);
+});
+
+it("opens and deletes a chat draft from the Workflows page", async () => {
+  const f = await fixture();
+  const confirm = vi.fn(async () => true);
+  await f.service.close();
+  const service = f.open(undefined, undefined, confirm);
+  const draft = await service.saveDraft(f.repo, { definition }, chat);
+  const formId = randomUUID();
+  const offered = (await service.request({
+    action: "draftRepository",
+    formId,
+    draftId: draft.id,
+  })) as WorkflowRepository;
+  expect(offered.label).toContain("repo");
+  const review = (await service.request({
+    action: "review",
+    formId,
+    revision: 0,
+    draft: { ...draft.definition, repositoryToken: offered.token },
+  })) as WorkflowReview;
+  const record = (await service.request({
+    action: "start",
+    formId,
+    revision: 0,
+    approvalId: review.approvalId,
+    draftId: draft.id,
+  })) as WorkflowRecord;
+  expect(record.name).toBe("Chat workflow");
+  const { identity } = await service.projectIdentity(f.repo);
+  expect((await service.projectWorkflows(identity)).drafts).toEqual([]);
+  await service.request({ action: "cancel", id: record.id });
+
+  const other = await service.saveDraft(f.repo, { definition }, chat);
+  await expect(
+    service.request({ action: "deleteDraft", draftId: other.id, revision: 2 }),
+  ).rejects.toThrow("Draft changed; current revision is 1.");
+  expect(await service.request({ action: "deleteDraft", draftId: other.id, revision: 1 })).toBe(
+    true,
+  );
+  expect(confirm).toHaveBeenCalledWith("Chat workflow");
+  await expect(
+    service.request({ action: "draftRepository", formId, draftId: other.id }),
+  ).rejects.toThrow("This draft was started or deleted");
 });
