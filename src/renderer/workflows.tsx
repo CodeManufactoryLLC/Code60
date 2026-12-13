@@ -300,6 +300,7 @@ export function WorkflowsPage({
           <WorkflowForm
             key={seed ? `draft:${seed.nonce}` : (using?.id ?? template?.id ?? "new")}
             initialDefinition={seed?.draft ?? template?.definition}
+            project={seed?.project}
             template={using}
             providers={list?.providers ?? []}
             defaultProvider={list?.defaultProvider ?? null}

@@ -2,18 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
+  ChatOpenedResult,
   ChatUndoResult,
   OrchestrationChatAction,
+  OrchestrationChatResult,
   OrchestrationProvider,
   PromptTemplates,
 } from "../bridge/index.js";
 import {
   assembleOperatingContract,
   BUILTIN_COMMANDS,
-  expandCommand,
+  isChatQueueAction,
   isMemoryTool,
   type MemoryTool,
-  type Plan,
   parseOrchestrationChatAction,
   renderSpecAssistant,
   type SavedChat,
@@ -37,12 +38,15 @@ import { diagnosticMessage } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
-import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
+import { ChatMessages, restoreQueue } from "./chat-messages.js";
+import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
+import { releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
+import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
 import type { HostPlans } from "./host-plans.js";
@@ -61,15 +65,20 @@ import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
-import { captureTask, taskDelivery } from "./task-context.js";
+import { taskDelivery } from "./task-context.js";
 
 /** What project chat lifecycle reads from the application host that owns it. */
 export interface HostChatsPorts {
+  /**
+   * Runs an operation with the project a request names loaded and held. A stored ID of a
+   * project that is not loaded loads it; any other ID runs the operation as it is.
+   */
+  withProject<T>(projectId: string, operation: () => Promise<T>): Promise<T>;
   deps: CoreDeps;
   dialogs: DesktopDialogs;
   helpers: HelperDirectory;
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   memory: MemoryService;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
@@ -78,6 +87,8 @@ export interface HostChatsPorts {
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
   chatTools: HostChatTools;
+  /** Lands chat changes saved apart by earlier builds into the project folder. */
+  changes: Pick<HostChatChanges, "landLegacy">;
   ragIndex: HostRag;
   closing(): boolean;
   forceClosing(): boolean;
@@ -90,13 +101,13 @@ export interface HostChatsPorts {
   readonly orchestration: OrchestrationProvider;
   orchestrationAutoApproval(): boolean;
   /** True while the Relay view, not a project, is selected. */
-  relaySelected(): boolean;
-  setRelaySelected(value: boolean): void;
   activePrompts(): PromptTemplates;
   revision(): number;
   /** Advances and returns the snapshot revision. */
   nextRevision(): number;
   liveView(id: string): RunView | undefined;
+  /** Whether a view shows this project's conversation with this run ID. */
+  watchesChat(projectId: string, runId: string): boolean;
   /** Fresh per-session MCP connector resources for a role. */
   connectorResources(role: McpConnectorRole, root?: string): ReturnType<McpRuntime["factory"]>;
   changeHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void>;
@@ -108,8 +119,47 @@ export interface HostChatsPorts {
 }
 
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
+/** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
+function openedChat(owner: ProjectOwner, session: ChatSession): ChatOpenedResult | undefined {
+  const id = session.run?.id;
+  return id ? { type: "chat-opened", projectId: owner.id, id } : undefined;
+}
+
 export class HostChats {
   constructor(private readonly ports: HostChatsPorts) {}
+
+  readonly messages = new ChatMessages({
+    exclusive: (operation) => this.ports.exclusive(operation),
+    conversations: () => this.ports.projects.current.state.conversations,
+    session: (id) => this.chatSession(id),
+    command: (name) =>
+      this.ports.requireDatabase().command(name) ??
+      BUILTIN_COMMANDS.find((entry) => entry.name === name),
+    references: (references, runId) =>
+      savedChatReferences(references, (id) => {
+        const store = this.ports.reviewing.reviewStore(this.ports.requireWorkspace().dir);
+        if (store.get(id).chatId !== runId)
+          throw new Error("The reference belongs to another chat");
+        return store;
+      }),
+    checkpointWorkers: (session) =>
+      [...this.ports.projects.current.state.conversations.workers]
+        .filter(([, worker]) => worker.generation === session.chatGeneration)
+        .map(([runId]) => {
+          const view = this.ports.liveView(runId);
+          const live = view && (view.status === "running" || view.status === "waiting");
+          return { runId, turn: (view?.turns ?? 0) + (live ? 0 : 1) };
+        }),
+    workspaceDir: () => this.ports.projects.current.state.workspace?.dir ?? null,
+    ensureChatHistory: (session) => this.ensureChatHistory(session),
+    chatCheckpoints: (session) => this.chatCheckpoints(session),
+    saveChat: (session) => this.saveChat(session),
+    persistChatSoon: (session) => this.persistChatSoon(session),
+    continueChat: (...args) => this.continueChat(...args),
+    pausePlan: (session, reason) => this.ports.planning.pausePlan(session, reason),
+    closing: () => this.ports.closing(),
+    changed: () => this.ports.changed(),
+  });
 
   planTimingFailure = false;
 
@@ -161,6 +211,7 @@ export class HostChats {
         : {}),
       ...(session.integration ? { integration: session.integration } : {}),
       ...(session.spec ? { spec: session.spec } : {}),
+      ...(session.queue.length ? { queue: session.queue } : {}),
     };
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
@@ -216,7 +267,12 @@ export class HostChats {
     const { events } = await this.chatHistory(session.saved);
     await this.chatCheckpoints(session);
     session.plans = await this.openPlanStore(session.chatDirectory, session.saved.runId);
-    session.chatEvents = events.map((event) => ({ revision: this.ports.nextRevision(), event }));
+    const released = session.releasedRevision;
+    session.chatEvents = events.map((event) => ({
+      revision: released ?? this.ports.nextRevision(),
+      event,
+    }));
+    session.releasedRevision = undefined;
     session.replies.reset(
       events.filter(
         (_, index) => session.checkpoints?.visible(session.saved?.runId ?? "", index) !== false,
@@ -338,7 +394,7 @@ export class HostChats {
   /** Provider/database changes replace all chats; switching projects leaves them alive. */
   async syncOrchestrationChat(restart = false): Promise<void> {
     await this.ports.memory.syncProvider();
-    await this.ports.relay?.sync(
+    await this.ports.relay.sync(
       this.ports.agentSetup.complete ? (this.ports.orchestration.provider ?? undefined) : undefined,
       this.ports.config
         ? {
@@ -352,20 +408,18 @@ export class HostChats {
         : undefined,
     );
     // Application-wide: every open project's chat is synchronized, and a restart applies to
-    // the caller's project or, outside a scope, the one shown.
-    const current = this.ports.projects.scopeOrSelected;
-    for (const owner of this.ports.relay ? this.ports.projects.all() : [current])
+    // the caller's project only; outside a scope no chat restarts.
+    const current = this.ports.projects.scope;
+    // A window loads a chat's history when it opens the chat.
+    for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
-        this.syncProjectChat(
-          restart && owner === current,
-          !this.ports.relay ||
-            (!this.ports.relaySelected() && owner === this.ports.projects.selected),
-        ),
+        this.syncProjectChat(restart && owner === current, false),
       );
   }
 
   async syncProjectChat(restart: boolean, loadHistory = true): Promise<void> {
-    if (this.ports.relay && !this.ports.projects.current.state.workspace) return;
+    const workspace = this.ports.projects.current.state.workspace;
+    if (!workspace) return;
     const provider = this.ports.orchestration.provider;
     const agent = provider ? this.ports.config?.agents[provider] : undefined;
     const key = JSON.stringify([
@@ -376,23 +430,16 @@ export class HostChats {
     ]);
     if (!restart && key === this.ports.projects.current.state.chatKey) return;
     const root = this.ports.database
-      ? this.ports.relay && this.ports.projects.current.state.workspace
-        ? projectChatRoot(this.ports.database.path, this.ports.projects.current.state.workspace.dir)
-        : join(dirname(this.ports.database.path), ".code60_workspace")
+      ? projectChatRoot(this.ports.database.path, workspace.dir)
       : undefined;
-    if (
-      (this.ports.relay && !restart) ||
-      this.ports.projects.current.state.chatStore?.root !== root
-    )
+    // Without a restart the saved chats are read again, so a fixed registry recovers.
+    if (!restart || this.ports.projects.current.state.chatStore?.root !== root)
       this.ports.projects.current.state.chatRegistryLoaded = false;
     const loadSaved = !restart && !!root && !this.ports.projects.current.state.chatRegistryLoaded;
     if (restart) {
       const previous = this.ports.projects.current.state.conversations.current;
       await this.disposeChat(previous);
-      this.ports.projects.current.state.conversations.replace(
-        previous,
-        this.ports.projects.current.state.workspace?.dir,
-      );
+      this.ports.projects.current.state.conversations.replace(previous, workspace.dir);
     } else {
       await Promise.all(
         this.ports.projects.current.state.conversations.sessions.map((session) =>
@@ -438,6 +485,7 @@ export class HostChats {
           session.selectedAt = saved.selectedAt;
           session.restored = true;
           session.updatesPaused = true;
+          restoreQueue(session, saved.queue);
           try {
             session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
               saved.directoryId,
@@ -472,6 +520,14 @@ export class HostChats {
               "Saved chat history is missing or unsafe. Its files were preserved. Start a new chat, or repair the saved files before continuing.";
           }
         }
+        // Chats saved by builds that kept their changes apart hand them to the project once.
+        const legacy = this.ports.projects.current.state.conversations.sessions.filter(
+          (session) => session.integration,
+        );
+        void legacy.reduce(
+          (previous, session) => previous.then(() => this.ports.changes.landLegacy(session)),
+          Promise.resolve(),
+        );
         const available = this.ports.projects.current.state.conversations.sessions
           .filter((session) => !session.archived)
           .sort((a, b) => b.selectedAt - a.selectedAt);
@@ -494,9 +550,40 @@ export class HostChats {
         return;
       }
     }
-    // Project chats start only on explicit creation or restart under Relay.
-    if (!this.ports.relay || (restart && this.ports.projects.current.state.workspace))
-      await this.startChat(this.ports.projects.current.state.conversations.current);
+    // Project chats start only on explicit creation or restart.
+    if (restart) await this.startChat(this.ports.projects.current.state.conversations.current);
+  }
+
+  /** Frees transcripts nobody is reading from chats with no live session (#677). */
+  releaseChats(): void {
+    const { sessions, current } = this.ports.projects.current.state.conversations;
+    for (const session of transcriptsToRelease(sessions, current, (session) =>
+      this.releasable(session),
+    ))
+      releaseTranscript(session);
+  }
+
+  /** Whether the chat's transcript is loaded, saved in full and unused by any session or view. */
+  private releasable(session: ChatSession): boolean {
+    const conversations = this.ports.projects.current.state.conversations;
+    const run = session.run;
+    return (
+      session.historyLoaded &&
+      !session.chat &&
+      !!session.saved &&
+      !!session.chatDirectory &&
+      !!this.ports.projects.current.state.chatStore &&
+      !session.revoked &&
+      !session.rewinding &&
+      !conversations.hasPendingDelivery(session) &&
+      ![...conversations.workers].some(
+        ([id, worker]) =>
+          worker.generation === session.chatGeneration &&
+          ACTIVE_STATUSES.has(this.ports.liveView(id)?.status ?? "finished"),
+      ) &&
+      !!run &&
+      !this.ports.watchesChat(this.ports.projects.current.id, run.id)
+    );
   }
 
   async disposeChat(session: ChatSession): Promise<void> {
@@ -648,9 +735,10 @@ export class HostChats {
           )
             this.persistChatSoon(session);
           if (event.type === "status" && event.status === "idle") {
+            // First, so queued human messages take the free turn before plans and feedback.
+            this.ports.projects.current.state.conversations.scheduleUpdates();
             this.ports.planning.schedulePlans();
             this.ports.reviewing.scheduleFeedback();
-            this.ports.projects.current.state.conversations.scheduleUpdates();
           }
         }),
       ),
@@ -1058,7 +1146,6 @@ export class HostChats {
       session.restored = true;
       this.ports.memory.cancelConversation(session.run?.id ?? "");
       const restored = await checkpoints.restore(checkpoint.id, session.chatEvents.length);
-      session.integrationRevision++;
       const dispatched = [
         ...workers,
         ...this.ports.projects.current.state.conversations
@@ -1067,6 +1154,10 @@ export class HostChats {
       ];
       session.tasks = session.tasks.slice(0, restored.taskCount);
       session.taskId = session.tasks.at(-1)?.id;
+      // Timers set by the rewound tasks go with them.
+      session.timers.retain(
+        (taskId) => taskId === undefined || session.tasks.some((task) => task.id === taskId),
+      );
       session.reviewTask = undefined;
       this.ports.projects.current.state.conversations.forgetWorkers(session);
       // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.
@@ -1108,15 +1199,36 @@ export class HostChats {
   }
 
   async customAgent(value: unknown) {
-    if (!this.ports.relay) throw new Error("Custom assistants are unavailable");
     const response = await this.ports.relay.manage(value);
-    if (response.conversationId) this.ports.setRelaySelected(true);
     this.ports.changed();
     return response;
   }
 
-  orchestrationChatAction(value: OrchestrationChatAction): Promise<ChatUndoResult | undefined> {
-    const request = parseOrchestrationChatAction(value);
+  private chatSession(id: string | null): ChatSession {
+    const conversations = this.ports.projects.current.state.conversations;
+    const session =
+      id === null
+        ? conversations.current
+        : conversations.sessions.find((entry) => entry.run?.id === id);
+    if (!session || id !== (session.run?.id ?? null))
+      throw new Error("This orchestration chat is no longer current");
+    return session;
+  }
+
+  orchestrationChatAction(value: OrchestrationChatAction): Promise<OrchestrationChatResult> {
+    let request: OrchestrationChatAction;
+    try {
+      request = parseOrchestrationChatAction(value);
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    const projectId = "projectId" in request ? request.projectId : undefined;
+    return projectId
+      ? this.ports.withProject(projectId, () => this.chatAction(request))
+      : this.chatAction(request);
+  }
+
+  private chatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {
     const id = "id" in request && request.id ? request.id : undefined;
     // A chat belongs to the open project that holds its session, whichever project is shown.
     const holder = id
@@ -1127,12 +1239,13 @@ export class HostChats {
           )
       : undefined;
 
+    // Relay's chats, and a request without a chat ID that names no project: that means Relay's
+    // own chat before it has an ID, never a chat of the project shown.
     if (
-      this.ports.relay &&
       !holder &&
       request.type !== "new" &&
       !("projectId" in request && request.projectId) &&
-      (this.ports.relay.owns(request.id) || (request.id === null && this.ports.relaySelected()))
+      (request.id === null || this.ports.relay.owns(request.id))
     ) {
       if (request.type === "switch-provider") {
         try {
@@ -1142,8 +1255,6 @@ export class HostChats {
         }
       }
       return this.ports.relay.action(request).then((result) => {
-        // Select only once Relay accepted the action, so a rejected request changes nothing.
-        if (request.type === "select") this.ports.setRelaySelected(true);
         this.ports.changed();
         return result;
       });
@@ -1151,15 +1262,15 @@ export class HostChats {
     if (request.type === "history")
       return Promise.reject(new Error("History paging is Relay-only"));
     // The chat's holder, the project the request names, or the caller's scope: never the
-    // selected project unless this registry serves a single project.
+    // selected project.
     let owner: ProjectOwner | undefined;
     try {
       owner =
         "projectId" in request && request.projectId
           ? this.ports.projects.byId(request.projectId)
           : id
-            ? (holder ?? (this.ports.relay ? undefined : this.ports.projects.implied()))
-            : this.ports.projects.implied(
+            ? holder
+            : this.ports.projects.callerScope(
                 this.ports.projects.all().some((entry) => entry.state.workspace)
                   ? "This request needs the current project identity"
                   : "Open a project to create or use a project chat.",
@@ -1169,8 +1280,8 @@ export class HostChats {
     }
     if (!owner) return Promise.reject(new Error("This orchestration chat is no longer current"));
     if (owner !== this.ports.projects.scope)
-      return this.ports.projects.run(owner, () => this.orchestrationChatAction(request));
-    if (this.ports.relay && !owner.state.workspace)
+      return this.ports.projects.run(owner, () => this.chatAction(request));
+    if (!owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
     // A provider operation inside exclusive() may itself be waiting for this decision.
     if (request.type === "permission") {
@@ -1186,8 +1297,21 @@ export class HostChats {
       return this.ports.changeHarnessMode(request.id, request.change, true).then(() => undefined);
     if (request.type === "save-model-default")
       return this.ports.saveModelDefault(request.id, true).then(() => undefined);
+    if (request.type === "cancel-timer") {
+      try {
+        if (!this.chatSession(request.id).timers.cancel(request.timerId))
+          throw new Error("This timer has already ended.");
+      } catch (cause) {
+        return Promise.reject(cause);
+      }
+      this.ports.changed();
+      return Promise.resolve(undefined);
+    }
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
+    if (isChatQueueAction(request)) return this.messages.queueAction(request);
+    if (request.type === "send" && request.delivery === "interrupt")
+      return this.messages.interrupt(request.id, undefined, request).then(() => undefined);
     const target = this.ports.projects.current;
     const action = this.ports.exclusive(async () => {
       if (request.type === "new") {
@@ -1198,31 +1322,27 @@ export class HostChats {
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
         await this.startChat(session);
-        return;
+        // A chat that could not start is reported here: it has no run, so no list shows it.
+        if (!session.run && session.chatError) throw new Error(session.chatError);
+        return openedChat(target, session);
       }
-      const session =
-        request.id === null
-          ? this.ports.projects.current.state.conversations.current
-          : this.ports.projects.current.state.conversations.sessions.find(
-              (entry) => entry.run?.id === request.id,
-            );
-      const run = session?.run;
-      if (!session || request.id !== (run?.id ?? null))
-        throw new Error("This orchestration chat is no longer current");
+      const session = this.chatSession(request.id);
+      const run = session.run;
       if (request.type === "undo-request") return this.undoChatRequest(session, request);
       if (request.type === "switch-provider") {
         await this.switchChatProvider(session, request.provider);
         return;
       }
-      if (request.type === "select") {
+      if (request.type === "open") {
+        // An archived chat stays read-only history until it is restored.
         if (session.archived && !run?.pending.length) throw new Error("This chat is archived");
-        this.ports.projects.current.state.conversations.current = session;
         await this.loadChatHistory(session).catch(() => {
           session.chatError =
             "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
         });
         session.selectedAt = Date.now();
         await this.saveChat(session);
+        this.releaseChats();
       } else if (request.type === "rename") {
         session.title = request.title.trim();
         session.titleTask?.abort.abort();
@@ -1248,6 +1368,7 @@ export class HostChats {
             });
           }
         }
+        this.releaseChats();
       } else if (request.type === "resume-updates") {
         if (session.restored || !session.chat)
           throw new Error("Continue the stopped chat explicitly first");
@@ -1259,6 +1380,8 @@ export class HostChats {
         if (!this.ports.orchestration.provider) throw new Error("Select an orchestration provider");
         this.ports.projects.current.state.conversations.current = session;
         await this.syncOrchestrationChat(true);
+        this.ports.changed();
+        return openedChat(target, this.ports.projects.current.state.conversations.current);
       } else if (request.type === "continue-task") {
         const task = session.tasks.find((task) => task.id === request.taskId);
         if (!task || task.project !== (this.ports.projects.current.state.workspace?.dir ?? null))
@@ -1268,101 +1391,10 @@ export class HostChats {
           await this.sendTask(session, prompt, "automatic", task.id);
         else await this.continueChat(session, prompt, "automatic", undefined, task.id);
       } else if (request.type === "send") {
-        let deliveredText: string | undefined;
-        if (request.command !== undefined) {
-          const command =
-            this.ports.requireDatabase().command(request.command) ??
-            BUILTIN_COMMANDS.find((entry) => entry.name === request.command);
-          if (!command) throw new Error(`Command $${request.command} no longer exists`);
-          deliveredText = expandCommand(command, request.text);
-        }
-        if (!run) throw new Error("No orchestration session is available");
-        if (!session.restored && run.status !== "idle" && ACTIVE_STATUSES.has(run.status))
-          throw new Error("Wait for the current turn to end before sending");
-        // The checkpoint records the history and plans this request starts from. A restored chat
-        // that was never opened has neither loaded yet, and recording that empty state would let
-        // Undo of this one message wipe every earlier turn and plan.
-        await this.ensureChatHistory(session);
-        const checkpoints = await this.chatCheckpoints(session);
-        if (request.references?.length)
-          deliveredText =
-            (deliveredText ?? request.text) +
-            (await savedChatReferences(request.references, (id) => {
-              const store = this.ports.reviewing.reviewStore(this.ports.requireWorkspace().dir);
-              if (store.get(id).chatId !== run.id)
-                throw new Error("The reference belongs to another chat");
-              return store;
-            }));
-        if (request.files?.length)
-          deliveredText = (deliveredText ?? request.text) + attachedChatFiles(request.files);
-        const shownText = displayedChatText(
-          request.text,
-          request.files,
-          request.references?.length,
-        );
-        const before = session.chatEvents.length;
-        const checkpointId = await checkpoints.begin({
-          runId: run.id,
-          turn: run.turns + 1,
-          text: request.text,
-          references: request.references ?? [],
-          files: request.files ?? [],
-          before,
-          taskCount: session.tasks.length,
-          title: session.title ?? null,
-          continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
-          workers: [...this.ports.projects.current.state.conversations.workers]
-            .filter(([, worker]) => worker.generation === session.chatGeneration)
-            .map(([runId]) => {
-              const view = this.ports.liveView(runId);
-              return {
-                runId,
-                turn:
-                  (view?.turns ?? 0) +
-                  (view && (view.status === "running" || view.status === "waiting") ? 0 : 1),
-              };
-            }),
-          plans:
-            session.plans
-              ?.list()
-              .map((plan) => session.plans?.get(plan.id))
-              .filter((plan): plan is Plan => !!plan) ?? [],
-        });
-        const task = captureTask(
-          shownText,
-          run.turns + 1,
-          this.ports.projects.current.state.workspace?.dir ?? null,
-        );
-        const previous = session.taskId;
-        session.tasks.push(task);
-        session.taskId = task.id;
-        session.deliveryPending = true;
-        try {
-          await this.saveChat(session);
-          if (session.restored || !ACTIVE_STATUSES.has(run.status))
-            await this.continueChat(session, shownText, undefined, deliveredText, task.id);
-          else
-            this.ports.projects.current.state.conversations.send(
-              session,
-              shownText,
-              undefined,
-              deliveredText,
-              task.id,
-            );
-        } catch (cause) {
-          session.tasks = session.tasks.filter((entry) => entry !== task);
-          session.taskId = previous;
-          // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
-          if (session.chatEvents.length === before)
-            await checkpoints.abandon(checkpointId).catch(() => {});
-          this.persistChatSoon(session);
-          throw cause;
-        } finally {
-          session.deliveryPending = false;
-          this.ports.projects.current.state.conversations.scheduleUpdates();
-        }
+        await this.messages.send(session, request);
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {
+        this.messages.hold(session);
         session.browserTurn = undefined;
         if (!session.chat.cancelTurn(run.id)) throw new Error("No turn is in progress");
         this.ports.projects.current.state.conversations.pause(session);
@@ -1372,6 +1404,7 @@ export class HostChats {
           "Stopped. Inspect previous work before resuming.",
         );
       } else {
+        this.messages.hold(session);
         session.browserTurn = undefined;
         this.ports.projects.current.state.conversations.pause(session);
         await this.ports.planning.pausePlan(session, "Conversation stopped.");
@@ -1384,15 +1417,7 @@ export class HostChats {
       }
       this.ports.changed();
     });
-    if (request.type !== "select" && request.type !== "new") return action;
-    // Switch the visible project and leave Relay only after the chat action succeeded.
-    return action.then((result) => {
-      if (target.closed) return result;
-      this.ports.projects.select(target);
-      this.ports.setRelaySelected(false);
-      this.ports.changed(target.id);
-      return result;
-    });
+    return action;
   }
 
   titleChat(session: ChatSession): void {

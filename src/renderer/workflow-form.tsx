@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
+  type PluginProjectRequest,
   type WorkflowDraft,
   type WorkflowDraftReply,
   type WorkflowProviderOption,
@@ -18,6 +19,7 @@ import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js
 import {
   applyWorkflowTemplateFill,
   offerTemplateRepository,
+  pinProjectRepository,
   workflowTemplateSettings,
   workflowTemplateValuesBlocker,
 } from "./workflow-template-form.js";
@@ -46,6 +48,7 @@ import {
 export function WorkflowForm({
   api,
   initialDefinition,
+  project,
   template,
   providers,
   defaultProvider,
@@ -60,6 +63,8 @@ export function WorkflowForm({
   initialDefinition?:
     | (Partial<WorkflowRecord["definition"]> & Pick<WorkflowDraft, "name" | "tasks">)
     | undefined;
+  /** The project whose repository this workflow must use (a spec's); the chooser is hidden. */
+  project?: PluginProjectRequest | undefined;
   template?: WorkflowTemplate | undefined;
   providers: readonly WorkflowProviderOption[];
   defaultProvider: string | null;
@@ -195,9 +200,21 @@ export function WorkflowForm({
       }
     }
   };
+  // A spec's plan runs in the spec's project: its repository is offered and fixed for this form.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per form for its project.
+  useEffect(() => {
+    if (project)
+      void pinProjectRepository(api, formId, project, {
+        alive,
+        setRepository,
+        setDraft,
+        setError,
+      });
+  }, [api, formId]);
   // A template remembers the repository it last started in; offer it again without the chooser.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per form for its template.
   useEffect(() => {
+    if (project) return;
     void offerTemplateRepository(api, formId, template).then((choice) => {
       if (!alive.current || !choice) return;
       // The backend keeps one choice per form, so the offered one is now the form's repository.
@@ -283,6 +300,7 @@ export function WorkflowForm({
             formId={formId}
             repositoryLabel={repository?.label}
             repositoryBusy={!!repository?.busy}
+            repositoryLocked={!!project}
             providers={providers}
             selectedProvider={selectedProvider}
             title={draft.name}

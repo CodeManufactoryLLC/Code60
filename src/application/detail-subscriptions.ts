@@ -88,6 +88,26 @@ export class DetailSubscriptions {
     }
   }
 
+  /** Whether a view watches one of these project IDs. */
+  watches(projectIds: readonly string[]): boolean {
+    return [...this.subscriptions.values()].some(
+      ({ request: { scope } }) =>
+        "projectId" in scope &&
+        scope.projectId !== undefined &&
+        projectIds.includes(scope.projectId),
+    );
+  }
+
+  /** Whether a view shows the project conversation with this run ID. */
+  watchesConversation(projectId: string, conversationId: string): boolean {
+    return [...this.subscriptions.values()].some(
+      ({ request: { scope } }) =>
+        scope.kind === "conversation" &&
+        scope.projectId === projectId &&
+        scope.conversationId === conversationId,
+    );
+  }
+
   unsubscribe(id: string): void {
     if (!this.subscriptions.delete(id)) return;
     try {

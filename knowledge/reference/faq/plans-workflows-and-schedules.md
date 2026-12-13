@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-08
+updated: 2026-12-12
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/plans.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-12`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -78,8 +78,20 @@ Future occurrences resume when Code60 Gateway is running again, while incomplete
 
 ### Do Scheduled Jobs re-try automatically?
 
-No. **Scheduled Jobs** never retry occurrences that fail, time out, or overlap with another active job.
+Not by default. **Scheduled Jobs** never retry occurrences that fail, time out, or overlap with another active job.
+
+The **Retry failed work** switch on the **Debugger** page lets **Relay** run a failed job again, once for each failure. The switch starts off because each retry uses the provider behind **Relay**. A job that could not start never gets a retry.
 
 Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout. Code60 records every outcome in **Execution history** so a user can review results and click **Run** manually when ready.
 
 A job that fails also opens a **Debugger** case.
+
+### Can a project chat wake itself later?
+
+Yes. A project chat agent can set a timer with a note to itself, such as a reminder to check a build or pull request.
+
+- **When a timer fires:** A timer fires once after a delay, at an exact time, or on a repeating interval. Code60 sends its note to the chat at the chat's next free turn.
+- **Limits:** Each chat holds up to 10 timers. The first wake-up falls between 10 seconds and 7 days ahead, and a repeating interval runs from 1 minute to 7 days.
+- **Seeing and stopping timers:** The chat composer lists each timer with its note and next wake-up time. **Cancel** stops that timer.
+- **Stopped chats:** After a person stops a chat, its wake-ups wait for that person's next message. Wake-ups of a repeating timer that come due meanwhile merge into one.
+- **Restarts:** Timers last through a chat restart. They live in backend memory, so they end when Code60 stops.

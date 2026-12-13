@@ -44,7 +44,7 @@ export interface ChatHistorySection {
 export interface ChatHistoryModelInput {
   chats: readonly OrchestrationChat[];
   runs: readonly DesktopRun[];
-  openProjects: readonly OpenProject[] | undefined;
+  loadedProjects: readonly OpenProject[] | undefined;
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   chatOpen: boolean;
@@ -69,7 +69,7 @@ function itemLabel(
 export function buildChatHistorySections({
   chats,
   runs,
-  openProjects,
+  loadedProjects,
   customAgents,
   selectedId,
   chatOpen,
@@ -178,8 +178,8 @@ export function buildChatHistorySections({
   }
 
   // 3. Project chats and workers grouped by open project
-  if (openProjects) {
-    for (const project of openProjects) {
+  if (loadedProjects) {
+    for (const project of loadedProjects) {
       const title = pathLabel(project.path);
       const entries = projectConversations(project, chats, runs, selectedId);
       const items: ChatHistoryItem[] = entries.map((entry) =>

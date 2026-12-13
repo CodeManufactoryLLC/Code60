@@ -1,57 +1,13 @@
 import {
-  FACTORY_COLUMNS,
+  type AllFactories,
+  FACTORY_CHECK_MS,
   FACTORY_LIMITS,
+  FACTORY_STATUSES,
   type Factory,
   type FactorySettings,
+  type ProjectTask,
 } from "../../../bridge/index.js";
-
-/** What the page says about a project's Factory, and what its one button does. */
-export interface FactorySummary {
-  state: string;
-  detail: string;
-  action: "Turn on" | "Turn off";
-  enable: boolean;
-}
-
-const names = FACTORY_COLUMNS.map((column) => column.name);
-const COLUMN_LIST = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
-const count = (value: number, word: string) => (value === 1 ? `1 ${word}` : `${value} ${word}s`);
-
-export function factorySummary(factory: Factory): FactorySummary {
-  const queued = factory.items.filter((item) => item.approvedRevision !== undefined).length;
-  const writing = factory.items.length - queued;
-  const building = factory.items.filter((item) => item.building).length;
-  if (factory.enabled)
-    return {
-      state: "The Factory is on for this project.",
-      detail: `${count(writing, "task")} with a spec in progress, ${count(queued, "task")} with an approved spec and ${count(building, "task")} building. The board keeps the columns ${COLUMN_LIST}; only the Factory moves a task into them.`,
-      action: "Turn off",
-      enable: false,
-    };
-  return {
-    state: "The Factory is off for this project.",
-    // Saved settings also raise the revision, so it does not say whether the columns exist.
-    detail: `Turning it on adds the columns ${COLUMN_LIST} to this project's board, or locks them again if they are there. While it is off they are ordinary columns.`,
-    action: "Turn on",
-    enable: true,
-  };
-}
-
-/** The steps a task takes, for the page's short guide. */
-export const FACTORY_STEPS: readonly string[] = [
-  "Add a task to the board on the Projects page.",
-  "Choose Write spec in the task's More actions. The task moves to Spec, and its spec opens in Specs.",
-  "Write the spec with the spec assistant and approve each step.",
-  "When you approve the last step, the task moves to Queued. A later change to the spec moves it back to Spec.",
-  "On its schedule the Factory builds the first task in Queued in a worktree of its own, one task at a time. The task waits in Building.",
-  "A finished build is pushed to origin with your own Git sign-in, and the Factory opens its pull request on GitHub. The task then waits in In review.",
-  "A reviewer that Code60 runs reads the change against the spec. If it asks for changes, the Factory posts them on the pull request, fixes them, pushes again and has it reviewed again, up to the limit you set.",
-  "An approved task waits in In review for its merge. With merging on, the Factory merges the pull request when every check passed on the approved commit and no protected path changed; otherwise it waits for you to merge.",
-  "After the merge the task waits in Deploying while the Factory reads the checks of the merge commit. When they pass it moves to Done. The Factory never reverts or deploys anything itself.",
-  "A build that fails, is stopped, takes too long or cannot be sent moves the task to Needs attention with the reason.",
-  "To stop a build, move its task out of Building; to stop a review, a repair or a merge, move it out of In review. To build a task in Needs attention again, choose Write spec on it.",
-];
+import { type PluginProject, projectLabel } from "../projects.js";
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
 export interface SettingsDraft {
@@ -84,45 +40,60 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   requireChecks: settings.requireChecks,
 });
 
-const whole = (text: string, label: string, max: number): number | string => {
-  const value = Number(text.trim());
-  return /^\d+$/.test(text.trim()) && value >= 1 && value <= max
+/** The merge methods GitHub offers, in the order the form lists them. */
+export const MERGE_METHODS = ["squash", "merge", "rebase"] as const;
+
+/** The first field of a draft that the form cannot save, and what to fix in it. */
+export interface SettingsProblem {
+  field: keyof SettingsDraft;
+  message: string;
+}
+
+const whole = (
+  draft: SettingsDraft,
+  field: "everyMinutes" | "maxMinutes" | "maxAttempts" | "maxReviews",
+  max: number,
+): number | SettingsProblem => {
+  const text = draft[field].trim();
+  const value = Number(text);
+  return /^\d+$/.test(text) && value >= 1 && value <= max
     ? value
-    : `${label} must be a whole number from 1 to ${max}.`;
+    : { field, message: `Enter a whole number from 1 to ${max}.` };
 };
 
-/** The settings a draft stands for, or the first thing wrong with it. */
-export function draftSettings(draft: SettingsDraft): FactorySettings | string {
+const longest = (field: keyof SettingsDraft, max: number): SettingsProblem => ({
+  field,
+  message: `Use at most ${max} characters.`,
+});
+
+/** The settings a draft stands for, or the first field that is wrong. */
+export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsProblem {
   const baseBranch = draft.baseBranch.trim();
-  if (!baseBranch) return "Enter the branch each build starts from.";
+  if (!baseBranch) return { field: "baseBranch", message: "Enter a branch name." };
   if (baseBranch.length > FACTORY_LIMITS.branch)
-    return `The branch name can have at most ${FACTORY_LIMITS.branch} characters.`;
+    return longest("baseBranch", FACTORY_LIMITS.branch);
   const checkCommand = draft.checkCommand.trim();
   if (checkCommand.length > FACTORY_LIMITS.check)
-    return `The check command can have at most ${FACTORY_LIMITS.check} characters.`;
-  const everyMinutes = whole(
-    draft.everyMinutes,
-    "Minutes between builds",
-    FACTORY_LIMITS.everyMinutes,
-  );
-  if (typeof everyMinutes === "string") return everyMinutes;
-  const maxMinutes = whole(draft.maxMinutes, "Minutes for one build", FACTORY_LIMITS.maxMinutes);
-  if (typeof maxMinutes === "string") return maxMinutes;
-  const maxAttempts = whole(draft.maxAttempts, "Builds for one task", FACTORY_LIMITS.maxAttempts);
-  if (typeof maxAttempts === "string") return maxAttempts;
-  const maxReviews = whole(draft.maxReviews, "Reviews for one task", FACTORY_LIMITS.maxReviews);
-  if (typeof maxReviews === "string") return maxReviews;
+    return longest("checkCommand", FACTORY_LIMITS.check);
+  const everyMinutes = whole(draft, "everyMinutes", FACTORY_LIMITS.everyMinutes);
+  if (typeof everyMinutes !== "number") return everyMinutes;
+  const maxMinutes = whole(draft, "maxMinutes", FACTORY_LIMITS.maxMinutes);
+  if (typeof maxMinutes !== "number") return maxMinutes;
+  const maxAttempts = whole(draft, "maxAttempts", FACTORY_LIMITS.maxAttempts);
+  if (typeof maxAttempts !== "number") return maxAttempts;
+  const maxReviews = whole(draft, "maxReviews", FACTORY_LIMITS.maxReviews);
+  if (typeof maxReviews !== "number") return maxReviews;
   const reviewNotes = draft.reviewNotes.trim();
   if (reviewNotes.length > FACTORY_LIMITS.reviewNotes)
-    return `The notes for the reviewer can have at most ${FACTORY_LIMITS.reviewNotes} characters.`;
+    return longest("reviewNotes", FACTORY_LIMITS.reviewNotes);
   const mergeMethod = draft.mergeMethod.trim().toLowerCase();
-  if (mergeMethod !== "squash" && mergeMethod !== "merge" && mergeMethod !== "rebase")
-    return "The merge method must be squash, merge or rebase.";
+  if (!(MERGE_METHODS as readonly string[]).includes(mergeMethod))
+    return { field: "mergeMethod", message: "Choose squash, merge or rebase." };
   const protectedPaths = draft.protectedPaths.trim();
   if (protectedPaths.length > FACTORY_LIMITS.protectedPaths)
-    return `The protected paths can have at most ${FACTORY_LIMITS.protectedPaths} characters.`;
+    return longest("protectedPaths", FACTORY_LIMITS.protectedPaths);
   return {
-    mergeMethod,
+    mergeMethod: mergeMethod as FactorySettings["mergeMethod"],
     protectedPaths,
     autoMerge: draft.autoMerge,
     requireChecks: draft.requireChecks,
@@ -141,7 +112,230 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | string {
 export function factoryNotes(factory: Factory): { taskId: string; name: string; note: string }[] {
   return factory.items.flatMap((item) =>
     item.note
-      ? [{ taskId: item.taskId, name: item.taskName ?? "A deleted task", note: item.note }]
+      ? [
+          {
+            taskId: item.taskId,
+            name: item.taskName ?? "A task that no longer exists",
+            note: item.note,
+          },
+        ]
       : [],
   );
+}
+
+/** A spec in one of the Factory's stages, as the Factory detail page lists it. */
+interface FactoryStageSpec {
+  taskId: string;
+  specId: string;
+  name: string;
+  /** Why the task is where it is, in the Factory's words. */
+  note?: string | undefined;
+  /** The pull request the Factory opened for it. */
+  pull?: number | undefined;
+  /** The workflow Open Workflow shows; absent while there is none to show. */
+  workflowId?: string | undefined;
+}
+
+/** One stage of a Factory and the specs in it, in the order the page lists them. */
+export interface FactoryStage {
+  id: "drafting" | (typeof FACTORY_STATUSES)[number]["id"] | "done";
+  name: string;
+  specs: FactoryStageSpec[];
+}
+
+/**
+ * The stages whose specs can show a Factory workflow: from Building on. Drafting Spec and Queued
+ * never do, even when an earlier build left a workflow on the task.
+ */
+export const WORKFLOW_STAGES: ReadonlySet<FactoryStage["id"]> = new Set<FactoryStage["id"]>([
+  "factory-building",
+  "factory-review",
+  "factory-deploying",
+  "done",
+  "factory-attention",
+]);
+
+/** Why Open Workflow is disabled on a spec with no workflow to show. */
+export const OPEN_WORKFLOW_UNAVAILABLE = "Available once the Factory starts building this spec.";
+
+/** What a spec in progress waits for, when the Factory has no note of its own on it. */
+const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
+  spec: "Its steps are still being written or approved.",
+  ready: "Every step is approved. Add it to the Factory queue from its spec.",
+};
+
+/**
+ * The Factory's stages in pipeline order: Drafting Spec (specs still being written, and approved
+ * specs not yet queued), Queued to Needs attention, then Done. Each holds the specs of its tasks
+ * in queue order. Done holds only tasks the Factory itself handled, not ones a person ran by hand
+ * or marked done.
+ */
+export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): FactoryStage[] {
+  const items = new Map(factory.items.map((item) => [item.taskId, item]));
+  const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
+    {
+      id: "drafting",
+      name: "Drafting Spec",
+      holds: (task) => task.status === "spec" || task.status === "ready",
+    },
+    ...FACTORY_STATUSES.map(({ id, name }) => ({
+      id,
+      name,
+      holds: (task: ProjectTask) => task.status === id,
+    })),
+    { id: "done", name: "Done", holds: (task) => task.status === "done" && items.has(task.id) },
+  ];
+  // Within Drafting Spec, approved specs come first: they are the next ones to queue.
+  const rank = (task: ProjectTask) => (task.status === "ready" ? 0 : 1);
+  return stages.map(({ id, name, holds }) => ({
+    id,
+    name,
+    specs: tasks
+      .filter(holds)
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) || a.position - b.position || a.createdAt.localeCompare(b.createdAt),
+      )
+      .map((task) => {
+        const item = items.get(task.id);
+        return {
+          taskId: task.id,
+          specId: task.specId,
+          name: task.name,
+          note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
+          pull: item?.pull,
+          // The item's workflowId is always the latest run, a repair included; the first build's
+          // buildWorkflowId is never shown.
+          workflowId: WORKFLOW_STAGES.has(id) ? item?.workflowId : undefined,
+        };
+      }),
+  }));
+}
+
+/**
+ * When the Factory next pulls the first queued task, as the backend decides it: only while it is
+ * on and its project is open, never while a build or its review runs, and at its first check once
+ * the person's minutes between builds have passed since the last build started. `from` is the
+ * earliest time it may pull (0 when it never built), and `checkedAt` its last check, if any since
+ * Code60 started.
+ */
+export type FactoryNextPull =
+  | { kind: "off" }
+  | { kind: "closed" }
+  | { kind: "busy" }
+  | { kind: "waiting"; from: number; checkedAt?: number | undefined };
+
+export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPull {
+  if (!factory.enabled) return { kind: "off" };
+  if (!open) return { kind: "closed" };
+  if (
+    factory.items.some(
+      (item) => item.building || item.stage === "review" || item.stage === "repair",
+    )
+  )
+    return { kind: "busy" };
+  const last = factory.lastStartedAt ? Date.parse(factory.lastStartedAt) : Number.NaN;
+  const checked = factory.checkedAt ? Date.parse(factory.checkedAt) : Number.NaN;
+  return {
+    kind: "waiting",
+    from: Number.isNaN(last) ? 0 : last + factory.settings.everyMinutes * 60_000,
+    ...(Number.isNaN(checked) ? {} : { checkedAt: checked }),
+  };
+}
+
+/**
+ * The time of the Factory's next pull at `now`: its first check from `from` on. Before its first
+ * check since Code60 started, only the end of the wait between builds is known.
+ */
+function nextPullAt(
+  next: Extract<FactoryNextPull, { kind: "waiting" }>,
+  now: number,
+): number | undefined {
+  const earliest = Math.max(next.from, now);
+  if (next.checkedAt === undefined) return next.from > now ? next.from : undefined;
+  const checks = Math.max(0, Math.ceil((earliest - next.checkedAt) / FACTORY_CHECK_MS));
+  return next.checkedAt + checks * FACTORY_CHECK_MS;
+}
+
+/** A countdown as h:mm:ss, or m:ss under an hour; never below 0:00. */
+export function countdown(milliseconds: number): string {
+  const total = Math.max(0, Math.ceil(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
+
+/** The line the detail page shows for the next pull at `now`; none until its time is known. */
+export function nextPullText(next: FactoryNextPull, now: number): string | undefined {
+  if (next.kind === "off") return "The Factory is off, so it pulls nothing from its queue.";
+  if (next.kind === "closed") return "Open this project for the Factory to pull from its queue.";
+  if (next.kind === "busy")
+    return "The next pull waits until the current build and its review finish.";
+  const at = nextPullAt(next, now);
+  return at === undefined ? undefined : `Next pull in ${countdown(at - now)}.`;
+}
+
+/** One project's Factory, as its card on the page shows it. */
+export interface FactoryCard {
+  /** The project's stored ID. */
+  id: string;
+  name: string;
+  path: string;
+  enabled: boolean;
+  /** Tasks in Needs attention; 0 while the Factory is off. */
+  attention: number;
+}
+
+const ATTENTION = FACTORY_STATUSES.findIndex((entry) => entry.id === "factory-attention");
+
+/** A card for every known project with a saved Factory, by project name. */
+export function factoryCards(
+  projects: readonly PluginProject[],
+  all: AllFactories | undefined,
+): FactoryCard[] {
+  const saved = new Map(all?.factories.map((factory) => [factory.projectId, factory]));
+  return projects
+    .flatMap((project) => {
+      const factory = saved.get(project.id);
+      if (!factory) return [];
+      return [
+        {
+          id: project.id,
+          name: projectLabel(project.path),
+          path: project.path,
+          enabled: factory.enabled,
+          attention: factory.enabled ? (factory.counts?.[ATTENTION] ?? 0) : 0,
+        },
+      ];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Known projects with no saved Factory: the projects New Factory can set one up for. */
+export function factoryCandidates(
+  projects: readonly PluginProject[],
+  all: AllFactories | undefined,
+): PluginProject[] {
+  const saved = new Set(all?.factories.map((factory) => factory.projectId));
+  return projects
+    .filter((project) => !saved.has(project.id))
+    .sort((a, b) => projectLabel(a.path).localeCompare(projectLabel(b.path)));
+}
+
+/** The settings groups, in the order the Factory detail page and the New Factory wizard show them. */
+export const SETTINGS_GROUPS = ["build", "review", "merge"] as const;
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+
+const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
+  build: ["baseBranch", "checkCommand", "everyMinutes", "maxMinutes", "maxAttempts", "autoApprove"],
+  review: ["maxReviews", "reviewNotes"],
+  merge: ["autoMerge", "mergeMethod", "protectedPaths", "requireChecks"],
+};
+
+/** The group that holds a field, so a wizard can return to the step with the problem. */
+export function settingsGroup(field: keyof SettingsDraft): SettingsGroup {
+  return SETTINGS_GROUPS.find((group) => GROUP_FIELDS[group].includes(field)) ?? "build";
 }

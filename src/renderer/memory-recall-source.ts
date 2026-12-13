@@ -1,11 +1,12 @@
 import { chatEventKey } from "./chats.js";
 import type { RecallSource } from "./memory-recall.js";
+import type { ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 import type { Transcripts } from "./transcripts.js";
 
 /** Bind to the displayed chat, not whichever project or orchestrator is selected. */
 export function selectedRecallSource(
-  state: DesktopState | undefined,
+  state: ShownState | undefined,
   workerId: string | undefined,
   transcripts: Pick<Transcripts, "events" | "errors" | "retry">,
   projectKey: string,
@@ -28,7 +29,7 @@ export function selectedRecallSource(
             ]
           : [
               projectKey,
-              snapshot.projectInstanceId,
+              snapshot.projectId,
               snapshot.databaseEpoch,
               parent?.run?.id,
               parent?.generation,

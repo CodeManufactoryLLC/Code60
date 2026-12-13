@@ -36,7 +36,7 @@ export interface ChatHistoryPanelProps {
   conversationVisible: boolean;
   chats: readonly OrchestrationChat[];
   runs: readonly DesktopRun[];
-  openProjects: readonly OpenProject[] | undefined;
+  loadedProjects: readonly OpenProject[] | undefined;
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   database: string | null;
@@ -58,7 +58,7 @@ export function ChatHistoryPanel({
   conversationVisible,
   chats,
   runs,
-  openProjects,
+  loadedProjects,
   customAgents,
   selectedId,
   database,
@@ -179,7 +179,7 @@ export function ChatHistoryPanel({
       buildChatHistorySections({
         chats,
         runs,
-        openProjects,
+        loadedProjects,
         customAgents,
         selectedId,
         chatOpen,
@@ -190,7 +190,7 @@ export function ChatHistoryPanel({
     [
       chats,
       runs,
-      openProjects,
+      loadedProjects,
       customAgents,
       selectedId,
       chatOpen,
@@ -213,7 +213,7 @@ export function ChatHistoryPanel({
         <CarbonChatHistory
           sections={sections}
           collapsedGroups={collapsedGroups}
-          openProjects={openProjects ?? []}
+          loadedProjects={loadedProjects ?? []}
           database={database}
           busy={busy}
           navigation={navigation}

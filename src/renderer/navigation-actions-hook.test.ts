@@ -145,13 +145,18 @@ it("does not hide the current conversation after a failed open", async () => {
 });
 
 it("reports a non-blocking selection as busy until its request settles", async () => {
-  const { context, reviewer, render } = fixture();
-  context.chats = [...context.chats, reviewer];
+  const { context, render } = fixture();
+  // A project chat loads its history before it shows; Relay's chats have nothing to load.
+  context.database = "/db";
+  context.chats = [
+    ...context.chats,
+    { kind: "project", projectId: "p", run: { id: "project-chat" } } as OrchestrationChat,
+  ];
   let finish!: () => void;
   vi.mocked(context.api.orchestrationChatAction).mockImplementationOnce(
     () => new Promise<undefined>((resolve) => (finish = () => resolve(undefined))),
   );
-  const selection = render().open({ kind: "conversation", id: "reviewer" });
+  const selection = render().open({ kind: "conversation", id: "project-chat" });
   // Selection leaves controls enabled, but another navigation is ignored until it settles.
   expect(render()).toMatchObject({ pending: false, busy: true });
   expect(await render().open({ kind: "conversation", id: "relay" })).toBe(false);

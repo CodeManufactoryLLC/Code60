@@ -5,11 +5,12 @@ domain: architecture
 kind: adr
 status: active
 summary: One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.
-updated: 2026-12-09
+updated: 2026-12-12
 code_refs:
   - SECURITY.md
   - src/contracts/plugins/factory.ts
   - src/application/plugins/factory/host.ts
+  - src/application/plugins/pairs.ts
   - src/gateway/factory-builds.ts
   - src/contracts/plugins/specs.ts
   - src/contracts/plugins/tasks.ts
@@ -35,7 +36,7 @@ tags:
 
 # ADR: Project Factory Loop
 
-Status: accepted 2026-12-09 by the project owner. Phases 1 to 5 are implemented: the plugin, the board columns, the spec link, the tick that builds a queued task as a workflow on `code60/factory-<task id>`, the push and pull request, the reviewer and repair loop, and the merge with its build check. Phase 6 (setting a Factory up by chat, a provider per role) and Phase 7 (running Code60's own tasks) are not started. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also records what each real run showed.
+Status: accepted 2026-12-09 by the project owner. Phases 1 to 5 are implemented: the plugin, the task statuses, the spec link, the tick that builds a queued task as a workflow on `code60/factory-<task id>`, the push and pull request, the reviewer and repair loop, and the merge with its build check. Phase 6 (setting a Factory up by chat, a provider per role) and Phase 7 (running Code60's own tasks) are not started. The work is sequenced in [factory-loop-plan.md](../../../ad-hoc-plans/factory-loop-plan.md), which also records what each real run showed.
 
 ## 1. Context and motivation
 
@@ -43,9 +44,9 @@ Code60 already writes specs with human approval (`KB-ARCH-016`) and runs an appr
 
 The project owner decided on 2026-12-09 that the minimum loop is:
 
-1. A person adds tasks to the project's task board.
-2. A person starts a spec from a task. The task sits in a Spec column while the spec is written.
-3. When the spec is fully approved, the task moves to a Queued column.
+1. A person adds tasks to the project, or writes specs. Since 2026-12-12 every task has exactly one spec and every spec one task, so either creates the other.
+2. The task is in Spec while the spec is written, and moves to Ready when all four steps are approved.
+3. The person then chooses Add To Factory Queue, which moves the task to Queued, or Run Manually, which runs the plan as a workflow they start.
 4. The Factory takes the next queued task on a schedule and builds it.
 5. The Factory opens a pull request, and a reviewer configured in Code60 reviews it.
 6. The Factory repairs what the review finds, has it reviewed again, and merges when ready.
@@ -65,18 +66,20 @@ Rules that block this today:
 ### 2.1 Authority comes from two human approvals
 
 - A person approves the Factory configuration of a project. No agent can turn the Factory on or change what it is allowed to do.
-- A person approves all four steps of a spec. In a project whose Factory is on, that approval authorizes one unattended run of that spec revision. A later change to the spec takes the task out of the queue.
+- A person approves all four steps of a spec and then queues it. That choice authorizes one unattended run of that spec revision. A later change to the spec takes the task out of the queue.
 
 ### 2.2 The backend acts, agents never do
 
 - Factory code in the backend pushes, opens the pull request, comments, merges and reads checks, from saved state only.
 - Workers, the verifier and the reviewer get no GitHub, spec, board or Factory tools, and never see the GitHub token.
 - `SEC-4.5.7` stays as it is: a GitHub change an agent asks for still needs a person.
-- The board keeps "no agent or MCP access". The backend moves cards.
+- The task list keeps "no agent or MCP access". The backend moves tasks between statuses.
 
 ### 2.3 One saved state machine per task
 
-- States: Backlog, Spec, Queued, Building, In review, Deploying, Done, Needs attention.
+- States: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention, Done. They are a task's status on the Projects list; there is no board.
+- The status follows the spec and the work. Approval moves Spec to Ready; a spec written again sends Ready, Queued, Needs attention and Done back to Spec. A person only queues a Ready task, runs it manually, moves it Back to Ready (which leaves the queue and stops the Factory's work) or marks it done. Running follows a manual run's workflow to Done or Needs attention.
+- The tasks plugin's version 4 migration adds the spec link and merges Backlog and the old Spec column into Spec; a one-time pairing step gives every task a spec and every spec a task.
 - A scheduled tick moves one task forward by one step and can run again safely after a restart.
 - One task builds at a time per project, which fits the rule of one workflow per checkout.
 - Anything unexpected moves the task to Needs attention and raises an alert. The Factory does not guess.

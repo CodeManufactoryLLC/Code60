@@ -3,6 +3,7 @@ import type { DesktopRun, Snapshot } from "../bridge/index.js";
 import { historyNavigation } from "./history-navigation.js";
 import type { NavigationIntent } from "./navigation-actions.js";
 import { type Destination, NavigationRecorder } from "./navigation-history.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import { initialTabs } from "./tabs.js";
 
 afterEach(() => vi.useRealTimers());
@@ -18,12 +19,12 @@ function setup(start: Destination, database: string | null = "/db") {
       { run: { id: "archived" }, archived: true, kind: "project", projectId: "a" },
       { conversationId: "custom", kind: "relay", customAgentId: "assistant" },
     ],
-    openProjects: [
-      { id: "a", workerIds: ["worker"] },
-      { id: "b", workerIds: [] },
+    knownProjects: [
+      { id: "a", instanceId: "a", unsaved: true, path: "/a", loaded: { workerIds: ["worker"] } },
+      { id: "b", instanceId: "b", unsaved: true, path: "/b", loaded: { workerIds: [] } },
     ],
     agentSetup: { enabled: ["codex", "claude"] },
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   const dependencies = {
     snapshot,
     tabs: { ...initialTabs, active: "home" as const },
@@ -153,7 +154,7 @@ describe("asynchronous navigation observation", () => {
 
   it("wraps review chat selection and new chats, ignoring non-navigation actions", () => {
     const { history } = setup({ page: "home" });
-    expect(history().expectChat({ type: "select", id: "chat-a" })).toBeDefined();
+    expect(history().expectChat({ type: "show", id: "chat-a" })).toBeDefined();
     expect(history().expectChat({ type: "new" })).toBeDefined();
     expect(history().expectChat({ type: "archive", id: "chat-a" })).toBeUndefined();
   });

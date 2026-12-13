@@ -102,10 +102,10 @@ Status: accepted 2026-12-07. Phases 1 to 6 are implemented. The work is sequence
 
 ### 2.8 Running a spec's plan
 
-- The Specs plugin (`KB-ARCH-016`) adds Run plan, enabled when all four steps are approved and none is outdated.
+- The Specs plugin (`KB-ARCH-016`) adds Run Manually (first named Run plan), enabled when all four steps are approved and none is outdated. Since 2026-12-12 it sits beside Add To Factory Queue (`KB-ARCH-019`), and the spec's task shows Running until the workflow ends.
 - A pure function in `contracts` turns the plan into a workflow draft. A task's instructions come from its details, the text of its requirements and the design sections that name them. Its `verify` text is derived from those EARS requirements; the plan step gains no new fields.
 - The draft goes through the existing workflow review and approval. The spec saves the workflow id and the spec revision at that time, and the Plan tab shows live task states.
-- A person starts the run with Run plan on the Plan tab. The spec's chat points to it and does not dispatch workers; it has no workflow tools.
+- A person starts the run with Run Manually on the Plan tab. The spec's chat points to it and does not dispatch workers; it has no workflow tools.
 
 ## 3. Tradeoffs
 

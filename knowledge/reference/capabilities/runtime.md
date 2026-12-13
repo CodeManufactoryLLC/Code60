@@ -73,8 +73,8 @@ Schema version: 1
 - Access: System → Health Check (also available from Apps → Health Check)
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Read-only diagnostics; active probes run only when explicitly requested by the user.
-- Limits: No database is required. Passive local checks run on page open; active provider authentication probes, embedding checksum verification and optional registry release checks run only on explicit human request with per-check cancellation and never repair services or mutate state. Copy health report omits hostname, IP addresses, proxy hosts and filesystem paths by default unless explicitly opted in. Relay and awareness cannot run health probes or read host-identifying details.
+- Confirmation: Read-only diagnostics; active probes run only on the user's request.
+- Limits: No database is required. Header dots show Scheduler, Memory and Heartbeat. Passive checks run on page open; active provider authentication probes, embedding checksum verification and optional registry release checks run only on human request with per-check cancellation and never repair services or mutate state. Copy health report omits hostname, IP addresses, proxy hosts and filesystem paths by default unless opted in. Relay and awareness cannot run health probes or read host-identifying details.
 - Pages: `health-check`
 - Settings sections: none
 - Tools: none
@@ -87,8 +87,8 @@ Schema version: 1
 - Access: System → Debugger (also Apps → Debugger)
 - Prerequisite: none
 - Agent access: existing-tools
-- Confirmation: Repairs never lose work and never replay uncertain work; closing a case only records that a person resolved it.
-- Limits: No database is required. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Repairs are grade A only: each runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 and then 10 minute backoff, one at a time, and every attempt is recorded. Relay gets at most 2 briefs per case, 20 minutes each, and 12 automatic briefs a day; a brief starts a Relay turn only when Relay is idle, connected and not stopped by a person, and the Hand unrepaired problems to Relay switch turns this off. Sign-ins and installs go straight to a person. The built-in Relay alone has the six code60_incident tools (list, get, probe, repair, ask, close); they run only the catalog repair for a case under the same switches and budget. Custom Assistants, project chats and workers have none. Diagnose everything never calls a provider.
+- Confirmation: Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.
+- Limits: Needs no database. Stores at most 100 open and 100 resolved cases in $XDG_STATE_HOME/code60/debugger/state.json (up to 512 KiB). Each repair runs one Maintenance action (run reconciliation, stuck run recovery, Relay and sidecar recovery, low disk guard, stale temp cleanup or clean worktree removal) under the Maintenance policy, at most 3 times per case per hour with a 2 then 10 minute backoff, one at a time. With Retry failed work on (off by default), Relay may rerun a failed scheduled job once. Relay gets at most 2 briefs per case, 20 minutes each, and 12 automatic briefs a day, after which a waiting case goes to a person; a brief starts a Relay turn only when Relay is idle, connected and not stopped by a person; the Hand unrepaired problems to Relay switch turns this off. Sign-ins and installs go to a person. Only the built-in Relay has the six code60_incident tools (list, get, probe, repair, ask, close), which run only the catalog repair for a case under the same switches and budget. Diagnose everything never calls a provider.
 - Pages: `debugger`
 - Settings sections: none
 - Tools: `code60_incident_list`, `code60_incident_get`, `code60_incident_probe`, `code60_incident_repair`, `code60_incident_ask`, `code60_incident_close`

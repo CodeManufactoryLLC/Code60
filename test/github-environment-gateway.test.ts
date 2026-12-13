@@ -6,6 +6,9 @@ import { startGateway } from "../src/gateway/server.js";
 import { fakeGithub, json } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
+
 // Assembled at runtime so repository secret scanning does not flag the fixture.
 const TOKEN = syntheticSecret("github", "pat", "gateway", "fixture");
 const owned: {
@@ -53,7 +56,7 @@ async function fixture(extra: Record<string, string>) {
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = await (await post("/api/connect", { version: 1 })).json();
+  const session = await (await post("/api/connect", { version: __CODE60_VERSION__ })).json();
   const auth = {
     "X-Code60-Session": session.token,
     "X-Code60-Generation": String(session.generation),

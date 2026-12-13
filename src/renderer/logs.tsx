@@ -11,6 +11,7 @@ import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { LogViewer } from "./log-model.js";
 import { Modal } from "./modal.js";
+import { ALL_PROJECTS, type PluginProject, projectLabel } from "./plugins/index.js";
 import { RefreshAction } from "./refresh-action.js";
 import { TablePager } from "./table-controls.js";
 
@@ -38,17 +39,21 @@ const display = (record: LogRecord, field: keyof LogRecord): string =>
 export function LogsPage({
   api,
   active,
-  project,
+  projects,
   ...table
 }: Pick<TableOptions, "lines" | "density" | "fit" | "textStyles"> & {
   api: ApplicationClient;
   active: boolean;
-  project: string | null;
+  /** Every known project; the filter shows one project's records by its stored ID. */
+  projects: readonly PluginProject[];
 }) {
   const [viewer] = useState(() => new LogViewer(api));
   const root = useRef<HTMLElement>(null);
   const state = useSyncExternalStore(viewer.subscribe, viewer.snapshot);
-  const [scope, setScope] = useState<"current" | "all">("current");
+  const [filter, setFilter] = useState(ALL_PROJECTS);
+  // A filter naming a project no longer known shows every project.
+  const scopedProject = projects.some((entry) => entry.id === filter) ? filter : undefined;
+  const scope = scopedProject ? "current" : "all";
   const [launchOnly, setLaunchOnly] = useState(false);
   const [appLaunchId, setAppLaunchId] = useState<string>();
   const [detailError, setDetailError] = useState("");
@@ -66,18 +71,27 @@ export function LogsPage({
   useEffect(() => api.onLogsChanged(() => viewer.notice()), [api, viewer]);
   useEffect(() => {
     viewer.activate(false);
-    viewer.setContext(scope === "current" ? (project ?? "app-only") : "all");
-    viewer.configure({ scope, appLaunchId: launchOnly ? appLaunchId : undefined });
-    // Project identity is main-owned; force a requery without sending a path.
+    viewer.setContext(scopedProject ?? "all");
+    viewer.configure({
+      scope,
+      project: scopedProject,
+      appLaunchId: launchOnly ? appLaunchId : undefined,
+    });
+    // The project goes by its opaque instance ID, never its path; force a requery.
     viewer.notice();
     viewer.activate(active);
     return () => viewer.activate(false);
-  }, [viewer, active, scope, launchOnly, appLaunchId, project]);
+  }, [viewer, active, scope, scopedProject, launchOnly, appLaunchId]);
   const queryChanged = useCallback(
     (query: RetainedTableQuery) => {
       try {
         viewer.configure(
-          parseLogQuery({ ...query, scope, appLaunchId: launchOnly ? appLaunchId : undefined }),
+          parseLogQuery({
+            ...query,
+            scope,
+            project: scopedProject,
+            appLaunchId: launchOnly ? appLaunchId : undefined,
+          }),
         );
         setFilterError("");
       } catch {
@@ -86,7 +100,7 @@ export function LogsPage({
         );
       }
     },
-    [viewer, scope, launchOnly, appLaunchId],
+    [viewer, scope, scopedProject, launchOnly, appLaunchId],
   );
   const clear = async () => {
     setClearing(true);
@@ -181,14 +195,20 @@ export function LogsPage({
         onRetainedQuery={queryChanged}
         scope={
           <>
-            <CarbonSelect
-              aria-label="Log project scope"
-              value={scope}
-              onChange={(event) => setScope(event.target.value as typeof scope)}
-            >
-              <option value="current">Current project</option>
-              <option value="all">All projects</option>
-            </CarbonSelect>
+            {projects.length > 0 && (
+              <CarbonSelect
+                aria-label="Project"
+                value={scopedProject ?? ALL_PROJECTS}
+                onChange={(event) => setFilter(event.target.value)}
+              >
+                <option value={ALL_PROJECTS}>All projects</option>
+                {projects.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {projectLabel(entry.path)}
+                  </option>
+                ))}
+              </CarbonSelect>
+            )}
             <div className="table-scope-check">
               <CarbonCheckbox
                 labelText={<>Current launch only</>}

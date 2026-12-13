@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-12`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -77,9 +77,10 @@ Code60 neither triggers nor blocks an Agent Provider's internal context compacti
 
 ### How does Vector Codebase Search work?
 
-Vector Codebase Search indexes each repository's latest `main` branch locally using Code60's ONNX embedding engine (`jina-embeddings-v2-base-code`) and SQLite `FTS5` search.
+Vector Codebase Search indexes the committed files of each project folder locally using Code60's ONNX embedding engine (`jina-embeddings-v2-base-code`) and SQLite `FTS5` search.
 
-- **Non-mutating Git sync:** Code60 Gateway fetches `origin/main` when a remote exists and reads commit blobs without altering local files, branches, or the Git index. When `origin` is offline or absent, Code60 indexes the local `main` branch or `HEAD`.
+- **Search matches what workers get:** Code60 indexes the folder's checked-out commit, never the remote. Workers start from the same folder, so search finds only code that a worker can edit. Uncommitted files are not searched.
+- **Folder state:** Every search result reports how many commits the folder is behind its remote default branch, such as `origin/main`. It also reports the number of uncommitted files. Code60 fetches the remote to measure this and never changes local files, branches, or the Git index.
 - **Available surfaces:** **Relay**, **Custom Assistants**, project orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive `code60_search_codebase` and `code60_codebase_index_status`. **Relay** and **Custom Assistants** pass an explicit repository path, while other surfaces search their active repository automatically.
-- **Local privacy and sharing:** Code60 runs CPU embeddings offline in a separate Node.js worker process and saves vectors in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite`. Worktrees of the same repository share one index.
+- **Local privacy and sharing:** Code60 runs CPU embeddings offline in a separate Node.js worker process and saves vectors in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite`. Worktrees of the same repository share one index, which follows the folder searched most recently.
 - **Inspection and management:** Open **Knowledge → Codebase Index** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.

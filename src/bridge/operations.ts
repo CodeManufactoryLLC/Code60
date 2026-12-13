@@ -46,7 +46,6 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
-import { parseChatChangesAction } from "./chat-changes.js";
 import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
@@ -271,8 +270,8 @@ export const OPERATIONS = {
 
   // Databases and projects
   database: op(withEpoch((value) => parseDatabaseMode(value))).returns<boolean>(),
-  folder: op(withEpoch(none("Invalid request"))).returns<boolean>(),
-  project: op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
+  folder: op(withEpoch(none("Invalid request"))).returns<string | null>(),
+  project: op(withEpoch((value) => parseProjectPath(value))).returns<string>(),
   "project-action": op(parseProjectAction).returns<void>(),
   "project-remove": op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
   "project-clear": op(withEpoch(none("Invalid request"))).returns<boolean>(),
@@ -283,9 +282,9 @@ export const OPERATIONS = {
   visibility: op((value) => parsePollVisibility(value)).returns<void>(),
 
   // Orchestration and agent setup
-  "orchestration-chat": op((value) => parseOrchestrationChatAction(value)).returns<
-    Bridge.ChatUndoResult | undefined
-  >(),
+  "orchestration-chat": op((value) =>
+    parseOrchestrationChatAction(value),
+  ).returns<Bridge.OrchestrationChatResult>(),
   "provider-action": op(parseProviderAction).returns<void>(),
   "setup-begin": op(parseSetupBegin).returns<void>(),
   "setup-attempt": op(parseSetupAttempt).returns<void>(),
@@ -389,7 +388,6 @@ export const OPERATIONS = {
     .returns<Bridge.RelayReviewResponse>()
     .accepts<Bridge.RelayReviewRequest>(),
   "task-action": op(parseTaskAction).returns<Bridge.TaskView>(),
-  "chat-changes": op(parseChatChangesAction).returns<Bridge.ChatChangesView>(),
   "review-action": op(parseReviewAction).returns<string>(),
   "review-read": op(parseReviewRead).returns<Bridge.Review>(),
   "review-capture": op(parseReviewRead).returns<void>(),

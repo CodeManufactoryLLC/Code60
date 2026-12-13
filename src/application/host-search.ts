@@ -13,12 +13,12 @@ import {
 } from "../bridge/index.js";
 import { type Config, type CoreDeps, summarizeSearch } from "../core/index.js";
 import type { DesktopDialogs } from "./controller.js";
-import type { ChatSession } from "./conversation-coordinator.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import type { Projects } from "./host-project-state.js";
 import { type GlobalEvidenceReader, ProjectSearch } from "./project-search.js";
 import { projectEvidenceReader, type SearchLiveHistory } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
+import type { IndexedPaths } from "./search-evidence.js";
 
 /** What database-wide Search reads from the application host that owns it. */
 export interface HostSearchPorts {
@@ -36,16 +36,14 @@ export interface HostSearchPorts {
   /** Serialized, epoch-checked database write. */
   databaseWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T>;
   openDirectory(directory: string): Promise<unknown>;
-  selectProject(id: string): Promise<void>;
-  /** Leaves the Relay view so the opened project conversation is shown. */
-  showProjects(): void;
-  loadChatHistory(session: ChatSession): Promise<void>;
   requireEnabled(provider: string): void;
   orchestration(): OrchestrationProvider;
   config(): Config | undefined;
   activePrompts(): PromptTemplates;
   /** Active memories sharing a keyword with the query, as the Memories page lists them. */
   memories(query: string): Promise<readonly MemoryRecord[]>;
+  /** Files a project's existing Codebase Index ranks for the query; null when it has none. */
+  indexedPaths: IndexedPaths;
   revision(): number;
   /** Publishes a new snapshot. */
   changed(): void;
@@ -152,7 +150,13 @@ export class HostSearch {
     return this.projectSearch.search(
       request,
       projects,
-      projectEvidenceReader(this.ports.deps, this.ports.env, database.path, live),
+      projectEvidenceReader(
+        this.ports.deps,
+        this.ports.env,
+        database.path,
+        live,
+        this.ports.indexedPaths,
+      ),
       () => {
         if (
           this.ports.closing() ||
@@ -220,18 +224,10 @@ export class HostSearch {
         await this.ports.openDirectory(source.project.path);
       const owner = this.ports.projects.find(source.project.path);
       if (!owner) throw new Error("The project could not be opened");
-      await this.ports.selectProject(owner.id);
+      // The window shows the result itself; nothing here moves a selection in the backend.
       const session = owner.state.conversations.sessions.find(
         (entry) => entry.run?.id === source.runId,
       );
-      if (session && !session.archived) {
-        await this.ports.projects.run(owner, async () => {
-          owner.state.conversations.current = session;
-          this.ports.showProjects();
-          await this.ports.loadChatHistory(session);
-          this.ports.changed();
-        });
-      }
       return {
         revision: this.ports.revision(),
         projectId: owner.id,

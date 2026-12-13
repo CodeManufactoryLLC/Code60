@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   expandNavigation,
   openChat,
@@ -917,9 +918,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     }[];
     expect(history).toHaveLength(1);
     expect(history[0]?.status).toBe("finished");
-    const worker = fixture.gateway.application
-      .snapshot()
-      .runs.find((run) => run.record.id === history[0]?.runId);
+    const current = fixture.gateway.application.snapshot();
+    const worker = [
+      ...current.runs,
+      ...loadedProjects(current).flatMap((project) => project.workerSummaries ?? []),
+    ].find((run) => run.record.id === history[0]?.runId);
     // Scheduled runs belong to the scheduler, rather than interactive application runs.
     expect(worker).toBeUndefined();
     const worktreeLines = git("worktree", "list", "--porcelain")
@@ -1199,9 +1202,11 @@ test("browser: navigation retains two projects and searches their real files", a
     await openProject(page, fixture.directory, "alpha");
     await openProject(page, fixture.directory, "beta");
     const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.openProjects?.map((project) => project.path).sort()).toEqual(
-      repositories.sort(),
-    );
+    expect(
+      loadedProjects(snapshot)
+        .map((project) => project.path)
+        .sort(),
+    ).toEqual(repositories.sort());
     await openFromHome(page, "Search");
     const search = page.getByRole("main", { name: "Search", exact: true });
     await search
@@ -1217,6 +1222,14 @@ test("browser: navigation retains two projects and searches their real files", a
         "",
       );
     }
+    // Beta opened last; alpha's file result opens alpha's file in this window.
+    await results
+      .getByRole("listitem")
+      .filter({ hasText: "alpha" })
+      .locator(".search-result-title button")
+      .first()
+      .click();
+    await expect(page.getByText("alpha browser search evidence").first()).toBeVisible();
   } finally {
     await fixture.close();
   }
@@ -1349,9 +1362,20 @@ test("browser: concurrent project conversations retain their own streaming respo
       if (!id) throw new Error("Selected conversation is missing its navigation identity.");
       await expect(page.locator("#panel-chat")).toHaveAttribute("aria-labelledby", id);
       await expect(chat).not.toHaveAttribute("inert", "");
+      // The window shows a chat of that project; the backend's selection need not move.
       await expect
-        .poll(() => page.evaluate(async () => (await window.code60.snapshot()).directory))
-        .toBe(join(fixture.directory, name));
+        .poll(async () => {
+          const shown = await chat.getAttribute("data-chat-id");
+          const chats = await page.evaluate(
+            async (path) =>
+              (await window.code60.snapshot()).knownProjects?.find(
+                (entry) => entry.instanceId && entry.loaded && entry.path === path,
+              )?.loaded?.chatIds ?? [],
+            join(fixture.directory, name),
+          );
+          return shown !== null && chats.includes(shown);
+        })
+        .toBe(true);
     };
     for (const name of names) {
       const repo = join(fixture.directory, name);
@@ -1405,6 +1429,93 @@ test("browser: concurrent project conversations retain their own streaming respo
   }
 });
 
+test("browser: chats and workers of different projects open without moving the backend's project", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  const names = ["alpha", "beta"];
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    for (const name of names) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      await writeFile(join(repo, `${name}-notes.txt`), name);
+      execFileSync("git", ["add", "."], { cwd: repo });
+      commitFixture(repo);
+      await openProject(page, fixture.directory, name);
+      await newProjectSession(page, name);
+    }
+    const beta = join(fixture.directory, "beta");
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const select = async (name: string) => {
+      const entry = page
+        .locator(
+          `cds-aichat-history-panel-menu[data-history-group="${name}"] cds-aichat-history-panel-item`,
+        )
+        .first();
+      await entry.click();
+      await expect(entry).toHaveAttribute("selected", "");
+      await expect(chat).not.toHaveAttribute("inert", "");
+    };
+    // The File Explorer lists the shown chat's own project.
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const files = async (shown: string, hidden: string) => {
+      const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
+      const view = page.getByRole("combobox", { name: "Files view", exact: true });
+      if (!(await view.isVisible())) await toggle.click();
+      await view.click();
+      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+      await expect(tree.getByRole("treeitem", { name: `${shown}-notes.txt` })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: `${hidden}-notes.txt` })).toHaveCount(0);
+    };
+    await select("alpha");
+    await files("alpha", "beta");
+    const alpha = join(fixture.directory, "alpha");
+    await composer.fill(
+      "Relay target: " +
+        JSON.stringify({
+          label: "Alpha worker",
+          prompt: JSON.stringify([{ message: "Alpha worker reporting." }]),
+        }),
+    );
+    await composer.press("Enter");
+    await expect(chat.getByText(/^Dispatched /)).toBeVisible();
+    await select("beta");
+    await files("beta", "alpha");
+    // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
+    await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "Alpha worker reporting.",
+    );
+    // The opened worker belongs to alpha's runtime.
+    const owners = await page.evaluate(async () =>
+      // Loaded projects, as `loadedProjects` derives them, inlined for the page.
+      ((await window.code60.snapshot()).knownProjects ?? []).flatMap((entry) =>
+        entry.instanceId && entry.loaded
+          ? [{ path: entry.path, workers: entry.loaded.workerIds.length }]
+          : [],
+      ),
+    );
+    expect(owners).toEqual(
+      expect.arrayContaining([
+        { path: alpha, workers: 1 },
+        { path: beta, workers: 0 },
+      ]),
+    );
+    // Relay shows in this window too.
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    await select("alpha");
+    await files("alpha", "beta");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: pages retained diagnostic records through the gateway", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
@@ -1422,7 +1533,8 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
     await app(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Logs", exact: true }).click();
     const logs = page.locator("#panel-logs");
-    await logs.getByLabel("Log project scope").selectOption("all");
+    // Logs shows every project's records; with no project known there is nothing to filter on.
+    await expect(logs.getByLabel("Project", { exact: true })).toHaveCount(0);
     const search = logs.getByRole("searchbox", { name: "Search retained logs" });
     await search.fill("Desktop startup completed");
     await search.press("Enter");
@@ -1539,10 +1651,13 @@ test("browser: GitHub page switches between the open projects' repositories", as
       .click();
     const main = page.getByRole("main", { name: "GitHub", exact: true });
 
-    // The page starts on the sidebar's project (the last one opened) and names the account.
+    // The page starts on the first open repository, whatever chat the window shows, and names
+    // the account; another repository is one pick away.
     const switcher = main.getByRole("combobox", { name: "Repository", exact: true });
-    await expect(switcher).toHaveValue("acme/beta");
+    await expect(switcher).toHaveValue("acme/alpha");
     await expect(switcher.getByRole("option")).toHaveText(["acme/alpha", "acme/beta"]);
+    await switcher.selectOption("acme/beta");
+    await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
     await expect(
       main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
@@ -1642,17 +1757,15 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    // One GraphQL read covers pull requests, their checks and issues.
-    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
+    // One GraphQL read covers pull requests, their checks and issues. The page read alpha when it
+    // opened, so the backend may answer the switch back from that recent read.
+    expect(read.map((request) => request.url.pathname)).toEqual(read.length ? ["/graphql"] : []);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
       expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);
-    // The sidebar selection did not move: the page read another project without selecting it.
-    const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.directory).toBe(join(fixture.directory, "beta"));
   } finally {
     await fixture.close();
   }
@@ -1702,7 +1815,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
   }
 });
 
-test("browser: Commands open, remove and clear recent projects", async ({ browser }) => {
+test("browser: Commands open, forget and forget all projects", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const name = "sample-project-with-a-long-name-for-the-recent-projects-list";
@@ -1720,9 +1833,12 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
       await page.getByRole("button", { name: "Commands", exact: true }).click();
       await palette.getByRole("combobox").fill(query);
     };
-    const directory = async () => (await page.evaluate(() => window.code60.snapshot())).directory;
+    const openPaths = async () =>
+      loadedProjects(await page.evaluate(() => window.code60.snapshot())).map(
+        (project) => project.path,
+      );
     const recentCount = async () =>
-      (await page.evaluate(() => window.code60.snapshot())).projects.length;
+      recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
     // Open project goes straight to the folder tree.
     await search("Open project");
@@ -1731,44 +1847,42 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
     await openProject(page, fixture.directory, "second-project");
 
-    // Recent projects are commands, with the full path beside each name.
-    await search("recent");
-    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open recent: ${name}`) });
+    // Stored projects are commands, with the full path beside each name.
+    await search("Open project:");
+    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open project: ${name}`) });
     await expect(openRepo).toContainText(repo);
     await expect(
-      palette.getByRole("option", { name: /^Open recent: second-project/ }),
+      palette.getByRole("option", { name: /^Open project: second-project/ }),
     ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
     expect(await palette.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await palette.screenshot({ path: test.info().outputPath("recent-375.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRepo.click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
 
     // Remove one project from the list without touching its folder.
-    await search("Remove from recent");
-    await palette.getByRole("option", { name: /^Remove from recent: second-project/ }).click();
-    await expect(
-      page.getByText("Removed second-project from recent projects.", { exact: true }),
-    ).toBeVisible();
+    await search("Forget project");
+    await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
+    await expect(page.getByText("Forgot second-project.", { exact: true })).toBeVisible();
     await expect.poll(recentCount).toBe(1);
 
     // Clearing asks first, and Cancel keeps the list.
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    const confirm = page.getByRole("dialog", { name: "Clear recent projects?", exact: true });
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Forget all projects?", exact: true });
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);
     expect(await recentCount()).toBe(1);
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    await confirm.getByRole("button", { name: "Clear recent projects", exact: true }).click();
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    await confirm.getByRole("button", { name: "Forget all projects", exact: true }).click();
     await expect.poll(recentCount).toBe(0);
     await search("recent");
-    await expect(palette.getByRole("option", { name: /^Open recent/ })).toHaveCount(0);
+    await expect(palette.getByRole("option", { name: /^Open project: / })).toHaveCount(0);
     await page.keyboard.press("Escape");
     for (const path of [repo, second])
       expect(execFileSync("git", ["status", "--porcelain"], { cwd: path, encoding: "utf8" })).toBe(
@@ -2796,28 +2910,26 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       projectMenu.locator('cds-aichat-history-panel-item[name="Chat 2"]'),
     ).toHaveAttribute("selected", "");
 
-    // Close Project triggers the Stop folder confirmation dialog from New chat modal.
+    // Stop project work asks for its confirmation from the New chat modal.
     const newChat = await openNewChatModal(page);
     await newChat
-      .getByRole("button", { name: `Close Project ${projectName}`, exact: true })
+      .getByRole("button", { name: `Stop project work in ${projectName}`, exact: true })
       .click();
-    const confirmDialog = page.getByRole("dialog", { name: /Stop/ });
+    const confirmDialog = page.getByRole("dialog", { name: "Stop project work?", exact: true });
     await expect(confirmDialog).toBeVisible();
     await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmDialog).toBeHidden();
 
-    // Remove Project asks for its own confirmation; cancelling keeps the project listed.
+    // Forget asks for its own confirmation; cancelling keeps the project listed.
     const removeChat = await openNewChatModal(page);
-    await removeChat
-      .getByRole("button", { name: `Remove Project ${projectName}`, exact: true })
-      .click();
-    const removeDialog = page.getByRole("dialog", { name: "Remove project?" });
+    await removeChat.getByRole("button", { name: `Forget ${projectName}`, exact: true }).click();
+    const removeDialog = page.getByRole("dialog", { name: "Forget project?" });
     await expect(removeDialog).toBeVisible();
     await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(removeDialog).toBeHidden();
     await expect(
       (await openNewChatModal(page)).getByRole("button", {
-        name: `Remove Project ${projectName}`,
+        name: `Forget ${projectName}`,
         exact: true,
       }),
     ).toBeVisible();

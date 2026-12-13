@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import {
+  ALL_SPECS_LIMIT,
+  type ProjectSpecSummary,
   parseValue,
   SPEC_LIMITS,
   type Spec,
@@ -18,17 +21,46 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
   ],
 };
 
+/** A spec as it starts: the intent is a draft and the other steps are empty. */
+export const newSpec = (title: string, intent: string, at: string): Spec => ({
+  id: randomUUID(),
+  title,
+  intent,
+  requirements: [],
+  design: null,
+  plan: null,
+  steps: {
+    intent: { status: "draft" },
+    requirements: { status: "empty" },
+    design: { status: "empty" },
+    plan: { status: "empty" },
+  },
+  revision: 1,
+  createdAt: at,
+  updatedAt: at,
+});
+
 type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps" | "run">;
 
 /** Specs in the connected database, keyed by project path. */
 export interface SpecStore {
   /** The project's specs, most recently changed first. */
   list(project: string): SpecSummary[];
+  /**
+   * Specs of the projects `known` maps from path to stored ID, most recently changed first, at
+   * most `ALL_SPECS_LIMIT`. Rows of a project the database no longer knows are left out.
+   */
+  listAll(known: ReadonlyMap<string, string>): ProjectSpecSummary[];
   /** Throws when the spec is missing or belongs to another project. */
   get(project: string, id: string): Spec;
   create(project: string, spec: Spec): void;
   /** Saves `spec` when the stored revision is `spec.revision - 1`; throws when it is stale. */
   save(project: string, spec: Spec): void;
+  /**
+   * Renames a spec when its task is renamed. A title is not content a person approves, so the
+   * revision stays: a queued spec stays queued.
+   */
+  retitle(project: string, id: string, title: string, at: string): void;
   delete(project: string, id: string): boolean;
 }
 
@@ -61,6 +93,22 @@ const contentOf = (spec: Spec): string =>
     ...(spec.run ? { run: spec.run } : {}),
   } satisfies SpecContent);
 
+/** The summary of a stored row; null when the row is damaged, so it hides no other spec. */
+function summaryOf(row: Record<string, unknown>): SpecSummary | null {
+  try {
+    const spec = readSpec(row);
+    return {
+      id: spec.id,
+      title: spec.title,
+      steps: spec.steps,
+      revision: spec.revision,
+      updatedAt: spec.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function specStore(store: PluginStore): SpecStore {
   return {
     list: (project) =>
@@ -69,23 +117,20 @@ export function specStore(store: PluginStore): SpecStore {
           `SELECT ${columns} FROM code60_specs WHERE project_path = ? ORDER BY updated_at DESC, id`,
           project,
         )
-        .flatMap((row) => {
-          // One damaged row should not hide the project's other specs.
-          try {
-            const spec = readSpec(row);
-            return [
-              {
-                id: spec.id,
-                title: spec.title,
-                steps: spec.steps,
-                revision: spec.revision,
-                updatedAt: spec.updatedAt,
-              },
-            ];
-          } catch {
-            return [];
-          }
-        }),
+        .flatMap((row) => summaryOf(row) ?? []),
+    listAll: (known) => {
+      const specs: ProjectSpecSummary[] = [];
+      for (const row of store.all(
+        `SELECT project_path AS projectPath, ${columns} FROM code60_specs ORDER BY updated_at DESC, id`,
+      )) {
+        const projectId = known.get(String(row.projectPath));
+        const summary = projectId === undefined ? null : summaryOf(row);
+        if (projectId === undefined || !summary) continue;
+        specs.push({ ...summary, projectId });
+        if (specs.length === ALL_SPECS_LIMIT) break;
+      }
+      return specs;
+    },
     get: (project, id) => {
       const row = store.get(
         `SELECT ${columns} FROM code60_specs WHERE project_path = ? AND id = ?`,
@@ -128,6 +173,16 @@ export function specStore(store: PluginStore): SpecStore {
       );
       if (changed === 0)
         throw new Error("This spec changed since it was read. Read it again and retry.");
+    },
+    retitle: (project, id, title, at) => {
+      store.run(
+        "UPDATE code60_specs SET title = ?, updated_at = ? WHERE project_path = ? AND id = ? AND title != ?",
+        title,
+        at,
+        project,
+        id,
+        title,
+      );
     },
     delete: (project, id) =>
       store.run("DELETE FROM code60_specs WHERE project_path = ? AND id = ?", project, id) > 0,

@@ -59,7 +59,6 @@ const sampleSnapshot: HealthSnapshot = {
     timeZone: "America/Denver",
     localTimeIso: "2026-11-25T14:00:00.000Z",
     code60Version: "0.4.1",
-    gatewayVersion: 1,
     nodeVersion: "24.22.0",
     installMode: "managed",
     acpProtocol: "1",
@@ -110,7 +109,7 @@ const sampleSnapshot: HealthSnapshot = {
       question: "Does the backend service have a compatible version?",
       mode: "passive",
       status: "healthy",
-      summary: "Backend 0.4.1 (Gateway protocol v1).",
+      summary: "Backend 0.4.1.",
       checkedAt: "2026-11-25T14:00:00.000Z",
       running: false,
     },
@@ -224,7 +223,8 @@ describe("HealthCheckPage lifecycle", () => {
     expect(html).not.toContain('aria-label="Debug Backend server connection"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('data-segment="healthy"');
-    expect(html).toContain('data-segment="warning"');
+    // The page from 0.4.0 against backend 0.4.1 is the error; nothing else is a warning.
+    expect(html).not.toContain('data-segment="warning"');
     expect(html).toContain('data-segment="error"');
     expect(html).toContain("3 of 4");
     expect(html).toContain("75%");
@@ -239,7 +239,9 @@ describe("HealthCheckPage lifecycle", () => {
     expect(html).toContain("cds--structured-list");
     expect(html).toContain("cds--tabs");
     expect(html).toContain("cds--progress-bar");
-    expect(html).toContain("Backend 0.4.1 differs from loaded browser client 0.4.0.");
+    expect(html).toContain(
+      "This page is from Code60 0.4.0, but the backend runs Code60 0.4.1. Reload the page.",
+    );
     expect(html).toContain("Claude (Primary)");
     expect(html).toContain("Test auth");
     expect(html).toContain("Code60 state &amp; home");

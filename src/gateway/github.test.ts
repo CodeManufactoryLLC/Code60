@@ -5,6 +5,9 @@ import { afterEach, expect, it } from "vitest";
 import type { GithubConnectionState, GithubOverview, GithubRepositories } from "../bridge/index.js";
 import { startGateway } from "./server.js";
 
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
+
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
 
 afterEach(async () => {
@@ -44,7 +47,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = (await (await post("/api/connect", { version: 1 })).json()) as {
+  const session = (await (await post("/api/connect", { version: __CODE60_VERSION__ })).json()) as {
     token: string;
     generation: number;
   };

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { DesktopRun, OrchestrationChat, Snapshot } from "../bridge/index.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
+import type { ShownSnapshot, ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 
 const project: OrchestrationChat = {
@@ -26,13 +27,13 @@ function state(chat = project) {
     snapshot: {
       chat,
       chats: [project, relay],
-      projectInstanceId: "project-a",
+      projectId: "project-a",
       databaseEpoch: 1,
       runs: [worker],
       liveIds: ["worker"],
-    } as Snapshot,
+    } as ShownSnapshot,
     chatEventsByRun: { "run-a": [], "relay-run": [] },
-  } as unknown as DesktopState;
+  } as unknown as ShownState;
 }
 const transcripts = { events: { worker: [] }, errors: {}, retry: vi.fn() };
 
@@ -67,7 +68,7 @@ it("keeps Relay independent of the database and selected project but rejects gen
   const first = state(relay);
   const original = selectedRecallSource(first, undefined, transcripts, "project-a");
   first.snapshot.databaseEpoch = 99;
-  first.snapshot.projectInstanceId = "project-b";
+  first.snapshot.projectId = "project-b";
   first.snapshot.database = null;
   expect(selectedRecallSource(first, undefined, transcripts, "project-b")?.owner).toBe(
     original?.owner,

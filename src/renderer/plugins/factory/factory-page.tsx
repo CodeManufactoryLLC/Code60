@@ -1,346 +1,334 @@
-import { Checkbox } from "@carbon/react";
+import { IconButton, Tag, Tile } from "@carbon/react";
 import { useEffect, useState } from "react";
-import type { Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, PageTitle, TextInput } from "../../kit.js";
-import {
-  ProjectPicker,
-  pluginProjectIdentity,
-  pluginProjects,
-  projectLabel,
-  selectedPluginProject,
-} from "../projects.js";
+import type { AllFactories, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
+import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
+import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
-import {
-  draftSettings,
-  FACTORY_STEPS,
-  factoryNotes,
-  factorySummary,
-  type SettingsDraft,
-  settingsDraft,
-} from "./factory-model.js";
+import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
+import { FactoryHelp } from "./factory-help.js";
+import { type FactoryCard, factoryCandidates, factoryCards } from "./factory-model.js";
+import type { FactoryRead } from "./factory-settings.js";
+import { FactoryWizard } from "./factory-wizard.js";
 
-type Loaded = { state: "loading" } | { state: "failed"; error: string } | { state: "ready" };
-
-const FIELDS: readonly {
-  key: Exclude<keyof SettingsDraft, "autoApprove" | "autoMerge" | "requireChecks">;
-  label: string;
-  help: string;
-}[] = [
-  {
-    key: "baseBranch",
-    label: "Base branch",
-    help: "The local branch each build starts from.",
-  },
-  {
-    key: "checkCommand",
-    label: "Check command",
-    help: "A command every task must pass, such as npm run check. Leave empty for none.",
-  },
-  {
-    key: "everyMinutes",
-    label: "Minutes between builds",
-    help: "The Factory starts the next queued task this long after it started the last one.",
-  },
-  {
-    key: "maxMinutes",
-    label: "Minutes for one build",
-    help: "A build that takes longer is stopped and its task moves to Needs attention.",
-  },
-  {
-    key: "maxAttempts",
-    label: "Builds for one task",
-    help: "After this many builds of one approved spec, the task moves to Needs attention.",
-  },
-  {
-    key: "maxReviews",
-    label: "Reviews for one task",
-    help: "If the reviewer still asks for changes at this review, the task moves to Needs attention.",
-  },
-  {
-    key: "reviewNotes",
-    label: "Notes for the reviewer",
-    help: "Extra rules for the reviewer of every pull request, such as what a change must never touch. Leave empty for none.",
-  },
-  {
-    key: "mergeMethod",
-    label: "Merge method",
-    help: "squash, merge or rebase. A merge queue uses its own method.",
-  },
-  {
-    key: "protectedPaths",
-    label: "Protected paths",
-    help: "Paths only a person may merge a change to, separated by commas, such as db/migrations or *.lock. Always protected: .github, CODEOWNERS, SECURITY.md and CONSTITUTION.md.",
-  },
-];
-
-/** The settings form. It keeps its own draft, so a Factory step does not undo what is typed. */
-export function FactorySettingsForm({
-  settings,
-  busy,
-  onSave,
+/**
+ * One project's Factory: its icon and name, a green check while it is on, tasks that need
+ * attention, and a gear that opens its settings. Clicking the card, or its name, opens the
+ * Factory's detail page.
+ */
+export function FactoryCardView({
+  card,
+  onOpen,
+  onSettings,
 }: {
-  settings: FactorySettings;
-  busy: boolean;
-  onSave(settings: FactorySettings): void;
+  card: FactoryCard;
+  onOpen(card: FactoryCard): void;
+  onSettings(card: FactoryCard): void;
 }) {
-  const [draft, setDraft] = useState(() => settingsDraft(settings));
-  const [problem, setProblem] = useState<string>();
-  const save = () => {
-    const next = draftSettings(draft);
-    if (typeof next === "string") return setProblem(next);
-    setProblem(undefined);
-    onSave(next);
-  };
   return (
-    <form
-      className="specs-changes"
-      aria-label="Factory settings"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <h2>What the Factory may do</h2>
-      {FIELDS.map(({ key, label, help }) => (
-        <TextInput
-          key={key}
-          labelText={label}
-          helperText={help}
-          value={draft[key]}
-          onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-        />
-      ))}
-      <Checkbox
-        id="factory-auto-approve"
-        labelText="Let build agents edit files and run commands without asking"
-        checked={draft.autoApprove}
-        onChange={(_event, { checked }) => setDraft({ ...draft, autoApprove: checked })}
-      />
-      <p className="specs-note">
-        No one answers a Factory build. With this off, every permission an agent asks for is denied,
-        and most builds will fail. With it on, agents work without asking in the build's own
-        worktree.
-      </p>
-      <Checkbox
-        id="factory-auto-merge"
-        labelText="Merge an approved pull request without asking"
-        checked={draft.autoMerge}
-        onChange={(_event, { checked }) => setDraft({ ...draft, autoMerge: checked })}
-      />
-      <Checkbox
-        id="factory-require-checks"
-        labelText="Merge only when at least one check ran on the approved commit"
-        checked={draft.requireChecks}
-        onChange={(_event, { checked }) => setDraft({ ...draft, requireChecks: checked })}
-      />
-      <p className="specs-note">
-        With merging off, an approved pull request waits for you. With it on, the Factory merges
-        when the pull request is still at the commit its reviewer approved, every check on that
-        commit passed and no protected path changed. It never bypasses branch protection.
-      </p>
-      {problem && <ErrorNotice message={problem} />}
-      <div>
-        <AppButton variant="secondary" type="submit" disabled={busy}>
-          Save settings
-        </AppButton>
-      </div>
-    </form>
+    <li>
+      {/* The name is the card's keyboard stop; a click anywhere else on the card does the same. */}
+      <Tile className="factory-card" onClick={() => onOpen(card)}>
+        {card.enabled && (
+          <Icon
+            name="checkmark"
+            className="factory-card-on"
+            width="20"
+            height="20"
+            role="img"
+            aria-hidden={false}
+            aria-label="Factory on"
+          />
+        )}
+        <div className="factory-card-settings">
+          <IconButton
+            kind="ghost"
+            size="md"
+            align="left"
+            label={`${card.name} settings`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSettings(card);
+            }}
+          >
+            <Icon name="settings" />
+          </IconButton>
+        </div>
+        <Icon name="industry" className="factory-card-icon" width="64" height="64" />
+        <h2 className="factory-card-name" title={card.path}>
+          <button
+            type="button"
+            className="factory-card-open"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(card);
+            }}
+          >
+            {card.name}
+          </button>
+        </h2>
+        {card.attention > 0 && (
+          <div className="factory-card-state">
+            <Tag type="red" size="sm">
+              {card.attention} Needs attention
+            </Tag>
+          </div>
+        )}
+      </Tile>
+    </li>
   );
 }
 
-/** What the page shows for one project: its Factory, the switch, settings and a short guide. */
-export function FactoryView({
-  factory,
-  busy,
-  onToggle,
-  onSave,
-}: {
-  factory: Factory;
-  busy: boolean;
-  onToggle(enable: boolean): void;
-  onSave(settings: FactorySettings): void;
-}) {
-  const summary = factorySummary(factory);
-  const notes = factoryNotes(factory);
-  return (
-    // Not the welcome screen's section: that one drags the window, and a form must not.
-    <section className="specs-changes" aria-label="Factory">
-      <p>
-        <strong>{summary.state}</strong>
-      </p>
-      <p>{summary.detail}</p>
-      <div>
-        <AppButton
-          variant={summary.enable ? "primary" : "secondary"}
-          disabled={busy}
-          onClick={() => onToggle(summary.enable)}
-        >
-          {summary.action}
-        </AppButton>
-      </div>
-      {notes.length > 0 && (
-        <>
-          <h2>What the Factory last did</h2>
-          <ul>
-            {notes.map((entry) => (
-              <li key={entry.taskId}>
-                <strong>{entry.name}</strong>: {entry.note}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <FactorySettingsForm
-        key={factory.revision}
-        settings={factory.settings}
-        busy={busy}
-        onSave={onSave}
-      />
-      <h2>How a task moves</h2>
-      <ol>
-        {FACTORY_STEPS.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-      <p>
-        The Factory works only while this project is open and Code60 is running. Each task is built
-        on the branch <code>code60/factory-</code> followed by the task's id. When a task reaches
-        Done, the Factory removes its worktrees and local branches from this computer. It never
-        deletes a branch on GitHub: turn on "Automatically delete head branches" in the repository's
-        settings for that.
-      </p>
-    </section>
-  );
+type Overview =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: AllFactories };
+
+type Dialog = { kind: "new"; error?: string };
+
+/** The Factory whose detail page is open, on which tab, and why its last save failed. */
+interface Detail {
+  cardId: string;
+  tab: FactoryDetailTab;
+  error?: string;
 }
 
-/** Factory (KB-ARCH-019): turn a project's Factory on or off and see what it holds. */
+/**
+ * Factory (KB-ARCH-019): a card for every project's Factory, New Factory to set one up for another
+ * project, and Help last. A card opens that Factory's detail page; its gear opens the page's
+ * Settings tab.
+ */
 export function FactoryPage({
   api,
   snapshot,
   onOpenProject,
+  onOpenSpec,
+  active = true,
 }: {
   api: FactoryApi;
-  snapshot: Snapshot;
+  /** The app snapshot, with the project this window shows. */
+  snapshot: Snapshot & { projectId: string | null };
   onOpenProject(): void;
+  /** Opens a spec of the project on the Specs page; absent while the Specs plugin is off. */
+  onOpenSpec?: ((projectId: string, specId: string) => void) | undefined;
+  /** Whether the page is in front. Leaving it closes an open Factory, so it opens on the cards. */
+  active?: boolean;
 }) {
-  const [chosen, setChosen] = useState<string>();
-  // The Factory that was read, with the project it belongs to: another project never shows it.
-  const [held, setHeld] = useState<{ path: string; factory: Factory }>();
-  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+  const [overview, setOverview] = useState<Overview>({ state: "loading" });
+  const [dialog, setDialog] = useState<Dialog>();
+  const [detail, setDetail] = useState<Detail>();
+  const [factoryRead, setFactoryRead] = useState<FactoryRead>({ state: "loading" });
+  const [tasksRead, setTasksRead] = useState<FactoryTasksRead>({ state: "loading" });
   const [busy, setBusy] = useState(false);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
-  const project = selectedPluginProject(projects, chosen ?? current);
-  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
-  const path = project?.path;
-  const factory = held && held.path === path ? held.factory : undefined;
-  const setFactory = (value: Factory) => path && setHeld({ path, factory: value });
+  // A change on this page raises it, so the cards read every Factory again.
+  const [changes, setChanges] = useState(0);
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const epoch = snapshot.databaseEpoch;
   // A spec approval in any window changes what the Factory holds, so every page reads again.
   const revision = snapshot.pluginRevisions?.factory ?? 0;
-  const key = identity && `${JSON.stringify(identity)}:${revision}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key names every input of the read.
+  const tasksRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  // The page can mount while the plugin is off, so switching it on reads again.
+  const on = snapshot.plugins?.factory === true;
+  const listKey =
+    epoch === undefined ? undefined : `${epoch}:${revision}:${tasksRevision}:${on}:${changes}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
   useEffect(() => {
-    if (!identity) return;
+    if (epoch === undefined) return;
     let live = true;
-    api.get(identity).then(
-      (value) => {
-        if (!live) return;
-        setFactory(value);
-        setLoaded({ state: "ready" });
-      },
-      (cause: unknown) => {
-        if (live)
-          setLoaded({
-            state: "failed",
-            error: `Could not read the Factory. ${errorMessage(cause, "Try again.")}`,
-          });
-      },
+    api.listAll({ databaseEpoch: epoch }).then(
+      (value) => live && setOverview({ state: "ready", value }),
+      (cause: unknown) =>
+        live &&
+        setOverview({
+          state: "failed",
+          error: `Could not read every project's Factory. ${errorMessage(cause, "Try again.")}`,
+        }),
     );
     return () => {
       live = false;
     };
-  }, [key]);
-  const toggle = (enabled: boolean) => {
-    if (!identity || !factory) return;
-    setBusy(true);
-    api
-      .setEnabled({ ...identity, enabled, revision: factory.revision })
-      .then(
-        (value) => {
-          setFactory(value);
-          setLoaded({ state: "ready" });
-        },
-        (cause: unknown) =>
-          setLoaded({
-            state: "failed",
-            error: `Could not turn the Factory ${enabled ? "on" : "off"}. ${errorMessage(cause, "Try again.")}`,
-          }),
-      )
-      .finally(() => setBusy(false));
+  }, [listKey]);
+  const all = overview.state === "ready" ? overview.value : undefined;
+  const cards = factoryCards(projects, all);
+  const identity = (id: string) =>
+    pluginProjectIdentity(
+      projects.find((project) => project.id === id),
+      epoch,
+    );
+  const fail = (prefix: string, cause: unknown) => `${prefix} ${errorMessage(cause, "Try again.")}`;
+  const done = () => {
+    setDialog(undefined);
+    setChanges((count) => count + 1);
   };
-  const save = (settings: FactorySettings) => {
-    if (!identity || !factory) return;
+  const open = (card: FactoryCard, tab: FactoryDetailTab = "specs") =>
+    setDetail({ cardId: card.id, tab });
+  const openCard = detail && cards.find((card) => card.id === detail.cardId);
+  const detailTarget = openCard ? identity(openCard.id) : undefined;
+  // Raised to read the open Factory again when it had not checked its queues yet, so the
+  // countdown to its next pull can start.
+  const [recheck, setRecheck] = useState(0);
+  // The open Factory and its tasks, read again whenever the Factory or a task changes.
+  const detailKey = detailTarget && `${detailTarget.projectId}:${listKey}:${recheck}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: detailKey names every input of the read.
+  useEffect(() => {
+    if (!detailTarget) return;
+    let live = true;
+    setFactoryRead((current) => (current.state === "ready" ? current : { state: "loading" }));
+    setTasksRead((current) => (current.state === "ready" ? current : { state: "loading" }));
+    api.get(detailTarget).then(
+      (factory) => live && setFactoryRead({ state: "ready", factory }),
+      (cause: unknown) =>
+        live &&
+        setFactoryRead({ state: "failed", error: fail("Could not read the Factory.", cause) }),
+    );
+    api.tasks(detailTarget).then(
+      (board) => live && setTasksRead({ state: "ready", tasks: board.tasks }),
+      (cause: unknown) =>
+        live &&
+        setTasksRead({
+          state: "failed",
+          error: fail("Could not read the project's tasks.", cause),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [detailKey]);
+  // A Factory that is on but has not checked its queues since Code60 started has one within a
+  // check's time: read it again then.
+  const unchecked =
+    factoryRead.state === "ready" && factoryRead.factory.enabled && !factoryRead.factory.checkedAt;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each read again waits for one more check.
+  useEffect(() => {
+    if (!unchecked) return;
+    const timer = setTimeout(() => setRecheck((count) => count + 1), FACTORY_CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [unchecked, recheck]);
+  // Leaving the page closes the Factory, so the page opens on the cards again.
+  useEffect(() => {
+    if (active) return;
+    setDetail(undefined);
+    setFactoryRead({ state: "loading" });
+    setTasksRead({ state: "loading" });
+  }, [active]);
+  const save = (settings: FactorySettings, enabled: boolean) => {
+    if (!detailTarget || factoryRead.state !== "ready") return;
+    const target = detailTarget;
+    const read = factoryRead.factory;
+    const failed = (error: string) =>
+      setDetail((current) => (current ? { ...current, error } : current));
+    setDetail((current) => (current ? { cardId: current.cardId, tab: current.tab } : current));
     setBusy(true);
-    api
-      .saveSettings({ ...identity, settings, revision: factory.revision })
+    return api
+      .saveSettings({ ...target, settings, revision: read.revision })
       .then(
-        (value) => {
-          setFactory(value);
-          setLoaded({ state: "ready" });
-        },
-        (cause: unknown) =>
-          setLoaded({
-            state: "failed",
-            error: `Could not save the settings. ${errorMessage(cause, "Try again.")}`,
-          }),
-      )
-      .finally(() => setBusy(false));
-  };
-  return (
-    <main className="specs-page specs-page--scroll" aria-label="Factory">
-      <div className="specs-main">
-        <header className="table-controls">
-          <PageTitle
-            page="factory"
-            className="table-title"
-            actionBarItems={
-              project && (
-                <div className="specs-selectors">
-                  <ProjectPicker
-                    projects={projects}
-                    project={project}
-                    inline={false}
-                    onChoose={setChosen}
-                  />
-                  {projects.length === 1 && (
-                    <p className="specs-path" title={project.path}>
-                      {projectLabel(project.path)}
-                    </p>
-                  )}
-                </div>
-              )
+        async (saved) => {
+          // The settings stay in the database even if the switch fails, so a retry starts from them.
+          setFactoryRead({ state: "ready", factory: saved });
+          if (saved.enabled !== enabled)
+            try {
+              setFactoryRead({
+                state: "ready",
+                factory: await api.setEnabled({ ...target, enabled, revision: saved.revision }),
+              });
+            } catch (cause) {
+              failed(fail(`Could not turn the Factory ${enabled ? "on" : "off"}.`, cause));
             }
-          />
-        </header>
-        {!project ? (
+          setChanges((count) => count + 1);
+        },
+        (cause: unknown) => failed(fail("Could not save the settings.", cause)),
+      )
+      .finally(() => setBusy(false));
+  };
+  const create = (projectId: string, settings: FactorySettings) => {
+    const target = identity(projectId);
+    if (!target) return;
+    setBusy(true);
+    return api
+      .get(target)
+      .then((factory) => api.saveSettings({ ...target, settings, revision: factory.revision }))
+      .then((saved) => api.setEnabled({ ...target, enabled: true, revision: saved.revision }))
+      .then(done, (cause: unknown) =>
+        setDialog((current) =>
+          current?.kind === "new"
+            ? { ...current, error: fail("Could not create the Factory.", cause) }
+            : current,
+        ),
+      )
+      .finally(() => setBusy(false));
+  };
+  if (projects.length === 0)
+    return (
+      <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
+        <div className="specs-main">
+          <header className="table-controls">
+            <PageTitle page="factory" className="table-title" />
+          </header>
           <section className="welcome">
-            <p>Open a project to set up its Factory. Recent projects appear here too.</p>
+            <p>Open a project to set up its Factory.</p>
             <AppButton variant="primary" onClick={onOpenProject}>
               Open Project
             </AppButton>
           </section>
-        ) : (
-          <>
-            {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
-            {(loaded.state === "loading" || (!factory && loaded.state === "ready")) && (
-              <p className="empty">Reading the Factory…</p>
-            )}
-            {factory && loaded.state !== "loading" && (
-              <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
-            )}
-          </>
+        </div>
+      </main>
+    );
+  if (openCard)
+    return (
+      <FactoryDetail
+        card={openCard}
+        open={loadedProjects(snapshot).some((project) => project.knownId === openCard.id)}
+        factory={factoryRead}
+        tasks={tasksRead}
+        tab={detail?.tab ?? "specs"}
+        busy={busy}
+        error={detail?.error}
+        onTab={(tab) => setDetail((current) => (current ? { ...current, tab } : current))}
+        onSave={save}
+        onOpenSpec={onOpenSpec && ((specId) => onOpenSpec(openCard.id, specId))}
+      />
+    );
+  return (
+    <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
+      <div className="specs-main">
+        <div className="factory-toolbar">
+          <AppButton
+            variant="primary"
+            disabled={overview.state !== "ready"}
+            onClick={() => setDialog({ kind: "new" })}
+          >
+            New Factory
+          </AppButton>
+        </div>
+        {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+        {overview.state === "loading" && <p className="empty">Reading every project's Factory…</p>}
+        {overview.state === "ready" && cards.length === 0 && (
+          <p className="empty">No Factories yet.</p>
         )}
+        {cards.length > 0 && (
+          <ul className="factory-grid" aria-label="Factories">
+            {cards.map((card) => (
+              <FactoryCardView
+                key={card.id}
+                card={card}
+                onOpen={open}
+                onSettings={(target) => open(target, "settings")}
+              />
+            ))}
+          </ul>
+        )}
+        <FactoryHelp />
       </div>
+      {dialog?.kind === "new" && (
+        <FactoryWizard
+          candidates={factoryCandidates(projects, all)}
+          busy={busy}
+          error={dialog.error}
+          onCreate={create}
+          onOpenProject={onOpenProject}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
     </main>
   );
 }

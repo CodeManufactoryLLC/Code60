@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApplicationHost } from "../src/application/controller.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
+import { loadedProjects } from "../src/bridge/index.js";
 import type { CoreDeps } from "../src/core/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import { fakeGithub, fakeKeychain, json } from "./support/fake-github.js";
@@ -172,7 +173,6 @@ async function projectsFixture() {
       providerCredentials: fakeKeychain().port,
       githubFetch: github.network,
       githubEnvironmentToken: { token: TOKEN },
-      relay: true,
     },
   );
   controllers.push(controller);
@@ -183,7 +183,7 @@ async function projectsFixture() {
     await fs.mkdir(path);
     origins.set(path, origin);
     await controller.open(path);
-    const opened = controller.snapshot().openProjects?.find((entry) => entry.path === path);
+    const opened = loadedProjects(controller.snapshot()).find((entry) => entry.path === path);
     if (!opened) throw new Error("Project did not open");
     return opened;
   };
@@ -236,13 +236,12 @@ it("lists the open projects' repositories locally and merges projects that share
   expect(JSON.stringify(listed)).not.toContain(tmpdir());
 });
 
-it("reads the repository of the open project a request names, not the selected one", async () => {
+it("reads the repository of the open project a request names, not the one opened last", async () => {
   const { controller, open, paths } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
   const api = await open("api", "https://github.com/acme/api.git");
   const databaseEpoch = controller.snapshot().databaseEpoch as number;
-  // The last project opened is the selected one.
-  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+  expect(api.id).not.toBe(widgets.id);
 
   const named = await controller.githubPage.githubOverview({
     projectId: widgets.id,
@@ -250,9 +249,8 @@ it("reads the repository of the open project a request names, not the selected o
   });
   expect(named).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
   expect(paths()).toEqual(["/graphql"]);
-  // Reading another project does not change the selection, and a call that names no project
-  // reads none: with several projects open the selected one is never an implicit target.
-  expect(controller.snapshot().projectInstanceId).toBe(api.id);
+  // A call that names no project reads none: with several projects open, none is an implicit
+  // target.
   expect(await controller.githubPage.githubOverview()).toMatchObject({
     state: "no-project",
     repository: null,
@@ -278,10 +276,18 @@ it("refuses an identity that is not a currently open project without asking GitH
       databaseEpoch: databaseEpoch + 1,
     }),
   ).rejects.toThrow(refused);
-  await controller.projectAction({ type: "close", projectId: widgets.id });
+  const storedId = (instanceId: string) =>
+    controller.snapshot().knownProjects?.find((entry) => entry.instanceId === instanceId)
+      ?.id as string;
+  const stored = storedId(widgets.id);
+  await controller.unloadProject(widgets.id);
   await expect(
     controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch }),
   ).rejects.toThrow(refused);
+  // A stored ID names a known project, but only an open one is read.
+  await expect(
+    controller.githubPage.githubOverview({ projectId: stored, databaseEpoch }),
+  ).rejects.toThrow("Open this project");
   expect(github.requests).toEqual([]);
   expect((await controller.githubPage.githubRepositories()).repositories).toEqual([]);
   // Still live: a project opened afterwards is listed and readable.
@@ -290,6 +296,15 @@ it("refuses an identity that is not a currently open project without asking GitH
   expect(
     (await controller.githubPage.githubOverview({ projectId: reopened.id, databaseEpoch })).state,
   ).toBe("ready");
+  // An open project is read by its stored ID as well (SEC-4.5.8).
+  expect(
+    (
+      await controller.githubPage.githubOverview({
+        projectId: storedId(reopened.id),
+        databaseEpoch,
+      })
+    ).repository,
+  ).toEqual({ owner: "acme", name: "widgets" });
 });
 
 it("discards a read whose project closes or whose database is replaced before it answers", async () => {
@@ -300,7 +315,7 @@ it("discards a read whose project closes or whose database is replaced before it
   let release = hold();
   const closing = controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch });
   const closed = expect(closing).rejects.toThrow("no longer open");
-  await controller.projectAction({ type: "close", projectId: widgets.id });
+  await controller.unloadProject(widgets.id);
   release();
   await closed;
 

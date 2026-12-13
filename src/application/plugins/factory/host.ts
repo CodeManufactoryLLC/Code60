@@ -1,49 +1,43 @@
 import { randomUUID } from "node:crypto";
 import {
+  ALL_FACTORIES_LIMIT,
+  type AllFactories,
+  type AllFactoriesRequest,
   FACTORY_BRANCH_PREFIX,
-  FACTORY_COLUMN_IDS,
-  FACTORY_COLUMNS,
   FACTORY_LIMITS,
-  FACTORY_RESTART_COLUMNS,
-  FACTORY_SPEC_COLUMNS,
+  FACTORY_STATUS_IDS,
   type Factory,
-  type FactoryColumnId,
   type FactoryIdentity,
   type FactoryItem,
   type FactoryReview,
   factoryProtectedPath,
-  isFactoryColumn,
-  PROJECT_TASK_COLUMN_LIMIT,
+  NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
+  type ProjectTaskBoard,
+  type ProjectTaskStatus,
+  QUEUE_FROM_STATUS,
+  QUEUE_STATUS,
+  type QueueFactoryTask,
   renderFactoryRepair,
   type SaveFactorySettings,
   type SetFactoryEnabled,
-  SPEC_LIMITS,
-  SPEC_STEPS,
   type Spec,
-  type StartedFactorySpec,
-  type StartFactorySpec,
   specPlanWorkflow,
 } from "../../../bridge/index.js";
+import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
-import { newSpec } from "../specs/host.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
 import type { FactoryBuildState, FactoryBuilds } from "./builds.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
-/** How the Factory tells the Projects and Specs pages that it changed their data. */
+/** How the Factory tells the Projects page that it changed its tasks. */
 export interface FactoryNotices {
   tasks(): void;
-  specs(): void;
 }
 
 const plural = (count: number, word: string) => (count === 1 ? `1 ${word}` : `${count} ${word}s`);
-
-/** A person approved every step, so the spec may be built as it is (SEC-2.3.2). */
-const approved = (spec: Spec): boolean =>
-  SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
 
 const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
@@ -87,13 +81,15 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
 };
 
 /**
- * One Factory per project (KB-ARCH-019). It owns the Factory columns of the project's board and
- * moves a task between Spec and Queued as its spec is written and approved. `tick` builds the
- * oldest queued task and follows the build. Only a person in the page reaches `setEnabled`,
- * `saveSettings` and `startSpec`; no agent tool leads here (SEC-2.3.1, SEC-2.3.2).
+ * One Factory per project (KB-ARCH-019). A person queues a Ready task with `queue`; `tick` builds
+ * the first queued task and follows the build through its Factory statuses. Only a person in the
+ * page reaches `setEnabled`, `saveSettings` and `queue`; no agent tool leads here (SEC-2.3.1,
+ * SEC-2.3.2).
  */
 export class HostFactory {
   private ticking = false;
+  /** When the loop last checked the queues, for the page's countdown to the next pull. */
+  private checkedAt: string | undefined;
   /** The database epoch the running tick was given; its writes fail when the database changed. */
   private epoch: number | undefined;
 
@@ -109,6 +105,38 @@ export class HostFactory {
     return this.read(this.ports.project(request));
   }
 
+  /**
+   * Every known project's saved Factory, by stored ID. A Factory that is on also counts the tasks
+   * in each of its columns; one that is off holds no columns of its own.
+   */
+  listAll(request: AllFactoriesRequest): AllFactories {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    const tasks = this.tasks();
+    const factories = this.factory()
+      .saved()
+      .flatMap(({ project, enabled, lastStartedAt }) => {
+        const projectId = known.get(project);
+        if (!projectId) return [];
+        const statuses = enabled ? tasks.projectTasks(project).map((task) => task.status) : [];
+        return [
+          {
+            projectId,
+            enabled,
+            ...(lastStartedAt ? { lastStartedAt } : {}),
+            ...(enabled
+              ? {
+                  counts: FACTORY_STATUS_IDS.map(
+                    (column) => statuses.filter((status) => status === column).length,
+                  ),
+                }
+              : {}),
+          },
+        ];
+      });
+    return { factories: factories.slice(0, ALL_FACTORIES_LIMIT) };
+  }
+
   setEnabled(request: SetFactoryEnabled): Promise<Factory> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
@@ -116,7 +144,6 @@ export class HostFactory {
       const saved = factory.state(project);
       if (saved.revision !== request.revision)
         throw new Error("The Factory changed. Reload and try again.");
-      if (request.enabled) this.addColumns(project);
       const at = this.ports.now();
       factory.save(
         project,
@@ -144,7 +171,7 @@ export class HostFactory {
           if (item.building || repairing) await this.cancel(item);
         }
       this.ports.changed();
-      // The board's locked columns follow the switch.
+      // Tell the task list, so it shows the work that was stopped.
       this.notices.tasks();
       return this.read(project);
     });
@@ -170,9 +197,11 @@ export class HostFactory {
    * the oldest queued task when the schedule allows. Safe to repeat. A closed project, a Factory
    * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
    */
-  async tick(openProjects: readonly string[], epoch?: number): Promise<void> {
+  async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
-    if (!builds || this.ticking) return;
+    if (!builds) return;
+    this.checkedAt = this.ports.now();
+    if (this.ticking) return;
     this.ticking = true;
     this.epoch = epoch;
     try {
@@ -183,7 +212,7 @@ export class HostFactory {
         // No database is connected.
         return;
       }
-      for (const project of projects.filter((path) => openProjects.includes(path)))
+      for (const project of projects.filter((path) => loadedPaths.includes(path)))
         try {
           await this.step(project, builds);
         } catch {
@@ -779,10 +808,7 @@ export class HostFactory {
       !settings.requireChecks &&
       elapsed > FACTORY_LIMITS.quietMinutes * 60_000;
     if (checks === "success" || quiet) {
-      const done = this.tasks()
-        .projectColumns(project)
-        .some((column) => column.id === "done");
-      await this.change(project, taskId, done ? "done" : null, {
+      await this.change(project, taskId, "done", {
         stage: undefined,
         note:
           checks === "success"
@@ -828,9 +854,9 @@ export class HostFactory {
       const spec = this.specOf(project, item.specId);
       if (!spec || !approved(spec) || spec.revision !== item.approvedRevision) {
         // The spec changed while nothing was watching: it needs a person again (SEC-2.3.2).
-        await this.change(project, task.id, "factory-spec", {
+        await this.change(project, task.id, NEW_PROJECT_TASK_STATUS, {
           approvedRevision: undefined,
-          note: "The spec changed after it was approved. Approve it again.",
+          note: "The spec changed after it was queued. Approve it and queue it again.",
         });
         continue;
       }
@@ -921,7 +947,7 @@ export class HostFactory {
   private change(
     project: string,
     taskId: string,
-    status: FactoryColumnId | "done" | null,
+    status: ProjectTaskStatus | null,
     patch: Partial<FactoryItem>,
   ): Promise<void> {
     return this.ports.write(this.epoch, async () => {
@@ -960,73 +986,78 @@ export class HostFactory {
       .find((entry) => entry.id === id);
   }
 
-  /** Creates the task's spec, or finds the one it has, and puts the task in Spec or Queued. */
-  startSpec(request: StartFactorySpec): Promise<StartedFactorySpec> {
+  /**
+   * A person adds a Ready task to the end of Queued (SEC-2.3.2). The spec revision they approved
+   * is saved with it: a later change takes the task out of the queue. A project whose Factory is
+   * off keeps its queue until it is turned on.
+   */
+  queue(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
-      const factory = this.factory();
-      if (!factory.state(project).enabled)
-        throw new Error("Turn on the Factory for this project first.");
-      const task = this.tasks()
-        .projectTasks(project)
-        .find((entry) => entry.id === request.taskId);
+      const task = this.task(project, request.taskId);
       if (!task) throw new Error("This task no longer exists");
-      if (isFactoryColumn(task.status) && !FACTORY_RESTART_COLUMNS.includes(task.status))
-        throw new Error("The Factory is already working on this task.");
+      if (task.revision !== request.revision)
+        throw new Error("This task changed. Reload and try again.");
+      if (task.status !== QUEUE_FROM_STATUS)
+        throw new Error("Only a Ready task can be added to the Factory queue.");
+      const spec = this.specOf(project, task.specId);
+      if (!spec || !approved(spec))
+        throw new Error("Approve every step of the spec before you queue it.");
       const at = this.ports.now();
+      const factory = this.factory();
       const linked = factory.itemOfTask(project, task.id);
-      const spec = (linked && this.specOf(project, linked.specId)) ?? this.create(project, task);
-      this.settle(project, linked ?? { taskId: task.id, specId: spec.id }, spec, task, at);
+      factory.saveItem(
+        project,
+        {
+          taskId: task.id,
+          specId: spec.id,
+          approvedRevision: spec.revision,
+          // Builds of this revision still count toward the limit (SEC-2.3.4).
+          ...(linked?.builtRevision === spec.revision
+            ? { builtRevision: linked.builtRevision, attempts: linked.attempts }
+            : {}),
+          // What was sent for the task stays on record (SEC-2.3.8).
+          ...(linked?.sent ? { sent: linked.sent } : {}),
+        },
+        at,
+      );
+      const tasks = this.tasks();
+      tasks.placeProjectTask(
+        project,
+        { id: task.id, revision: task.revision, status: QUEUE_STATUS, index: PROJECT_TASK_LIMIT },
+        at,
+      );
+      this.notices.tasks();
       this.ports.changed();
-      return { specId: spec.id };
+      return { tasks: tasks.projectTasks(project) };
     });
   }
 
-  /** The columns a person cannot change or fill while the project's Factory is on. */
-  lockedColumns(project: string): readonly FactoryColumnId[] {
-    return this.factory().state(project).enabled ? FACTORY_COLUMN_IDS : [];
-  }
-
   /**
-   * A spec was written or approved. Its task moves to Queued when every step is approved and back
-   * to Spec otherwise. A task outside those two columns is left alone: a person moved it out, or
-   * the Factory is working on it.
+   * A person took a task back (Back to Ready): stop what the Factory runs for it and take it out
+   * of the queue. Its record of attempts and of what was sent stays. Runs inside the caller's
+   * write.
    */
-  specChanged(project: string, spec: Spec): void {
+  async release(project: string, taskId: string, note: string): Promise<void> {
     const factory = this.factory();
-    if (!factory.state(project).enabled) return;
-    const item = factory.itemOfSpec(project, spec.id);
+    const item = factory.itemOfTask(project, taskId);
     if (!item) return;
-    const task = this.tasks()
-      .projectTasks(project)
-      .find((entry) => entry.id === item.taskId);
-    if (!task) {
-      factory.deleteItem(project, item.taskId);
-      return;
-    }
-    if (!FACTORY_SPEC_COLUMNS.includes(task.status as FactoryColumnId)) return;
-    this.settle(project, item, spec, task, this.ports.now());
+    const {
+      stage: _stage,
+      repairing,
+      commenting: _commenting,
+      merging: _merging,
+      approvedRevision: _approved,
+      ...rest
+    } = item;
+    factory.saveItem(project, { ...rest, building: false, note }, this.ports.now());
+    if (item.building || repairing) await this.cancel(item);
     this.ports.changed();
   }
 
-  /** A spec was deleted: its task leaves the Factory columns and loses the link. */
-  specDeleted(project: string, specId: string): void {
-    const factory = this.factory();
-    const item = factory.itemOfSpec(project, specId);
-    if (!item) return;
-    factory.deleteItem(project, item.taskId);
-    const tasks = this.tasks();
-    const task = tasks.projectTasks(project).find((entry) => entry.id === item.taskId);
-    const home = tasks.projectColumns(project).find((column) => !isFactoryColumn(column.id));
-    if (task && home && FACTORY_SPEC_COLUMNS.includes(task.status as FactoryColumnId)) {
-      tasks.placeProjectTask(
-        project,
-        { id: task.id, revision: task.revision, status: home.id, index: 0 },
-        this.ports.now(),
-      );
-      this.notices.tasks();
-    }
-    this.ports.changed();
+  /** Cancels the workflow the Factory runs for a task that is being deleted. */
+  async stopWork(item: FactoryItem): Promise<void> {
+    if (item.building || item.repairing) await this.cancel(item);
   }
 
   private read(project: string): Factory {
@@ -1038,6 +1069,7 @@ export class HostFactory {
     );
     return {
       ...factory.state(project),
+      ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       items: factory.items(project).map((item) => {
         const taskName = names.get(item.taskId);
         return taskName === undefined ? item : { ...item, taskName };
@@ -1045,77 +1077,13 @@ export class HostFactory {
     };
   }
 
-  /** Adds the missing Factory columns in order, before Done when the board has it. */
-  private addColumns(project: string): void {
-    const tasks = this.tasks();
-    const columns = tasks.projectColumns(project);
-    const missing = FACTORY_COLUMNS.filter(
-      (column) => !columns.some((entry) => entry.id === column.id),
-    );
-    const room = PROJECT_TASK_COLUMN_LIMIT - columns.length;
-    if (missing.length > room)
-      throw new Error(
-        `The Factory adds ${plural(missing.length, "column")} and the board has room for ${room}. Delete ${plural(missing.length - room, "column")} first.`,
-      );
-    const done = columns.findIndex((column) => column.id === "done");
-    for (const [offset, column] of missing.entries()) {
-      tasks.createProjectColumn(project, { ...column });
-      if (done >= 0) tasks.placeProjectColumn(project, column.id, done + offset);
-    }
-  }
-
   private specOf(project: string, id: string): Spec | undefined {
     try {
       return this.specs().get(project, id);
     } catch {
-      // The spec was deleted while the Factory plugin was off; the task gets a new one.
+      // The spec is gone or unreadable.
       return undefined;
     }
-  }
-
-  private create(project: string, task: ProjectTask): Spec {
-    const spec = newSpec(
-      task.name.slice(0, SPEC_LIMITS.title).trim(),
-      (task.description.trim() || task.name).slice(0, SPEC_LIMITS.intent),
-      this.ports.now(),
-    );
-    this.specs().create(project, spec);
-    this.notices.specs();
-    return spec;
-  }
-
-  /** Saves the link and puts the task at the end of Queued or Spec, where the oldest is first. */
-  private settle(
-    project: string,
-    link: FactoryItem,
-    spec: Spec,
-    task: ProjectTask,
-    at: string,
-  ): void {
-    const ready = approved(spec);
-    this.factory().saveItem(
-      project,
-      {
-        taskId: link.taskId,
-        specId: link.specId,
-        ...(ready ? { approvedRevision: spec.revision } : {}),
-        // Builds of this revision still count toward the limit (SEC-2.3.4).
-        ...(link.builtRevision === spec.revision
-          ? { builtRevision: link.builtRevision, attempts: link.attempts }
-          : {}),
-        // What was sent for the task stays on record (SEC-2.3.8).
-        ...(link.sent ? { sent: link.sent } : {}),
-      },
-      at,
-    );
-    const status: FactoryColumnId = ready ? "factory-queued" : "factory-spec";
-    if (task.status === status) return;
-    this.tasks().placeProjectTask(
-      project,
-      { id: task.id, revision: task.revision, status, index: PROJECT_TASK_LIMIT },
-      at,
-    );
-    this.notices.tasks();
   }
 
   private factory(): FactoryStore {

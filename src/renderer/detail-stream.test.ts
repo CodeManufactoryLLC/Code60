@@ -287,6 +287,59 @@ describe("owner-scoped detail stream", () => {
     expect(mergeDetailFrame(a, target)).toEqual(target);
   });
 
+  it("keeps a project's streamed events only while their run is live", () => {
+    const projectId = "4975473d-74a9-48d7-902e-fc79d975cbd3";
+    const entry = (revision: number, runId: string) => ({
+      revision,
+      event: { type: "message" as const, runId, at: "", text: String(revision) },
+    });
+    const project = (
+      revision: number,
+      previous: number | null,
+      entries: ReturnType<typeof entry>[],
+      liveIds: string[],
+    ): DetailFrame => ({
+      subscriptionId: "0d6c8a53-3f0b-4a6e-9a55-1b0f2c7f9e21",
+      scope: { kind: "project", projectId, databaseEpoch: 1 },
+      revision,
+      previousRevision: previous,
+      closed: false,
+      payload: {
+        kind: "project",
+        projectId,
+        databaseEpoch: 1,
+        directory: "/a",
+        runs: [],
+        events: entries,
+        files: null,
+        worktrees: null,
+        reviews: [],
+        liveIds,
+      },
+    });
+    const kept = (frame: DetailFrame) =>
+      !frame.closed && frame.payload.kind === "project"
+        ? frame.payload.events.map((item) => `${item.event.runId}:${item.revision}`)
+        : [];
+    // A full read leaves out runs that already finished.
+    const first = mergeDetailFrame(
+      undefined,
+      project(1, null, [entry(1, "done"), entry(1, "a")], ["a", "b"]),
+    );
+    expect(kept(first)).toEqual(["a:1"]);
+    const second = mergeDetailFrame(
+      first,
+      project(2, 1, [entry(2, "a"), entry(2, "b")], ["a", "b"]),
+    );
+    expect(kept(second)).toEqual(["a:1", "a:2", "b:2"]);
+    // Once `a` stops being live, its events go; its saved transcript is read where it is shown.
+    const third = mergeDetailFrame(second, project(3, 2, [entry(3, "b")], ["b"]));
+    expect(kept(third)).toEqual(["b:2", "b:3"]);
+    // A frame with nothing to drop is passed through as it is.
+    const fourth = project(4, null, [entry(4, "b")], ["b"]);
+    expect(mergeDetailFrame(third, fourth)).toBe(fourth);
+  });
+
   it("rebuilds a project's runs from live patches, rereading when one cannot be applied", async () => {
     const projectId = "4975473d-74a9-48d7-902e-fc79d975cbd3";
     const projectRequest: DetailRequest = {

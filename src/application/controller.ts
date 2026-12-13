@@ -19,6 +19,7 @@ import type {
   RunSettings,
   SequencedEvent,
   Snapshot,
+  StartRequest,
   WorktreeListing,
 } from "../bridge/index.js";
 import {
@@ -59,6 +60,7 @@ import {
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents } from "./application-agents.js";
+import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
   type OpenRouterKeyStore,
@@ -84,9 +86,10 @@ import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
+import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
-import type { HostBatch, ProjectState, Projects } from "./host-project-state.js";
+import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
 import { HostReviews } from "./host-reviews.js";
@@ -136,8 +139,6 @@ export interface DesktopStorage {
   githubFetch?: typeof fetch;
   /** GitHub token taken from the backend environment at startup; read-only and never stored. */
   githubEnvironmentToken?: GithubEnvironmentToken | null;
-  /** App-owned Relay runtime. Omit for consumers that host only project work. */
-  relay?: boolean;
   ragModelRoot?: string;
   ragExecutor?: RagExecutor;
   decisionExecutor?: DecisionExecutor;
@@ -189,13 +190,13 @@ export class ApplicationHost {
   }
   private readonly projectHost: Projects = new ProjectHost(
     () => this.makeProjectState(),
-    // With Relay several projects are open at once, so a command must name its project.
-    () => this.storage.relay === true,
+    (id) => this.knownProjects.find((entry) => entry.id === id)?.path,
   );
   private makeProjectState(): ProjectState {
     return {
       workspace: undefined,
       batches: new Map(),
+      workerQueues: new Map(),
       history: [],
       events: [],
       pending: [],
@@ -232,8 +233,7 @@ export class ApplicationHost {
   private get conversations() {
     return this.projectState.conversations;
   }
-  private readonly relay: ApplicationAgents | undefined;
-  private relaySelected = true;
+  private readonly relay: ApplicationAgents;
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
@@ -251,11 +251,11 @@ export class ApplicationHost {
   /** The Supervisor's link to the built-in Relay: its incident tools and its system lane. */
   readonly escalation = {
     attach: (tools: Parameters<ApplicationAgents["attachIncidents"]>[0]): void => {
-      this.relay?.attachIncidents(tools);
+      this.relay.attachIncidents(tools);
     },
-    ready: (): boolean => !this.closing && this.relay?.incidentRelayReady() === true,
+    ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     brief: (text: string): Promise<boolean> =>
-      this.closing || !this.relay ? Promise.resolve(false) : this.relay.briefRelay(text),
+      this.closing ? Promise.resolve(false) : this.relay.briefRelay(text),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -277,7 +277,7 @@ export class ApplicationHost {
   readonly planning: HostPlans;
   /** Task acceptance, structured review capture and review feedback delivery. */
   readonly reviewing: HostReviews;
-  /** Conversation working trees and their application to the project folder. */
+  /** The project folder's change journals, which every project chat merges into. */
   readonly changes: HostChatChanges;
   /** Manual conversation index (RAG) operations. */
   readonly ragIndex: HostRag;
@@ -341,6 +341,29 @@ export class ApplicationHost {
   private database: ProjectDatabase | undefined;
   private databaseError: string | null = null;
   private projects: ProjectEntry[] = [];
+  /** Every known project with its stored ID, beyond the recent-history limit of `projects`. */
+  private knownProjects: ProjectEntry[] = [];
+  /** Saved chats of known projects that are not loaded, listed without loading them. */
+  private readonly chatIndex = new ChatIndex(() => this.changed());
+  /** Folder loads under way, so concurrent loads of one folder share one runtime. */
+  private readonly loading = new Map<string, Promise<ProjectOwner>>();
+  private readonly onDemand: HostOnDemand = new HostOnDemand({
+    projects: this.projectHost,
+    knownProjects: () => this.knownProjects,
+    openPaths: () => this.projectSessionPaths,
+    loading: (path) => this.loading.get(path),
+    load: (path) => this.loadRuntime(path, true),
+    closing: () => this.closing,
+    exclusive: (operation) => this.exclusive(operation),
+    stop: (owner) => this.projectHost.run(owner, () => this.stopProject()),
+    ownsTerminals: (projectId) => this.terminals.ownsProject(projectId),
+    watches: (projectIds) => this.details.watches(projectIds),
+    unloaded: (owner) => {
+      this.reindexChats(owner.key);
+      this.changed();
+    },
+    changed: () => this.changed(),
+  });
   private configurations: RunConfiguration[] = [];
   /** Template edits saved in the connected database. */
   private savedPrompts: Partial<PromptTemplates> = {};
@@ -418,6 +441,7 @@ export class ApplicationHost {
         renderPrompt("worker.updates.project", this.activePrompts()["worker.updates.project"], {
           updates: updates.map(formatWorkerUpdate).join("\n"),
         }),
+      drainQueue: (session) => this.chats.messages.drain(session),
       deliver: (session, text, origin, deliveredText) => {
         const run = session.chat?.runs()[0];
         if (!session.chat || !run) throw new Error("No orchestration session is available");
@@ -458,28 +482,51 @@ export class ApplicationHost {
 
   readRelayMessage(value: unknown) {
     const request = parseRelayMessageRead(value);
-    if (!this.relay) return Promise.reject(new Error("Relay history is unavailable"));
     return this.relay.readMessage(request);
   }
   readRelayHistory(value: unknown) {
-    if (!this.relay) return Promise.reject(new Error("Relay history is unavailable"));
     return this.relay.readHistoryPage(value);
   }
   relayReview(value: unknown) {
     const request = parseRelayReview(value);
-    if (!this.relay) return Promise.reject(new Error("Relay reviews are unavailable"));
     return this.relay.reviewRequest(request);
+  }
+
+  /**
+   * Starts workers in the project a New Session request names. A stored ID names any known
+   * project, loaded or not: it is loaded and held while the workers start, and their work keeps
+   * it loaded afterwards. A runtime ID names a loaded project, as before.
+   */
+  async startRuns(request: StartRequest): Promise<string[]> {
+    const stored = request.projectId;
+    if (!stored || !this.knownProjects.some((entry) => entry.id === stored))
+      return this.runs.start(request);
+    this.assertDatabaseRequest(request.databaseEpoch);
+    return this.onDemand.lease(stored, async () => {
+      const owner = await this.onDemand.ensure(stored);
+      return this.runs.start({ ...request, projectId: owner.id, databaseEpoch: owner.epoch });
+    });
   }
 
   private async projectRequest<T>(
     request: ProjectRequestIdentity & { project: string },
     operation: () => Promise<T>,
   ): Promise<T> {
-    if (this.relay && (!request.projectId || request.databaseEpoch === undefined))
+    if (!request.projectId || request.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
-    const owner = request.projectId
-      ? this.projectHost.byId(request.projectId)
-      : (this.projectHost.find(request.project) ?? this.projectHost.implied());
+    // A stored ID names a known project, loaded or not: load it and hold it for the request.
+    const stored = request.projectId;
+    if (!this.knownProjects.some((entry) => entry.id === stored))
+      return this.loadedProjectRequest(request, operation);
+    this.assertDatabaseRequest(request.databaseEpoch);
+    return this.onDemand.lease(stored, () => this.loadedProjectRequest(request, operation));
+  }
+
+  private async loadedProjectRequest<T>(
+    request: ProjectRequestIdentity & { project: string },
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const owner = this.projectHost.byId(request.projectId as string);
     this.projectHost.assertCurrent(owner);
     if (
       (request.databaseEpoch !== undefined && request.databaseEpoch !== owner.epoch) ||
@@ -494,22 +541,16 @@ export class ApplicationHost {
     });
   }
 
-  /** Resolves the canonical path of the open or recent project a task request addresses. */
+  /** Resolves the canonical path of the known project a plugin request addresses. */
   private taskProject(identity: PluginProjectIdentity): string {
-    if (identity.projectPath !== undefined) {
-      // Recent projects are addressed by path; only paths this database already knows are valid.
-      this.assertDatabaseRequest(identity.databaseEpoch);
-      const path = identity.projectPath;
-      const known =
-        this.requireDatabase()
-          .all()
-          .some((entry) => entry.path === path) ||
-        this.projectHost.all().some((owner) => owner.key && owner.state.workspace?.dir === path);
-      if (!known) throw new Error("This project is no longer in your recent projects");
-      return path;
-    }
-    if (this.relay && identity.databaseEpoch === undefined)
+    if (identity.databaseEpoch === undefined)
       throw new Error("This request needs the current project identity");
+    // A plugin needs only the folder, so a stored ID names a known project loaded or not.
+    const stored = this.knownProjects.find((entry) => entry.id === identity.projectId);
+    if (stored) {
+      this.assertDatabaseRequest(identity.databaseEpoch);
+      return stored.path;
+    }
     const owner = this.projectHost.resolve(identity);
     const path = owner.key ? owner.state.workspace?.dir : undefined;
     if (!path) throw new Error("Open the project first");
@@ -611,28 +652,26 @@ export class ApplicationHost {
       void this.memory.loadSettings().catch(() => {
         this.memory.reportUnavailable("Saved memory is unavailable. Check private storage.");
       });
-    this.relay = storage.relay
-      ? new ApplicationAgents(
-          deps,
-          env,
-          () => this.changed(null),
-          dialogs,
-          this.memory,
-          this.modelDefaults,
-          this.orchestrationAutoApproval,
-          () => this.chats.reportPlanTimingFailure(),
-          (role, root, warning) => {
-            let projectPin: string | undefined;
-            return this.connectors.factory(async () => {
-              const snapshot = await this.mcp.runtimeSnapshot(role, root, projectPin);
-              projectPin ??= snapshot.project?.projectId;
-              return snapshot;
-            }, warning);
-          },
-          this.codebase,
-          (cwd) => this.codebase.workerResources(cwd, this.connectors),
-        )
-      : undefined;
+    this.relay = new ApplicationAgents(
+      deps,
+      env,
+      () => this.changed(null),
+      dialogs,
+      this.memory,
+      this.modelDefaults,
+      this.orchestrationAutoApproval,
+      () => this.chats.reportPlanTimingFailure(),
+      (role, root, warning) => {
+        let projectPin: string | undefined;
+        return this.connectors.factory(async () => {
+          const snapshot = await this.mcp.runtimeSnapshot(role, root, projectPin);
+          projectPin ??= snapshot.project?.projectId;
+          return snapshot;
+        }, warning);
+      },
+      this.codebase,
+      (cwd) => this.codebase.workerResources(cwd, this.connectors),
+    );
     this.rag = new RagService(modelRoot, storage.ragExecutor);
     this.decisions = new DecisionService(modelRoot, storage.decisionExecutor);
     const codexProvider = createCodexProvider(this.env);
@@ -708,6 +747,7 @@ export class ApplicationHost {
     });
     this.plugins = new HostPlugins({
       project: (identity) => this.taskProject(identity),
+      knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       write: (epoch, operation) => this.databaseWrite(epoch, operation),
       storage: () => this.requireDatabase().pluginStore(),
@@ -720,6 +760,7 @@ export class ApplicationHost {
       summary: () => this.snapshot(false, true),
       stopRun: (runId) => this.runs.action({ type: "stop", id: runId }),
       isClosing: () => this.closing,
+      reconnectRelay: () => this.relay.reconnectRelay(),
       memory: this.memory,
     });
     this.agentSetup = new AgentSetup({
@@ -762,7 +803,6 @@ export class ApplicationHost {
       modelDefaults: this.modelDefaults,
       codeModeOff: () => this.providers.codeMode.snapshot(),
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       providerMutation: () => this.providers.providerMutation,
       orchestration: () => this.orchestration,
       hasActiveWork: () => this.hasActiveWork,
@@ -771,7 +811,9 @@ export class ApplicationHost {
       revision: () => this.revision,
       database: () => this.database,
       databaseError: () => this.databaseError,
-      projectEntries: () => this.projects,
+      knownProjects: () => this.knownProjects,
+      loadedOnDemand: (owner) => this.onDemand.has(owner),
+      indexedChats: (path) => this.chatIndex.chats(path),
       plugins: () => this.plugins,
       configurations: () => this.configurations,
       commands: () => this.commands,
@@ -787,7 +829,6 @@ export class ApplicationHost {
       memory: this.memory,
       agentSetup: this.agentSetup,
       closing: () => this.closing,
-      relaySelected: () => this.relaySelected,
       chatOwner: (id) => this.snapshots.chatOwner(id),
       database: () => this.database,
       commands: () => this.commands,
@@ -796,7 +837,7 @@ export class ApplicationHost {
       savedPrompts: () => this.savedPrompts,
       revision: () => this.revision,
     });
-    this.relay?.attachKnowledge(this.knowledgeModel.knowledge);
+    this.relay.attachKnowledge(this.knowledgeModel.knowledge);
     this.git = new HostGit({
       deps: this.deps,
       env: this.env,
@@ -813,19 +854,13 @@ export class ApplicationHost {
     });
     this.changes = new HostChatChanges({
       deps: this.deps,
-      env: this.env,
       projects: this.projectHost,
       poller: { invalidate: (keys) => this.poller.invalidate(keys) },
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
-      enabledConfig: () => this.enabledConfig(),
       databasePath: () => this.database?.path,
-      reviewStore: (project) => this.reviewing.reviewStore(project),
       saveChat: (session) => this.chats.saveChat(session),
-      sendToChat: (action) => this.chats.orchestrationChatAction(action),
-      projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
-      activePrompts: () => this.activePrompts(),
       changed: () => this.changed(),
     });
     this.reviewing = new HostReviews({
@@ -833,12 +868,10 @@ export class ApplicationHost {
       projects: this.projectHost,
       diffReads: this.diffReads,
       poller: { invalidate: (keys) => this.poller.invalidate(keys) },
-      relayMode: () => this.relay !== undefined,
       closing: () => this.closing,
       requireWorkspace: () => this.requireWorkspace(),
       liveView: (id) => this.runs.liveView(id),
       taskLoop: (store) => this.changes.taskLoop(store),
-      changes: this.changes,
       projectRequest: (request, operation) => this.projectRequest(request, operation),
       exclusive: (operation) => this.exclusive(operation),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
@@ -922,12 +955,12 @@ export class ApplicationHost {
       setOrchestration: (value) => {
         this.orchestration = value;
       },
-      // A primary provider change is application-wide; it restarts the chat that is shown.
+      // A primary provider change is application-wide; it restarts the caller's project chat.
       resetChatIdentity: () => {
-        this.projectHost.scopeOrSelected.state.chatKey = "";
+        this.projectHost.scopeOrApplication.state.chatKey = "";
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
-      beginProviderChange: () => this.relay?.beginProviderChange(),
+      beginProviderChange: () => this.relay.beginProviderChange(),
       stopAllMemoryExtractions: () => this.memoryExtractions.stopAllMemoryExtractions(),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),
@@ -944,16 +977,12 @@ export class ApplicationHost {
       assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
       databaseWrite: (epoch, operation) => this.databaseWrite(epoch, operation),
       openDirectory: (directory) => this.openDirectory(directory),
-      selectProject: (id) => this.selectProject(id),
-      showProjects: () => {
-        this.relaySelected = false;
-      },
-      loadChatHistory: (session) => this.chats.loadChatHistory(session),
       requireEnabled: (provider) => this.requireEnabled(provider),
       orchestration: () => this.orchestration,
       config: () => this.config,
       activePrompts: () => this.activePrompts(),
       memories: (query) => this.memory.find(query),
+      indexedPaths: (root, query, signal) => this.codebase.indexedPaths(root, query, signal),
       revision: () => this.revision,
       changed: () => this.changed(),
     });
@@ -971,7 +1000,6 @@ export class ApplicationHost {
       codebase: this.codebase,
       agentSetup: this.agentSetup,
       poller: { snapshot: () => this.poller.snapshot() },
-      relayMode: () => this.relay !== undefined,
       orchestrationAutoApproval: this.orchestrationAutoApproval,
       orchestration: () => this.orchestration,
       config: () => this.config,
@@ -988,8 +1016,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
-      chatIntegration: (session, store, workspace) =>
-        this.changes.chatIntegration(session, store, workspace),
+      taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),
       continueRun: (workspace, id, text) => this.runs.continueRun(workspace, id, text),
@@ -1040,6 +1067,10 @@ export class ApplicationHost {
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.chats = new HostChats({
+      withProject: (projectId, operation) =>
+        this.knownProjects.some((entry) => entry.id === projectId)
+          ? this.onDemand.lease(projectId, operation)
+          : operation(),
       deps: this.deps,
       dialogs: this.dialogs,
       helpers: this.helpers,
@@ -1053,6 +1084,7 @@ export class ApplicationHost {
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
+      changes: this.changes,
       ragIndex: this.ragIndex,
       closing: () => this.closing,
       forceClosing: () => this.forceClosing,
@@ -1070,14 +1102,11 @@ export class ApplicationHost {
         return host.orchestration;
       },
       orchestrationAutoApproval: this.orchestrationAutoApproval,
-      relaySelected: () => this.relaySelected,
-      setRelaySelected: (value) => {
-        this.relaySelected = value;
-      },
       activePrompts: () => this.activePrompts(),
       revision: () => this.revision,
       nextRevision: () => ++this.revision,
       liveView: (id) => this.runs.liveView(id),
+      watchesChat: (projectId, runId) => this.details.watchesConversation(projectId, runId),
       connectorResources: (role, root) => this.connectorResources(role, root),
       changeHarnessMode: (id, change, chat) => this.runs.changeHarnessMode(id, change, chat),
       saveModelDefault: (id, chat) => this.runs.saveModelDefault(id, chat),
@@ -1087,6 +1116,8 @@ export class ApplicationHost {
     this.poller = new ScopedPoller(
       (key) => this.polling.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),
+      undefined,
+      () => this.polling.projectPollOwners(),
     );
     this.polling = new HostPolling({
       deps: this.deps,
@@ -1098,9 +1129,9 @@ export class ApplicationHost {
       memoryExtractions: this.memoryExtractions,
       search: this.search,
       chats: this.chats,
-      relayMode: () => this.relay !== undefined,
       hasActiveWork: () => this.hasActiveWork,
       active: () => this.active,
+      watched: (owner) => this.onDemand.watched(owner),
       get database() {
         return host.database;
       },
@@ -1198,7 +1229,7 @@ export class ApplicationHost {
 
   get hasActiveWork(): boolean {
     return (
-      this.relay?.active ||
+      this.relay.active ||
       this.projectHost
         .all()
         .some((owner) =>
@@ -1216,10 +1247,11 @@ export class ApplicationHost {
     );
   }
 
-  /** True while the scoped project, or the selected one outside a scope, has a live batch. */
+  /** True while the scoped project, or outside a scope any open project, has a live batch. */
   get active(): boolean {
-    return [...this.projectHost.scopeOrSelected.state.batches.values()].some(
-      (batch) => batch.active,
+    const scope = this.projectHost.scope;
+    return (scope ? [scope] : this.projectHost.all()).some((owner) =>
+      [...owner.state.batches.values()].some((batch) => batch.active),
     );
   }
 
@@ -1237,12 +1269,33 @@ export class ApplicationHost {
     return () => listeners.delete(listener);
   }
 
+  /**
+   * Loads the known project a detail request names by its stored ID, so a view can watch any
+   * known project. The subscription that follows keeps it loaded until it ends.
+   */
+  async loadDetailProject(value: DetailRequest): Promise<void> {
+    const { scope } = parseDetailRequest(value);
+    if (scope.kind === "target" || !scope.projectId) return;
+    const stored = scope.projectId;
+    if (!this.knownProjects.some((entry) => entry.id === stored)) return;
+    this.assertDatabaseRequest(scope.databaseEpoch);
+    const owner = await this.onDemand.ensure(stored);
+    // Nothing watches it yet; check again later in case no subscription follows.
+    this.onDemand.scheduleUnload(owner);
+  }
+
   subscribeDetails(value: DetailRequest, emit: (frame: DetailFrame) => void): void {
     const request = parseDetailRequest(value);
     this.details.subscribe(request, this.revision, {
       ...this.snapshots.detailSource(request.scope, request.subscriptionId),
       emit,
     });
+    // A watched project polls as if shown.
+    const { scope } = request;
+    if (scope.kind !== "target" && scope.projectId) {
+      const owner = this.projectHost.byId(scope.projectId);
+      this.projectHost.run(owner, () => this.poller.context(this.active));
+    }
   }
 
   readDetails(value: DetailRequest): DetailFrame {
@@ -1251,17 +1304,26 @@ export class ApplicationHost {
 
   unsubscribeDetails(value: unknown): void {
     this.details.unsubscribe(parseDetailIdentity(value).subscriptionId);
+    this.unwatched();
   }
 
   clearDetailSubscriptions(): void {
     this.knowledgeModel.knowledge.resetRenderer();
     this.details.clear();
+    this.unwatched();
+  }
+
+  /** A view stopped watching: projects it showed stop polling, and on-demand ones may unload. */
+  private unwatched(): void {
+    if (this.closing) return;
+    this.poller.context(this.active);
+    this.onDemand.recheck();
   }
 
   setRelayFileContext(value: unknown): void {
     const context = parseRelayFileContext(value);
     const owner = this.details.capture(context.subscriptionId);
-    if (!this.relay || this.closing) throw new Error("Relay files are unavailable");
+    if (this.closing) throw new Error("Relay files are unavailable");
     const root = this.relay.fileRoot(owner.scope);
     this.relayFiles.set(
       context,
@@ -1271,7 +1333,7 @@ export class ApplicationHost {
     );
   }
 
-  private changed(projectId: string | null = this.projectHost.scopeOrSelected.id): void {
+  private changed(projectId: string | null = this.projectHost.scopeOrApplication.id): void {
     const owner =
       projectId === this.projectHost.fallback.id
         ? this.projectHost.fallback
@@ -1339,12 +1401,14 @@ export class ApplicationHost {
   }
 
   /**
-   * Serializes an application lifecycle operation in the project shown. Restoring, connecting
-   * a database and opening a folder are what open, replace and close the selection, so the
-   * selected project is their subject and not an implicit target.
+   * Serializes an application lifecycle operation in its caller's scope, else the application's
+   * own runtime. Restoring, connecting a database and opening a folder name the project they
+   * open; no project is their implicit target.
    */
   private lifecycle<T>(operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () => this.exclusive(operation));
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
+      this.exclusive(operation),
+    );
   }
 
   /** Reconnects to the database remembered from the previous launch, optionally initializing the default database when none is selected. */
@@ -1443,6 +1507,7 @@ export class ApplicationHost {
         const database = this.storage.openDatabase(path, false);
         try {
           this.projectHost.replaceDatabase();
+          this.forgetLoadsOnDemand();
           this.projectHost.run(this.projectHost.fallback, () => {
             this.attach(database);
             this.changed();
@@ -1518,39 +1583,7 @@ export class ApplicationHost {
       this.assertDatabaseRequest(databaseEpoch);
       await this.ragIndex.cancelRag();
       await this.search.clearSearch();
-      if (this.relay) return this.connectRetainedDatabase(path, create);
-      if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-      if (this.active) throw new Error("Finish or stop all runs before switching databases");
-      await this.providers.cancelOrchestrationTest();
-      await this.memoryExtractions.stopAllMemoryExtractions();
-      await this.search.stopSearchSummary();
-      this.orchestration = { ...this.orchestration, connection: "idle", error: null };
-      const config = await this.readConfig();
-      const database = this.storage.openDatabase(path, create);
-      try {
-        await this.storage.preferences.write(database.path);
-      } catch (error) {
-        database.close();
-        throw new Error(`Could not remember the database: ${message(error)}`);
-      }
-      await this.runs.cancelDiffReads();
-      await this.git.cancelGitSetup();
-      const previous = this.database;
-      try {
-        this.attach(database);
-      } catch (error) {
-        database.close();
-        throw error;
-      }
-      previous?.close();
-      await this.setConfig(config);
-      if (previous?.path !== database.path) {
-        await this.terminals.closeDatabaseOwned();
-        await this.clearWorkspace();
-        this.savedPrompts = this.readPrompts(database);
-      }
-      await this.chats.syncOrchestrationChat();
-      this.changed();
+      return this.connectRetainedDatabase(path, create);
     }).then(
       () => {
         emitLog(this.deps.log, {
@@ -1574,7 +1607,8 @@ export class ApplicationHost {
   }
 
   /** Opens a folder chosen by the user and adds it to the project history. */
-  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<void> {
+  /** Opens a project folder; resolves to the opened project's runtime ID. */
+  open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, () => this.openDirectory(directory));
   }
 
@@ -1609,7 +1643,9 @@ export class ApplicationHost {
         throw new Error(
           "Database replacement stopped because some project work could not be stopped.",
         );
-      await this.storage.preferences.write(database.path);
+      await this.storage.preferences.write(database.path).catch((error: unknown) => {
+        throw new Error(`Could not remember the database: ${message(error)}`);
+      });
       const previous = this.database;
       this.attach(database);
       previous?.close();
@@ -1618,7 +1654,7 @@ export class ApplicationHost {
         this.projectHost.run(owner, () => this.detach());
       }
       this.projectHost.replaceDatabase();
-      this.relaySelected = true;
+      this.forgetLoadsOnDemand();
       await this.projectHost.run(this.projectHost.fallback, async () => {
         // `attach()` ran in a project that was just replaced, so its skipped-prompt warnings
         // went with it; record them in the new database's application context.
@@ -1635,12 +1671,15 @@ export class ApplicationHost {
     }
   }
 
-  /** Opens a folder only if it is already in the connected database's history. */
-  openProject(path: string, databaseEpoch?: number): Promise<void> {
+  /**
+   * Opens a folder only if it is already in the connected database's history; resolves to the
+   * opened project's runtime ID.
+   */
+  openProject(path: string, databaseEpoch?: number): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
-      await this.openDirectory(path);
+      return this.openDirectory(path);
     });
   }
 
@@ -1652,7 +1691,7 @@ export class ApplicationHost {
         throw new Error("This project is not in the database's history");
       await this.search.clearSearch();
       database.remove(path);
-      this.projects = database.list();
+      this.refreshProjects(database);
       this.changed();
     });
   }
@@ -1669,7 +1708,7 @@ export class ApplicationHost {
       if (!confirmed) return false;
       await this.search.clearSearch();
       database.clear();
-      this.projects = database.list();
+      this.refreshProjects(database);
       this.changed();
       return true;
     });
@@ -1680,48 +1719,8 @@ export class ApplicationHost {
     return this.database;
   }
 
-  private async openDirectory(directory: string): Promise<void> {
-    if (this.relay) return this.openRetainedProject(directory);
-    await this.memoryExtractions.stopMemoryExtraction();
-    const database = this.requireDatabase();
-    if (this.active) throw new Error("Finish or stop all runs before switching folders");
-    let dir: string;
-    try {
-      dir = await realpath(directory);
-      if (!(await stat(dir)).isDirectory()) throw new Error("not a folder");
-    } catch {
-      throw new Error(`This folder is not available: ${directory}`);
-    }
-    const config = await this.readConfig();
-    const workspace = await openWorkspace(this.deps, dir, this.env, true);
-    const history = await listRuns(commandDeps(this.deps, workspace));
-    await this.clearWorkspace();
-    this.workspace = workspace;
-    this.codebase.trackRepository(workspace.dir);
-    this.gitState = await this.git.probeGit(workspace.dir);
-    try {
-      this.reviews = await ReviewStore.open(
-        join(
-          dirname(database.path),
-          ".code60_workspace",
-          "reviews",
-          createHash("sha256").update(database.path).digest("hex"),
-        ),
-        workspace.dir,
-      );
-    } catch (cause) {
-      this.warnings.push(`Reviews unavailable: ${message(cause)}`);
-    }
-    await this.setConfig(config);
-    this.history = history;
-    this.poller.context(this.active);
-    try {
-      database.record(workspace.dir, this.deps.clock.now().toISOString());
-      this.projects = database.list();
-    } catch (error) {
-      this.warnings.push(`Could not save this project to the database: ${message(error)}`);
-    }
-    this.changed();
+  private async openDirectory(directory: string): Promise<string> {
+    return this.openRetainedProject(directory);
   }
 
   private async restoreOpenProjects(): Promise<void> {
@@ -1762,7 +1761,7 @@ export class ApplicationHost {
     }
   }
 
-  private async openRetainedProject(directory: string, restoring = false): Promise<void> {
+  private async openRetainedProject(directory: string, restoring = false): Promise<string> {
     const database = this.requireDatabase();
     let dir: string;
     try {
@@ -1778,13 +1777,63 @@ export class ApplicationHost {
     if (!paths.includes(dir)) paths.push(dir);
     if (paths.length > 64)
       throw new Error("Close a saved project before opening another (64-project limit)");
-    const previous = this.projectHost.find(dir);
-    if (previous) {
-      if (!restoring) await this.selectProject(previous.id);
+    // A load on demand of the same folder may be under way; opening it makes it a kept project.
+    const previous =
+      this.projectHost.find(dir) ?? (await this.loading.get(dir)?.catch(() => undefined));
+    if (previous && !this.onDemand.has(previous)) {
+      if (!restoring) this.openedLast(previous);
       this.projectSessionPaths = paths;
       if (!restoring) await this.saveOpenProjects();
-      return;
+      return previous.id;
     }
+    if (previous) this.onDemand.keep(previous);
+    const owner = previous ?? (await this.loadRuntime(dir, restoring));
+    this.projectSessionPaths = paths;
+    if (!restoring) {
+      try {
+        database.record(dir, this.deps.clock.now().toISOString());
+        this.refreshProjects(database);
+      } catch (cause) {
+        owner.state.warnings.push(`Could not save this project to the database: ${message(cause)}`);
+      }
+      this.openedLast(owner);
+      await this.saveOpenProjects();
+    }
+    return owner.id;
+  }
+
+  /** Lists a known project's saved chats, as for one past the most recent that startup read. */
+  private async indexChats(storedId: string): Promise<void> {
+    const known = this.knownProjects.find((entry) => entry.id === storedId);
+    if (!known || !this.database) throw new Error("This project instance is no longer open");
+    await this.chatIndex.refresh(this.database.path, [known.path]);
+  }
+
+  /** A project that unloads may have changed its chats: list them again from storage. */
+  private reindexChats(path: string | null | undefined): void {
+    if (path && this.database) void this.chatIndex.refresh(this.database.path, [path]);
+  }
+
+  /** A database switch or shutdown revokes every runtime, so no unload is left to run. */
+  private forgetLoadsOnDemand(): void {
+    this.chatIndex.clear();
+    this.onDemand.forget();
+  }
+
+  /**
+   * Loads a folder's runtime, or joins the load already under way, so one folder never has two
+   * runtimes or one initialized twice.
+   */
+  private loadRuntime(dir: string, restoring: boolean): Promise<ProjectOwner> {
+    const pending = this.loading.get(dir);
+    if (pending) return pending;
+    const load = this.initializeRuntime(dir, restoring).finally(() => this.loading.delete(dir));
+    this.loading.set(dir, load);
+    return load;
+  }
+
+  private async initializeRuntime(dir: string, restoring: boolean): Promise<ProjectOwner> {
+    const database = this.requireDatabase();
     const workspace = await openWorkspace(this.deps, dir, this.env, true);
     const history = await listRuns(commandDeps(this.deps, workspace));
     const owner = this.projectHost.open(dir);
@@ -1792,6 +1841,7 @@ export class ApplicationHost {
       this.workspace = workspace;
       this.codebase.trackRepository(dir);
       this.history = history;
+      await this.runs.loadWorkerQueues();
       this.gitState = await this.git.probeGit(dir);
       try {
         this.reviews = await ReviewStore.open(
@@ -1808,34 +1858,12 @@ export class ApplicationHost {
       }
       await this.chats.syncProjectChat(false, !restoring);
     });
-    this.projectSessionPaths = paths;
-    if (!restoring) {
-      try {
-        database.record(dir, this.deps.clock.now().toISOString());
-        this.projects = database.list();
-      } catch (cause) {
-        owner.state.warnings.push(`Could not save this project to the database: ${message(cause)}`);
-      }
-      await this.selectProject(owner.id);
-      await this.saveOpenProjects();
-    }
+    return owner;
   }
 
-  private async selectProject(id: string): Promise<void> {
-    const owner = this.projectHost.byId(id);
-    this.projectHost.select(owner);
-    this.relaySelected = !owner.state.conversations.current.run;
-    await this.projectHost.run(owner, () =>
-      this.chats.loadChatHistory(this.conversations.current).catch(() => {
-        this.conversations.current.chatError =
-          "Saved chat history or plans could not be read safely. Files were preserved; repair them or start a new chat.";
-      }),
-    );
-    owner.state.pending = [...owner.state.events];
-    for (const session of owner.state.conversations.sessions)
-      session.chatPending = [...session.chatEvents];
+  /** A project a person opened starts polling, and windows hear about it. */
+  private openedLast(owner: ProjectOwner): void {
     this.projectHost.run(owner, () => this.poller.context(this.active));
-    // Bump the selected project's detail revision, not whichever owner the caller ran in.
     this.changed(owner.id);
   }
 
@@ -1843,7 +1871,6 @@ export class ApplicationHost {
     if (this.closing) throw new Error("Application is closing");
     const request = parseTerminalOpen(value);
     if (request.target.kind === "relay" || request.target.kind === "relay-worker") {
-      if (!this.relay) throw new Error("Relay is unavailable");
       const resolved = await this.relay.terminalTarget(
         request.target.conversationId,
         request.target.kind === "relay-worker" ? request.target.runId : undefined,
@@ -1858,12 +1885,10 @@ export class ApplicationHost {
         request.rows,
       );
     }
-    if (this.relay || request.target.databaseEpoch !== undefined) {
-      this.assertDatabaseRequest(request.target.databaseEpoch);
-    }
+    this.assertDatabaseRequest(request.target.databaseEpoch);
     const owner = request.target.projectId
       ? this.projectHost.byId(request.target.projectId)
-      : this.projectHost.implied();
+      : this.projectHost.callerScope();
     if (owner.closed) throw new Error("This project is no longer open");
     const workspace = owner.state.workspace;
     if (!workspace) throw new Error("Choose a folder first");
@@ -1920,39 +1945,67 @@ export class ApplicationHost {
   }
 
   projectAction(value: ProjectAction): Promise<void> {
-    const request = parseProjectAction(value);
+    const parsed = parseProjectAction(value);
+    if (parsed.type === "index-chats") return this.indexChats(parsed.projectId);
+    const request = { ...parsed, type: parsed.type };
     const owner = this.projectHost.byId(request.projectId);
     return this.projectHost
       .run(owner, () =>
         this.exclusive(async () => {
-          if (request.type === "select") return this.selectProject(owner.id);
           if (!this.workspace) throw new Error("This project is no longer open");
           const folder = this.workspace.dir;
           if (!(await this.dialogs.confirm(...projectActionConfirmation(request.type, folder))))
             return;
           const stopped = await Promise.allSettled([
             this.stopProject(),
-            request.type === "stop-folder" ? this.relay?.stopFolder(folder) : undefined,
+            request.type === "stop-folder" ? this.relay.stopFolder(folder) : undefined,
           ]);
           if (stopped.some((result) => result.status === "rejected"))
             throw new Error("Some project work could not be stopped. The project was kept open.");
-          if (request.type !== "stop-folder") {
-            await this.terminals.closeByProject(owner.id);
-            if (this.projectHost.selected === owner) this.relaySelected = true;
-            this.projectHost.remove(owner);
-            this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
-            await this.saveOpenProjects();
-          }
+          if (request.type === "remove") await this.dropRuntime(owner, folder);
           if (request.type === "remove" && this.database) {
             await this.search.clearSearch();
             this.database.remove(folder);
-            this.projects = this.database.list();
+            this.refreshProjects(this.database);
           }
           this.poller.invalidate(["history", "files", "worktrees"]);
           this.changed();
         }),
       )
       .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /**
+   * Stops a loaded project's work and unloads its runtime, as idle unloading does. The project
+   * stays known and its chats are listed from storage; a later request by its ID loads it again.
+   * Nothing a person does calls this: they stop a project's work or forget the project.
+   */
+  unloadProject(projectId: string): Promise<void> {
+    const owner = this.projectHost.byId(projectId);
+    return this.projectHost
+      .run(owner, () =>
+        this.exclusive(async () => {
+          if (!this.workspace) throw new Error("This project is no longer open");
+          const folder = this.workspace.dir;
+          const stopped = await Promise.allSettled([this.stopProject()]);
+          if (stopped.some((result) => result.status === "rejected"))
+            throw new Error("Some project work could not be stopped. The project was kept open.");
+          await this.dropRuntime(owner, folder);
+          this.reindexChats(folder);
+          this.poller.invalidate(["history", "files", "worktrees"]);
+          this.changed();
+        }),
+      )
+      .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /** Removes a stopped project's runtime and its terminals, and stops reopening it at startup. */
+  private async dropRuntime(owner: ProjectOwner, folder: string): Promise<void> {
+    await this.terminals.closeByProject(owner.id);
+    this.onDemand.keep(owner);
+    this.projectHost.remove(owner);
+    this.projectSessionPaths = this.projectSessionPaths.filter((path) => path !== folder);
+    await this.saveOpenProjects();
   }
 
   private async stopProject(force = false): Promise<void> {
@@ -1980,17 +2033,25 @@ export class ApplicationHost {
       throw new Error("Some project-owned work could not be stopped");
   }
 
+  private refreshProjects(database: ProjectDatabase): void {
+    this.projects = database.list();
+    this.knownProjects = database.all();
+  }
+
   private attach(database: ProjectDatabase): void {
     const projects = database.list();
+    const known = database.all();
     const configurations = database.configurations();
     const prompts = this.readPrompts(database);
     const commands = database.commands();
     this.projects = projects;
+    this.knownProjects = known;
+    void this.chatIndex.indexRecent(database.path, known);
     this.configurations = configurations;
     this.savedPrompts = prompts;
     this.commands = commands;
     this.database = database;
-    this.projectSession = this.relay ? new ProjectSessionStore(database.path) : undefined;
+    this.projectSession = new ProjectSessionStore(database.path);
     this.projectSessionPaths = [];
     this.projectSessionWarnings = [];
     this.rag.select(database.path);
@@ -1998,40 +2059,10 @@ export class ApplicationHost {
     this.poller.invalidate(["configurations"]);
   }
 
-  private async clearWorkspace(): Promise<void> {
-    if (this.taskOperation) throw new Error("Wait for the task operation to finish");
-    await this.git.cancelGitSetup();
-    this.gitSetup = undefined;
-    this.gitState = undefined;
-    await this.runs.cancelProjectDiffReads();
-    this.reviews = undefined;
-    this.projectState.tasks = undefined;
-    for (const session of this.conversations.sessions) session.reviewTask = undefined;
-    this.detach();
-    this.workspace = undefined;
-    this.conversations.rotateScopes();
-    for (const session of this.conversations.sessions)
-      await this.planning.pausePlan(
-        session,
-        "Project changed. Inspect previous work before resuming.",
-      );
-    this.worktrees = null;
-    this.fileContext = null;
-    this.files = null;
-    this.poller.invalidate(["history", "worktrees", "files"]);
-    this.history = [];
-    this.batches.clear();
-    this.events = [];
-    this.pending = [];
-    this.warnings = [];
-    this.launches.clear();
-  }
-
   /** Native dialogs capture this before yielding and recheck it before acting. */
   assertDatabaseRequest(epoch: number | undefined): number {
     if (this.closing) throw new Error("The app is stopping");
-    if (this.relay && epoch === undefined)
-      throw new Error("This request needs the current database epoch");
+    if (epoch === undefined) throw new Error("This request needs the current database epoch");
     if (
       epoch !== undefined &&
       (!Number.isSafeInteger(epoch) || epoch < 0 || epoch !== this.projectHost.databaseEpoch)
@@ -2042,7 +2073,7 @@ export class ApplicationHost {
 
   /** A database write that opens, replaces or closes the project shown: see `lifecycle`. */
   private lifecycleWrite<T>(epoch: number | undefined, operation: () => Promise<T>): Promise<T> {
-    return this.projectHost.run(this.projectHost.scopeOrSelected, () =>
+    return this.projectHost.run(this.projectHost.scopeOrApplication, () =>
       this.databaseWrite(epoch, operation),
     );
   }
@@ -2094,50 +2125,18 @@ export class ApplicationHost {
   }
 
   private async stopAllAgents(): Promise<void> {
-    if (this.relay) {
-      const owners = this.projectHost.all();
-      const results = await Promise.allSettled([
-        ...owners.map((owner) => this.projectHost.run(owner, () => this.stopProject())),
-        this.relay.stopAll(),
-      ]);
-      await this.queue;
-      const final = await Promise.allSettled(
-        owners.map((owner) => this.projectHost.run(owner, () => this.stopProject())),
-      );
-      this.changed();
-      if ([...results, ...final].some((result) => result.status === "rejected"))
-        throw new Error(
-          "Some agents could not be stopped. Inspect retained work before continuing.",
-        );
-      return;
-    }
-    return this.projectHost.run(this.projectHost.selected, () => this.stopSelectedAgents());
-  }
-
-  private async stopSelectedAgents(): Promise<void> {
-    const active = this.taskOperation;
-    active?.abort.abort(new Error("Task operation cancelled"));
-    await active?.done;
-    return this.exclusive(async () => {
-      for (const session of this.conversations.sessions) this.conversations.pause(session);
-      for (const session of this.conversations.sessions) session.titleTask?.abort.abort();
-      const stopped = await Promise.allSettled([
-        ...this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
-        ...this.conversations.sessions.map((session) => session.titleTask?.done),
-        ...this.conversations.sessions.map((session) =>
-          this.planning.pausePlan(session, "Stopped. Inspect previous work before resuming."),
-        ),
-        this.memoryExtractions.stopMemoryExtraction(),
-        this.search.stopSearchSummary(),
-        this.shutdownBatches(),
-        this.relay?.stopAll(),
-      ]);
-      if (stopped.some((result) => result.status === "rejected"))
-        throw new Error(
-          "Some agents could not be stopped. Inspect retained work before continuing.",
-        );
-      this.changed();
-    });
+    const owners = this.projectHost.all();
+    const results = await Promise.allSettled([
+      ...owners.map((owner) => this.projectHost.run(owner, () => this.stopProject())),
+      this.relay.stopAll(),
+    ]);
+    await this.queue;
+    const final = await Promise.allSettled(
+      owners.map((owner) => this.projectHost.run(owner, () => this.stopProject())),
+    );
+    this.changed();
+    if ([...results, ...final].some((result) => result.status === "rejected"))
+      throw new Error("Some agents could not be stopped. Inspect retained work before continuing.");
   }
 
   async shutdown(force = false): Promise<void> {
@@ -2155,6 +2154,7 @@ export class ApplicationHost {
       Promise.resolve().then(() => this.decisions.close()),
       this.shutdownAgents(force),
     ]);
+    await this.runs.settleQueueWrites();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(
         "Some agents or memory operations could not be stopped. Workspaces and Relay ownership were retained.",
@@ -2178,50 +2178,7 @@ export class ApplicationHost {
   }
 
   private async shutdownAgents(force: boolean): Promise<void> {
-    if (this.relay) return this.shutdownOwners(force);
-    // Without Relay the registry serves one project: the selected one is the only owner.
-    return this.projectHost.run(this.projectHost.selected, () => this.shutdownProject(force));
-  }
-
-  private async shutdownProject(force: boolean): Promise<void> {
-    const active = this.taskOperation;
-    active?.abort.abort(new Error("Application is stopping"));
-    for (const session of this.conversations.sessions) session.titleTask?.abort.abort();
-    this.poller.stop();
-    this.forceClosing ||= force;
-    // Stop every process owner immediately, even if unrelated helper cleanup fails.
-    // A force request must not wait behind an earlier graceful shutdown or read.
-    const preparation = await Promise.allSettled([
-      active?.done,
-      ...this.conversations.sessions.map((session) => session.titleTask?.done),
-      this.git.cancelGitSetup(),
-      this.runs.cancelDiffReads(),
-      this.agentSetup.cancel(),
-      this.providers.cancelOrchestrationTest(),
-      this.memoryExtractions.stopMemoryExtraction(),
-      this.search.stopSearchSummary(),
-      this.shutdownBatches(this.forceClosing),
-    ]);
-    await this.queue;
-    const stopped = await Promise.allSettled([this.shutdownBatches(this.forceClosing)]);
-    this.detach();
-    for (const session of this.conversations.sessions) {
-      for (const dispose of session.chatDisposers) dispose();
-      session.chatDisposers = [];
-    }
-    if (this.timer !== undefined) clearTimeout(this.timer);
-    this.timer = undefined;
-    this.conversations.stop();
-    this.listeners.clear();
-    this.database?.close();
-    this.database = undefined;
-    const gateways = await Promise.allSettled(
-      this.conversations.sessions.map((session) => this.chats.closeMcpGateway(session)),
-    );
-    if ([...preparation, ...stopped, ...gateways].some((result) => result.status === "rejected"))
-      throw new Error(
-        "Some agents could not be stopped. Workspaces and Relay ownership were retained.",
-      );
+    return this.shutdownOwners(force);
   }
 
   private requireWorkspace(): Workspace {
@@ -2238,7 +2195,7 @@ export class ApplicationHost {
       ...owners.map((owner) =>
         this.projectHost.run(owner, () => this.stopProject(this.forceClosing)),
       ),
-      this.relay?.shutdown(this.forceClosing),
+      this.relay.shutdown(this.forceClosing),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),
       this.runs.cancelDiffReads(),
@@ -2248,7 +2205,7 @@ export class ApplicationHost {
       ...owners.map((owner) =>
         this.projectHost.run(owner, () => this.stopProject(this.forceClosing)),
       ),
-      this.relay?.shutdown(this.forceClosing),
+      this.relay.shutdown(this.forceClosing),
     ]);
     if ([...preliminary, ...final].some((result) => result.status === "rejected"))
       throw new Error(
@@ -2264,6 +2221,7 @@ export class ApplicationHost {
       owner.closed = true;
     }
     if (this.timer !== undefined) clearTimeout(this.timer);
+    this.forgetLoadsOnDemand();
     this.timer = undefined;
     this.listeners.clear();
     this.database?.close();

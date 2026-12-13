@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatMessage } from "./chat-message.js";
@@ -85,6 +85,10 @@ export function ChatTranscript({
   plain = false,
 }: ChatTranscriptProps) {
   const scroll = useStickToBottom(active, scrollKey);
+  // Callers pass a new function on every render; one stable function lets unchanged rows be skipped.
+  const copied = useRef(onCopied);
+  copied.current = onCopied;
+  const notifyCopied = useCallback(() => copied.current?.(), []);
   const list = useRef<HTMLDivElement | null>(null);
   // Hidden conversations stay mounted for their drafts; their rows wait for a first visit.
   const [visited, setVisited] = useState(active);
@@ -185,7 +189,7 @@ export function ChatTranscript({
               prompt={item.pending ? undefined : promptContent?.(item.block.text)}
               openLink={openLink}
               visible={active}
-              onCopied={onCopied}
+              onCopied={notifyCopied}
               copyable={!item.pending && !plain}
               actions={item.pending ? undefined : promptActions?.(item)}
             />
@@ -201,7 +205,7 @@ export function ChatTranscript({
             tabIndex={matched(item.index) ? -1 : undefined}
             openLink={openLink}
             visible={active}
-            onCopied={onCopied}
+            onCopied={notifyCopied}
             copyable={!plain}
           />
         );

@@ -137,6 +137,12 @@ export class ApplicationAgents {
   incidentRelayReady(): boolean {
     return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
   }
+  /** Maintenance: reconnect the built-in Relay when it is down. True once it is connected. */
+  reconnectRelay(): Promise<boolean> {
+    return this.closing || this.providerTransition || this.suspended.has(this.relay)
+      ? Promise.resolve(false)
+      : this.relay.reconnectIfDown();
+  }
   briefRelay(text: string): Promise<boolean> {
     return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
   }
@@ -271,7 +277,7 @@ export class ApplicationAgents {
     };
   }
   action(request: Request<"action">) {
-    if (this.providerTransition && !["select", "history", "stop", "cancel"].includes(request.type))
+    if (this.providerTransition && !["history", "stop", "cancel"].includes(request.type))
       throw new Error("Wait for the provider change to finish");
     const owner =
       request.type === "new"
@@ -280,7 +286,6 @@ export class ApplicationAgents {
           ? this.selected
           : this.require(request.id);
     if (this.suspended.has(owner) || this.closing) throw new Error("Agent is unavailable");
-    if (request.type === "select") this.selected = owner;
     if (request.type !== "send") return owner.action(request);
     this.pendingSends++;
     this.notify();

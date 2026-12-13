@@ -18,6 +18,7 @@ import {
   withExecutable,
   writePrivateFile,
 } from "../platform/index.js";
+import { mergeJsonText } from "./json-merge.js";
 import { bindBaseline, checkoutLocks } from "./kernel/index.js";
 
 const uuid = z.string().uuid();
@@ -423,6 +424,7 @@ export class TaskLoop {
     return { ...content, data: rendered.toString("base64") };
   }
   private async combine(
+    path: string,
     base: Content,
     current: Content,
     proposed: Content,
@@ -440,12 +442,17 @@ export class TaskLoop {
     if (current.data === proposed.data) return { mode, data: current.data };
     if (base.data === proposed.data) return { mode, data: current.data };
     if (base.data === current.data) return { mode, data: proposed.data };
-    const result = await this.git.merge(
-      Buffer.from(base.data, "base64"),
-      Buffer.from(current.data, "base64"),
-      Buffer.from(proposed.data, "base64"),
-    );
-    return result ? { mode, data: result.toString("base64") } : undefined;
+    const texts = [base, current, proposed].map((content) => Buffer.from(content.data, "base64"));
+    const [original, now, next] = texts as [Buffer, Buffer, Buffer];
+    const result = await this.git.merge(original, now, next);
+    if (result) return { mode, data: result.toString("base64") };
+    // Neighbouring edits to different JSON values (a generated index) merge by structure.
+    if (!path.toLowerCase().endsWith(".json")) return undefined;
+    const decoded = texts.map((data) => data.toString("utf8"));
+    if (decoded.some((text, index) => !Buffer.from(text).equals(texts[index] as Buffer)))
+      return undefined;
+    const json = mergeJsonText(decoded[0] as string, decoded[1] as string, decoded[2] as string);
+    return json === undefined ? undefined : { mode, data: Buffer.from(json).toString("base64") };
   }
   async prepare(
     id: string,
@@ -508,7 +515,7 @@ export class TaskLoop {
           if (!resolution)
             original = await this.checkoutContent(base[path], path, original, current.after);
           proposed = await this.checkoutContent(after[path], path, proposed, current.after);
-          const merged = await this.combine(original, current.after, proposed);
+          const merged = await this.combine(path, original, current.after, proposed);
           if (merged === undefined)
             throw new Error("Worker changes conflict with another worker or current project edits");
           if (!original && !current.before && merged) {
@@ -577,7 +584,7 @@ export class TaskLoop {
           };
           const restored = operation.wholeFolder
             ? change.before
-            : await this.combine(change.after, current.after, change.before);
+            : await this.combine(change.path, change.after, current.after, change.before);
           if (restored === undefined) throw new Error("Newer edits conflict with Undo");
           if (restored) {
             const permissions = operation.wholeFolder

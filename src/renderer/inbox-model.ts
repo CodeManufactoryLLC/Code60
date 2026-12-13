@@ -6,6 +6,7 @@ import type {
   OrchestrationChat,
   Snapshot,
 } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { PendingPermission } from "../core/index.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
@@ -89,11 +90,11 @@ export function parseApprovalKey(
   return { runId: rest.slice(0, split), permissionId: rest.slice(split + 1) };
 }
 
-type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "openProjects">;
+type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "knownProjects">;
 
 function snapshotRuns(snapshot: InboxSnapshot): DesktopRun[] {
   const byId = new Map<string, DesktopRun>();
-  for (const project of snapshot.openProjects ?? [])
+  for (const project of loadedProjects(snapshot))
     for (const run of project.workerSummaries ?? []) byId.set(run.record.id, run);
   for (const run of snapshot.runs) byId.set(run.record.id, run);
   return [...byId.values()];
@@ -138,7 +139,7 @@ export function alertProject(
   snapshot: InboxSnapshot | undefined,
 ): string | undefined {
   if (!snapshot) return;
-  const projects = snapshot.openProjects ?? [];
+  const projects = loadedProjects(snapshot);
   const candidates = [
     parseApprovalKey(alert.dedupeKey)?.runId,
     alert.target.kind === "conversation" ? alert.target.id : undefined,
@@ -158,6 +159,7 @@ export function answerInboxApproval(
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">,
   approval: InboxApproval,
   answer: "allow" | "deny",
+  projectId?: string,
 ): Promise<unknown> {
   return approval.route === "chat"
     ? api.orchestrationChatAction({
@@ -166,7 +168,12 @@ export function answerInboxApproval(
         permissionId: approval.permission.id,
         answer,
       })
-    : api.action({ type: "permission", id: approval.permission.id, answer });
+    : api.action({
+        type: "permission",
+        id: approval.permission.id,
+        answer,
+        ...(projectId ? { projectId } : {}),
+      });
 }
 
 const OTHER_GROUP = "other";
@@ -184,7 +191,7 @@ export function buildInbox(
   snapshot: InboxSnapshot | undefined,
 ): InboxSection[] {
   const labels = new Map(
-    (snapshot?.openProjects ?? []).map((project) => [project.id, pathLabel(project.path)]),
+    loadedProjects(snapshot ?? {}).map((project) => [project.id, pathLabel(project.path)]),
   );
   const sections: InboxSection[] = [];
   for (const bucket of ["needs-you", "for-info"] as const) {
@@ -440,7 +447,7 @@ export async function answerWithStatus(
   const id = item.alert.id;
   status.start(id);
   try {
-    await answerInboxApproval(api, item.approval, answer);
+    await answerInboxApproval(api, item.approval, answer, item.projectId);
   } catch (cause) {
     status.fail(errorMessage(cause, "Could not answer the approval."));
   } finally {

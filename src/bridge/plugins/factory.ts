@@ -1,57 +1,61 @@
 import { z } from "zod";
-import { factorySchema, factorySettingsSchema, parseValue } from "../../contracts/index.js";
+import {
+  allFactoriesSchema,
+  factorySchema,
+  factorySettingsSchema,
+  parseValue,
+  projectTaskBoardSchema,
+} from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 export {
+  ALL_FACTORIES_LIMIT,
+  type AllFactories,
   FACTORY_BRANCH_PREFIX,
-  FACTORY_COLUMN_IDS,
-  FACTORY_COLUMNS,
+  FACTORY_CHECK_MS,
   FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
-  FACTORY_RESTART_COLUMNS,
-  FACTORY_SPEC_COLUMNS,
+  FACTORY_PROTECTED_PATHS,
+  FACTORY_STATUS_IDS,
+  FACTORY_STATUSES,
   type Factory,
-  type FactoryColumnId,
   type FactoryItem,
   type FactoryReview,
   type FactoryReviewInput,
   type FactorySettings,
   factoryProtectedPath,
-  isFactoryColumn,
+  isFactoryStatus,
   renderFactoryRepair,
 } from "../../contracts/index.js";
 
 const id = z.string().uuid();
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 /** Turns the project's Factory on or off at `revision`; a newer revision means it changed. */
-const enabledSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    enabled: z.boolean(),
-    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const settingsSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    settings: factorySettingsSchema,
-    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const startSpecSchema = z
-  .strictObject({ ...pluginProjectFields, taskId: id })
-  .refine(validPluginProject, "Invalid project identity");
-const startedSpecSchema = z.strictObject({ specId: id });
+const enabledSchema = z.strictObject({
+  ...pluginProjectFields,
+  enabled: z.boolean(),
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+const settingsSchema = z.strictObject({
+  ...pluginProjectFields,
+  settings: factorySettingsSchema,
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+/** Adds a Ready task, at `revision`, to the end of the Factory's queue. */
+const queueSchema = z.strictObject({
+  ...pluginProjectFields,
+  taskId: id,
+  revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+});
 
 export type FactoryIdentity = z.infer<typeof identitySchema>;
+export type AllFactoriesRequest = z.infer<typeof allSchema>;
 export type SetFactoryEnabled = z.infer<typeof enabledSchema>;
 export type SaveFactorySettings = z.infer<typeof settingsSchema>;
-export type StartFactorySpec = z.infer<typeof startSpecSchema>;
-export type StartedFactorySpec = z.infer<typeof startedSpecSchema>;
+export type QueueFactoryTask = z.infer<typeof queueSchema>;
 
 /**
  * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them: no
@@ -63,6 +67,11 @@ export const FACTORY_METHODS = {
     (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
     factorySchema,
   ),
+  /** Every known project whose Factory was saved, each by its stored ID. */
+  listAll: pluginMethod(
+    (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
+    allFactoriesSchema,
+  ),
   /** A person turns the Factory on or off. */
   setEnabled: pluginMethod(
     (value: unknown): SetFactoryEnabled => parseValue(enabledSchema, value),
@@ -73,9 +82,9 @@ export const FACTORY_METHODS = {
     (value: unknown): SaveFactorySettings => parseValue(settingsSchema, value),
     factorySchema,
   ),
-  /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */
-  startSpec: pluginMethod(
-    (value: unknown): StartFactorySpec => parseValue(startSpecSchema, value),
-    startedSpecSchema,
+  /** A person adds a Ready task to the end of Queued; returns the project's tasks. */
+  queue: pluginMethod(
+    (value: unknown): QueueFactoryTask => parseValue(queueSchema, value),
+    projectTaskBoardSchema,
   ),
 } as const;

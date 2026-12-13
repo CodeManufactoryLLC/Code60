@@ -4,9 +4,12 @@ import type { Review, ReviewFile, ReviewRead, ReviewSummary } from "../bridge/in
 import {
   type ChangedFileRow,
   ChangedFilesStore,
+  ChangedFilesStores,
   changedFileLabel,
   changedFileRows,
   changeSources,
+  changeTotals,
+  conversationReviews,
   pathParts,
 } from "./changed-files.js";
 import { ChangedFileList } from "./changed-files-view.js";
@@ -98,6 +101,15 @@ it("groups files by path, sums line counts and keeps each worker's version disti
   );
   expect(pathParts("src/renderer/a.ts")).toEqual({ directory: "src/renderer/", name: "a.ts" });
   expect(pathParts("a.ts")).toEqual({ directory: "", name: "a.ts" });
+});
+
+it("marks an exploratory worker's version as never merged", () => {
+  const exploratory = { ...review(4, "Try it", [file("worker-a", "src/c.ts", [1, 0])]) };
+  exploratory.exploratory = true;
+  const [row] = changedFileRows([{ review: exploratory, revisionId: id(204) }]);
+  expect(row?.changes.map((change) => change.worker)).toEqual([
+    "Claude (exploratory, never merged)",
+  ]);
 });
 
 it("renders one collapsed one-line row per file and mounts the diff only when opened", () => {
@@ -227,4 +239,99 @@ it("omits project identity when a summary has none", () => {
   const request = readReview.mock.calls[0] as unknown as [ReviewRead];
   expect(request[0].project).toBe("/project");
   expect(request[0]).not.toHaveProperty("projectId");
+});
+
+it("totals the Changes tab rows: unique paths, summed lines, uncounted files without lines", () => {
+  const rows = changedFileRows([
+    {
+      review: review(1, "Task one", [
+        file("worker-a", "src/b.ts", [3, 1]),
+        file("worker-b", "src/b.ts", [2, 0]),
+        file("worker-a", "README.md", [1, 1]),
+      ]),
+      revisionId: id(201),
+    },
+    {
+      review: review(2, "Task two", [file("worker-a", "src/b.ts"), file("worker-b", "img.png")]),
+      revisionId: id(202),
+    },
+  ]);
+  expect(changeTotals(rows)).toEqual({
+    files: 3,
+    additions: 6,
+    deletions: 2,
+    counted: true,
+    uncountedFiles: 2,
+  });
+  expect(changeTotals(rows.filter((row) => row.path === "img.png"))).toEqual({
+    files: 1,
+    additions: 0,
+    deletions: 0,
+    counted: false,
+    uncountedFiles: 1,
+  });
+  expect(changeTotals([])).toMatchObject({ files: 0, counted: false });
+});
+
+it("totals only the shown conversation's changes, its workers' reviews included", () => {
+  const owned = (n: number, title: string, chatId: string | null, files: ReviewFile[]) => ({
+    ...review(n, title, files),
+    originChatId: chatId,
+    chatId,
+  });
+  const reviews = [
+    owned(1, "Chat A request", "chat-a", [file("worker-a", "src/a.ts", [4, 1])]),
+    // A worker's review records the chat that dispatched it.
+    owned(2, "Chat A worker", "chat-a", [file("worker-b", "src/b.ts", [2, 0])]),
+    owned(3, "Chat B request", "chat-b", [file("worker-a", "src/c.ts", [10, 3])]),
+    owned(4, "Waiting to reconnect", null, [file("worker-a", "src/d.ts", [1, 1])]),
+  ];
+  const totalsFor = (shown: { relay: boolean; chatId: string | undefined }) => {
+    const sources = changeSources(
+      conversationReviews(
+        reviews.map((value) => summary(value)),
+        shown,
+      ),
+    );
+    return changeTotals(
+      changedFileRows(
+        sources.map((source) => ({
+          review: reviews.find((value) => value.id === source.summary.id) as Review,
+          revisionId: source.revisionId,
+        })),
+      ),
+    );
+  };
+  expect(totalsFor({ relay: false, chatId: "chat-a" })).toMatchObject({
+    files: 2,
+    additions: 6,
+    deletions: 1,
+  });
+  expect(totalsFor({ relay: false, chatId: "chat-b" })).toMatchObject({
+    files: 1,
+    additions: 10,
+    deletions: 3,
+  });
+  // A chat that has not started has no changes, not the project's.
+  expect(totalsFor({ relay: false, chatId: undefined })).toMatchObject({ files: 0 });
+  // A relay chat browsing project files keeps the whole project.
+  expect(totalsFor({ relay: true, chatId: "relay-run" })).toMatchObject({ files: 4 });
+});
+
+it("keeps one store per retained session panel and disposes the rest", () => {
+  const readReview = vi.fn(() => new Promise<Review>(() => {}));
+  const stores = new ChangedFilesStores({ readReview });
+  const first = stores.get("chat-a");
+  expect(stores.get("chat-a")).toBe(first);
+  const second = stores.get("chat-b");
+  expect(second).not.toBe(first);
+  stores.retain(["chat-b"]);
+  const sources = changeSources([summary(review(1, "Task", []))]);
+  first.sync("/project", sources);
+  expect(readReview).not.toHaveBeenCalled();
+  expect(stores.get("chat-a")).not.toBe(first);
+  stores.dispose();
+  second.sync("/project", sources);
+  stores.get("chat-c").sync("/project", sources);
+  expect(readReview).not.toHaveBeenCalled();
 });

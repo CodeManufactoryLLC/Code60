@@ -46,14 +46,16 @@ import {
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
   attentionSummary,
+  BACKEND_PROTOCOL_VERSION,
+  buildMismatchMessage,
   chooserRequestSchema,
   connectionRequestSchema,
   FINISHED_ALERT_PREFIX,
   GATEWAY_LIMITS,
-  GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  loadedProjects,
   type MissionControlEventSink,
   OPERATIONS,
   type OperationHandlers,
@@ -436,7 +438,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       ...(options.providerDownload ? { providerDownload: options.providerDownload } : {}),
       ...(options.providerFetch ? { providerFetch: options.providerFetch } : {}),
       ...(refreshPath ? { refreshPath } : {}),
-      relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(code60Paths(env).desktopPreferences),
@@ -444,9 +445,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   readOpenProjectPaths = () => {
-    const snap = application.snapshot(true, true);
-    if (snap.openProjects) return snap.openProjects.map((entry) => entry.path);
-    return snap.directory ? [snap.directory] : [];
+    return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
   readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
   // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).
@@ -471,6 +470,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
     (name) => interactions.confirm("delete-workflow-template", name),
+    (project) => application.plugins.projectFolder(project),
   );
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
@@ -551,7 +551,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     env,
     gateway: () => ({
       appVersion: CODE60_VERSION,
-      gatewayVersion: GATEWAY_VERSION,
       pid: process.pid,
       origin: origin || null,
       webServerEnabled: webServer?.status().enabled ?? settings?.webServerEnabled ?? false,
@@ -560,6 +559,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       installMode: options.developmentAssets ? "source" : "managed",
     }),
     appSnapshot: () => application.snapshot(false, true),
+    workload: () => application.snapshots.workload(),
     schedulerStatus: async () => {
       let recentLowDiskCount = 0;
       let recentFailedCount = 0;
@@ -671,10 +671,43 @@ export async function startGateway(options: GatewayOptions = {}) {
       ready: () => application.escalation.ready(),
       brief: (text) => application.escalation.brief(text),
     },
+    readEvents: (origin) => readIncidents(origin),
+    runDirectRepair: async (repairId, subject) => {
+      if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
+        throw new Error("Code60 cannot start this work again.");
+      if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");
+      await scheduler.request({ action: "runNow", id: subject.id });
+    },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
   const supervisorStartedAt = new Date().toISOString();
-  let lastFailedRunsKey = "[]";
+  let lastFailedRunsKey = "";
+  /** The scheduler's failures as it reports them now, or undefined while it cannot be asked. */
+  const schedulerIncidents = async () => {
+    if (!scheduler || lifecycle.stopping) return undefined;
+    // The Supervisor judges each job by its latest run, so it reads further back than alerts.
+    const history = await scheduler.request({ action: "history", limit: 200 });
+    const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+    const listed = await scheduler.request({ action: "list" });
+    const jobs = Array.isArray(listed)
+      ? new Set((listed as { id: string }[]).map((job) => job.id))
+      : undefined;
+    return { entries, report: collectSchedulerIncidents(entries, jobs) };
+  };
+  /** One reporter's current failures, for a case that is checked again. */
+  const readIncidents = async (origin: string) => {
+    if (origin === INCIDENT_ORIGINS.scheduler) return (await schedulerIncidents())?.report;
+    if (origin === INCIDENT_ORIGINS.runs)
+      return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
+    for (const recordId of workflows.workflowIds()) {
+      if (INCIDENT_ORIGINS.workflow(recordId) !== origin) continue;
+      const snapshot = workflows.workflowSnapshot(recordId);
+      if (!snapshot) return undefined;
+      const name = workflows.workflowName(recordId) ?? "Workflow";
+      return collectWorkflowIncidents(recordId, name, snapshot, new Date().toISOString());
+    }
+    return undefined;
+  };
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
@@ -799,7 +832,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           const failedRunsKey = JSON.stringify(failedRuns);
           if (failedRunsKey !== lastFailedRunsKey) {
             lastFailedRunsKey = failedRunsKey;
-            void debuggerService.observeEvents(INCIDENT_ORIGINS.runs, failedRuns).catch(() => {});
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.runs, failedRuns.events, failedRuns.settled)
+              .catch(devTelemetry().swallowed("gateway.run_incidents"));
           }
         }
       } finally {
@@ -824,13 +859,12 @@ export async function startGateway(options: GatewayOptions = {}) {
             ALERT_PREFIXES.automation,
             collectSchedulerLiveAlerts(schedulerError),
           );
-          if (!scheduler || lifecycle.stopping) continue;
-          // The Supervisor judges each job by its latest run, so it reads further back than alerts.
-          const history = await scheduler.request({ action: "history", limit: 200 });
-          const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+          const jobs = await schedulerIncidents();
+          if (!jobs) continue;
+          const { entries, report } = jobs;
           void debuggerService
-            .observeEvents(INCIDENT_ORIGINS.scheduler, collectSchedulerIncidents(entries))
-            .catch(() => {});
+            .observeEvents(INCIDENT_ORIGINS.scheduler, report.events, report.settled)
+            .catch(devTelemetry().swallowed("gateway.scheduler_incidents"));
           const executions = (entries as unknown as SchedulerExecutionNotice[]).slice(0, 20);
           if (!alerts.schedulerHistorySeeded) {
             await alerts.markSchedulerHistorySeeded(
@@ -879,11 +913,14 @@ export async function startGateway(options: GatewayOptions = {}) {
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
+        const report = collectWorkflowIncidents(
+          recordId,
+          name,
+          workflowSnapshot,
+          new Date().toISOString(),
+        );
         void debuggerService
-          .observeEvents(
-            INCIDENT_ORIGINS.workflow(recordId),
-            collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
-          )
+          .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)
           .catch(devTelemetry().swallowed("gateway.workflow_incidents"));
       })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));
     }),
@@ -1082,7 +1119,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               ...(requirePairing ? { code: sessions.proof() } : {}),
               requirePairing,
               origin,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
             });
           else if (path === "/management/pairing") {
             const value = await body(request);
@@ -1183,7 +1220,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               // The desktop shell owns the helper that runs the backend on Windows, not the backend.
               parentPid: process.ppid,
               appVersion: CODE60_VERSION,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
               requirePairing,
               scheduler: scheduler?.scheduler.status() ?? null,
               schedulerError,
@@ -1219,14 +1256,18 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           if (path === "/api/connection" && request.method === "GET") {
             respond(response, {
-              version: GATEWAY_VERSION,
+              version: CODE60_VERSION,
               requirePairing: remote || requirePairing,
               ...(!remote && devTelemetry().enabled ? { devTelemetry: true } : {}),
             });
             return;
           }
           if (path === "/api/connect" && request.method === "POST") {
-            connectionRequestSchema.parse(await body(request));
+            const { version } = connectionRequestSchema.parse(await body(request));
+            if (version !== CODE60_VERSION) {
+              respond(response, { error: buildMismatchMessage(version, CODE60_VERSION) }, 409);
+              return;
+            }
             if (remote || requirePairing) {
               respond(response, { error: "A pairing code is required." }, 403);
               return;
@@ -1246,6 +1287,14 @@ export async function startGateway(options: GatewayOptions = {}) {
               pairAttempts.push(now);
             }
             const value = pairingRequestSchema.parse(await body(request));
+            if (value.version !== CODE60_VERSION) {
+              respond(
+                response,
+                { error: buildMismatchMessage(value.version, CODE60_VERSION) },
+                409,
+              );
+              return;
+            }
             respond(response, sessions.pair(value.code, scope));
             return;
           }
@@ -1555,10 +1604,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     // The exclusive writer lock is held. Replace only verified dead-owner metadata,
     // using the private storage CAS so an outside change cannot be overwritten.
     const connectionPath = join(root, "connection.json");
-    const previousConnection = await readBackendConnection(env, GATEWAY_VERSION).catch((error) => {
-      if (fileCode(error) === "ENOENT") return undefined;
-      throw error;
-    });
+    const previousConnection = await readBackendConnection(env, BACKEND_PROTOCOL_VERSION).catch(
+      (error) => {
+        if (fileCode(error) === "ENOENT") return undefined;
+        throw error;
+      },
+    );
     if (previousConnection) {
       let dead = false;
       try {
@@ -1583,7 +1634,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await writePrivateJson(
       connectionPath,
       {
-        version: GATEWAY_VERSION,
+        version: BACKEND_PROTOCOL_VERSION,
         origin: managementOrigin,
         token,
         pid: process.pid,
@@ -1680,7 +1731,7 @@ export async function managementRequest(
 ) {
   const sendsBody =
     action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
-  return requestBackendManagement(env, GATEWAY_VERSION, action, {
+  return requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, {
     ...(sendsBody ? { body: value ?? null } : {}),
     timeoutMs: ["shutdown", "heartbeat"].includes(action) ? 90_000 : 5000,
   });

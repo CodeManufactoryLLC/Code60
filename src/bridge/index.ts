@@ -1,9 +1,13 @@
 import {
+  CHAT_QUEUE_ITEM_ACTIONS,
   type ChatUndoResult,
+  chatDeliverySchema,
   chatFileSchema,
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
+import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+import { TIMER_ID_PATTERN, type TimerSummary } from "./timers.js";
 
 export {
   APPLICATION_CAPABILITIES,
@@ -18,8 +22,10 @@ export {
   CODE_MODE_SERVER_NAME,
   CODE_MODE_SUPPORT,
   CODE_MODE_TOOL_DEFINITIONS,
+  CODEBASE_SEARCH_LIMITS,
   CODEBASE_SEARCH_SERVER_NAME,
   type CodebaseFetchStatus,
+  type CodebaseFolderReport,
   type CodebaseIndexedRepository,
   type CodebaseIndexOverview,
   type CodebaseIndexProgress,
@@ -34,6 +40,7 @@ export {
   capabilityReference,
   capabilityReferences,
   chordMatches,
+  codebaseFolderNotice,
   codebaseSearchToolsForRole,
   codeModeApplies,
   codeModeResultSchema,
@@ -97,7 +104,31 @@ export {
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./automation.js";
-export type { ChatFile, ChatReference, ChatUndoResult } from "./chat-context.js";
+export type {
+  ChatDelivery,
+  ChatFile,
+  ChatQueueActionType,
+  ChatReference,
+  ChatUndoResult,
+} from "./chat-context.js";
+export { isChatQueueAction } from "./chat-context.js";
+export type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
+export { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
+
+/** What an orchestration chat action returns: Undo's restored request or an edited queued item. */
+/** The chat a `new` or `restart` made, so the window can show it. */
+export interface ChatOpenedResult {
+  type: "chat-opened";
+  /** The runtime of the project that holds the chat, as `OrchestrationChat.projectId`. */
+  projectId: string;
+  /** The chat's run ID. */
+  id: string;
+}
+export type OrchestrationChatResult =
+  | ChatUndoResult
+  | ChatQueueEditResult
+  | ChatOpenedResult
+  | undefined;
 export {
   chatFileSchema,
   chatReferenceSchema,
@@ -126,6 +157,7 @@ export * from "./relay-reviews.js";
 export * from "./run-delta.js";
 export * from "./task-context.js";
 export * from "./terminal.js";
+export * from "./timers.js";
 export * from "./usage.js";
 export * from "./web-links.js";
 
@@ -205,17 +237,20 @@ export {
   type ActivityDeclaration,
   type ActivitySnapshot,
   type ActivityState,
+  ALL_PROJECT_TASKS_LIMIT,
+  type AllProjectTasks,
   assembleOperatingContract,
   availableCommands,
   BUILTIN_COMMANDS,
+  BUNDLED_MCP_PACKAGES,
   CHAT_TITLE_GUARDRAIL,
   CODE60_COPYRIGHT,
   COMMAND_LIMIT,
   type Command,
+  canRunManually,
   commandFieldsSchema,
   commandSchema,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
-  DEFAULT_PROJECT_TASK_COLUMNS,
   DEFAULT_PROMPT_TEMPLATES,
   type DeleteCommand,
   type EditablePromptCatalogEntry,
@@ -238,18 +273,19 @@ export {
   type McpControlTool,
   type McpTable,
   migrateLegacyAdapterCommand,
+  NEW_PROJECT_TASK_STATUS,
   OPERATING_CONTRACT_CLAUSE_IDS,
   OPERATING_CONTRACT_CLAUSES,
   operatingContractClausePromptId,
   PLUGINS,
   type PluginId,
   type PluginSwitches,
-  PROJECT_TASK_COLUMN_LIMIT,
-  PROJECT_TASK_COLUMN_NAME_MAX,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_LIMIT,
+  PROJECT_TASK_MOVE_LABELS,
+  PROJECT_TASK_MOVES,
   PROJECT_TASK_NAME_MAX,
-  PROJECT_TASK_STATUS_LABELS,
+  PROJECT_TASK_STATUS_LIST,
   PROJECT_TASK_STATUSES,
   PROJECT_TASK_TAG_LIMIT,
   PROMPT_CATALOG,
@@ -259,8 +295,9 @@ export {
   PROMPT_TEMPLATE_LIMIT,
   type ProjectTask,
   type ProjectTaskBoard,
-  type ProjectTaskColumn,
+  type ProjectTaskMove,
   type ProjectTaskStatus,
+  type ProjectTaskStatusEntry,
   type PromptDomain,
   type PromptFields,
   type PromptId,
@@ -272,11 +309,13 @@ export {
   parseValue,
   pinnedAdapterCommand,
   pluginStates,
-  projectTaskColumnNameSchema,
-  projectTaskColumnSchema,
   projectTaskFieldsSchema,
+  projectTaskMoves,
   projectTaskSchema,
+  projectTaskStatusName,
   projectTaskTagKey,
+  QUEUE_FROM_STATUS,
+  QUEUE_STATUS,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
   renderCustomAssistantInstructions,
@@ -310,7 +349,13 @@ export interface PromptTemplateState {
 }
 
 export interface DesktopRun extends ListedRun {
+  /** The open project that holds this run; absent for Relay workers, which the app owns. */
+  projectId?: string;
   view?: RunView;
+  /** Replies waiting to be sent to this worker, oldest first; absent when none are queued. */
+  queued?: QueuedMessage[];
+  /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
+  queueHeld?: boolean;
   replies?: { count: number; lastTurn: number };
   historyIncomplete?: boolean;
   /** Application-owned Relay workers are never implicitly bound to the selected project. */
@@ -334,6 +379,8 @@ export interface SequencedEvent {
 export interface ProjectEntry {
   path: string;
   openedAt: string;
+  /** The project's stored opaque ID: stable while the project is known, new after forgetting. */
+  id: string;
 }
 
 export interface WorktreeListing {
@@ -399,7 +446,10 @@ export interface PollState {
 }
 export interface Polling {
   paused: boolean;
+  /** One source per key: the shared sources, and the project sources of the project a request names. */
   sources: PollState[];
+  /** The project sources of every loaded project, each scoped to its project's instance ID. */
+  projects?: PollState[];
 }
 export interface PollVisibility {
   visible: boolean;
@@ -449,6 +499,22 @@ export interface Versions {
   onnxRuntime?: { name: string; version: string | null; execution: string };
 }
 
+/** One project's own view: what its detail stream sends to a window showing it. */
+export interface ProjectView {
+  directory: string | null;
+  runs: DesktopRun[];
+  events: SequencedEvent[];
+  liveIds: string[];
+  files: FileSnapshot | null;
+  worktrees: WorktreeListing | null;
+  reviews?: import("./reviews.js").ReviewSummary[];
+  gitReadiness?: import("./git-setup.js").GitReadiness;
+}
+
+/**
+ * What every window shares: application state, Relay's chats and workers, and summaries of every
+ * project. A project's own runs, files and reviews come from its detail stream (`ProjectView`).
+ */
 export interface Snapshot {
   customAgentError?: string | undefined;
   customAgents?: import("./custom-agents.js").CustomAgentSummary[];
@@ -456,17 +522,14 @@ export interface Snapshot {
   summaryOnly?: true;
   /** At most 128 active subscription UUIDs, with their last publication revisions. */
   detailRevisions?: Record<string, number>;
-  openProjects?: import("./projects.js").OpenProject[];
-  projectInstanceId?: string | null;
+  /** Every project the database knows, loaded or not, with its stored ID. */
+  knownProjects?: import("./projects.js").KnownProject[];
   databaseEpoch?: number;
-  gitReadiness?: import("./git-setup.js").GitReadiness;
-  reviews?: import("./reviews.js").ReviewSummary[];
   agentSetup?: AgentSetupSnapshot;
   modelDefaults?: import("./model-defaults.js").ModelDefaultsRecord;
   /** Providers the person turned Code Mode off for. */
   codeModeOff?: import("./code-mode-settings.js").CodeModeOff;
   versions: Versions;
-  chat: OrchestrationChat;
   chats: OrchestrationChat[];
   orchestration: OrchestrationProvider;
   revision: number;
@@ -476,7 +539,6 @@ export interface Snapshot {
   runDelta?: import("./run-delta.js").RunDelta;
   database: string | null;
   databaseError: string | null;
-  projects: ProjectEntry[];
   configurations: RunConfiguration[];
   commands: Command[];
   /** Bumped after every project task write so open views can reload their list. */
@@ -484,18 +546,18 @@ export interface Snapshot {
   plugins?: Record<import("../contracts/index.js").PluginId, boolean>;
   /** One counter per plugin, bumped after each of its writes so open views reload. */
   pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
-  directory: string | null;
   agents: string[];
   defaultAgent: string;
   maxParallel: number;
   turnTimeout: string;
+  /** Relay's workers; a project's workers come from its detail stream and `workerSummaries`. */
   runs: DesktopRun[];
+  /** Relay's workers that are running. */
   liveIds: string[];
   active: boolean;
   warnings: string[];
+  /** Relay's workers' events. */
   events: SequencedEvent[];
-  worktrees: WorktreeListing | null;
-  files: FileSnapshot | null;
   polling: Polling;
   prompts: PromptTemplateState[];
   /** Runs dispatched by the orchestration chat this launch. */
@@ -526,7 +588,12 @@ export const parseDiffRequest = (value: unknown) => parseValue(diffRequestSchema
 
 export type RecoveryActionResult = { type: "restored" } | { type: "handoff-started" };
 
-export type ActionResult = string | RunEvent[] | RecoveryActionResult | undefined;
+export type ActionResult =
+  | string
+  | RunEvent[]
+  | RecoveryActionResult
+  | ChatQueueEditResult
+  | undefined;
 
 export interface ApplicationClient {
   mcpRecovery(
@@ -727,10 +794,6 @@ export interface ApplicationClient {
   cancelGitSetup(request: import("./git-setup.js").GitProject): Promise<void>;
   readReview(request: import("./reviews.js").ReviewRead): Promise<import("./reviews.js").Review>;
   taskAction(request: import("./tasks.js").TaskAction): Promise<import("./tasks.js").TaskView>;
-  /** Reads or applies one conversation's working-tree changes to the project folder. */
-  chatChanges(
-    request: import("./chat-changes.js").ChatChangesAction,
-  ): Promise<import("./chat-changes.js").ChatChangesView>;
   reviewAction(request: import("./reviews.js").ReviewAction): Promise<string>;
   captureReview(request: import("./reviews.js").ReviewRead): Promise<void>;
   readReviewFile(
@@ -774,15 +837,16 @@ export interface ApplicationClient {
   extractMemory(request: MemoryExtractionRequest): Promise<MemoryExtractionResult>;
   cancelMemoryExtraction(requestId: string): Promise<void>;
   setFileContext(context: FileContext | null): Promise<void>;
-  orchestrationChatAction(request: OrchestrationChatAction): Promise<ChatUndoResult | undefined>;
+  orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
   /** Initial app state and gap recovery without transcript/file payloads. */
   appSummary?(): Promise<Snapshot>;
   /** Resolves false when the native picker is cancelled. */
   connectDatabase(mode: DatabaseMode, databaseEpoch?: number): Promise<boolean>;
-  /** Resolves false when the native picker is cancelled. */
-  chooseFolder(databaseEpoch?: number): Promise<boolean>;
-  openProject(path: string, databaseEpoch?: number): Promise<void>;
+  /** Resolves to the opened project's runtime ID, or null when the native picker is cancelled. */
+  chooseFolder(databaseEpoch?: number): Promise<string | null>;
+  /** Resolves to the opened project's runtime ID. */
+  openProject(path: string, databaseEpoch?: number): Promise<string>;
   removeProject(path: string, databaseEpoch?: number): Promise<void>;
   /** Asks for confirmation first; resolves false when declined. */
   clearProjects(databaseEpoch?: number): Promise<boolean>;
@@ -889,19 +953,6 @@ export interface OrchestrationChat {
   generation?: number;
   /** Constant-size change hint; review collections remain explicit bounded reads. */
   reviewRevision?: number;
-  /**
-   * Set once this conversation merges its workers into its own working tree. `revision` changes
-   * whenever that tree or its application to the project folder does; details are a bounded read.
-   */
-  integration?: {
-    /** The project folder this working tree applies to, with the identity project requests need. */
-    project: string;
-    projectId?: string;
-    databaseEpoch?: number;
-    worktree: string;
-    branch: string;
-    revision: number;
-  };
   /** Constant-size unread summary, independent of transcript/detail subscriptions. */
   replies?: { count: number; lastTurn: number };
   history?: {
@@ -925,6 +976,8 @@ export interface OrchestrationChat {
   spec?: { id?: string | undefined };
   title?: string;
   archived?: boolean;
+  /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
+  selectedAt?: number;
   plans?: import("./plans.js").PlanSummary[];
   /** Ephemeral live presentation, never reconstructed from transcript history. */
   activity?: ActivitySnapshot;
@@ -943,6 +996,12 @@ export interface OrchestrationChat {
   events: SequencedEvent[];
   /** Worker updates waiting to be sent automatically between the chat's turns. */
   updates: { paused: boolean; pending: number };
+  /** User messages waiting to be sent one per turn, oldest first; absent when none are queued. */
+  queued?: QueuedMessage[];
+  /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
+  queueHeld?: boolean;
+  /** Timers the chat set for itself, soonest first; absent when it has none. */
+  timers?: TimerSummary[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -994,7 +1053,15 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     /** Starts a spec chat: for the spec `id`, or for a spec the chat will create. */
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
   }),
-  z.strictObject({ type: z.literal("select"), id: configurationIdSchema }),
+  /**
+   * Reads a chat's history and marks it recently shown, loading its project when needed,
+   * without changing what is shown.
+   */
+  z.strictObject({
+    type: z.literal("open"),
+    projectId: z.string().uuid(),
+    id: configurationIdSchema,
+  }),
   z.strictObject({ type: z.literal("archive"), id: configurationIdSchema }),
   z.strictObject({
     type: z.literal("rename"),
@@ -1019,6 +1086,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
         .optional(),
       files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS, attachmentLimit).optional(),
       text: boundedString("message", 1_000_000),
+      /** Used only while a turn runs; a busy chat defaults to `queue`. */
+      delivery: chatDeliverySchema.optional(),
     })
     .refine(
       (request) =>
@@ -1033,6 +1102,18 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("resume-updates"),
     id: configurationIdSchema,
+  }),
+  z.strictObject({
+    type: z.enum(CHAT_QUEUE_ITEM_ACTIONS),
+    id: configurationIdSchema,
+    itemId: z.string().uuid(),
+  }),
+  z.strictObject({ type: z.enum(["clear-queue", "resume-queue"]), id: configurationIdSchema }),
+  /** Cancels a timer a project chat set for itself with `code60_set_timer`. */
+  z.strictObject({
+    type: z.literal("cancel-timer"),
+    id: runIdSchema,
+    timerId: z.string().regex(TIMER_ID_PATTERN),
   }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),
@@ -1171,23 +1252,59 @@ const savePromptTemplateSchema = z
     if (problem) ctx.addIssue({ code: "custom", message: `Template ${problem}` });
   });
 
+/**
+ * The open project that holds a run. Run ids are unique in practice but not across projects, so
+ * an action may name the project; it must when the id exists in more than one open project.
+ */
+const runProject = { projectId: z.string().uuid().optional() };
 const actionSchema = z.discriminatedUnion(
   "type",
   [
-    z.strictObject({ type: z.literal("set-mode"), id: runIdSchema, change: modeChangeSchema }),
-    z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema }),
+    z.strictObject({
+      type: z.literal("set-mode"),
+      id: runIdSchema,
+      change: modeChangeSchema,
+      ...runProject,
+    }),
+    z.strictObject({ type: z.literal("save-model-default"), id: runIdSchema, ...runProject }),
     z.strictObject(
       {
-        type: z.enum(["reply", "continue"]),
+        type: z.literal("reply"),
         id: runIdSchema,
         text: boundedString("prompt", 1_000_000),
+        /** Used only while a turn runs; a busy worker defaults to `queue`. */
+        delivery: chatDeliverySchema.optional(),
+        ...runProject,
       },
+      { error: objectError },
+    ),
+    z.strictObject(
+      {
+        type: z.literal("continue"),
+        id: runIdSchema,
+        text: boundedString("prompt", 1_000_000),
+        ...runProject,
+      },
+      { error: objectError },
+    ),
+    z.strictObject(
+      {
+        type: z.enum(CHAT_QUEUE_ITEM_ACTIONS),
+        id: runIdSchema,
+        itemId: z.string().uuid(),
+        ...runProject,
+      },
+      { error: objectError },
+    ),
+    z.strictObject(
+      { type: z.enum(["clear-queue", "resume-queue"]), id: runIdSchema, ...runProject },
       { error: objectError },
     ),
     z.strictObject(
       {
         type: z.enum(["finish", "cancel", "diff", "discard", "stop", "events"]),
         id: runIdSchema,
+        ...runProject,
       },
       { error: objectError },
     ),
@@ -1196,6 +1313,7 @@ const actionSchema = z.discriminatedUnion(
         type: z.literal("permission"),
         id: permissionIdSchema,
         answer: permissionAnswerSchema,
+        ...runProject,
       },
       { error: objectError },
     ),
@@ -1467,11 +1585,6 @@ export {
   parseMcpDefinitionText,
   parseMcpManagement,
 } from "../contracts/index.js";
-export {
-  type ChatChangesAction,
-  type ChatChangesView,
-  parseChatChangesAction,
-} from "./chat-changes.js";
 export * from "./gateway.js";
 export * from "./operations.js";
 export * from "./preview.js";

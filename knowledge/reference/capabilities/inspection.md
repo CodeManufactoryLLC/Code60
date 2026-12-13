@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New configuration/session actions are visible toolbar buttons. Diagnostic logs and memory records are not agent-readable.
+- Limits: Carbon tables retain saved filters, column filters and backend paging scopes. Search filters the loaded rows; retained-log searches submit to the backend. Sortable headers, single-row selection and loaded-row pagination use Carbon controls. Retained logs use backend cursor paging without a second loaded-row pager. Table settings preview density, lines, visible columns and charts; named Earlier/Later and width controls replace canvas dragging. New configuration/session actions are visible toolbar buttons. Worktrees lists the worktrees of every loaded project, with a Project column and filter; sizes are measured only while it shows. Events and Messages list every loaded project's history the same way, and Polling every loaded project's own sources. Diagnostic logs and memory records are not agent-readable.
 - Pages: `tables`, `sessions`, `messages`, `events`, `worktrees`, `polling`
 - Settings sections: none
 - Tools: `code60_read_sessions`, `code60_search_sessions`, `code60_read_messages`, `code60_search_messages`, `code60_read_events`, `code60_search_events`, `code60_read_worktrees`, `code60_search_worktrees`, `code60_read_polling`, `code60_search_polling`
@@ -45,7 +45,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
-- Limits: Questions match on their meaningful words, ignoring words such as how, what and the. Result-type tabs (All, Conversations, Memories, Files, Help, Projects, Thinking) show counts; type and sort reread the submitted search without rescanning. All leaves out Thinking. Each saved conversation is one result listing its matches with who said each; Show more expands any result's full text in place. A title or match opens it; help opens its page or Settings section and memories open Memories. Overview citations scroll to and expand their result. Search needs no selected project. Includes project identity, saved project sessions/transcripts, bounded documentation/source evidence, active memories and the shipped capability catalog; excludes other databases, Relay and Custom Assistant histories. More results loads pages of 50. Submitted results stay stable across project/page selection; new projects enter the next search. Missing/corrupt sources show partial results. Overview helpers use captured evidence, denied permissions and no gateway; failures preserve literal results. Agents cannot request Search.
+- Limits: Questions match on their meaningful words, ignoring words such as how, what and the. Result-type tabs (All, Conversations, Memories, Files, Help, Projects, Thinking) show counts; type and sort reread the submitted search without rescanning. All leaves out Thinking. Each saved conversation is one result listing its matches with who said each; Show more expands any result's full text in place. A title or match opens it; help opens its page or Settings section and memories open Memories. Overview citations scroll to and expand their result. Search needs no selected project. Includes project identity, saved project sessions/transcripts, bounded documentation/source evidence (found anywhere in a project through its Codebase Index when one is already built; Search never builds, fetches or refreshes an index), active memories and the shipped capability catalog; excludes other databases, Relay and Custom Assistant histories. More results loads pages of 50. Submitted results stay stable across project/page selection; new projects enter the next search. Missing/corrupt sources show partial results. Overview helpers use captured evidence, denied permissions and no gateway; failures preserve literal results. Agents cannot request Search.
 - Pages: `search`
 - Settings sections: none
 - Tools: none
@@ -54,12 +54,12 @@ Schema version: 1
 
 - ID: `codebase-search`
 - Status: shipped
-- Purpose: Automatically index the latest main branch of Git repositories with Code60's bundled offline ONNX embedding engine, inspect indexed repositories and storage sizes under Knowledge → Codebase Index, and run hybrid semantic and lexical code search.
+- Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under Knowledge → Codebase Index, and run hybrid semantic and lexical code search.
 - Access: Knowledge → Codebase Index (also Apps → Codebase Index); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
 - Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
-- Limits: No database is required for the Codebase Index page. Indexes tracked text files on main (non-mutating origin fetch when configured, falling back to local main or default branch) without modifying the working tree or branches. Shared across linked worktrees via git-common-dir. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
+- Limits: No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
 - Tools: `code60_search_codebase`, `code60_codebase_index_status`
@@ -73,7 +73,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear logs to remove retained diagnostics. Cancel keeps them.
-- Limits: Never exposed to agents, MCP or awareness.
+- Limits: Shows every project's records, or one known project's chosen in the Project filter. Never exposed to agents, MCP or awareness.
 - Pages: `logs`
 - Settings sections: none
 - Tools: none
@@ -115,7 +115,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Existing experiment controls.
-- Limits: Separate from application Memory.
+- Limits: Separate from application Memory. Extracts from the loaded project chosen in its Project field.
 - Pages: `episodic-memory`
 - Settings sections: none
 - Tools: none

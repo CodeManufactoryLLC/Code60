@@ -27,7 +27,7 @@ describe("message table rows", () => {
 
   it("includes prompts, messages, and thoughts, grouping streamed text", () => {
     const runId = "run-123456";
-    const runs = [{ record: { id: runId, agent: "codex" } }];
+    const runs = [{ record: { id: runId, agent: "codex" }, project: "alpha" }];
     const events: RunEvent[] = [
       { runId, at: "2026-01-01T10:00:00.000Z", type: "prompt", turn: 1, text: "Fix the bug" },
       { runId, at: "2026-01-01T10:00:01.000Z", type: "message", text: "I will " },
@@ -52,6 +52,7 @@ describe("message table rows", () => {
       {
         id: `${runId}:0`,
         at: "2026-01-01T10:00:00.000Z",
+        project: "alpha",
         agent: "codex",
         session: "123456",
         kind: "Prompt",
@@ -60,6 +61,7 @@ describe("message table rows", () => {
       {
         id: `${runId}:1`,
         at: "2026-01-01T10:00:01.000Z",
+        project: "alpha",
         agent: "codex",
         session: "123456",
         kind: "Message",
@@ -68,6 +70,7 @@ describe("message table rows", () => {
       {
         id: `${runId}:4`,
         at: "2026-01-01T10:00:04.000Z",
+        project: "alpha",
         agent: "codex",
         session: "123456",
         kind: "Message",
@@ -76,6 +79,7 @@ describe("message table rows", () => {
       {
         id: `${runId}:5`,
         at: "2026-01-01T10:00:05.000Z",
+        project: "alpha",
         agent: "codex",
         session: "123456",
         kind: "Thought",

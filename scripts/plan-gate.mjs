@@ -52,11 +52,20 @@ export function orchestratorTurn(contracts, text, automatic = false) {
  *   Git yet: `{files: {path, size}[], author: {name, email}}`, where `files` is what
  *   `code60_setup_git` finds and `author` the configured identity (empty strings when unset).
  *   `also` maps a tool's name to a function that answers it from its raw arguments, in place of
- *   any answer here.
+ *   any answer here. `folder`, when given, is the project folder's state as production reports
+ *   it (`{branch, commit, upstream, behind, ahead, uncommittedFiles, notice?}`): it is added to
+ *   context, to a saved plan when it has a notice, and to a search, which then finds nothing.
  * @returns {{calls: {name: string, args: unknown, error?: string}[], handler: Function}}
  */
 export function cannedTools(deps, options = {}) {
-  const { workers: seeded = [], project = PROJECT, report = SCOUT, git, also = {} } = options;
+  const {
+    workers: seeded = [],
+    project = PROJECT,
+    report = SCOUT,
+    git,
+    also = {},
+    folder,
+  } = options;
   // Git is ready from the start unless the case describes a folder without it.
   let ready = !git;
   const readiness = () =>
@@ -68,6 +77,7 @@ export function cannedTools(deps, options = {}) {
   const workers = seeded.map(({ entries: _entries, ...worker }) => ({ ...worker }));
   let sequence = 0;
   const saved = (plan) => ({ ...plan, markdown: deps.planMarkdown(plan) });
+  const noticed = folder?.notice ? { folder } : {};
   const owned = (runId) => {
     const worker = workers.find((item) => item.runId === runId);
     if (!worker) throw new Error("Unknown worker");
@@ -85,6 +95,7 @@ export function cannedTools(deps, options = {}) {
           scope: SCOPE,
           gitRepository: ready,
           gitReadiness: readiness(),
+          ...(folder ? { folder } : {}),
           providers: ["code60"],
           defaultProvider: "code60",
           turnTimeout: "30m",
@@ -96,13 +107,16 @@ export function cannedTools(deps, options = {}) {
           knowledge: null,
         };
       case "code60_create_plan":
-        return saved(await deps.plans.create(args, project));
+        return { ...saved(await deps.plans.create(args, project)), ...noticed };
       case "code60_update_plan":
         return saved(await deps.plans.update(args));
       case "code60_read_plan":
         return saved(deps.plans.get(args.planId));
       case "code60_search_codebase":
-        return { results: [EXPORT_FILE] };
+        // A folder that is behind does not hold the code the case asks about.
+        return folder
+          ? { status: "ready", fresh: true, hits: [], folder }
+          : { results: [EXPORT_FILE] };
       // The same answers production gives, from the case's file list; nothing is initialized.
       case "code60_setup_git": {
         if (!git) throw new Error(`${name} is not available in this conversation`);

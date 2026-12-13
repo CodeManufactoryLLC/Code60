@@ -134,7 +134,6 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
       now: () => new Date(nowMs),
       gateway: () => ({
         appVersion: "1.0.0-alpha.1",
-        gatewayVersion: 1,
         pid: process.pid,
         origin: "http://127.0.0.1:4319",
         webServerEnabled: false,
@@ -143,6 +142,7 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
         installMode: "source",
       }),
       appSnapshot: () => app.snapshot(false, true),
+      workload: () => app.snapshots.workload(),
       schedulerStatus: async () => ({
         status: {
           installed: false,

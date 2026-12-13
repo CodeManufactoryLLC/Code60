@@ -1,6 +1,8 @@
+import { loadedProjects, storedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
+import { pluginProjects, storedProjectId } from "./plugins/index.js";
 import { LaunchConfirmation, NewRun, NewSession } from "./run-dialogs.js";
 import type { useUpdateNotice } from "./updates.js";
 
@@ -80,19 +82,17 @@ export function AppDialogs({
       {setup && snapshot && (
         <NewSession
           snapshot={snapshot}
+          projects={pluginProjects(storedProjects(snapshot), loadedProjects(snapshot))}
+          initialProject={storedProjectId(loadedProjects(snapshot), snapshot.projectId)}
           busy={busy}
           error={error}
           onClose={() => setSetup(false)}
           onStart={async (request) => {
             await attempt(async () => {
+              // The session starts in the project the dialog chose, loaded or not.
               const ids = await api.start({
                 ...request,
-                ...(snapshot.projectInstanceId
-                  ? {
-                      projectId: snapshot.projectInstanceId,
-                      databaseEpoch: snapshot.databaseEpoch ?? 0,
-                    }
-                  : {}),
+                databaseEpoch: snapshot.databaseEpoch ?? 0,
               });
               const first = ids[0];
               if (!first) return;

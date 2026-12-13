@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   type ChatIntegration,
   MCP_CONTROL_LIMITS,
+  type QueuedMessage,
+  renderTimerWake,
   type SavedChat,
   type SequencedEvent,
   type TaskContext,
@@ -11,6 +13,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
+import { ChatTimers, type TimerClock } from "./chat-timers.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
@@ -47,10 +50,8 @@ const UPDATE_BATCH = 20;
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
   checkpoints: ChatCheckpoints | undefined;
-  /** This conversation's own working tree; its workers merge here, never into the project. */
+  /** A separate working tree from an earlier build, until its changes are landed in the project. */
   integration: ChatIntegration | undefined;
-  /** Bumped when that working tree or its application to the project folder changes. */
-  integrationRevision = 0;
   rewinding = false;
   readonly writableReviews = new Set<string>();
   readonly replies = new ConversationReplies();
@@ -84,6 +85,11 @@ export class ChatSession {
   chatError: string | null = null;
   chatEvents: SequencedEvent[] = [];
   chatPending: SequencedEvent[] = [];
+  /**
+   * The newest revision views had seen when the transcript was released from memory. Reloaded
+   * events carry it, so a view that kept the transcript does not append it a second time.
+   */
+  releasedRevision: number | undefined;
   chatDisposers: (() => void)[] = [];
   mcpGateway: McpGateway | undefined;
   browser: BrowserAutomation | undefined;
@@ -93,13 +99,24 @@ export class ChatSession {
   workerScope = randomUUID();
   inbox: WorkerUpdate[] = [];
   updatesPaused = false;
+  /** Human messages sent while a turn ran, oldest first; each waits for its own turn. */
+  queue: QueuedMessage[] = [];
+  /** Set by Stop, a failed send or a restart: the queue waits for the user. */
+  queueHeld = false;
+  queueDraining = false;
+  /** Send now is cancelling the turn; nothing else may take the next one. */
+  interrupting = false;
 
   readonly activity: ActivityDisplay;
+  /** Timers the chat set for itself with `code60_set_timer`. */
+  readonly timers: ChatTimers;
   constructor(
     readonly chatGeneration: number,
     changed: () => void = () => {},
+    timerClock?: TimerClock,
   ) {
     this.activity = new ActivityDisplay({ changed });
+    this.timers = new ChatTimers(timerClock);
   }
 }
 
@@ -122,6 +139,10 @@ interface CoordinationDeps {
     text: string,
     taskId: string | undefined,
   ): Promise<{ dispatched: Promise<boolean> }>;
+  /** Sends the head of the session's message queue if it can go now. */
+  drainQueue?(session: ChatSession): void;
+  /** Time for chat timers; tests pass a fake one. */
+  timerClock?: TimerClock;
 }
 
 /** In-memory conversation authority and delivery; process lifecycle stays in the controller. */
@@ -133,8 +154,18 @@ export class ConversationCoordinator {
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: CoordinationDeps) {
-    this.current = new ChatSession(0, deps.changed);
+    this.current = this.open(0);
     this.sessions = [this.current];
+  }
+
+  private open(generation: number): ChatSession {
+    const session = new ChatSession(generation, this.deps.changed, this.deps.timerClock);
+    // A timer coming due wakes the chat the same way a worker's turn ending does.
+    session.timers.onDue = () => {
+      this.deps.changed();
+      this.scheduleUpdates();
+    };
+    return session;
   }
 
   get workers(): ReadonlyMap<string, Worker> {
@@ -142,7 +173,7 @@ export class ConversationCoordinator {
   }
 
   create(): ChatSession {
-    const session = new ChatSession(++this.generation, this.deps.changed);
+    const session = this.open(++this.generation);
     this.sessions.push(session);
     this.current = session;
     return session;
@@ -150,13 +181,21 @@ export class ConversationCoordinator {
 
   /** A restarted chat keeps the workers of the chat it replaces as retired, so they stay hidden. */
   replace(previous?: ChatSession, directory?: string): ChatSession {
-    const session = new ChatSession(++this.generation, this.deps.changed);
+    const session = this.open(++this.generation);
     if (previous) {
+      // A restarted chat keeps the timers it set; they wake the new session instead.
+      session.timers.adopt(previous.timers);
       this.retire(session, [
         ...previous.retiredWorkers,
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // A restarted chat keeps its unsent messages, held until the user resumes them.
+      session.queue = previous.queue.map((item) => ({
+        ...item,
+        state: item.state === "failed" ? item.state : "held",
+      }));
+      session.queueHeld = session.queue.length > 0;
     } else this.sessions = [session];
     this.current = session;
     return session;
@@ -287,6 +326,19 @@ export class ConversationCoordinator {
     this.scheduleUpdates();
   }
 
+  /** Whether the chat still has queued messages, worker updates, timer wake-ups or plan or review feedback to send. */
+  hasPendingDelivery(session: ChatSession): boolean {
+    return (
+      session.queue.length > 0 ||
+      session.inbox.length > 0 ||
+      session.timers.pending().length > 0 ||
+      session.deliveryPending ||
+      session.updatesDelivering ||
+      session.queueDraining ||
+      !!this.deps.hasPendingFeedback?.(session)
+    );
+  }
+
   rotateScopes(): void {
     for (const session of this.sessions) {
       session.workerScope = randomUUID();
@@ -296,6 +348,7 @@ export class ConversationCoordinator {
 
   revoke(session: ChatSession): void {
     session.revoked = true;
+    session.timers.disarm();
     session.activity.invalidate();
     session.workerScope = randomUUID();
     session.inbox = [];
@@ -356,6 +409,7 @@ export class ConversationCoordinator {
     this.updateTimer = undefined;
     for (const session of this.sessions) {
       session.inbox = [];
+      session.timers.disarm();
       session.activity.invalidate();
     }
   }
@@ -408,7 +462,11 @@ export class ConversationCoordinator {
   }
 
   scheduleUpdates(): void {
-    if (this.updateTimer !== undefined || this.deps.closing()) return;
+    if (this.deps.closing()) return;
+    // Queued human messages go first, ahead of plans, feedback and worker updates.
+    for (const session of this.sessions)
+      if (session.queue.length && !session.queueHeld) this.deps.drainQueue?.(session);
+    if (this.updateTimer !== undefined) return;
     // A short delay coalesces several workers ending together into one prompt.
     this.updateTimer = setTimeout(() => {
       this.updateTimer = undefined;
@@ -421,15 +479,18 @@ export class ConversationCoordinator {
     if (this.deps.hasPendingFeedback?.(session)) return;
     if (
       this.deps.closing() ||
+      (session.queue.length > 0 && !session.queueHeld) ||
       session.deliveryPending ||
       session.updatesDelivering ||
       session.updatesPaused ||
-      session.inbox.length === 0
+      (session.inbox.length === 0 && session.timers.pending().length === 0)
     )
       return;
     const chat = session.chat;
     const run = chat?.runs()[0];
     if (!chat || !run || run.status !== "idle" || run.stopping || run.modeChanging) return;
+    // Worker updates go first; timer wake-ups take the next free turn.
+    if (session.inbox.length === 0) return this.deliverWakes(session);
     const taskId = session.inbox[0]?.taskId;
     const updates = session.inbox
       .filter((update) => update.taskId === taskId)
@@ -449,6 +510,35 @@ export class ConversationCoordinator {
       session.inbox = session.inbox.filter((update) => !updates.includes(update));
     } catch (error) {
       session.chatError = `Could not send worker updates: ${message(error)}`;
+    } finally {
+      session.updatesDelivering = false;
+    }
+    this.deps.changed();
+  }
+
+  /** Sends the chat's due timer wake-ups as one automatic message, under the oldest one's task. */
+  private async deliverWakes(session: ChatSession): Promise<void> {
+    const first = session.timers.pending()[0]?.taskId;
+    // A wake-up whose task was rewound away goes to no task rather than failing.
+    const taskId = session.tasks.some((task) => task.id === first) ? first : undefined;
+    const wakes = session.timers
+      .pending()
+      .filter((wake) => (taskId === undefined ? true : wake.taskId === taskId))
+      .slice(0, UPDATE_BATCH);
+    session.updatesDelivering = true;
+    try {
+      const text = renderTimerWake(wakes);
+      const dispatched = this.deps.sendAutomatic
+        ? (await this.deps.sendAutomatic(session, text, taskId)).dispatched
+        : this.send(session, text, "automatic", undefined, taskId ?? null);
+      if (!(await dispatched)) {
+        this.pause(session);
+        throw new Error("the conversation did not accept the message; wake-ups were kept");
+      }
+      session.activity.received();
+      session.timers.acknowledge(wakes);
+    } catch (error) {
+      session.chatError = `Could not send timer wake-ups: ${message(error)}`;
     } finally {
       session.updatesDelivering = false;
     }

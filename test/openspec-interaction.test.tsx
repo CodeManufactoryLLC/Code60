@@ -30,6 +30,7 @@ import {
   OpenSpecPage,
   SpecDetails,
 } from "../src/renderer/plugins/openspec/openspec-page.js";
+import { ProjectFilter } from "../src/renderer/plugins/projects.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -51,6 +52,8 @@ const text = (node: unknown): string =>
         : "";
 
 const projectId = "01900000-0000-4000-8000-000000000010";
+const otherId = (index: number) =>
+  `01900000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`;
 const overview: OpenSpecOverview = {
   found: true,
   changes: [
@@ -80,7 +83,8 @@ afterEach(() => {
   harness().unmount();
 });
 
-function setup(result: Partial<OpenSpecApi> = {}) {
+/** `others` adds projects named /code/<name> after the active one, each with a fixed ID. */
+function setup(result: Partial<OpenSpecApi> = {}, others: readonly string[] = []) {
   const api = {
     overview: vi.fn(async () => overview),
     change: vi.fn(async (request: { name: string }) => change(request.name)),
@@ -96,10 +100,23 @@ function setup(result: Partial<OpenSpecApi> = {}) {
     create: vi.fn(async (request: { name: string }) => ({ name: request.name })),
     ...result,
   };
+  const known = [
+    { id: projectId, path: "/code/app" },
+    ...others.map((name, index) => ({ id: otherId(index), path: `/code/${name}` })),
+  ];
   const snapshot = {
     databaseEpoch: 3,
-    openProjects: [{ id: projectId, path: "/code/app", active: true, chatIds: [], workerIds: [] }],
-    projects: [],
+    // app is loaded, under a runtime ID equal to its stored one; the others are not.
+    knownProjects: known.map((entry) => ({
+      ...entry,
+      openedAt: "2026-12-01T00:00:00.000Z",
+      ...(entry.id === projectId
+        ? {
+            instanceId: projectId,
+            loaded: { active: true, chatIds: [], workerIds: [] },
+          }
+        : {}),
+    })),
   } as unknown as Snapshot;
   let tree: Node[] = [];
   const render = (active = true) => {
@@ -343,5 +360,160 @@ describe("OpenSpec page", () => {
     expect(failing.find(ErrorNotice)).toEqual({
       message: "Could not validate. The openspec validate command failed: boom.",
     });
+  });
+});
+
+describe("OpenSpec page with several projects", () => {
+  const other: OpenSpecOverview = {
+    ...overview,
+    changes: [{ name: "add-search", done: 1, total: 3, modified: "2026-12-02", capabilities: [] }],
+    specs: [],
+    archived: [],
+  };
+  const byProject = (request: { projectId: string }) =>
+    Promise.resolve(request.projectId === projectId ? overview : other);
+  const load = async (page: ReturnType<typeof setup>) => {
+    page.render();
+    await settle();
+    page.render();
+    await settle();
+    return page.render();
+  };
+  const title = (page: ReturnType<typeof setup>) =>
+    page.find(PageTitle) as {
+      primaryAction: { disabled: boolean; run(): void };
+      actions: { id: string; disabled: boolean; reason?: string; run(): void }[];
+      actionBarItems: unknown;
+    };
+
+  it("lists every project's changes under its name and acts on an item's own project", async () => {
+    const page = setup({ overview: vi.fn(byProject) }, ["other"]);
+    const tree = await load(page);
+    expect(page.api.overview).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
+    expect(page.api.overview).toHaveBeenCalledWith({ projectId: otherId(0), databaseEpoch: 3 });
+    expect(tree.filter((node) => node.props.className === "openspec-group-name").map(text)).toEqual(
+      ["app", "other"],
+    );
+    expect(page.items().map((item) => text(item))).toEqual([
+      "add-two-factor2 of 4 tasks done",
+      "rename-plansNo tasks",
+      "add-search1 of 3 tasks done",
+    ]);
+    // The view switcher counts every project's folder.
+    const bar = elements(title(page).actionBarItems);
+    expect(
+      bar.filter((node) => node.props.name === "changes").map((node) => node.props.text),
+    ).toEqual(["Changes (3)"]);
+    // Validate all needs one project.
+    const all = title(page).actions.find((action) => action.id === "openspec-validate");
+    expect(all).toMatchObject({
+      disabled: true,
+      reason: "Choose a project to validate all of its changes and specs",
+    });
+    const third = page.items()[2];
+    if (!third) throw new Error("No third item");
+    (third.props.onClick as () => void)();
+    page.render();
+    await settle();
+    page.render();
+    expect(page.api.change).toHaveBeenLastCalledWith({
+      projectId: otherId(0),
+      databaseEpoch: 3,
+      name: "add-search",
+      archived: false,
+    });
+    page.rowAction("add-search in other", "Validate")();
+    page.render();
+    await settle();
+    expect(page.api.validate).toHaveBeenCalledWith({
+      projectId: otherId(0),
+      databaseEpoch: 3,
+      name: "add-search",
+    });
+    // Filtering to one project reads only its folder and lists it without a heading.
+    const filter = bar.find((node) => node.type === ProjectFilter);
+    if (!filter) throw new Error("No project filter");
+    (filter.props.onChoose as (value: string) => void)(otherId(0));
+    vi.mocked(page.api.overview).mockClear();
+    const filtered = await load(page);
+    expect(page.api.overview).toHaveBeenCalledExactlyOnceWith({
+      projectId: otherId(0),
+      databaseEpoch: 3,
+    });
+    expect(filtered.some((node) => node.props.className === "openspec-group-name")).toBe(false);
+    expect(page.items().map((item) => text(item))).toEqual(["add-search1 of 3 tasks done"]);
+  });
+
+  it("asks which project a new change goes in", async () => {
+    const page = setup({ overview: vi.fn(byProject) }, ["other"]);
+    await load(page);
+    title(page).primaryAction.run();
+    page.render();
+    const dialog = () =>
+      page.find(NewChangeDialog) as {
+        taken: string[];
+        project: { value: { id: string }; projects: { id: string }[]; onChoose(id: string): void };
+        onCreate(request: { name: string }): void;
+      };
+    // It starts on the selected item's project.
+    expect(dialog().project.value.id).toBe(projectId);
+    expect(dialog().project.projects.map((entry) => entry.id)).toEqual([projectId, otherId(0)]);
+    expect(dialog().taken).toEqual(["add-two-factor", "rename-plans"]);
+    dialog().project.onChoose(otherId(0));
+    page.render();
+    expect(dialog().taken).toEqual(["add-search"]);
+    dialog().onCreate({ name: "add-export" });
+    page.render();
+    await settle();
+    expect(page.api.create).toHaveBeenCalledWith({
+      projectId: otherId(0),
+      databaseEpoch: 3,
+      name: "add-export",
+    });
+  });
+
+  it("reads four folders at a time, leaves out projects without one and names each failure", async () => {
+    const pending = new Map<string, (value: OpenSpecOverview) => void>();
+    const page = setup(
+      {
+        overview: vi.fn(
+          (request: { projectId: string }) =>
+            new Promise<OpenSpecOverview>((resolve, reject) => {
+              if (request.projectId === otherId(4)) reject(new Error("Permission denied"));
+              else pending.set(request.projectId, resolve);
+            }),
+        ),
+      },
+      ["b", "c", "d", "e", "f"],
+    );
+    page.render();
+    await settle();
+    expect(page.api.overview).toHaveBeenCalledTimes(4);
+    expect(text(page.render())).toContain("Reading the openspec folders of 6 more projects…");
+    // The first project has a folder; every other one has none or cannot be read.
+    pending.get(projectId)?.(overview);
+    await settle();
+    for (const index of [0, 1, 2, 3]) {
+      await settle();
+      pending.get(otherId(index))?.({ ...overview, found: false });
+    }
+    await settle();
+    await settle();
+    const tree = page.render();
+    expect(page.api.overview).toHaveBeenCalledTimes(6);
+    expect(text(tree)).not.toContain("Reading the openspec folders");
+    expect(tree.filter((node) => node.props.className === "openspec-group-name").map(text)).toEqual(
+      ["app"],
+    );
+    expect(
+      tree.filter((node) => node.type === ErrorNotice).map((node) => node.props.message),
+    ).toEqual(["Could not read the openspec folder of f. Permission denied."]);
+  });
+
+  it("says when no project has an openspec folder", async () => {
+    const page = setup({ overview: vi.fn(async () => ({ ...overview, found: false })) }, ["other"]);
+    const tree = await load(page);
+    expect(text(tree)).toContain("No project has an openspec folder. Run openspec init");
+    expect(title(page).primaryAction.disabled).toBe(true);
   });
 });

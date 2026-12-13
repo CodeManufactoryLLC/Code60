@@ -5,8 +5,11 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
 import type { Command } from "./overlays.js";
-import { labels as pollLabels } from "./polling.js";
+import { pollSourceIdentity } from "./poll-identity.js";
+import { findPollSource, labels as pollLabels } from "./polling.js";
+import { findSessionRun } from "./session-presentation.js";
 import { updateTabs } from "./tabs.js";
+import { findWorktree } from "./worktrees.js";
 
 type MenusProps = Pick<
   AppPagesProps,
@@ -42,15 +45,17 @@ export function AppMenus({
     setMenu,
   } = project;
   const workspace = scope.workspace;
-  const menuRun = snapshot?.runs.find((item) => item.record.id === menu?.id);
+  // Sessions lists every project's runs, so its menu finds the run in any of them.
+  const menuRun = findSessionRun(state, menu?.id);
   const menuConfiguration = snapshot?.configurations.find(
     (entry) => entry.id === configurationMenu?.id,
   );
+  // Worktrees lists every loaded project's worktrees, so its menu finds one in any of them.
   const menuWorktree =
-    worktreeMenu?.workspace === workspace
-      ? snapshot?.worktrees?.worktrees.find((entry) => entry.path === worktreeMenu.id)
+    worktreeMenu?.workspace === (scope.database ?? "")
+      ? findWorktree(state, worktreeMenu.id)
       : undefined;
-  const menuSource = snapshot?.polling.sources.find((source) => source.key === pollMenu?.id);
+  const menuSource = findPollSource(snapshot?.polling, pollMenu?.id);
   const [confirmStop, setConfirmStop] = useState<{ label: string; run(): void }>();
 
   return (
@@ -90,14 +95,17 @@ export function AppMenus({
       {worktreeMenu && menuWorktree && (
         <ActionsMenu
           bounds={worktreeMenu.bounds}
-          label={`Actions for ${menuWorktree.path}`}
+          label={`Actions for ${menuWorktree.worktree.path}`}
           groups={[
             [
               {
                 label: "Browse project files",
                 icon: "document",
-                disabled: busy,
-                reason: "Wait for the current action to finish",
+                // Files open for the project the window shows.
+                disabled: busy || menuWorktree.owner !== snapshot?.projectId,
+                reason: busy
+                  ? "Wait for the current action to finish"
+                  : "Open a chat in this worktree's project to browse its files",
                 run: () => void browseFiles(),
               },
             ],
@@ -120,10 +128,7 @@ export function AppMenus({
                   : "Open a project to poll this source",
                 run: () =>
                   void attempt(() =>
-                    api.poll([menuSource.key], {
-                      projectId: snapshot?.projectInstanceId ?? undefined,
-                      databaseEpoch: snapshot?.databaseEpoch,
-                    }),
+                    api.poll([menuSource.key], pollSourceIdentity(menuSource, snapshot)),
                   ),
               },
             ],

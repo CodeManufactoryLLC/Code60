@@ -60,6 +60,7 @@ import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 /** A change to one listed item that the user finishes or confirms in a dialog. */
 export type GithubItemDialog =
@@ -924,6 +925,12 @@ export function GithubContent({
         />
       )}
       {state && !stored && <TokenForm formId={pageForm} view={view} button onConnect={onConnect} />}
+      {state && !stored && (
+        <SharingNotice>
+          Code60 reads your pull requests, issues and checks from GitHub and sends it the comments
+          and changes you make. Disconnect any time from Actions on this page.
+        </SharingNotice>
+      )}
       {state && stored && (
         <>
           <EntityMetadataCard
@@ -1225,15 +1232,12 @@ export function GithubPage({
   api,
   active = true,
   contextKey = "",
-  selectedProjectId = null,
   pollingPaused = false,
 }: {
   api: ApplicationClient;
   active?: boolean;
   /** Changes when a project opens or closes or the database is replaced: the page reads again. */
   contextKey?: string;
-  /** The sidebar's project: the default repository. */
-  selectedProjectId?: string | null;
   /** The application's polling switch: when paused, the page reads only on load and Refresh. */
   pollingPaused?: boolean;
 }) {
@@ -1243,9 +1247,9 @@ export function GithubPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: contextKey is a reload signal.
   useEffect(() => {
     if (!active) return;
-    void model.load({ selectedProjectId });
+    void model.load();
     return model.dispose;
-  }, [model, active, contextKey, selectedProjectId]);
+  }, [model, active, contextKey]);
   // While the page is showing and the tab is visible, quietly read the open project again.
   useEffect(() => {
     if (!active || pollingPaused) return;

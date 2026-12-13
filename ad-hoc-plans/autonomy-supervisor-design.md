@@ -271,11 +271,26 @@ Phase 1 is in the code. It differs from the text above in these ways:
 - Sources: Health Check, Maintenance, failed scheduled jobs, failed workflows and failed
   project agent runs. An MCP server failure reaches a case through its Health Check probe;
   it is not yet a source of its own.
+- A pushed failure (a run, a job, a workflow) clears only when its reporter saw it end or its
+  subject is gone, never because it left the reporter's recent history. Probe and close ask
+  the reporter again. When the day's 12 briefs are used, a case that has waited one Relay
+  window goes to a person with the reason "Relay reached its daily limit". A finding its
+  repair cannot change (low disk, a capped restart, a refused stop) skips the repair rung, and
+  a memory sidecar that does not answer gets the sidecar repair. The saved state is format 3.
+- One repair starts work again instead of running a Maintenance action: `rerun-job` runs a
+  scheduled job that started and then failed, timed out or was interrupted. It spends
+  provider budget, so the Supervisor never starts it: Relay runs it at its step, or a person
+  does, once for a failure, and only while the Retry failed work switch is on. That switch
+  is the Heartbeat policy flag `autoRetryFailedWork` and starts off. A job that could not
+  start has no retry. The saved state is format 4, and Heartbeat's is format 3. A failed
+  worker has no retry yet: continuing a run only works in the selected project.
 - Rung 4 shows the question under Waiting on you on the Debugger page, and Relay says it
   in its reply. There are no answer buttons inside the conversation yet.
-- The Recover Relay repair still cannot reconnect Relay (`relayReconnected` is always
-  false in `host-heartbeat.ts`). When Relay is down, cases go to a person with the reason
-  "Relay is not available". Phase 3 fixes this.
+- The Recover Relay repair reconnects the built-in Relay when its connection failed or its
+  session ended in a failure, at most three times an hour. It leaves Relay alone after a
+  person's Stop, while Relay has workers, and when the provider needs a sign-in. A Relay that
+  is connected but reports an error is not reconnected. Switching Relay to another provider
+  is still phase 3.
 
 ## 9. Security notes
 

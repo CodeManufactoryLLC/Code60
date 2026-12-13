@@ -14,10 +14,16 @@ export interface PluginStore {
   transaction<T>(write: () => T): T;
 }
 
-/** Ordered schema scripts for one plugin's own tables; index 0 is version 1. */
+/**
+ * One schema step: SQL, or code for a step SQL cannot express. Code runs inside the migration's
+ * transaction, so it must not open one of its own.
+ */
+type PluginMigration = string | ((store: PluginStore) => void);
+
+/** Ordered schema steps for one plugin's own tables; index 0 is version 1. */
 export interface PluginMigrations {
   readonly plugin: string;
-  readonly scripts: readonly string[];
+  readonly scripts: readonly PluginMigration[];
 }
 
 export function sqliteStore(database: DatabaseSync): PluginStore {
@@ -56,7 +62,9 @@ export function migratePlugins(store: PluginStore, plugins: readonly PluginMigra
     if (version > scripts.length)
       throw new Error(`The ${plugin} plugin data was saved by a newer version of Code60`);
     if (version === scripts.length) continue;
-    for (const script of scripts.slice(version)) store.exec(script);
+    for (const script of scripts.slice(version))
+      if (typeof script === "string") store.exec(script);
+      else script(store);
     store.run(
       "INSERT INTO code60_meta (key, value) VALUES (?, ?) " +
         "ON CONFLICT (key) DO UPDATE SET value = excluded.value",

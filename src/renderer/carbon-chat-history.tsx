@@ -28,10 +28,18 @@ import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
 
+/**
+ * Only orchestrator rows (project chats, Relay, Custom Assistants) carry a provider mark.
+ * Worker rows keep the empty, aligned gutter, where the working ring still spins.
+ */
+function historyLogoProps(item: ChatHistoryItem) {
+  return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
+}
+
 export interface CarbonChatHistoryProps {
   sections: readonly ChatHistorySection[];
   collapsedGroups: ReadonlySet<string>;
-  openProjects: readonly OpenProject[];
+  loadedProjects: readonly OpenProject[];
   database: string | null;
   /** An app action is running; project and database actions wait for it. */
   busy?: boolean | undefined;
@@ -48,7 +56,7 @@ export interface CarbonChatHistoryProps {
 export default function CarbonChatHistory({
   sections,
   collapsedGroups,
-  openProjects,
+  loadedProjects,
   database,
   busy = false,
   navigation,
@@ -142,7 +150,7 @@ export default function CarbonChatHistory({
         id={elementId}
         data-conversation-id={item.id}
         {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
-        {...agentLogoPartProps(item.agent)}
+        {...historyLogoProps(item)}
         data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
@@ -186,7 +194,7 @@ export default function CarbonChatHistory({
             setQuery(typeof detail?.value === "string" ? detail.value : "");
           }}
           onNewChatClick={() => {
-            if (openProjects.length === 0 && database && !busy) {
+            if (loadedProjects.length === 0 && database && !busy) {
               onOpenProject();
               return;
             }
@@ -208,7 +216,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
-                      {...agentLogoPartProps(item.agent)}
+                      {...historyLogoProps(item)}
                       data-working={item.working ? "" : undefined}
                       name={item.label}
                       date={item.groupLabel}
@@ -283,7 +291,7 @@ export default function CarbonChatHistory({
                     Add Project
                   </AppButton>
                 </div>
-                {openProjects.length === 0 && (
+                {loadedProjects.length === 0 && (
                   <p className="chat-history-projects-empty">
                     {database
                       ? "No projects open yet."
@@ -303,11 +311,11 @@ export default function CarbonChatHistory({
           onClose={() => setNewChatOpen(false)}
         >
           <div className="chat-history-new-modal">
-            {openProjects.length > 0 ? (
+            {loadedProjects.length > 0 ? (
               <div className="chat-history-project-list">
                 <p className="chat-history-modal-heading">Open projects</p>
                 <ul className="chat-history-projects" aria-label="Open projects">
-                  {openProjects.map((project) => {
+                  {loadedProjects.map((project) => {
                     const name = pathLabel(project.path);
                     return (
                       <li key={project.id} className="chat-history-project-row">
@@ -334,7 +342,7 @@ export default function CarbonChatHistory({
                             variant="quiet"
                             className="destructive"
                             disabled={navigation.pending}
-                            aria-label={`Close Project ${name}`}
+                            aria-label={`Stop project work in ${name}`}
                             onClick={() => {
                               setNewChatOpen(false);
                               void navigation.projectAction({
@@ -343,15 +351,15 @@ export default function CarbonChatHistory({
                               });
                             }}
                           >
-                            Close Project
+                            Stop project work
                           </AppButton>
                           <AppButton
                             type="button"
                             variant="quiet"
                             className="destructive"
                             disabled={navigation.pending}
-                            aria-label={`Remove Project ${name}`}
-                            title="Close the project and remove it from recent projects. Its folder, chats and runs are kept."
+                            aria-label={`Forget ${name}`}
+                            title="Stop this project's work and remove it from Code60. Its folder, chats and runs are kept."
                             onClick={() => {
                               setNewChatOpen(false);
                               void navigation.projectAction({
@@ -361,7 +369,7 @@ export default function CarbonChatHistory({
                             }}
                           >
                             <Icon name="trash-can" />
-                            Remove Project
+                            Forget
                           </AppButton>
                         </div>
                       </li>

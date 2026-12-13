@@ -1,0 +1,186 @@
+import { useEffect, useMemo, useState } from "react";
+import type {
+  ApplicationClient,
+  HealthCheckId,
+  HealthSnapshot,
+  HeartbeatSnapshot,
+} from "../bridge/index.js";
+import { useTicker } from "./ticker.js";
+
+/**
+ * The header's service dots: one per background service that can stop while the backend
+ * connection stays open. `idle` is a service the user turned off; `unknown` has no reading yet.
+ */
+type ServiceDotState = "up" | "degraded" | "down" | "idle" | "unknown";
+type ServiceDotId = "scheduler" | "memory" | "heartbeat";
+
+export interface ServiceDot {
+  id: ServiceDotId;
+  label: string;
+  state: ServiceDotState;
+  summary: string;
+}
+
+export interface ServiceReadings {
+  health: HealthSnapshot | null;
+  heartbeat: HeartbeatSnapshot | null;
+}
+
+type ServiceApi = Pick<
+  ApplicationClient,
+  "healthCheck" | "onHealthChanged" | "heartbeat" | "onHeartbeatChanged"
+>;
+
+/** How often the scheduler is asked for its status. */
+export const SERVICE_PROBE_MS = 60_000;
+/**
+ * The memory worker exits after a minute without requests, and a probe starts it again, so it is
+ * probed on every fifth tick to leave it asleep most of the time.
+ */
+export const MEMORY_PROBE_EVERY = 5;
+/** A heartbeat this late is overdue; one a whole interval late has stopped. */
+const HEARTBEAT_GRACE_MS = 2 * 60_000;
+
+const CHECKS: readonly {
+  id: Exclude<ServiceDotId, "heartbeat">;
+  label: string;
+  check: HealthCheckId;
+}[] = [
+  { id: "scheduler", label: "Scheduler", check: "scheduler-status" },
+  { id: "memory", label: "Memory", check: "memory-health" },
+];
+
+function checkDot(
+  id: ServiceDotId,
+  label: string,
+  health: HealthSnapshot | null,
+  checkId: HealthCheckId,
+): ServiceDot {
+  const check = health?.checks.find((item) => item.id === checkId);
+  if (!check || check.status === "not_checked" || check.status === "running")
+    return { id, label, state: "unknown", summary: "Checking…" };
+  const state: ServiceDotState =
+    check.status === "healthy"
+      ? "up"
+      : check.status === "warning"
+        ? "degraded"
+        : check.status === "not_configured"
+          ? "idle"
+          : "down";
+  return { id, label, state, summary: check.summary };
+}
+
+export function heartbeatDot(snapshot: HeartbeatSnapshot | null, now: number): ServiceDot {
+  const dot = (state: ServiceDotState, summary: string): ServiceDot => ({
+    id: "heartbeat",
+    label: "Heartbeat",
+    state,
+    summary,
+  });
+  if (!snapshot) return dot("unknown", "Checking…");
+  if (!snapshot.policy.enabled) return dot("idle", "Scheduled heartbeats are off.");
+  if (snapshot.running) return dot("up", "A heartbeat is running.");
+  if (!snapshot.nextRunAt) return dot("down", "No heartbeat is scheduled.");
+  const late = now - Date.parse(snapshot.nextRunAt);
+  const minutes = Math.floor(late / 60_000);
+  if (late > snapshot.policy.intervalMinutes * 60_000)
+    return dot("down", `Heartbeats have stopped: the last one was due ${minutes} min ago.`);
+  if (late > HEARTBEAT_GRACE_MS) return dot("degraded", `The heartbeat is ${minutes} min overdue.`);
+  if (snapshot.lastCompletedRun?.status === "failed")
+    return dot("degraded", "The last heartbeat failed.");
+  return dot(
+    "up",
+    `Running every ${snapshot.policy.intervalMinutes} min${snapshot.lastCompletedRun ? "" : "; first run pending"}.`,
+  );
+}
+
+/** The dots in header order. Without a backend connection nothing here can be read. */
+export function serviceDots(
+  readings: ServiceReadings,
+  now: number,
+  connected = true,
+): ServiceDot[] {
+  const dots = [
+    ...CHECKS.map((entry) => checkDot(entry.id, entry.label, readings.health, entry.check)),
+    heartbeatDot(readings.heartbeat, now),
+  ];
+  if (connected) return dots;
+  return dots.map((dot) => ({ ...dot, state: "unknown", summary: "Backend unreachable." }));
+}
+
+export interface ServiceWatchPorts {
+  setInterval(run: () => void, ms: number): unknown;
+  clearInterval(timer: unknown): void;
+  hidden(): boolean;
+}
+
+const browserPorts: ServiceWatchPorts = {
+  setInterval: (run, ms) => setInterval(run, ms),
+  clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>),
+  hidden: () => document.hidden,
+};
+
+/**
+ * Keeps the readings current: backend pushes arrive through the change events, and a timer
+ * re-runs the two passive checks so a service that stops between heartbeats still turns red.
+ */
+export function watchServices(
+  api: ServiceApi,
+  onChange: (readings: ServiceReadings) => void,
+  ports: ServiceWatchPorts = browserPorts,
+): () => void {
+  let active = true;
+  let tick = 0;
+  const readings: ServiceReadings = { health: null, heartbeat: null };
+  const accept = <K extends keyof ServiceReadings>(key: K, next: ServiceReadings[K]) => {
+    const current = readings[key];
+    if (!active || !next || (current && next.revision < current.revision)) return;
+    readings[key] = next;
+    onChange({ ...readings });
+  };
+  const probe = (check: HealthCheckId) =>
+    void api
+      .healthCheck?.({ action: "run", scope: { kind: "check", checkId: check } })
+      .then((next) => accept("health", next))
+      // A failed probe leaves the last reading; a lost backend shows on the backend dot.
+      .catch(() => {});
+  // Subscribe before the first reads so updates arriving during them are never missed.
+  const offHealth = api.onHealthChanged?.((next) => accept("health", next));
+  const offHeartbeat = api.onHeartbeatChanged?.((next) => accept("heartbeat", next));
+  void api
+    .heartbeat?.({ action: "snapshot" })
+    .then((next) => accept("heartbeat", next))
+    .catch(() => {});
+  for (const entry of CHECKS) probe(entry.check);
+  const timer = ports.setInterval(() => {
+    if (ports.hidden()) return;
+    tick++;
+    probe("scheduler-status");
+    if (tick % MEMORY_PROBE_EVERY === 0) probe("memory-health");
+  }, SERVICE_PROBE_MS);
+  return () => {
+    active = false;
+    ports.clearInterval(timer);
+    offHealth?.();
+    offHeartbeat?.();
+  };
+}
+
+/** The header's service dots, or none while disabled (the start screen). */
+export function useServiceDots(
+  api: ServiceApi,
+  enabled: boolean,
+  connected: boolean | undefined,
+): ServiceDot[] {
+  const [readings, setReadings] = useState<ServiceReadings>({ health: null, heartbeat: null });
+  const watching = enabled && connected !== false;
+  useEffect(() => {
+    if (!watching) return;
+    return watchServices(api, setReadings);
+  }, [api, watching]);
+  const now = useTicker(enabled, 30_000);
+  return useMemo(
+    () => (enabled ? serviceDots(readings, now, connected !== false) : []),
+    [enabled, readings, now, connected],
+  );
+}

@@ -113,7 +113,7 @@ const relayCase: DebugCase = {
     },
   ],
 };
-const allOn = { runs: true, sidecars: true, disk: true, worktrees: true };
+const allOn = { runs: true, sidecars: true, disk: true, worktrees: true, retries: true };
 
 const noop = () => {};
 const view = (overrides: Partial<DebuggerViewProps> = {}) =>

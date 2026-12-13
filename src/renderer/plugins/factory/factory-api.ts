@@ -1,20 +1,26 @@
 import type {
+  AllFactories,
+  AllFactoriesRequest,
   ApplicationClient,
   Factory,
   FactoryIdentity,
+  ProjectTaskBoard,
+  QueueFactoryTask,
   SaveFactorySettings,
   SetFactoryEnabled,
-  StartedFactorySpec,
-  StartFactorySpec,
 } from "../../../bridge/index.js";
 
 /** The Factory plugin's methods, as its page and the Projects page call them. */
 export interface FactoryApi {
   get(request: FactoryIdentity): Promise<Factory>;
+  /** Every known project whose Factory was saved; the rest are off. */
+  listAll(request: AllFactoriesRequest): Promise<AllFactories>;
   setEnabled(request: SetFactoryEnabled): Promise<Factory>;
   saveSettings(request: SaveFactorySettings): Promise<Factory>;
-  /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */
-  startSpec(request: StartFactorySpec): Promise<StartedFactorySpec>;
+  /** Adds a Ready task to the end of the project's queue; returns the project's tasks. */
+  queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
+  tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
 }
 
 const adapters = new WeakMap<object, FactoryApi>();
@@ -25,9 +31,11 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
   if (!api) {
     api = {
       get: (request) => client.pluginCall("factory", "get", request),
+      listAll: (request) => client.pluginCall("factory", "listAll", request),
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
-      startSpec: (request) => client.pluginCall("factory", "startSpec", request),
+      queue: (request) => client.pluginCall("factory", "queue", request),
+      tasks: (request) => client.pluginCall("tasks", "list", request),
     };
     adapters.set(client, api);
   }

@@ -4,7 +4,14 @@ import { emptyUserKeymap, PLUGINS, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
 import { showPlugins } from "./navigation.js";
-import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
+import {
+  BackendStatus,
+  escapeClosesNavigation,
+  PageTabBar,
+  ServiceStatus,
+  statusDestinations,
+  statusOpener,
+} from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -217,15 +224,98 @@ describe("database connection navigation", () => {
       expect(html.includes('class="backend-status-dot"')).toBe(connected);
     }
     const header = headerWithKeymap("other");
+    // In the header the dot is a button that leads to Services; the words stay a live region.
     expect(header).toMatch(
-      /class="product-header-center"><span role="status" class="backend-status"/,
+      /class="product-header-center"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
     );
+    expect(header).toContain(
+      '<span role="status" class="sr-only">Backend connected</span><span class="sr-only">. Open Services</span></button>',
+    );
+    const reconnecting = renderToStaticMarkup(
+      <BackendStatus connected={false} onOpen={() => {}} />,
+    );
+    expect(reconnecting).toContain('data-tooltip="Reconnecting to backend… Open Services."');
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
     // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
     expect(header).toMatch(
       /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+K<\/kbd>/,
     );
+  });
+  it("shows each background service as a dot, and a glyph only once it is down", () => {
+    for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {
+      const html = renderToStaticMarkup(
+        <ServiceStatus
+          dot={{ id: "scheduler", label: "Scheduler", state, summary: "Running v1." }}
+        />,
+      );
+      expect(html).toContain('role="status"');
+      expect(html).toContain('data-service="scheduler"');
+      expect(html).toContain(`data-state="${state}"`);
+      expect(html).toContain('data-tooltip="Scheduler: Running v1."');
+      expect(html).toContain('<span class="sr-only">Scheduler: Running v1.</span>');
+      expect(html.includes("<svg")).toBe(state === "down");
+      expect(html.includes('class="service-status-dot"')).toBe(state !== "down");
+    }
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    const header = renderToStaticMarkup(
+      <PageTabBar
+        connected
+        services={[
+          { id: "scheduler", label: "Scheduler", state: "up", summary: "Running." },
+          { id: "heartbeat", label: "Heartbeat", state: "idle", summary: "Off." },
+        ]}
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database={null}
+        onSelect={() => {}}
+        onOpenChat={() => {}}
+        onSettingsSectionSelect={() => {}}
+        navigation={{ busy: false }}
+      />,
+    );
+    // The backend dot stays first and alone in its class, so existing selectors still find one.
+    expect(header.match(/class="backend-status"/g)).toHaveLength(1);
+    expect(header).toMatch(
+      /class="backend-status".*data-service="scheduler" data-state="up".*data-service="heartbeat" data-state="idle"/,
+    );
+    expect(header).toContain(
+      '<button type="button" class="service-status" data-tooltip="Scheduler: Running. Open Services."',
+    );
+    expect(header).toContain('data-tooltip="Heartbeat: Off. Open Maintenance."');
+    const memory = renderToStaticMarkup(
+      <ServiceStatus
+        dot={{ id: "memory", label: "Memory", state: "up", summary: "Memory is On" }}
+        onOpen={() => {}}
+      />,
+    );
+    expect(memory).toContain('data-tooltip="Memory: Memory is On. Open Memory settings."');
+    expect(memory).toContain('<span class="sr-only">. Open Memory settings</span>');
+  });
+  it("opens each status dot's page, through Settings for a settings section", () => {
+    const calls: string[] = [];
+    const actions = {
+      close: () => calls.push("close"),
+      onSelect: (id: string) => calls.push(`page:${id}`),
+      onSettingsSectionSelect: (id: string | null) => calls.push(`section:${id}`),
+    };
+    statusOpener(statusDestinations.backend, null, actions)?.();
+    statusOpener(statusDestinations.scheduler, null, actions)?.();
+    statusOpener(statusDestinations.heartbeat, null, actions)?.();
+    statusOpener(statusDestinations.memory, null, actions)?.();
+    expect(calls).toEqual([
+      "close",
+      "page:system-manager",
+      "close",
+      "page:system-manager",
+      "close",
+      "page:heartbeat",
+      "close",
+      "section:memory",
+      "page:settings",
+    ]);
   });
   it("shows the Commands shortcut from the user's keymap, and no badge once it is cleared", () => {
     const mac = headerWithKeymap("mac");

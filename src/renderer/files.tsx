@@ -31,6 +31,7 @@ import { Modal } from "./modal.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 import { PageTitle } from "./page-title.js";
 import { pathLabel } from "./path-label.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
 const emptyDirectories: FileDirectory[] = [];
@@ -38,7 +39,7 @@ const message = errorMessage;
 
 export function useFiles(
   api: ApplicationClient,
-  snapshot: Snapshot | undefined,
+  snapshot: ShownSnapshot | undefined,
   active: boolean,
   preview: string | null,
   ownerState?: FileBrowserState,
@@ -64,8 +65,8 @@ export function useFiles(
     project && root
       ? {
           project,
-          ...(snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
-            ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+          ...(snapshot?.projectId && snapshot.databaseEpoch !== undefined
+            ? { projectId: snapshot.projectId, databaseEpoch: snapshot.databaseEpoch }
             : {}),
           root,
           directories:

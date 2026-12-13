@@ -13,6 +13,7 @@ import type {
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
 import {
+  loadedProjects,
   OPERATIONS,
   type OperationContext,
   type OperationHandlers,
@@ -188,16 +189,21 @@ export function applicationOperations(
     "github-write": (request) => controller.githubPage.githubWrite(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
 
-    "logs-query": (query) => {
-      const directory = controller.snapshot().directory;
-      return logs.query(
-        query.scope === "current"
-          ? {
-              ...query,
-              projectId: directory ? logProjectId(directory) : "0000000000000000",
-            }
-          : query,
-      );
+    "logs-query": ({ project, ...query }) => {
+      if (query.scope !== "current") return logs.query(query);
+      // A stored ID names any known project, loaded or not; an instance ID a loaded one.
+      const snapshot = controller.snapshot();
+      const directory =
+        project === undefined
+          ? undefined
+          : (snapshot.knownProjects?.find((entry) => entry.id === project)?.path ??
+            loadedProjects(snapshot)?.find((entry) => entry.id === project)?.path);
+      if (project !== undefined && directory === undefined)
+        throw new Error("This project instance is no longer open");
+      return logs.query({
+        ...query,
+        projectId: directory ? logProjectId(directory) : "0000000000000000",
+      });
     },
     "logs-detail": ({ id }) => logs.detail(id),
     "logs-clear": async () => {
@@ -218,7 +224,8 @@ export function applicationOperations(
       const summary = controller.snapshot(true, true);
       return runDeltas ? runDeltas.readSummary(summary) : summary;
     },
-    "detail-subscribe": (request) => {
+    "detail-subscribe": async (request) => {
+      await controller.loadDetailProject(request);
       controller.subscribeDetails(request, (frame) => emit("detail", frame));
     },
     "detail-read": (request) => {
@@ -246,15 +253,16 @@ export function applicationOperations(
       if (!controller.connected) throw new Error("Connect to a database first");
       const picked = await interactions.pickFolder();
       controller.assertDatabaseRequest(epoch);
-      if (!picked) return false;
+      if (!picked) return null;
       if (picked.disableAutoApprove) await controller.providers.disableAutoApproval();
-      await controller.open(picked.path, epoch);
+      const projectId = await controller.open(picked.path, epoch);
       interactions.rememberFolderParent(picked.path);
-      return true;
+      return projectId;
     },
     project: async ({ request: path, databaseEpoch }) => {
-      await controller.openProject(path, databaseEpoch);
+      const projectId = await controller.openProject(path, databaseEpoch);
       interactions.rememberFolderParent(path);
+      return projectId;
     },
     "project-action": (action) => controller.projectAction(action),
     "project-remove": ({ request: path, databaseEpoch }) =>
@@ -352,7 +360,7 @@ export function applicationOperations(
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
 
-    start: (request) => controller.runs.start(request),
+    start: (request) => controller.startRuns(request),
     "configuration-save": ({ request, databaseEpoch }) =>
       controller.library.saveConfiguration(request, databaseEpoch),
     "configuration-delete": ({ request: id, databaseEpoch }) =>
@@ -392,7 +400,6 @@ export function applicationOperations(
     "relay-history": (value) => controller.readRelayHistory(value),
     "relay-review": (value) => controller.relayReview(value),
     "task-action": (action) => controller.reviewing.taskAction(action),
-    "chat-changes": (action) => controller.changes.chatChanges(action),
     "review-action": (action) => controller.reviewing.reviewAction(action),
     "review-read": (request) => controller.reviewing.readReview(request),
     "review-capture": (request) => controller.reviewing.captureReview(request),
