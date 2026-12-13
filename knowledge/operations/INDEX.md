@@ -9,7 +9,7 @@ Operational runbooks, installation, distribution, updates, and recovery. Generat
 | Section | Docs |
 | --- | ---: |
 | [Distribution](distribution/INDEX.md) | 4 |
-| [Getting Started](getting-started/INDEX.md) | 3 |
+| [Getting Started](getting-started/INDEX.md) | 4 |
 | [Runbooks](runbooks/INDEX.md) | 8 |
 
 ## Documents

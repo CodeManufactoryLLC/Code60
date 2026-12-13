@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12",
+  "generatedAt": "2026-12-13",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -1023,11 +1023,11 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Connect and manage coding-agent providers, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.",
-      "updated": "2026-12-10",
+      "summary": "Connect a first coding-agent provider, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.",
+      "updated": "2026-12-13",
       "path": "knowledge/operations/getting-started/first-provider-and-project.md",
-      "lines": 92,
-      "bytes": 5949,
+      "lines": 71,
+      "bytes": 3905,
       "code_refs": [
         "src/renderer/providers-page.tsx",
         "src/application/provider-setup-policy.ts",
@@ -1036,7 +1036,7 @@
       ],
       "related": [
         "KB-OPS-019",
-        "KB-REF-019",
+        "KB-OPS-023",
         "KB-REF-010"
       ],
       "tags": [
@@ -1105,6 +1105,38 @@
         "runbook",
         "maintenance",
         "upkeep"
+      ]
+    },
+    {
+      "id": "KB-OPS-023",
+      "title": "Agent Providers",
+      "domain": "operations",
+      "kind": "runbook",
+      "status": "active",
+      "summary": "Connect and sign in to each catalog coding-agent provider, see where its credentials live, manage or switch providers, and learn what stays outside Code60.",
+      "updated": "2026-12-13",
+      "path": "knowledge/operations/getting-started/agent-providers.md",
+      "lines": 119,
+      "bytes": 8665,
+      "code_refs": [
+        "src/application/provider-catalog.ts",
+        "src/application/provider-setup-policy.ts",
+        "src/application/provider-artifacts.ts",
+        "src/application/code60-provider.ts",
+        "src/application/codex-provider.ts",
+        "src/contracts/provider-login.ts",
+        "src/renderer/providers-page.tsx"
+      ],
+      "related": [
+        "KB-OPS-020",
+        "KB-REF-006",
+        "KB-REF-018",
+        "KB-REF-019"
+      ],
+      "tags": [
+        "getting-started",
+        "providers",
+        "authentication"
       ]
     },
     {
@@ -1541,16 +1573,17 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.",
-      "updated": "2026-12-04",
+      "updated": "2026-12-13",
       "path": "knowledge/reference/faq/provider-support.md",
-      "lines": 69,
-      "bytes": 5162,
+      "lines": 62,
+      "bytes": 4201,
       "code_refs": [
         "src/application/provider-catalog.ts",
         "src/application/code60-provider.ts",
         "src/application/provider-setup-policy.ts"
       ],
       "related": [
+        "KB-OPS-023",
         "KB-REF-019",
         "KB-REF-006"
       ],
@@ -1566,11 +1599,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Per-provider ACP authentication steps and credential boundaries for Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.",
-      "updated": "2026-12-05",
+      "summary": "Short answers on how Code60 signs in to Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor, linking to the Agent Providers guide.",
+      "updated": "2026-12-13",
       "path": "knowledge/reference/faq/provider-authentication.md",
-      "lines": 130,
-      "bytes": 9134,
+      "lines": 111,
+      "bytes": 5099,
       "code_refs": [
         "src/application/provider-catalog.ts",
         "src/application/code60-provider.ts",
@@ -1579,6 +1612,7 @@
         "src/application/codex-provider.ts"
       ],
       "related": [
+        "KB-OPS-023",
         "KB-REF-018",
         "KB-REF-012"
       ],

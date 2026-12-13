@@ -257,9 +257,13 @@ describe("FAQ freshness", () => {
   it("keeps built-in Agent Providers synchronized with the provider catalog", () => {
     const providerSupport = stripFrontmatter(readDoc(`${FAQ_DIR}/provider-support.md`));
     const providerAuth = stripFrontmatter(readDoc(`${FAQ_DIR}/provider-authentication.md`));
+    const providerGuide = stripFrontmatter(
+      readDoc("knowledge/operations/getting-started/agent-providers.md"),
+    );
     for (const provider of PROVIDERS) {
       expect(providerSupport).toContain(provider.name);
       expect(providerAuth).toContain(`## ${provider.name}`);
+      expect(providerGuide).toContain(`| **${provider.name}** |`);
     }
   });
 
