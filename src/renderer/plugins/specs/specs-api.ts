@@ -1,11 +1,15 @@
 import type {
+  AddSpecContext,
   ApplicationClient,
   ApproveSpecStep,
   LinkSpecRun,
+  RefreshSpecContext,
+  RemoveSpecContext,
   Spec,
   SpecIdentity,
   SpecList,
   SpecRequest,
+  UpdateSpecContext,
   WebLink,
   WorkflowRead,
 } from "../../../bridge/index.js";
@@ -17,6 +21,11 @@ export interface SpecsApi {
   approve(request: ApproveSpecStep): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
+  /** The person's context on a spec: notes, project files and links. */
+  addContext(request: AddSpecContext): Promise<Spec>;
+  updateContext(request: UpdateSpecContext): Promise<Spec>;
+  refreshContext(request: RefreshSpecContext): Promise<Spec>;
+  removeContext(request: RemoveSpecContext): Promise<Spec>;
   /** Asks for confirmation; null when declined. */
   delete(request: SpecRequest): Promise<{ deleted: true } | null>;
   openWebLink(request: WebLink): Promise<boolean>;
@@ -37,6 +46,10 @@ export function specsApi(
       get: (request) => client.pluginCall("specs", "get", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),
+      addContext: (request) => client.pluginCall("specs", "addContext", request),
+      updateContext: (request) => client.pluginCall("specs", "updateContext", request),
+      refreshContext: (request) => client.pluginCall("specs", "refreshContext", request),
+      removeContext: (request) => client.pluginCall("specs", "removeContext", request),
       delete: (request) => client.pluginCall("specs", "delete", request),
       openWebLink: (request) => client.openWebLink(request),
       readWorkflow: (id) => client.workflow({ action: "read", id }) as Promise<WorkflowRead>,
