@@ -708,8 +708,6 @@ describe("Factory settings dialog", () => {
     expect(items.map((node) => (node.props.stage as { name: string }).name)).toEqual(
       stages.map((stage) => stage.name),
     );
-    // Numbered in pipeline order, from 1.
-    expect(items.map((node) => node.props.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     // Arrows lead down the pipeline, between six stages, and across to Needs attention from
     // Building, In review and Deploying; Needs attention sits beside those three.
     const arrows = (kind: string) =>
@@ -727,33 +725,47 @@ describe("Factory settings dialog", () => {
           "factory-attention",
     );
     expect(attention?.props.style).toEqual({ "--flow-row": "5 / 10", "--flow-column": 3 });
-    // A spec in progress opens in the spec editor.
+    // The heading is the stage's name alone; each spec is a collapsed row showing its title.
     const writing = vi.fn();
     const inProgress = elements(
-      FactoryStageCard({ stage: stages[0] as FactoryStage, number: 1, onOpenSpec: writing }),
+      FactoryStageCard({ stage: stages[0] as FactoryStage, onOpenSpec: writing }),
     );
     expect(inProgress[0]?.props).toMatchObject({ "aria-labelledby": "factory-stage-drafting" });
-    expect(inProgress.find((node) => node.type === "h3")?.props.children).toBe("1. Drafting Spec");
+    expect(inProgress.find((node) => node.type === "h3")?.props.children).toBe("Drafting Spec");
     expect(inProgress.some((node) => text(node) === "2 specs")).toBe(true);
-    click(button(inProgress, "Task 6"));
-    expect(writing).toHaveBeenCalledWith(task(6, "").specId);
-    // A card lists its specs, with their pull request and note; an empty one says so.
-    const onOpenSpec = vi.fn();
-    const review = elements(
-      FactoryStageCard({ stage: stages[3] as FactoryStage, number: 4, onOpenSpec }),
-    );
-    expect(review.find((node) => node.type === "h3")?.props.children).toBe("4. In review");
-    expect(review.some((node) => text(node) === "1 spec")).toBe(true);
-    expect(review.some((node) => text(node).includes("Pull request #12"))).toBe(true);
-    expect(review.some((node) => text(node) === "Reviewer asked for tests.")).toBe(true);
-    click(button(review, "Task 3"));
-    expect(onOpenSpec).toHaveBeenCalledWith(task(3, "").specId);
-    const empty = elements(FactoryStageCard({ stage: stages[2] as FactoryStage, number: 3 }));
-    expect(empty.some((node) => text(node) === "0 specs")).toBe(true);
-    expect(empty.some((node) => text(node) === "No specs in this stage.")).toBe(true);
-    // Without the Specs plugin a spec is plain text.
+    const rows = inProgress.filter((node) => node.type === "details");
+    expect(rows.map((node) => node.props.open)).toEqual([undefined, undefined]);
+    expect(inProgress.filter((node) => node.type === "summary").map(text)).toEqual([
+      "Task 7",
+      "Task 6",
+    ]);
+    // Opened, a row says what the spec waits for and opens it in the spec editor.
+    const second = elements(rows[1]?.props.children);
     expect(
-      button(elements(FactoryStageCard({ stage: stages[3] as FactoryStage, number: 4 })), "Task 3"),
+      second.some((node) => text(node) === "Its steps are still being written or approved."),
+    ).toBe(true);
+    click(button(second, "Open in spec editor"));
+    expect(writing).toHaveBeenCalledWith(task(6, "").specId);
+    // A row shows the spec's pull request and the Factory's note.
+    const onOpenSpec = vi.fn();
+    const review = elements(FactoryStageCard({ stage: stages[3] as FactoryStage, onOpenSpec }));
+    expect(review.find((node) => node.type === "h3")?.props.children).toBe("In review");
+    expect(review.some((node) => text(node) === "1 spec")).toBe(true);
+    expect(review.some((node) => text(node) === "Pull request #12")).toBe(true);
+    expect(review.some((node) => text(node) === "Reviewer asked for tests.")).toBe(true);
+    click(button(review, "Open in spec editor"));
+    expect(onOpenSpec).toHaveBeenCalledWith(task(3, "").specId);
+    // An empty stage shows only its heading and count.
+    const empty = elements(FactoryStageCard({ stage: stages[2] as FactoryStage }));
+    expect(empty.some((node) => text(node) === "0 specs")).toBe(true);
+    expect(empty.some((node) => node.type === "ul")).toBe(false);
+    expect(empty.some((node) => text(node) === "No specs in this stage.")).toBe(false);
+    // Without the Specs plugin a row cannot open the spec.
+    expect(
+      button(
+        elements(FactoryStageCard({ stage: stages[3] as FactoryStage })),
+        "Open in spec editor",
+      ),
     ).toBeUndefined();
     // Still reading, or a read that failed.
     const reading = elements(

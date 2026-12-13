@@ -97,7 +97,7 @@ $chat-width: min(30rem, 45vw);
   .factory-stage-specs {
     display: flex;
     flex-direction: column;
-    gap: space.$spacing-03;
+    gap: space.$spacing-02;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -107,10 +107,6 @@ $chat-width: min(30rem, 45vw);
   .factory-stage-spec-note {
     @include type.type-style('label-01');
     color: var(--cds-text-secondary);
-  }
-
-  .factory-stage-spec-note {
-    margin: space.$spacing-02 0 0;
   }
 
   // A Factory's stages as a flowchart: the pipeline runs down the first column, and Needs attention
@@ -197,13 +193,62 @@ $chat-width: min(30rem, 45vw);
     &[data-stage='factory-attention'] {
       border-block-start-color: var(--cds-support-error);
     }
+  }
 
-    .empty {
+  // A spec in a stage card: a rounded row on its own background, showing only its title until
+  // it is opened. The app's own plus and minus mark the end of the row.
+  .factory-spec-row {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: var(--cds-layer-02);
+
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 10px;
+      cursor: pointer;
+      list-style: none;
+      --icon-size: 1rem;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &:hover {
+        background: var(--cds-layer-hover-02);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  .factory-spec-row-title {
+    @include type.type-style('body-compact-01');
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .factory-spec-row-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-04 space.$spacing-04;
+
+    p {
       margin: 0;
     }
   }
 
-  // The numbered name is larger than body text, in the theme's accent.
+  // The stage's name is larger than body text, in the theme's accent.
   .factory-stage-header {
     display: flex;
     flex-wrap: wrap;
@@ -241,17 +286,30 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
-  // The open Factory sits on subtle grid paper; the page and its tabs let it show through.
-  .page-panel:has(.factory-detail) {
+  // An open Factory sits on subtle grid paper across the whole workspace, which is its one
+  // scroll: the page grows with its stages instead of scrolling in a box of its own.
+  .app[data-product-screen] .product-page-grid:has(> .page-panel:not([hidden]) .factory-detail) {
     --factory-grid: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
+    grid-template-rows: auto;
+    overflow-y: auto;
     background-color: var(--cds-background);
     background-image:
       linear-gradient(to right, var(--factory-grid) 1px, transparent 1px),
       linear-gradient(to bottom, var(--factory-grid) 1px, transparent 1px);
     background-size: 1.5rem 1.5rem;
+    background-attachment: local;
+
+    > .page-panel:not([hidden]) {
+      height: auto;
+      min-block-size: 100%;
+      overflow: visible;
+      background: transparent;
+    }
   }
 
   .factory-detail {
+    flex: 1 0 auto;
+    min-block-size: auto;
     background: transparent;
   }
 

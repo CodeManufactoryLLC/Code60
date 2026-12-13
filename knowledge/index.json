@@ -2091,7 +2091,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 7698,
+      "bytes": 7831,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

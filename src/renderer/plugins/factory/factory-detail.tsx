@@ -50,17 +50,14 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
 }
 
 /**
- * One stage as a card of the flowchart: its number in the pipeline and name as a heading, how
- * many specs it holds, and each spec, which opens in the spec editor.
+ * One stage as a card of the flowchart: its name as a heading, how many specs it holds, and a
+ * collapsed row for each spec, showing only its title until it is opened.
  */
 export function FactoryStageCard({
   stage,
-  number,
   onOpenSpec,
 }: {
   stage: FactoryStage;
-  /** The stage's place in the pipeline, from 1. */
-  number: number;
   onOpenSpec?: ((specId: string) => void) | undefined;
 }) {
   const heading = `factory-stage-${stage.id}`;
@@ -68,24 +65,29 @@ export function FactoryStageCard({
   return (
     <section className="factory-stage" data-stage={stage.id} aria-labelledby={heading}>
       <header className="factory-stage-header">
-        <h3 id={heading}>{`${number}. ${stage.name}`}</h3>
+        <h3 id={heading}>{stage.name}</h3>
         <span className="factory-stage-count">{count === 1 ? "1 spec" : `${count} specs`}</span>
       </header>
-      {count === 0 ? (
-        <p className="empty">No specs in this stage.</p>
-      ) : (
+      {count > 0 && (
         <ul className="factory-stage-specs" aria-label={`Specs in ${stage.name}`}>
           {stage.specs.map((spec) => (
             <li key={spec.taskId}>
-              {onOpenSpec ? (
-                <AppButton onClick={() => onOpenSpec(spec.specId)}>{spec.name}</AppButton>
-              ) : (
-                <span className="factory-stage-spec-name">{spec.name}</span>
-              )}
-              {spec.pull !== undefined && (
-                <span className="factory-stage-spec-meta"> · Pull request #{spec.pull}</span>
-              )}
-              {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
+              <details className="factory-spec-row">
+                <summary>
+                  <span className="factory-spec-row-title">{spec.name}</span>
+                </summary>
+                <div className="factory-spec-row-body">
+                  {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
+                  {spec.pull !== undefined && (
+                    <p className="factory-stage-spec-meta">Pull request #{spec.pull}</p>
+                  )}
+                  {onOpenSpec && (
+                    <AppButton onClick={() => onOpenSpec(spec.specId)}>
+                      Open in spec editor
+                    </AppButton>
+                  )}
+                </div>
+              </details>
             </li>
           ))}
         </ul>
@@ -123,7 +125,7 @@ export function FactoryFlow({
   const main = stages.filter((stage) => FLOW_PLACES[stage.id].column === 1);
   return (
     <div className="factory-flow">
-      {stages.map((stage, index) => {
+      {stages.map((stage) => {
         const place = FLOW_PLACES[stage.id];
         return (
           <div
@@ -131,7 +133,7 @@ export function FactoryFlow({
             className="factory-flow-cell"
             style={{ "--flow-row": place.row, "--flow-column": place.column } as CSSProperties}
           >
-            <FactoryStageCard stage={stage} number={index + 1} onOpenSpec={onOpenSpec} />
+            <FactoryStageCard stage={stage} onOpenSpec={onOpenSpec} />
           </div>
         );
       })}
@@ -190,10 +192,7 @@ export function FactoryDetail({
       ? factoryStages(tasks.tasks, factory.factory)
       : undefined;
   return (
-    <main
-      className="specs-page specs-page--scroll factory-page factory-detail"
-      aria-label={`${card.name} Factory`}
-    >
+    <main className="specs-page factory-page factory-detail" aria-label={`${card.name} Factory`}>
       <div className="specs-main">
         <PageTitle page="factory">{card.name}</PageTitle>
         {factory.state === "ready" && (

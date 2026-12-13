@@ -175,8 +175,8 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
 
-    // The card opens the Factory's page, named for it, on the Specs tab: a flowchart with a
-    // numbered card for each stage, from Drafting Spec to Done.
+    // The card opens the Factory's page, named for it, on the Specs tab: a flowchart with a card
+    // for each stage, from Drafting Spec to Done. An empty stage shows only its name and count.
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
     await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
@@ -189,7 +189,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       "aria-selected",
       "true",
     );
-    for (const [index, stage] of [
+    for (const stage of [
       "Drafting Spec",
       "Queued",
       "Building",
@@ -197,11 +197,10 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       "Deploying",
       "Needs attention",
       "Done",
-    ].entries())
-      await expect(
-        detail.getByRole("region", { name: `${index + 1}. ${stage}`, exact: true }),
-      ).toContainText("0 specs");
-    await expect(detail.getByText("No specs in this stage.")).toHaveCount(7);
+    ])
+      await expect(detail.getByRole("region", { name: stage, exact: true })).toHaveText(
+        `${stage}0 specs`,
+      );
     await page.screenshot({
       path: test.info().outputPath("factory-detail-specs.png"),
       fullPage: true,
@@ -244,12 +243,18 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const inProgress = page
       .getByRole("main", { name: "factory-one Factory", exact: true })
-      .getByRole("region", { name: "1. Drafting Spec", exact: true });
+      .getByRole("region", { name: "Drafting Spec", exact: true });
     await expect(inProgress).toContainText("1 spec");
-    await expect(
-      inProgress.getByText("Its steps are still being written or approved."),
-    ).toBeVisible();
-    await inProgress.getByRole("button", { name: "Export orders", exact: true }).click();
+    // The spec is a collapsed row with only its title; opening it shows what it waits for.
+    const note = inProgress.getByText("Its steps are still being written or approved.");
+    await expect(note).toBeHidden();
+    await inProgress.getByText("Export orders", { exact: true }).click();
+    await expect(note).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath("factory-detail-spec-row.png"),
+      fullPage: true,
+    });
+    await inProgress.getByRole("button", { name: "Open in spec editor", exact: true }).click();
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
