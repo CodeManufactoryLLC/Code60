@@ -51,7 +51,6 @@ import { staticChildren } from "./navigation-tree.js";
 import { NotificationSettingsSection } from "./notification-settings.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
-import { usePageTransition } from "./page-transition.js";
 import { PAGE_VERSION } from "./page-version.js";
 import {
   ALL_PROJECTS,
@@ -120,15 +119,6 @@ export function AppPages(props: AppPagesProps) {
     onDraftWorkflow,
   } = props;
   const snapshot = state?.snapshot;
-  usePageTransition(
-    tabs.active,
-    tabs.active === "settings"
-      ? settingsSection
-      : tabs.active === "chat"
-        ? (props.workerId ?? (snapshot && conversationId(snapshot.chat)))
-        : undefined,
-    !splash,
-  );
   const titleNavigation = useMemo(
     () => ({
       selectionPending: navigation.projectPending || navigation.conversationPending,
