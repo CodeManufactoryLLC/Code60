@@ -1,5 +1,6 @@
 import {
   type AllFactories,
+  FACTORY_CHECK_MS,
   FACTORY_LIMITS,
   FACTORY_STATUSES,
   type Factory,
@@ -193,15 +194,16 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
 
 /**
  * When the Factory next pulls the first queued task, as the backend decides it: only while it is
- * on and its project is open, never while a build or its review runs, and not before the person's
- * minutes between builds have passed since the last one started. Otherwise at its next check.
+ * on and its project is open, never while a build or its review runs, and at its first check once
+ * the person's minutes between builds have passed since the last build started. `from` is the
+ * earliest time it may pull (0 when it never built), and `checkedAt` its last check, if any since
+ * Code60 started.
  */
 export type FactoryNextPull =
   | { kind: "off" }
   | { kind: "closed" }
   | { kind: "busy" }
-  | { kind: "due" }
-  | { kind: "at"; at: number };
+  | { kind: "waiting"; from: number; checkedAt?: number | undefined };
 
 export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPull {
   if (!factory.enabled) return { kind: "off" };
@@ -213,9 +215,26 @@ export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPul
   )
     return { kind: "busy" };
   const last = factory.lastStartedAt ? Date.parse(factory.lastStartedAt) : Number.NaN;
-  return Number.isNaN(last)
-    ? { kind: "due" }
-    : { kind: "at", at: last + factory.settings.everyMinutes * 60_000 };
+  const checked = factory.checkedAt ? Date.parse(factory.checkedAt) : Number.NaN;
+  return {
+    kind: "waiting",
+    from: Number.isNaN(last) ? 0 : last + factory.settings.everyMinutes * 60_000,
+    ...(Number.isNaN(checked) ? {} : { checkedAt: checked }),
+  };
+}
+
+/**
+ * The time of the Factory's next pull at `now`: its first check from `from` on. Before its first
+ * check since Code60 started, only the end of the wait between builds is known.
+ */
+function nextPullAt(
+  next: Extract<FactoryNextPull, { kind: "waiting" }>,
+  now: number,
+): number | undefined {
+  const earliest = Math.max(next.from, now);
+  if (next.checkedAt === undefined) return next.from > now ? next.from : undefined;
+  const checks = Math.max(0, Math.ceil((earliest - next.checkedAt) / FACTORY_CHECK_MS));
+  return next.checkedAt + checks * FACTORY_CHECK_MS;
 }
 
 /** A countdown as h:mm:ss, or m:ss under an hour; never below 0:00. */
@@ -229,14 +248,14 @@ export function countdown(milliseconds: number): string {
     : `${minutes}:${seconds}`;
 }
 
-/** The line the detail page shows for the next pull at `now`; none once the pull is due. */
+/** The line the detail page shows for the next pull at `now`; none until its time is known. */
 export function nextPullText(next: FactoryNextPull, now: number): string | undefined {
   if (next.kind === "off") return "The Factory is off, so it pulls nothing from its queue.";
   if (next.kind === "closed") return "Open this project for the Factory to pull from its queue.";
   if (next.kind === "busy")
     return "The next pull waits until the current build and its review finish.";
-  if (next.kind === "due" || next.at <= now) return undefined;
-  return `Next pull in ${countdown(next.at - now)}.`;
+  const at = nextPullAt(next, now);
+  return at === undefined ? undefined : `Next pull in ${countdown(at - now)}.`;
 }
 
 /** One project's Factory, as its card on the page shows it. */

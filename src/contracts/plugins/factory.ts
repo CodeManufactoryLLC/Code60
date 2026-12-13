@@ -246,6 +246,9 @@ export const factoryItemSchema = z.strictObject({
 });
 export type FactoryItem = z.infer<typeof factoryItemSchema>;
 
+/** How often the Factory checks every open project's queue, in milliseconds. */
+export const FACTORY_CHECK_MS = 30_000;
+
 /** One project's Factory. `revision` is 0 until the Factory is first saved. */
 export const factorySchema = z.strictObject({
   enabled: z.boolean(),
@@ -253,6 +256,8 @@ export const factorySchema = z.strictObject({
   settings: factorySettingsSchema,
   /** When the Factory last started a build. */
   lastStartedAt: z.string().max(40).optional(),
+  /** When the Factory last checked its queues, since Code60 started; not saved. */
+  checkedAt: z.string().max(40).optional(),
   items: z.array(factoryItemSchema).max(PROJECT_TASK_LIMIT),
 });
 export type Factory = z.infer<typeof factorySchema>;
@@ -297,7 +302,7 @@ export const FACTORY_PLUGIN = {
     purpose:
       "Build a project's approved specs unattended. When every step of a spec is approved, Add To Factory Queue on the Specs page or the Projects list puts its task at the end of the queue. On its schedule the Factory builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
-      "On by default (Settings → Plugins → Factory hides it); Sidebar → Apps → Factory; a card for each project's Factory shows a green check while it is on and how many tasks are queued, building, in review, deploying or need attention; New Factory sets one up in four steps (Project, Build, Review, Merge) and turns it on; a card opens that Factory's page, titled with its name: a timer counts down to its next pull from the queue while it waits out its minutes between builds, or says why it pulls nothing (off, project closed, build or review still running), and shows nothing once a pull is due; leaving the page closes it, so it opens on the cards again; the Specs tab lists each numbered stage (Drafting Spec for specs being written or approved but not queued, then Queued, Building, In review, Deploying, Needs attention, Done) as an accordion of the specs in it, each opening in the spec editor on the Specs page, and the Settings tab holds its Factory switch and settings; a card's gear opens the Settings tab; Help sits below the cards; Specs → Plan tab → Add To Factory Queue; Sidebar → Projects → a Ready task's Actions → Add To Factory Queue; Back to Ready takes a task out of the queue or stops its build",
+      "On by default (Settings → Plugins → Factory hides it); Sidebar → Apps → Factory; a card for each project's Factory shows a green check while it is on and how many tasks are queued, building, in review, deploying or need attention; New Factory sets one up in four steps (Project, Build, Review, Merge) and turns it on; a card opens that Factory's page, titled with its name: a timer counts down to its next pull from the queue (the first of its checks, every 30 seconds, after its minutes between builds), or says why it pulls nothing (off, project closed, build or review still running); leaving the page closes it, so it opens on the cards again; the Specs tab lists each numbered stage (Drafting Spec for specs being written or approved but not queued, then Queued, Building, In review, Deploying, Needs attention, Done) as an accordion of the specs in it, each opening in the spec editor on the Specs page, and the Settings tab holds its Factory switch and settings; a card's gear opens the Settings tab; Help sits below the cards; Specs → Plan tab → Add To Factory Queue; Sidebar → Projects → a Ready task's Actions → Add To Factory Queue; Back to Ready takes a task out of the queue or stops its build",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:

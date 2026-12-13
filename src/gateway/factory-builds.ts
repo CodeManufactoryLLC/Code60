@@ -7,6 +7,7 @@ import {
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 import {
+  FACTORY_CHECK_MS,
   FACTORY_REVIEW_DIFF_LIMIT,
   type GithubChecks,
   type GithubFactoryPullState,
@@ -165,13 +166,13 @@ export function factoryBuilds(
   };
 }
 
-/** How often the gateway gives each Factory a step. A Factory's own schedule decides starts. */
-const FACTORY_TICK_MS = 30_000;
-
-/** Ticks until stopped. A tick that fails is tried again at the next one. */
+/**
+ * Ticks every `FACTORY_CHECK_MS` until stopped; a Factory's own schedule decides starts. A tick that
+ * fails is tried again at the next one.
+ */
 export function startFactoryLoop(
   tick: () => Promise<void>,
-  intervalMs: number = FACTORY_TICK_MS,
+  intervalMs: number = FACTORY_CHECK_MS,
 ): () => void {
   const timer = setInterval(() => {
     void tick().catch(() => {});

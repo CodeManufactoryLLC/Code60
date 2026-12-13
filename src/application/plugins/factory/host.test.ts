@@ -525,6 +525,17 @@ async function building(saved?: Partial<FactorySettings>) {
 }
 
 describe("Factory tick", () => {
+  it("records each check, so the page can count down to the next pull", async () => {
+    const { tick, factory } = await building({});
+    expect((await factory()).checkedAt).toBeUndefined();
+    await tick();
+    const first = (await factory()).checkedAt;
+    expect(first).toEqual(expect.any(String));
+    // Every check counts, even one that finds nothing to do.
+    await tick([]);
+    expect(Date.parse((await factory()).checkedAt ?? "")).toBeGreaterThan(Date.parse(first ?? ""));
+  });
+
   it("builds the first queued task from the Factory's own saved state, one at a time", async () => {
     const { builds, started, queue, tick, item, finish, statusOf, wait } = await building({
       checkCommand: "npm run check",

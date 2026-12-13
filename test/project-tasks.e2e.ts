@@ -180,8 +180,10 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
     await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
-    // It has never built, so its next pull is due and there is no countdown, and no link back.
-    await expect(detail.getByRole("timer")).toHaveCount(0);
+    // It has never built, so once the Factory has checked its queues it pulls at the next check,
+    // at most 30 seconds away. There is no link back.
+    const timer = detail.getByRole("timer");
+    if (await timer.count()) await expect(timer).toHaveText(/^Next pull in 0:([0-2]\d|30)\.$/);
     await expect(detail.getByRole("button", { name: "Factories", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("tab", { name: "Specs", exact: true })).toHaveAttribute(
       "aria-selected",

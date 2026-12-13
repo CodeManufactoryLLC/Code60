@@ -88,6 +88,8 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
  */
 export class HostFactory {
   private ticking = false;
+  /** When the loop last checked the queues, for the page's countdown to the next pull. */
+  private checkedAt: string | undefined;
   /** The database epoch the running tick was given; its writes fail when the database changed. */
   private epoch: number | undefined;
 
@@ -197,7 +199,9 @@ export class HostFactory {
    */
   async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
-    if (!builds || this.ticking) return;
+    if (!builds) return;
+    this.checkedAt = this.ports.now();
+    if (this.ticking) return;
     this.ticking = true;
     this.epoch = epoch;
     try {
@@ -1065,6 +1069,7 @@ export class HostFactory {
     );
     return {
       ...factory.state(project),
+      ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       items: factory.items(project).map((item) => {
         const taskName = names.get(item.taskId);
         return taskName === undefined ? item : { ...item, taskName };

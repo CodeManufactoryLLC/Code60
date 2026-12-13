@@ -1,7 +1,7 @@
 import { IconButton, Tag, Tile } from "@carbon/react";
 import { useEffect, useState } from "react";
 import type { AllFactories, FactorySettings, Snapshot } from "../../../bridge/index.js";
-import { loadedProjects, recentProjects } from "../../../bridge/index.js";
+import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
 import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
@@ -164,8 +164,11 @@ export function FactoryPage({
     setDetail({ cardId: card.id, tab });
   const openCard = detail && cards.find((card) => card.id === detail.cardId);
   const detailTarget = openCard ? identity(openCard.id) : undefined;
+  // Raised to read the open Factory again when it had not checked its queues yet, so the
+  // countdown to its next pull can start.
+  const [recheck, setRecheck] = useState(0);
   // The open Factory and its tasks, read again whenever the Factory or a task changes.
-  const detailKey = detailTarget && `${detailTarget.projectId}:${listKey}`;
+  const detailKey = detailTarget && `${detailTarget.projectId}:${listKey}:${recheck}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: detailKey names every input of the read.
   useEffect(() => {
     if (!detailTarget) return;
@@ -191,6 +194,16 @@ export function FactoryPage({
       live = false;
     };
   }, [detailKey]);
+  // A Factory that is on but has not checked its queues since Code60 started has one within a
+  // check's time: read it again then.
+  const unchecked =
+    factoryRead.state === "ready" && factoryRead.factory.enabled && !factoryRead.factory.checkedAt;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each read again waits for one more check.
+  useEffect(() => {
+    if (!unchecked) return;
+    const timer = setTimeout(() => setRecheck((count) => count + 1), FACTORY_CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [unchecked, recheck]);
   // Leaving the page closes the Factory, so the page opens on the cards again.
   useEffect(() => {
     if (active) return;

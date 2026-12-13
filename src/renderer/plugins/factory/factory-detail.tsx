@@ -27,12 +27,12 @@ export type FactoryTasksRead =
 
 /**
  * When the Factory next pulls from its queue, counting down each second while it waits for its
- * minutes between builds, and nothing once the pull is due. `now` is for tests; the page reads the
+ * minutes between builds and then for its next check. `now` is for tests; the page reads the
  * clock.
  */
 export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now?: number }) {
   const [clock, setClock] = useState(() => Date.now());
-  const counting = next.kind === "at" && now === undefined;
+  const counting = next.kind === "waiting" && now === undefined;
   useEffect(() => {
     if (!counting) return;
     setClock(Date.now());

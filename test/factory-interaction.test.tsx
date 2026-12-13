@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllFactories,
+  FACTORY_CHECK_MS,
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
   type FactorySettings,
@@ -295,6 +296,34 @@ describe("Factory page", () => {
     // A spec opens on the Specs page in this Factory's project.
     page.detail()?.onOpenSpec?.("spec-1");
     expect(page.onOpenSpec).toHaveBeenCalledWith(projectId, "spec-1");
+  });
+
+  it("reads a Factory again after one check while it has not checked its queues", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const checked = { ...on, checkedAt: "2026-12-13T10:00:00.000Z" };
+      const get = vi.fn(async (): Promise<Factory> => on);
+      const page = setup({ get });
+      await page.load();
+      await page.openCard(projectId, "onOpen");
+      expect(page.detail()?.factory).toEqual({ state: "ready", factory: on });
+      const reads = get.mock.calls.length;
+      get.mockResolvedValue(checked);
+      const wait = async () => {
+        vi.advanceTimersByTime(FACTORY_CHECK_MS);
+        page.render();
+        await settle();
+        page.render();
+      };
+      await wait();
+      expect(get).toHaveBeenCalledTimes(reads + 1);
+      expect(page.detail()?.factory).toEqual({ state: "ready", factory: checked });
+      // Once it has checked, the countdown runs on its own.
+      await wait();
+      expect(get).toHaveBeenCalledTimes(reads + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says why a Factory's tasks could not be read", async () => {
@@ -726,16 +755,26 @@ describe("Factory next pull", () => {
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
 
-  it("counts down from the last build by the minutes between builds", () => {
-    const next = factoryNextPull({ ...on, lastStartedAt: started }, true);
-    expect(next).toEqual({ kind: "at", at: at + 15 * 60_000 });
-    expect(nextPullText(next, at + 60_000)).toBe("Next pull in 14:00.");
-    expect(nextPullText(next, at + 15 * 60_000 - 1_500)).toBe("Next pull in 0:02.");
-    // Once the time has come, or for a Factory that never built, there is nothing to count down.
-    expect(nextPullText(next, at + 15 * 60_000)).toBeUndefined();
-    const fresh = factoryNextPull(on, true);
-    expect(fresh).toEqual({ kind: "due" });
-    expect(nextPullText(fresh, at)).toBeUndefined();
+  it("counts down to the first check after the minutes between builds", () => {
+    // Checked 10 s after the build started, then every 30 s: the first check after 15 minutes is
+    // at 15:10.
+    const checkedAt = new Date(at + 10_000).toISOString();
+    const next = factoryNextPull({ ...on, lastStartedAt: started, checkedAt }, true);
+    expect(next).toEqual({ kind: "waiting", from: at + 15 * 60_000, checkedAt: at + 10_000 });
+    expect(nextPullText(next, at + 60_000)).toBe("Next pull in 14:10.");
+    // Once the wait is over, it pulls at the next check.
+    expect(nextPullText(next, at + 15 * 60_000 + 5_000)).toBe("Next pull in 0:05.");
+    expect(nextPullText(next, at + 15 * 60_000 + 15_000)).toBe("Next pull in 0:25.");
+    // A Factory that never built pulls at its next check, every 30 seconds.
+    const fresh = factoryNextPull({ ...on, checkedAt: started }, true);
+    expect(fresh).toEqual({ kind: "waiting", from: 0, checkedAt: at });
+    expect(nextPullText(fresh, at + 12_000)).toBe("Next pull in 0:18.");
+    expect(nextPullText(fresh, at + 75_000)).toBe("Next pull in 0:15.");
+    // Before its first check, only the end of the wait is known.
+    const unchecked = factoryNextPull({ ...on, lastStartedAt: started }, true);
+    expect(nextPullText(unchecked, at + 60_000)).toBe("Next pull in 14:00.");
+    expect(nextPullText(unchecked, at + 15 * 60_000)).toBeUndefined();
+    expect(nextPullText(factoryNextPull(on, true), at)).toBeUndefined();
     expect(countdown(2 * 3_600_000 + 5 * 60_000 + 9_000)).toBe("2:05:09");
     expect(countdown(-5)).toBe("0:00");
   });
@@ -757,7 +796,9 @@ describe("Factory next pull", () => {
         kind: "busy",
       });
     // A merge or its checks need no checkout, so they do not hold up the next pull.
-    expect(factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, true).kind).toBe("due");
+    expect(factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, true).kind).toBe(
+      "waiting",
+    );
     expect(nextPullText({ kind: "busy" }, at)).toBe(
       "The next pull waits until the current build and its review finish.",
     );
@@ -768,9 +809,13 @@ describe("Factory next pull", () => {
     const tree = elements(harness().render(() => FactoryNextPullTimer({ next, now: at + 60_000 })));
     expect(tree[0]?.props).toMatchObject({ role: "timer", "aria-live": "off" });
     expect(text(tree[0])).toBe("Next pull in 14:00.");
-    // A pull that is due shows nothing.
+    // A pull whose time is not known yet shows nothing.
     expect(
-      elements(harness().render(() => FactoryNextPullTimer({ next: { kind: "due" }, now: at }))),
+      elements(
+        harness().render(() =>
+          FactoryNextPullTimer({ next: { kind: "waiting", from: 0 }, now: at }),
+        ),
+      ),
     ).toEqual([]);
     const card: FactoryCard = {
       id: projectId,
@@ -793,7 +838,7 @@ describe("Factory next pull", () => {
           onSave: vi.fn(),
         }),
       ).find((node) => node.type === FactoryNextPullTimer)?.props.next;
-    expect(detail(true)).toEqual({ kind: "due" });
+    expect(detail(true)).toEqual({ kind: "waiting", from: 0 });
     expect(detail(false)).toEqual({ kind: "closed" });
   });
 });
