@@ -5,9 +5,10 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-12
+updated: 2026-12-13
 code_refs:
   - src/core/workflow-engine.ts
+  - src/application/workflow-chat-tools.ts
   - src/application/plans.ts
   - src/automation/scheduler.ts
 related:
@@ -22,7 +23,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-12`
+> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-13`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -49,6 +50,16 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 - **Worker-level tracking:** After human acceptance, the orchestrator dispatches separate Code60 workers with task IDs (`planTaskId`) and reports progress with evidence notes and worker IDs.
 - **Provider independence:** Code60 **Plans** work identically across every active **Agent Provider** and open in Chat's right panel with progress and execution time.
 - **Safe persistence:** Code60 stores plan Markdown files under the conversation workspace (`plans/<id>.md`) and reopens the latest plan through **View Plan**. Restarting Code60 keeps the plan document without restoring execution authority.
+
+### Can a project chat create and run Workflows?
+
+Yes, in its own project. Ask the chat to draft a Workflow, and it saves a draft under **Drafts** on the **Workflows** page. The chat can start it, read its progress, steer it, answer its questions, and pause, resume or stop it, as the Workflow player's buttons allow.
+
+- The chat links each Workflow it touched with **Open in Workflows**.
+
+- A Workflow started from a chat uses committed files only and never changes your project folder. You review its result on the **Workflows** page.
+- Permission requests stay with you on the **Workflows** page.
+- Started Workflows can't be edited or deleted. See `MCP.md` for the tools and limits.
 
 ## Scheduled Jobs
 

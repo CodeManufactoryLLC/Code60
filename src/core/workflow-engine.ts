@@ -33,7 +33,9 @@ import {
   renderWorkflowUnattendedDecision,
   WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_VERDICT_REPAIR,
+  type WorkflowActor,
   type WorkflowEvent,
+  type WorkflowOrigin,
   type WorkflowSnapshot,
   workflowStageProblems,
   workflowTaskPlacementShape,
@@ -184,6 +186,8 @@ const verifierReplySchema = z.discriminatedUnion("kind", [
 ]);
 
 type Status = WorkflowSnapshot["status"];
+/** The `actor` field of an event a chat caused; nothing for a change made on the page. */
+const by = (actor: WorkflowActor | undefined) => (actor ? { actor } : {});
 type TaskState = WorkflowSnapshot["tasks"][number]["state"];
 type Accepted = WorkflowSnapshot["accepted"][number];
 type Question = NonNullable<WorkflowSnapshot["decision"]>;
@@ -1218,7 +1222,14 @@ export class WorkflowEngine {
 
   // ----- Public operations -----
 
-  async start(input: WorkflowEnginePlanInput): Promise<WorkflowSnapshot> {
+  /**
+   * Starts a workflow. `origin` is where it came from when that was not the Workflows page; the
+   * first event records it, so the activity says a chat started it (REQ-6.3).
+   */
+  async start(
+    input: WorkflowEnginePlanInput,
+    options: { origin?: WorkflowOrigin } = {},
+  ): Promise<WorkflowSnapshot> {
     if (this.closing) throw new Error("Workflow engine is stopping.");
     const plan = planSchema.parse(input, { jitless: true });
     await this.ready;
@@ -1237,14 +1248,17 @@ export class WorkflowEngine {
     }
     const inFlight = this.starting.get(plan.idempotencyKey);
     if (inFlight) return inFlight;
-    const work = this.begin(normalizedPlan).finally(() => {
+    const work = this.begin(normalizedPlan, options.origin).finally(() => {
       this.starting.delete(plan.idempotencyKey);
     });
     this.starting.set(plan.idempotencyKey, work);
     return work;
   }
 
-  private async begin(plan: WorkflowEnginePlan): Promise<WorkflowSnapshot> {
+  private async begin(
+    plan: WorkflowEnginePlan,
+    origin?: WorkflowOrigin,
+  ): Promise<WorkflowSnapshot> {
     const root = plan.repository;
     const canonicalState = realpathSync(this.stateDir);
     if (canonicalState === root || canonicalState.startsWith(root + sep)) {
@@ -1261,13 +1275,16 @@ export class WorkflowEngine {
     }
     if (plan.workspace === "direct") this.claims.add(root);
     try {
-      return await this.create(plan);
+      return await this.create(plan, origin);
     } finally {
       this.claims.delete(root);
     }
   }
 
-  private async create(plan: WorkflowEnginePlan): Promise<WorkflowSnapshot> {
+  private async create(
+    plan: WorkflowEnginePlan,
+    origin?: WorkflowOrigin,
+  ): Promise<WorkflowSnapshot> {
     const root = plan.repository;
 
     // Validate that every role's provider is available before creating run state.
@@ -1329,6 +1346,7 @@ export class WorkflowEngine {
       provider: plan.provider,
       ...(plan.agents ? { agents: plan.agents } : {}),
       workspace: plan.workspace,
+      ...(origin?.kind === "chat" ? { origin } : {}),
     });
     if (!saved) {
       // Nothing durable exists, so the same key may start it again.
@@ -1356,15 +1374,38 @@ export class WorkflowEngine {
     const lastAccepted = r.accepted.at(-1);
     const at = currentIndex(r);
     const current = r.slots[at];
+    // A held permission ask offers options; only the person answers it (REQ-3.7).
     const decisions = r.slots.flatMap((slot, taskIndex) =>
-      slot.question ? [{ ...slot.question, taskIndex }] : [],
+      slot.question
+        ? [
+            {
+              ...slot.question,
+              taskIndex,
+              kind:
+                slot.questionKind === "permission" || slot.question.options
+                  ? ("permission" as const)
+                  : ("question" as const),
+            },
+          ]
+        : [],
     );
     const barrier = over ? undefined : r.barrier?.question;
     if (barrier) {
       // The question belongs to the stage; it is shown with the first task that waits for it.
       const next = r.plan.tasks.findIndex((task) => stageOf(task) > (r.barrier?.stage ?? 0));
-      decisions.push({ ...barrier, taskIndex: next < 0 ? r.slots.length - 1 : next });
+      decisions.push({
+        ...barrier,
+        taskIndex: next < 0 ? r.slots.length - 1 : next,
+        kind: "question",
+      });
     }
+    const pause = over
+      ? undefined
+      : r.pause
+        ? { since: r.pause.at, turnCutShort: r.pause.turnCutShort }
+        : r.pauseAt
+          ? { requested: r.pauseAt }
+          : undefined;
     const question = r.slots.find((slot) => slot.question)?.question ?? barrier;
     return jsonCopy({
       runId: id,
@@ -1387,6 +1428,7 @@ export class WorkflowEngine {
       accepted: r.accepted,
       ...(question ? { decision: question } : {}),
       ...(decisions.length > 0 ? { decisions } : {}),
+      ...(pause ? { pause } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
       ...(r.status === "completed" && lastAccepted
@@ -1426,7 +1468,7 @@ export class WorkflowEngine {
     }
   }
 
-  answer(id: string, questionId: string, answer: string): WorkflowSnapshot {
+  answer(id: string, questionId: string, answer: string, actor?: WorkflowActor): WorkflowSnapshot {
     const r = this.getRun(id);
     if (r.lastAnswer?.id === questionId && r.lastAnswer.answer === answer) {
       return this.status(id);
@@ -1438,7 +1480,7 @@ export class WorkflowEngine {
       delete r.barrier;
       r.lastAnswer = { id: questionId, answer };
       this.settle(r);
-      void this.save(r, "answered", { question: barrier, answer });
+      void this.save(r, "answered", { question: barrier, answer, ...by(actor) });
       this.wake(r);
       this.kicks.get(id)?.();
       return this.status(id);
@@ -1460,7 +1502,7 @@ export class WorkflowEngine {
     if (!held) {
       slot.guidance.push(`Decision: ${q.text}\nUser answer: ${answer}`);
     }
-    void this.save(r, "answered", { question: q, answer });
+    void this.save(r, "answered", { question: q, answer, ...by(actor) });
     if (held) {
       this.asks.delete(slot);
       // K3 answers the agent; the answer can only ever be allow or deny (SEC-2.2.1).
@@ -1475,7 +1517,7 @@ export class WorkflowEngine {
    * Sends guidance to one task (`task` is its index), or to every task being worked on, or
    * else to the task that runs next.
    */
-  message(id: string, message: string, task?: number): WorkflowSnapshot {
+  message(id: string, message: string, task?: number, actor?: WorkflowActor): WorkflowSnapshot {
     const r = this.getRun(id);
     if (isTerminal(r.status)) throw new Error("Workflow has ended.");
     const target = task === undefined ? undefined : r.slots[task];
@@ -1485,7 +1527,11 @@ export class WorkflowEngine {
       slot.messages.push(message);
       slot.guidance.push(message);
     }
-    void this.save(r, "message", { message, ...(task === undefined ? {} : { taskIndex: task }) });
+    void this.save(r, "message", {
+      message,
+      ...(task === undefined ? {} : { taskIndex: task }),
+      ...by(actor),
+    });
     return this.status(id);
   }
 
@@ -1494,7 +1540,10 @@ export class WorkflowEngine {
    * first. Either way pending asks are withdrawn, the agents' process groups are stopped, the
    * session IDs are kept and the checkout writer lock is released.
    */
-  pause(id: string, options: { at?: PauseAt } = {}): Promise<WorkflowSnapshot> {
+  pause(
+    id: string,
+    options: { at?: PauseAt; actor?: WorkflowActor } = {},
+  ): Promise<WorkflowSnapshot> {
     const at = options.at ?? "now";
     const r = this.getRun(id);
     if (this.closing) throw new Error("Workflow engine is stopping.");
@@ -1508,10 +1557,10 @@ export class WorkflowEngine {
       r.status = "pausing";
       r.pauseAt = "now";
       this.withdrawPermission(r);
-      void this.save(r, "pause_requested", { at });
+      void this.save(r, "pause_requested", { at, ...by(options.actor) });
     } else if (at === "turnEnd" && r.pauseAt === undefined) {
       r.pauseAt = "turnEnd";
-      void this.save(r, "pause_requested", { at });
+      void this.save(r, "pause_requested", { at, ...by(options.actor) });
     }
     const work: Promise<WorkflowSnapshot> = Promise.resolve()
       .then(async () => {
@@ -1559,7 +1608,7 @@ export class WorkflowEngine {
    * the agent that the run was paused, whether its last turn was cut short, and which files
    * changed meanwhile. The saved ACP session is restored when the provider supports it.
    */
-  resume(id: string): WorkflowSnapshot {
+  resume(id: string, actor?: WorkflowActor): WorkflowSnapshot {
     const r = this.getRun(id);
     if (this.closing) throw new Error("Workflow engine is stopping.");
     if (isTerminal(r.status)) throw new Error("Workflow has ended.");
@@ -1593,17 +1642,17 @@ export class WorkflowEngine {
     delete r.pause;
     r.status = "running";
     this.settle(r);
-    void this.save(r, "resumed");
+    void this.save(r, "resumed", by(actor));
     this.wake(r);
     return this.status(id);
   }
 
-  async cancel(id: string): Promise<WorkflowSnapshot> {
+  async cancel(id: string, actor?: WorkflowActor): Promise<WorkflowSnapshot> {
     const r = this.getRun(id);
     if (!isTerminal(r.status)) {
       r.status = "cancelled";
       this.dropQuestions(r);
-      void this.save(r, "cancelled");
+      void this.save(r, "cancelled", by(actor));
     }
     if (r.status === "cancelled") {
       this.settling.add(id);

@@ -1,3 +1,4 @@
+import { Tag } from "@carbon/react";
 import type { WorkflowRecord } from "../bridge/index.js";
 import { ErrorNotice } from "./error-notice.js";
 
@@ -134,6 +135,11 @@ function WorkflowRow({ record }: { record: WorkflowRecord }) {
         <span className="mission-control-workflow-name" title={record.name}>
           {record.name}
         </span>
+        {(record.origin?.kind === "chat" || record.origin?.kind === "scheduled") && (
+          <Tag size="sm" type={record.origin.kind === "chat" ? "purple" : "blue"}>
+            {record.origin.kind === "chat" ? "Chat" : "Scheduled"}
+          </Tag>
+        )}
         <time className="mission-control-workflow-time" dateTime={timestamp} title={fullTimestamp}>
           {formatWorkflowTime(timestamp)}
         </time>

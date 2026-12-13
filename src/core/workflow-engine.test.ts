@@ -2188,6 +2188,138 @@ describe("WorkflowEngine", () => {
     });
   });
 
+  describe("control from a chat", () => {
+    const chat = { kind: "chat" as const, chatId: "chat-1" };
+    const reply = (emit: TurnContext["emit"], prompt: string) =>
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          prompt.includes("Implement the assigned task")
+            ? { kind: "result", summary: "ok" }
+            : { kind: "verdict", decision: "accept", reason: "good" },
+        ),
+      });
+    const plan = (key: string, extra: object = {}) => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      idempotencyKey: key,
+      tasks: [{ name: "Task", instructions: "I", verify: "V" }],
+      ...extra,
+    });
+    const detailOf = async (id: string, kind: string) =>
+      (await engine?.events(id, 0))?.find((event) => event.kind === kind)?.detail;
+
+    it("marks an agent question as a question and a held permission ask as a permission", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit, askPermission }) => {
+        if (prompt.includes("perm-task")) {
+          await askPermission({
+            toolCallId: "p-kind",
+            title: "Run deploy",
+            kind: "execute",
+            options: [
+              { optionId: "allow-1", name: "Allow", kind: "allow_once" },
+              { optionId: "deny-1", name: "Deny", kind: "reject_once" },
+            ],
+          });
+          return "cancelled" as const;
+        }
+        emit({ type: "message", text: JSON.stringify({ kind: "question", question: "Which?" }) });
+        return "end_turn" as const;
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const asking = await engine.start(plan("kind-question"));
+      await until(() => expect(engine?.status(asking.runId).status).toBe("needs_input"));
+      expect(engine.status(asking.runId).decisions?.map((d) => d.kind)).toEqual(["question"]);
+      await engine.cancel(asking.runId);
+
+      const holding = await engine.start({
+        ...plan("kind-permission", { autoApprove: false }),
+        tasks: [{ name: "Perm", instructions: "perm-task", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(holding.runId).status).toBe("needs_input"));
+      expect(engine.status(holding.runId).decisions?.map((d) => d.kind)).toEqual(["permission"]);
+    });
+
+    it("records the chat as origin and actor, and nothing for a change made on the page", async () => {
+      const prompts: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        prompts.push(prompt);
+        if (prompts.length === 1) await new Promise(() => {});
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const origin = { kind: "chat" as const, chatId: "chat-1", projectId: randomUUID() };
+      const run = await engine.start(plan("actor"), { origin });
+      await until(() => expect(prompts).toHaveLength(1));
+      expect(await detailOf(run.runId, "started")).toMatchObject({ origin });
+
+      engine.message(run.runId, "Prefer the small fix.", undefined, chat);
+      engine.message(run.runId, "From the page.");
+      const paused = await engine.pause(run.runId, { actor: chat });
+      expect(paused.pause).toMatchObject({ turnCutShort: true });
+      expect(paused.pause?.since).toEqual(expect.any(String));
+      engine.resume(run.runId, chat);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).pause).toBeUndefined();
+
+      const events = await engine.events(run.runId, 0);
+      const messages = events.filter((event) => event.kind === "message");
+      expect(messages[0]?.detail).toMatchObject({ actor: chat });
+      expect(messages[1]?.detail).not.toHaveProperty("actor");
+      expect(await detailOf(run.runId, "pause_requested")).toMatchObject({ actor: chat });
+      expect(await detailOf(run.runId, "resumed")).toMatchObject({ actor: chat });
+    });
+
+    it("starts from the page without an origin and records a chat answer and stop", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.includes("Implement") && !prompt.includes("User answer")) {
+          emit({ type: "message", text: JSON.stringify({ kind: "question", question: "Which?" }) });
+          return "end_turn" as const;
+        }
+        await new Promise(() => {});
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("actor-answer"));
+      expect(await detailOf(run.runId, "started")).not.toHaveProperty("origin");
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      const question = engine.status(run.runId).decisions?.[0];
+      engine.answer(run.runId, question?.id ?? "", "The first.", chat);
+      expect(await detailOf(run.runId, "answered")).toMatchObject({
+        answer: "The first.",
+        actor: chat,
+      });
+      await engine.cancel(run.runId, chat);
+      expect(await detailOf(run.runId, "cancelled")).toMatchObject({ actor: chat });
+    });
+
+    it("shows a pause at the end of the turn as requested until the turn ends", async () => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const prompts: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        prompts.push(prompt);
+        if (prompts.length === 1) await gate;
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("turn-end-chat"));
+      await until(() => expect(prompts).toHaveLength(1));
+      const pausing = engine.pause(run.runId, { at: "turnEnd", actor: chat });
+      expect(engine.status(run.runId).pause).toEqual({ requested: "turnEnd" });
+      expect(await detailOf(run.runId, "pause_requested")).toMatchObject({
+        at: "turnEnd",
+        actor: chat,
+      });
+      release();
+      const paused = await pausing;
+      expect(paused.status).toBe("paused");
+      expect(paused.pause).toMatchObject({ turnCutShort: false });
+    });
+  });
+
   describe("time limits", () => {
     const minuteMs = 100;
     const accept = (emit: TurnContext["emit"]) =>

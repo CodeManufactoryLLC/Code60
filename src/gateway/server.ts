@@ -42,6 +42,7 @@ import {
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
   takeGithubEnvironmentToken,
+  WorkflowChatTools,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
@@ -471,7 +472,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
     (name) => interactions.confirm("delete-workflow-template", name),
     (project) => application.plugins.projectFolder(project),
+    (name) => interactions.confirm("delete-workflow-draft", name),
   );
+  application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),

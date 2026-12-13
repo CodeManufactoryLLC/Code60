@@ -7,6 +7,7 @@ import {
   type WorkflowEvent,
   type WorkflowRecord,
   type WorkflowRequest,
+  workflowActions,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -16,7 +17,7 @@ import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
-import { useOpenPage } from "./open-page.js";
+import { useOpenChat, useOpenPage } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
@@ -62,6 +63,24 @@ function eventDescription(event: WorkflowEvent) {
     if (typeof detail[field] === "string") return detail[field];
   }
   return Object.keys(detail).length ? JSON.stringify(detail, null, 2) : "";
+}
+
+/** The chat behind an event a chat's Workflow tool caused (REQ-6.3), with a link to it. */
+function ChatActor({ event }: { event: WorkflowEvent }) {
+  const openChat = useOpenChat();
+  const actor = event.detail.actor ?? event.detail.origin;
+  const chatId =
+    actor && typeof actor === "object" && (actor as { kind?: unknown }).kind === "chat"
+      ? (actor as { chatId?: unknown }).chatId
+      : undefined;
+  if (typeof chatId !== "string") return null;
+  return openChat ? (
+    <AppButton variant="quiet" type="button" onClick={() => openChat(chatId)}>
+      From chat
+    </AppButton>
+  ) : (
+    <span>From chat</span>
+  );
 }
 
 function ActivityStream({ events, trimmed }: Activity) {
@@ -135,6 +154,7 @@ function ActivityStream({ events, trimmed }: Activity) {
                     : `${toolUpdates} tool updates`
                   : statusLabel(event.kind)}
               </strong>
+              {!toolUpdates && <ChatActor event={event} />}
               {!toolUpdates && Object.keys(event.detail).length > 0 && (
                 <pre>{eventDescription(event)}</pre>
               )}
@@ -387,8 +407,11 @@ export function WorkflowPlayer({
   const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
+  // The chat tools allow the same actions (workflowActions), so both always agree.
+  const allowed = connected && !busy ? workflowActions(record) : [];
   const controllable = connected && !terminal && !!snapshot && !busy && !record.stopPending;
-  const canStop = connected && !!snapshot && !busy && (!terminal || !!record.stopPending);
+  const canStop = allowed.includes("stop");
+  const openChat = useOpenChat();
   const command = (action: "pause" | "resume" | "cancel" | "recover") =>
     act({ action, id: record.id });
   useEffect(() => {
@@ -427,19 +450,41 @@ export function WorkflowPlayer({
             ]}
           />
         )}
+        {record.origin?.kind === "chat" && (
+          <EntityMetadataCard
+            compact
+            label="Execution origin"
+            className="workflow-scheduled-origin"
+            fields={[
+              { label: "Origin", value: "Chat" },
+              record.baseBranch
+                ? { label: "Base branch", value: record.baseBranch, mono: true }
+                : false,
+            ]}
+          />
+        )}
+        {record.origin?.kind === "chat" && openChat && (
+          <AppButton
+            variant="quiet"
+            type="button"
+            onClick={() => record.origin?.kind === "chat" && openChat(record.origin.chatId)}
+          >
+            Open the chat that started it
+          </AppButton>
+        )}
         <div className="workflow-player-panels">
           <div className="workflow-player-left">
             <div className="workflow-transport-row">
               <Transport
                 icon="play"
                 label="Resume workflow"
-                disabled={!controllable || status !== "paused"}
+                disabled={!allowed.includes("resume")}
                 onClick={() => void command("resume")}
               />
               <Transport
                 icon="pause"
                 label="Pause workflow"
-                disabled={!controllable || (status !== "running" && status !== "needs_input")}
+                disabled={!allowed.includes("pause")}
                 onClick={() => void command("pause")}
               />
               <Transport
@@ -451,7 +496,7 @@ export function WorkflowPlayer({
               <Transport
                 icon="steer"
                 label="Steer"
-                disabled={!controllable || status === "pausing"}
+                disabled={!allowed.includes("steer")}
                 onClick={() => setModal({ kind: "steer" })}
               />
             </div>

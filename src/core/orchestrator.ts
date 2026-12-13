@@ -38,6 +38,7 @@ import type {
   RecoveryResult,
   ResumeResult,
   RunEvent,
+  RunEventBody,
   RunRecord,
   RunResult,
   RunView,
@@ -171,6 +172,8 @@ export interface Orchestrator {
     request: PermissionRequest,
     signal: AbortSignal,
   ): Promise<PermissionAnswer>;
+  /** Adds a note Code60 writes itself to a run's record, such as a Workflow a tool acted on. */
+  note(runId: string, note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void;
   /** Cancels every active turn and ends every run. With `force`, skips the grace periods. */
   shutdown(force?: boolean): Promise<void>;
   /** Resolves when every run has a final status. */
@@ -379,6 +382,9 @@ export async function createOrchestrator(
     askUser(runId, request, signal) {
       const run = find(runId);
       return delivered(run, run.askUser(request, signal));
+    },
+    note(runId, note) {
+      find(runId).note(note);
     },
     async shutdown(force = false) {
       admission.close();
