@@ -5,7 +5,7 @@ domain: architecture
 kind: adr
 status: active
 summary: The workflow engine runs the tasks of one stage at the same time, one worktree per lane, with an engine-owned coordinator agent; an approved spec plan compiles into such a workflow.
-updated: 2026-12-08
+updated: 2026-12-13
 code_refs:
   - src/core/workflow-engine.ts
   - src/core/kernel/checkout-locks.ts
@@ -84,9 +84,9 @@ Status: accepted 2026-12-07. Phases 1 to 6 are implemented. The work is sequence
 | Decision point | Coordinator action | Default on failure or timeout |
 | --- | --- | --- |
 | Stage start | Brief each worker on earlier changes and files to leave alone | The plain task is sent |
-| Worker question | Answer from the plan, or pass it to the person | Pass it to the person |
+| Worker question | Answer from the plan, or pass it to the person | Pass it to the person; unattended, the agent decides |
 | Merge conflict | Resolve in the integration checkout, or return it to the lane | Return it to the lane as a repair |
-| Stage barrier | Run the stage's checks on the merged tree; name the task to repair | The workflow waits for the person |
+| Stage barrier | Run the stage's checks on the merged tree; name the task to repair | The workflow waits for the person; unattended, it fails |
 | Task out of repairs | Propose a plan revision | The workflow waits for the person |
 
 - The coordinator cannot create or remove worktrees, accept a task, answer a permission ask (K3 only), or approve a plan revision. A conflict it resolves is checked by the task's verifier before the task is accepted. Any other change it makes in the integration checkout is committed there and recorded.

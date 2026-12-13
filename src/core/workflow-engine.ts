@@ -30,6 +30,7 @@ import {
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
+  renderWorkflowUnattendedDecision,
   WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowEvent,
@@ -232,6 +233,11 @@ type CoordinatorPoint = keyof typeof coordinatorReplies;
 type CoordinatorReply<P extends CoordinatorPoint> = z.infer<(typeof coordinatorReplies)[P]>;
 /** Longest one coordinator turn may run, in the plan's minutes. */
 const COORDINATOR_TURN_MINUTES = 10;
+/**
+ * Questions one task may hand back to its own agent in a run nobody attends. An agent that keeps
+ * asking after it was told to decide is ending its attempts, not making progress.
+ */
+const UNATTENDED_QUESTIONS = 3;
 
 const questionSchema = z.object({
   id: z.string(),
@@ -737,6 +743,8 @@ export class WorkflowEngine {
   private readonly briefings = new Map<string, Map<number, Promise<Map<string, string>>>>();
   private readonly children = new Map<string, ChildRun>();
   private readonly asks = new Map<TaskSlot, PendingAsk>();
+  /** Questions each task's agents decided themselves in a run nobody attends. */
+  private readonly unattendedQuestions = new WeakMap<TaskSlot, number>();
   private readonly disposals = new Map<TaskSlot, Promise<void>>();
   private readonly pauses = new Map<string, Promise<WorkflowSnapshot>>();
   private readonly settling = new Set<string>();
@@ -2545,6 +2553,26 @@ export class WorkflowEngine {
             });
             continue;
           }
+          if (r.plan.unattended) {
+            // Nobody can answer, so the agent decides; the run never waits (SEC-2.3.3).
+            const asked = (this.unattendedQuestions.get(slot) ?? 0) + 1;
+            this.unattendedQuestions.set(slot, asked);
+            if (asked > UNATTENDED_QUESTIONS) {
+              await this.giveUp(
+                r,
+                slot,
+                `The ${role} kept asking questions in a run nobody attends. Its last question: ${v.question}`,
+              );
+              continue;
+            }
+            slot.guidance.push(renderWorkflowUnattendedDecision(v.question));
+            void this.save(r, "unattended_decision", {
+              task: task.name,
+              role,
+              question: v.question,
+            });
+            continue;
+          }
           this.ask(r, slot, { id: randomUUID(), text: v.question });
           return;
         }
@@ -2908,6 +2936,17 @@ export class WorkflowEngine {
       if (last >= 0) r.accepted.splice(last, 1);
       Object.assign(slot, newSlot(), { feedback: renderWorkflowBarrierRepair(reply.reason) });
       void this.save(r, "stage_repair", { stage, task: task.id, reason: reply.reason });
+      return;
+    }
+    if (r.plan.unattended) {
+      // Nobody can answer "go on anyway", so the run fails with the reason (SEC-2.3.3).
+      this.failFatal(
+        r,
+        reply
+          ? `The coordinator's check of stage ${stage} still fails: ${reply.reason}`
+          : `The coordinator could not check stage ${stage}.`,
+      );
+      await this.dispose(r, "failed");
       return;
     }
     const question: Question = {

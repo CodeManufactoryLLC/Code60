@@ -36,6 +36,7 @@ import {
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
+  renderWorkflowUnattendedDecision,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
 
@@ -90,9 +91,13 @@ describe("workflow turns", () => {
       const entry = findPromptCatalogEntry(`workflow.${role}`);
       if (entry?.editable !== false) throw new Error(`workflow.${role} must be read-only`);
       const shown = entry.builtInText
-        .split("\n\nRepair feedback")[0]
+        .split(/\n\n(?:Repair feedback|Guidance after)/)[0]
         ?.replace("{{dataJson}}", data);
       expect(renderWorkflowTurn(role, data)).toBe(shown);
+      // The guidance an agent gets after a question in a run nobody attends (SEC-2.3.3).
+      expect(entry.builtInText.replace("{{question}}", "Which?")).toContain(
+        renderWorkflowUnattendedDecision("Which?"),
+      );
     }
     expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
   });
