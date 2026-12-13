@@ -920,7 +920,7 @@
       "updated": "2026-12-08",
       "path": "knowledge/architecture/decisions/parallel-workflows.md",
       "lines": 135,
-      "bytes": 10019,
+      "bytes": 10179,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/core/kernel/checkout-locks.ts",
@@ -989,12 +989,13 @@
       "summary": "One Factory per project builds approved specs from a board queue unattended, opens, reviews, repairs and merges a pull request, and follows the build, under new SEC rules.",
       "updated": "2026-12-12",
       "path": "knowledge/architecture/decisions/factory-loop.md",
-      "lines": 136,
-      "bytes": 8769,
+      "lines": 138,
+      "bytes": 9224,
       "code_refs": [
         "SECURITY.md",
         "src/contracts/plugins/factory.ts",
         "src/application/plugins/factory/host.ts",
+        "src/application/plugins/pairs.ts",
         "src/gateway/factory-builds.ts",
         "src/contracts/plugins/specs.ts",
         "src/contracts/plugins/tasks.ts",
@@ -1792,8 +1793,8 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-12",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 94,
-      "bytes": 7974,
+      "lines": 95,
+      "bytes": 8109,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
@@ -2068,7 +2069,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 66,
-      "bytes": 5251,
+      "bytes": 5678,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -2090,7 +2091,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 5923,
+      "bytes": 7831,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

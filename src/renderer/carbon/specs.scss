@@ -73,11 +73,285 @@ $chat-width: min(30rem, 45vw);
     text-align: center;
   }
 
+  // The whole card opens its Factory; the name is the keyboard stop for it.
+  .factory-card {
+    cursor: pointer;
+  }
+
+  .factory-card-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  // The detail page: each stage's specs, a spec's Factory note under its name, and Save.
+  .factory-stage-specs {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .factory-stage-spec-meta,
+  .factory-stage-spec-note {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+
+  // A Factory's stages as a flowchart: the pipeline runs down the first column, and Needs attention
+  // sits beside the three stages that can stop in it, with an arrow across from each.
+  .factory-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) space.$spacing-09 minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .factory-flow-cell {
+    display: flex;
+    grid-row: var(--flow-row);
+    grid-column: var(--flow-column);
+  }
+
+  .factory-flow-arrow {
+    position: relative;
+    grid-row: var(--flow-row);
+    color: var(--cds-icon-secondary);
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+    }
+  }
+
+  // Down to the next stage: a line and a head pointing down.
+  .factory-flow-arrow--down {
+    grid-column: 1;
+    justify-self: center;
+    inline-size: 1rem;
+    block-size: space.$spacing-07;
+
+    &::before {
+      inset-block: 0 0.5rem;
+      inset-inline-start: calc(50% - 1px);
+      inline-size: 2px;
+      background: currentColor;
+    }
+
+    &::after {
+      inset-block-end: 0;
+      inset-inline-start: calc(50% - 0.375rem);
+      border-inline: 0.375rem solid transparent;
+      border-block-start: 0.5rem solid currentColor;
+    }
+  }
+
+  // Across to Needs attention: a dashed line, as it is the way out of the pipeline.
+  .factory-flow-arrow--across {
+    grid-column: 2;
+    align-self: center;
+    margin-inline: space.$spacing-02;
+    block-size: 0.75rem;
+    color: var(--cds-support-error);
+
+    &::before {
+      inset-inline: 0 0.5rem;
+      inset-block-start: calc(50% - 1px);
+      border-block-start: 2px dashed currentColor;
+    }
+
+    &::after {
+      inset-inline-end: 0;
+      inset-block-start: 0;
+      border-block: 0.375rem solid transparent;
+      border-inline-start: 0.5rem solid currentColor;
+    }
+  }
+
+  .factory-stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    min-inline-size: 0;
+    padding: space.$spacing-05;
+    border: 1px solid var(--cds-border-subtle-01);
+    border-block-start: 3px solid var(--accent);
+    background: var(--cds-layer-01);
+
+    &[data-stage='factory-attention'] {
+      border-block-start-color: var(--cds-support-error);
+    }
+  }
+
+  // A spec in a stage card: a rounded row on its own background, showing only its title until
+  // it is opened. The app's own plus and minus mark the end of the row.
+  .factory-spec-row {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: var(--cds-layer-02);
+
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+      padding: space.$spacing-03 space.$spacing-04;
+      border-radius: 10px;
+      cursor: pointer;
+      list-style: none;
+      --icon-size: 1rem;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &:hover {
+        background: var(--cds-layer-hover-02);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  .factory-spec-row-title {
+    @include type.type-style('body-compact-01');
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .factory-spec-row-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-04 space.$spacing-04;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  // The stage's name is larger than body text, in the theme's accent.
+  .factory-stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: space.$spacing-02 space.$spacing-04;
+
+    h3 {
+      @include type.type-style('heading-03');
+      margin: 0;
+      color: var(--accent);
+    }
+  }
+
+  .factory-stage-count {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
+  // Too narrow for two columns: the cards stack in stage order, without arrows.
+  @container factory-specs (max-width: 36rem) {
+    .factory-flow {
+      grid-template-columns: minmax(0, 1fr);
+      gap: space.$spacing-05;
+    }
+
+    .factory-flow-cell {
+      grid-row: auto;
+      grid-column: auto;
+    }
+
+    .factory-flow-arrow {
+      display: none;
+    }
+  }
+
+  // An open Factory sits on subtle grid paper across the whole workspace, which is its one
+  // scroll: the page grows with its stages instead of scrolling in a box of its own.
+  .app[data-product-screen] .product-page-grid:has(> .page-panel:not([hidden]) .factory-detail) {
+    --factory-grid: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
+    grid-template-rows: auto;
+    overflow-y: auto;
+    background-color: var(--cds-background);
+    background-image:
+      linear-gradient(to right, var(--factory-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--factory-grid) 1px, transparent 1px);
+    background-size: 1.5rem 1.5rem;
+    background-attachment: local;
+
+    > .page-panel:not([hidden]) {
+      height: auto;
+      min-block-size: 100%;
+      overflow: visible;
+      background: transparent;
+    }
+  }
+
+  .factory-detail {
+    flex: 1 0 auto;
+    min-block-size: auto;
+    background: transparent;
+  }
+
+  // When the Factory next pulls from its queue, between the Factories link and the tabs.
+  .factory-next-pull {
+    @include type.type-style('body-01');
+    margin: 0 0 space.$spacing-05;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Both tabs keep the reading width of Help, from the page's start edge.
+  .factory-detail .cds--tab-content {
+    max-inline-size: 48rem;
+    padding-inline: 0;
+  }
+
+  // The flowchart has two columns of cards, so the Specs tab is wider.
+  .factory-detail .cds--tab-content:has(.factory-flow) {
+    container: factory-specs / inline-size;
+    max-inline-size: 60rem;
+  }
+
+  .factory-settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-start: space.$spacing-06;
+  }
+
   .factory-card-settings {
     position: absolute;
     z-index: 1;
     inset-block-start: 0;
     inset-inline-end: 0;
+  }
+
+  // A Factory that is on: a green check in the card's top-left corner, opposite the gear.
+  .factory-card-on {
+    position: absolute;
+    inset-block-start: space.$spacing-04;
+    inset-inline-start: space.$spacing-04;
+    fill: var(--cds-support-success);
   }
 
   .factory-card-icon {

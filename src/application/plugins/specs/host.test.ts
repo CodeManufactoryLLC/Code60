@@ -164,7 +164,13 @@ describe("Specs", () => {
       });
       spec = await approve(written.spec, step);
     }
-    expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain("Run plan");
+    const next = (await tool("code60_read_spec", { specId: spec.id })).next;
+    expect(next).toContain("Add To Factory Queue");
+    expect(next).toContain("Run Manually");
+    expect(next).toContain("Do not do the plan's tasks yourself");
+    const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: spec.id });
+    // Every step approved: the spec's task is Ready, to queue or to run.
+    expect(await taskOf()).toMatchObject({ specId: spec.id, status: "ready", factoryOn: false });
     await expect(link({ ...spec, revision: spec.revision - 1 })).rejects.toThrow(
       "This spec changed after the plan was sent to a workflow",
     );
@@ -178,7 +184,9 @@ describe("Specs", () => {
       revision: linked.revision,
       startedAt: linked.updatedAt,
     });
-    expect(changed).toHaveBeenCalledTimes(1);
+    // Once for the spec and once for its task, which is now Running.
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await taskOf()).toMatchObject({ status: "running" });
     expect(specStore(store).get("/repo", spec.id).run).toEqual(linked.run);
     expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
       "started a workflow that runs the plan",
@@ -192,6 +200,65 @@ describe("Specs", () => {
     });
     expect(rewritten.spec.run).toEqual(linked.run);
     expect(rewritten.spec.revision).toBeGreaterThan(linked.run?.revision ?? 0);
+    // The run already started, so its task keeps Running until the workflow ends.
+    expect(await taskOf()).toMatchObject({ status: "running" });
+  });
+
+  it("gives every spec a task that follows its approval", async () => {
+    const { plugins, store, tool, approve } = host({}, { factory: true });
+    const created = await tool("code60_create_spec", {
+      title: "Inbox alerts",
+      intent: "Show every run that needs me in one inbox.",
+    });
+    const tasks = async () => (await plugins.invoke("tasks", "list", identity)).tasks;
+    // The chat's new spec is on the task list at once, named after the spec.
+    expect(await tasks()).toMatchObject([
+      { name: "Inbox alerts", specId: created.spec.id, status: "spec", position: 0 },
+    ]);
+    const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: created.spec.id });
+    expect(await taskOf()).toMatchObject({ status: "spec", factoryOn: false });
+
+    let spec = await approve(created.spec, "intent");
+    for (const [step, content] of [
+      ["requirements", { requirements }],
+      ["design", { design }],
+    ] as const) {
+      const written = await tool("code60_update_spec", {
+        specId: spec.id,
+        revision: spec.revision,
+        ...content,
+      });
+      spec = await approve(written.spec, step);
+    }
+    // A step still waits, so the task stays in Spec.
+    expect((await taskOf()).status).toBe("spec");
+    const withPlan = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: spec.revision,
+      plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] },
+    });
+    spec = await approve(withPlan.spec, "plan");
+    expect(await taskOf()).toMatchObject({ status: "ready" });
+
+    // The chat writes a step again: the task goes back to Spec for a person to approve.
+    const rewritten = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: spec.revision,
+      design: { ...design, summary: "A store in core keeps the list, newest first." },
+    });
+    expect(rewritten.spec.steps.design.status).toBe("draft");
+    expect(await taskOf()).toMatchObject({ status: "spec" });
+
+    // A spec saved without a task, as a damaged database might hold, has nothing to show.
+    const orphan = randomUUID();
+    store.run(
+      "INSERT INTO code60_specs SELECT ?, project_path, 'Orphan', content, revision, created_at, updated_at FROM code60_specs WHERE id = ?",
+      orphan,
+      created.spec.id,
+    );
+    await expect(plugins.invoke("specs", "task", { ...identity, id: orphan })).rejects.toThrow(
+      "This spec has no task",
+    );
   });
 
   it("reopens later approved steps when the chat rewrites an earlier one", async () => {
@@ -488,7 +555,7 @@ describe("Specs", () => {
     );
   });
 
-  it("deletes only after confirmation", async () => {
+  it("deletes a spec and its task only after confirmation", async () => {
     let answer = false;
     const messages: string[] = [];
     const { plugins, tool } = host({
@@ -506,10 +573,11 @@ describe("Specs", () => {
       deleted: true,
     });
     expect(messages).toEqual([
-      'Delete the spec "Alerts"? This cannot be undone.',
-      'Delete the spec "Alerts"? This cannot be undone.',
+      'Delete the spec "Alerts" and its task? This cannot be undone.',
+      'Delete the spec "Alerts" and its task? This cannot be undone.',
     ]);
     expect(await plugins.invoke("specs", "list", identity)).toEqual({ specs: [] });
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [] });
   });
 
   it("keeps each project's specs apart and skips a damaged row in the list", async () => {

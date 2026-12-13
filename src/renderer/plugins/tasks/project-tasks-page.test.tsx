@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
-  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
+  PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
   type Snapshot,
 } from "../../../bridge/index.js";
@@ -21,9 +21,9 @@ import type { ProjectTasksApi } from "./project-tasks-session.js";
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   id: uuid(1),
+  specId: uuid(101),
   name: "Write docs",
-  description: "First line\n\nsecond <b>line</b>",
-  status: "backlog",
+  status: "spec",
   tags: [],
   position: 0,
   revision: 1,
@@ -65,19 +65,19 @@ describe("Projects page", () => {
     expect(html).not.toContain("New task");
   });
 
-  it("shows the kanban view, project picker and view switcher for known projects", () => {
+  it("shows the list and project picker for known projects, with no board or view switch", () => {
     const html = page({
       knownProjects: [loaded(1, "/code/app", true), known(2, "/code/api")],
     });
     expect(html).toContain("New task");
-    expect(html).toContain('aria-label="Task view"');
-    expect(html).toContain(">Kanban<");
-    expect(html).toContain(">List<");
+    expect(html).not.toContain('aria-label="Task view"');
+    expect(html).not.toContain(">Kanban<");
+    expect(html).not.toContain("project-task-board");
+    expect(html).toContain("<table");
     expect(html).toContain(">Project<");
     expect(html).toContain(">app<");
     expect(html).toContain(">api<");
     expect(html).toContain('role="status"');
-    expect(html).toContain("Loading tasks");
   });
 
   it("lists every known project once in one picker and shows tasks of an unloaded one", () => {
@@ -92,7 +92,7 @@ describe("Projects page", () => {
     const unloaded = page({ knownProjects: [known(2, "/code/old")] });
     expect(unloaded).toContain("New task");
     expect(unloaded).not.toContain(">Open Project</button>");
-    expect(unloaded).toContain('class="project-tasks-path" title="/code/old">old</p>');
+    expect(unloaded).toContain("<table");
   });
 
   it("hides the project picker with one known project", () => {
@@ -100,7 +100,14 @@ describe("Projects page", () => {
       knownProjects: [loaded(1, "/code/app", true)],
     });
     expect(html).not.toContain(">Project<");
+    expect(html).toContain("New task");
+    // The one project's name stands in for the picker, and the list waits for its tasks.
     expect(html).toContain('class="project-tasks-path" title="/code/app">app</p>');
+    expect(html).toContain("Loading tasks…");
+    // Several projects show no single name.
+    const both = page({ knownProjects: [loaded(1, "/code/app", true), known(2, "/code/api")] });
+    expect(both).not.toContain("project-tasks-path");
+    expect(both).toContain("Loading tasks…");
   });
 });
 
@@ -119,9 +126,12 @@ describe("Project task dialog and list", () => {
     );
     for (const text of ["New task", "Name", "Tags", "Description", "Cancel", "Create task"])
       expect(create).toContain(text);
+    // A new task's description starts its spec.
+    expect(create).toContain("Starts the task&#x27;s spec");
+    expect(create).toMatch(/<textarea/);
     expect(create).toContain('placeholder="Add a tag and press Enter"');
     expect(create).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
-    // A new task always starts in Backlog, so the dialog offers no Column field.
+    // A new task always starts in Spec, so the dialog offers no status field.
     expect(create).not.toContain("Column");
     expect(create).not.toMatch(/<select/);
     expect(create).not.toContain('aria-invalid="true"');
@@ -139,8 +149,11 @@ describe("Project task dialog and list", () => {
     expect(edit).toContain("Edit task");
     expect(edit).toContain(">Save<");
     expect(edit).toContain("Disk is full.");
-    // Editing never moves a task, so there is no Column field here either.
+    // Editing never moves a task, so there is no status field here either.
     expect(edit).not.toContain("Column");
+    // A saved task's intent lives in its spec, so editing offers no Description.
+    expect(edit).not.toContain("Description");
+    expect(edit).not.toMatch(/<textarea/);
     expect(edit).not.toMatch(/<select/);
     expect(edit).toContain('<ul class="project-task-dialog-tags" aria-label="Tags on this task">');
     expect(edit).toContain(">UI</");
@@ -148,12 +161,11 @@ describe("Project task dialog and list", () => {
     expect(edit).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
   });
 
-  it("flattens descriptions and labels statuses for list rows", () => {
+  it("labels statuses for list rows", () => {
     expect(projectTaskColumns.map((column) => column.title)).toEqual([
       "Name",
-      "Column",
+      "Status",
       "Tags",
-      "Description",
       "Updated",
     ]);
     expect(
@@ -167,38 +179,36 @@ describe("Project task dialog and list", () => {
       project: "",
       status: "Queued",
       tags: "UI, bug",
-      description: "First line second <b>line</b>",
       updated: "2026-12-02T00:00:00.000Z",
       order: 2 * (PROJECT_TASK_LIMIT + 1),
     });
     expect(
-      projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 7 }, 2).order,
-    ).toBe(7 * (PROJECT_TASK_LIMIT + 1) + 2);
+      projectTaskRow(task({ status: "done", position: 9 }), { name: "Done", index: 8 }, 2).order,
+    ).toBe(8 * (PROJECT_TASK_LIMIT + 1) + 2);
   });
 
   it("lists several projects' tasks with a Project column, sorted by project first", () => {
     expect(allProjectTaskColumns.map((column) => column.title)).toEqual([
       "Name",
       "Project",
-      "Column",
+      "Status",
       "Tags",
-      "Description",
       "Updated",
     ]);
     const rows = projectTaskRows(
       [
         { label: "app", tasks: [task({ id: uuid(1), status: "done" })] },
-        { label: "api", tasks: [task({ id: uuid(2), status: "backlog" })] },
+        { label: "api", tasks: [task({ id: uuid(2), status: "spec" })] },
       ],
       true,
     );
     expect(rows.map((row) => [row.id, row.project, row.status])).toEqual([
       [uuid(1), "app", "Done"],
-      [uuid(2), "api", "Backlog"],
+      [uuid(2), "api", "Spec"],
     ]);
-    // The first project's last column still sorts before the second project's first.
+    // The first project's last status still sorts before the second project's first.
     expect(rows[0]?.order).toBeLessThan(rows[1]?.order ?? 0);
-    expect(rows[1]?.order).toBe(PROJECT_TASK_COLUMNS.length * (PROJECT_TASK_LIMIT + 1));
+    expect(rows[1]?.order).toBe(PROJECT_TASK_STATUS_LIST.length * (PROJECT_TASK_LIMIT + 1));
     // One project's rows name no project.
     expect(projectTaskRows([{ label: "app", tasks: [task()] }], false)[0]?.project).toBe("");
   });
@@ -230,7 +240,7 @@ describe("Task details on the Projects page", () => {
     expect(taskDetails(undefined, { type: "tasks", tasks: [], loaded: true })).toBeUndefined();
   });
 
-  it("keeps the board and list in a layout without the panel until a task is opened", () => {
+  it("keeps the list in a layout without the panel until a task is opened", () => {
     const html = page({ knownProjects: [known(1, "/code/app")] });
     expect(html).not.toContain("project-task-details");
     expect(html).not.toContain("project-tasks-body-details");

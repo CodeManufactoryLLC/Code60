@@ -37,7 +37,6 @@ import {
   type Plan,
   type PollSettingsPatch,
   type ProjectRequestIdentity,
-  type ProjectTask,
   type PromptTemplates,
   type RunConfiguration,
   recentProjects,
@@ -2174,7 +2173,7 @@ describe("retained project runtimes", {
 
   it("keeps project tasks per open project, fenced by identity and kept after removal", async () => {
     await prepareRelay();
-    const tasks = <M extends "list" | "save" | "place" | "delete">(method: M, input: unknown) =>
+    const tasks = <M extends "list" | "save" | "move" | "delete">(method: M, input: unknown) =>
       controller.plugins.invoke("tasks", method, input);
     const taskList = async (input: unknown) => (await tasks("list", input)).tasks;
     const epoch = controller.snapshot().databaseEpoch as number;
@@ -2193,11 +2192,15 @@ describe("retained project runtimes", {
     if (!created) throw new Error("Task was not created");
     expect(created).toMatchObject({
       name: "Write docs",
-      description: "",
-      status: "backlog",
+      specId: expect.any(String),
+      status: "spec",
       revision: 1,
     });
-    expect(controller.snapshot().pluginRevisions?.tasks).toBe(before + 1);
+    expect(controller.snapshot().pluginRevisions?.tasks).toBeGreaterThan(before);
+    // The new task's spec is on the Specs page of the same project.
+    expect(
+      (await controller.plugins.invoke("specs", "list", identity)).specs.map((spec) => spec.id),
+    ).toEqual([created.specId]);
     expect(await taskList({ projectId: b.id, databaseEpoch: epoch })).toEqual([]);
     const {
       tasks: [edited],
@@ -2206,28 +2209,15 @@ describe("retained project runtimes", {
       id: created.id,
       revision: 1,
       name: "Write the docs",
-      description: "Readme",
     });
-    expect(edited).toMatchObject({ name: "Write the docs", status: "backlog", revision: 2 });
-    const {
-      tasks: [moved],
-    } = await tasks("place", {
-      ...identity,
-      id: created.id,
-      status: "done",
-      revision: 2,
-      index: 0,
-    });
-    expect(moved).toMatchObject({ status: "done", position: 0, revision: 3 });
+    expect(edited).toMatchObject({ name: "Write the docs", status: "spec", revision: 2 });
     await expect(
-      tasks("place", {
-        ...identity,
-        id: created.id,
-        status: "factory-spec",
-        revision: 2,
-        index: 0,
-      }),
+      tasks("move", { ...identity, id: created.id, revision: 1, to: "done" }),
     ).rejects.toThrow("This task changed");
+    // Its spec waits for approval, so the task cannot be marked done yet.
+    await expect(
+      tasks("move", { ...identity, id: created.id, revision: 2, to: "done" }),
+    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
     await expect(tasks("save", { ...identity, id: created.id, name: "x" })).rejects.toThrow(
       "Edits need the task revision",
     );
@@ -2239,11 +2229,12 @@ describe("retained project runtimes", {
     expect(await tasks("delete", { ...identity, id: created.id })).toBeNull();
     expect(confirm).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.stringContaining('Delete "Write the docs"? This cannot be undone.'),
+      expect.stringContaining('Delete "Write the docs" and its spec? This cannot be undone.'),
     );
     await controller.removeProject(a.path, epoch);
     expect(await taskList(identity)).toHaveLength(1);
     expect((await tasks("delete", { ...identity, id: created.id }))?.tasks).toEqual([]);
+    expect((await controller.plugins.invoke("specs", "list", identity)).specs).toEqual([]);
     await expect(tasks("delete", { ...identity, id: created.id })).rejects.toThrow(
       "This task no longer exists",
     );
@@ -2262,7 +2253,7 @@ describe("retained project runtimes", {
       ...byStored,
       name: "Later",
     });
-    expect(later).toMatchObject({ name: "Later", status: "backlog" });
+    expect(later).toMatchObject({ name: "Later", status: "spec" });
     expect(await taskList(byStored)).toEqual([later]);
     await expect(tasks("list", { ...byStored, databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,

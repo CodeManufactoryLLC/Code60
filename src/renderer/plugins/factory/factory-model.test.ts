@@ -29,13 +29,13 @@ describe("factoryApi", () => {
     await api.get(identity);
     await api.listAll({ databaseEpoch: 1 });
     await api.setEnabled({ ...identity, enabled: true, revision: 0 });
-    await api.startSpec({ ...identity, taskId: uuid(1) });
+    await api.queue({ ...identity, taskId: uuid(1), revision: 2 });
     const calls = client.pluginCall.mock.calls as unknown as [string, string][];
     expect(calls.map(([plugin, method]) => [plugin, method])).toEqual([
       ["factory", "get"],
       ["factory", "listAll"],
       ["factory", "setEnabled"],
-      ["factory", "startSpec"],
+      ["factory", "queue"],
     ]);
   });
 });
@@ -119,22 +119,22 @@ describe("every project's Factory", () => {
   ];
   const all = {
     factories: [
-      { projectId: uuid(1), enabled: false, counts: [9, 9, 9, 9, 9, 9] },
+      { projectId: uuid(1), enabled: false, counts: [9, 9, 9, 9, 9] },
       {
         projectId: uuid(2),
         enabled: true,
         lastStartedAt: "2026-12-10T08:00:00.000Z",
-        counts: [1, 2, 3, 4, 5, 6],
+        counts: [1, 2, 3, 4, 5],
       },
       // A Factory of a project this window does not list has no card.
-      { projectId: uuid(3), enabled: true, counts: [9, 9, 9, 9, 9, 9] },
+      { projectId: uuid(3), enabled: true, counts: [9, 9, 9, 9, 9] },
     ],
   };
 
   it("gives every project with a saved Factory a card, by name", () => {
     expect(factoryCards(projects, all)).toEqual([
-      { id: uuid(2), name: "alpha", path: "C:\\code\\alpha", enabled: true, attention: 6 },
-      // A Factory that is off holds no columns, so it needs no attention.
+      { id: uuid(2), name: "alpha", path: "C:\\code\\alpha", enabled: true, attention: 5 },
+      // A Factory that is off holds no tasks, so it needs no attention.
       { id: uuid(1), name: "zeta", path: "/code/zeta", enabled: false, attention: 0 },
     ]);
     expect(factoryCards(projects, undefined)).toEqual([]);

@@ -2,10 +2,16 @@ import { Select, SelectItem, SelectItemGroup, Tag } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type AllSpecs,
+  canRunManually,
+  isFactoryStatus,
   loadedProjects,
+  type MoveProjectTask,
   outdatedSpecSteps,
   type PluginProjectRequest,
   type ProjectSpecSummary,
+  projectTaskStatusName,
+  QUEUE_STATUS,
+  type QueueFactoryTask,
   recentProjects,
   renderSpecNew,
   renderSpecResync,
@@ -15,6 +21,7 @@ import {
   SPEC_STEP_LABELS,
   type Spec,
   type SpecStep,
+  type SpecTask,
   specPlanRunProblems,
   specPlanWorkflow,
   type WorkflowDraft,
@@ -109,6 +116,7 @@ export function SpecsPage({
   focus,
   onOpenProject,
   workflows,
+  work,
   chat,
 }: {
   api: SpecsApi;
@@ -121,6 +129,8 @@ export function SpecsPage({
   onOpenProject(): void;
   /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
   workflows?: SpecWorkflows | undefined;
+  /** What the Plan tab does with the spec's task; each member is absent while its plugin is off. */
+  work?: SpecWork | undefined;
   chat?: SpecChat | undefined;
 }) {
   // The project filter: one project's stored ID, or every project.
@@ -172,6 +182,20 @@ export function SpecsPage({
         ? api.get({ ...identity, id: selected.id })
         : Promise.reject(new Error("Choose a spec")),
     "Could not read the spec.",
+  );
+  // The spec's task (KB-ARCH-019), read again after any task write, such as the Factory's. Only
+  // a page that can act on the task reads it.
+  const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
+  const task = useLoaded<SpecTask>(
+    work && identityKey && selected
+      ? `${identityKey}:${selected.id}:${selected.revision}:${taskRevision}:${factoryRevision}`
+      : undefined,
+    () =>
+      identity && selected
+        ? api.task({ ...identity, id: selected.id })
+        : Promise.reject(new Error("Choose a spec")),
+    "Could not read the spec's task.",
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -421,6 +445,38 @@ export function SpecsPage({
                       }
                     : undefined
                 }
+                work={{
+                  task:
+                    task.state === "ready" && task.value.specId === spec.id
+                      ? task.value
+                      : undefined,
+                  ...(work?.queue && identity
+                    ? {
+                        queue: (entry: SpecTask) =>
+                          void act("Could not add the spec to the Factory queue.", async () => {
+                            await work.queue?.({
+                              ...identity,
+                              taskId: entry.id,
+                              revision: entry.revision,
+                            });
+                          }),
+                      }
+                    : {}),
+                  ...(work?.move && identity
+                    ? {
+                        back: (entry: SpecTask) =>
+                          void act("Could not move the task back to Ready.", async () => {
+                            await work.move?.({
+                              ...identity,
+                              id: entry.id,
+                              revision: entry.revision,
+                              to: "ready",
+                            });
+                          }),
+                      }
+                    : {}),
+                  ...(work?.openFactory ? { openFactory: work.openFactory } : {}),
+                }}
                 onApprove={(step) =>
                   void act(
                     `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
@@ -483,53 +539,134 @@ function usePlanRun(
   return state?.id === workflowId ? state.run : { state: "loading" };
 }
 
-/** The Plan tab's line about running the plan: the button, or how the run stands. */
+/** What the Specs page can do with a spec's task (KB-ARCH-019), from the plugins that are on. */
+export interface SpecWork {
+  /** Add To Factory Queue; absent while the Factory plugin is off. */
+  queue?(request: QueueFactoryTask): Promise<unknown>;
+  /** Back to Ready; absent while Project Tasks is off. */
+  move?(request: MoveProjectTask): Promise<unknown>;
+  /** Shows the Factory page; absent while the Factory plugin is off. */
+  openFactory?(): void;
+}
+
+/** The Plan tab's controls for the open spec's task. */
+export interface SpecTaskControls {
+  /** The spec's task; absent until it is read. */
+  task: SpecTask | undefined;
+  queue?(task: SpecTask): void;
+  back?(task: SpecTask): void;
+  openFactory?(): void;
+}
+
+/** Where a spec whose steps are all approved stands, in words for the Plan tab. */
+export function planStatusNote(task: SpecTask | undefined, queueing: boolean): string {
+  if (!task || task.status === "ready")
+    return [
+      "Every step is approved.",
+      queueing
+        ? "Add To Factory Queue lets this project's Factory build it unattended."
+        : "Turn on the Factory plugin in Settings → Plugins to queue it for the Factory.",
+      "Run Manually opens a workflow with the plan's tasks that you review and start.",
+      queueing && task && !task.factoryOn
+        ? "This project's Factory is off, so a queued spec waits until you turn it on."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  const status = projectTaskStatusName(task.status);
+  if (task.status === QUEUE_STATUS)
+    return task.factoryOn
+      ? "Queued. The Factory builds the first task in its queue on its schedule."
+      : "Queued. This project's Factory is off, so the spec waits until you turn it on.";
+  if (isFactoryStatus(task.status) && task.status !== "factory-attention")
+    return `The Factory is working on it: ${status}.`;
+  if (task.status === "factory-attention")
+    return "Needs attention. Open the Factory or the workflow to see why.";
+  if (task.status === "done") return "Done.";
+  return `${status}.`;
+}
+
+/**
+ * The Plan tab's line once every step is approved: Add To Factory Queue and Run Manually while
+ * the task is Ready, then where its work stands, with Back to Ready and the workflow.
+ */
 export function PlanRun({
   spec,
   busy,
   run,
   view,
+  work,
 }: {
   spec: Spec;
   busy: boolean;
-  run: SpecRunControls;
+  run?: SpecRunControls | undefined;
   view: PlanRunState | undefined;
+  work?: SpecTaskControls | undefined;
 }) {
   const problem = specPlanRunProblems(spec)[0];
+  const task = work?.task;
+  const status = task?.status;
   const saved = spec.run;
-  const again =
-    !!saved && view?.state !== "loading" && (view?.state === "failed" || !!view?.value.ended);
-  const start = (label: string, variant: "primary" | "secondary") => (
-    <AppButton variant={variant} disabled={busy || !!problem} onClick={run.start}>
-      {label}
-    </AppButton>
-  );
-  if (!saved)
-    return (
-      <div className="specs-panel-head">
-        <p className="specs-note">
-          {problem ??
-            "Run plan opens a workflow with these tasks. You choose the repository, review it and start it there."}
-        </p>
-        <div className="specs-panel-actions">{start("Run plan", "primary")}</div>
-      </div>
-    );
+  const ready = !status || status === "ready";
+  const queue = work?.queue;
+  const back = work?.back;
+  const runnable = !!run && (!status || canRunManually(status));
+  // A started workflow shows once the task has left Ready, or when its task is unknown.
+  const showRun = !!saved && (!ready || !task);
+  const workflowLine =
+    saved && showRun
+      ? view?.state === "ready"
+        ? ` Workflow: ${view.value.status}.`
+        : view?.state === "failed"
+          ? ` Could not read the workflow. ${view.error}`
+          : ""
+      : "";
+  const changed =
+    saved && showRun && spec.revision !== saved.revision
+      ? " The spec changed after this workflow started, so the workflow may not match it."
+      : "";
   return (
     <div className="specs-panel-head">
       <p className="specs-note" role="status">
-        {view?.state === "ready"
-          ? `Workflow: ${view.value.status}.`
-          : view?.state === "failed"
-            ? `Could not read the workflow. ${view.error}`
-            : "Reading the workflow…"}
-        {spec.revision !== saved.revision &&
-          " The spec changed after this workflow started, so the workflow may not match it."}
+        {problem && ready ? problem : `${planStatusNote(task, !!queue)}${workflowLine}${changed}`}
       </p>
       <div className="specs-panel-actions">
-        {again && start("Run plan again", "secondary")}
-        <AppButton variant="primary" onClick={() => run.open(saved.workflowId)}>
-          Open workflow
-        </AppButton>
+        {ready && (
+          <AppButton
+            variant="primary"
+            disabled={busy || !!problem || !queue || !task}
+            onClick={() => task && queue?.(task)}
+          >
+            Add To Factory Queue
+          </AppButton>
+        )}
+        {runnable && (
+          <AppButton
+            variant={ready ? "secondary" : "primary"}
+            disabled={busy || !!problem}
+            onClick={run.start}
+          >
+            Run Manually
+          </AppButton>
+        )}
+        {task && back && status && status !== "ready" && status !== "spec" && (
+          <AppButton variant="secondary" disabled={busy} onClick={() => back(task)}>
+            Back to Ready
+          </AppButton>
+        )}
+        {/* Before queueing, while this project's Factory is off; once queued, to follow it. */}
+        {task &&
+          work?.openFactory &&
+          ((ready && queue && !task.factoryOn) || isFactoryStatus(task.status)) && (
+            <AppButton variant="quiet" onClick={work.openFactory}>
+              Open Factory
+            </AppButton>
+          )}
+        {saved && showRun && (
+          <AppButton variant="secondary" onClick={() => run?.open(saved.workflowId)}>
+            Open workflow
+          </AppButton>
+        )}
       </div>
     </div>
   );
@@ -594,11 +731,14 @@ export function SpecView({
   onApprove,
   request,
   run,
+  work,
 }: {
   spec: Spec;
   busy: boolean;
   /** Absent where the plan cannot be run, such as a page with no Workflows page behind it. */
   run?: SpecRunControls | undefined;
+  /** The spec's task and what the page can do with it (KB-ARCH-019). */
+  work?: SpecTaskControls | undefined;
   /** The page is shown; a hidden page closes the step's menu. */
   active?: boolean;
   openLink: SpecsApi["openWebLink"];
@@ -764,8 +904,8 @@ export function SpecView({
             </div>
           </div>
         )}
-        {step === "plan" && run && note.kind === "approved" && (
-          <PlanRun spec={spec} busy={busy} run={run} view={planRun} />
+        {step === "plan" && (run || work) && note.kind === "approved" && (
+          <PlanRun spec={spec} busy={busy} run={run} view={planRun} work={work} />
         )}
         {warnings.length > 0 && (
           <div className="specs-coverage" role="status">

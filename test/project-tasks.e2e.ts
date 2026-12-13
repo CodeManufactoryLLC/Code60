@@ -12,29 +12,18 @@ import {
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
-const columnTitles = (page: Page) => page.locator(".project-task-column-title");
-const column = (page: Page, name: string) =>
-  page.locator(".project-task-column").filter({
-    has: page.locator(".project-task-column-title", { hasText: new RegExp(`^${name} \\(`) }),
-  });
-/** Every board's fixed columns, in order, with the count each should show. */
-const titles = (counts: Partial<Record<string, number>> = {}) =>
-  [
-    "Backlog",
-    "Spec",
-    "Queued",
-    "Building",
-    "In review",
-    "Deploying",
-    "Needs attention",
-    "Done",
-  ].map((name) => `${name} (${counts[name] ?? 0})`);
 async function taskMenu(page: Page, task: string, item: string) {
-  await page.getByRole("button", { name: `More actions for ${task}`, exact: true }).click();
+  await page.getByRole("button", { name: `Actions for ${task}`, exact: true }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
+const projectsTab = async (page: Page) => {
+  await openNavigation(page);
+  await page.locator("#navigation-sidebar").getByRole("tab", { name: "Projects" }).click();
+  return page.getByRole("main", { name: "Projects", exact: true });
+};
+const specsPage = (page: Page) => page.getByRole("main", { name: "Specs", exact: true });
 
-test("browser: Projects board has fixed columns, starts tasks in Backlog and saves custom tags", async ({
+test("browser: Projects lists tasks that each have a spec, made, renamed and deleted together", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -47,19 +36,20 @@ test("browser: Projects board has fixed columns, starts tasks in Backlog and sav
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "tasks-project");
-    await openNavigation(page);
-    await page.locator("#navigation-sidebar").getByRole("tab", { name: "Projects" }).click();
+    let projects = await projectsTab(page);
 
-    // Every project has the same fixed columns, and none can be added or changed.
-    await expect(columnTitles(page)).toHaveText(titles());
-    await expect(page.getByRole("button", { name: "New column", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^More actions for column / })).toHaveCount(0);
+    // The list is the only view: no board, columns or view switch.
+    await expect(projects.getByText("No tasks yet.", { exact: true })).toBeVisible();
+    await expect(projects.locator(".project-task-board")).toHaveCount(0);
+    await expect(page.getByRole("radiogroup", { name: "Task view" })).toHaveCount(0);
 
-    // Create a task with tags added by Enter and by comma; the editor has no Column field.
+    // Create a task with tags added by Enter and by comma; the editor has no status field.
     await page.getByRole("button", { name: "New task", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New task", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Write docs");
+    await editor.getByLabel("Description", { exact: true }).fill("Explain the Factory queue.");
     await expect(editor.getByLabel("Column", { exact: true })).toHaveCount(0);
+    await expect(editor.getByLabel("Status", { exact: true })).toHaveCount(0);
     const tags = editor.getByLabel("Tags", { exact: true });
     await tags.fill("UI");
     await tags.press("Enter");
@@ -78,34 +68,58 @@ test("browser: Projects board has fixed columns, starts tasks in Backlog and sav
     await editor.getByRole("button", { name: "Create task", exact: true }).click();
     await expect(editor).toHaveCount(0);
 
-    // A new task starts in Backlog.
-    await expect(columnTitles(page)).toHaveText(titles({ Backlog: 1 }));
-    const card = column(page, "Backlog").locator(".project-task-card");
-    await expect(card).toHaveCount(1);
-    await expect(card.getByRole("list", { name: "Tags" }).getByRole("listitem")).toHaveText([
-      "UI",
-      "needs review",
-    ]);
-    await page.screenshot({ path: test.info().outputPath("project-board-tags.png") });
+    // A new task makes its spec, which opens on the Specs page.
+    await expect(
+      specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page)).toContainText("Explain the Factory queue.");
 
-    // Moving is the only way to change a task's column.
-    await taskMenu(page, "Write docs", "Move to Done");
-    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
+    // Back on Projects, the task is in Spec until every step of its spec is approved.
+    projects = await projectsTab(page);
+    const row = projects.getByRole("row").filter({ hasText: "Write docs" });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Spec");
+    await expect(row).toContainText("UI, needs review");
+    // Mark done waits for an approved spec, and Open spec is always there.
+    await page.getByRole("button", { name: "Actions for Write docs", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Open spec", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Mark done", exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole("menuitem", { name: "Add To Factory Queue", exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.screenshot({ path: test.info().outputPath("project-tasks-list.png") });
 
     // Tasks and tags are saved in the database, so a reload keeps them.
     await page.reload();
-    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
-    await expect(column(page, "Done").getByText("needs review", { exact: true })).toBeVisible();
+    projects = await projectsTab(page);
+    await expect(projects.getByRole("row").filter({ hasText: "needs review" })).toHaveCount(1);
 
-    // Editing changes the task's fields but never its column.
+    // Renaming the task renames its spec.
     await taskMenu(page, "Write docs", "Edit");
     const edit = page.getByRole("dialog", { name: "Edit task", exact: true });
-    await expect(edit.getByLabel("Column", { exact: true })).toHaveCount(0);
+    await expect(edit.getByLabel("Description", { exact: true })).toHaveCount(0);
     await edit.getByLabel("Name", { exact: true }).fill("Write the docs");
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await expect(edit).toHaveCount(0);
-    await expect(columnTitles(page)).toHaveText(titles({ Done: 1 }));
-    await expect(column(page, "Done").getByText("Write the docs", { exact: true })).toBeVisible();
+    await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toContainText(
+      "Spec",
+    );
+    await taskMenu(page, "Write the docs", "Open spec");
+    await expect(
+      specsPage(page).getByRole("region", { name: "Write the docs", exact: true }),
+    ).toBeVisible();
+
+    // Deleting the task, once confirmed, deletes its spec too.
+    projects = await projectsTab(page);
+    await taskMenu(page, "Write the docs", "Delete");
+    await page.getByRole("button", { name: "Delete task", exact: true }).click();
+    await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Specs", exact: true }).click();
+    await expect(specsPage(page).getByRole("region", { name: "Write the docs" })).toHaveCount(0);
+    await expect(specsPage(page).locator("#specs-picker")).toHaveCount(0);
   } finally {
     await fixture.close();
   }
@@ -128,14 +142,11 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "factory-one");
     await openProject(page, fixture.directory, "factory-two");
+    // The Factory plugin is on from the start (SEC-2.3.1); each project's Factory is not.
     await expandNavigation(page, "Settings");
     const nav = await openNavigation(page);
     await nav.getByRole("tab", { name: "Plugins", exact: true }).click();
-    const factorySwitch = page.getByRole("switch", { name: "Factory", exact: true });
-    // The toggle's own label covers its button, so it is switched from the keyboard.
-    await factorySwitch.focus();
-    await page.keyboard.press("Space");
-    await expect(factorySwitch).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);
@@ -158,16 +169,95 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     const cards = main.getByRole("list", { name: "Factories", exact: true }).getByRole("listitem");
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText("factory-one");
-    await expect(cards.first()).toContainText("On");
+    await expect(cards.first().getByRole("img", { name: "Factory on", exact: true })).toBeVisible();
+    await expect(cards.first()).not.toContainText("On");
 
-    // The gear opens the settings, with the switch on.
-    await cards.first().getByRole("button", { name: "factory-one settings", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "factory-one settings" });
-    await expect(settings.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
-    await settings.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(settings).toBeHidden();
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
+
+    // The card opens the Factory's page, named for it, on the Specs tab: a flowchart with a card
+    // for each stage, from Drafting Spec to Done. An empty stage shows only its name and count.
+    await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
+    const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
+    await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
+    // It has never built, so once the Factory has checked its queues it pulls at the next check,
+    // at most 30 seconds away. There is no link back.
+    const timer = detail.getByRole("timer");
+    if (await timer.count()) await expect(timer).toHaveText(/^Next pull in 0:([0-2]\d|30)\.$/);
+    await expect(detail.getByRole("button", { name: "Factories", exact: true })).toHaveCount(0);
+    await expect(detail.getByRole("tab", { name: "Specs", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    for (const stage of [
+      "Drafting Spec",
+      "Queued",
+      "Building",
+      "In review",
+      "Deploying",
+      "Needs attention",
+      "Done",
+    ])
+      await expect(detail.getByRole("region", { name: stage, exact: true })).toHaveText(
+        `${stage}0 specs`,
+      );
+    await page.screenshot({
+      path: test.info().outputPath("factory-detail-specs.png"),
+      fullPage: true,
+    });
+    // The Settings tab holds the switch, on, and Save.
+    await detail.getByRole("tab", { name: "Settings", exact: true }).click();
+    await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+    await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath("factory-detail-settings.png"),
+      fullPage: true,
+    });
+    // Leaving the page closes the Factory: coming back shows the cards, and the gear opens the
+    // same page on Settings.
+    await projectsTab(page);
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Factory", exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await cards.first().getByRole("button", { name: "factory-one settings", exact: true }).click();
+    await expect(
+      page
+        .getByRole("main", { name: "factory-one Factory", exact: true })
+        .getByRole("tab", { name: "Settings", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    // A new task's spec is in Drafting Spec until it is queued, and opens in the spec editor.
+    await projectsTab(page);
+    await page.getByRole("button", { name: "New task", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New task", exact: true });
+    await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
+    await editor.getByLabel("Name", { exact: true }).fill("Export orders");
+    await editor.getByRole("button", { name: "Create task", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Factory", exact: true }).click();
+    await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
+    const inProgress = page
+      .getByRole("main", { name: "factory-one Factory", exact: true })
+      .getByRole("region", { name: "Drafting Spec", exact: true });
+    await expect(inProgress).toContainText("1 spec");
+    // The spec is a collapsed row with only its title; opening it shows what it waits for.
+    const note = inProgress.getByText("Its steps are still being written or approved.");
+    await expect(note).toBeHidden();
+    await inProgress.getByText("Export orders", { exact: true }).click();
+    await expect(note).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath("factory-detail-spec-row.png"),
+      fullPage: true,
+    });
+    await inProgress.getByRole("button", { name: "Open in spec editor", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
+    ).toBeVisible();
   } finally {
     await fixture.close();
   }

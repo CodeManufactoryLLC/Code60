@@ -155,6 +155,13 @@ function setup(
     approve: vi.fn(async () => first),
     delete: vi.fn(async (): Promise<{ deleted: true } | null> => ({ deleted: true })),
     openWebLink: vi.fn(async () => true),
+    task: vi.fn(async (request: { id: string }) => ({
+      id: "00000000-0000-4000-8000-0000000000aa",
+      specId: request.id,
+      status: "spec" as const,
+      revision: 1,
+      factoryOn: false,
+    })),
     ...result,
   };
   const snapshot = {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ALL_SPECS_LIMIT,
   type ProjectSpecSummary,
@@ -20,6 +21,25 @@ export const SPECS_MIGRATIONS: PluginMigrations = {
   ],
 };
 
+/** A spec as it starts: the intent is a draft and the other steps are empty. */
+export const newSpec = (title: string, intent: string, at: string): Spec => ({
+  id: randomUUID(),
+  title,
+  intent,
+  requirements: [],
+  design: null,
+  plan: null,
+  steps: {
+    intent: { status: "draft" },
+    requirements: { status: "empty" },
+    design: { status: "empty" },
+    plan: { status: "empty" },
+  },
+  revision: 1,
+  createdAt: at,
+  updatedAt: at,
+});
+
 type SpecContent = Pick<Spec, "intent" | "requirements" | "design" | "plan" | "steps" | "run">;
 
 /** Specs in the connected database, keyed by project path. */
@@ -36,6 +56,11 @@ export interface SpecStore {
   create(project: string, spec: Spec): void;
   /** Saves `spec` when the stored revision is `spec.revision - 1`; throws when it is stale. */
   save(project: string, spec: Spec): void;
+  /**
+   * Renames a spec when its task is renamed. A title is not content a person approves, so the
+   * revision stays: a queued spec stays queued.
+   */
+  retitle(project: string, id: string, title: string, at: string): void;
   delete(project: string, id: string): boolean;
 }
 
@@ -148,6 +173,16 @@ export function specStore(store: PluginStore): SpecStore {
       );
       if (changed === 0)
         throw new Error("This spec changed since it was read. Read it again and retry.");
+    },
+    retitle: (project, id, title, at) => {
+      store.run(
+        "UPDATE code60_specs SET title = ?, updated_at = ? WHERE project_path = ? AND id = ? AND title != ?",
+        title,
+        at,
+        project,
+        id,
+        title,
+      );
     },
     delete: (project, id) =>
       store.run("DELETE FROM code60_specs WHERE project_path = ? AND id = ?", project, id) > 0,

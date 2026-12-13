@@ -4,30 +4,80 @@ import type { PluginManifest } from "./plugin.js";
 z.config({ jitless: true });
 
 /**
- * Every project's board, in order (KB-ARCH-019): the Factory's lifecycle. The columns are fixed,
- * so nobody adds, renames, moves or deletes one, and every new task starts in the first.
+ * Where a task stands (KB-ARCH-019). Every task has exactly one spec and every spec one task; the
+ * status follows that spec and the work done on it. A person changes it only through the moves in
+ * `PROJECT_TASK_MOVES`, Add To Factory Queue and Run Manually.
  */
-export const PROJECT_TASK_COLUMNS = [
-  { id: "backlog", name: "Backlog" },
-  { id: "factory-spec", name: "Spec" },
+export const PROJECT_TASK_STATUS_LIST = [
+  { id: "spec", name: "Spec" },
+  { id: "ready", name: "Ready" },
   { id: "factory-queued", name: "Queued" },
   { id: "factory-building", name: "Building" },
   { id: "factory-review", name: "In review" },
   { id: "factory-deploying", name: "Deploying" },
+  { id: "running", name: "Running" },
   { id: "factory-attention", name: "Needs attention" },
   { id: "done", name: "Done" },
 ] as const;
-export type ProjectTaskColumn = (typeof PROJECT_TASK_COLUMNS)[number];
-export const PROJECT_TASK_STATUSES = PROJECT_TASK_COLUMNS.map((column) => column.id) as [
-  ProjectTaskColumn["id"],
-  ...ProjectTaskColumn["id"][],
+export type ProjectTaskStatusEntry = (typeof PROJECT_TASK_STATUS_LIST)[number];
+export const PROJECT_TASK_STATUSES = PROJECT_TASK_STATUS_LIST.map((entry) => entry.id) as [
+  ProjectTaskStatusEntry["id"],
+  ...ProjectTaskStatusEntry["id"][],
 ];
-/** Where every new task starts. */
-export const NEW_PROJECT_TASK_STATUS = "backlog" satisfies ProjectTaskColumn["id"];
+/** Where every new task starts: its spec is still being written. */
+export const NEW_PROJECT_TASK_STATUS = "spec" satisfies ProjectTaskStatusEntry["id"];
+
+/** The words for a status. */
+export const projectTaskStatusName = (status: string): string =>
+  PROJECT_TASK_STATUS_LIST.find((entry) => entry.id === status)?.name ?? status;
+
+/**
+ * The statuses a person sends a task to by hand, and the statuses each move starts from. Back to
+ * Ready takes a task out of the queue or stops the work on it; a task whose spec is not fully
+ * approved goes to Spec instead.
+ */
+export const PROJECT_TASK_MOVES = {
+  ready: [
+    "factory-queued",
+    "factory-building",
+    "factory-review",
+    "factory-deploying",
+    "running",
+    "factory-attention",
+    "done",
+  ],
+  done: ["ready", "running", "factory-attention"],
+} as const satisfies Record<string, readonly ProjectTaskStatusEntry["id"][]>;
+export type ProjectTaskMove = keyof typeof PROJECT_TASK_MOVES;
+export const PROJECT_TASK_MOVE_LABELS = {
+  ready: "Back to Ready",
+  done: "Mark done",
+} as const satisfies Record<ProjectTaskMove, string>;
+
+/** The moves a person can make from `status`, in menu order. */
+export const projectTaskMoves = (status: string): ProjectTaskMove[] =>
+  (Object.keys(PROJECT_TASK_MOVES) as ProjectTaskMove[]).filter((move) =>
+    (PROJECT_TASK_MOVES[move] as readonly string[]).includes(status),
+  );
+
+/** Where Add To Factory Queue starts: every step of the spec is approved. */
+export const QUEUE_FROM_STATUS = "ready" satisfies ProjectTaskStatusEntry["id"];
+/** The Factory's queue, the only status whose order a person sets: it builds the first task. */
+export const QUEUE_STATUS = "factory-queued" satisfies ProjectTaskStatusEntry["id"];
+/** Where Run Manually starts. */
+export const RUN_MANUALLY_STATUSES = [
+  "ready",
+  "factory-attention",
+  "done",
+] as const satisfies readonly ProjectTaskStatusEntry["id"][];
+export const canRunManually = (status: string): boolean =>
+  (RUN_MANUALLY_STATUSES as readonly string[]).includes(status);
 
 export const PROJECT_TASK_LIMIT = 500;
-export const PROJECT_TASK_NAME_MAX = 200;
-export const PROJECT_TASK_DESCRIPTION_MAX = 10_000;
+/** A task's name is its spec's title, so it has the same limit. */
+export const PROJECT_TASK_NAME_MAX = 120;
+/** What a new task's spec starts from: its intent, so it has the intent's limit. */
+export const PROJECT_TASK_DESCRIPTION_MAX = 2_000;
 export const PROJECT_TASK_TAG_LIMIT = 10;
 export const PROJECT_TASK_TAG_MAX = 32;
 
@@ -38,7 +88,7 @@ const singleLine = (text: string): boolean =>
     return code >= 32 && code !== 127 && code !== 0x2028 && code !== 0x2029;
   });
 
-/** A task's column. */
+/** A task's status. */
 export const projectTaskStatusSchema = z.enum(PROJECT_TASK_STATUSES);
 export type ProjectTaskStatus = z.infer<typeof projectTaskStatusSchema>;
 
@@ -58,7 +108,7 @@ export const projectTaskFieldsSchema = z.strictObject({
     .refine(singleLine, "Enter a single-line name"),
   description: z
     .string()
-    .max(PROJECT_TASK_DESCRIPTION_MAX, "Use at most 10,000 characters")
+    .max(PROJECT_TASK_DESCRIPTION_MAX, "Use at most 2,000 characters")
     .default(""),
   tags: z
     .array(projectTaskTagSchema)
@@ -71,8 +121,14 @@ export const projectTaskFieldsSchema = z.strictObject({
 });
 
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-export const projectTaskSchema = projectTaskFieldsSchema.extend({
+/**
+ * A saved task. It has no description of its own: the description a person gives a new task
+ * becomes its spec's intent.
+ */
+export const projectTaskSchema = projectTaskFieldsSchema.omit({ description: true }).extend({
   id: z.string().uuid(),
+  /** The task's spec; each spec belongs to exactly one task. */
+  specId: z.string().uuid(),
   status: projectTaskStatusSchema,
   position: counter,
   revision: counter.min(1),
@@ -81,14 +137,9 @@ export const projectTaskSchema = projectTaskFieldsSchema.extend({
 });
 export type ProjectTask = z.infer<typeof projectTaskSchema>;
 
-/** A project's tasks in board order; every task method returns it. */
+/** A project's tasks in status order, then queue order; every task method returns it. */
 export const projectTaskBoardSchema = z.strictObject({
   tasks: z.array(projectTaskSchema).max(PROJECT_TASK_LIMIT),
-  /**
-   * Columns the project's Factory owns while it is on (KB-ARCH-019): a person cannot move or
-   * create a task in them. Absent when there are none.
-   */
-  locked: z.array(projectTaskStatusSchema).max(PROJECT_TASK_COLUMNS.length).optional(),
 });
 export type ProjectTaskBoard = z.infer<typeof projectTaskBoardSchema>;
 
@@ -128,14 +179,14 @@ export const TASKS_PLUGIN = {
     id: "project-tasks",
     label: "Project Tasks",
     purpose:
-      "Track tasks for each project the database knows, loaded or not, with a name, description and custom tags, in a kanban board or a list. Every board has the same fixed columns, the Factory's lifecycle: Backlog, Spec, Queued, Building, In review, Deploying, Needs attention and Done.",
+      "Track the work of each project the database knows, loaded or not, as a list of tasks with a name, tags and a status. Every task has exactly one spec and every spec has exactly one task: a new task creates its spec, a spec written on the Specs page or by a chat creates its task, and deleting either deletes both. The status follows the spec and the work: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.",
     access:
-      "Sidebar → Projects; Project picks the board's project or filters the list; New task (asks for the project when listing all); click a task card or row (or Enter on a card) for details; task card or row → More actions → Edit, Move up, down, to top or to bottom (board only), Move to <status> or Delete; drag a card to a position in any column; Alt+Arrow keys on a focused card; Tags field in the editor (Enter or comma adds a tag)",
+      "Sidebar → Projects; Project filters the list; New task (asks for the project when listing all) creates the task and its spec and opens the spec; click a row for details; a row's Actions → Edit, Open spec, Add To Factory Queue (Ready), Run Manually (Ready, Needs attention, Done), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag)",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "Stored in the connected database by project path, so tasks outlast closing a project. Up to 500 tasks per project, 200-character single-line names, 10,000-character descriptions and 10 tags of up to 32 characters per task. The board shows one project, the active one by default. The list starts on all projects' tasks with a Project column, newest project first, up to 5,000 tasks; whole projects past that are left out and counted. Tasks are editable without opening their project; a forgotten project's tasks are hidden until it is added again. This browser remembers Kanban or List. Columns cannot be added, renamed, moved or deleted. New tasks always start at the top of Backlog; tasks moved to another column go to the top. The list sorts by project, column, then that order. Details are read-only; Edit opens the editor. Stale edits are refused. While a project's Factory is on, only the Factory moves tasks into Spec, Queued, Building, In review, Deploying and Needs attention. No agent or MCP access.",
-    confirmation: "Deleting a task requires browser confirmation.",
+      "Stored in the connected database by project path, so tasks outlast closing a project. Up to 500 tasks per project, 120-character single-line names (the spec's title; renaming one renames the other), a 2,000-character description that becomes the new spec's intent, and 10 tags of up to 32 characters per task. The list starts on all projects' tasks with a Project column, newest project first, up to 5,000 tasks; whole projects past that are left out and counted. Tasks are editable without opening their project; a forgotten project's tasks are hidden until it is added again. A new task starts in Spec. Approving every step of its spec moves it to Ready; a chat writing a step again moves a Ready, Queued, Needs attention or Done task back to Spec. Add To Factory Queue puts it at the end of Queued; Run Manually opens the Workflows wizard and the task shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). Back to Ready takes a task out of the queue and stops the Factory's work on it. Only the Factory moves tasks into Building, In review and Deploying. The list sorts by project, status, then queue order. Details are read-only; Edit opens the editor. Stale edits are refused. No agent or MCP access.",
+    confirmation: "Deleting a task, which also deletes its spec, requires browser confirmation.",
     status: "shipped",
   },
 } as const satisfies PluginManifest;

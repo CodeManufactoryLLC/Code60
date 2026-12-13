@@ -2,7 +2,12 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import { loadedProjects, recentProjects } from "../bridge/index.js";
+import {
+  loadedProjects,
+  recentProjects,
+  specPlanRunProblems,
+  specPlanWorkflow,
+} from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
@@ -623,6 +628,18 @@ export function AppPages(props: AppPagesProps) {
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
+          work={{
+            ...(snapshot.plugins?.factory
+              ? {
+                  queue: (request) => factoryApi(api).queue(request),
+                  openFactory: () =>
+                    setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
+                }
+              : {}),
+            ...(snapshot.plugins?.tasks
+              ? { move: (request) => projectTasksApi(api).moveProjectTask(request) }
+              : {}),
+          }}
           chat={specChat(
             {
               api,
@@ -651,6 +668,15 @@ export function AppPages(props: AppPagesProps) {
           api={factoryApi(api)}
           snapshot={snapshot}
           onOpenProject={() => void openProjectFolder()}
+          active={!splash && tabs.active === "factory"}
+          onOpenSpec={
+            snapshot.plugins?.specs
+              ? (project, specId) => {
+                  setSpecFocus({ project, specId });
+                  setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+                }
+              : undefined
+          }
         />
       ) : (
         <section className="welcome">
@@ -665,17 +691,36 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
-          factory={
-            snapshot.plugins?.factory
+          specs={{
+            ...(snapshot.plugins?.specs
               ? {
-                  startSpec: (request) => factoryApi(api).startSpec(request),
-                  openSpecs: (spec) => {
+                  open: (spec) => {
                     setSpecFocus(spec);
                     setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
                   },
+                  run: async (project, specId) => {
+                    const specs = specsApi(api);
+                    const spec = await specs.get({ ...project, id: specId });
+                    const problem = specPlanRunProblems(spec)[0];
+                    if (problem) throw new Error(problem);
+                    onDraftWorkflow(
+                      specPlanWorkflow(spec),
+                      (record) =>
+                        specs.linkRun({
+                          ...project,
+                          id: spec.id,
+                          revision: spec.revision,
+                          workflowId: record.id,
+                        }),
+                      project,
+                    );
+                  },
                 }
-              : undefined
-          }
+              : {}),
+            ...(snapshot.plugins?.factory
+              ? { queue: (request) => factoryApi(api).queue(request) }
+              : {}),
+          }}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}

@@ -5,6 +5,7 @@ import {
   SPEC_STEPS,
   specListSchema,
   specSchema,
+  specTaskSchema,
 } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
 import { pluginProjectFields } from "./project.js";
@@ -38,6 +39,7 @@ export {
   type SpecStep,
   type SpecSteps,
   type SpecSummary,
+  type SpecTask,
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
@@ -90,6 +92,8 @@ export const SPECS_METHODS = {
   listAll: pluginMethod(parseAllSpecsRequest, allSpecsSchema),
   /** One spec with every step. */
   get: pluginMethod(parseSpecRequest, specSchema),
+  /** The spec's task and whether its project's Factory is on. */
+  task: pluginMethod(parseSpecRequest, specTaskSchema),
   /** A person approves a draft step; agents have no way to call this. */
   approve: pluginMethod(parseApproveSpecStep, specSchema),
   /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */

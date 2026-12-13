@@ -1,19 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  FACTORY_COLUMN_IDS,
-  PROJECT_TASK_COLUMNS,
-  type ProjectTask,
-  type ProjectTaskBoard,
-} from "../../../bridge/index.js";
-import { emptyTaskDraft, tasksByStatus } from "./project-tasks-model.js";
+import type { ProjectTask, ProjectTaskBoard } from "../../../bridge/index.js";
+import { emptyTaskDraft, queuedTasks } from "./project-tasks-model.js";
 import { ProjectTasksSession, projectTasksApi } from "./project-tasks-session.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const projectTask = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   id: uuid(1),
+  specId: uuid(101),
   name: "Write docs",
-  description: "",
-  status: "backlog",
+  status: "ready",
   tags: [],
   position: 0,
   revision: 1,
@@ -22,7 +17,6 @@ const projectTask = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   ...overrides,
 });
 const identity = { projectId: uuid(90), databaseEpoch: 2 };
-const columns = PROJECT_TASK_COLUMNS;
 const boardOf = (tasks: ProjectTask[]): ProjectTaskBoard => ({ tasks });
 
 function deferred<T>() {
@@ -39,48 +33,60 @@ const api = () => ({
   projectTasks: vi.fn(async () => boardOf([projectTask()])),
   allProjectTasks: vi.fn(async () => ({ boards: [], omitted: 0 })),
   saveProjectTask: vi.fn(async () => boardOf([projectTask({ name: "Saved" })])),
-  placeProjectTask: vi.fn(async () => boardOf([projectTask({ status: "done", revision: 2 })])),
+  moveProjectTask: vi.fn(async () => boardOf([projectTask({ status: "done", revision: 2 })])),
+  reorderProjectTask: vi.fn(async () => boardOf([])),
   deleteProjectTask: vi.fn(async (): Promise<ProjectTaskBoard | null> => boardOf([])),
 });
 
-/** A backlog of A, B, C and one task in Spec. */
+/** A queue of A, B, C and one Ready task. */
 const board = () =>
   boardOf([
-    projectTask({ id: uuid(1), name: "A", position: 0 }),
-    projectTask({ id: uuid(2), name: "B", position: 1 }),
-    projectTask({ id: uuid(3), name: "C", position: 2 }),
-    projectTask({ id: uuid(4), name: "R", status: "factory-spec", position: 0 }),
+    projectTask({ id: uuid(1), name: "A", status: "factory-queued", position: 0 }),
+    projectTask({ id: uuid(2), name: "B", status: "factory-queued", position: 1 }),
+    projectTask({ id: uuid(3), name: "C", status: "factory-queued", position: 2 }),
+    projectTask({ id: uuid(4), name: "R", position: 0 }),
   ]);
-const names = (tasks: readonly ProjectTask[], status: ProjectTask["status"]) =>
-  (tasksByStatus(tasks, columns)[status] ?? []).map((task) => task.name);
+const queue = (tasks: readonly ProjectTask[]) => queuedTasks(tasks).map((task) => task.name);
 
 describe("project task session", () => {
-  it("loads, saves, places and deletes for the shown project", async () => {
+  it("loads, saves, moves and deletes for the shown project", async () => {
     const client = api();
     const publish = vi.fn();
     const session = new ProjectTasksSession(client, publish);
     await session.load(identity);
     expect(session.loaded).toBe(true);
     expect(session.tasks).toHaveLength(1);
-    expect(await session.save(identity, { ...emptyTaskDraft(), name: "New" })).toBe(true);
-    // A save names no column: the backend puts a new task at the top of Backlog.
+    expect(
+      await session.save(identity, { ...emptyTaskDraft(), name: "New", description: "Why" }),
+    ).toBe(true);
+    // A save names no status: the backend puts a new task in Spec with a new spec.
     expect(client.saveProjectTask).toHaveBeenCalledWith({
       ...identity,
       name: "New",
-      description: "",
+      description: "Why",
       tags: [],
     });
     expect(session.tasks[0]?.name).toBe("Saved");
-    const task = projectTask();
-    expect(await session.place(identity, task, "done", 0)).toBe(true);
-    expect(client.placeProjectTask).toHaveBeenCalledWith({
+    // A move sends the live task's revision.
+    session.tasks = [projectTask({ revision: 4 })];
+    expect(await session.move(identity, projectTask(), "done")).toBe(true);
+    expect(client.moveProjectTask).toHaveBeenCalledWith({
       ...identity,
-      id: task.id,
-      status: "done",
-      revision: 1,
-      index: 0,
+      id: uuid(1),
+      revision: 4,
+      to: "done",
     });
-    expect(session.announcement).toBe("Moved Saved to position 1 of 1 in Done.");
+    expect(session.tasks[0]?.status).toBe("done");
+    // A task no longer in the list is sent as given.
+    session.tasks = [];
+    await session.move(identity, projectTask({ id: uuid(7), revision: 9 }), "ready");
+    expect(client.moveProjectTask).toHaveBeenLastCalledWith({
+      ...identity,
+      id: uuid(7),
+      revision: 9,
+      to: "ready",
+    });
+    const task = projectTask();
     client.deleteProjectTask.mockResolvedValueOnce(null);
     expect(await session.remove(identity, task)).toBe(false);
     expect(session.tasks).toHaveLength(1);
@@ -90,57 +96,87 @@ describe("project task session", () => {
     expect(publish).toHaveBeenCalled();
   });
 
-  it("sends no request when a placement would leave the task where it is", async () => {
+  it("reports a failed move and keeps the list", async () => {
+    const client = api();
+    const session = new ProjectTasksSession(client, () => {});
+    await session.load(identity);
+    const before = session.tasks;
+    client.moveProjectTask.mockRejectedValueOnce(
+      new Error("Only the Factory moves tasks into Building."),
+    );
+    expect(await session.move(identity, projectTask(), "done")).toBe(false);
+    expect(session.tasks).toBe(before);
+    expect(session.error).toBe("Could not move task. Only the Factory moves tasks into Building.");
+  });
+
+  it("sends no reorder that would leave the task where it is, or that isn't in the queue", async () => {
     const client = api();
     client.projectTasks.mockResolvedValueOnce(board());
     const session = new ProjectTasksSession(client, () => {});
     await session.load(identity);
-    const [, b] = session.tasks as [ProjectTask, ProjectTask];
-    expect(await session.place(identity, b, "backlog", 1)).toBe(false);
-    expect(await session.place({ ...identity, databaseEpoch: 3 }, b, "done", 0)).toBe(false);
-    expect(client.placeProjectTask).not.toHaveBeenCalled();
+    const [, b, , ready] = session.tasks as [ProjectTask, ProjectTask, ProjectTask, ProjectTask];
+    expect(await session.reorder(identity, b, 1)).toBe(false);
+    expect(await session.reorder({ ...identity, databaseEpoch: 3 }, b, 0)).toBe(false);
+    expect(await session.reorder(identity, ready, 0)).toBe(false);
+    expect(client.reorderProjectTask).not.toHaveBeenCalled();
     expect(session.announcement).toBe("");
-    expect(names(session.tasks, "backlog")).toEqual(["A", "B", "C"]);
+    expect(queue(session.tasks)).toEqual(["A", "B", "C"]);
   });
 
-  it("shows a placement at once, keeps the saved order and announces the position", async () => {
+  it("shows a reorder at once, keeps the saved order and announces the position", async () => {
     const client = api();
     client.projectTasks.mockResolvedValueOnce(board());
     const session = new ProjectTasksSession(client, () => {});
     await session.load(identity);
     const saved = deferred<ProjectTaskBoard>();
-    client.placeProjectTask.mockReturnValueOnce(saved.promise);
+    client.reorderProjectTask.mockReturnValueOnce(saved.promise);
     const c = session.tasks[2] as ProjectTask;
-    const placing = session.place(identity, c, "backlog", 0);
-    expect(names(session.tasks, "backlog")).toEqual(["C", "A", "B"]);
+    const placing = session.reorder(identity, c, 0);
+    expect(queue(session.tasks)).toEqual(["C", "A", "B"]);
     expect(session.busy).toBe(true);
-    // A second placement while the first is saving is refused.
-    expect(await session.place(identity, c, "factory-spec", 0)).toBe(false);
+    // A second reorder while the first is saving is refused.
+    expect(await session.reorder(identity, c, 2)).toBe(false);
     saved.resolve(
       boardOf([
-        projectTask({ id: uuid(3), name: "C", position: 0, revision: 2 }),
-        projectTask({ id: uuid(1), name: "A", position: 1 }),
-        projectTask({ id: uuid(2), name: "B", position: 2 }),
-        projectTask({ id: uuid(4), name: "R", status: "factory-spec", position: 0 }),
+        projectTask({ id: uuid(3), name: "C", status: "factory-queued", position: 0, revision: 2 }),
+        projectTask({ id: uuid(1), name: "A", status: "factory-queued", position: 1 }),
+        projectTask({ id: uuid(2), name: "B", status: "factory-queued", position: 2 }),
       ]),
     );
     expect(await placing).toBe(true);
+    expect(client.reorderProjectTask).toHaveBeenCalledWith({
+      ...identity,
+      id: uuid(3),
+      revision: 1,
+      index: 0,
+    });
     expect(session.busy).toBe(false);
-    expect(session.announcement).toBe("Moved C to position 1 of 3 in Backlog.");
-    expect(client.placeProjectTask).toHaveBeenCalledTimes(1);
+    expect(session.announcement).toBe("Moved C to position 1 of 3 in Queued.");
+    expect(client.reorderProjectTask).toHaveBeenCalledTimes(1);
   });
 
-  it("restores the previous order and reports a failed or stale placement", async () => {
+  it("announces nothing when the saved queue no longer holds the task", async () => {
+    const client = api();
+    client.projectTasks.mockResolvedValueOnce(board());
+    const session = new ProjectTasksSession(client, () => {});
+    await session.load(identity);
+    client.reorderProjectTask.mockResolvedValueOnce(boardOf([]));
+    expect(await session.reorder(identity, session.tasks[2] as ProjectTask, 0)).toBe(true);
+    expect(session.announcement).toBe("");
+  });
+
+  it("restores the previous order and reports a failed or stale reorder", async () => {
     const client = api();
     client.projectTasks.mockResolvedValueOnce(board());
     const session = new ProjectTasksSession(client, () => {});
     await session.load(identity);
     const before = session.tasks;
-    client.placeProjectTask.mockRejectedValueOnce(
+    client.reorderProjectTask.mockRejectedValueOnce(
       new Error("This task changed. Reload and try again."),
     );
-    expect(await session.place(identity, before[0] as ProjectTask, "factory-spec", 1)).toBe(false);
-    expect(session.tasks).toBe(before);
+    expect(await session.reorder(identity, before[0] as ProjectTask, 1)).toBe(false);
+    expect(session.tasks).toEqual(before);
+    expect(queue(session.tasks)).toEqual(["A", "B", "C"]);
     expect(session.error).toBe("Could not move task. This task changed. Reload and try again.");
     expect(session.announcement).toBe("");
     client.projectTasks.mockRejectedValueOnce(new Error(""));
@@ -158,10 +194,10 @@ describe("project task session", () => {
     client.projectTasks.mockReturnValueOnce(pending.promise);
     const loading = session.load(identity);
     session.show({ projectId: uuid(91), databaseEpoch: 2 });
-    pending.resolve({ tasks: [projectTask({ name: "Stale" })], locked: ["factory-spec"] });
+    expect(session.shows({ projectId: uuid(91), databaseEpoch: 2 })).toBe(true);
+    pending.resolve({ tasks: [projectTask({ name: "Stale" })] });
     await loading;
     expect(session.tasks).toEqual([]);
-    expect(session.locked).toEqual([]);
     expect(session.loaded).toBe(false);
     // Writes for a project other than the shown one are refused without a request.
     expect(await session.save(identity, emptyTaskDraft())).toBe(false);
@@ -190,64 +226,49 @@ describe("project task session", () => {
     failing.reject(new Error("late"));
     await loading;
     expect(session.error).toBe("");
-    const place = deferred<ProjectTaskBoard>();
+    const move = deferred<ProjectTaskBoard>();
     await session.load(identity);
-    client.placeProjectTask.mockReturnValueOnce(place.promise);
-    const placing = session.place(identity, projectTask(), "done", 0);
+    client.moveProjectTask.mockReturnValueOnce(move.promise);
+    const moving = session.move(identity, projectTask(), "done");
     session.show(undefined);
-    place.reject(new Error("late"));
-    expect(await placing).toBe(false);
+    move.reject(new Error("late"));
+    expect(await moving).toBe(false);
     expect(session.error).toBe("");
   });
-});
 
-describe("Factory columns in the session", () => {
-  const locked = [...FACTORY_COLUMN_IDS];
-  const lockedBoard = (tasks: ProjectTask[]): ProjectTaskBoard => ({ ...boardOf(tasks), locked });
-
-  it("keeps the locked columns through a failed move and drops them with the project", async () => {
-    const fake = api();
-    fake.projectTasks.mockResolvedValue(lockedBoard([projectTask()]));
-    fake.placeProjectTask.mockRejectedValue(new Error("Only the Factory moves tasks into Queued."));
-    const session = new ProjectTasksSession(fake, () => undefined);
-    await session.load(identity);
-    expect(session.locked).toEqual(locked);
-    expect(await session.place(identity, projectTask(), "factory-queued", 0)).toBe(false);
-    expect(session.locked).toEqual(locked);
-    expect(session.error).toBe("Could not move task. Only the Factory moves tasks into Queued.");
-    session.show(undefined);
-    expect(session.locked).toEqual([]);
-  });
-
-  it("runs another plugin's action on a task and reads the board again", async () => {
+  it("runs another plugin's action on a task and reads the list again", async () => {
     const fake = api();
     const session = new ProjectTasksSession(fake, () => undefined);
     await session.load(identity);
     fake.projectTasks.mockResolvedValue(
-      lockedBoard([projectTask({ status: "factory-spec", revision: 2 })]),
+      boardOf([projectTask({ status: "factory-queued", revision: 2 })]),
     );
-    const action = vi.fn(async () => ({ specId: uuid(5) }));
-    expect(await session.act(identity, "Could not start the spec.", action)).toBe(true);
+    const action = vi.fn(async () => boardOf([]));
+    expect(
+      await session.act(identity, "Could not add the task to the Factory queue.", action),
+    ).toBe(true);
     expect(action).toHaveBeenCalledOnce();
-    expect(session.tasks[0]?.status).toBe("factory-spec");
+    expect(session.tasks[0]?.status).toBe("factory-queued");
 
-    action.mockRejectedValue(new Error("Turn on the Factory for this project first."));
-    expect(await session.act(identity, "Could not start the spec.", action)).toBe(false);
+    action.mockRejectedValue(new Error("Approve every step of the spec first."));
+    expect(
+      await session.act(identity, "Could not add the task to the Factory queue.", action),
+    ).toBe(false);
     expect(session.error).toBe(
-      "Could not start the spec. Turn on the Factory for this project first.",
+      "Could not add the task to the Factory queue. Approve every step of the spec first.",
     );
   });
 });
 
-describe("adopting a board read with every project's tasks", () => {
-  it("shows the board at once, and keeps a pending write's board", async () => {
+describe("adopting a list read with every project's tasks", () => {
+  it("shows the list at once, and keeps a pending write's list", async () => {
     const client = api();
     const session = new ProjectTasksSession(client, vi.fn());
     session.adopt(identity, board());
     expect(session.loaded).toBe(true);
-    expect(names(session.tasks, "backlog")).toEqual(["A", "B", "C"]);
+    expect(queue(session.tasks)).toEqual(["A", "B", "C"]);
     expect(client.projectTasks).not.toHaveBeenCalled();
-    // A write in flight keeps its board; the next read with every project's tasks replaces it.
+    // A write in flight keeps its list; the next read with every project's tasks replaces it.
     let finish = (_board: ProjectTaskBoard) => {};
     client.saveProjectTask.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -272,31 +293,28 @@ describe("projectTasksApi", () => {
     const client = { pluginCall } as unknown as Parameters<typeof projectTasksApi>[0];
     const api = projectTasksApi(client);
     expect(projectTasksApi(client)).toBe(api);
-    const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
+    const id = identity.projectId;
     await api.projectTasks(identity);
     await api.allProjectTasks({ databaseEpoch: 1 });
     await api.saveProjectTask({ ...identity, name: "A" });
-    await api.placeProjectTask({
-      ...identity,
-      id: identity.projectId,
-      status: "done",
-      revision: 1,
-      index: 0,
-    });
-    await api.deleteProjectTask({ ...identity, id: identity.projectId });
+    await api.moveProjectTask({ ...identity, id, revision: 1, to: "done" });
+    await api.reorderProjectTask({ ...identity, id, revision: 1, index: 0 });
+    await api.deleteProjectTask({ ...identity, id });
     expect(pluginCall.mock.calls.map(([plugin, method]) => `${plugin}.${method}`)).toEqual([
       "tasks.list",
       "tasks.listAll",
       "tasks.save",
-      "tasks.place",
+      "tasks.move",
+      "tasks.reorder",
       "tasks.delete",
     ]);
-    // The adapter offers task methods only; columns are fixed.
+    // The adapter offers task methods only; statuses are fixed.
     expect(Object.keys(api).sort()).toEqual([
       "allProjectTasks",
       "deleteProjectTask",
-      "placeProjectTask",
+      "moveProjectTask",
       "projectTasks",
+      "reorderProjectTask",
       "saveProjectTask",
     ]);
   });
