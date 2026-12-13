@@ -573,6 +573,55 @@
     color: var(--cds-text-error);
   }
 
+  // Timers the agent set for itself, beside the queued messages: each reaches the chat later.
+  .chat-timers {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // One row per timer. On a narrow screen the time and Cancel wrap together under the note.
+  .chat-timer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding: space.$spacing-02 space.$spacing-03;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .chat-timer-icon {
+    flex: none;
+    fill: var(--cds-icon-secondary);
+  }
+
+  .chat-timer-note {
+    flex: 1 1 10rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--cds-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-timer-meta {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    margin-inline-start: auto;
+  }
+
+  .chat-timer-when {
+    min-inline-size: 0;
+    color: var(--cds-text-secondary);
+    text-align: end;
+  }
+
   .worker-chat-location {
     margin-inline-start: space.$spacing-03;
     color: var(--cds-text-secondary);

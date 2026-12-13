@@ -348,6 +348,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["handoff"],
     claim: "Inspects prior evidence and does not repeat completed work.",
   },
+  "task.timer-wake": {
+    kind: "render",
+    test: "src/application/chat-timers.test.ts",
+    marker: "task.timer-wake",
+    claim: "Recorded facts about the chat's own timers and its own note; no behavior of its own.",
+  },
   "worker.updates.project": {
     kind: "eval",
     evals: ["worker-results"],

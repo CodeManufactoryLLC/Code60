@@ -4895,6 +4895,32 @@ describe("app-wide orchestration chat", {
     expect((await call("code60_get_activity_context")).body.result.scope).not.toBe(context.scope);
   });
 
+  it("shows the timers a chat set for itself and lets the person cancel one (SEC-1.3.11)", async () => {
+    const id = await ready();
+    const call = tableCaller();
+    const set = await call("code60_set_timer", {
+      note: "Check the deploy",
+      delaySeconds: 600,
+      repeatSeconds: 300,
+      times: 3,
+    });
+    expect(set.status).toBe(200);
+    const { timerId } = set.body.result;
+    expect(shownChat().timers).toMatchObject([
+      { timerId, note: "Check the deploy", repeatSeconds: 300, remaining: 3, fired: 0 },
+    ]);
+    expect((await call("code60_list_timers")).body.result.timers).toHaveLength(1);
+    await expect(
+      chatAction({ type: "cancel-timer", id, timerId: "timer-00000000" }),
+    ).rejects.toThrow("already ended");
+    await chatAction({ type: "cancel-timer", id, timerId });
+    expect(shownChat()).not.toHaveProperty("timers");
+    expect((await call("code60_list_timers")).body.result.timers).toEqual([]);
+    await expect(chatAction({ type: "cancel-timer", id, timerId })).rejects.toThrow(
+      "already ended",
+    );
+  });
+
   it("replays identical human runtime requests without another confirmation or publication and rejects changed arguments", async () => {
     await configureMcp();
     const target = (await controller.mcpOperations.targets()).targets.find(

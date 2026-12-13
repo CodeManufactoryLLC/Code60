@@ -9,6 +9,8 @@ export * from "./mission-control.js";
 export * from "./spec-prompts.js";
 export * from "./spec-tools.js";
 export * from "./spec-workflow.js";
+export * from "./timer-prompts.js";
+export * from "./timer-tools.js";
 export * from "./usage.js";
 
 import { type OperatingContractClauses, type PromptId, validatePromptTemplate } from "./prompts.js";

@@ -386,6 +386,7 @@ export class HostSnapshots {
           ),
       updates: { paused: session.updatesPaused, pending: session.inbox.length },
       ...queueView(session, summary),
+      ...(session.timers.size ? { timers: session.timers.list() } : {}),
       activity: session.activity.snapshot(
         session.chat?.runs()[0] ?? null,
         session.chatError,
