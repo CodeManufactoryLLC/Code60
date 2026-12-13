@@ -760,6 +760,7 @@ export class ApplicationHost {
       summary: () => this.snapshot(false, true),
       stopRun: (runId) => this.runs.action({ type: "stop", id: runId }),
       isClosing: () => this.closing,
+      reconnectRelay: () => this.relay.reconnectRelay(),
       memory: this.memory,
     });
     this.agentSetup = new AgentSetup({

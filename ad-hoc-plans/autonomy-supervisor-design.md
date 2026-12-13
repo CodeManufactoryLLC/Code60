@@ -279,9 +279,11 @@ Phase 1 is in the code. It differs from the text above in these ways:
   a memory sidecar that does not answer gets the sidecar repair. The saved state is format 3.
 - Rung 4 shows the question under Waiting on you on the Debugger page, and Relay says it
   in its reply. There are no answer buttons inside the conversation yet.
-- The Recover Relay repair still cannot reconnect Relay (`relayReconnected` is always
-  false in `host-heartbeat.ts`). When Relay is down, cases go to a person with the reason
-  "Relay is not available". Phase 3 fixes this.
+- The Recover Relay repair reconnects the built-in Relay when its connection failed or its
+  session ended in a failure, at most three times an hour. It leaves Relay alone after a
+  person's Stop, while Relay has workers, and when the provider needs a sign-in. A Relay that
+  is connected but reports an error is not reconnected. Switching Relay to another provider
+  is still phase 3.
 
 ## 9. Security notes
 

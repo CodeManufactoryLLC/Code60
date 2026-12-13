@@ -39,6 +39,7 @@ function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHea
     summary: () => ({ liveIds: [], runs: [], chats: [], ...snapshot }) as unknown as Snapshot,
     stopRun: vi.fn(async () => {}),
     isClosing: () => false,
+    reconnectRelay: vi.fn(async () => false),
     memory: memory as unknown as MemoryService,
     ...overrides,
   };
@@ -112,6 +113,67 @@ describe("HostHeartbeat", () => {
     expect(inspected.restartedSidecars).toBe(0);
     expect(inspected.sidecarIssues).toEqual(["Memory sidecar did not respond to health check."]);
     expect(memory.retireSidecar).toHaveBeenCalledOnce();
+  });
+
+  it("reconnects a Relay that is down, in maintain mode, at most three times an hour", async () => {
+    let error: string | null = "Relay could not connect.";
+    let clock = 0;
+    const reconnectRelay = vi.fn(async () => {
+      error = null;
+      return true;
+    });
+    const down = (overrides: Partial<HostHeartbeatPorts> = {}) =>
+      heartbeat(
+        {},
+        {
+          summary: () =>
+            ({ liveIds: [], runs: [], chats: [{ kind: "relay", run: null, error }] }) as never,
+          reconnectRelay,
+          now: () => clock,
+          ...overrides,
+        },
+      );
+    const { host } = down();
+    // Inspecting reports the error and changes nothing.
+    expect(await host.healRuntime({ canRestartSidecar: true, mode: "inspect" })).toMatchObject({
+      relayReconnected: false,
+      relayError: "Relay could not connect.",
+    });
+    expect(reconnectRelay).not.toHaveBeenCalled();
+    expect(await host.healRuntime({ canRestartSidecar: true, mode: "maintain" })).toMatchObject({
+      relayReconnected: true,
+      relayError: null,
+    });
+    // A connected Relay with no error is left alone.
+    await host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(reconnectRelay).toHaveBeenCalledOnce();
+
+    // A reconnect that keeps failing is tried three times in an hour, then rests.
+    const failing = vi.fn(async () => Promise.reject(new Error("still down")));
+    const stuck = heartbeat(
+      { chats: [{ kind: "relay", run: { status: "failed" }, error: null }] as never },
+      { reconnectRelay: failing, now: () => clock },
+    );
+    for (let attempt = 0; attempt < 5; attempt++)
+      expect(
+        (await stuck.host.healRuntime({ canRestartSidecar: true, mode: "maintain" }))
+          .relayReconnected,
+      ).toBe(false);
+    expect(failing).toHaveBeenCalledTimes(3);
+    clock += 61 * 60_000;
+    await stuck.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(failing).toHaveBeenCalledTimes(4);
+
+    // A Custom Assistant is never reconnected, and nothing is while Code60 is closing.
+    const other = heartbeat(
+      { chats: [{ kind: "relay", customAgentId: "a", run: null, error: "x" }] as never },
+      { reconnectRelay },
+    );
+    await other.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    const closing = down({ isClosing: () => true });
+    error = "Relay could not connect.";
+    await closing.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(reconnectRelay).toHaveBeenCalledOnce();
   });
 
   it("reports sidecar warnings, a failed restart, and skips memory while closing", async () => {

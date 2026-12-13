@@ -37,6 +37,7 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isMemoryTool,
+  isSignInRequired,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
@@ -291,6 +292,39 @@ export class RelayService {
   /** Gives the built-in Relay the Supervisor's incident tools. Custom Assistants never get them. */
   attachIncidents(incidents: NonNullable<typeof this.incidents>): void {
     if (!this.identity) this.incidents = incidents;
+  }
+
+  /**
+   * Reconnects a built-in Relay whose connection failed or whose session ended in a failure, for
+   * Maintenance. It never overrides a person's Stop, never runs while Relay has workers (a
+   * reconnect stops them), and leaves a sign-in to the person. Resolves true once Relay is
+   * connected again.
+   */
+  reconnectIfDown(): Promise<boolean> {
+    const down = () => {
+      const run = this.chat?.runs()[0];
+      return (
+        !this.identity &&
+        !this.closing &&
+        !this.systemHeld &&
+        !this.storageFailed &&
+        this.connections.size === 0 &&
+        this.currentWorkers().length === 0 &&
+        !isSignInRequired(this.error) &&
+        (run ? run.status === "failed" : this.error !== null)
+      );
+    };
+    if (!down()) return Promise.resolve(false);
+    const attempt = this.turns.then(async () => {
+      if (!down()) return false;
+      await this.connect();
+      return this.error === null && !!this.chat?.runs()[0];
+    });
+    this.turns = attempt.then(
+      () => {},
+      () => {},
+    );
+    return attempt;
   }
 
   /** Whether an incident brief could start a Relay turn right now. */
