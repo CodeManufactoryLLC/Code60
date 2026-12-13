@@ -476,6 +476,12 @@ export interface ServiceStatus {
   startedAt: string;
   revision: number;
   pausedAll: boolean;
+  /**
+   * Set while jobs are paused because the scheduler itself ran out of disk space, so Maintenance
+   * may resume them once space is back. Absent for a person's pause. Not saved: after a restart
+   * the pause stays until a person resumes.
+   */
+  pausedFor?: "low_disk";
   block: z.infer<typeof serviceBlockSchema> | null;
   activeExecutionId: string | null;
   activeExecutionIds?: string[];
