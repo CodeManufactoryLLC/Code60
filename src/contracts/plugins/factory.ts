@@ -304,7 +304,7 @@ export const FACTORY_PLUGIN = {
     purpose:
       "Build a project's approved specs unattended. Six of every board's fixed columns are its own (Spec to Needs attention). Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
-      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; a table lists every project's Factory, on or off, with its tasks in each Factory column and its last build; choose a project's row, then Turn on, Turn off or Save settings below the table; Sidebar → Projects → a task's More actions → Write spec",
+      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; a card for each project's Factory shows whether it is on and how many tasks need attention; New Factory sets one up in four steps (Project, Build, Review, Merge) and turns it on; a card's gear opens its settings and Factory switch in a dialog; Help sits below the cards; Sidebar → Projects → a task's More actions → Write spec",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:

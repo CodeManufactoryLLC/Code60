@@ -111,7 +111,9 @@ test("browser: Projects board has fixed columns, starts tasks in Backlog and sav
   }
 });
 
-test("browser: Factory lists every project's Factory in one table", async ({ browser }) => {
+test("browser: Factory shows a card for each Factory and creates one with New Factory", async ({
+  browser,
+}) => {
   const fixture = await browserApp(browser);
   try {
     for (const name of ["factory-one", "factory-two"]) {
@@ -141,19 +143,29 @@ test("browser: Factory lists every project's Factory in one table", async ({ bro
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
 
-    const table = page.getByRole("table", { name: "Factory", exact: true });
-    const rows = table.locator("tbody tr");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: "factory-one" })).toContainText("Off");
-    await expect(rows.filter({ hasText: "factory-two" })).toContainText("Off");
+    const main = page.getByRole("main", { name: "Factory", exact: true });
+    await expect(main.getByText("No Factories yet.", { exact: true })).toBeVisible();
 
-    // Choosing a row shows that project's Factory below the table; turning it on shows in its row.
-    await rows.filter({ hasText: "factory-one" }).click();
-    await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Turn on", exact: true }).click();
-    await expect(page.getByText("The Factory is on for this project.")).toBeVisible();
-    await expect(rows.filter({ hasText: "factory-one" })).toContainText("On");
-    await expect(rows.filter({ hasText: "factory-two" })).toContainText("Off");
+    // New Factory walks Project, Build, Review and Merge, then turns the Factory on.
+    await main.getByRole("button", { name: "New Factory", exact: true }).click();
+    const wizard = page.getByRole("dialog", { name: "New Factory" });
+    await wizard.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
+    for (let step = 0; step < 3; step++)
+      await wizard.getByRole("button", { name: "Next", exact: true }).click();
+    await wizard.getByRole("button", { name: "Create Factory", exact: true }).click();
+    await expect(wizard).toBeHidden();
+
+    const cards = main.getByRole("list", { name: "Factories", exact: true }).getByRole("listitem");
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("factory-one");
+    await expect(cards.first()).toContainText("On");
+
+    // The gear opens the settings, with the switch on.
+    await cards.first().getByRole("button", { name: "factory-one settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "factory-one settings" });
+    await expect(settings.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+    await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(settings).toBeHidden();
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
   } finally {

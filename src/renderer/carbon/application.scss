@@ -106,6 +106,7 @@
     @include meta.load-css('@carbon/react/scss/components/form');
     @include meta.load-css('@carbon/react/scss/components/text-area');
     @include meta.load-css('@carbon/react/scss/components/text-input');
+    @include meta.load-css('@carbon/react/scss/components/number-input');
     @include meta.load-css('@carbon/react/scss/components/select');
     @include meta.load-css('@carbon/react/scss/components/checkbox');
     @include meta.load-css('@carbon/react/scss/components/radio-button');

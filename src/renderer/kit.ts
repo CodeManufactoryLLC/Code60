@@ -6,6 +6,7 @@ export { AnchoredMenu } from "./anchored-menu.js";
 export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";
 export { Select, TextInput } from "./carbon/fields.js";
+export { Switch } from "./carbon/switch.js";
 export { Textarea } from "./carbon/textarea.js";
 export { ChatMarkdown } from "./chat-markdown.js";
 export { DataTable, orderedRows, type TableOptions } from "./data-table.js";

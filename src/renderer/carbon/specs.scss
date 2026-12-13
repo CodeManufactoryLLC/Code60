@@ -45,15 +45,165 @@ $chat-width: min(30rem, 45vw);
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
-  // The Factory page: the table takes the height of its rows, as the page is the one scroll, and
-  // the chosen project's name sits between it and its Factory.
-  .factory-page .carbon-data-table {
-    flex: none;
+  // The Factory page: New Factory, then a grid of cards, one per project's Factory, and Help last.
+  // The page is the one scroll. Each card centres its icon and name, with its gear in the corner.
+  .factory-toolbar {
+    display: flex;
+    margin-block-end: space.$spacing-05;
   }
 
-  .factory-project {
+  .factory-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    gap: space.$spacing-05;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .factory-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: space.$spacing-04;
+    block-size: 100%;
+    box-sizing: border-box;
+    padding: space.$spacing-08 space.$spacing-05 space.$spacing-06;
+    text-align: center;
+  }
+
+  .factory-card-settings {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+
+  .factory-card-icon {
+    fill: var(--cds-icon-secondary);
+  }
+
+  .factory-card-name {
     @include type.type-style('heading-03');
-    margin: space.$spacing-07 0 space.$spacing-03;
+    margin: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .factory-card-state {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: space.$spacing-02;
+  }
+
+  // The settings dialog and the New Factory wizard. Fields in a group sit closer together than
+  // the groups do.
+  .factory-dialog {
+    .cds--modal-content > * + * {
+      margin-block-start: space.$spacing-06;
+    }
+  }
+
+  // Carbon draws each step's line at the top, and shared buttons centre their content.
+  .factory-wizard-progress {
+    margin-block-start: space.$spacing-03;
+
+    .cds--progress-step-button {
+      align-items: flex-start;
+    }
+  }
+
+  .factory-settings {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-08;
+  }
+
+  .factory-switch {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+
+    // The switch's label sits next to it, at the start of the row. The class outranks the shared
+    // switch rule.
+    .factory-dialog & .code60-switch {
+      inline-size: auto;
+      justify-content: flex-start;
+    }
+  }
+
+  .factory-group {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+
+    h3 {
+      @include type.type-style('heading-02');
+      margin: 0;
+    }
+  }
+
+  .factory-numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: space.$spacing-05;
+  }
+
+  .factory-updates {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .factory-help {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    max-inline-size: 48rem;
+    margin-block-start: space.$spacing-10;
+
+    h2 {
+      @include type.type-style('heading-03');
+      margin: 0;
+    }
+
+    ol {
+      margin: 0 0 space.$spacing-05;
+      padding-inline-start: space.$spacing-06;
+      list-style: decimal;
+    }
+
+    li + li {
+      margin-block-start: space.$spacing-03;
+    }
+
+    p {
+      margin: 0 0 space.$spacing-05;
+    }
+
+    p:last-child {
+      margin-block-end: 0;
+    }
+  }
+
+  .factory-help-terms {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    margin: 0;
+
+    dt {
+      @include type.type-style('heading-compact-01');
+    }
+
+    dd {
+      margin: space.$spacing-02 0 0;
+    }
   }
 
   // The spec assistant chat on the left and the open spec on the right. The spec takes its full
