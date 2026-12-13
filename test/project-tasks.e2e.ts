@@ -180,10 +180,9 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
     await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
-    // It has never built, and nothing is queued, so it pulls at its next check.
-    await expect(detail.getByRole("timer")).toHaveText(
-      "Next pull: at the Factory's next check. Nothing is queued yet.",
-    );
+    // It has never built, so its next pull is due and there is no countdown, and no link back.
+    await expect(detail.getByRole("timer")).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Factories", exact: true })).toHaveCount(0);
     await expect(detail.getByRole("tab", { name: "Specs", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -216,8 +215,13 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       path: test.info().outputPath("factory-detail-settings.png"),
       fullPage: true,
     });
-    // Back to the cards; the gear opens the same page on Settings.
-    await detail.getByRole("button", { name: "Factories", exact: true }).click();
+    // Leaving the page closes the Factory: coming back shows the cards, and the gear opens the
+    // same page on Settings.
+    await projectsTab(page);
+    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Open Factory", exact: true }).click();
+    await expect(cards).toHaveCount(1);
     await cards.first().getByRole("button", { name: "factory-one settings", exact: true }).click();
     await expect(
       page
@@ -225,12 +229,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
         .getByRole("tab", { name: "Settings", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
 
-    // A new task's spec is in Drafting Spec until it is queued, and opens in the spec editor. The
-    // page keeps the open Factory while another page is in front, so go back to the cards first.
-    await page
-      .getByRole("main", { name: "factory-one Factory", exact: true })
-      .getByRole("button", { name: "Factories", exact: true })
-      .click();
+    // A new task's spec is in Drafting Spec until it is queued, and opens in the spec editor.
     await projectsTab(page);
     await page.getByRole("button", { name: "New task", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New task", exact: true });

@@ -1,7 +1,7 @@
 import { Accordion, AccordionItem, Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { useEffect, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, Icon, PageTitle } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
   type FactoryCard,
   type FactoryNextPull,
@@ -27,7 +27,8 @@ export type FactoryTasksRead =
 
 /**
  * When the Factory next pulls from its queue, counting down each second while it waits for its
- * minutes between builds. `now` is for tests; the page reads the clock.
+ * minutes between builds, and nothing once the pull is due. `now` is for tests; the page reads the
+ * clock.
  */
 export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now?: number }) {
   const [clock, setClock] = useState(() => Date.now());
@@ -38,10 +39,12 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [counting]);
+  const text = nextPullText(next, now ?? clock);
+  if (!text) return null;
   return (
     // A timer role is not read out on every second; the text is there when someone looks.
     <p className="factory-next-pull" role="timer" aria-live="off">
-      {nextPullText(next, now ?? clock)}
+      {text}
     </p>
   );
 }
@@ -101,7 +104,6 @@ export function FactoryDetail({
   busy,
   error,
   onTab,
-  onBack,
   onSave,
   onOpenSpec,
 }: {
@@ -115,7 +117,6 @@ export function FactoryDetail({
   /** Why the last save failed, if it did. */
   error: string | undefined;
   onTab(tab: FactoryDetailTab): void;
-  onBack(): void;
   onSave(settings: FactorySettings, enabled: boolean): void;
   /** Opens a spec on the Specs page; absent while the Specs plugin is off. */
   onOpenSpec?: ((specId: string) => void) | undefined;
@@ -131,14 +132,8 @@ export function FactoryDetail({
     >
       <div className="specs-main">
         <PageTitle page="factory">{card.name}</PageTitle>
-        <div className="factory-toolbar">
-          <AppButton variant="quiet" onClick={onBack}>
-            <Icon name="arrow--left" />
-            Factories
-          </AppButton>
-        </div>
-        {factory.state === "ready" && tasks.state === "ready" && (
-          <FactoryNextPullTimer next={factoryNextPull(factory.factory, tasks.tasks, open)} />
+        {factory.state === "ready" && (
+          <FactoryNextPullTimer next={factoryNextPull(factory.factory, open)} />
         )}
         <Tabs
           selectedIndex={FACTORY_DETAIL_TABS.indexOf(tab)}

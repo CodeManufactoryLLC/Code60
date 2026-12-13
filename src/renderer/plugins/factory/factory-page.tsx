@@ -103,6 +103,7 @@ export function FactoryPage({
   snapshot,
   onOpenProject,
   onOpenSpec,
+  active = true,
 }: {
   api: FactoryApi;
   /** The app snapshot, with the project this window shows. */
@@ -110,6 +111,8 @@ export function FactoryPage({
   onOpenProject(): void;
   /** Opens a spec of the project on the Specs page; absent while the Specs plugin is off. */
   onOpenSpec?: ((projectId: string, specId: string) => void) | undefined;
+  /** Whether the page is in front. Leaving it closes an open Factory, so it opens on the cards. */
+  active?: boolean;
 }) {
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
   const [dialog, setDialog] = useState<Dialog>();
@@ -188,11 +191,13 @@ export function FactoryPage({
       live = false;
     };
   }, [detailKey]);
-  const back = () => {
+  // Leaving the page closes the Factory, so the page opens on the cards again.
+  useEffect(() => {
+    if (active) return;
     setDetail(undefined);
     setFactoryRead({ state: "loading" });
     setTasksRead({ state: "loading" });
-  };
+  }, [active]);
   const save = (settings: FactorySettings, enabled: boolean) => {
     if (!detailTarget || factoryRead.state !== "ready") return;
     const target = detailTarget;
@@ -266,7 +271,6 @@ export function FactoryPage({
         busy={busy}
         error={detail?.error}
         onTab={(tab) => setDetail((current) => (current ? { ...current, tab } : current))}
-        onBack={back}
         onSave={save}
         onOpenSpec={onOpenSpec && ((specId) => onOpenSpec(openCard.id, specId))}
       />

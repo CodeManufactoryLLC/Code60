@@ -200,14 +200,10 @@ export type FactoryNextPull =
   | { kind: "off" }
   | { kind: "closed" }
   | { kind: "busy" }
-  | { kind: "due"; queued: number }
-  | { kind: "at"; at: number; queued: number };
+  | { kind: "due" }
+  | { kind: "at"; at: number };
 
-export function factoryNextPull(
-  factory: Factory,
-  tasks: readonly ProjectTask[],
-  open: boolean,
-): FactoryNextPull {
+export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPull {
   if (!factory.enabled) return { kind: "off" };
   if (!open) return { kind: "closed" };
   if (
@@ -216,11 +212,10 @@ export function factoryNextPull(
     )
   )
     return { kind: "busy" };
-  const queued = tasks.filter((task) => task.status === "factory-queued").length;
   const last = factory.lastStartedAt ? Date.parse(factory.lastStartedAt) : Number.NaN;
   return Number.isNaN(last)
-    ? { kind: "due", queued }
-    : { kind: "at", at: last + factory.settings.everyMinutes * 60_000, queued };
+    ? { kind: "due" }
+    : { kind: "at", at: last + factory.settings.everyMinutes * 60_000 };
 }
 
 /** A countdown as h:mm:ss, or m:ss under an hour; never below 0:00. */
@@ -234,16 +229,14 @@ export function countdown(milliseconds: number): string {
     : `${minutes}:${seconds}`;
 }
 
-/** The line the detail page shows for the next pull at `now`. */
-export function nextPullText(next: FactoryNextPull, now: number): string {
+/** The line the detail page shows for the next pull at `now`; none once the pull is due. */
+export function nextPullText(next: FactoryNextPull, now: number): string | undefined {
   if (next.kind === "off") return "The Factory is off, so it pulls nothing from its queue.";
   if (next.kind === "closed") return "Open this project for the Factory to pull from its queue.";
   if (next.kind === "busy")
     return "The next pull waits until the current build and its review finish.";
-  const empty = next.queued === 0 ? " Nothing is queued yet." : "";
-  if (next.kind === "due" || next.at <= now)
-    return `Next pull: at the Factory's next check.${empty}`;
-  return `Next pull in ${countdown(next.at - now)}.${empty}`;
+  if (next.kind === "due" || next.at <= now) return undefined;
+  return `Next pull in ${countdown(next.at - now)}.`;
 }
 
 /** One project's Factory, as its card on the page shows it. */

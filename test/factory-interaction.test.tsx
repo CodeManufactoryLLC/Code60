@@ -129,13 +129,22 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   const onOpenProject = vi.fn();
   const onOpenSpec = vi.fn();
   let tree: Node[] = [];
+  // Whether the Factory page is in front.
+  let active = true;
   const render = () => {
     tree = elements(
       harness().render(() =>
-        FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject, onOpenSpec }),
+        FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject, onOpenSpec, active }),
       ),
     );
     return tree;
+  };
+  /** Puts another page in front, or the Factory page back in front. */
+  const show = async (front: boolean) => {
+    active = front;
+    render();
+    await settle();
+    return render();
   };
   const load = async () => {
     render();
@@ -157,7 +166,6 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
       busy: boolean;
       error: string | undefined;
       onTab(tab: FactoryDetailTab): void;
-      onBack(): void;
       onSave(settings: FactorySettings, enabled: boolean): void;
       onOpenSpec?(specId: string): void;
       open: boolean;
@@ -186,6 +194,7 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     onOpenSpec,
     render,
     load,
+    show,
     cards,
     detail,
     wizard,
@@ -320,9 +329,10 @@ describe("Factory page", () => {
       factory: { state: "ready", factory: saved },
       busy: false,
     });
-    // Back returns to the cards.
-    page.detail()?.onBack();
-    page.render();
+    // Leaving the page closes the Factory, so coming back shows the cards.
+    await page.show(false);
+    expect(page.detail()).toBeUndefined();
+    await page.show(true);
     expect(page.detail()).toBeUndefined();
     expect(page.cards()).toHaveLength(1);
   });
@@ -534,7 +544,6 @@ describe("Factory settings dialog", () => {
       enabled: true,
       attention: 0,
     };
-    const onBack = vi.fn();
     const onTab = vi.fn();
     const page = (
       factory: FactoryRead,
@@ -550,7 +559,6 @@ describe("Factory settings dialog", () => {
           busy: options.busy ?? false,
           error: options.error,
           onTab,
-          onBack,
           onSave: vi.fn(),
         }),
       );
@@ -564,8 +572,8 @@ describe("Factory settings dialog", () => {
     ).toEqual(["Specs", "Settings"]);
     expect(loading.some((node) => text(node) === "Reading the Factory…")).toBe(true);
     expect(button(loading, "Save")).toBeUndefined();
-    click(button(loading, "Factories"));
-    expect(onBack).toHaveBeenCalledOnce();
+    // No link back to the cards: leaving the page closes the Factory.
+    expect(button(loading, "Factories")).toBeUndefined();
     const tabs = loading.find((node) => typeof node.props.selectedIndex === "number");
     expect(tabs?.props.selectedIndex).toBe(1);
     call(tabs?.props.onChange, { selectedIndex: 0 });
@@ -659,7 +667,6 @@ describe("Factory settings dialog", () => {
         busy: false,
         error: undefined,
         onTab: vi.fn(),
-        onBack: vi.fn(),
         onSave: vi.fn(),
       }),
     );
@@ -705,7 +712,6 @@ describe("Factory settings dialog", () => {
         busy: false,
         error: undefined,
         onTab: vi.fn(),
-        onBack: vi.fn(),
         onSave: vi.fn(),
       }),
     );
@@ -717,32 +723,28 @@ describe("Factory settings dialog", () => {
 });
 
 describe("Factory next pull", () => {
-  const queued = [{ status: "factory-queued" }, { status: "spec" }] as unknown as ProjectTask[];
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
 
   it("counts down from the last build by the minutes between builds", () => {
-    const next = factoryNextPull({ ...on, lastStartedAt: started }, queued, true);
-    expect(next).toEqual({ kind: "at", at: at + 15 * 60_000, queued: 1 });
+    const next = factoryNextPull({ ...on, lastStartedAt: started }, true);
+    expect(next).toEqual({ kind: "at", at: at + 15 * 60_000 });
     expect(nextPullText(next, at + 60_000)).toBe("Next pull in 14:00.");
     expect(nextPullText(next, at + 15 * 60_000 - 1_500)).toBe("Next pull in 0:02.");
-    // Once the time has come, the Factory pulls at its next check.
-    expect(nextPullText(next, at + 15 * 60_000)).toBe("Next pull: at the Factory's next check.");
-    // A Factory that never built pulls at its next check; an empty queue says so.
-    const fresh = factoryNextPull(on, [], true);
-    expect(fresh).toEqual({ kind: "due", queued: 0 });
-    expect(nextPullText(fresh, at)).toBe(
-      "Next pull: at the Factory's next check. Nothing is queued yet.",
-    );
+    // Once the time has come, or for a Factory that never built, there is nothing to count down.
+    expect(nextPullText(next, at + 15 * 60_000)).toBeUndefined();
+    const fresh = factoryNextPull(on, true);
+    expect(fresh).toEqual({ kind: "due" });
+    expect(nextPullText(fresh, at)).toBeUndefined();
     expect(countdown(2 * 3_600_000 + 5 * 60_000 + 9_000)).toBe("2:05:09");
     expect(countdown(-5)).toBe("0:00");
   });
 
   it("says why the Factory pulls nothing: off, project closed, or a build still running", () => {
-    expect(nextPullText(factoryNextPull(off, queued, true), at)).toBe(
+    expect(nextPullText(factoryNextPull(off, true), at)).toBe(
       "The Factory is off, so it pulls nothing from its queue.",
     );
-    expect(nextPullText(factoryNextPull(on, queued, false), at)).toBe(
+    expect(nextPullText(factoryNextPull(on, false), at)).toBe(
       "Open this project for the Factory to pull from its queue.",
     );
     const item = { taskId: projectId, specId: secondId };
@@ -751,23 +753,25 @@ describe("Factory next pull", () => {
       { stage: "review" as const },
       { stage: "repair" as const },
     ])
-      expect(factoryNextPull({ ...on, items: [{ ...item, ...busy }] }, queued, true)).toEqual({
+      expect(factoryNextPull({ ...on, items: [{ ...item, ...busy }] }, true)).toEqual({
         kind: "busy",
       });
     // A merge or its checks need no checkout, so they do not hold up the next pull.
-    expect(
-      factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, queued, true).kind,
-    ).toBe("due");
+    expect(factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, true).kind).toBe("due");
     expect(nextPullText({ kind: "busy" }, at)).toBe(
       "The next pull waits until the current build and its review finish.",
     );
   });
 
   it("shows the next pull as a timer above the tabs", () => {
-    const next = factoryNextPull({ ...on, lastStartedAt: started }, queued, true);
+    const next = factoryNextPull({ ...on, lastStartedAt: started }, true);
     const tree = elements(harness().render(() => FactoryNextPullTimer({ next, now: at + 60_000 })));
     expect(tree[0]?.props).toMatchObject({ role: "timer", "aria-live": "off" });
     expect(text(tree[0])).toBe("Next pull in 14:00.");
+    // A pull that is due shows nothing.
+    expect(
+      elements(harness().render(() => FactoryNextPullTimer({ next: { kind: "due" }, now: at }))),
+    ).toEqual([]);
     const card: FactoryCard = {
       id: projectId,
       name: "app",
@@ -781,16 +785,15 @@ describe("Factory next pull", () => {
           card,
           open,
           factory: { state: "ready", factory: on },
-          tasks: { state: "ready", tasks: queued },
+          tasks: { state: "ready", tasks: [] },
           tab: "specs",
           busy: false,
           error: undefined,
           onTab: vi.fn(),
-          onBack: vi.fn(),
           onSave: vi.fn(),
         }),
       ).find((node) => node.type === FactoryNextPullTimer)?.props.next;
-    expect(detail(true)).toEqual({ kind: "due", queued: 1 });
+    expect(detail(true)).toEqual({ kind: "due" });
     expect(detail(false)).toEqual({ kind: "closed" });
   });
 });
