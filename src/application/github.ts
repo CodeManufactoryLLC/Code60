@@ -708,8 +708,9 @@ export class GithubService {
       changed();
       return { repository: `${repository.owner}/${repository.name}`, number };
     } catch (error) {
-      if (error instanceof GithubError && error.uncertain) changed();
-      throw error;
+      if (!(error instanceof GithubError)) throw error;
+      if (error.uncertain) changed();
+      throw await this.explain(error, token, repository, signal);
     }
   }
 
@@ -786,7 +787,8 @@ export class GithubService {
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
       if (error.uncertain) changed();
-      return { done: false, problem: error.problem, uncertain: error.uncertain, queued: true };
+      const known = await this.explain(error, token, repository, signal);
+      return { done: false, problem: known.problem, uncertain: known.uncertain, queued: true };
     }
   }
 
@@ -815,7 +817,34 @@ export class GithubService {
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
       if (error.uncertain) changed();
-      return { done: false, problem: error.problem, uncertain: error.uncertain };
+      const known = await this.explain(error, token, repository, signal);
+      return { done: false, problem: known.problem, uncertain: known.uncertain };
+    }
+  }
+
+  /**
+   * Why GitHub refused a change. A 403 to a GitHub App sign-in most often means the Code60 GitHub
+   * App is not installed on the repository: public repositories read fine without it, so nothing
+   * shows until the first change. One fixed read of the user's installations tells them apart.
+   * Any other failure, a token that is not the sign-in's, or a check that cannot be made keeps
+   * GitHub's own answer. Nothing is sent again (SEC-4.5.4).
+   */
+  private async explain(
+    error: GithubError,
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<GithubError> {
+    if (error.problem !== "forbidden" || error.uncertain) return error;
+    try {
+      const { credential } = await this.current(signal);
+      if (credential?.kind !== "app" || credential.accessToken !== token) return error;
+      const installed = await this.call(token, () =>
+        this.client.appInstalled(token, repository, signal),
+      );
+      return installed ? error : new GithubError("app-not-installed");
+    } catch {
+      return error;
     }
   }
 

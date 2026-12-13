@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   type GithubEnvironmentToken,
@@ -929,4 +930,123 @@ it("tells fine-grained and classic personal access tokens apart by their prefix"
   expect(githubTokenKind("github_pat_x")).toBe("fine-grained");
   expect(githubTokenKind("ghp_x")).toBe("classic");
   for (const token of ["gho_x", "ghu_x", "x"]) expect(githubTokenKind(token)).toBe("other");
+});
+
+describe("GithubService changes through the Code60 GitHub App", () => {
+  const APP_TOKEN = syntheticSecret("github", "app", "service", "fixture");
+  const pull = {
+    head: "code60/factory-01900000-0000-4000-8000-000000000001",
+    base: "main",
+    title: "Inbox alerts",
+    body: "## Intent",
+  };
+  const comment = { action: "comment", target: "issue", number: 5, body: "Thanks" } as const;
+  const refused = () => json({ message: "Resource not accessible by integration" }, 403);
+  const installation = (login: string, selection: "all" | "selected", id = 7) => ({
+    id,
+    account: { login },
+    repository_selection: selection,
+  });
+
+  async function signedIn(installations: unknown[], repositories: Record<number, string[]> = {}) {
+    const github = fakeGithub(APP_TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls": refused,
+      "/repos/acme/widgets/issues/5/comments": refused,
+      "/user/installations": () => json({ total_count: installations.length, installations }),
+    });
+    for (const [id, names] of Object.entries(repositories))
+      github.state.routes[`/user/installations/${id}/repositories`] = () =>
+        json({
+          total_count: names.length,
+          repositories: names.map((full_name) => ({ full_name })),
+        });
+    const keychain = fakeKeychain();
+    await keychain.port({
+      action: "set",
+      service: "code60.integration.github",
+      account: createHash("sha256").update("code60.integration.github.token").digest("hex"),
+      secret: `code60-app ${JSON.stringify({
+        kind: "app",
+        accessToken: APP_TOKEN,
+        expiresAt: null,
+        refreshToken: null,
+        refreshExpiresAt: null,
+      })}`,
+    });
+    const service = new GithubService({
+      credentials: keychain.port,
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+      app: null,
+    });
+    const changes = () => github.requests.filter((request) => !readOnlyRequest(request));
+    return { github, service, changes };
+  }
+
+  it("says the App is not installed, with where to install it, and sends the change once", async () => {
+    const { service, changes } = await signedIn([installation("someone-else", "all")]);
+    const opening = service.openFactoryPullRequest("/repo", pull);
+    await expect(opening).rejects.toMatchObject({
+      problem: "app-not-installed",
+      uncertain: false,
+    });
+    await expect(opening).rejects.toThrow(
+      "https://github.com/apps/code60-github-plugin/installations/new",
+    );
+    expect(await service.write("/repo", comment)).toEqual({
+      done: false,
+      problem: "app-not-installed",
+      uncertain: false,
+    });
+    expect(changes()).toHaveLength(2);
+  });
+
+  it("finds the repository among the ones an installation was given", async () => {
+    const missing = await signedIn([installation("ACME", "selected")], {
+      7: ["acme/gadgets"],
+    });
+    expect((await missing.service.write("/repo", comment)).problem).toBe("app-not-installed");
+    const present = await signedIn([installation("acme", "selected")], {
+      7: ["acme/gadgets", "Acme/Widgets"],
+    });
+    expect((await present.service.write("/repo", comment)).problem).toBe("forbidden");
+  });
+
+  it("keeps GitHub's own refusal when the App is installed or the check cannot be made", async () => {
+    const all = await signedIn([installation("acme", "all")]);
+    await expect(all.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      problem: "forbidden",
+    });
+    const broken = await signedIn([]);
+    broken.github.state.routes["/user/installations"] = () => json({ message: "boom" }, 500);
+    expect((await broken.service.write("/repo", comment)).problem).toBe("forbidden");
+  });
+
+  it("never checks installations for a personal access token or another kind of refusal", async () => {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/issues/5/comments": refused,
+      "/repos/acme/widgets/pulls": () => json({ message: "exists" }, 422),
+    });
+    const service = new GithubService({
+      environmentToken: { token: TOKEN },
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+      app: null,
+    });
+    expect((await service.write("/repo", comment)).problem).toBe("forbidden");
+    const app = await signedIn([]);
+    app.github.state.routes["/repos/acme/widgets/pulls"] = () => json({ message: "exists" }, 422);
+    await expect(app.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      problem: "conflict",
+    });
+    expect(
+      [...github.requests, ...app.github.requests].filter((request) =>
+        request.url.pathname.startsWith("/user/installations"),
+      ),
+    ).toEqual([]);
+  });
 });

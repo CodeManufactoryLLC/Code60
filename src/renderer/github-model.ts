@@ -38,6 +38,8 @@ export interface GithubView {
 export interface GithubWriteNotice {
   kind: "success" | "warning" | "error";
   text: string;
+  /** GitHub refused because the Code60 GitHub App is not installed: the page links to install it. */
+  install?: true;
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
@@ -66,6 +68,7 @@ export const githubProblemText: Record<GithubProblem, string> = {
   network: "Could not reach GitHub",
   "invalid-response": "GitHub sent an unexpected response",
   conflict: "GitHub refused this change in the item's current state",
+  "app-not-installed": "The Code60 GitHub App is not installed on this repository",
 };
 
 /** How long before a token expires the page starts warning about it. */
@@ -170,7 +173,11 @@ export function githubWriteNotice(
       text: `No answer came back from GitHub, so the change to ${name} may or may not have happened. Check the list before trying again.`,
     };
   const reason = result.problem ? githubProblemText[result.problem] : "GitHub refused the change";
-  return { kind: "error", text: `Could not ${verb[write.action]} ${name}: ${reason}` };
+  return {
+    kind: "error",
+    text: `Could not ${verb[write.action]} ${name}: ${reason}`,
+    ...(result.problem === "app-not-installed" ? { install: true as const } : {}),
+  };
 }
 
 type Api = Pick<
