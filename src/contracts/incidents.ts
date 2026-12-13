@@ -90,6 +90,7 @@ export interface IncidentToolResult {
     | "ok"
     | "resolved"
     | "still_failing"
+    | "retry_started"
     | "repair_unavailable"
     | "asked"
     | "not_found"
@@ -134,7 +135,7 @@ export const MCP_INCIDENT_TOOL_DEFINITIONS = [
     name: "code60_incident_repair" as const,
     title: "Repair an incident",
     description:
-      "Run the one catalog repair that fits this incident, then check again. Only repairs Code60 already runs by itself are available, under the same switches and hourly budget; you cannot choose another action. Returns repair_unavailable with the reason when none may run.",
+      "Run the one catalog repair that fits this incident, then check again. Only repairs Code60 already runs by itself are available, under the same switches and hourly budget; you cannot choose another action. Returns repair_unavailable with the reason when none may run, and retry_started when the repair started failed work again: its result arrives later, so do not wait for it.",
     properties: idInput,
     required: ["id"],
     readOnly: false,

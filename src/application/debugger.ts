@@ -58,6 +58,9 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 
+type DebugRepairId = DebugRepairAttempt["repairId"];
+type DebugSubject = DebugCase["subject"];
+
 export interface DebuggerPorts {
   env: Readonly<NodeJS.ProcessEnv>;
   now?: () => Date;
@@ -68,6 +71,11 @@ export interface DebuggerPorts {
   inspectHeartbeat(): Promise<HeartbeatSnapshot>;
   /** Runs the named Heartbeat actions in maintain mode, for a repair. */
   runHeartbeatActions?(actionIds: readonly HeartbeatActionId[]): Promise<HeartbeatSnapshot>;
+  /**
+   * Starts failed work again for a repair that has no Heartbeat action (today: one scheduled
+   * job). Rejects when the work could not be started.
+   */
+  runDirectRepair?(repairId: DebugRepairId, subject: DebugSubject): Promise<void>;
   /** The live Heartbeat policy, which holds the autonomy switches. */
   heartbeatPolicy?(): HeartbeatPolicy;
   updateHeartbeatPolicy?(policy: HeartbeatPolicy): Promise<HeartbeatSnapshot>;
@@ -361,13 +369,18 @@ export class DebuggerService {
     }
     if (name === "code60_incident_repair") {
       const ready = debugRepairAvailability(item, this.autonomy(), this.now());
-      if (!ready.available || !this.ports.runHeartbeatActions)
+      if (!ready.available || !this.runner(ready.repairId))
         return {
           outcome: "repair_unavailable",
           detail: ready.available ? "Maintenance is unavailable." : ready.reason,
           ...brief(item.id),
         };
       await this.repair(item.id, "relay");
+      const tried = this.state.cases.find((entry) => entry.id === item.id);
+      if (tried?.state === "open" && tried.attempts?.[0]?.outcome === "started") {
+        await this.climb();
+        return { outcome: "retry_started", ...brief(item.id) };
+      }
     } else {
       await this.recheckCase(item.id);
     }
@@ -489,6 +502,26 @@ export class DebuggerService {
     return this.snapshot();
   }
 
+  /** What runs a repair: Maintenance for its own actions, the host for work started again. */
+  private runner(repairId: DebugRepairId): ((subject: DebugSubject) => Promise<string>) | null {
+    const { actionId } = DEBUG_REPAIRS[repairId];
+    const heartbeat = this.ports.runHeartbeatActions;
+    const direct = this.ports.runDirectRepair;
+    if (!actionId)
+      return direct ? (subject) => direct(repairId, subject).then(() => "started") : null;
+    if (!heartbeat) return null;
+    return async () => {
+      const snapshot = await heartbeat([actionId]);
+      const action = snapshot.lastCompletedRun?.actions.find(
+        (entry) => entry.actionId === actionId,
+      );
+      await this.observeHeartbeat(snapshot);
+      return action?.status === "skipped"
+        ? `skipped:${action.summary || "Maintenance skipped this repair."}`
+        : "ran";
+    };
+  }
+
   /**
    * The repair loop for one case: check it may run, run the Heartbeat action that owns the fix,
    * read what Maintenance reported, check the case again, and record the attempt. Repairs are
@@ -499,10 +532,13 @@ export class DebuggerService {
     if (!item) return Promise.reject(new Error("Could not find that case. Refresh the Debugger."));
     if (this.repairing.has(caseId)) return this.repairs.then(() => {});
     if (this.stopped) return Promise.reject(new Error("Code60 is stopping."));
-    const run = this.ports.runHeartbeatActions;
-    if (!run) return Promise.reject(new Error("Could not reach Maintenance. Reload the page."));
     const ready = debugRepairAvailability(item, this.autonomy(), this.now());
     if (!ready.available) return Promise.reject(new Error(ready.reason));
+    const run = this.runner(ready.repairId);
+    if (!run) return Promise.reject(new Error("Could not reach Maintenance. Reload the page."));
+    // Work is started again only at Relay's step or by a person, never by the Supervisor itself.
+    if (trigger === "automatic" && DEBUG_REPAIRS[ready.repairId].rung === "relay")
+      return Promise.reject(new Error("This repair waits for Relay."));
     this.repairing.add(caseId);
     this.emit();
     const attempt = this.repairs.then(() => this.runRepair(caseId, ready.repairId, trigger, run));
@@ -519,27 +555,27 @@ export class DebuggerService {
     caseId: string,
     repairId: DebugRepairAttempt["repairId"],
     trigger: DebugRepairAttempt["trigger"],
-    run: NonNullable<DebuggerPorts["runHeartbeatActions"]>,
+    run: (subject: DebugSubject) => Promise<string>,
   ): Promise<void> {
     const definition = DEBUG_REPAIRS[repairId];
     const startedAt = this.now().toISOString();
     let outcome: DebugRepairAttempt["outcome"];
     let summary: string;
     try {
-      const heartbeat = await run([definition.actionId]);
-      const action = heartbeat.lastCompletedRun?.actions.find(
-        (entry) => entry.actionId === definition.actionId,
-      );
-      await this.observeHeartbeat(heartbeat);
+      const before = this.state.cases.find((entry) => entry.id === caseId);
+      const result = await run(before?.subject ?? { kind: "backend" });
       const item = this.state.cases.find((entry) => entry.id === caseId);
       if (item?.state === "open") await this.verify(item);
       const after = this.state.cases.find((entry) => entry.id === caseId);
-      if (action?.status === "skipped") {
+      if (result.startsWith("skipped:")) {
         outcome = "refused";
-        summary = action.summary || "Maintenance skipped this repair.";
+        summary = result.slice("skipped:".length);
       } else if (after && after.state !== "open") {
         outcome = "resolved";
         summary = `${definition.label}: the problem cleared.`;
+      } else if (result === "started") {
+        outcome = "started";
+        summary = `${definition.label}: started. The case clears if it succeeds.`;
       } else {
         outcome = "unresolved";
         summary = `${definition.label}: the problem is still there.`;
@@ -560,9 +596,13 @@ export class DebuggerService {
     this.emit();
   }
 
-  /** After a repair, re-run the Health Check row a case came from; Heartbeat cases need none. */
+  /**
+   * After a repair, re-run the Health Check row a case came from, or ask the reporter of a pushed
+   * failure what it has now; Heartbeat cases need neither.
+   */
   private async verify(item: DebugCase): Promise<void> {
     const latest = item.symptoms[0];
+    if (latest?.source === "event") return this.recheckCase(item.id);
     if (latest?.source !== "health-check") return;
     const health = await this.ports.runHealthCheck({
       kind: "check",

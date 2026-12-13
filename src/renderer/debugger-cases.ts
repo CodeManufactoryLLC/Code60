@@ -83,6 +83,7 @@ const ATTEMPT_OUTCOMES: Readonly<Record<DebugRepairAttempt["outcome"], string>> 
   unresolved: "Did not fix it",
   refused: "Switched off",
   failed: "Failed",
+  started: "Started again",
 };
 
 const LAST_ATTEMPT: Readonly<Record<DebugRepairAttempt["outcome"], string>> = {
@@ -90,6 +91,7 @@ const LAST_ATTEMPT: Readonly<Record<DebugRepairAttempt["outcome"], string>> = {
   unresolved: "the last repair did not fix it",
   refused: "the last repair was switched off",
   failed: "the last repair failed",
+  started: "the work was started again",
 };
 
 function plural(count: number, one: string, many = `${one}s`): string {

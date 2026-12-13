@@ -37,6 +37,8 @@ describe("scheduler incidents", () => {
       entry("e", "interrupted", "service_restarted"),
       entry("f", "cancelled", "cancelled_by_user"),
       { ...entry("g", "failed", "Not A Code"), endedAt: null },
+      // Refused before it started: the job could not start, whatever status records it.
+      entry("h", "failed", "provider_changed"),
     ]);
     const events = report.events;
     // Only a later run that went well ends a failure; a cancelled run decides nothing.
@@ -55,6 +57,7 @@ describe("scheduler incidents", () => {
         "The last run of this scheduled job was interrupted. Reason: service_restarted.",
       ],
       ["job:g", "job_failed", "The last run of this scheduled job failed."],
+      ["job:h", "job_blocked", "This scheduled job could not start. Reason: provider_changed."],
     ]);
     expect(events[0]).toMatchObject({
       subject: { kind: "job", id: "a" },
@@ -62,7 +65,7 @@ describe("scheduler incidents", () => {
       observedAt: "2026-12-03T10:00:00.000Z",
       link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
     });
-    expect(events.at(-1)?.observedAt).toBe("2026-12-03T09:59:00.000Z");
+    expect(events.at(-2)?.observedAt).toBe("2026-12-03T09:59:00.000Z");
     expect(collectSchedulerIncidents([])).toEqual({ events: [], settled: { resolved: [] } });
     // Jobs that still exist are passed on, so a case about a deleted job can end.
     expect(collectSchedulerIncidents([], new Set(["a"])).settled.subjects).toEqual(new Set(["a"]));

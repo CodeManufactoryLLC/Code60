@@ -672,6 +672,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       brief: (text) => application.escalation.brief(text),
     },
     readEvents: (origin) => readIncidents(origin),
+    runDirectRepair: async (repairId, subject) => {
+      if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
+        throw new Error("Code60 cannot start this work again.");
+      if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");
+      await scheduler.request({ action: "runNow", id: subject.id });
+    },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
   const supervisorStartedAt = new Date().toISOString();

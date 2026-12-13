@@ -526,7 +526,17 @@ describe("repairs", () => {
   const allOn = debugAutonomy({ ...DEFAULT_HEARTBEAT_POLICY });
 
   it("maps autonomy domains onto every Heartbeat flag they need", () => {
-    expect(allOn).toEqual({ runs: true, sidecars: true, disk: true, worktrees: true });
+    // Retrying failed work spends provider budget, so it is the one switch that starts off.
+    expect(allOn).toEqual({
+      runs: true,
+      sidecars: true,
+      disk: true,
+      worktrees: true,
+      retries: false,
+    });
+    expect(
+      debugAutonomy(withDebugAutonomy({ ...DEFAULT_HEARTBEAT_POLICY }, "retries", true)).retries,
+    ).toBe(true);
     const partly = debugAutonomy({
       ...DEFAULT_HEARTBEAT_POLICY,
       autoClearVerifiedLeftoverBlock: false,
@@ -539,6 +549,51 @@ describe("repairs", () => {
     });
     expect(off.autoHealSidecars).toBe(true);
     expect(debugAutonomy(withDebugAutonomy(off, "runs", true)).runs).toBe(true);
+  });
+
+  it("offers one retry for a job that ran and failed, behind its own switch", () => {
+    const event = (code: "job_failed" | "job_blocked" | "run_failed"): DebugCase => ({
+      ...relayCase(),
+      symptoms: [
+        {
+          source: "event",
+          origin: "scheduler",
+          code,
+          summary: "The last run of this scheduled job failed.",
+          observedAt: T0.toISOString(),
+        },
+      ],
+    });
+    expect(debugRepairFor(event("job_failed"))).toBe("rerun-job");
+    // A job that could not start would fail the same way, and a worker has no retry yet.
+    expect(debugRepairFor(event("job_blocked"))).toBeUndefined();
+    expect(debugRepairFor(event("run_failed"))).toBeUndefined();
+    const on = { ...allOn, retries: true };
+    expect(debugRepairAvailability(event("job_failed"), allOn, T0)).toMatchObject({
+      available: false,
+      reason: "Turn on Retry failed work to let Code60 repair this.",
+    });
+    // Unknown switches count as off for a repair that spends provider budget.
+    expect(debugRepairAvailability(event("job_failed"), null, T0).available).toBe(false);
+    expect(debugRepairAvailability(event("job_failed"), on, T0).available).toBe(true);
+    const tried = {
+      ...event("job_failed"),
+      attempts: [
+        {
+          repairId: "rerun-job" as const,
+          trigger: "relay" as const,
+          startedAt: at(-300).toISOString(),
+          endedAt: at(-300).toISOString(),
+          outcome: "started" as const,
+          summary: "Run the job again: started.",
+        },
+      ],
+    };
+    // Once for a failure, however long ago: the hourly budget does not bring it back.
+    expect(debugRepairAvailability(tried, on, T0)).toMatchObject({
+      available: false,
+      reason: "Code60 already tried this once for this failure.",
+    });
   });
 
   it("finds the repair for a case's latest symptom", () => {

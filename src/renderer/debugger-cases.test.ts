@@ -13,7 +13,7 @@ import {
 } from "./debugger-cases.js";
 
 const NOW = new Date("2026-12-03T11:00:00.000Z");
-const allOn = { runs: true, sidecars: true, disk: true, worktrees: true };
+const allOn = { runs: true, sidecars: true, disk: true, worktrees: true, retries: true };
 const settings: Pick<DebugSnapshot, "autonomy" | "repairing" | "relayEscalation"> = {
   autonomy: allOn,
   repairing: [],
