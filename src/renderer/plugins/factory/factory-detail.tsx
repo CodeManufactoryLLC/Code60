@@ -214,6 +214,7 @@ export function FactoryDetail({
   onOpenSpec,
   onOpenWorkflow,
   opening,
+  workflowError,
 }: {
   card: FactoryCard;
   /** Whether the project is open: the Factory only works on an open project. */
@@ -232,6 +233,8 @@ export function FactoryDetail({
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether a workflow is being checked before it opens. */
   opening?: boolean | undefined;
+  /** Why the last Open Workflow did not open, shown on the Specs tab. */
+  workflowError?: string | undefined;
 }) {
   const stages =
     factory.state === "ready" && tasks.state === "ready"
@@ -254,6 +257,7 @@ export function FactoryDetail({
           </TabList>
           <TabPanels>
             <TabPanel>
+              {workflowError && <ErrorNotice message={workflowError} />}
               {factory.state === "failed" && <ErrorNotice message={factory.error} />}
               {tasks.state === "failed" && <ErrorNotice message={tasks.error} />}
               {(factory.state === "loading" || tasks.state === "loading") && (

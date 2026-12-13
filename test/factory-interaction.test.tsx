@@ -6,6 +6,7 @@ import {
   type Factory,
   type FactorySettings,
   type ProjectTask,
+  type WorkflowRead,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -108,7 +109,8 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     setEnabled: vi.fn(async () => on),
     saveSettings: vi.fn(async () => on),
     queue: vi.fn(),
-    tasks: vi.fn(async () => ({ tasks: [] })),
+    tasks: vi.fn(async (): Promise<{ tasks: ProjectTask[] }> => ({ tasks: [] })),
+    readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
     ...result,
   };
   // Each test project uses one ID for the database and the window, to keep fixtures short.
@@ -131,13 +133,21 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
   const onOpenSpec = vi.fn();
+  const onOpenWorkflow = vi.fn();
   let tree: Node[] = [];
   // Whether the Factory page is in front.
   let active = true;
   const render = () => {
     tree = elements(
       harness().render(() =>
-        FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject, onOpenSpec, active }),
+        FactoryPage({
+          api: api as FactoryApi,
+          snapshot,
+          onOpenProject,
+          onOpenSpec,
+          onOpenWorkflow,
+          active,
+        }),
       ),
     );
     return tree;
@@ -171,6 +181,9 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
       onTab(tab: FactoryDetailTab): void;
       onSave(settings: FactorySettings, enabled: boolean): void;
       onOpenSpec?(specId: string): void;
+      onOpenWorkflow?(workflowId: string): void;
+      opening?: boolean;
+      workflowError?: string;
       open: boolean;
     }>(FactoryDetail);
   const wizard = () =>
@@ -191,10 +204,20 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     return render();
   };
   const openSettings = (id = projectId) => openCard(id, "onSettings");
+  /** Raises the Factory's revision, as the host does on every change, and lets the page read. */
+  const raise = async () => {
+    const revisions = snapshot.pluginRevisions as { factory: number };
+    revisions.factory += 1;
+    render();
+    await settle();
+    return render();
+  };
   return {
     api,
     onOpenProject,
     onOpenSpec,
+    onOpenWorkflow,
+    raise,
     render,
     load,
     show,
@@ -452,6 +475,207 @@ describe("Factory page", () => {
     page.wizard()?.onClose();
     page.render();
     expect(page.wizard()).toBeUndefined();
+  });
+});
+
+describe("Open Workflow on the Factory page", () => {
+  const taskId = "00000000-0000-4000-8000-000000000401";
+  const specId = "00000000-0000-4000-8000-000000000501";
+  const task = (status: string) =>
+    ({
+      id: taskId,
+      specId,
+      name: "Task",
+      status,
+      tags: [],
+      position: 0,
+      revision: 1,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    }) as unknown as ProjectTask;
+  const building: Factory = {
+    ...on,
+    items: [{ taskId, specId, workflowId: "workflow-1" }],
+  };
+  const record = { id: "workflow-1" } as unknown as WorkflowRead;
+  /** Every Open Workflow button the open detail page shows, rendered down to its rows. */
+  const openButtons = (page: ReturnType<typeof setup>) => {
+    const props = page.detail();
+    if (!props) throw new Error("No detail page");
+    const flow = elements(FactoryDetail(props as Parameters<typeof FactoryDetail>[0])).find(
+      (node) => node.type === FactoryFlow,
+    );
+    if (!flow) return [];
+    return elements(FactoryFlow(flow.props as Parameters<typeof FactoryFlow>[0]))
+      .filter((node) => node.type === FactoryStageCard)
+      .flatMap((card) =>
+        elements(FactoryStageCard(card.props as Parameters<typeof FactoryStageCard>[0])),
+      )
+      .filter((node) => text(node) === "Open Workflow" && "onClick" in node.props);
+  };
+  const notice = (page: ReturnType<typeof setup>) =>
+    elements(FactoryDetail(page.detail() as Parameters<typeof FactoryDetail>[0])).find(
+      (node) => node.type === ErrorNotice,
+    )?.props.message;
+  const opened = async (result: Partial<FactoryApi>) => {
+    const page = setup({
+      get: vi.fn(async () => building),
+      tasks: vi.fn(async () => ({ tasks: [task("factory-building")] })),
+      ...result,
+    });
+    await page.load();
+    await page.openCard(projectId, "onOpen");
+    return page;
+  };
+  const select = async (page: ReturnType<typeof setup>) => {
+    const [open] = openButtons(page);
+    expect(open?.props.disabled).toBe(false);
+    call(open?.props.onClick, { stopPropagation: vi.fn() });
+    page.render();
+    await settle();
+    page.render();
+  };
+  const readOnly = (api: ReturnType<typeof setup>["api"]) => {
+    for (const name of ["setEnabled", "saveSettings", "queue"] as const)
+      expect(api[name], name).not.toHaveBeenCalled();
+  };
+
+  it("opens a found workflow once, and writes nothing", async () => {
+    const page = await opened({ readWorkflow: vi.fn(async () => record) });
+    await select(page);
+    expect(page.api.readWorkflow).toHaveBeenCalledExactlyOnceWith("workflow-1");
+    expect(page.onOpenWorkflow).toHaveBeenCalledExactlyOnceWith("workflow-1");
+    expect(page.detail()?.workflowError).toBeUndefined();
+    expect(page.detail()?.opening).toBe(false);
+    readOnly(page.api);
+  });
+
+  it("stays on the page with a notice when the workflow is missing or cannot be read", async () => {
+    const missing = await opened({ readWorkflow: vi.fn(async () => null) });
+    await select(missing);
+    expect(missing.onOpenWorkflow).not.toHaveBeenCalled();
+    expect(notice(missing)).toBe(
+      "Could not find this spec's workflow. It may have been removed after its task finished.",
+    );
+    expect(missing.detail()?.card.id).toBe(projectId);
+    readOnly(missing.api);
+    // Changing tabs clears it.
+    missing.detail()?.onTab("settings");
+    missing.render();
+    expect(missing.detail()?.workflowError).toBeUndefined();
+    harness().unmount();
+
+    const readWorkflow = vi
+      .fn<(id: string) => Promise<WorkflowRead | null>>()
+      .mockRejectedValueOnce(new Error("No database."));
+    const failing = await opened({ readWorkflow });
+    await select(failing);
+    expect(failing.onOpenWorkflow).not.toHaveBeenCalled();
+    expect(notice(failing)).toBe("Could not open the workflow. No database.");
+    readOnly(failing.api);
+    // A new click clears it while the check runs.
+    let found: (value: WorkflowRead | null) => void = () => undefined;
+    readWorkflow.mockImplementationOnce(
+      () => new Promise<WorkflowRead | null>((resolve) => (found = resolve)),
+    );
+    call(openButtons(failing)[0]?.props.onClick, { stopPropagation: vi.fn() });
+    failing.render();
+    expect(failing.detail()?.workflowError).toBeUndefined();
+    found(record);
+    await vi.waitFor(() => expect(failing.onOpenWorkflow).toHaveBeenCalledOnce());
+  });
+
+  it("disables every Open Workflow button while a check is pending", async () => {
+    let found: (value: WorkflowRead | null) => void = () => undefined;
+    const page = await opened({
+      readWorkflow: vi.fn(() => new Promise<WorkflowRead | null>((resolve) => (found = resolve))),
+    });
+    const [open] = openButtons(page);
+    call(open?.props.onClick, { stopPropagation: vi.fn() });
+    page.render();
+    expect(page.detail()?.opening).toBe(true);
+    const pending = openButtons(page);
+    expect(pending.length).toBeGreaterThan(0);
+    expect(pending.every((node) => node.props.disabled === true)).toBe(true);
+    // A second click while it waits does nothing.
+    call(pending[0]?.props.onClick, { stopPropagation: vi.fn() });
+    found(record);
+    await vi.waitFor(() => {
+      page.render();
+      expect(page.detail()?.opening).toBe(false);
+    });
+    expect(page.api.readWorkflow).toHaveBeenCalledOnce();
+    expect(page.onOpenWorkflow).toHaveBeenCalledOnce();
+    expect(openButtons(page)[0]?.props.disabled).toBe(false);
+  });
+
+  it("does nothing when the Factory closes before its check ends, and reopens clear", async () => {
+    const pending: ((value: WorkflowRead | null) => void)[] = [];
+    const readWorkflow = vi.fn(
+      () => new Promise<WorkflowRead | null>((resolve) => pending.push(resolve)),
+    );
+    const page = await opened({ readWorkflow });
+    // A found record after the Factory closed does not navigate.
+    call(openButtons(page)[0]?.props.onClick, { stopPropagation: vi.fn() });
+    await page.show(false);
+    expect(page.detail()).toBeUndefined();
+    pending[0]?.(record);
+    await settle();
+    expect(page.onOpenWorkflow).not.toHaveBeenCalled();
+
+    // A missing record after it closed shows nothing when it opens again.
+    await page.show(true);
+    await page.openCard(projectId, "onOpen");
+    call(openButtons(page)[0]?.props.onClick, { stopPropagation: vi.fn() });
+    page.render();
+    await page.show(false);
+    await page.show(true);
+    await page.openCard(projectId, "onOpen");
+    // The check still running from the last visit does not hold this visit's buttons.
+    expect(page.detail()?.opening).toBe(false);
+    expect(openButtons(page)[0]?.props.disabled).toBe(false);
+    pending[1]?.(null);
+    await settle();
+    page.render();
+    expect(page.detail()?.workflowError).toBeUndefined();
+    expect(page.detail()?.opening).toBe(false);
+
+    // An error from this visit clears when the Factory closes and opens again.
+    call(openButtons(page)[0]?.props.onClick, { stopPropagation: vi.fn() });
+    pending[2]?.(null);
+    await settle();
+    page.render();
+    expect(page.detail()?.workflowError).toBeTruthy();
+    await page.show(false);
+    await page.show(true);
+    await page.openCard(projectId, "onOpen");
+    expect(page.detail()?.workflowError).toBeUndefined();
+    expect(page.onOpenWorkflow).not.toHaveBeenCalled();
+    expect(readWorkflow).toHaveBeenCalledTimes(3);
+  });
+
+  it("enables a spec's button once the Factory moves it to Building with a workflow", async () => {
+    const get = vi.fn(
+      async (): Promise<Factory> => ({
+        ...on,
+        items: [{ taskId, specId }],
+      }),
+    );
+    const tasks = vi.fn(async () => ({ tasks: [task("factory-queued")] }));
+    const page = await opened({ get, tasks, readWorkflow: vi.fn(async () => record) });
+    expect(openButtons(page).map((node) => node.props.disabled)).toEqual([true]);
+    get.mockResolvedValue(building);
+    tasks.mockResolvedValue({ tasks: [task("factory-building")] });
+    await page.raise();
+    expect(openButtons(page).map((node) => node.props.disabled)).toEqual([false]);
+    await select(page);
+    expect(page.onOpenWorkflow).toHaveBeenCalledExactlyOnceWith("workflow-1");
+    // Only reads ran: the overview, the Factory, its tasks and the workflow.
+    const called = Object.entries(page.api)
+      .filter(([, fn]) => (fn as { mock: { calls: unknown[] } }).mock.calls.length > 0)
+      .map(([name]) => name)
+      .sort();
+    expect(called).toEqual(["get", "listAll", "readWorkflow", "tasks"]);
   });
 });
 
