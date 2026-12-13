@@ -569,6 +569,49 @@ describe("repairs", () => {
     expect(debugRepairFor({ symptoms: [] })).toBeUndefined();
   });
 
+  it("offers a repair only where running it again can change the outcome", () => {
+    const health = (checkId: string, status: string) =>
+      relayCase({
+        symptoms: [
+          {
+            ...(relayCase().symptoms[0] as DebugCase["symptoms"][number]),
+            checkId,
+            status,
+          } as DebugCase["symptoms"][number],
+        ],
+      });
+    // A memory sidecar that does not answer can be restarted; a warning from one that does cannot.
+    expect(debugRepairFor(health("memory-health", "unavailable"))).toBe("heal-relay-and-sidecars");
+    expect(debugRepairFor(health("memory-health", "warning"))).toBeUndefined();
+    const finding = (actionId: string, code: string, severity: "warning" | "error" = "warning") =>
+      relayCase({
+        symptoms: [
+          {
+            source: "heartbeat",
+            actionId,
+            code,
+            severity,
+            summary: "Found by Maintenance.",
+            observedAt: T0.toISOString(),
+          } as DebugCase["symptoms"][number],
+        ],
+      });
+    // The guard frees no space, a capped restart stays capped, and a refused stop is refused again.
+    expect(debugRepairFor(finding("disk-pressure-guard", "low_disk_warning"))).toBeUndefined();
+    expect(debugRepairFor(finding("runtime-self-heal", "sidecar_restart_capped"))).toBeUndefined();
+    expect(debugRepairFor(finding("runtime-self-heal", "relay_reconnect_failed"))).toBeUndefined();
+    expect(
+      debugRepairFor(finding("stuck-execution-watchdog", "orphan_agent_unverified", "error")),
+    ).toBeUndefined();
+    // An orphan only seen, not yet stopped, still has its repair, and so does a failed action.
+    expect(debugRepairFor(finding("stuck-execution-watchdog", "orphan_agent_unverified"))).toBe(
+      "recover-stuck-runs",
+    );
+    expect(debugRepairFor(finding("disk-pressure-guard", "action_failed", "error"))).toBe(
+      "guard-low-disk",
+    );
+  });
+
   it("explains why a repair cannot run: none exists, resolved, switched off, or out of budget", () => {
     const provider = relayCase({
       symptoms: [

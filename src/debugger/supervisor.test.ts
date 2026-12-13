@@ -89,7 +89,7 @@ const ctx = (minutes: number, overrides: Partial<LadderContext> = {}): LadderCon
 });
 
 function open(events: IncidentEvent[], state = empty(), newId = ids()) {
-  return applyDebugObservations(state, eventObservations("scheduler", events), {
+  return applyDebugObservations(state, eventObservations("scheduler", events, { resolved: [] }), {
     now: at(0),
     newId,
   }).state;
@@ -226,6 +226,25 @@ describe("ladder placement", () => {
     expect(parseDebugState(state).relayBriefs).toHaveLength(DEBUG_LIMITS.relayDailyBriefs);
   });
 
+  it("hands a case to a person when Relay has no turns left today", () => {
+    let state = superviseCases(open([job(1)]), ctx(0)).state;
+    for (let turn = 0; turn < DEBUG_LIMITS.relayDailyBriefs; turn++)
+      state = recordRelayBrief(state, [], at(turn));
+    // Relay is reachable but may not be briefed: the case waits one Relay window, no longer.
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayMinutes - 1)).state;
+    expect(state.cases[0]).toMatchObject({ owner: "relay", next: { action: "brief_relay" } });
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayMinutes)).state;
+    expect(state.cases[0]).toMatchObject({
+      owner: "person",
+      question: {
+        reason: "relay_daily_budget",
+        text: "Code60 could not repair this, and Relay reached its daily limit. Open Scheduled Jobs.",
+      },
+    });
+    expect(ladderViolations(state)).toEqual([]);
+    expect(parseDebugState(state).cases[0]?.question?.reason).toBe("relay_daily_budget");
+  });
+
   it("lets Relay ask, a person hand back, and removes the ladder from ended cases", () => {
     let state = superviseCases(open([job(1)]), ctx(0)).state;
     const id = state.cases[0]?.id ?? "";
@@ -296,10 +315,14 @@ describe("ladder placement", () => {
       const roll = random(10);
       if (roll < 3) {
         const failing = [1, 2, 3, 4].filter(() => random(2) === 0).map((n) => job(n));
-        state = applyDebugObservations(state, eventObservations("scheduler", failing), {
-          now,
-          newId,
-        }).state;
+        const resolved = [1, 2, 3, 4]
+          .map((n) => job(n).key)
+          .filter((key) => !failing.some((event) => event.key === key));
+        state = applyDebugObservations(
+          state,
+          eventObservations("scheduler", failing, { resolved }),
+          { now, newId },
+        ).state;
       } else if (roll === 3) {
         state = applyDebugObservations(state, relayDown(), { now, newId }).state;
       } else if (roll === 4) {
