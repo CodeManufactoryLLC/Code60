@@ -1,4 +1,4 @@
-// Packaged smoke test (KB-ARCH-010, layer L2): launches the built desktop package against an
+// Packaged smoke test (layer L2): launches the built desktop package against an
 // isolated home and checks that it runs its backend on the bundled Node.js, serves the interface,
 // and stops the backend when asked to quit. On Windows it then takes the installer through the
 // same journey: install, launch, quit, uninstall, with the user's data left in place. The

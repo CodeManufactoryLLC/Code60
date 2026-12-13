@@ -15,7 +15,7 @@ import {
 } from "../contracts/index.js";
 
 /**
- * The escalation ladder (ad-hoc-plans/autonomy-supervisor-design.md). Pure: given the cases and
+ * The escalation ladder. Pure: given the cases and
  * the time, it says who owns each open case, what happens next and by when, and which steps are
  * due. The Supervisor service performs the steps and feeds the results back in.
  *

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the Relay targeting eval (E11 in ad-hoc-plans/prompt-eval-claims.md): the turns
+// Pure parts of the Relay targeting eval (E11): the turns
 // as Relay receives them, canned answers in Relay's form, and the graders. No provider calls, so
 // the routine suite can test them.
 //

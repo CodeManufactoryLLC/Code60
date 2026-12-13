@@ -44,7 +44,7 @@ import {
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 
 /**
- * What the list asks of the Specs and Factory plugins (KB-ARCH-019). Each member is absent while
+ * What the list asks of the Specs and Factory plugins. Each member is absent while
  * the plugin behind it is off.
  */
 export interface TaskSpecs {

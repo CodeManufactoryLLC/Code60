@@ -1,4 +1,4 @@
-// Helpers shared by the packaged desktop tests (KB-ARCH-010, layer L2).
+// Helpers shared by the packaged desktop tests (layer L2).
 import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

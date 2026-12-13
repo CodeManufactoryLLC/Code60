@@ -169,7 +169,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** A spec tool call in the chat's own open project and its database (KB-ARCH-016 Specs). */
+  /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
     name: SpecTool,
     args: unknown,

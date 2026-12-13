@@ -81,7 +81,7 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
 };
 
 /**
- * One Factory per project (KB-ARCH-019). A person queues a Ready task with `queue`; `tick` builds
+ * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
  * page reaches `setEnabled`, `saveSettings` and `queue`; no agent tool leads here (SEC-2.3.1,
  * SEC-2.3.2).

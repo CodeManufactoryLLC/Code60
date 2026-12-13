@@ -52,7 +52,7 @@ const recordSchema = z.strictObject({
   name: z.string().max(160),
   repository: z.string().max(32_768),
   worktree: z.string().max(32_768),
-  // A workflow's own branch, or the branch of the task a Factory builds (KB-ARCH-019).
+  // A workflow's own branch, or the branch of the task a Factory builds.
   branch: z.string().regex(/^code60\/(workflow|factory)-[a-f0-9-]{36}$/),
   baseBranch: branchNameSchema.optional(),
   baseline: z.string().regex(/^[a-f0-9]{40,64}$/),
@@ -487,7 +487,7 @@ export class DesktopWorkflows {
   }
 
   /**
-   * Factory (KB-ARCH-019): commits what an ended workflow left in its worktree, without hooks or
+   * Factory: commits what an ended workflow left in its worktree, without hooks or
    * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
    */
   async commitScheduled(workflowId: string, message: string): Promise<string> {
@@ -849,7 +849,7 @@ export class DesktopWorkflows {
         ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
         turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
         workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
-        // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
+        // A plan with stages merges its lanes into the workflow's own branch.
         // A coordinating agent takes part in it, in that branch's checkout (section 2.6),
         // unless the person turned it off.
         ...(staged ? { integrationBranch: record.branch } : {}),

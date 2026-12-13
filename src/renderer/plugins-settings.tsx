@@ -33,7 +33,7 @@ export async function savePlugin(
   }
 }
 
-/** Settings → Plugins: one switch per first-party plugin (KB-ARCH-016). */
+/** Settings → Plugins: one switch per first-party plugin. */
 export function PluginsSettings({
   states,
   onChange,

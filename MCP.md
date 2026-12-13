@@ -41,7 +41,6 @@ owned cleanup verification and safe troubleshooting reports are available below.
 Dedicated integrations, Code60-owned OAuth
 registrations/client IDs/secrets, hosted authentication and legacy SSE are excluded.
 See the [FAQ](knowledge/reference/faq/orchestration-and-workers.md#does-code60-support-mcp),
-[implementation plan](ad-hoc-plans/mcp-connectors-plan.md),
 [architecture](ARCHITECTURE.md) and
 [MCP storage recovery](knowledge/operations/runbooks/mcp-storage.md) and [MCP runtime recovery](knowledge/operations/runbooks/mcp-runtime-auth.md).
 
@@ -157,8 +156,7 @@ shadowed definition.
 ## Code Mode
 
 Code Mode lets an agent call tools by writing one short script, so only the script's
-final value returns to the model. It is being built in phases
-([plan](ad-hoc-plans/code-mode-plan.md)).
+final value returns to the model. It is being built in phases.
 
 It is on for a provider once that provider has passed the Code Mode smoke run
 (`npm run test:code-mode:live -- --provider <id>`). The **Code Mode** column of the

@@ -6,7 +6,7 @@ z.config({ jitless: true });
 
 /**
  * Specs: a chat writes a spec one step at a time (intent, requirements, design, plan), and the
- * person approves each step on the Specs page before the chat writes the next (KB-ARCH-016).
+ * person approves each step on the Specs page before the chat writes the next.
  */
 export const SPEC_STEPS = ["intent", "requirements", "design", "plan"] as const;
 export type SpecStep = (typeof SPEC_STEPS)[number];
@@ -328,7 +328,7 @@ export type SpecSteps = z.infer<typeof specStepsSchema>;
 const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 /**
- * The workflow that runs the spec's plan (KB-ARCH-017 section 2.8). `revision` is the spec's
+ * The workflow that runs the spec's plan. `revision` is the spec's
  * revision once the run was saved, so a later revision means the spec changed after the run began.
  */
 export const specRunSchema = z.strictObject({
@@ -369,7 +369,7 @@ export const specListSchema = z.strictObject({
 export type SpecList = z.infer<typeof specListSchema>;
 
 /**
- * A spec's task as the Specs page shows it (KB-ARCH-019): every spec has exactly one. `factoryOn`
+ * A spec's task as the Specs page shows it: every spec has exactly one. `factoryOn`
  * says whether the project's Factory is on, so the page can say a queued task waits.
  */
 export const specTaskSchema = z.strictObject({

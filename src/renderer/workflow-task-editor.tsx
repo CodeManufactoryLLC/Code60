@@ -38,7 +38,7 @@ export { emptyWorkflowTask, type WorkflowTaskDraft } from "./workflow-task-list.
  * instructions, verification criteria, check commands) has its own edit button
  * and its own dialog, so nothing changes until the operator saves.
  *
- * With `stages`, a switch places the tasks in stages (KB-ARCH-017 section 2.1): the list is then
+ * With `stages`, a switch places the tasks in stages: the list is then
  * grouped by stage and every task gains a "Stage and lane" part.
  */
 export function WorkflowTaskEditor({

@@ -1,6 +1,6 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the episodic extraction eval (E4 in ad-hoc-plans/prompt-eval-claims.md): seeded
+// Pure parts of the episodic extraction eval (E4): seeded
 // event logs and their graders. No I/O and no provider calls, so the routine suite can test them.
 //
 // Each case sends one extraction prompt exactly as Code60 builds it (the fixed wrapper around the

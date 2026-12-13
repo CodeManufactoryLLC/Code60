@@ -6,7 +6,7 @@ import {
 } from "../bridge/index.js";
 
 /**
- * Stages written by hand (KB-ARCH-017 section 2.1). Tasks in one stage run at the same time,
+ * Stages written by hand. Tasks in one stage run at the same time,
  * each in its own lane. Everything here is pure: the task editor supplies its state and applies
  * the results, so a list is always in stage order, with stages numbered from 1 without gaps.
  */

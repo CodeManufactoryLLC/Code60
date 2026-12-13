@@ -4,7 +4,7 @@ import type { PluginManifest } from "./plugin.js";
 z.config({ jitless: true });
 
 /**
- * Where a task stands (KB-ARCH-019). Every task has exactly one spec and every spec one task; the
+ * Where a task stands. Every task has exactly one spec and every spec one task; the
  * status follows that spec and the work done on it. A person changes it only through the moves in
  * `PROJECT_TASK_MOVES`, Add To Factory Queue and Run Manually.
  */

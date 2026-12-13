@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the plan gate eval (E6 in ad-hoc-plans/prompt-eval-claims.md): the conversations,
+// Pure parts of the plan gate eval (E6): the conversations,
 // the canned answers for Code60's tools, and the graders. No provider calls, so the routine suite
 // can test them.
 //

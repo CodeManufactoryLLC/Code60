@@ -158,7 +158,7 @@ export function FactoryFlow({
 }
 
 /**
- * One project's Factory (KB-ARCH-019), titled with its name: the Specs tab shows its stages as a
+ * One project's Factory, titled with its name: the Specs tab shows its stages as a
  * flowchart of cards with the specs in each; the Settings tab holds its switch and settings.
  */
 export function FactoryDetail({

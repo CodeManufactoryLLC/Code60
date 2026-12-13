@@ -4,7 +4,7 @@ title: "Capabilities: Specs and Factory"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended (KB-ARCH-019).
+summary: Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts

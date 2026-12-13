@@ -56,7 +56,7 @@ export interface NewPair {
 }
 
 /**
- * Every task has exactly one spec and every spec exactly one task (KB-ARCH-019). They are made,
+ * Every task has exactly one spec and every spec exactly one task. They are made,
  * renamed and removed together here, and a spec's approval decides its task's status. Each method
  * runs inside the caller's database write.
  */
@@ -304,7 +304,7 @@ export function pairTasksAndSpecs(store: PluginStore): void {
 }
 
 /**
- * Runs after the tasks, specs and Factory tables (KB-ARCH-019). Its own version key, so it runs
+ * Runs after the tasks, specs and Factory tables. Its own version key, so it runs
  * once per database however the plugins' own versions move.
  */
 export const PAIRING_MIGRATIONS: PluginMigrations = {

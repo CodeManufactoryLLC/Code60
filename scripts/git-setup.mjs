@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, committedPaths, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the Git setup eval (E7 in ad-hoc-plans/prompt-eval-claims.md): the requests, the
+// Pure parts of the Git setup eval (E7): the requests, the
 // folder that has no Git yet, and the graders. No provider calls, so the routine suite can test
 // them.
 //

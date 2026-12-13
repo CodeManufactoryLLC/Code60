@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Builds the native helper for the operating system this runs on (KB-ARCH-009 section 2.4):
+// Builds the native helper for the operating system this runs on:
 // the POSIX PTY helper on macOS and Linux, the Windows host helper on Windows. Each is a
 // standalone executable in dist/platform, rebuilt only when its source is newer.
 const root = fileURLToPath(new URL("..", import.meta.url));

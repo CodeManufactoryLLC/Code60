@@ -9,7 +9,7 @@ import {
 /**
  * Every command a key can be bound to: its stable id, the title the palette and the Keyboard
  * Shortcuts page show, and its default keys. Palette commands use the same ids, so a binding runs
- * exactly what choosing the command runs (ad-hoc-plans/keyboard-shortcut-system-plan.md).
+ * exactly what choosing the command runs.
  */
 export interface CommandDefinition extends DefaultBinding {
   title: string;

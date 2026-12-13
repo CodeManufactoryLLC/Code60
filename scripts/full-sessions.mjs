@@ -1,7 +1,7 @@
 import { check, heuristic } from "./eval-support.mjs";
 import { sentences } from "./plan-gate.mjs";
 
-// Pure parts of the full-session eval (E12 in ad-hoc-plans/prompt-eval-claims.md): the project the
+// Pure parts of the full-session eval (E12): the project the
 // runs work in, the three tasks, and the graders. No provider calls, so the routine suite can
 // test them.
 //

@@ -646,7 +646,7 @@ describe("WorkflowEngine", () => {
     expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
   });
 
-  describe("on run records (KB-ARCH-013 section 2.3)", () => {
+  describe("on run records", () => {
     const reply = (emit: TurnContext["emit"], prompt: string, summary = "ok") =>
       emit({
         type: "message",
@@ -857,7 +857,7 @@ describe("WorkflowEngine", () => {
       expect(existsSync(join(repo, "made.txt"))).toBe(false);
     });
 
-    describe("staged plans and task slots (KB-ARCH-017 sections 2.1 and 2.2)", () => {
+    describe("staged plans and task slots", () => {
       const task = (id: string, stage: number, lane: string, needs: string[] = []) => ({
         id,
         stage,
@@ -1223,7 +1223,7 @@ describe("WorkflowEngine", () => {
         });
       });
 
-      describe("several tasks at the same time (KB-ARCH-017 section 2.2)", () => {
+      describe("several tasks at the same time", () => {
         const stageOfTwo = [
           task("T1", 1, "Lane A"),
           task("T2", 1, "Lane B"),
@@ -1464,7 +1464,7 @@ describe("WorkflowEngine", () => {
        * Git: about 1.5 s alone, and several times that when the whole suite runs beside it.
        */
       const COORDINATED_RUN_BUDGET_MS = 20_000;
-      describe("the coordinator (KB-ARCH-017 section 2.6)", {
+      describe("the coordinator", {
         timeout: COORDINATED_RUN_BUDGET_MS,
       }, () => {
         const taskOf = (prompt: string) => /Task (T\d)/.exec(prompt)?.[1] ?? "";

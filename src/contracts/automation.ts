@@ -156,7 +156,7 @@ const workflowActionCommon = {
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
-  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  /** Who verifies and coordinates, and how many tasks run at once. */
   ...workflowRoleSettingsShape(agentNameSchema),
   /** The template and values the tasks were filled in from. Evidence only. */
   template: workflowTemplateUseSchema.optional(),

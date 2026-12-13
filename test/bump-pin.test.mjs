@@ -78,11 +78,10 @@ describe("pin bump", () => {
       expect(nodeArchiveName(BACKEND_NODE.version, id)).toBe(nodeArchive(id).name);
   });
 
-  it("never rewrites lockfiles, dated plans or its own fixtures", async () => {
+  it("never rewrites lockfiles or its own fixtures", async () => {
     const files = await trackedFiles(ROOT);
     expect(files).toContain("COMPATIBILITY.md");
     expect(files).not.toContain("package-lock.json");
-    expect(files.some((file) => file.startsWith("ad-hoc-plans/"))).toBe(false);
     for (const rule of UNTOUCHED) expect(files.some((file) => rule.test(file))).toBe(false);
   });
 

@@ -7,7 +7,7 @@ import { parseWorkflowAgentJson } from "../dist/core/workflow-engine.js";
 import { runCheckedEval } from "./eval-live.mjs";
 import { workflowCoordinatorCases } from "./workflow-coordinator.mjs";
 
-// E15 in ad-hoc-plans/prompt-eval-claims.md. Opt-in and billed; see eval-live.mjs for the flags.
+// Eval E15. Opt-in and billed; see eval-live.mjs for the flags.
 // Usage: npm run test:workflow-coordinator:live -- [flags]
 //
 // The merge conflict, stage check, repair and verifier sessions are unrestricted: the agent's shell

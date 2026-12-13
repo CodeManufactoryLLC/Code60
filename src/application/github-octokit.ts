@@ -390,7 +390,7 @@ function tokenExpiry(value: unknown): string | null {
 const REMEMBERED = 128;
 
 /**
- * Read-only GitHub adapter on Octokit (KB-ARCH-015). Every request is a REST `GET`, or a `POST`
+ * Read-only GitHub adapter on Octokit. Every request is a REST `GET`, or a `POST`
  * of the fixed overview query to `/graphql`, to the fixed API origin through the injected fetch,
  * which is the guarded network boundary (SEC-4.3.6) and the only seam tests replace. Octokit
  * retries nothing, and its log stays silent because its messages can carry GitHub response text.

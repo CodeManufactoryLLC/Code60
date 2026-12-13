@@ -31,7 +31,7 @@ export interface OneShotResult {
 }
 
 /**
- * One isolated agent turn (KB-ARCH-013 section 2.9): start, deny every permission, send one
+ * One isolated agent turn: start, deny every permission, send one
  * prompt, collect a bounded reply, then always stop the agent. No run record, workspace or
  * conversation state. Callers own deadlines and error wording through `signal` and the options.
  */

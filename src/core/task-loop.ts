@@ -116,7 +116,7 @@ export class TaskLoop {
   }
   /** Checkout leases include nested roots; filesystem locks cover other processes. */
   static coordinate<T>(projects: readonly string[], work: () => Promise<T>): Promise<T> {
-    // K6: the kernel's per-checkout writer lock (KB-ARCH-013).
+    // K6: the kernel's per-checkout writer lock.
     return checkoutLocks.run(projects, work);
   }
   constructor(

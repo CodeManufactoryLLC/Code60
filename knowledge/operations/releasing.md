@@ -32,7 +32,7 @@ tags:
 
 # Releasing Code60
 
-Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64` payload. The npm tarball, the `darwin-arm64` payload, the bootstrap and the managed host installation have been removed (`KB-ARCH-011`). Publishing remains an explicit release action; see [Docker Hub distribution](distribution/docker.md).
+Code60 ships as a `linux/amd64` Docker image built from the verified `linux-x64` payload. The npm tarball, the `darwin-arm64` payload, the bootstrap and the managed host installation have been removed. Publishing remains an explicit release action; see [Docker Hub distribution](distribution/docker.md).
 
 ## Prepare a release
 
@@ -84,7 +84,7 @@ Pushing a `v*` release tag merged into `main` automatically triggers `.github/wo
 
 ## Desktop packages on GitHub Releases
 
-The release's installers come from the Desktop packages run (`desktop.yml`, L2 in `KB-ARCH-010`) that built and smoke-tested the release commit on `main`. Never download and re-upload them by hand.
+The release's installers come from the Desktop packages run (`desktop.yml`, layer L2 of the cross-platform CI) that built and smoke-tested the release commit on `main`. Never download and re-upload them by hand.
 
 1. Wait until that run has passed on every target. Desktop packages cancels an unfinished run on `main` when the next merge lands. If that happens to the release commit's run, rerun its failed jobs (`gh run rerun <id> --failed`) only while no other Desktop packages run is in progress on `main`, because the rerun cancels that newer run.
 2. Dispatch `.github/workflows/attach-desktop.yml` from `main` with the tag. It finds the accepted run (a push or nightly run, never one started by hand), downloads its five installers, and attaches them with `SHA256SUMS` to a draft release. If no release exists it creates the draft with the install section and checksum table. It refuses a published release, a draft for another commit, and a run older than the 7-day artifact retention.

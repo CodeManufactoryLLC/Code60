@@ -152,7 +152,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   single-project disposal rules below. Retain each loaded project's views on
   navigation; dispose only when it unloads or the database instance is replaced.
   Project accordions contain project-bound chats and workers. Selecting a project never retargets Relay.
-  There is no Close Project action (`KB-ARCH-020`). The New chat dialog lists each loaded project
+  There is no Close Project action. The New chat dialog lists each loaded project
   with **Stop project work** (`stop-folder`, with its Stop project work confirmation; the project
   and its saved history stay) and **Forget** (`remove`, with its Forget project confirmation; the
   folder, saved chats and runs stay on disk). Both carry a name-qualified accessible name.
@@ -405,7 +405,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 `src/renderer` is the React interface, built by Vite into `dist/renderer`.
 
 - Reach the backend only through the fixed browser ApplicationClient. Import only types from `core`, and nothing from Node.js or Electron.
-- Render prompts, activity, tool output, and diffs as text. Only agent replies in both chats and OpenSpec documents read from a project (`renderer/plugins/openspec`, KB-ARCH-016) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
+- Render prompts, activity, tool output, and diffs as text. Only agent replies in both chats and OpenSpec documents read from a project (`renderer/plugins/openspec`) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
 - Merge updates by revision with `applyUpdate`, so reloads and startup never lose or duplicate events.
   Subscribe before the initial snapshot. Bound the pending frame buffer; overflow
   and a gap in previous-broadcast revisions require a single-flight full read.

@@ -94,7 +94,7 @@ interface Detail {
 }
 
 /**
- * Factory (KB-ARCH-019): a card for every project's Factory, New Factory to set one up for another
+ * Factory: a card for every project's Factory, New Factory to set one up for another
  * project, and Help last. A card opens that Factory's detail page; its gear opens the page's
  * Settings tab.
  */

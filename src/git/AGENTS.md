@@ -11,7 +11,7 @@
 - Run `git` with argument arrays, an explicit working directory, and a timeout. Never build shell strings.
 - Touch only worktrees and `code60/<run-id>` branches that the tool created.
 - Never merge, rebase, or prune, except that `commitWorktree`, `mergeBranch` and `abortMerge`
-  serve staged workflows (`KB-ARCH-017`): each acts only in a worktree whose checked-out branch
+  serve staged workflows: each acts only in a worktree whose checked-out branch
   is the named `code60/*` branch, merges only another `code60/*` branch, and runs without
   hooks or signing. Push only on an explicit user command for that push, only a
   `code60/<run-id>` branch that the tool created, and only to the `origin` remote. The one

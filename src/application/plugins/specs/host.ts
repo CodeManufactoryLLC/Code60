@@ -102,9 +102,9 @@ function assertReferences(spec: Spec, step: SpecStep): void {
 }
 
 /**
- * Specs keyed by project path (KB-ARCH-016). The Specs page reads, approves and deletes them;
+ * Specs keyed by project path. The Specs page reads, approves and deletes them;
  * a project chat creates and writes them through `tool`. No path here lets an agent approve.
- * Every spec has one task (KB-ARCH-019): `pairs` makes, removes and moves it with the spec.
+ * Every spec has one task: `pairs` makes, removes and moves it with the spec.
  */
 export class HostSpecs {
   constructor(
@@ -129,7 +129,7 @@ export class HostSpecs {
     return this.specs().get(this.ports.project(request), request.id);
   }
 
-  /** The spec's task (KB-ARCH-019) and whether its project's Factory is on. */
+  /** The spec's task and whether its project's Factory is on. */
   task(request: SpecRequest): SpecTask {
     this.ports.assertDatabase(request.databaseEpoch);
     const project = this.ports.project(request);

@@ -15,7 +15,6 @@ code_refs:
   - .github/actions/docker-image-acceptance/action.yml
 related:
   - KB-OPS-012
-  - KB-ARCH-011
 tags:
   - distribution
   - packaging
@@ -25,7 +24,7 @@ tags:
 
 # Distribution Artifacts and Payload Packaging
 
-The payload is a self-contained application tree. Its only consumer is the [Docker image](docker.md). The CLI installer, the npm bootstrap, the npm tarball, and the update and uninstall flows that also consumed payloads were removed (`KB-ARCH-011`). Never publish or tag as part of contributor acceptance.
+The payload is a self-contained application tree. Its only consumer is the [Docker image](docker.md). The CLI installer, the npm bootstrap, the npm tarball, and the update and uninstall flows that also consumed payloads were removed. Never publish or tag as part of contributor acceptance.
 
 Workflows run natively inside Code60 Gateway using verified ACP providers and local `node:sqlite`; payloads ship no external workflow engine bundle or provider binary.
 

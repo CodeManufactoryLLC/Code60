@@ -93,7 +93,7 @@ const gone = (host: HostPlatform, pid: number) =>
   );
 
 /**
- * The host platform contract (KB-ARCH-009). Every adapter and the in-memory fake must pass these
+ * The host platform contract. Every adapter and the in-memory fake must pass these
  * cases unchanged. Cases assert observable process, file and listener state, never call counts.
  */
 export function describeHostContract(name: string, create: () => HostContractHarness): void {
