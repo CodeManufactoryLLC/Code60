@@ -104,13 +104,6 @@ button.splash-enter {
   box-shadow: var(--button-shadow);
 }
 
-button.primary:active:not(:disabled),
-button.destructive:active:not(:disabled),
-button.splash-enter:active:not(:disabled) {
-  translate: 1px 1px;
-  box-shadow: 1px 1px 0 var(--shadow-color);
-}
-
 button.destructive {
   background: var(--destructive);
   color: var(--on-destructive);

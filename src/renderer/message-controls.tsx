@@ -50,7 +50,6 @@ export function MessageCopy({
   actions?: ReactNode;
 }) {
   const [state, setState] = useState<"idle" | "copying" | "failed">("idle");
-  const [press, setPress] = useState(0);
   const mounted = useRef(true);
   const inFlight = useRef(false);
   useEffect(() => {
@@ -63,7 +62,6 @@ export function MessageCopy({
   async function copy() {
     if (inFlight.current) return;
     inFlight.current = true;
-    setPress((current) => current + 1);
     setState("copying");
     try {
       const source = readSource ? await readSource() : text;
@@ -91,7 +89,7 @@ export function MessageCopy({
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => void copy()}
       >
-        <span className="message-copy-glyph" key={press} data-clicked={press > 0 || undefined}>
+        <span className="message-copy-glyph">
           <Icon name="copy" />
         </span>
       </AppButton>
