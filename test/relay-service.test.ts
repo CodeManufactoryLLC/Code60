@@ -329,7 +329,8 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
       workspaceMode: "direct",
       prompt: "Current evidence",
     });
-    expect(relay.execution.list().map((worker) => worker.id)).toContain(old.runId);
+    // Stop ended the earlier generation's worker, so the next dispatch freed it (issue 676).
+    expect(relay.execution.list().map((worker) => worker.id)).toEqual([current.runId]);
     await relay.action({
       type: "undo-request",
       id,

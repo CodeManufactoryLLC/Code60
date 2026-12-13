@@ -54,17 +54,38 @@ export interface TargetDispatch {
   planTaskId?: string | undefined;
   exploratory?: boolean | undefined;
 }
+/** A dispatch request ID, kept so a retry returns its accepted worker instead of a new one. */
+interface RequestEntry {
+  key: string;
+  result: Promise<ExecutionWorker>;
+  /** The epoch the request was made in. */
+  epoch: number;
+  /** Set once the request's worker is accepted. */
+  workerId?: string;
+}
 const ownerKey = (owner: ExecutionOwner) => `${owner.id}:${owner.generation}`;
 const taskTarget = (owner: ExecutionOwner, cwd: string) =>
   JSON.stringify([ownerKey(owner), owner.taskId, cwd]);
 
-/** Targets are independent of database membership, navigation and complete desktop controllers. */
+/**
+ * Targets are independent of database membership, navigation and complete desktop controllers.
+ *
+ * Entries below record the epoch they belong to. `stopAll()` starts a new epoch, and
+ * the next dispatch frees what earlier epochs left behind once its runs have ended, so a
+ * long-lived host does not fill its request, baseline or target limits. Stopped workers stay
+ * listed until then, so people can still inspect them after a stop.
+ */
 export class ExecutionHost {
   private readonly targets = new Map<string, ExecutionTarget>();
+  /** The last epoch each canonical target folder was resolved in. */
+  private readonly targetEpochs = new Map<string, number>();
   private readonly workers = new Map<string, ExecutionWorker>();
+  /** The epoch each worker was accepted in, and whether all of its runs have ended. */
+  private readonly lifetimes = new Map<string, { epoch: number; ended: boolean }>();
   private readonly reservations = new Map<string, number>();
-  private readonly requests = new Map<string, { key: string; result: Promise<ExecutionWorker> }>();
-  private readonly paused = new Set<string>();
+  private readonly requests = new Map<string, RequestEntry>();
+  /** Paused task/target keys, with the epoch each pause began in. */
+  private readonly paused = new Map<string, number>();
   private readonly controls = new Map<string, Promise<unknown>>();
   private readonly preparations = new Map<
     Promise<unknown>,
@@ -136,11 +157,13 @@ export class ExecutionHost {
     if (current) {
       if (current.device !== info.dev || current.inode !== info.ino)
         throw new Error("Execution target directory identity changed");
+      this.targetEpochs.set(canonical, this.epoch);
       return current;
     }
     if (this.targets.size >= 256) throw new Error("Execution target limit reached");
     const target = { id: randomUUID(), cwd: canonical, device: info.dev, inode: info.ino };
     this.targets.set(canonical, target);
+    this.targetEpochs.set(canonical, this.epoch);
     return target;
   }
   async target(cwd: string): Promise<ExecutionTarget> {
@@ -173,6 +196,7 @@ export class ExecutionHost {
       if (this.closing || this.stopping) throw new Error("Execution host is stopping");
       if (request.exploratory && request.workspaceMode !== "worktree")
         throw new Error("Exploratory workers need worktree mode.");
+      this.sweep();
       const requestKey = `${ownerKey(owner)}:${request.requestId}`;
       const key = JSON.stringify({ ...request, taskId: owner.taskId });
       const previous = this.requests.get(requestKey);
@@ -203,12 +227,18 @@ export class ExecutionHost {
           this.preparations.delete(result);
         },
       );
-      this.requests.set(requestKey, { key, result });
+      const entry: RequestEntry = { key, result, epoch };
+      this.requests.set(requestKey, entry);
       this.preparations.set(result, { owner, target, abort });
-      void result.catch(() => {
-        // Only pre-acceptance failures may release the request ID for explicit retry.
-        if (this.requests.get(requestKey)?.result === result) this.requests.delete(requestKey);
-      });
+      void result.then(
+        (worker) => {
+          entry.workerId = worker.id;
+        },
+        () => {
+          // Only pre-acceptance failures may release the request ID for explicit retry.
+          if (this.requests.get(requestKey) === entry) this.requests.delete(requestKey);
+        },
+      );
       return result;
     } catch (error) {
       return Promise.reject(error);
@@ -238,7 +268,7 @@ export class ExecutionHost {
     authorize();
     const base =
       request.workspaceMode === "worktree"
-        ? await this.baselines.capture(owner, target, request.base, signal)
+        ? await this.baselines.capture(owner, target, request.base, signal, epoch)
         : request.base;
     authorize();
     await this.hooks.checkpoint?.(owner, target, request.workspaceMode);
@@ -352,7 +382,9 @@ export class ExecutionHost {
         ? { taskBaseline: { taskId: owner.taskId, commit: base } }
         : {}),
     };
+    const lifetime = { epoch, ended: false };
     this.workers.set(id, worker);
+    this.lifetimes.set(id, lifetime);
     accepted = worker;
     this.orphans.delete(orchestrator);
     const dispose = [
@@ -367,6 +399,7 @@ export class ExecutionHost {
       orchestrator.onWarning((message) => this.warning(message)),
     ];
     void orchestrator.done.finally(() => {
+      lifetime.ended = true;
       for (const stop of dispose) stop();
       this.changed(target.id);
     });
@@ -429,7 +462,7 @@ export class ExecutionHost {
       ...preparations.map(([, entry]) => entry.owner),
     ];
     const pause = realpath(cwd).then((canonical) => {
-      for (const owner of affected) this.paused.add(taskTarget(owner, canonical));
+      for (const owner of affected) this.paused.set(taskTarget(owner, canonical), this.epoch);
       return canonical;
     });
     this.folderPauses.add(pause);
@@ -463,6 +496,11 @@ export class ExecutionHost {
     this.cleanupErrors([...results, ...cleanup]);
   }
 
+  /**
+   * Stops every worker and starts a new epoch. Callers revoke the authority of every current
+   * owner task first, so nothing from the earlier epoch can be dispatched or controlled again;
+   * the next dispatch frees its entries (see `sweep`).
+   */
   async stopAll(force = false): Promise<void> {
     this.stopping++;
     try {
@@ -492,6 +530,32 @@ export class ExecutionHost {
   async shutdown(force = false): Promise<void> {
     this.closing = true;
     await this.stopAll(force);
+  }
+  /**
+   * Frees what earlier epochs left behind: ended workers and their accepted request IDs,
+   * frozen baselines, pauses, and targets no remaining worker uses. A worker that a stop could
+   * not end keeps its entry, its request ID and its target.
+   */
+  private sweep(): void {
+    for (const [id, lifetime] of this.lifetimes) {
+      if (lifetime.epoch >= this.epoch || !lifetime.ended) continue;
+      this.workers.delete(id);
+      this.lifetimes.delete(id);
+    }
+    for (const [key, entry] of this.requests)
+      if (entry.epoch < this.epoch && entry.workerId && !this.workers.has(entry.workerId))
+        this.requests.delete(key);
+    for (const [key, epoch] of this.paused) if (epoch < this.epoch) this.paused.delete(key);
+    this.baselines.sweep(this.epoch);
+    const used = new Set([
+      ...[...this.workers.values()].map((worker) => worker.target.cwd),
+      ...[...this.orphans.values()].map((target) => target.cwd),
+    ]);
+    for (const [cwd, epoch] of this.targetEpochs) {
+      if (epoch >= this.epoch || used.has(cwd)) continue;
+      this.targets.delete(cwd);
+      this.targetEpochs.delete(cwd);
+    }
   }
   private cleanupErrors(results: PromiseSettledResult<unknown>[]) {
     if (results.some((result) => result.status === "rejected"))
