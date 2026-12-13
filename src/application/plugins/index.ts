@@ -25,6 +25,7 @@ import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
+export { readProjectText } from "./project-text.js";
 export type { SpecToolScope } from "./specs/host.js";
 export {
   migratePlugins,
@@ -80,6 +81,10 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
     get: (input) => host.get(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
+    addContext: (input) => host.addContext(input),
+    updateContext: (input) => host.updateContext(input),
+    refreshContext: (input) => host.refreshContext(input),
+    removeContext: (input) => host.removeContext(input),
     delete: (input) => host.delete(input),
   };
 }
