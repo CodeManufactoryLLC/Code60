@@ -35,6 +35,7 @@ import {
   debugMetrics,
   deferPersonRecheck,
   dueLadderSteps,
+  type EventsSettled,
   eventObservations,
   formatRelayBrief,
   handToRelay,
@@ -78,6 +79,13 @@ export interface DebuggerPorts {
     ready(): boolean;
     brief(text: string): Promise<boolean>;
   };
+  /**
+   * Asks the reporter behind an event origin (the scheduler, the run list, one workflow) what it
+   * has now, so a pushed failure can be checked again. Undefined when the origin is unknown.
+   */
+  readEvents?(
+    origin: string,
+  ): Promise<{ events: readonly IncidentEvent[]; settled: EventsSettled } | undefined>;
   /** Runs `task` once after `delayMs` and returns a cancel function. Defaults to an unref'd timer. */
   schedule?(task: () => void, delayMs: number): () => void;
 }
@@ -309,10 +317,14 @@ export class DebuggerService {
     this.emit();
   }
 
-  /** Detector: the failures one reporter currently has. The list must be complete. */
-  async observeEvents(origin: string, events: readonly IncidentEvent[]): Promise<void> {
+  /** Detector: the failures one reporter currently has, and the ones it saw end. */
+  async observeEvents(
+    origin: string,
+    events: readonly IncidentEvent[],
+    settled: EventsSettled,
+  ): Promise<void> {
     if (this.stopped) return;
-    await this.apply(eventObservations(origin, events));
+    await this.apply(eventObservations(origin, events, settled));
     await this.climb();
   }
 
@@ -590,14 +602,18 @@ export class DebuggerService {
 
   /**
    * Re-runs the probe that reported the case's latest symptom. A failure its reporter pushes
-   * (a run, a job, a workflow) has no probe: the reporter clears it when it is gone.
+   * (a run, a job, a workflow) is checked by asking that reporter what it has now.
    */
   private async recheckCase(caseId: string): Promise<void> {
     const item = this.state.cases.find((entry) => entry.id === caseId);
     if (!item) throw new Error("Could not find that case. Refresh the Debugger.");
     if (item.state !== "open") return;
     const latest = item.symptoms[0];
-    if (latest?.source === "event") return;
+    if (latest?.source === "event") {
+      const report = await this.ports.readEvents?.(latest.origin);
+      if (report) await this.apply(eventObservations(latest.origin, report.events, report.settled));
+      return;
+    }
     if (latest?.source === "health-check") {
       const health = await this.ports.runHealthCheck({
         kind: "check",

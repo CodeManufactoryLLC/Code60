@@ -671,10 +671,37 @@ export async function startGateway(options: GatewayOptions = {}) {
       ready: () => application.escalation.ready(),
       brief: (text) => application.escalation.brief(text),
     },
+    readEvents: (origin) => readIncidents(origin),
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
   const supervisorStartedAt = new Date().toISOString();
-  let lastFailedRunsKey = "[]";
+  let lastFailedRunsKey = "";
+  /** The scheduler's failures as it reports them now, or undefined while it cannot be asked. */
+  const schedulerIncidents = async () => {
+    if (!scheduler || lifecycle.stopping) return undefined;
+    // The Supervisor judges each job by its latest run, so it reads further back than alerts.
+    const history = await scheduler.request({ action: "history", limit: 200 });
+    const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+    const listed = await scheduler.request({ action: "list" });
+    const jobs = Array.isArray(listed)
+      ? new Set((listed as { id: string }[]).map((job) => job.id))
+      : undefined;
+    return { entries, report: collectSchedulerIncidents(entries, jobs) };
+  };
+  /** One reporter's current failures, for a case that is checked again. */
+  const readIncidents = async (origin: string) => {
+    if (origin === INCIDENT_ORIGINS.scheduler) return (await schedulerIncidents())?.report;
+    if (origin === INCIDENT_ORIGINS.runs)
+      return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
+    for (const recordId of workflows.workflowIds()) {
+      if (INCIDENT_ORIGINS.workflow(recordId) !== origin) continue;
+      const snapshot = workflows.workflowSnapshot(recordId);
+      if (!snapshot) return undefined;
+      const name = workflows.workflowName(recordId) ?? "Workflow";
+      return collectWorkflowIncidents(recordId, name, snapshot, new Date().toISOString());
+    }
+    return undefined;
+  };
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
@@ -799,7 +826,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           const failedRunsKey = JSON.stringify(failedRuns);
           if (failedRunsKey !== lastFailedRunsKey) {
             lastFailedRunsKey = failedRunsKey;
-            void debuggerService.observeEvents(INCIDENT_ORIGINS.runs, failedRuns).catch(() => {});
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.runs, failedRuns.events, failedRuns.settled)
+              .catch(devTelemetry().swallowed("gateway.run_incidents"));
           }
         }
       } finally {
@@ -824,13 +853,12 @@ export async function startGateway(options: GatewayOptions = {}) {
             ALERT_PREFIXES.automation,
             collectSchedulerLiveAlerts(schedulerError),
           );
-          if (!scheduler || lifecycle.stopping) continue;
-          // The Supervisor judges each job by its latest run, so it reads further back than alerts.
-          const history = await scheduler.request({ action: "history", limit: 200 });
-          const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+          const jobs = await schedulerIncidents();
+          if (!jobs) continue;
+          const { entries, report } = jobs;
           void debuggerService
-            .observeEvents(INCIDENT_ORIGINS.scheduler, collectSchedulerIncidents(entries))
-            .catch(() => {});
+            .observeEvents(INCIDENT_ORIGINS.scheduler, report.events, report.settled)
+            .catch(devTelemetry().swallowed("gateway.scheduler_incidents"));
           const executions = (entries as unknown as SchedulerExecutionNotice[]).slice(0, 20);
           if (!alerts.schedulerHistorySeeded) {
             await alerts.markSchedulerHistorySeeded(
@@ -879,11 +907,14 @@ export async function startGateway(options: GatewayOptions = {}) {
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
+        const report = collectWorkflowIncidents(
+          recordId,
+          name,
+          workflowSnapshot,
+          new Date().toISOString(),
+        );
         void debuggerService
-          .observeEvents(
-            INCIDENT_ORIGINS.workflow(recordId),
-            collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
-          )
+          .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)
           .catch(devTelemetry().swallowed("gateway.workflow_incidents"));
       })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));
     }),

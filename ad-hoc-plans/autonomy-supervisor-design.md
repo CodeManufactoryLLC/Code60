@@ -271,6 +271,12 @@ Phase 1 is in the code. It differs from the text above in these ways:
 - Sources: Health Check, Maintenance, failed scheduled jobs, failed workflows and failed
   project agent runs. An MCP server failure reaches a case through its Health Check probe;
   it is not yet a source of its own.
+- A pushed failure (a run, a job, a workflow) clears only when its reporter saw it end or its
+  subject is gone, never because it left the reporter's recent history. Probe and close ask
+  the reporter again. When the day's 12 briefs are used, a case that has waited one Relay
+  window goes to a person with the reason "Relay reached its daily limit". A finding its
+  repair cannot change (low disk, a capped restart, a refused stop) skips the repair rung, and
+  a memory sidecar that does not answer gets the sidecar repair. The saved state is format 3.
 - Rung 4 shows the question under Waiting on you on the Debugger page, and Relay says it
   in its reply. There are no answer buttons inside the conversation yet.
 - The Recover Relay repair still cannot reconnect Relay (`relayReconnected` is always

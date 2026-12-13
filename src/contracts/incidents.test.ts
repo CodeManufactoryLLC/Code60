@@ -63,6 +63,23 @@ describe("Debugger state format", () => {
     });
   });
 
+  it("reads format 2 as it is, keeping its cases and its Relay settings", () => {
+    const state = parseDebugState({
+      format: 2,
+      revision: 7,
+      lastHeartbeatRunId: null,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-03T10:00:00.000Z"],
+      cases: [],
+    });
+    expect(state).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 7,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-03T10:00:00.000Z"],
+    });
+  });
+
   it("rejects an unknown format", () => {
     expect(() => parseDebugState({ format: 99, revision: 0, cases: [] })).toThrow();
   });
