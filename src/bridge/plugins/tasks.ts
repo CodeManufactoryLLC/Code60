@@ -68,7 +68,7 @@ export const parseDeleteProjectTask = (value: unknown): DeleteProjectTask =>
 
 const board = projectTaskBoardSchema;
 
-/** Methods the Project Tasks plugin answers through `plugin-call`; each returns the board. */
+/** Methods the Projects plugin answers through `plugin-call`; each returns the board. */
 export const TASKS_METHODS = {
   /** Tasks of one open or recent project, in board order. */
   list: pluginMethod(parseProjectTaskIdentity, board),

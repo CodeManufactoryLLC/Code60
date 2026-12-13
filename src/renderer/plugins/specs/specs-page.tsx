@@ -129,7 +129,7 @@ export function SpecsPage({
   onOpenProject(): void;
   /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
   workflows?: SpecWorkflows | undefined;
-  /** What the Plan tab does with the spec's task; each member is absent while its plugin is off. */
+  /** What the Plan tab does with the spec's status. */
   work?: SpecWork | undefined;
   chat?: SpecChat | undefined;
 }) {
@@ -195,7 +195,7 @@ export function SpecsPage({
       identity && selected
         ? api.task({ ...identity, id: selected.id })
         : Promise.reject(new Error("Choose a spec")),
-    "Could not read the spec's task.",
+    "Could not read the spec's status.",
   );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -465,7 +465,7 @@ export function SpecsPage({
                   ...(work?.move && identity
                     ? {
                         back: (entry: SpecTask) =>
-                          void act("Could not move the task back to Ready.", async () => {
+                          void act("Could not move the spec back to Ready.", async () => {
                             await work.move?.({
                               ...identity,
                               id: entry.id,
@@ -539,13 +539,13 @@ function usePlanRun(
   return state?.id === workflowId ? state.run : { state: "loading" };
 }
 
-/** What the Specs page can do with a spec's task, from the plugins that are on. */
+/** What the Specs page can do with a spec's status. */
 export interface SpecWork {
-  /** Add To Factory Queue; absent while the Factory plugin is off. */
+  /** Add To Factory Queue. */
   queue?(request: QueueFactoryTask): Promise<unknown>;
-  /** Back to Ready; absent while Project Tasks is off. */
+  /** Back to Ready. */
   move?(request: MoveProjectTask): Promise<unknown>;
-  /** Shows the Factory page; absent while the Factory plugin is off. */
+  /** Shows the Factory page. */
   openFactory?(): void;
 }
 
@@ -574,7 +574,7 @@ export function planStatusNote(task: SpecTask | undefined, queueing: boolean): s
   const status = projectTaskStatusName(task.status);
   if (task.status === QUEUE_STATUS)
     return task.factoryOn
-      ? "Queued. The Factory builds the first task in its queue on its schedule."
+      ? "Queued. The Factory builds the first spec in its queue on its schedule."
       : "Queued. This project's Factory is off, so the spec waits until you turn it on.";
   if (isFactoryStatus(task.status) && task.status !== "factory-attention")
     return `The Factory is working on it: ${status}.`;

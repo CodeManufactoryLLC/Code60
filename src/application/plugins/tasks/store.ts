@@ -174,9 +174,9 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
       id,
       project,
     );
-    if (!row) throw new Error("This task no longer exists");
+    if (!row) throw new Error("This spec no longer exists");
     const saved = readTask(row);
-    if (saved.revision !== revision) throw new Error("This task changed. Reload and try again.");
+    if (saved.revision !== revision) throw new Error("This spec changed. Reload and try again.");
     return saved;
   };
   return {
@@ -221,7 +221,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           )?.count,
         );
         if (count >= PROJECT_TASK_LIMIT)
-          throw new Error(`You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`);
+          throw new Error(`You can save at most ${PROJECT_TASK_LIMIT} specs in a project`);
         // New tasks go to the top: one shift keeps the status's order without a full renumber.
         store.run(
           "UPDATE code60_project_tasks SET position = position + 1 WHERE project_path = ? AND status = ?",

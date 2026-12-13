@@ -251,13 +251,13 @@ describe("Factory", () => {
         revision: task.revision,
         to: "done",
       }),
-    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
+    ).rejects.toThrow("Mark done does not apply to a spec in Draft.");
     await expect(enqueue(task.id)).rejects.toThrow(
-      "Only a Ready task can be added to the Factory queue.",
+      "Only a Ready spec can be added to the Factory queue.",
     );
     await expect(
       plugins.invoke("factory", "queue", { ...identity, taskId: randomUUID(), revision: 1 }),
-    ).rejects.toThrow("This task no longer exists");
+    ).rejects.toThrow("This spec no longer exists");
   });
 
   it("queues a Ready task only at the spec revision a person fully approved (SEC-2.3.2)", async () => {
@@ -299,7 +299,7 @@ describe("Factory", () => {
         taskId: first.id,
         revision: ready.revision + 1,
       }),
-    ).rejects.toThrow("This task changed. Reload and try again.");
+    ).rejects.toThrow("This spec changed. Reload and try again.");
     const board = await enqueue(first.id);
     expect(taskNamed(board, "First").status).toBe("factory-queued");
     expect((await factory()).items).toEqual([

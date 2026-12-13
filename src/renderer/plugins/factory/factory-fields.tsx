@@ -86,7 +86,7 @@ export function FactoryFields({
         <div className="factory-numbers">
           {number("everyMinutes", "Minutes between builds", FACTORY_LIMITS.everyMinutes)}
           {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
-          {number("maxAttempts", "Builds per task", FACTORY_LIMITS.maxAttempts)}
+          {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
         </div>
         <Checkbox
           id="factory-auto-approve"
@@ -101,7 +101,7 @@ export function FactoryFields({
       <section className="factory-group" {...label}>
         {title}
         <div className="factory-numbers">
-          {number("maxReviews", "Reviews per task", FACTORY_LIMITS.maxReviews)}
+          {number("maxReviews", "Reviews per spec", FACTORY_LIMITS.maxReviews)}
         </div>
         <Textarea
           labelText="Reviewer notes"

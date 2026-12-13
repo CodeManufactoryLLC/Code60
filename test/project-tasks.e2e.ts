@@ -39,13 +39,13 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     let projects = await projectsTab(page);
 
     // The list is the only view: no board, columns or view switch.
-    await expect(projects.getByText("No tasks yet.", { exact: true })).toBeVisible();
+    await expect(projects.getByText("No specs yet.", { exact: true })).toBeVisible();
     await expect(projects.locator(".project-task-board")).toHaveCount(0);
     await expect(page.getByRole("radiogroup", { name: "Task view" })).toHaveCount(0);
 
     // Create a task with tags added by Enter and by comma; the editor has no status field.
-    await page.getByRole("button", { name: "New task", exact: true }).click();
-    const editor = page.getByRole("dialog", { name: "New task", exact: true });
+    await page.getByRole("button", { name: "New spec", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Write docs");
     await editor.getByLabel("Description", { exact: true }).fill("Explain the Factory queue.");
     await expect(editor.getByLabel("Column", { exact: true })).toHaveCount(0);
@@ -54,7 +54,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await tags.fill("UI");
     await tags.press("Enter");
     await tags.pressSequentially("needs review,");
-    const chips = editor.getByRole("list", { name: "Tags on this task" }).getByRole("listitem");
+    const chips = editor.getByRole("list", { name: "Tags on this spec" }).getByRole("listitem");
     await expect(chips).toHaveCount(2);
     await expect(chips.nth(0)).toContainText("UI");
     await expect(chips.nth(1)).toContainText("needs review");
@@ -65,7 +65,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await tags.press("Enter");
     await expect(chips).toHaveCount(2);
     await expect(tags).toHaveValue("");
-    await editor.getByRole("button", { name: "Create task", exact: true }).click();
+    await editor.getByRole("button", { name: "Create spec", exact: true }).click();
     await expect(editor).toHaveCount(0);
 
     // A new task makes its spec, which opens on the Specs page.
@@ -74,11 +74,11 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
 
-    // Back on Projects, the task is in Spec until every step of its spec is approved.
+    // Back on Projects, the spec is in Draft until every step of its spec is approved.
     projects = await projectsTab(page);
     const row = projects.getByRole("row").filter({ hasText: "Write docs" });
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText("Spec");
+    await expect(row).toContainText("Draft");
     await expect(row).toContainText("UI, needs review");
     // Mark done waits for an approved spec, and Open spec is always there.
     await page.getByRole("button", { name: "Actions for Write docs", exact: true }).click();
@@ -97,13 +97,13 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
 
     // Renaming the task renames its spec.
     await taskMenu(page, "Write docs", "Edit");
-    const edit = page.getByRole("dialog", { name: "Edit task", exact: true });
+    const edit = page.getByRole("dialog", { name: "Edit spec", exact: true });
     await expect(edit.getByLabel("Description", { exact: true })).toHaveCount(0);
     await edit.getByLabel("Name", { exact: true }).fill("Write the docs");
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await expect(edit).toHaveCount(0);
     await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toContainText(
-      "Spec",
+      "Draft",
     );
     await taskMenu(page, "Write the docs", "Open spec");
     await expect(
@@ -176,7 +176,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
 
     // The card opens the Factory's page, named for it, on the Specs tab: a flowchart with a card
-    // for each stage, from Drafting Spec to Done. An empty stage shows only its name and count.
+    // for each stage, from Draft to Done. An empty stage shows only its name and count.
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
     await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
@@ -190,7 +190,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       "true",
     );
     for (const stage of [
-      "Drafting Spec",
+      "Draft",
       "Queued",
       "Building",
       "In review",
@@ -227,13 +227,13 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
         .getByRole("tab", { name: "Settings", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
 
-    // A new task's spec is in Drafting Spec until it is queued, and opens in the spec editor.
+    // A new task's spec is in Draft until it is queued, and opens in the spec editor.
     await projectsTab(page);
-    await page.getByRole("button", { name: "New task", exact: true }).click();
-    const editor = page.getByRole("dialog", { name: "New task", exact: true });
+    await page.getByRole("button", { name: "New spec", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
-    await editor.getByRole("button", { name: "Create task", exact: true }).click();
+    await editor.getByRole("button", { name: "Create spec", exact: true }).click();
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
@@ -243,7 +243,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const inProgress = page
       .getByRole("main", { name: "factory-one Factory", exact: true })
-      .getByRole("region", { name: "Drafting Spec", exact: true });
+      .getByRole("region", { name: "Draft", exact: true });
     await expect(inProgress).toContainText("1 spec");
     // The spec is a collapsed row with only its title; opening it shows what it waits for.
     const note = inProgress.getByText("Its steps are still being written or approved.");

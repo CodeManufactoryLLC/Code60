@@ -102,7 +102,7 @@ export function ProjectTaskList({
   tasks: readonly ProjectTask[];
   /** Tasks of several projects, listed in place of `tasks`. */
   projects?: readonly ProjectTaskListBoard[] | undefined;
-  /** The tasks are still being read: the empty table says so instead of "No tasks yet." */
+  /** The tasks are still being read: the empty table says so instead of "No specs yet." */
   loading?: boolean;
   onAdd(): void;
   addDisabled: boolean;
@@ -117,8 +117,8 @@ export function ProjectTaskList({
   return (
     <DataTable
       {...options}
-      addLabel="New task"
-      emptyMessage={loading ? "Loading tasks…" : "No tasks yet."}
+      addLabel="New spec"
+      emptyMessage={loading ? "Loading specs…" : "No specs yet."}
       rows={rows}
       columns={projects ? allProjectTaskColumns : projectTaskColumns}
       display={display}

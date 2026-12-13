@@ -47,7 +47,7 @@ export function ProjectTaskDialog({
   const [tagProblem, setTagProblem] = useState<string>();
   const [touched, setTouched] = useState<Partial<Record<keyof TaskDraft, boolean>>>({});
   const problems = taskDraftProblems(draft);
-  const title = editing ? "Edit task" : "New task";
+  const title = editing ? "Edit spec" : "New spec";
   const shown = (field: keyof TaskDraft) => (touched[field] ? problems[field] : undefined);
   const atTagLimit = draft.tags.length >= PROJECT_TASK_TAG_LIMIT;
   /** Adds what the tag field holds; returns the draft to save, or undefined when text remains. */
@@ -94,7 +94,7 @@ export function ProjectTaskDialog({
             disabled={busy}
             onClick={submit}
           >
-            {editing ? "Save" : "Create task"}
+            {editing ? "Save" : "Create spec"}
           </AppButton>
         </>
       }
@@ -165,7 +165,7 @@ export function ProjectTaskDialog({
             ))}
         </datalist>
         {draft.tags.length > 0 && (
-          <ul className="project-task-dialog-tags" aria-label="Tags on this task">
+          <ul className="project-task-dialog-tags" aria-label="Tags on this spec">
             {draft.tags.map((tag) => (
               <li key={tag}>
                 <DismissibleTag
@@ -187,7 +187,7 @@ export function ProjectTaskDialog({
       {!editing && (
         <CarbonTextArea
           labelText="Description"
-          helperText="Starts the task's spec: the spec assistant writes the intent from it."
+          helperText="Starts the spec: the spec assistant writes the intent from it."
           hideLabel={false}
           rows={6}
           value={draft.description}

@@ -685,7 +685,7 @@ describe("every project's tasks in the list", () => {
     call(dialog().project as Props, "onChoose", api);
     page.render();
     expect((dialog().project as Props).value).toBe(api);
-    // A new task names no status: the backend puts it in Spec with a new spec.
+    // A new task names no status: the backend puts it in Draft with a new spec.
     expect(dialog().initial).toEqual(emptyTaskDraft());
     call(dialog(), "onSave", { ...emptyTaskDraft(), name: "Docs for API", description: "Why" });
     await settle();
@@ -785,7 +785,7 @@ describe("specs and the Factory from the list", () => {
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not add the task to the Factory queue. Approve every step of the spec first.",
+      message: "Could not add the spec to the Factory queue. Approve every step of the spec first.",
     });
     page.action(ready, "Run Manually").run();
     await settle();

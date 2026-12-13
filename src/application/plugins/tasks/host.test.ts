@@ -139,7 +139,7 @@ describe("HostProjectTasks", () => {
         description: "",
         tags: [],
       }),
-    ).rejects.toThrow("This task changed. Reload and try again.");
+    ).rejects.toThrow("This spec changed. Reload and try again.");
     await expect(
       tasks.save({
         ...identity,
@@ -149,7 +149,7 @@ describe("HostProjectTasks", () => {
         description: "",
         tags: [],
       }),
-    ).rejects.toThrow("This task no longer exists");
+    ).rejects.toThrow("This spec no longer exists");
   });
 
   it("marks a task done and moves it back to Ready, or to Spec when its spec waits", async () => {
@@ -157,15 +157,15 @@ describe("HostProjectTasks", () => {
     const task = await create("Ship");
     const move = (to: "ready" | "done") =>
       tasks.move({ ...identity, id: task.id, revision: current(task.id).revision, to });
-    await expect(move("done")).rejects.toThrow("Mark done does not apply to a task in Spec.");
-    await expect(move("ready")).rejects.toThrow("Back to Ready does not apply to a task in Spec.");
+    await expect(move("done")).rejects.toThrow("Mark done does not apply to a spec in Draft.");
+    await expect(move("ready")).rejects.toThrow("Back to Ready does not apply to a spec in Draft.");
     await expect(tasks.move({ ...identity, id: task.id, revision: 9, to: "done" })).rejects.toThrow(
-      "This task changed. Reload and try again.",
+      "This spec changed. Reload and try again.",
     );
 
     setSpec(task.specId);
     put(task.id, "ready");
-    await expect(move("ready")).rejects.toThrow("Back to Ready does not apply to a task in Ready.");
+    await expect(move("ready")).rejects.toThrow("Back to Ready does not apply to a spec in Ready.");
     await move("done");
     expect(current(task.id)).toMatchObject({ status: "done", position: 0 });
     await move("ready");
@@ -251,12 +251,12 @@ describe("HostProjectTasks", () => {
     expect(queue()).toEqual(["B", "C", "A"]);
     expect(board.tasks.find((task) => task.id === a.id)?.position).toBe(2);
     await expect(tasks.reorder({ ...identity, id: a.id, revision: 1, index: 0 })).rejects.toThrow(
-      "This task changed. Reload and try again.",
+      "This spec changed. Reload and try again.",
     );
     put(b.id, "ready");
     await expect(
       tasks.reorder({ ...identity, id: b.id, revision: current(b.id).revision, index: 0 }),
-    ).rejects.toThrow("Only queued tasks can be reordered.");
+    ).rejects.toThrow("Only queued specs can be reordered.");
   });
 
   it("deletes a task and its spec only after confirmation", async () => {
@@ -274,7 +274,7 @@ describe("HostProjectTasks", () => {
     expect(await tasks.delete({ ...identity, id: task.id })).toEqual({ tasks: [] });
     expect(specs.list("/repo")).toEqual([]);
     await expect(tasks.delete({ ...identity, id: task.id })).rejects.toThrow(
-      "This task no longer exists",
+      "This spec no longer exists",
     );
   });
 

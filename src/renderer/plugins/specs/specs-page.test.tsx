@@ -473,7 +473,7 @@ describe("Running a spec's plan", () => {
   it("shows where a queued, building or finished spec stands, with Back to Ready", () => {
     const queued = work(task("factory-queued"));
     const html = withWork(approved, queued.controls);
-    expect(html).toContain("Queued. The Factory builds the first task in its queue");
+    expect(html).toContain("Queued. The Factory builds the first spec in its queue");
     expect(html).not.toContain("Add To Factory Queue");
     // A queued task is not run by hand; it goes back to Ready first.
     expect(html).not.toContain("Run Manually");
@@ -509,7 +509,7 @@ describe("Running a spec's plan", () => {
     expect(withWork(approved, work(task("done")).controls)).toContain("Done.");
     expect(withWork(approved, work(task("done")).controls)).toContain("Run Manually");
     expect(withWork(approved, work(task("running")).controls)).toContain("Running.");
-    // Back to Ready needs Project Tasks.
+    // Back to Ready needs a move action.
     const { back: _back, ...noTasks } = work(task("done")).controls;
     expect(withWork(approved, noTasks)).not.toContain("Back to Ready");
   });
@@ -528,7 +528,7 @@ describe("Running a spec's plan", () => {
     expect(planStatusNote(task("factory-deploying"), true)).toBe(
       "The Factory is working on it: Deploying.",
     );
-    expect(planStatusNote(task("spec"), true)).toBe("Spec.");
+    expect(planStatusNote(task("spec"), true)).toBe("Draft.");
   });
 
   it("shows how the saved workflow stands once the task has left Ready", () => {
