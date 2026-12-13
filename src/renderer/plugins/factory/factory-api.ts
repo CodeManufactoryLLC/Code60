@@ -8,6 +8,7 @@ import type {
   QueueFactoryTask,
   SaveFactorySettings,
   SetFactoryEnabled,
+  WorkflowRead,
 } from "../../../bridge/index.js";
 
 /** The Factory plugin's methods, as its page and the Projects page call them. */
@@ -21,12 +22,20 @@ export interface FactoryApi {
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
   tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
+  /** Reads one workflow run without changing it; `null` when no run has that id. */
+  readWorkflow(id: string): Promise<WorkflowRead | null>;
 }
+
+/**
+ * The text the backend's workflow service throws for an id it has no record of
+ * (`src/application/workflows.ts`); the gateway passes it on as a sentence.
+ */
+const unknownWorkflow = /^Unknown workflow\.?$/;
 
 const adapters = new WeakMap<object, FactoryApi>();
 
 /** The Factory over `plugin-call`; one adapter per client, so pages keep a stable api. */
-export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): FactoryApi {
+export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workflow">): FactoryApi {
   let api = adapters.get(client);
   if (!api) {
     api = {
@@ -36,6 +45,14 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): Facto
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
       queue: (request) => client.pluginCall("factory", "queue", request),
       tasks: (request) => client.pluginCall("tasks", "list", request),
+      readWorkflow: async (id) => {
+        try {
+          return (await client.workflow({ action: "read", id })) as WorkflowRead;
+        } catch (cause) {
+          if (cause instanceof Error && unknownWorkflow.test(cause.message)) return null;
+          throw cause;
+        }
+      },
     };
     adapters.set(client, api);
   }
