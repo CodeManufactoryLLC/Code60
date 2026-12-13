@@ -4,6 +4,7 @@ import {
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
   type FactorySettings,
+  type ProjectTask,
 } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
@@ -21,19 +22,32 @@ vi.mock("react", async (original) => {
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { Modal } from "../src/renderer/modal.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
+import {
+  FactoryDetail,
+  type FactoryDetailTab,
+  FactoryNextPullTimer,
+  FactoryStageItem,
+  type FactoryTasksRead,
+} from "../src/renderer/plugins/factory/factory-detail.js";
 import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
 import {
   FACTORY_SETTING_HELP,
   FACTORY_STAGES,
   FactoryHelp,
 } from "../src/renderer/plugins/factory/factory-help.js";
-import type { FactoryCard } from "../src/renderer/plugins/factory/factory-model.js";
+import {
+  countdown,
+  type FactoryCard,
+  type FactoryStage,
+  factoryNextPull,
+  factoryStages,
+  nextPullText,
+} from "../src/renderer/plugins/factory/factory-model.js";
 import { FactoryCardView, FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
   type FactoryRead,
-  FactorySettingsDialog,
   FactorySettingsForm,
-} from "../src/renderer/plugins/factory/factory-settings-dialog.js";
+} from "../src/renderer/plugins/factory/factory-settings.js";
 import { FactoryWizard, WIZARD_STEPS } from "../src/renderer/plugins/factory/factory-wizard.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
@@ -81,7 +95,7 @@ const settings = FACTORY_DEFAULT_SETTINGS;
 const off: Factory = { enabled: false, revision: 0, settings, items: [] };
 const on: Factory = { enabled: true, revision: 1, settings, items: [] };
 const listed: AllFactories = {
-  factories: [{ projectId, enabled: true, counts: [0, 0, 0, 0, 0, 2] }],
+  factories: [{ projectId, enabled: true, counts: [0, 0, 0, 0, 2] }],
 };
 
 function setup(result: Partial<FactoryApi> = {}, open = true) {
@@ -90,7 +104,8 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     listAll: vi.fn(async (): Promise<AllFactories> => listed),
     setEnabled: vi.fn(async () => on),
     saveSettings: vi.fn(async () => on),
-    startSpec: vi.fn(),
+    queue: vi.fn(),
+    tasks: vi.fn(async () => ({ tasks: [] })),
     ...result,
   };
   // Each test project uses one ID for the database and the window, to keep fixtures short.
@@ -112,10 +127,13 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     pluginRevisions: { factory: 1 },
   } as unknown as ShownSnapshot;
   const onOpenProject = vi.fn();
+  const onOpenSpec = vi.fn();
   let tree: Node[] = [];
   const render = () => {
     tree = elements(
-      harness().render(() => FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject })),
+      harness().render(() =>
+        FactoryPage({ api: api as FactoryApi, snapshot, onOpenProject, onOpenSpec }),
+      ),
     );
     return tree;
   };
@@ -130,15 +148,20 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     tree
       .filter((node) => node.type === FactoryCardView)
       .map((node) => node.props.card as FactoryCard);
-  const settingsDialog = () =>
+  const detail = () =>
     props<{
-      name: string;
-      read: FactoryRead;
+      card: FactoryCard;
+      factory: FactoryRead;
+      tasks: FactoryTasksRead;
+      tab: FactoryDetailTab;
       busy: boolean;
       error: string | undefined;
+      onTab(tab: FactoryDetailTab): void;
+      onBack(): void;
       onSave(settings: FactorySettings, enabled: boolean): void;
-      onClose(): void;
-    }>(FactorySettingsDialog);
+      onOpenSpec?(specId: string): void;
+      open: boolean;
+    }>(FactoryDetail);
   const wizard = () =>
     props<{
       candidates: { id: string }[];
@@ -146,16 +169,29 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
       onCreate(projectId: string, settings: FactorySettings): void;
       onClose(): void;
     }>(FactoryWizard);
-  const openSettings = async (id = projectId) => {
+  /** Opens a card's detail page, by its gear (the Settings tab) or by the card (Specs). */
+  const openCard = async (id = projectId, by: "onSettings" | "onOpen" = "onSettings") => {
     const card = tree.find(
       (node) => node.type === FactoryCardView && (node.props.card as FactoryCard).id === id,
     );
-    call(card?.props.onSettings, card?.props.card as FactoryCard);
+    call(card?.props[by], card?.props.card as FactoryCard);
     render();
     await settle();
     return render();
   };
-  return { api, onOpenProject, render, load, cards, settingsDialog, wizard, openSettings };
+  const openSettings = (id = projectId) => openCard(id, "onSettings");
+  return {
+    api,
+    onOpenProject,
+    onOpenSpec,
+    render,
+    load,
+    cards,
+    detail,
+    wizard,
+    openCard,
+    openSettings,
+  };
 }
 
 describe("Factory page", () => {
@@ -191,7 +227,7 @@ describe("Factory page", () => {
     );
   });
 
-  it("reads a Factory when its gear opens the settings, and saves at that revision", async () => {
+  it("reads a Factory when its gear opens the Settings tab, and saves at that revision", async () => {
     const saved: Factory = { ...on, revision: 2 };
     const page = setup({ saveSettings: vi.fn(async () => saved) });
     await page.load();
@@ -199,17 +235,18 @@ describe("Factory page", () => {
     const card = page.cards()[0];
     if (!card) throw new Error("No card");
     call(page.render().find((node) => node.type === FactoryCardView)?.props.onSettings, card);
-    expect(page.render() && page.settingsDialog()?.read).toEqual({ state: "loading" });
+    expect(page.render() && page.detail()?.factory).toEqual({ state: "loading" });
+    expect(page.detail()?.tab).toBe("settings");
     await settle();
     page.render();
     expect(page.api.get).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
-    expect(page.settingsDialog()).toMatchObject({
-      name: "app",
-      read: { state: "ready", factory: on },
+    expect(page.detail()).toMatchObject({
+      card: { name: "app" },
+      factory: { state: "ready", factory: on },
     });
-    page.settingsDialog()?.onSave({ ...settings, everyMinutes: 30 }, true);
+    page.detail()?.onSave({ ...settings, everyMinutes: 30 }, true);
     page.render();
-    expect(page.settingsDialog()?.busy).toBe(true);
+    expect(page.detail()?.busy).toBe(true);
     await settle();
     page.render();
     expect(page.api.saveSettings).toHaveBeenCalledWith({
@@ -218,10 +255,47 @@ describe("Factory page", () => {
       settings: { ...settings, everyMinutes: 30 },
       revision: 1,
     });
-    // The switch did not change, so the page sends nothing else. The cards read again.
+    // The switch did not change, so the page sends nothing else. It stays open with what was
+    // saved, and the cards read again.
     expect(page.api.setEnabled).not.toHaveBeenCalled();
-    expect(page.settingsDialog()).toBeUndefined();
+    expect(page.detail()).toMatchObject({
+      factory: { state: "ready", factory: saved },
+      busy: false,
+    });
     expect(page.api.listAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a Factory's detail page from its card on the Specs tab, with its tasks", async () => {
+    const board = { tasks: [] };
+    const page = setup({ tasks: vi.fn(async () => board) });
+    await page.load();
+    expect(page.detail()).toBeUndefined();
+    await page.openCard(projectId, "onOpen");
+    expect(page.api.tasks).toHaveBeenCalledWith({ projectId, databaseEpoch: 3 });
+    expect(page.detail()).toMatchObject({
+      card: { id: projectId, name: "app" },
+      // The project is open, so the Factory can pull from its queue.
+      open: true,
+      tab: "specs",
+      factory: { state: "ready", factory: on },
+      tasks: { state: "ready", tasks: [] },
+    });
+    page.detail()?.onTab("settings");
+    page.render();
+    expect(page.detail()?.tab).toBe("settings");
+    // A spec opens on the Specs page in this Factory's project.
+    page.detail()?.onOpenSpec?.("spec-1");
+    expect(page.onOpenSpec).toHaveBeenCalledWith(projectId, "spec-1");
+  });
+
+  it("says why a Factory's tasks could not be read", async () => {
+    const page = setup({ tasks: vi.fn(async () => Promise.reject(new Error("Tasks is off."))) });
+    await page.load();
+    await page.openCard(projectId, "onOpen");
+    expect(page.detail()?.tasks).toEqual({
+      state: "failed",
+      error: "Could not read the project's tasks. Tasks is off.",
+    });
   });
 
   it("turns a Factory off after saving its settings, and keeps what it saved if that fails", async () => {
@@ -232,7 +306,7 @@ describe("Factory page", () => {
     });
     await page.load();
     await page.openSettings();
-    page.settingsDialog()?.onSave(settings, false);
+    page.detail()?.onSave(settings, false);
     await settle();
     page.render();
     expect(page.api.setEnabled).toHaveBeenCalledWith({
@@ -241,21 +315,23 @@ describe("Factory page", () => {
       enabled: false,
       revision: 2,
     });
-    expect(page.settingsDialog()).toMatchObject({
+    expect(page.detail()).toMatchObject({
       error: "Could not turn the Factory off. A build is running.",
-      read: { state: "ready", factory: saved },
+      factory: { state: "ready", factory: saved },
       busy: false,
     });
-    page.settingsDialog()?.onClose();
+    // Back returns to the cards.
+    page.detail()?.onBack();
     page.render();
-    expect(page.settingsDialog()).toBeUndefined();
+    expect(page.detail()).toBeUndefined();
+    expect(page.cards()).toHaveLength(1);
   });
 
-  it("turns a Factory on after saving, and closes the dialog", async () => {
+  it("turns a Factory on after saving, and shows it on", async () => {
     const page = setup({ get: vi.fn(async () => off), saveSettings: vi.fn(async () => off) });
     await page.load();
     await page.openSettings();
-    page.settingsDialog()?.onSave(settings, true);
+    page.detail()?.onSave(settings, true);
     await settle();
     page.render();
     expect(page.api.setEnabled).toHaveBeenCalledWith({
@@ -264,19 +340,22 @@ describe("Factory page", () => {
       enabled: true,
       revision: 0,
     });
-    expect(page.settingsDialog()).toBeUndefined();
+    expect(page.detail()).toMatchObject({
+      factory: { state: "ready", factory: on },
+      error: undefined,
+    });
   });
 
   it("says why a Factory could not be read or saved", async () => {
     const unread = setup({ get: vi.fn(async () => Promise.reject(new Error("No database."))) });
     await unread.load();
     await unread.openSettings();
-    expect(unread.settingsDialog()?.read).toEqual({
+    expect(unread.detail()?.factory).toEqual({
       state: "failed",
       error: "Could not read the Factory. No database.",
     });
-    // Saving needs a Factory that the dialog read.
-    unread.settingsDialog()?.onSave(settings, true);
+    // Saving needs a Factory that the page read.
+    unread.detail()?.onSave(settings, true);
     expect(unread.api.saveSettings).not.toHaveBeenCalled();
     harness().unmount();
 
@@ -285,12 +364,10 @@ describe("Factory page", () => {
     });
     await unsaved.load();
     await unsaved.openSettings();
-    unsaved.settingsDialog()?.onSave(settings, true);
+    unsaved.detail()?.onSave(settings, true);
     await settle();
     unsaved.render();
-    expect(unsaved.settingsDialog()?.error).toBe(
-      "Could not save the settings. The Factory changed.",
-    );
+    expect(unsaved.detail()?.error).toBe("Could not save the settings. The Factory changed.");
   });
 
   it("creates a Factory with New Factory: settings first, then on", async () => {
@@ -346,22 +423,37 @@ describe("Factory card", () => {
     attention: 0,
   };
 
-  it("shows the name, the state and a gear that opens the settings", () => {
+  it("opens its Factory from the card or its name, with a green check while on and a gear for settings", () => {
     const onSettings = vi.fn();
-    const tree = elements(FactoryCardView({ card, onSettings }));
-    expect(tree.find((node) => node.type === "h2")?.props).toMatchObject({
-      title: "/code/app",
-      children: "app",
-    });
-    const gear = tree.find((node) => node.props.label === "app settings");
-    click(gear);
+    const onOpen = vi.fn();
+    const event = { stopPropagation: vi.fn() };
+    const tree = elements(FactoryCardView({ card, onOpen, onSettings }));
+    expect(tree.find((node) => node.type === "h2")?.props.title).toBe("/code/app");
+    // The name is the card's keyboard stop, and a click anywhere on the card opens it too.
+    const name = tree.find((node) => node.props.className === "factory-card-open");
+    expect(text(name)).toBe("app");
+    call(name?.props.onClick, event);
+    call(tree.find((node) => node.props.className === "factory-card")?.props.onClick);
+    expect(onOpen.mock.calls).toEqual([[card], [card]]);
+    // The gear opens the settings without also opening the card.
+    call(tree.find((node) => node.props.label === "app settings")?.props.onClick, event);
     expect(onSettings).toHaveBeenCalledWith(card);
-    expect(tree.filter((node) => node.props.type).map(text)).toEqual(["On"]);
+    expect(event.stopPropagation).toHaveBeenCalledTimes(2);
+    // No On or Off tag: a Factory that is on has a check named for screen readers.
+    const check = (nodes: typeof tree) =>
+      nodes.filter((node) => node.props.className === "factory-card-on");
+    expect(check(tree)).toHaveLength(1);
+    expect(check(tree)[0]?.props).toMatchObject({
+      name: "checkmark",
+      role: "img",
+      "aria-label": "Factory on",
+    });
+    expect(tree.filter((node) => node.props.type && node.props.size === "sm")).toEqual([]);
     const busy = elements(
-      FactoryCardView({ card: { ...card, enabled: false, attention: 3 }, onSettings }),
+      FactoryCardView({ card: { ...card, enabled: false, attention: 3 }, onOpen, onSettings }),
     );
+    expect(check(busy)).toEqual([]);
     expect(busy.filter((node) => node.props.type && node.props.size === "sm").map(text)).toEqual([
-      "Off",
       "3 Needs attention",
     ]);
   });
@@ -434,35 +526,272 @@ describe("Factory settings dialog", () => {
     expect(groups()[0]?.props.problem).toBeUndefined();
   });
 
-  it("shows reading, failure and the form, with Save only for a read Factory", () => {
-    const onClose = vi.fn();
-    const dialog = (read: FactoryRead, error?: string, busy = false) =>
-      elements(FactorySettingsDialog({ name: "app", read, busy, error, onSave: vi.fn(), onClose }));
-    const loading = dialog({ state: "loading" });
-    expect(loading.find((node) => node.type === Modal)?.props.title).toBe("app settings");
+  it("shows reading, failure and the form on the Settings tab, with Save only for a read Factory", () => {
+    const card: FactoryCard = {
+      id: projectId,
+      name: "app",
+      path: "/code/app",
+      enabled: true,
+      attention: 0,
+    };
+    const onBack = vi.fn();
+    const onTab = vi.fn();
+    const page = (
+      factory: FactoryRead,
+      options: { error?: string; busy?: boolean; tasks?: FactoryTasksRead } = {},
+    ) =>
+      elements(
+        FactoryDetail({
+          card,
+          open: true,
+          factory,
+          tasks: options.tasks ?? { state: "ready", tasks: [] },
+          tab: "settings",
+          busy: options.busy ?? false,
+          error: options.error,
+          onTab,
+          onBack,
+          onSave: vi.fn(),
+        }),
+      );
+    const loading = page({ state: "loading" });
+    // The page is titled with the Factory's name, with Specs and Settings tabs.
+    expect(loading.find((node) => node.props.page === "factory")?.props.children).toBe("app");
+    expect(
+      loading
+        .filter((node) => (node.type as { displayName?: string }).displayName === "Tab")
+        .map(text),
+    ).toEqual(["Specs", "Settings"]);
     expect(loading.some((node) => text(node) === "Reading the Factory…")).toBe(true);
-    expect(button(footer(loading), "Save")?.props.disabled).toBe(true);
-    click(button(footer(loading), "Cancel"));
-    expect(onClose).toHaveBeenCalledOnce();
-    const failed = dialog({ state: "failed", error: "Could not read the Factory." });
+    expect(button(loading, "Save")).toBeUndefined();
+    click(button(loading, "Factories"));
+    expect(onBack).toHaveBeenCalledOnce();
+    const tabs = loading.find((node) => typeof node.props.selectedIndex === "number");
+    expect(tabs?.props.selectedIndex).toBe(1);
+    call(tabs?.props.onChange, { selectedIndex: 0 });
+    expect(onTab).toHaveBeenCalledWith("specs");
+    const failed = page({ state: "failed", error: "Could not read the Factory." });
     expect(failed.find((node) => node.type === ErrorNotice)?.props.message).toBe(
       "Could not read the Factory.",
     );
-    const ready = dialog({ state: "ready", factory: on }, "Could not save the settings.");
+    const ready = page({ state: "ready", factory: on }, { error: "Could not save the settings." });
     expect(ready.find((node) => node.type === FactorySettingsForm)?.props.factory).toBe(on);
     expect(ready.find((node) => node.type === ErrorNotice)?.props.message).toBe(
       "Could not save the settings.",
     );
-    const save = button(footer(ready), "Save");
-    expect(save?.props).toMatchObject({
+    expect(button(ready, "Save")?.props).toMatchObject({
       type: "submit",
       form: "factory-settings-form",
       disabled: false,
     });
     expect(
-      button(footer(dialog({ state: "ready", factory: on }, undefined, true)), "Save")?.props
-        .disabled,
+      button(page({ state: "ready", factory: on }, { busy: true }), "Save")?.props.disabled,
     ).toBe(true);
+  });
+
+  it("lists every stage on the Specs tab, each spec opening on the Specs page", () => {
+    const card: FactoryCard = {
+      id: projectId,
+      name: "app",
+      path: "/code/app",
+      enabled: true,
+      attention: 0,
+    };
+    const task = (n: number, status: string, position = 0) => ({
+      id: `00000000-0000-4000-8000-00000000000${n}`,
+      specId: `00000000-0000-4000-8000-00000000010${n}`,
+      name: `Task ${n}`,
+      status,
+      tags: [],
+      position,
+      revision: 1,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    const tasks = [
+      task(1, "factory-queued", 1),
+      task(2, "factory-queued", 0),
+      task(3, "factory-review"),
+      task(4, "done"),
+      task(5, "done"),
+      task(6, "spec"),
+      task(7, "ready", 3),
+      task(8, "running"),
+    ] as unknown as ProjectTask[];
+    const factory: Factory = {
+      ...on,
+      items: [
+        {
+          taskId: task(3, "").id,
+          specId: task(3, "").specId,
+          pull: 12,
+          note: "Reviewer asked for tests.",
+        },
+        { taskId: task(4, "").id, specId: task(4, "").specId },
+      ],
+    };
+    const stages = factoryStages(tasks, factory);
+    // Pipeline order, Drafting Spec first and Done last; Queued in queue order; Done only for tasks
+    // the Factory handled. A manual run is in no stage.
+    expect(stages.map((stage) => [stage.name, stage.specs.map((spec) => spec.name)])).toEqual([
+      ["Drafting Spec", ["Task 7", "Task 6"]],
+      ["Queued", ["Task 2", "Task 1"]],
+      ["Building", []],
+      ["In review", ["Task 3"]],
+      ["Deploying", []],
+      ["Needs attention", []],
+      ["Done", ["Task 4"]],
+    ]);
+    expect(stages[3]?.specs[0]).toMatchObject({ pull: 12, note: "Reviewer asked for tests." });
+    // A spec in progress says what it waits for; an approved one comes first.
+    expect(stages[0]?.specs.map((spec) => spec.note)).toEqual([
+      "Every step is approved. Add it to the Factory queue from its spec.",
+      "Its steps are still being written or approved.",
+    ]);
+
+    const tree = elements(
+      FactoryDetail({
+        card,
+        open: true,
+        factory: { state: "ready", factory },
+        tasks: { state: "ready", tasks },
+        tab: "specs",
+        busy: false,
+        error: undefined,
+        onTab: vi.fn(),
+        onBack: vi.fn(),
+        onSave: vi.fn(),
+      }),
+    );
+    const items = tree.filter((node) => node.type === FactoryStageItem);
+    expect(items.map((node) => (node.props.stage as { name: string }).name)).toEqual(
+      stages.map((stage) => stage.name),
+    );
+    // Numbered in pipeline order, from 1.
+    expect(items.map((node) => node.props.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // A spec in progress opens in the spec editor.
+    const writing = vi.fn();
+    const inProgress = elements(
+      FactoryStageItem({ stage: stages[0] as FactoryStage, number: 1, onOpenSpec: writing }),
+    );
+    expect(inProgress[0]?.props).toMatchObject({ title: "1. Drafting Spec (2)", open: true });
+    click(button(inProgress, "Task 6"));
+    expect(writing).toHaveBeenCalledWith(task(6, "").specId);
+    // A stage with specs is open; an empty one says so.
+    const onOpenSpec = vi.fn();
+    const review = elements(
+      FactoryStageItem({ stage: stages[3] as FactoryStage, number: 4, onOpenSpec }),
+    );
+    expect(review[0]?.props).toMatchObject({ title: "4. In review (1)", open: true });
+    expect(review.some((node) => text(node).includes("Pull request #12"))).toBe(true);
+    expect(review.some((node) => text(node) === "Reviewer asked for tests.")).toBe(true);
+    click(button(review, "Task 3"));
+    expect(onOpenSpec).toHaveBeenCalledWith(task(3, "").specId);
+    const empty = elements(FactoryStageItem({ stage: stages[2] as FactoryStage, number: 3 }));
+    expect(empty[0]?.props).toMatchObject({ title: "3. Building (0)", open: false });
+    expect(empty.some((node) => text(node) === "No specs in this stage.")).toBe(true);
+    // Without the Specs plugin a spec is plain text.
+    expect(
+      button(elements(FactoryStageItem({ stage: stages[3] as FactoryStage, number: 4 })), "Task 3"),
+    ).toBeUndefined();
+    // Still reading, or a read that failed.
+    const reading = elements(
+      FactoryDetail({
+        card,
+        open: true,
+        factory: { state: "ready", factory },
+        tasks: { state: "failed", error: "Could not read the project's tasks. Tasks is off." },
+        tab: "specs",
+        busy: false,
+        error: undefined,
+        onTab: vi.fn(),
+        onBack: vi.fn(),
+        onSave: vi.fn(),
+      }),
+    );
+    expect(reading.find((node) => node.type === ErrorNotice)?.props.message).toBe(
+      "Could not read the project's tasks. Tasks is off.",
+    );
+    expect(reading.some((node) => node.type === FactoryStageItem)).toBe(false);
+  });
+});
+
+describe("Factory next pull", () => {
+  const queued = [{ status: "factory-queued" }, { status: "spec" }] as unknown as ProjectTask[];
+  const started = "2026-12-13T10:00:00.000Z";
+  const at = Date.parse(started);
+
+  it("counts down from the last build by the minutes between builds", () => {
+    const next = factoryNextPull({ ...on, lastStartedAt: started }, queued, true);
+    expect(next).toEqual({ kind: "at", at: at + 15 * 60_000, queued: 1 });
+    expect(nextPullText(next, at + 60_000)).toBe("Next pull in 14:00.");
+    expect(nextPullText(next, at + 15 * 60_000 - 1_500)).toBe("Next pull in 0:02.");
+    // Once the time has come, the Factory pulls at its next check.
+    expect(nextPullText(next, at + 15 * 60_000)).toBe("Next pull: at the Factory's next check.");
+    // A Factory that never built pulls at its next check; an empty queue says so.
+    const fresh = factoryNextPull(on, [], true);
+    expect(fresh).toEqual({ kind: "due", queued: 0 });
+    expect(nextPullText(fresh, at)).toBe(
+      "Next pull: at the Factory's next check. Nothing is queued yet.",
+    );
+    expect(countdown(2 * 3_600_000 + 5 * 60_000 + 9_000)).toBe("2:05:09");
+    expect(countdown(-5)).toBe("0:00");
+  });
+
+  it("says why the Factory pulls nothing: off, project closed, or a build still running", () => {
+    expect(nextPullText(factoryNextPull(off, queued, true), at)).toBe(
+      "The Factory is off, so it pulls nothing from its queue.",
+    );
+    expect(nextPullText(factoryNextPull(on, queued, false), at)).toBe(
+      "Open this project for the Factory to pull from its queue.",
+    );
+    const item = { taskId: projectId, specId: secondId };
+    for (const busy of [
+      { building: true },
+      { stage: "review" as const },
+      { stage: "repair" as const },
+    ])
+      expect(factoryNextPull({ ...on, items: [{ ...item, ...busy }] }, queued, true)).toEqual({
+        kind: "busy",
+      });
+    // A merge or its checks need no checkout, so they do not hold up the next pull.
+    expect(
+      factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, queued, true).kind,
+    ).toBe("due");
+    expect(nextPullText({ kind: "busy" }, at)).toBe(
+      "The next pull waits until the current build and its review finish.",
+    );
+  });
+
+  it("shows the next pull as a timer above the tabs", () => {
+    const next = factoryNextPull({ ...on, lastStartedAt: started }, queued, true);
+    const tree = elements(harness().render(() => FactoryNextPullTimer({ next, now: at + 60_000 })));
+    expect(tree[0]?.props).toMatchObject({ role: "timer", "aria-live": "off" });
+    expect(text(tree[0])).toBe("Next pull in 14:00.");
+    const card: FactoryCard = {
+      id: projectId,
+      name: "app",
+      path: "/code/app",
+      enabled: true,
+      attention: 0,
+    };
+    const detail = (open: boolean) =>
+      elements(
+        FactoryDetail({
+          card,
+          open,
+          factory: { state: "ready", factory: on },
+          tasks: { state: "ready", tasks: queued },
+          tab: "specs",
+          busy: false,
+          error: undefined,
+          onTab: vi.fn(),
+          onBack: vi.fn(),
+          onSave: vi.fn(),
+        }),
+      ).find((node) => node.type === FactoryNextPullTimer)?.props.next;
+    expect(detail(true)).toEqual({ kind: "due", queued: 1 });
+    expect(detail(false)).toEqual({ kind: "closed" });
   });
 });
 
@@ -653,7 +982,7 @@ describe("Factory help", () => {
       "Build settings",
       "Review settings",
       "Merge settings",
-      "Board columns",
+      "Task statuses",
       "Branches and clean-up",
     ]);
     const items = tree.filter((node) => node.type === "li").map(text);
@@ -662,7 +991,10 @@ describe("Factory help", () => {
       groups.flatMap((group) => FACTORY_SETTING_HELP[group].map((entry) => entry.label)),
     );
     const all = tree.map(text).join(" ");
-    expect(all).toContain("Spec, Queued, Building, In review, Deploying and Needs attention");
+    expect(all).toContain("Queued, Building, In review, Deploying and Needs attention.");
+    // Only a person queues a task, and Back to Ready stops the work on it.
+    expect(all).toContain("A person puts a Ready task in Queued with Add To Factory Queue.");
+    expect(all).toContain("Back to Ready takes a task out of the queue");
     expect(all).toContain(".github, CODEOWNERS, SECURITY.md or CONSTITUTION.md");
   });
 

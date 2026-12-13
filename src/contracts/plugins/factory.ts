@@ -1,37 +1,29 @@
 import { z } from "zod";
 import type { PluginManifest } from "./plugin.js";
 import {
-  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
-  type ProjectTaskColumn,
+  PROJECT_TASK_STATUS_LIST,
   type ProjectTaskStatus,
+  type ProjectTaskStatusEntry,
 } from "./tasks.js";
 
 z.config({ jitless: true });
 
 /**
- * The Factory (KB-ARCH-019): one per project, off until a person turns it on. These columns of
- * every board are its own: while it is on, it is the only thing that moves a task into one.
+ * The Factory (KB-ARCH-019): one per project, off until a person turns it on. These task statuses
+ * are its own: a person puts a task in Queued with Add To Factory Queue, and only the Factory moves
+ * it on from there. Needs attention also holds a manual run that did not complete.
  */
-export type FactoryColumnId = Extract<ProjectTaskStatus, `factory-${string}`>;
-export const isFactoryColumn = (id: string): id is FactoryColumnId =>
-  id.startsWith("factory-") && PROJECT_TASK_COLUMNS.some((column) => column.id === id);
-export const FACTORY_COLUMNS = PROJECT_TASK_COLUMNS.filter(
-  (column): column is Extract<ProjectTaskColumn, { id: FactoryColumnId }> =>
-    isFactoryColumn(column.id),
+export type FactoryStatusId = Extract<ProjectTaskStatus, `factory-${string}`>;
+export const isFactoryStatus = (id: string): id is FactoryStatusId =>
+  id.startsWith("factory-") && PROJECT_TASK_STATUS_LIST.some((entry) => entry.id === id);
+export const FACTORY_STATUSES = PROJECT_TASK_STATUS_LIST.filter(
+  (entry): entry is Extract<ProjectTaskStatusEntry, { id: FactoryStatusId }> =>
+    isFactoryStatus(entry.id),
 );
-export const FACTORY_COLUMN_IDS: readonly FactoryColumnId[] = FACTORY_COLUMNS.map(
-  (column) => column.id,
+export const FACTORY_STATUS_IDS: readonly FactoryStatusId[] = FACTORY_STATUSES.map(
+  (entry) => entry.id,
 );
-
-/** Columns where a task waits on its spec; a spec change moves a task only between these. */
-export const FACTORY_SPEC_COLUMNS: readonly FactoryColumnId[] = ["factory-spec", "factory-queued"];
-
-/** Factory columns where Write spec works: it also queues a task in Needs attention again. */
-export const FACTORY_RESTART_COLUMNS: readonly FactoryColumnId[] = [
-  ...FACTORY_SPEC_COLUMNS,
-  "factory-attention",
-];
 
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
@@ -177,7 +169,6 @@ export function parseFactoryReview(reply: string): FactoryReview {
   return review.findings.length ? { ...review, decision: "changes" } : review;
 }
 
-/** A task and the spec written for it, with the build the Factory last started for it. */
 /** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
 const factorySentSchema = z.strictObject({
   kind: z.enum(["push", "pull-request", "comment", "merge"]),
@@ -193,6 +184,7 @@ const factorySentSchema = z.strictObject({
   number: counter.min(1).optional(),
 });
 
+/** A task the Factory queued, with the build it last started for it. */
 export const factoryItemSchema = z.strictObject({
   taskId: z.string().uuid(),
   specId: z.string().uuid(),
@@ -273,8 +265,8 @@ const factoryOverviewSchema = z.strictObject({
   projectId: z.string().uuid(),
   enabled: z.boolean(),
   lastStartedAt: z.string().max(40).optional(),
-  /** Tasks in each Factory column, in `FACTORY_COLUMNS` order; only while the Factory is on. */
-  counts: z.array(counter).length(FACTORY_COLUMNS.length).optional(),
+  /** Tasks in each Factory status, in `FACTORY_STATUSES` order; only while the Factory is on. */
+  counts: z.array(counter).length(FACTORY_STATUSES.length).optional(),
 });
 
 /** Every known project whose Factory was saved. A project that is not listed has its Factory off. */
@@ -286,8 +278,9 @@ export type AllFactories = z.infer<typeof allFactoriesSchema>;
 export const FACTORY_PLUGIN = {
   id: "factory",
   label: "Factory",
-  // Off until the whole loop works (KB-ARCH-019); each project's Factory is off as well.
-  defaultEnabled: false,
+  // The page is on by default; each project's Factory stays off until a person turns it on
+  // (SEC-2.3.1).
+  defaultEnabled: true,
   page: {
     id: "factory",
     initialOrder: 40,
@@ -302,13 +295,13 @@ export const FACTORY_PLUGIN = {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. Six of every board's fixed columns are its own (Spec to Needs attention). Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
+      "Build a project's approved specs unattended. When every step of a spec is approved, Add To Factory Queue on the Specs page or the Projects list puts its task at the end of the queue. On its schedule the Factory builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
     access:
-      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; a card for each project's Factory shows whether it is on and how many tasks need attention; New Factory sets one up in four steps (Project, Build, Review, Merge) and turns it on; a card's gear opens its settings and Factory switch in a dialog; Help sits below the cards; Sidebar → Projects → a task's More actions → Write spec",
+      "On by default (Settings → Plugins → Factory hides it); Sidebar → Apps → Factory; a card for each project's Factory shows a green check while it is on and how many tasks are queued, building, in review, deploying or need attention; New Factory sets one up in four steps (Project, Build, Review, Merge) and turns it on; a card opens that Factory's page, titled with its name: a timer counts down to its next pull from the queue, or says why it pulls nothing (off, project closed, build or review still running); the Specs tab lists each numbered stage (Drafting Spec for specs being written or approved but not queued, then Queued, Building, In review, Deploying, Needs attention, Done) as an accordion of the specs in it, each opening in the spec editor on the Specs page, and the Settings tab holds its Factory switch and settings; a card's gear opens the Settings tab; Help sits below the cards; Specs → Plan tab → Add To Factory Queue; Sidebar → Projects → a Ready task's Actions → Add To Factory Queue; Back to Ready takes a task out of the queue or stops its build",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot move or create a task in its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
+      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. A task can be queued while the project's Factory is off; it waits until the Factory is on. Only the Factory moves a task out of Queued, except Back to Ready, which also stops a build. A spec written again after it was queued sends its task back to Spec, to be approved and queued again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

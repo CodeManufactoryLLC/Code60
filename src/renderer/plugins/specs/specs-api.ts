@@ -8,6 +8,7 @@ import type {
   SpecIdentity,
   SpecList,
   SpecRequest,
+  SpecTask,
   WebLink,
   WorkflowRead,
 } from "../../../bridge/index.js";
@@ -18,6 +19,8 @@ export interface SpecsApi {
   /** Every known project's specs, each naming its project. */
   listAll(request: AllSpecsRequest): Promise<AllSpecs>;
   get(request: SpecRequest): Promise<Spec>;
+  /** The spec's task and whether its project's Factory is on. */
+  task(request: SpecRequest): Promise<SpecTask>;
   approve(request: ApproveSpecStep): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
@@ -40,6 +43,7 @@ export function specsApi(
       list: (request) => client.pluginCall("specs", "list", request),
       listAll: (request) => client.pluginCall("specs", "listAll", request),
       get: (request) => client.pluginCall("specs", "get", request),
+      task: (request) => client.pluginCall("specs", "task", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),
       delete: (request) => client.pluginCall("specs", "delete", request),

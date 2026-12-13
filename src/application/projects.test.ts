@@ -10,11 +10,12 @@ import {
   PROJECT_TASK_STATUSES,
 } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
-import { PLUGIN_MIGRATIONS, projectTaskStore } from "./plugins/index.js";
+import { PLUGIN_MIGRATIONS, projectTaskStore, specStore } from "./plugins/index.js";
 import { filePreferences } from "./preferences.js";
 import { openProjectDatabase, type ProjectDatabase, SCHEMA, sqliteAvailable } from "./projects.js";
 
 const taskStore = (database: ProjectDatabase) => projectTaskStore(database.pluginStore());
+const specsOf = (database: ProjectDatabase) => specStore(database.pluginStore());
 
 /**
  * Asserts a private POSIX mode. On Windows a mode proves nothing, so there the host port judges
@@ -398,7 +399,7 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
 
 describe.skipIf(!sqliteAvailable())("project tasks", () => {
   const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-  const task = (name: string) => ({ id: randomUUID(), name, description: "" });
+  const task = (name: string) => ({ id: randomUUID(), specId: randomUUID(), name });
 
   it("creates fresh databases at the current schema with the task table", () => {
     const path = join(directory, "fresh.sqlite");
@@ -492,22 +493,32 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const saved = task("Saved before plugins");
     taskStore(db).createProjectTask("/repo", saved, "2026-01-01");
     db.close();
-    // Databases written before KB-ARCH-016 have the task table but no plugin version.
+    // Databases written before KB-ARCH-016 have the task table but no plugin version, and no
+    // task of theirs has a spec yet.
     const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec("DELETE FROM code60_meta WHERE key = 'plugin:tasks:schema'");
+    raw.exec(
+      "DELETE FROM code60_meta WHERE key IN ('plugin:tasks:schema', 'plugin:task-specs:schema')",
+    );
     raw.close();
     const reopened = openProjectDatabase(path, false);
-    expect(taskStore(reopened).projectTasks("/repo")).toMatchObject([
-      { id: saved.id, name: "Saved before plugins", revision: 1 },
-    ]);
+    const [kept] = taskStore(reopened).projectTasks("/repo");
+    expect(kept).toMatchObject({ id: saved.id, name: "Saved before plugins", status: "spec" });
+    // The upgrade gives the task a spec of its own, named after it.
+    expect(specsOf(reopened).get("/repo", kept?.specId ?? "")).toMatchObject({
+      title: "Saved before plugins",
+      intent: "Saved before plugins",
+    });
     reopened.close();
     const check = new (sqlite().DatabaseSync)(path);
     expect(
-      check.prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%'").all(),
+      check
+        .prepare("SELECT key, value FROM code60_meta WHERE key LIKE 'plugin:%' ORDER BY key")
+        .all(),
     ).toEqual([
-      { key: "plugin:specs:schema", value: "1" },
       { key: "plugin:factory:schema", value: "2" },
-      { key: "plugin:tasks:schema", value: "3" },
+      { key: "plugin:specs:schema", value: "1" },
+      { key: "plugin:task-specs:schema", value: "1" },
+      { key: "plugin:tasks:schema", value: "4" },
     ]);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: String(SCHEMA),
@@ -519,7 +530,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const path = join(directory, "newer-plugin.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec("UPDATE code60_meta SET value = '4' WHERE key = 'plugin:tasks:schema'");
+    raw.exec("UPDATE code60_meta SET value = '5' WHERE key = 'plugin:tasks:schema'");
     raw.close();
     expect(() => openProjectDatabase(path, false)).toThrow(
       "The tasks plugin data was saved by a newer version of Code60",
@@ -527,40 +538,46 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     const check = new (sqlite().DatabaseSync)(path);
     expect(
       check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
-    ).toEqual({ value: "4" });
+    ).toEqual({ value: "5" });
     check.close();
   });
 
-  it("creates tasks at the top of Backlog, keeps edits in place and refuses stale revisions", () => {
+  it("creates tasks at the top of Spec, keeps edits in place and refuses stale revisions", () => {
     const db = openProjectDatabase(join(directory, "tasks.sqlite"), true);
     const a = task("A");
     const b = task("B");
     const c = task("C");
     for (const entry of [a, b, c]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
     let tasks = taskStore(db).projectTasks("/repo");
-    // Every new task starts at the top of Backlog.
+    // Every new task starts at the top of Spec, linked to its spec.
     expect(
       tasks.map((entry) => [entry.name, entry.status, entry.position, entry.revision]),
     ).toEqual([
-      ["C", "backlog", 0, 1],
-      ["B", "backlog", 1, 1],
-      ["A", "backlog", 2, 1],
+      ["C", "spec", 0, 1],
+      ["B", "spec", 1, 1],
+      ["A", "spec", 2, 1],
     ]);
+    expect(taskStore(db).projectTaskOfSpec("/repo", b.specId)?.id).toBe(b.id);
+    expect(taskStore(db).projectTaskOfSpec("/other", b.specId)).toBeUndefined();
+    // A spec has one task.
+    expect(() =>
+      taskStore(db).createProjectTask("/repo", { ...task("Twin"), specId: a.specId }, "x"),
+    ).toThrow(/UNIQUE/);
     taskStore(db).placeProjectTask(
       "/repo",
       { id: a.id, revision: 1, status: "done", index: 0 },
       "2026-01-02",
     );
-    // An edit changes the text and tags but never the column or place.
+    // An edit changes the name and tags but never the status, place or spec.
     taskStore(db).updateProjectTask(
       "/repo",
-      { id: a.id, revision: 2, name: "Renamed", description: "Details" },
+      { id: a.id, revision: 2, name: "Renamed" },
       "2026-01-03",
     );
     tasks = taskStore(db).projectTasks("/repo");
     expect(tasks.find((entry) => entry.id === a.id)).toMatchObject({
       name: "Renamed",
-      description: "Details",
+      specId: a.specId,
       status: "done",
       position: 0,
       revision: 3,
@@ -579,7 +596,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     db.close();
   });
 
-  it("places tasks at exact positions, renumbers columns and bumps only the moved task", () => {
+  it("places tasks at exact positions, renumbers statuses and bumps only the moved task", () => {
     const db = openProjectDatabase(join(directory, "place.sqlite"), true);
     const a = task("A");
     const b = task("B");
@@ -589,10 +606,10 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     taskStore(db).createProjectTask("/repo", r, "2026-01-01");
     taskStore(db).placeProjectTask(
       "/repo",
-      { id: r.id, revision: 1, status: "factory-spec", index: 0 },
+      { id: r.id, revision: 1, status: "ready", index: 0 },
       "2026-01-01",
     );
-    // Created at the top, so the backlog reads A, B, C, D after creating them in reverse.
+    // Created at the top, so Spec reads A, B, C, D after creating them in reverse.
     for (const entry of [d, c, b, a]) taskStore(db).createProjectTask("/repo", entry, "2026-01-01");
     const column = (status: string) =>
       taskStore(db)
@@ -604,45 +621,45 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       taskStore(db)
         .projectTasks("/repo")
         .find((entry) => entry.id === id)?.revision ?? 0;
-    const place = (id: string, status: "backlog" | "factory-spec" | "done", index: number) =>
+    const place = (id: string, status: "spec" | "ready" | "done", index: number) =>
       taskStore(db).placeProjectTask(
         "/repo",
         { id, revision: revision(id), status, index },
         "2026-01-02",
       );
-    expect(names("backlog")).toEqual(["A", "B", "C", "D"]);
+    expect(names("spec")).toEqual(["A", "B", "C", "D"]);
 
-    place(a.id, "backlog", 1);
-    expect(names("backlog")).toEqual(["B", "A", "C", "D"]);
-    place(a.id, "backlog", 0);
-    expect(names("backlog")).toEqual(["A", "B", "C", "D"]);
-    place(b.id, "backlog", 3);
-    expect(names("backlog")).toEqual(["A", "C", "D", "B"]);
-    place(b.id, "backlog", 0);
-    expect(names("backlog")).toEqual(["B", "A", "C", "D"]);
-    expect(column("backlog").map((entry) => entry.position)).toEqual([0, 1, 2, 3]);
+    place(a.id, "spec", 1);
+    expect(names("spec")).toEqual(["B", "A", "C", "D"]);
+    place(a.id, "spec", 0);
+    expect(names("spec")).toEqual(["A", "B", "C", "D"]);
+    place(b.id, "spec", 3);
+    expect(names("spec")).toEqual(["A", "C", "D", "B"]);
+    place(b.id, "spec", 0);
+    expect(names("spec")).toEqual(["B", "A", "C", "D"]);
+    expect(column("spec").map((entry) => entry.position)).toEqual([0, 1, 2, 3]);
     expect([revision(a.id), revision(b.id), revision(c.id), revision(d.id)]).toEqual([3, 3, 1, 1]);
 
-    place(c.id, "factory-spec", 1);
-    expect(names("backlog")).toEqual(["B", "A", "D"]);
-    expect(names("factory-spec")).toEqual(["R", "C"]);
-    expect(column("backlog").map((entry) => entry.position)).toEqual([0, 1, 2]);
-    expect(column("factory-spec").map((entry) => entry.position)).toEqual([0, 1]);
+    place(c.id, "ready", 1);
+    expect(names("spec")).toEqual(["B", "A", "D"]);
+    expect(names("ready")).toEqual(["R", "C"]);
+    expect(column("spec").map((entry) => entry.position)).toEqual([0, 1, 2]);
+    expect(column("ready").map((entry) => entry.position)).toEqual([0, 1]);
     expect(revision(r.id)).toBe(2);
     expect(
       taskStore(db)
         .projectTasks("/repo")
         .find((entry) => entry.id === c.id),
     ).toMatchObject({
-      status: "factory-spec",
+      status: "ready",
       position: 1,
       revision: 2,
       updatedAt: "2026-01-02",
     });
 
-    // An index past the end of a column lands at its end; an empty column takes it at 0.
-    place(d.id, "factory-spec", PROJECT_TASK_LIMIT);
-    expect(names("factory-spec")).toEqual(["R", "C", "D"]);
+    // An index past the end of a status lands at its end; an empty status takes it at 0.
+    place(d.id, "ready", PROJECT_TASK_LIMIT);
+    expect(names("ready")).toEqual(["R", "C", "D"]);
     place(d.id, "done", 7);
     expect(column("done").map((entry) => [entry.name, entry.position])).toEqual([["D", 0]]);
 
@@ -667,7 +684,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
         "x",
       ),
     ).toThrow("This task no longer exists");
-    expect(names("backlog")).toEqual(["B", "A"]);
+    expect(names("spec")).toEqual(["B", "A"]);
     db.close();
   });
 
@@ -698,7 +715,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       .find((entry) => entry.id === c.id);
     taskStore(reopened).placeProjectTask(
       "/repo",
-      { id: c.id, revision: saved?.revision ?? 0, status: "backlog", index: 1 },
+      { id: c.id, revision: saved?.revision ?? 0, status: "spec", index: 1 },
       "x",
     );
     expect(order()).toEqual(["A", "C", "B"]);
@@ -740,7 +757,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     reopened.close();
   });
 
-  it("upgrades version 1 task tables to the fixed board, keeping every task", () => {
+  it("upgrades version 1 task tables to the fixed statuses, keeping every task", () => {
     const path = join(directory, "tasks-v1.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
@@ -748,7 +765,8 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     raw.exec(
       "DROP TABLE code60_project_tasks;" +
         `${PLUGIN_MIGRATIONS.find((entry) => entry.plugin === "tasks")?.scripts[0]};` +
-        "UPDATE code60_meta SET value = '1' WHERE key = 'plugin:tasks:schema'",
+        "UPDATE code60_meta SET value = '1' WHERE key = 'plugin:tasks:schema';" +
+        "DELETE FROM code60_meta WHERE key = 'plugin:task-specs:schema'",
     );
     raw
       .prepare(
@@ -757,37 +775,39 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
       .run(id);
     raw.close();
     const db = openProjectDatabase(path, false);
-    // Ready is gone, so its task moves to Backlog with a new revision.
-    expect(taskStore(db).projectTasks("/repo")).toEqual([
-      expect.objectContaining({
-        id,
-        name: "Old",
-        description: "Kept",
-        status: "backlog",
-        tags: [],
-        revision: 4,
-      }),
-    ]);
+    // The old Ready moved to Backlog, which became Spec; each move is a new revision.
+    const [old] = taskStore(db).projectTasks("/repo");
+    expect(old).toEqual(
+      expect.objectContaining({ id, name: "Old", status: "spec", tags: [], revision: 5 }),
+    );
+    // The description became the intent of the task's new spec.
+    expect(specsOf(db).get("/repo", old?.specId ?? "")).toMatchObject({
+      title: "Old",
+      intent: "Kept",
+      revision: 1,
+    });
     db.close();
   });
 
-  it("upgrades version 2 boards to the fixed columns, moving other tasks to Backlog in board order", () => {
+  it("upgrades version 2 boards to Spec in board order, Backlog before the Factory's Spec column, giving every task a spec", () => {
     const path = join(directory, "tasks-v2.sqlite");
     openProjectDatabase(path, true).close();
     const scripts = PLUGIN_MIGRATIONS.find((entry) => entry.plugin === "tasks")?.scripts ?? [];
     const raw = new (sqlite().DatabaseSync)(path);
     raw.exec(
       `DROP TABLE code60_project_tasks; ${scripts[0]}; ${scripts[1]};` +
-        "UPDATE code60_meta SET value = '2' WHERE key = 'plugin:tasks:schema'",
+        "UPDATE code60_meta SET value = '2' WHERE key = 'plugin:tasks:schema';" +
+        "DELETE FROM code60_meta WHERE key = 'plugin:task-specs:schema'",
     );
     const review = randomUUID();
     const insert = raw.prepare(
       "INSERT INTO code60_project_tasks (id, project_path, name, description, status, tags, position, revision, created_at, updated_at) " +
         "VALUES (?, ?, ?, '', ?, '[]', ?, 1, 'a', 'a')",
     );
+    // IDs in the order tasks are added, so ties in position sort the same way every run.
     const ids = new Map<string, string>();
     const add = (project: string, name: string, status: string, position: number) => {
-      ids.set(name, randomUUID());
+      ids.set(name, `01900000-0000-4000-8000-${String(ids.size + 1).padStart(12, "0")}`);
       insert.run(ids.get(name) ?? "", project, name, status, position);
     };
     // /repo saved its own columns: Ready first, a custom Review, and the Factory's Spec.
@@ -825,20 +845,26 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
               PROJECT_TASK_STATUSES.indexOf(right.status) || left.position - right.position,
         )
         .map((entry) => [entry.name, entry.status, entry.position, entry.revision]);
-    // Backlog keeps its own tasks first, then the moved ones in their old column order.
+    // Backlog keeps its own tasks first, then the moved ones in their old column order; the
+    // Factory's Spec column follows the whole of Backlog.
     expect(board("/repo")).toEqual([
-      ["First backlog", "backlog", 0, 1],
-      ["Second backlog", "backlog", 1, 1],
-      ["Ready", "backlog", 2, 2],
-      ["Review 1", "backlog", 3, 2],
-      ["Review 2", "backlog", 4, 2],
-      ["Specced", "factory-spec", 0, 1],
+      ["First backlog", "spec", 0, 2],
+      ["Second backlog", "spec", 1, 2],
+      ["Ready", "spec", 2, 3],
+      ["Review 1", "spec", 3, 3],
+      ["Review 2", "spec", 4, 3],
+      ["Specced", "spec", 5, 2],
       ["Shipped", "done", 0, 1],
     ]);
     expect(board("/old")).toEqual([
-      ["Next", "backlog", 0, 2],
-      ["Doing", "backlog", 1, 2],
+      ["Next", "spec", 0, 3],
+      ["Doing", "spec", 1, 3],
     ]);
+    // Every task has a spec of its own, named after it.
+    for (const project of ["/repo", "/old"])
+      for (const entry of taskStore(db).projectTasks(project))
+        expect(specsOf(db).get(project, entry.specId).title).toBe(entry.name);
+    expect(specsOf(db).list("/repo")).toHaveLength(7);
     db.close();
     const check = new (sqlite().DatabaseSync)(path);
     expect(
@@ -848,7 +874,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     ).toEqual([]);
     expect(
       check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:tasks:schema'").get(),
-    ).toEqual({ value: "3" });
+    ).toEqual({ value: "4" });
     check.close();
   });
 

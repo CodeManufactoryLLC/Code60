@@ -1,15 +1,16 @@
-import { ContentSwitcher, Switch } from "@carbon/react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
   AllProjectTasks,
+  PluginProjectRequest,
   ProjectTask,
+  ProjectTaskBoard,
+  QueueFactoryTask,
   Snapshot,
-  StartFactorySpec,
 } from "../../../bridge/index.js";
 import {
   loadedProjects,
-  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
+  projectTaskStatusName,
   recentProjects,
 } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
@@ -23,45 +24,36 @@ import {
 import {
   ALL_PROJECTS,
   ProjectFilter,
-  ProjectPicker,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
   selectedPluginProject,
 } from "../projects.js";
-import { ProjectTaskBoard } from "./project-task-board.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import { ProjectTaskList, type ProjectTaskListBoard } from "./project-task-list.js";
 import {
-  columnName,
   detailsTask,
   emptyTaskDraft,
   projectTags,
-  readTaskView,
-  type TaskView,
+  queuedTasks,
   taskActions,
   taskDetails,
   taskDraft,
-  writeTaskView,
 } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 
-const storage = () => {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
-};
-
-/** The Factory as the board uses it (KB-ARCH-019); absent while the Factory plugin is off. */
-export interface TaskFactory {
-  startSpec(request: StartFactorySpec): Promise<{ specId: string }>;
-  /** Shows the Specs page, where the newest spec opens first. */
-  /** Open the Specs page on one project's spec. */
+/**
+ * What the list asks of the Specs and Factory plugins (KB-ARCH-019). Each member is absent while
+ * the plugin behind it is off.
+ */
+export interface TaskSpecs {
   /** Shows the spec on the Specs page, in its project named by stored ID. */
-  openSpecs(spec: { project: string; specId: string }): void;
+  open?(spec: { project: string; specId: string }): void;
+  /** Opens the Workflows wizard with the spec's plan, as Run Manually on the Specs page does. */
+  run?(project: PluginProjectRequest, specId: string): Promise<void>;
+  /** Adds a Ready task to the end of the project's Factory queue. */
+  queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
 }
 
 /** Every project's tasks as read together; `failed` names why the read failed. */
@@ -71,14 +63,14 @@ type AllTasks =
   | { state: "ready"; epoch: number; value: AllProjectTasks };
 
 /**
- * Projects home: a project's tasks as a kanban board, or a list of every project's tasks (or
- * one project's). A task of any project can be changed from the list.
+ * Projects home: a list of every project's tasks, or one project's. Every task has one spec; a
+ * task of any project can be changed, queued or run from the list.
  */
 export function ProjectTasksPage({
   api,
   snapshot,
   active,
-  factory,
+  specs = {},
   onOpenProject,
   lines,
   density,
@@ -88,7 +80,7 @@ export function ProjectTasksPage({
   api: ProjectTasksApi;
   snapshot: Snapshot;
   active: boolean;
-  factory?: TaskFactory | undefined;
+  specs?: TaskSpecs;
   onOpenProject(): void;
   lines: TableLines;
   density: RowDensity;
@@ -98,8 +90,7 @@ export function ProjectTasksPage({
   const [, render] = useReducer((count: number) => count + 1, 0);
   const session = useMemo(() => new ProjectTasksSession(api, render), [api]);
   useEffect(() => () => session.dispose(), [session]);
-  const [view, setView] = useState<TaskView>(() => readTaskView(storage()));
-  // A project's stored ID, or every project; the board always shows one project.
+  // A project's stored ID, or every project.
   const [filter, setFilter] = useState<string>(ALL_PROJECTS);
   // Listing every project, the project whose task is being changed or created.
   const [working, setWorking] = useState<string>();
@@ -111,8 +102,8 @@ export function ProjectTasksPage({
   const opener = useRef<Element | null>(null);
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const pinned = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
-  // The list of every project's tasks; the board, and a list filtered to one, show one project.
-  const spanning = view === "list" && !pinned && projects.length > 1;
+  // The list of every project's tasks; a list filtered to one shows one project.
+  const spanning = !pinned && projects.length > 1;
   const project = selectedPluginProject(projects, spanning ? working : pinned || undefined);
   const databaseEpoch = snapshot.databaseEpoch;
   const identity = pluginProjectIdentity(project, databaseEpoch);
@@ -190,8 +181,7 @@ export function ProjectTasksPage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
   useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
-  const columns = PROJECT_TASK_COLUMNS;
-  const { tasks, locked, busy, loaded } = session;
+  const { tasks, busy, loaded } = session;
   /** Listing every project, makes the task's project the one its actions change. */
   const selectTask = (id: string) => {
     const owner = spanning ? projectOfTask(id) : undefined;
@@ -243,38 +233,49 @@ export function ProjectTasksPage({
     setMenu(undefined);
     setEditor(task ? { task } : {});
   };
-  const writeSpec = (task: ProjectTask) => {
-    if (!identity || !factory || !project) return;
-    let specId: string | undefined;
-    void session
-      .act(identity, "Could not start the spec.", async () => {
-        specId = (await factory.startSpec({ ...identity, taskId: task.id })).specId;
-      })
-      .then((started) => started && specId && factory.openSpecs({ project: project.id, specId }));
-  };
-  const place = (entry: ProjectTask, status: ProjectTask["status"], index: number) =>
-    identity && void session.place(identity, entry, status, index);
-  // The board passes the card's column, which adds the reorder group; the list leaves it out.
-  const actions = (task: ProjectTask, column?: readonly ProjectTask[]) =>
+  const openSpec =
+    specs.open &&
+    ((task: ProjectTask) => {
+      if (project) specs.open?.({ project: project.id, specId: task.specId });
+    });
+  const queue =
+    specs.queue &&
+    ((task: ProjectTask) => {
+      if (!identity) return;
+      void session.act(
+        identity,
+        "Could not add the task to the Factory queue.",
+        () =>
+          specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
+          Promise.resolve(),
+      );
+    });
+  const run =
+    specs.run &&
+    ((task: ProjectTask) => {
+      if (!identity) return;
+      void session.act(
+        identity,
+        "Could not open the plan's workflow.",
+        () => specs.run?.(identity, task.specId) ?? Promise.resolve(),
+      );
+    });
+  const actions = (task: ProjectTask) =>
     taskActions(
       task,
       busy,
       {
         close: () => setMenu(undefined),
         edit: openEditor,
-        place,
+        move: (entry, to) => identity && void session.move(identity, entry, to),
+        reorder: (entry, index) => identity && void session.reorder(identity, entry, index),
         remove: (entry) => identity && void session.remove(identity, entry),
-        ...(factory ? { spec: writeSpec } : {}),
+        ...(openSpec ? { spec: openSpec } : {}),
+        ...(queue ? { queue } : {}),
+        ...(run ? { run } : {}),
       },
-      columns,
-      column,
-      locked,
+      queuedTasks(tasks),
     );
-  const changeView = (next: TaskView) => {
-    setView(next);
-    setMenu(undefined);
-    writeTaskView(storage(), next);
-  };
   const newTask = {
     id: "project-task-new",
     label: "New task",
@@ -284,40 +285,27 @@ export function ProjectTasksPage({
   };
   const controls = (
     <div className="project-tasks-controls">
-      {view === "list" ? (
-        <ProjectFilter
-          projects={projects}
-          value={pinned}
-          className="project-tasks-project"
-          onChoose={setFilter}
-        />
-      ) : (
-        <ProjectPicker
-          projects={projects}
-          project={project}
-          className="project-tasks-project"
-          onChoose={setFilter}
-        />
+      <ProjectFilter
+        projects={projects}
+        value={pinned}
+        className="project-tasks-project"
+        onChoose={setFilter}
+      />
+      {projects.length === 1 && project && (
+        <p className="project-tasks-path" title={project.path}>
+          {projectLabel(project.path)}
+        </p>
       )}
-      <ContentSwitcher
-        size="sm"
-        className="project-tasks-view"
-        selectedIndex={view === "list" ? 1 : 0}
-        onChange={(selection) => changeView(selection.name === "list" ? "list" : "board")}
-        aria-label="Task view"
-      >
-        <Switch name="board" text="Kanban" />
-        <Switch name="list" text="List" />
-      </ContentSwitcher>
     </div>
   );
   const menuTask = menu && tasks.find((task) => task.id === menu.id);
   const panel = shown && (
     <ProjectTaskDetails
       task={shown}
-      column={columnName(columns, shown.status)}
+      status={projectTaskStatusName(shown.status)}
       focusOnOpen={details?.focus ?? false}
       onEdit={openEditor}
+      onOpenSpec={openSpec}
       onClose={closeDetails}
     />
   );
@@ -335,39 +323,6 @@ export function ProjectTasksPage({
             </AppButton>
           </section>
         </>
-      ) : view === "board" ? (
-        <>
-          <header className="table-controls">
-            <PageTitle
-              page="projects"
-              className="table-title"
-              primaryAction={newTask}
-              actionBarItems={controls}
-            />
-            {projects.length === 1 && (
-              <p className="project-tasks-path" title={project.path}>
-                {projectLabel(project.path)}
-              </p>
-            )}
-          </header>
-          {session.error && !editor && <ErrorNotice message={session.error} />}
-          {loaded || session.error ? (
-            <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
-              <ProjectTaskBoard
-                columns={columns}
-                tasks={tasks}
-                active={active}
-                busy={busy}
-                actions={actions}
-                onPlace={place}
-                onOpen={openDetails}
-              />
-              {panel}
-            </div>
-          ) : (
-            <p className="empty">Loading tasks…</p>
-          )}
-        </>
       ) : (
         <>
           {session.error && !editor && <ErrorNotice message={session.error} />}
@@ -383,6 +338,7 @@ export function ProjectTasksPage({
               tableId="projects"
               workspace={spanning ? "" : project.path}
               projects={spanning ? listBoards : undefined}
+              loading={spanning ? !read && all.state !== "failed" : !loaded && !session.error}
               pageActionBar={controls}
               tasks={tasks}
               lines={lines}
@@ -434,11 +390,16 @@ export function ProjectTasksPage({
           onClose={() => {
             if (!busy) setEditor(undefined);
           }}
-          onSave={(draft) =>
+          onSave={(draft) => {
+            const before = new Set(tasks.map((task) => task.id));
             void session.save(identity, draft, editor.task).then((saved) => {
-              if (saved) setEditor(undefined);
-            })
-          }
+              if (!saved) return;
+              setEditor(undefined);
+              // A new task's spec opens, so its spec assistant can start writing it.
+              const created = !editor.task && session.tasks.find((task) => !before.has(task.id));
+              if (created) openSpec?.(created);
+            });
+          }}
         />
       )}
       <p className="sr-only" role="status" aria-live="polite">

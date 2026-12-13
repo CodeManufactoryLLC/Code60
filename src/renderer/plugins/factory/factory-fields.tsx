@@ -31,8 +31,8 @@ export function PermissionWarning() {
 }
 
 /**
- * One group of Factory settings: Build, Review or Merge. The settings dialog shows all three, and
- * the New Factory wizard shows one per step. Explanations live in the page's Help section.
+ * One group of Factory settings: Build, Review or Merge. The Factory detail page shows all three,
+ * and the New Factory wizard shows one per step. Explanations live in the page's Help section.
  */
 export function FactoryFields({
   group,

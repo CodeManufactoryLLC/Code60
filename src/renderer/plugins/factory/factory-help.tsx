@@ -1,18 +1,21 @@
 import { Accordion, AccordionItem } from "@carbon/react";
-import { FACTORY_COLUMNS, FACTORY_LIMITS, FACTORY_PROTECTED_PATHS } from "../../../bridge/index.js";
+import {
+  FACTORY_LIMITS,
+  FACTORY_PROTECTED_PATHS,
+  FACTORY_STATUSES,
+} from "../../../bridge/index.js";
 import { SETTINGS_GROUPS, type SettingsGroup } from "./factory-model.js";
 
-const names = FACTORY_COLUMNS.map((column) => column.name);
-const COLUMN_LIST = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+const names = FACTORY_STATUSES.map((entry) => entry.name);
+const STATUS_LIST = `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 const ALWAYS_HELD = FACTORY_PROTECTED_PATHS.map((path) => path.replace(/\/\*\*$/, ""));
 const ALWAYS_HELD_LIST = `${ALWAYS_HELD.slice(0, -1).join(", ")} or ${ALWAYS_HELD.at(-1)}`;
 
 /** The stages of a task, in order. Every task follows this sequence. */
 export const FACTORY_STAGES: readonly string[] = [
-  "Add a task to the board on the Projects page.",
-  "In the task's More actions menu, choose Write spec. The task moves to Spec, and its spec opens on the Specs page.",
-  "Write the spec with the spec assistant and approve each step.",
-  "When you approve the last step, the task moves to Queued. If the spec changes later, the task moves back to Spec.",
+  "Write a spec on the Specs page, or add a task on the Projects page. Every task has one spec, so each creates the other. The task starts in Spec.",
+  "Write the spec with the spec assistant and approve each step. When you approve the last step, the task moves to Ready.",
+  "On the spec's Plan tab, choose Add To Factory Queue, or choose it in the task's Actions menu on Projects. The task moves to the end of Queued. If the spec changes later, the task moves back to Spec, to be approved and queued again.",
   "On its schedule, the Factory builds the first task in Queued, one task at a time. The task waits in Building. The build runs in a worktree, a separate copy of the project's files on this computer.",
   "When the build finishes, the Factory pushes the task's branch to GitHub with your Git sign-in. It opens a pull request, and the task moves to In review.",
   `A reviewer agent compares the change with the spec. If the reviewer asks for changes, the Factory posts the review on the pull request, repairs the code and pushes the repair. The reviewer then reads the change again, up to the "Reviews per task" limit.`,
@@ -129,13 +132,12 @@ export function FactoryHelp() {
             build, a push, a review, a repair, a merge or a check.
           </p>
           <p>
-            To see the reason, choose the gear on the project's card. The reason appears under Task
-            updates in the settings.
+            To see the reason, open the project's card. On the Specs tab, the reason appears under
+            the task in Needs attention.
           </p>
           <p>
-            To stop a build, move its task out of Building. To stop a review, a repair or a merge,
-            move the task out of In review. To build a task in Needs attention again, choose Write
-            spec on it.
+            To stop a build, a review, a repair or a merge, choose Back to Ready on the task. To
+            build a task in Needs attention again, choose Back to Ready, then Add To Factory Queue.
           </p>
         </AccordionItem>
         {SETTINGS_GROUPS.map((group) => (
@@ -152,13 +154,17 @@ export function FactoryHelp() {
             </dl>
           </AccordionItem>
         ))}
-        <AccordionItem title="Board columns">
-          <p>Six columns of every project's board belong to the Factory: {COLUMN_LIST}.</p>
+        <AccordionItem title="Task statuses">
+          <p>These task statuses belong to the Factory: {STATUS_LIST}.</p>
           <p>
-            While the Factory is on, only the Factory can move a task into these columns. Moving a
-            task out of one of them stops the work of the Factory on that task.
+            A person puts a Ready task in Queued with Add To Factory Queue. From there only the
+            Factory moves it. Back to Ready takes a task out of the queue and stops the work of the
+            Factory on it.
           </p>
-          <p>While the Factory is off, a person can move tasks into these columns.</p>
+          <p>
+            A task can be queued while the project's Factory is off. It waits in Queued until the
+            Factory is turned on.
+          </p>
         </AccordionItem>
         <AccordionItem title="Branches and clean-up">
           <p>

@@ -184,17 +184,20 @@ export function ProjectTaskDialog({
           </ul>
         )}
       </div>
-      <CarbonTextArea
-        labelText="Description"
-        hideLabel={false}
-        rows={6}
-        value={draft.description}
-        maxLength={PROJECT_TASK_DESCRIPTION_MAX}
-        invalid={!!shown("description")}
-        invalidText={shown("description")}
-        onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-        onBlur={() => setTouched({ ...touched, description: true })}
-      />
+      {!editing && (
+        <CarbonTextArea
+          labelText="Description"
+          helperText="Starts the task's spec: the spec assistant writes the intent from it."
+          hideLabel={false}
+          rows={6}
+          value={draft.description}
+          maxLength={PROJECT_TASK_DESCRIPTION_MAX}
+          invalid={!!shown("description")}
+          invalidText={shown("description")}
+          onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+          onBlur={() => setTouched({ ...touched, description: true })}
+        />
+      )}
     </Modal>
   );
 }

@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import {
-  FACTORY_COLUMN_IDS,
-  type FactoryReview,
-  type FactoryReviewInput,
-  type FactorySettings,
-  type ProjectTaskBoard,
-  type Spec,
-  type SpecStep,
-  type SpecToolResult,
+import type {
+  FactoryReview,
+  FactoryReviewInput,
+  FactorySettings,
+  ProjectTaskBoard,
+  Spec,
+  SpecStep,
+  SpecToolResult,
 } from "../../../bridge/index.js";
 import {
   HostPlugins,
@@ -91,6 +90,26 @@ function host(saved: Record<string, boolean> = { factory: true }) {
   };
   const statusOf = async (id: string) =>
     (await board()).tasks.find((task) => task.id === id)?.status;
+  const taskOf = async (id: string) => {
+    const task = (await board()).tasks.find((entry) => entry.id === id);
+    if (!task) throw new Error(`No task ${id}`);
+    return task;
+  };
+  /** Add To Factory Queue, as a person does on a Ready task. */
+  const enqueue = async (id: string) =>
+    plugins.invoke("factory", "queue", {
+      ...identity,
+      taskId: id,
+      revision: (await taskOf(id)).revision,
+    });
+  /** Back to Ready, as a person does from a task's menu. */
+  const back = async (id: string) =>
+    plugins.invoke("tasks", "move", {
+      ...identity,
+      id,
+      revision: (await taskOf(id)).revision,
+      to: "ready",
+    });
   const wait = (more: number) => {
     minutes += more;
   };
@@ -105,6 +124,9 @@ function host(saved: Record<string, boolean> = { factory: true }) {
     turnOn,
     addTask,
     statusOf,
+    taskOf,
+    enqueue,
+    back,
     wait,
   };
 }
@@ -182,16 +204,18 @@ const settings: FactorySettings = {
   protectedPaths: "",
 };
 
+/** A task whose spec a person approved in full, so it waits in Ready. */
+async function readyTask(context: ReturnType<typeof host>, name: string, description = "") {
+  const task = await context.addTask(name, description);
+  const spec = await approveAll(context, task.specId);
+  return { ...(await context.taskOf(task.id)), spec };
+}
+
 describe("Factory", () => {
   it("is off for a project until a person turns it on (SEC-2.3.1)", async () => {
-    const { factory, board, turnOn } = host();
+    const { factory, turnOn } = host();
     expect(await factory()).toEqual({ enabled: false, revision: 0, settings, items: [] });
-    expect((await board()).locked).toBeUndefined();
-
-    const on = await turnOn();
-    expect(on).toEqual({ enabled: true, revision: 1, settings, items: [] });
-    // Every board already has the Factory's columns; turning it on only locks them.
-    expect((await board()).locked).toEqual([...FACTORY_COLUMN_IDS]);
+    expect(await turnOn()).toEqual({ enabled: true, revision: 1, settings, items: [] });
   });
 
   it("refuses a stale switch and stays off", async () => {
@@ -202,289 +226,215 @@ describe("Factory", () => {
     expect((await factory()).enabled).toBe(false);
   });
 
-  it("keeps people out of its columns while it is on", async () => {
-    const { plugins, board, turnOn, addTask, factory } = host();
+  it("creates every task with its spec, in Spec, and leaves the Factory's statuses to it", async () => {
+    const context = host();
+    const { plugins, turnOn, addTask, tool, enqueue } = context;
     await turnOn();
-    const task = await addTask("Inbox alerts");
-
-    // A new task always starts in Backlog, so only a move could reach a Factory column.
-    expect(
-      taskNamed(
-        await plugins.invoke("tasks", "save", { ...identity, name: "Skip the spec" }),
-        "Skip the spec",
-      ).status,
-    ).toBe("backlog");
-    await expect(
-      plugins.invoke("tasks", "place", {
-        ...identity,
-        id: task.id,
-        revision: task.revision,
-        status: "factory-queued",
-        index: 0,
-      }),
-    ).rejects.toThrow("Only the Factory moves tasks into Queued. Use Write spec on the task");
-    await expect(
-      plugins.invoke("tasks", "place", {
-        ...identity,
-        id: task.id,
-        revision: task.revision,
-        status: "factory-building",
-        index: 0,
-      }),
-    ).rejects.toThrow("Only the Factory moves tasks into Building");
-
-    // Off again, a person can move tasks into any column.
-    await plugins.invoke("factory", "setEnabled", {
-      ...identity,
-      enabled: false,
-      revision: (await factory()).revision,
-    });
-    expect((await board()).locked).toBeUndefined();
-    const placed = await plugins.invoke("tasks", "place", {
-      ...identity,
-      id: task.id,
-      revision: task.revision,
-      status: "factory-queued",
-      index: 0,
-    });
-    expect(taskNamed(placed, "Inbox alerts").status).toBe("factory-queued");
-  });
-
-  it("writes a spec for a task once and moves the task to Spec", async () => {
-    const { plugins, turnOn, addTask, statusOf, factory, tool } = host();
     const task = await addTask("Inbox alerts", "Show every run that needs me.");
-    await expect(
-      plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id }),
-    ).rejects.toThrow("Turn on the Factory for this project first.");
-
-    await turnOn();
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
-    expect(await statusOf(task.id)).toBe("factory-spec");
-    expect((await factory()).items).toEqual([
-      { taskId: task.id, specId, taskName: "Inbox alerts" },
-    ]);
-    const { spec } = await tool("code60_read_spec", { specId });
-    expect(spec).toMatchObject({
+    expect(task.status).toBe("spec");
+    expect((await tool("code60_read_spec", { specId: task.specId })).spec).toMatchObject({
       title: "Inbox alerts",
       intent: "Show every run that needs me.",
       steps: { intent: { status: "draft" } },
     });
+    // A task with no description takes its name as the spec's intent.
+    const named = await addTask("Dark mode");
+    expect((await tool("code60_read_spec", { specId: named.specId })).spec.intent).toBe(
+      "Dark mode",
+    );
 
-    // Asking again finds the same spec. A person can edit a task that sits in Spec.
-    expect(await plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id })).toEqual({
-      specId,
-    });
-    const inSpec = taskNamed(await plugins.invoke("tasks", "list", identity), "Inbox alerts");
-    const renamed = await plugins.invoke("tasks", "save", {
-      ...identity,
-      id: inSpec.id,
-      revision: inSpec.revision,
-      name: "Inbox and alerts",
-    });
-    expect(taskNamed(renamed, "Inbox and alerts").status).toBe("factory-spec");
+    // A person moves a task only Back to Ready or to Done; the Factory's statuses are its own.
     await expect(
-      plugins.invoke("factory", "startSpec", { ...identity, taskId: randomUUID() }),
+      plugins.invoke("tasks", "move", {
+        ...identity,
+        id: task.id,
+        revision: task.revision,
+        to: "done",
+      }),
+    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
+    await expect(enqueue(task.id)).rejects.toThrow(
+      "Only a Ready task can be added to the Factory queue.",
+    );
+    await expect(
+      plugins.invoke("factory", "queue", { ...identity, taskId: randomUUID(), revision: 1 }),
     ).rejects.toThrow("This task no longer exists");
   });
 
-  it("uses the task name as the intent when the task has no description", async () => {
-    const { plugins, turnOn, addTask, tool } = host();
-    await turnOn();
-    const task = await addTask("Dark mode");
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
-    expect((await tool("code60_read_spec", { specId })).spec.intent).toBe("Dark mode");
-  });
-
-  it("queues a task only at the spec revision a person fully approved (SEC-2.3.2)", async () => {
+  it("queues a Ready task only at the spec revision a person fully approved (SEC-2.3.2)", async () => {
     const context = host();
-    const { plugins, turnOn, addTask, statusOf, factory, tool, approve } = context;
+    const { plugins, turnOn, addTask, statusOf, factory, tool, approve, enqueue, taskOf } = context;
     await turnOn();
     const first = await addTask("First");
-    const second = await addTask("Second");
-    const started = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: first.id,
-    });
-    const other = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: second.id,
-    });
 
-    // Three approved steps are not enough, and a chat's write never queues the task.
-    const draft = (await tool("code60_read_spec", { specId: started.specId })).spec;
+    // Three approved steps are not enough, and a chat's write never moves the task.
+    const draft = (await tool("code60_read_spec", { specId: first.specId })).spec;
     const intent = await approve(draft, "intent");
     const written = await tool("code60_update_spec", {
-      specId: started.specId,
+      specId: first.specId,
       revision: intent.revision,
       requirements,
     });
-    expect(await statusOf(first.id)).toBe("factory-spec");
-    expect((await factory()).items[0]?.approvedRevision).toBeUndefined();
-
+    expect(await statusOf(first.id)).toBe("spec");
     let spec = await approve(written.spec, "requirements");
     for (const [step, content] of [
       ["design", { design }],
       ["plan", { plan }],
     ] as const) {
       const next = await tool("code60_update_spec", {
-        specId: started.specId,
+        specId: first.specId,
         revision: spec.revision,
         ...content,
       });
+      expect(await statusOf(first.id)).toBe("spec");
       spec = await approve(next.spec, step);
     }
-    expect(await statusOf(first.id)).toBe("factory-queued");
-    expect((await factory()).items.find((item) => item.taskId === first.id)).toEqual({
-      taskId: first.id,
-      specId: started.specId,
-      approvedRevision: spec.revision,
-      taskName: first.name,
-    });
+    // Approval makes it Ready; only a person adds it to the queue.
+    expect(await statusOf(first.id)).toBe("ready");
+    expect((await factory()).items).toEqual([]);
 
-    // The queue keeps the order of approval: the oldest is first.
-    await approveAll(context, other.specId);
+    const ready = await taskOf(first.id);
+    await expect(
+      plugins.invoke("factory", "queue", {
+        ...identity,
+        taskId: first.id,
+        revision: ready.revision + 1,
+      }),
+    ).rejects.toThrow("This task changed. Reload and try again.");
+    const board = await enqueue(first.id);
+    expect(taskNamed(board, "First").status).toBe("factory-queued");
+    expect((await factory()).items).toEqual([
+      {
+        taskId: first.id,
+        specId: first.specId,
+        approvedRevision: spec.revision,
+        taskName: "First",
+      },
+    ]);
+
+    // The queue keeps the order a person queued in: the oldest is first.
+    const second = await readyTask(context, "Second");
+    await enqueue(second.id);
     const queued = (await plugins.invoke("tasks", "list", identity)).tasks
       .filter((task) => task.status === "factory-queued")
       .sort((a, b) => a.position - b.position);
     expect(queued.map((task) => task.name)).toEqual(["First", "Second"]);
 
-    // A chat edit after approval takes the task out of the queue until a person approves again.
+    // A chat edit after approval takes the task out of the queue and back to Spec.
     const edited = await tool("code60_update_spec", {
-      specId: started.specId,
+      specId: first.specId,
       revision: spec.revision,
       plan,
     });
-    expect(await statusOf(first.id)).toBe("factory-spec");
-    expect(
-      (await factory()).items.find((item) => item.taskId === first.id)?.approvedRevision,
-    ).toBeUndefined();
+    expect(await statusOf(first.id)).toBe("spec");
+    const unqueued = (await factory()).items.find((item) => item.taskId === first.id);
+    expect(unqueued).not.toHaveProperty("approvedRevision");
+    expect(unqueued?.note).toBe(
+      "The spec changed after it was queued. Approve it and queue it again.",
+    );
+
+    // Approving again makes it Ready, not queued: a person queues the new revision.
     const again = await approve(edited.spec, "plan");
-    expect(await statusOf(first.id)).toBe("factory-queued");
+    expect(await statusOf(first.id)).toBe("ready");
+    await enqueue(first.id);
     expect((await factory()).items.find((item) => item.taskId === first.id)?.approvedRevision).toBe(
       again.revision,
     );
   });
 
-  it("leaves a task alone once a person moves it out, until Write spec is used again", async () => {
+  it("refuses to queue a Ready task whose spec is gone or no longer approved", async () => {
     const context = host();
-    const { plugins, turnOn, addTask, statusOf } = context;
+    const { store, turnOn, enqueue } = context;
     await turnOn();
-    const task = await addTask("Inbox alerts");
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
-    const inSpec = taskNamed(await plugins.invoke("tasks", "list", identity), "Inbox alerts");
-    await plugins.invoke("tasks", "place", {
-      ...identity,
-      id: inSpec.id,
-      revision: inSpec.revision,
-      status: "backlog",
-      index: 0,
-    });
-    await approveAll(context, specId);
-    expect(await statusOf(task.id)).toBe("backlog");
+    // The spec row is gone without the task hearing of it, as when the plugin was off.
+    const gone = await readyTask(context, "Gone");
+    store.run("DELETE FROM code60_specs WHERE id = ?", gone.specId);
+    await expect(enqueue(gone.id)).rejects.toThrow(
+      "Approve every step of the spec before you queue it.",
+    );
+  });
 
-    // Write spec finds the approved spec and queues the task.
-    expect(await plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id })).toEqual({
-      specId,
-    });
+  it("queues while a project's Factory is off, and builds nothing until it is on", async () => {
+    const context = host();
+    const { statusOf, enqueue, factory } = context;
+    const task = await readyTask(context, "Inbox alerts");
+    await enqueue(task.id);
     expect(await statusOf(task.id)).toBe("factory-queued");
+    expect((await factory()).enabled).toBe(false);
   });
 
-  it("refuses Write spec for a task the Factory is working on", async () => {
-    const { plugins, store, turnOn, addTask } = host();
+  it("takes a task out of the queue when a person moves it Back to Ready", async () => {
+    const context = host();
+    const { turnOn, statusOf, enqueue, back, factory } = context;
     await turnOn();
-    const task = await addTask("Inbox alerts");
-    store.run("UPDATE code60_project_tasks SET status = 'factory-building' WHERE id = ?", task.id);
-    await expect(
-      plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id }),
-    ).rejects.toThrow("The Factory is already working on this task.");
+    const task = await readyTask(context, "Inbox alerts");
+    await enqueue(task.id);
+    await back(task.id);
+    expect(await statusOf(task.id)).toBe("ready");
+    const item = (await factory()).items[0];
+    expect(item).not.toHaveProperty("approvedRevision");
+    expect(item?.note).toBe("Stopped: a person moved it back to Ready.");
+    // Queued again, it is the same revision a person approved.
+    await enqueue(task.id);
+    expect((await factory()).items[0]?.approvedRevision).toBe(task.spec.revision);
   });
 
-  it("returns a task to the board when its spec is deleted, and writes a new spec later", async () => {
-    const { plugins, turnOn, addTask, statusOf, factory } = host();
+  it("forgets a task's Factory item when its spec is deleted with it", async () => {
+    const context = host();
+    const { plugins, turnOn, board, enqueue, factory } = context;
     await turnOn();
-    const task = await addTask("Inbox alerts");
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
-    await plugins.invoke("specs", "delete", { ...identity, id: specId });
-    expect(await statusOf(task.id)).toBe("backlog");
+    const task = await readyTask(context, "Inbox alerts");
+    await enqueue(task.id);
+    await plugins.invoke("specs", "delete", { ...identity, id: task.specId });
+    expect((await board()).tasks).toEqual([]);
     expect((await factory()).items).toEqual([]);
-
-    const next = await plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id });
-    expect(next.specId).not.toBe(specId);
-    expect(await statusOf(task.id)).toBe("factory-spec");
   });
 
-  it("forgets a deleted task's link and replaces a spec that is gone", async () => {
-    const { plugins, store, turnOn, addTask, factory, approve, tool, statusOf } = host();
-    await turnOn();
-    const gone = await addTask("Gone");
-    const kept = await addTask("Kept");
-    const first = await plugins.invoke("factory", "startSpec", { ...identity, taskId: gone.id });
-    const second = await plugins.invoke("factory", "startSpec", { ...identity, taskId: kept.id });
-
-    // The task is deleted; the next write to its spec drops the link.
-    await plugins.invoke("tasks", "delete", { ...identity, id: gone.id });
-    await approve((await tool("code60_read_spec", { specId: first.specId })).spec, "intent");
-    expect((await factory()).items.map((item) => item.taskId)).toEqual([kept.id]);
-
-    // The spec row is gone without the Factory hearing of it, as when its plugin was off.
-    store.run("DELETE FROM code60_specs WHERE id = ?", second.specId);
-    const replaced = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: kept.id,
-    });
-    expect(replaced.specId).not.toBe(second.specId);
-    expect(await statusOf(kept.id)).toBe("factory-spec");
+  it("is on by default with each project's Factory off (SEC-2.3.1)", async () => {
+    const fresh = host({});
+    expect(fresh.plugins.states().factory).toBe(true);
+    expect((await fresh.factory()).enabled).toBe(false);
   });
 
   it("does nothing while its plugin is switched off in Settings", async () => {
     const on = host();
     await on.turnOn();
-    const task = await on.addTask("Inbox alerts");
+    const task = await readyTask(on, "Inbox alerts");
 
-    // The same database, opened with the plugin at its default: off.
-    const off = host({});
+    // The same database, opened with the plugin switched off in Settings.
+    const off = host({ factory: false });
     await expect(off.factory()).rejects.toThrow(
       "Factory is turned off. Turn it on in Settings → Plugins.",
     );
-    expect((await off.board()).locked).toBeUndefined();
-    const created = await off.tool("code60_create_spec", { title: "Loose", intent: "No task." });
-    await off.approve(created.spec, "intent");
-    expect(task.status).toBe("backlog");
+    await expect(
+      off.plugins.invoke("factory", "queue", {
+        ...identity,
+        taskId: task.id,
+        revision: task.revision,
+      }),
+    ).rejects.toThrow("Factory is turned off. Turn it on in Settings → Plugins.");
+    // Specs and tasks still pair without it.
+    const loose = await off.addTask("Loose");
+    expect(loose.status).toBe("spec");
   });
 
   it("keeps a spec approval when the Factory fails afterwards", async () => {
-    const { plugins, store, turnOn, addTask, tool, approve } = host();
+    const { store, turnOn, addTask, tool, approve } = host();
     await turnOn();
     const task = await addTask("Inbox alerts");
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
     store.exec("DROP TABLE code60_factory_items");
-    const spec = (await tool("code60_read_spec", { specId })).spec;
+    const spec = (await tool("code60_read_spec", { specId: task.specId })).spec;
     expect((await approve(spec, "intent")).steps.intent.status).toBe("approved");
   });
 
-  it("tells the Projects and Specs pages when it changes their data", async () => {
-    const { plugins, turnOn, addTask } = host();
+  it("tells the Projects page when it queues a task", async () => {
+    const context = host();
+    const { plugins, turnOn, enqueue } = context;
     await turnOn();
-    const task = await addTask("Inbox alerts");
+    const task = await readyTask(context, "Inbox alerts");
     const before = plugins.revisions();
-    await plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id });
+    await enqueue(task.id);
     const after = plugins.revisions();
-    for (const plugin of ["tasks", "specs", "factory"] as const)
+    for (const plugin of ["tasks", "factory"] as const)
       expect(after[plugin] ?? 0).toBeGreaterThan(before[plugin] ?? 0);
   });
 });
@@ -494,7 +444,7 @@ const COMMIT = "c".repeat(40);
 
 async function building(saved?: Partial<FactorySettings>) {
   const context = host();
-  const { plugins, factory, turnOn, addTask } = context;
+  const { plugins, factory, turnOn } = context;
   const states = new Map<string, FactoryBuildState>();
   const started: FactoryBuildStart[] = [];
   /** The pull request as the fake GitHub has it; a test changes it in place. */
@@ -559,13 +509,9 @@ async function building(saved?: Partial<FactorySettings>) {
       revision: (await factory()).revision,
     });
   const queue = async (name: string) => {
-    const task = await addTask(name);
-    const { specId } = await plugins.invoke("factory", "startSpec", {
-      ...identity,
-      taskId: task.id,
-    });
-    const spec = await approveAll(context, specId);
-    return { id: task.id, specId, revision: spec.revision };
+    const task = await readyTask(context, name);
+    await context.enqueue(task.id);
+    return { id: task.id, specId: task.specId, revision: task.spec.revision };
   };
   const tick = (open: string[] = ["/repo"]) => plugins.factoryTick(open, identity.databaseEpoch);
   const item = async (taskId: string) =>
@@ -666,12 +612,13 @@ describe("Factory tick", () => {
     const unseen = await queue("Desktop alerts");
     store.run("UPDATE code60_factory_items SET approved_revision = 1 WHERE task_id = ?", unseen.id);
 
+    // The edit the Factory saw already took its task out of the queue.
+    expect(await statusOf(edited.id)).toBe("spec");
     await tick();
     expect(started).toEqual([]);
-    expect(await statusOf(edited.id)).toBe("factory-spec");
-    expect(await statusOf(unseen.id)).toBe("factory-spec");
+    expect(await statusOf(unseen.id)).toBe("spec");
     expect(await item(unseen.id)).toMatchObject({
-      note: "The spec changed after it was approved. Approve it again.",
+      note: "The spec changed after it was queued. Approve it and queue it again.",
     });
     expect((await item(unseen.id))?.approvedRevision).toBeUndefined();
   });
@@ -707,7 +654,7 @@ describe("Factory tick", () => {
   });
 
   it("builds one approved spec only as often as its limit allows (SEC-2.3.4)", async () => {
-    const { plugins, started, queue, tick, finish, statusOf, item, wait } = await building({
+    const { started, queue, tick, finish, statusOf, item, wait, back, enqueue } = await building({
       maxAttempts: 2,
       everyMinutes: 1,
     });
@@ -719,8 +666,9 @@ describe("Factory tick", () => {
       wait(2);
       await tick();
       expect(await statusOf(task.id)).toBe("factory-attention");
-      // Write spec on a task in Needs attention queues its approved spec again.
-      await plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id });
+      // Back to Ready and Add To Factory Queue queue the same approved spec again.
+      await back(task.id);
+      await enqueue(task.id);
       expect(await statusOf(task.id)).toBe("factory-queued");
     }
     expect((await item(task.id))?.attempts).toBe(2);
@@ -746,33 +694,31 @@ describe("Factory tick", () => {
     expect((await item(cancelled.id))?.note).toBe("The build was cancelled.");
   });
 
-  it("stops when a person moves the task out, turns the Factory off or closes the project (SEC-2.3.7)", async () => {
+  it("stops when a person moves the task Back to Ready, turns the Factory off or closes the project (SEC-2.3.7)", async () => {
     const context = await building({ everyMinutes: 1 });
-    const { plugins, builds, started, queue, tick, finish, statusOf, item, wait, factory } =
+    const { plugins, builds, started, queue, tick, finish, statusOf, item, wait, factory, back } =
       context;
     const moved = await queue("Inbox alerts");
     const second = await queue("Desktop alerts");
     await tick();
-    const card = taskNamed(await plugins.invoke("tasks", "list", identity), "Inbox alerts");
-    await plugins.invoke("tasks", "place", {
-      ...identity,
-      id: card.id,
-      revision: card.revision,
-      status: "backlog",
-      index: 0,
-    });
     // A closed project gets no step at all.
     wait(2);
     await tick([]);
     expect(builds.cancel).not.toHaveBeenCalled();
-    await tick();
+    expect(started).toHaveLength(1);
+
+    // Back to Ready stops the build at once.
+    await back(moved.id);
     expect(builds.cancel).toHaveBeenCalledWith(started[0]?.workflowId);
-    expect(await statusOf(moved.id)).toBe("backlog");
-    expect(await item(moved.id)).toMatchObject({
-      note: "Stopped: the task was moved out of Building.",
-    });
-    // A build that completes after Stop moves nothing.
+    expect(await statusOf(moved.id)).toBe("ready");
+    const stopped = await item(moved.id);
+    expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
+    expect(stopped).not.toHaveProperty("approvedRevision");
+    expect(stopped?.building).toBeFalsy();
+    // A build that completes after Stop moves nothing; the next task starts.
     finish("completed");
+    await tick();
+    expect(await statusOf(moved.id)).toBe("ready");
     expect(started.map((entry) => entry.taskId)).toEqual([moved.id, second.id]);
 
     await plugins.invoke("factory", "setEnabled", {
@@ -783,11 +729,33 @@ describe("Factory tick", () => {
     expect(builds.cancel).toHaveBeenCalledWith(started[1]?.workflowId);
     expect(await item(second.id)).toMatchObject({ note: "Stopped: the Factory was turned off." });
     expect((await item(second.id))?.building).toBeUndefined();
-    await queue("Late task").catch(() => undefined);
+    // A person may still queue while it is off; nothing starts.
+    const late = await queue("Late task");
     wait(5);
     await tick();
     expect(started).toHaveLength(2);
     expect(await statusOf(second.id)).toBe("factory-building");
+    expect(await statusOf(late.id)).toBe("factory-queued");
+  });
+
+  it("stops a build whose task left Building some other way", async () => {
+    const { store, builds, started, queue, tick, item } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    store.run("UPDATE code60_project_tasks SET status = 'done' WHERE id = ?", task.id);
+    await tick();
+    expect(builds.cancel).toHaveBeenCalledWith(started[0]?.workflowId);
+    expect((await item(task.id))?.note).toBe("Stopped: the task was moved out of Building.");
+  });
+
+  it("stops the build and forgets the task's item when a person deletes the task", async () => {
+    const { plugins, builds, started, queue, tick, factory, tool } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    await plugins.invoke("tasks", "delete", { ...identity, id: task.id });
+    expect(builds.cancel).toHaveBeenCalledWith(started[0]?.workflowId);
+    expect((await factory()).items).toEqual([]);
+    await expect(tool("code60_read_spec", { specId: task.specId })).rejects.toThrow();
   });
 
   it("leaves a task queued while another workflow uses the checkout", async () => {
@@ -828,7 +796,7 @@ describe("Factory tick", () => {
     expect(await statusOf(task.id)).toBe("factory-queued");
   });
 
-  it("does nothing without workflows, without its plugin, or for a card with no spec", async () => {
+  it("does nothing without workflows, without its plugin, or for a task no person queued", async () => {
     const idle = host();
     await idle.turnOn();
     await expect(idle.plugins.factoryTick(["/repo"])).resolves.toBeUndefined();
@@ -974,14 +942,7 @@ describe("Factory delivery", () => {
   it("sends nothing more once a person stops it between the push and the pull request (SEC-2.3.7)", async () => {
     const moved = await built();
     await moved.tick();
-    const card = taskNamed(await moved.plugins.invoke("tasks", "list", identity), "Inbox alerts");
-    await moved.plugins.invoke("tasks", "place", {
-      ...identity,
-      id: card.id,
-      revision: card.revision,
-      status: "backlog",
-      index: 0,
-    });
+    await moved.back(moved.task.id);
     await moved.tick();
     expect(moved.builds.openPullRequest).not.toHaveBeenCalled();
 
@@ -1201,22 +1162,17 @@ describe("Factory review and repair", () => {
     expect(stopped).not.toHaveProperty("findings");
   });
 
-  it("stops the repair when a person moves the task out of In review (SEC-2.3.7)", async () => {
-    const { plugins, builds, started, tick, item, task } = await opened();
+  it("stops the repair when a person moves the task Back to Ready (SEC-2.3.7)", async () => {
+    const { builds, started, tick, item, task, back } = await opened();
     builds.review.mockResolvedValueOnce(CHANGES);
     await tick();
     await tick();
-    const card = taskNamed(await plugins.invoke("tasks", "list", identity), "Inbox alerts");
-    await plugins.invoke("tasks", "place", {
-      ...identity,
-      id: card.id,
-      revision: card.revision,
-      status: "backlog",
-      index: 0,
-    });
-    await tick();
+    await back(task.id);
     expect(builds.cancel).toHaveBeenCalledWith(started[1]?.workflowId);
-    expect((await item(task.id))?.note).toBe("Stopped: the task was moved out of In review.");
+    await tick();
+    const stopped = await item(task.id);
+    expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
+    expect(stopped).not.toHaveProperty("stage");
     await tick();
     expect(builds.push).toHaveBeenCalledOnce();
   });
@@ -1312,20 +1268,7 @@ describe("Factory merge and build", () => {
     context.finish("completed");
     for (let step = 0; step < 3; step++) await context.tick();
     expect(await context.item(task.id)).toMatchObject({ stage: "merge", approvedCommit: COMMIT });
-    const place = async (status: string) => {
-      const card = taskNamed(
-        await context.plugins.invoke("tasks", "list", identity),
-        "Inbox alerts",
-      );
-      await context.plugins.invoke("tasks", "place", {
-        ...identity,
-        id: card.id,
-        revision: card.revision,
-        status,
-        index: 0,
-      });
-    };
-    return { ...context, task, place };
+    return { ...context, task };
   };
   const merge = { kind: "merge", commit: COMMIT, number: 12, at: expect.any(String) };
 
@@ -1560,12 +1503,12 @@ describe("Factory merge and build", () => {
 
   it("sends nothing once a person stops it before the merge (SEC-2.3.7)", async () => {
     const moved = await approved();
-    await moved.place("backlog");
+    await moved.back(moved.task.id);
     await moved.tick();
     expect(moved.builds.pull).not.toHaveBeenCalled();
     expect(moved.builds.merge).not.toHaveBeenCalled();
     const stopped = await moved.item(moved.task.id);
-    expect(stopped?.note).toBe("Stopped: the task was moved out of In review.");
+    expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
     expect(stopped).not.toHaveProperty("stage");
 
     const off = await approved();
@@ -1641,13 +1584,13 @@ describe("Factory merge and build", () => {
       );
     });
 
-    it("stops following when a person moves the task out of Deploying (SEC-2.3.7)", async () => {
-      const { builds, tick, item, place, task } = await merged();
-      await place("backlog");
+    it("stops following when a person moves the task Back to Ready (SEC-2.3.7)", async () => {
+      const { builds, tick, item, back, task } = await merged();
+      await back(task.id);
       await tick();
       expect(builds.checks).not.toHaveBeenCalled();
       const stopped = await item(task.id);
-      expect(stopped?.note).toBe("Stopped: the task was moved out of Deploying.");
+      expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
       expect(stopped).not.toHaveProperty("stage");
     });
   });
@@ -1679,14 +1622,14 @@ describe("every project's Factory", () => {
     const list = () => factory.plugins.invoke("factory", "listAll", { databaseEpoch: 1 });
     expect(await list()).toEqual({ factories: [] });
     await factory.turnOn();
-    const task = await factory.addTask("Inbox");
-    await factory.plugins.invoke("factory", "startSpec", { ...identity, taskId: task.id });
+    const task = await readyTask(factory, "Inbox");
+    await factory.enqueue(task.id);
     // A Factory saved for a folder that is no longer a known project is left out.
     factory.store.run(
       "INSERT INTO code60_factory (project_path, enabled, revision, updated_at) VALUES ('/gone', 1, 1, 'x')",
     );
     expect(await list()).toEqual({
-      factories: [{ projectId: identity.projectId, enabled: true, counts: [1, 0, 0, 0, 0, 0] }],
+      factories: [{ projectId: identity.projectId, enabled: true, counts: [1, 0, 0, 0, 0] }],
     });
     await factory.plugins.invoke("factory", "setEnabled", {
       ...identity,

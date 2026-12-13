@@ -1,51 +1,79 @@
 import { IconButton, Tag, Tile } from "@carbon/react";
 import { useEffect, useState } from "react";
-import type { AllFactories, Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import type { AllFactories, FactorySettings, Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
 import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
+import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
 import { FactoryHelp } from "./factory-help.js";
 import { type FactoryCard, factoryCandidates, factoryCards } from "./factory-model.js";
-import { type FactoryRead, FactorySettingsDialog } from "./factory-settings-dialog.js";
+import type { FactoryRead } from "./factory-settings.js";
 import { FactoryWizard } from "./factory-wizard.js";
 
-/** One project's Factory: its icon and name, its state, and a gear that opens its settings. */
+/**
+ * One project's Factory: its icon and name, a green check while it is on, tasks that need
+ * attention, and a gear that opens its settings. Clicking the card, or its name, opens the
+ * Factory's detail page.
+ */
 export function FactoryCardView({
   card,
+  onOpen,
   onSettings,
 }: {
   card: FactoryCard;
+  onOpen(card: FactoryCard): void;
   onSettings(card: FactoryCard): void;
 }) {
   return (
     <li>
-      <Tile className="factory-card">
+      {/* The name is the card's keyboard stop; a click anywhere else on the card does the same. */}
+      <Tile className="factory-card" onClick={() => onOpen(card)}>
+        {card.enabled && (
+          <Icon
+            name="checkmark"
+            className="factory-card-on"
+            width="20"
+            height="20"
+            role="img"
+            aria-hidden={false}
+            aria-label="Factory on"
+          />
+        )}
         <div className="factory-card-settings">
           <IconButton
             kind="ghost"
             size="md"
             align="left"
             label={`${card.name} settings`}
-            onClick={() => onSettings(card)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSettings(card);
+            }}
           >
             <Icon name="settings" />
           </IconButton>
         </div>
         <Icon name="industry" className="factory-card-icon" width="64" height="64" />
         <h2 className="factory-card-name" title={card.path}>
-          {card.name}
+          <button
+            type="button"
+            className="factory-card-open"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(card);
+            }}
+          >
+            {card.name}
+          </button>
         </h2>
-        <div className="factory-card-state">
-          <Tag type={card.enabled ? "green" : "gray"} size="sm">
-            {card.enabled ? "On" : "Off"}
-          </Tag>
-          {card.attention > 0 && (
+        {card.attention > 0 && (
+          <div className="factory-card-state">
             <Tag type="red" size="sm">
               {card.attention} Needs attention
             </Tag>
-          )}
-        </div>
+          </div>
+        )}
       </Tile>
     </li>
   );
@@ -56,26 +84,38 @@ type Overview =
   | { state: "failed"; error: string }
   | { state: "ready"; value: AllFactories };
 
-type Dialog =
-  | { kind: "settings"; card: FactoryCard; read: FactoryRead; error?: string }
-  | { kind: "new"; error?: string };
+type Dialog = { kind: "new"; error?: string };
+
+/** The Factory whose detail page is open, on which tab, and why its last save failed. */
+interface Detail {
+  cardId: string;
+  tab: FactoryDetailTab;
+  error?: string;
+}
 
 /**
- * Factory (KB-ARCH-019): a card for every project's Factory, each with a gear that opens its
- * settings, New Factory to set one up for another project, and Help last.
+ * Factory (KB-ARCH-019): a card for every project's Factory, New Factory to set one up for another
+ * project, and Help last. A card opens that Factory's detail page; its gear opens the page's
+ * Settings tab.
  */
 export function FactoryPage({
   api,
   snapshot,
   onOpenProject,
+  onOpenSpec,
 }: {
   api: FactoryApi;
   /** The app snapshot, with the project this window shows. */
   snapshot: Snapshot & { projectId: string | null };
   onOpenProject(): void;
+  /** Opens a spec of the project on the Specs page; absent while the Specs plugin is off. */
+  onOpenSpec?: ((projectId: string, specId: string) => void) | undefined;
 }) {
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
   const [dialog, setDialog] = useState<Dialog>();
+  const [detail, setDetail] = useState<Detail>();
+  const [factoryRead, setFactoryRead] = useState<FactoryRead>({ state: "loading" });
+  const [tasksRead, setTasksRead] = useState<FactoryTasksRead>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   // A change on this page raises it, so the cards read every Factory again.
   const [changes, setChanges] = useState(0);
@@ -117,48 +157,66 @@ export function FactoryPage({
     setDialog(undefined);
     setChanges((count) => count + 1);
   };
-  const openSettings = (card: FactoryCard) => {
-    const target = identity(card.id);
-    if (!target) return;
-    setDialog({ kind: "settings", card, read: { state: "loading" } });
-    // Only the dialog that asked takes the answer: another card may be open by then.
-    const answer = (read: FactoryRead) =>
-      setDialog((current) =>
-        current?.kind === "settings" && current.card.id === card.id
-          ? { ...current, read }
-          : current,
-      );
-    api.get(target).then(
-      (factory) => answer({ state: "ready", factory }),
+  const open = (card: FactoryCard, tab: FactoryDetailTab = "specs") =>
+    setDetail({ cardId: card.id, tab });
+  const openCard = detail && cards.find((card) => card.id === detail.cardId);
+  const detailTarget = openCard ? identity(openCard.id) : undefined;
+  // The open Factory and its tasks, read again whenever the Factory or a task changes.
+  const detailKey = detailTarget && `${detailTarget.projectId}:${listKey}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: detailKey names every input of the read.
+  useEffect(() => {
+    if (!detailTarget) return;
+    let live = true;
+    setFactoryRead((current) => (current.state === "ready" ? current : { state: "loading" }));
+    setTasksRead((current) => (current.state === "ready" ? current : { state: "loading" }));
+    api.get(detailTarget).then(
+      (factory) => live && setFactoryRead({ state: "ready", factory }),
       (cause: unknown) =>
-        answer({ state: "failed", error: fail("Could not read the Factory.", cause) }),
+        live &&
+        setFactoryRead({ state: "failed", error: fail("Could not read the Factory.", cause) }),
     );
+    api.tasks(detailTarget).then(
+      (board) => live && setTasksRead({ state: "ready", tasks: board.tasks }),
+      (cause: unknown) =>
+        live &&
+        setTasksRead({
+          state: "failed",
+          error: fail("Could not read the project's tasks.", cause),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [detailKey]);
+  const back = () => {
+    setDetail(undefined);
+    setFactoryRead({ state: "loading" });
+    setTasksRead({ state: "loading" });
   };
   const save = (settings: FactorySettings, enabled: boolean) => {
-    if (dialog?.kind !== "settings" || dialog.read.state !== "ready") return;
-    const target = identity(dialog.card.id);
-    if (!target) return;
-    const read = dialog.read.factory;
-    const keep = (factory: Factory) =>
-      setDialog((current) =>
-        current?.kind === "settings" ? { ...current, read: { state: "ready", factory } } : current,
-      );
+    if (!detailTarget || factoryRead.state !== "ready") return;
+    const target = detailTarget;
+    const read = factoryRead.factory;
     const failed = (error: string) =>
-      setDialog((current) => (current?.kind === "settings" ? { ...current, error } : current));
+      setDetail((current) => (current ? { ...current, error } : current));
+    setDetail((current) => (current ? { cardId: current.cardId, tab: current.tab } : current));
     setBusy(true);
     return api
       .saveSettings({ ...target, settings, revision: read.revision })
       .then(
         async (saved) => {
-          if (saved.enabled === enabled) return done();
           // The settings stay in the database even if the switch fails, so a retry starts from them.
-          keep(saved);
-          try {
-            await api.setEnabled({ ...target, enabled, revision: saved.revision });
-            done();
-          } catch (cause) {
-            failed(fail(`Could not turn the Factory ${enabled ? "on" : "off"}.`, cause));
-          }
+          setFactoryRead({ state: "ready", factory: saved });
+          if (saved.enabled !== enabled)
+            try {
+              setFactoryRead({
+                state: "ready",
+                factory: await api.setEnabled({ ...target, enabled, revision: saved.revision }),
+              });
+            } catch (cause) {
+              failed(fail(`Could not turn the Factory ${enabled ? "on" : "off"}.`, cause));
+            }
+          setChanges((count) => count + 1);
         },
         (cause: unknown) => failed(fail("Could not save the settings.", cause)),
       )
@@ -197,6 +255,22 @@ export function FactoryPage({
         </div>
       </main>
     );
+  if (openCard)
+    return (
+      <FactoryDetail
+        card={openCard}
+        open={loadedProjects(snapshot).some((project) => project.knownId === openCard.id)}
+        factory={factoryRead}
+        tasks={tasksRead}
+        tab={detail?.tab ?? "specs"}
+        busy={busy}
+        error={detail?.error}
+        onTab={(tab) => setDetail((current) => (current ? { ...current, tab } : current))}
+        onBack={back}
+        onSave={save}
+        onOpenSpec={onOpenSpec && ((specId) => onOpenSpec(openCard.id, specId))}
+      />
+    );
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
@@ -217,22 +291,17 @@ export function FactoryPage({
         {cards.length > 0 && (
           <ul className="factory-grid" aria-label="Factories">
             {cards.map((card) => (
-              <FactoryCardView key={card.id} card={card} onSettings={openSettings} />
+              <FactoryCardView
+                key={card.id}
+                card={card}
+                onOpen={open}
+                onSettings={(target) => open(target, "settings")}
+              />
             ))}
           </ul>
         )}
         <FactoryHelp />
       </div>
-      {dialog?.kind === "settings" && (
-        <FactorySettingsDialog
-          name={dialog.card.name}
-          read={dialog.read}
-          busy={busy}
-          error={dialog.error}
-          onSave={save}
-          onClose={() => setDialog(undefined)}
-        />
-      )}
       {dialog?.kind === "new" && (
         <FactoryWizard
           candidates={factoryCandidates(projects, all)}

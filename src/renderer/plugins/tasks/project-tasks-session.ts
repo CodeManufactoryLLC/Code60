@@ -3,34 +3,35 @@ import {
   type AllProjectTasksRequest,
   type ApplicationClient,
   type DeleteProjectTask,
-  type PlaceProjectTask,
-  PROJECT_TASK_COLUMNS,
+  type MoveProjectTask,
   type ProjectTask,
   type ProjectTaskBoard,
   type ProjectTaskIdentity,
-  type ProjectTaskStatus,
+  type ProjectTaskMove,
+  projectTaskStatusName,
+  QUEUE_STATUS,
+  type ReorderProjectTask,
   type SaveProjectTask,
 } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import {
-  columnIndex,
-  columnName,
-  columnTasks,
+  groupIndex,
   optimisticPlace,
   placeAnnouncement,
+  queuedTasks,
   samePlace,
   type TaskDraft,
   taskSaveRequest,
-  tasksByStatus,
 } from "./project-tasks-model.js";
 
-/** The Project Tasks plugin's methods, as the page calls them. Each returns the board. */
+/** The Project Tasks plugin's methods, as the page calls them. Each returns the project's tasks. */
 export interface ProjectTasksApi {
   projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
-  /** Boards of every known project with tasks; does not return one project's board. */
+  /** Tasks of every known project with tasks; does not return one project's tasks. */
   allProjectTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
   saveProjectTask(request: SaveProjectTask): Promise<ProjectTaskBoard>;
-  placeProjectTask(request: PlaceProjectTask): Promise<ProjectTaskBoard>;
+  moveProjectTask(request: MoveProjectTask): Promise<ProjectTaskBoard>;
+  reorderProjectTask(request: ReorderProjectTask): Promise<ProjectTaskBoard>;
   /** Asks for confirmation; null when declined. */
   deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTaskBoard | null>;
 }
@@ -45,7 +46,8 @@ export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): 
       projectTasks: (request) => client.pluginCall("tasks", "list", request),
       allProjectTasks: (request) => client.pluginCall("tasks", "listAll", request),
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
-      placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
+      moveProjectTask: (request) => client.pluginCall("tasks", "move", request),
+      reorderProjectTask: (request) => client.pluginCall("tasks", "reorder", request),
       deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
     };
     adapters.set(client, api);
@@ -65,8 +67,6 @@ const identityKey = (identity: ProjectTaskIdentity) =>
  */
 export class ProjectTasksSession {
   tasks: ProjectTask[] = [];
-  /** Columns only the project's Factory fills; empty when it is off. */
-  locked: readonly ProjectTaskStatus[] = [];
   loaded = false;
   busy = false;
   error = "";
@@ -92,7 +92,6 @@ export class ProjectTasksSession {
     this.key = key;
     this.generation++;
     this.tasks = [];
-    this.locked = [];
     this.loaded = false;
     this.busy = false;
     this.error = "";
@@ -117,8 +116,8 @@ export class ProjectTasksSession {
   }
 
   /**
-   * Shows a project whose board the page already read with every project's tasks, so a task
-   * of any project can be changed at once. Leaves the board alone while a write is pending.
+   * Shows a project whose tasks the page already read with every project's tasks, so a task
+   * of any project can be changed at once. Leaves them alone while a write is pending.
    */
   adopt(identity: ProjectTaskIdentity, board: ProjectTaskBoard): void {
     this.show(identity);
@@ -135,52 +134,45 @@ export class ProjectTasksSession {
     );
   }
 
+  /** Back to Ready or Mark done. Resolves true when the move was saved. */
+  move(identity: ProjectTaskIdentity, task: ProjectTask, to: ProjectTaskMove): Promise<boolean> {
+    const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
+    return this.mutate(identity, "Could not move task.", () =>
+      this.api.moveProjectTask({ ...identity, id: live.id, revision: live.revision, to }),
+    );
+  }
+
   /**
-   * Puts a task at `index` of the `status` column. Resolves false without a request when the
-   * task would stay where it is, while another write is pending, or when the save fails.
+   * Puts a queued task at `index` of the Factory's queue. Resolves false without a request when
+   * the task would stay where it is, while another write is pending, or when the save fails.
    */
-  async place(
-    identity: ProjectTaskIdentity,
-    task: ProjectTask,
-    status: ProjectTaskStatus,
-    index: number,
-  ): Promise<boolean> {
+  async reorder(identity: ProjectTaskIdentity, task: ProjectTask, index: number): Promise<boolean> {
     const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
     if (
       this.busy ||
       identityKey(identity) !== this.key ||
-      samePlace(
-        columnTasks(tasksByStatus(this.tasks, PROJECT_TASK_COLUMNS), live.status),
-        live,
-        status,
-        index,
-      )
+      live.status !== QUEUE_STATUS ||
+      samePlace(queuedTasks(this.tasks), live, index)
     )
       return false;
     const previous = this.board();
-    this.tasks = optimisticPlace(previous.tasks, PROJECT_TASK_COLUMNS, live.id, status, index);
+    this.tasks = optimisticPlace(previous.tasks, live.id, QUEUE_STATUS, index);
     const placed = await this.mutate(
       identity,
       "Could not move task.",
       () =>
-        this.api.placeProjectTask({
-          ...identity,
-          id: live.id,
-          status,
-          revision: live.revision,
-          index,
-        }),
+        this.api.reorderProjectTask({ ...identity, id: live.id, revision: live.revision, index }),
       previous,
     );
     if (placed) {
-      const column = columnTasks(tasksByStatus(this.tasks, PROJECT_TASK_COLUMNS), status);
-      const position = columnIndex(column, live);
+      const queue = queuedTasks(this.tasks);
+      const position = groupIndex(queue, live);
       if (position >= 0) {
         this.announcement = placeAnnouncement(
           live,
           position,
-          column.length,
-          columnName(PROJECT_TASK_COLUMNS, status),
+          queue.length,
+          projectTaskStatusName(QUEUE_STATUS),
         );
         this.publish();
       }
@@ -205,8 +197,8 @@ export class ProjectTasksSession {
   }
 
   /**
-   * Runs an action of another plugin on a task, such as the Factory's Write spec, then reads
-   * the board again. Resolves true when the action succeeded.
+   * Runs an action of another plugin on a task, such as the Factory's queue, then reads the
+   * project's tasks again. Resolves true when the action succeeded.
    */
   async act(
     identity: ProjectTaskIdentity,
@@ -220,15 +212,11 @@ export class ProjectTasksSession {
   }
 
   private board(): ProjectTaskBoard {
-    return {
-      tasks: this.tasks,
-      ...(this.locked.length ? { locked: [...this.locked] } : {}),
-    };
+    return { tasks: this.tasks };
   }
 
   private apply(board: ProjectTaskBoard): void {
     this.tasks = board.tasks;
-    this.locked = board.locked ?? [];
   }
 
   private async mutate(

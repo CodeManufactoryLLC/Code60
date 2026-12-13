@@ -118,16 +118,18 @@ describe("HostPlugins", () => {
     } = await plugins.invoke("tasks", "save", { ...identity, name: "Write docs" });
     expect(task).toMatchObject({
       name: "Write docs",
-      description: "",
-      status: "backlog",
+      specId: expect.any(String),
+      status: "spec",
       tags: [],
       revision: 1,
     });
-    expect(plugins.revisions()).toEqual({ tasks: 1 });
-    // Once when the saved switches are read, once for the write.
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(task).not.toHaveProperty("description");
+    // A new task makes its spec too, so both plugins publish.
+    expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
+    // Once when the saved switches are read, then for each notice of the write.
+    expect(changed).toHaveBeenCalledTimes(3);
     expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [task] });
-    expect(plugins.revisions()).toEqual({ tasks: 1 });
+    expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
   });
 
   it("refuses unknown methods, invalid input and results that break the method's schema", async () => {
@@ -136,11 +138,13 @@ describe("HostPlugins", () => {
       plugins.call({ plugin: "tasks", method: "rename", input: identity }),
     ).rejects.toThrow("Unknown method");
     await expect(
-      plugins.invoke("tasks", "save", { ...identity, status: "backlog" }),
+      plugins.invoke("tasks", "save", { ...identity, status: "spec" }),
     ).rejects.toThrow();
     // A row the result schema rejects never leaves the backend.
     store.run(
-      "INSERT INTO code60_project_tasks VALUES (?, '/repo', '', '', 'backlog', '[]', 0, 1, 'a', 'a')",
+      "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
+        "VALUES (?, '/repo', ?, '', '', 'backlog', '[]', 0, 1, 'a', 'a')",
+      randomUUID(),
       randomUUID(),
     );
     await expect(plugins.invoke("tasks", "list", identity)).rejects.toThrow();
@@ -155,9 +159,11 @@ describe("HostPlugins", () => {
     });
     const add = (path: string, name: string, updatedAt: string) =>
       store.run(
-        "INSERT INTO code60_project_tasks VALUES (?, ?, ?, '', 'backlog', '[]', 0, 1, ?, ?)",
+        "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
+          "VALUES (?, ?, ?, ?, '', 'spec', '[]', 0, 1, ?, ?)",
         randomUUID(),
         path,
+        randomUUID(),
         name,
         updatedAt,
         updatedAt,
@@ -192,21 +198,38 @@ describe("HostPlugins", () => {
     expect(capped.omitted).toBe(2);
   });
 
-  it("starts every new task in Backlog and changes its column only by a move", async () => {
-    const { plugins } = host();
-    const created = await plugins.invoke("tasks", "save", { ...identity, name: "Check" });
+  it("starts every new task in Spec and changes its status only by a move", async () => {
+    const { plugins, store } = host();
+    const created = await plugins.invoke("tasks", "save", {
+      ...identity,
+      name: "Check",
+      description: "Check the docs build.",
+    });
     const task = created.tasks[0];
     if (!task) throw new Error("Task was not created");
-    expect(task).toMatchObject({ status: "backlog", position: 0 });
-    const placed = await plugins.invoke("tasks", "place", {
+    expect(task).toMatchObject({ status: "spec", position: 0 });
+    // The description became the intent of the task's spec.
+    expect(await plugins.invoke("specs", "get", { ...identity, id: task.specId })).toMatchObject({
+      title: "Check",
+      intent: "Check the docs build.",
+    });
+    // A task whose spec waits for approval cannot be marked done.
+    await expect(
+      plugins.invoke("tasks", "move", { ...identity, id: task.id, revision: 1, to: "done" }),
+    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
+    store.run(
+      "UPDATE code60_project_tasks SET status = 'ready', revision = 2 WHERE id = ?",
+      task.id,
+    );
+    const moved = await plugins.invoke("tasks", "move", {
       ...identity,
       id: task.id,
-      revision: task.revision,
-      status: "done",
-      index: 0,
+      revision: 2,
+      to: "done",
     });
-    const done = placed.tasks[0];
+    const done = moved.tasks[0];
     if (!done) throw new Error("Task was not moved");
+    expect(done.status).toBe("done");
     const edited = await plugins.invoke("tasks", "save", {
       ...identity,
       id: done.id,
@@ -215,14 +238,71 @@ describe("HostPlugins", () => {
       tags: ["ui"],
     });
     expect(edited.tasks).toMatchObject([{ name: "Checked", status: "done", tags: ["ui"] }]);
-    // Columns are fixed: there is no method that changes one, and a save cannot pick a column.
-    for (const method of ["saveColumn", "placeColumn", "deleteColumn"])
+    // Renaming the task renames its spec.
+    expect((await plugins.invoke("specs", "get", { ...identity, id: task.specId })).title).toBe(
+      "Checked",
+    );
+    // Statuses are fixed: no method sets one, and a save cannot pick one.
+    for (const method of ["saveColumn", "placeColumn", "deleteColumn", "place"])
       await expect(
         plugins.call({ plugin: "tasks", method, input: { ...identity, name: "Review" } }),
       ).rejects.toThrow();
     await expect(
       plugins.invoke("tasks", "save", { ...identity, name: "Elsewhere", status: "done" } as never),
     ).rejects.toThrow();
+    await expect(
+      plugins.invoke("tasks", "move", {
+        ...identity,
+        id: task.id,
+        revision: 4,
+        to: "factory-building",
+      } as never),
+    ).rejects.toThrow();
+  });
+
+  it("follows manual runs on each Factory tick while Project Tasks is on", async () => {
+    const { plugins, store } = host({}, memorySwitches({ factory: false }));
+    const {
+      tasks: [task],
+    } = await plugins.invoke("tasks", "save", { ...identity, name: "Run me" });
+    if (!task) throw new Error("Task was not created");
+    const workflowId = randomUUID();
+    const spec = await plugins.invoke("specs", "get", { ...identity, id: task.specId });
+    store.run(
+      "UPDATE code60_specs SET content = ? WHERE id = ?",
+      JSON.stringify({
+        intent: spec.intent,
+        requirements: spec.requirements,
+        design: spec.design,
+        plan: spec.plan,
+        steps: spec.steps,
+        run: { workflowId, revision: 1, startedAt: "2026-12-05T00:00:00.000Z" },
+      }),
+      spec.id,
+    );
+    store.run("UPDATE code60_project_tasks SET status = 'running' WHERE id = ?", task.id);
+    const state = vi.fn(async () => "completed" as const);
+    // Without the gateway's workflows there is nothing to follow.
+    await plugins.factoryTick(["/repo"], 1);
+    expect((await plugins.invoke("tasks", "list", identity)).tasks[0]?.status).toBe("running");
+    plugins.attachFactoryBuilds({ state } as never);
+    await plugins.factoryTick(["/repo"], 1);
+    expect(state).toHaveBeenCalledWith(workflowId);
+    expect((await plugins.invoke("tasks", "list", identity)).tasks[0]?.status).toBe("done");
+  });
+
+  it("skips manual runs while Project Tasks is off", async () => {
+    const { plugins, store } = host({}, memorySwitches({ tasks: false, factory: false }));
+    const state = vi.fn(async () => "completed" as const);
+    plugins.attachFactoryBuilds({ state } as never);
+    store.run(
+      "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
+        "VALUES (?, '/repo', ?, 'Run', '', 'running', '[]', 0, 1, 'a', 'a')",
+      randomUUID(),
+      randomUUID(),
+    );
+    await plugins.factoryTick(["/repo"], 1);
+    expect(state).not.toHaveBeenCalled();
   });
 
   it("returns null without publishing when a deletion is declined", async () => {
@@ -245,7 +325,7 @@ describe("HostPlugins", () => {
       tasks: false,
       openspec: true,
       specs: true,
-      factory: false,
+      factory: true,
     });
     await plugins.setEnabled({ plugin: "tasks", enabled: true });
     expect(switches.current).toEqual({ tasks: true });
@@ -264,7 +344,7 @@ describe("HostPlugins", () => {
       tasks: false,
       openspec: true,
       specs: true,
-      factory: false,
+      factory: true,
     });
     expect(switches.write).toHaveBeenCalledTimes(2);
   });
@@ -274,7 +354,7 @@ describe("HostPlugins", () => {
     switches.read.mockRejectedValueOnce(new Error("unreadable"));
     const { plugins } = host({}, switches);
     expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    expect(plugins.states()).toEqual({ factory: false, tasks: true, openspec: true, specs: true });
+    expect(plugins.states()).toEqual({ factory: true, tasks: true, openspec: true, specs: true });
   });
 });
 

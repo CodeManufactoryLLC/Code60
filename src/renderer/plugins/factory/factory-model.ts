@@ -1,9 +1,10 @@
 import {
   type AllFactories,
-  FACTORY_COLUMNS,
   FACTORY_LIMITS,
+  FACTORY_STATUSES,
   type Factory,
   type FactorySettings,
+  type ProjectTask,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
 
@@ -121,6 +122,130 @@ export function factoryNotes(factory: Factory): { taskId: string; name: string; 
   );
 }
 
+/** A spec in one of the Factory's stages, as the Factory detail page lists it. */
+interface FactoryStageSpec {
+  taskId: string;
+  specId: string;
+  name: string;
+  /** Why the task is where it is, in the Factory's words. */
+  note?: string | undefined;
+  /** The pull request the Factory opened for it. */
+  pull?: number | undefined;
+}
+
+/** One stage of a Factory and the specs in it, in the order the page lists them. */
+export interface FactoryStage {
+  id: "drafting" | (typeof FACTORY_STATUSES)[number]["id"] | "done";
+  name: string;
+  specs: FactoryStageSpec[];
+}
+
+/** What a spec in progress waits for, when the Factory has no note of its own on it. */
+const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
+  spec: "Its steps are still being written or approved.",
+  ready: "Every step is approved. Add it to the Factory queue from its spec.",
+};
+
+/**
+ * The Factory's stages in pipeline order: Drafting Spec (specs still being written, and approved
+ * specs not yet queued), Queued to Needs attention, then Done. Each holds the specs of its tasks
+ * in queue order. Done holds only tasks the Factory itself handled, not ones a person ran by hand
+ * or marked done.
+ */
+export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): FactoryStage[] {
+  const items = new Map(factory.items.map((item) => [item.taskId, item]));
+  const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
+    {
+      id: "drafting",
+      name: "Drafting Spec",
+      holds: (task) => task.status === "spec" || task.status === "ready",
+    },
+    ...FACTORY_STATUSES.map(({ id, name }) => ({
+      id,
+      name,
+      holds: (task: ProjectTask) => task.status === id,
+    })),
+    { id: "done", name: "Done", holds: (task) => task.status === "done" && items.has(task.id) },
+  ];
+  // Within Drafting Spec, approved specs come first: they are the next ones to queue.
+  const rank = (task: ProjectTask) => (task.status === "ready" ? 0 : 1);
+  return stages.map(({ id, name, holds }) => ({
+    id,
+    name,
+    specs: tasks
+      .filter(holds)
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) || a.position - b.position || a.createdAt.localeCompare(b.createdAt),
+      )
+      .map((task) => {
+        const item = items.get(task.id);
+        return {
+          taskId: task.id,
+          specId: task.specId,
+          name: task.name,
+          note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
+          pull: item?.pull,
+        };
+      }),
+  }));
+}
+
+/**
+ * When the Factory next pulls the first queued task, as the backend decides it: only while it is
+ * on and its project is open, never while a build or its review runs, and not before the person's
+ * minutes between builds have passed since the last one started. Otherwise at its next check.
+ */
+export type FactoryNextPull =
+  | { kind: "off" }
+  | { kind: "closed" }
+  | { kind: "busy" }
+  | { kind: "due"; queued: number }
+  | { kind: "at"; at: number; queued: number };
+
+export function factoryNextPull(
+  factory: Factory,
+  tasks: readonly ProjectTask[],
+  open: boolean,
+): FactoryNextPull {
+  if (!factory.enabled) return { kind: "off" };
+  if (!open) return { kind: "closed" };
+  if (
+    factory.items.some(
+      (item) => item.building || item.stage === "review" || item.stage === "repair",
+    )
+  )
+    return { kind: "busy" };
+  const queued = tasks.filter((task) => task.status === "factory-queued").length;
+  const last = factory.lastStartedAt ? Date.parse(factory.lastStartedAt) : Number.NaN;
+  return Number.isNaN(last)
+    ? { kind: "due", queued }
+    : { kind: "at", at: last + factory.settings.everyMinutes * 60_000, queued };
+}
+
+/** A countdown as h:mm:ss, or m:ss under an hour; never below 0:00. */
+export function countdown(milliseconds: number): string {
+  const total = Math.max(0, Math.ceil(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
+
+/** The line the detail page shows for the next pull at `now`. */
+export function nextPullText(next: FactoryNextPull, now: number): string {
+  if (next.kind === "off") return "The Factory is off, so it pulls nothing from its queue.";
+  if (next.kind === "closed") return "Open this project for the Factory to pull from its queue.";
+  if (next.kind === "busy")
+    return "The next pull waits until the current build and its review finish.";
+  const empty = next.queued === 0 ? " Nothing is queued yet." : "";
+  if (next.kind === "due" || next.at <= now)
+    return `Next pull: at the Factory's next check.${empty}`;
+  return `Next pull in ${countdown(next.at - now)}.${empty}`;
+}
+
 /** One project's Factory, as its card on the page shows it. */
 export interface FactoryCard {
   /** The project's stored ID. */
@@ -132,7 +257,7 @@ export interface FactoryCard {
   attention: number;
 }
 
-const ATTENTION = FACTORY_COLUMNS.findIndex((column) => column.id === "factory-attention");
+const ATTENTION = FACTORY_STATUSES.findIndex((entry) => entry.id === "factory-attention");
 
 /** A card for every known project with a saved Factory, by project name. */
 export function factoryCards(
@@ -168,7 +293,7 @@ export function factoryCandidates(
     .sort((a, b) => projectLabel(a.path).localeCompare(projectLabel(b.path)));
 }
 
-/** The settings groups, in the order the settings dialog and the New Factory wizard show them. */
+/** The settings groups, in the order the Factory detail page and the New Factory wizard show them. */
 export const SETTINGS_GROUPS = ["build", "review", "merge"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { FACTORY_METHODS } from "../src/bridge/index.js";
+import { FACTORY_METHODS, PROJECT_TASK_MOVES } from "../src/bridge/index.js";
 import {
   FACTORY_BRANCH_PREFIX,
   FACTORY_DEFAULT_SETTINGS,
@@ -41,8 +41,9 @@ describe("Project Factory rules", () => {
       );
   });
 
-  it("is off by default and has no agent tool (SEC-2.3.1)", () => {
-    expect(FACTORY_PLUGIN.defaultEnabled).toBe(false);
+  it("shows its page by default and has no agent tool (SEC-2.3.1)", () => {
+    // Only the page is on by default; each project's Factory starts off (factory host tests).
+    expect(FACTORY_PLUGIN.defaultEnabled).toBe(true);
     expect(FACTORY_PLUGIN.capability.agentAccess).toBe("human-only");
     const agentTools = Object.entries(TOOL_CAPABILITIES).filter(
       ([name, capability]) => name.includes("factory") || capability === "factory",
@@ -54,7 +55,7 @@ describe("Project Factory rules", () => {
       "listAll",
       "setEnabled",
       "saveSettings",
-      "startSpec",
+      "queue",
     ]);
   });
 
@@ -174,6 +175,13 @@ describe("Project Factory rules", () => {
       "src/generator/client.ts",
     ])
       expect(factoryProtectedPath(path, saved)).toBeUndefined();
+  });
+
+  it("lets a person queue a task, and move one only back to Ready or to Done (SEC-2.3.2)", () => {
+    // Only Add To Factory Queue reaches Queued; no move sends a task into a Factory status.
+    expect(Object.keys(PROJECT_TASK_MOVES)).toEqual(["ready", "done"]);
+    expect(PROJECT_TASK_MOVES.done).not.toContain("factory-queued");
+    expect(PROJECT_TASK_MOVES.done).not.toContain("factory-building");
   });
 
   it("gives chats no spec tool that approves a step or queues a task (SEC-2.3.2)", () => {

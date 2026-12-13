@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Factory, FactorySettings } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, Modal, Switch } from "../../kit.js";
+import { Switch } from "../../kit.js";
 import { FactoryFields, PermissionWarning } from "./factory-fields.js";
 import {
   draftSettings,
@@ -11,7 +11,8 @@ import {
   settingsDraft,
 } from "./factory-model.js";
 
-const FORM_ID = "factory-settings-form";
+/** The settings form, so a Save button outside it can submit it. */
+export const FACTORY_SETTINGS_FORM_ID = "factory-settings-form";
 
 export type FactoryRead =
   | { state: "loading" }
@@ -50,7 +51,7 @@ export function FactorySettingsForm({
         </section>
       )}
       <form
-        id={FORM_ID}
+        id={FACTORY_SETTINGS_FORM_ID}
         className="factory-settings"
         aria-label="Factory settings"
         // The fields show Carbon's messages, so the form turns off the browser's own number check.
@@ -83,54 +84,5 @@ export function FactorySettingsForm({
         ))}
       </form>
     </>
-  );
-}
-
-/** The settings dialog that a card's gear button opens. */
-export function FactorySettingsDialog({
-  name,
-  read,
-  busy,
-  error,
-  onSave,
-  onClose,
-}: {
-  name: string;
-  read: FactoryRead;
-  busy: boolean;
-  /** Why the last save failed, if it did. */
-  error: string | undefined;
-  onSave(settings: FactorySettings, enabled: boolean): void;
-  onClose(): void;
-}) {
-  return (
-    <Modal
-      title={`${name} settings`}
-      busy={busy}
-      className="factory-dialog"
-      onClose={onClose}
-      footer={
-        <>
-          <AppButton variant="secondary" disabled={busy} onClick={onClose}>
-            Cancel
-          </AppButton>
-          <AppButton
-            variant="primary"
-            type="submit"
-            form={FORM_ID}
-            disabled={busy || read.state !== "ready"}
-          >
-            Save
-          </AppButton>
-        </>
-      }
-    >
-      {error && <ErrorNotice message={error} />}
-      {read.state === "loading" && <p className="empty">Reading the Factory…</p>}
-      {read.state === "failed" && <ErrorNotice message={read.error} />}
-      {read.state === "ready" && (
-        <FactorySettingsForm key={read.factory.revision} factory={read.factory} onSave={onSave} />
-      )}
-    </Modal>
   );
 }

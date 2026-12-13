@@ -1,12 +1,28 @@
+import type { EffectCallback, ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ProjectTask } from "../../../bridge/index.js";
 import { closesDetails, DetailsCloseButton, ProjectTaskDetails } from "./project-task-details.js";
 
+// The panel's hooks are replaced so it can be called as a function and its handlers run
+// without a DOM; server rendering runs no effects either way.
+const hooks = vi.hoisted(() => ({
+  effect: undefined as EffectCallback | undefined,
+  focus: vi.fn(),
+}));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useEffect: (effect: EffectCallback) => {
+    hooks.effect = effect;
+  },
+  useId: () => "details-heading",
+  useRef: () => ({ current: { focus: hooks.focus } }),
+}));
+
 const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   id: "01900000-0000-4000-8000-000000000001",
+  specId: "01900000-0000-4000-8000-000000000101",
   name: "Write docs",
-  description: "First line\n\nsecond <b>line</b>",
   status: "factory-building",
   tags: [],
   position: 0,
@@ -15,24 +31,50 @@ const task = (overrides: Partial<ProjectTask> = {}): ProjectTask => ({
   updatedAt: "2026-12-02T00:00:00.000Z",
   ...overrides,
 });
-const details = (entry: ProjectTask) =>
+const details = (entry: ProjectTask, onOpenSpec?: (task: ProjectTask) => void) =>
   renderToStaticMarkup(
-    <ProjectTaskDetails task={entry} column="Building" onEdit={vi.fn()} onClose={vi.fn()} />,
+    <ProjectTaskDetails
+      task={entry}
+      status="Building"
+      onEdit={vi.fn()}
+      onOpenSpec={onOpenSpec}
+      onClose={vi.fn()}
+    />,
   );
 
+type Node = ReactElement<{
+  children?: ReactNode;
+  onClick?(): void;
+  onKeyDown?(event: unknown): void;
+}>;
+/** Elements of a tree returned by calling a component, depth first. */
+function elements(node: ReactNode): Node[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const element = node as Node;
+  return [element, ...elements(element.props.children)];
+}
+const text = (node: ReactNode): string =>
+  typeof node === "string"
+    ? node
+    : Array.isArray(node)
+      ? node.map(text).join("")
+      : node && typeof node === "object" && "props" in node
+        ? text((node as Node).props.children)
+        : "";
+
 describe("Project task details", () => {
-  it("shows the name, column, tags and full description read-only, labelled by the name", () => {
+  it("shows the name, status and tags read-only, labelled by the name", () => {
     const html = details(task());
-    const label = html.match(/<aside class="project-task-details" aria-labelledby="([^"]+)"/)?.[1];
-    expect(label).toBeTruthy();
-    expect(html).toContain(`id="${label}"`);
+    expect(html).toContain('<aside class="project-task-details" aria-labelledby="details-heading"');
+    expect(html).toContain('id="details-heading"');
     expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>Write docs<\/h2>/);
-    expect(html).toContain("<dt>Column</dt><dd>Building</dd>");
-    // The column is a labelled field, not a tag; a task without tags says so.
+    expect(html).toContain("<dt>Status</dt><dd>Building</dd>");
+    // The status is a labelled field, not a tag; a task without tags says so.
     expect(html).not.toContain("cds--tag");
     expect(html).toContain(">No tags<");
-    // The full text, line breaks and markup kept as text; the panel has no form fields.
-    expect(html).toContain("First line\n\nsecond &lt;b&gt;line&lt;/b&gt;");
+    // A task has no description of its own: its spec holds the intent.
+    expect(html).not.toContain("Description");
     expect(html).not.toMatch(/<(input|textarea|select)/);
   });
 
@@ -44,17 +86,59 @@ describe("Project task details", () => {
     expect(html).not.toContain(">No tags<");
   });
 
-  it("shows No description for an empty description", () => {
-    const html = details(task({ description: "" }));
-    expect(html).toContain("project-task-details-empty");
-    expect(html).toContain(">No description<");
-  });
-
-  it("offers Edit and a labelled Close button", () => {
-    const html = details(task());
+  it("offers Open spec while the Specs plugin is on, Edit always, and a labelled Close button", () => {
+    const html = details(task(), vi.fn());
+    expect(html).toContain(">Open spec</button>");
+    expect(html.indexOf(">Open spec<")).toBeLessThan(html.indexOf(">Edit<"));
     expect(html).toContain(">Edit</button>");
     expect(html).toContain('aria-label="Close task details"');
     expect(html).toContain('data-tooltip="Close"');
+    expect(details(task())).not.toContain("Open spec");
+  });
+
+  it("runs Open spec, Edit and Escape with the shown task", () => {
+    const onEdit = vi.fn();
+    const onOpenSpec = vi.fn();
+    const onClose = vi.fn();
+    const shown = task();
+    const tree = ProjectTaskDetails({
+      task: shown,
+      status: "Building",
+      onEdit,
+      onOpenSpec,
+      onClose,
+    });
+    const buttons = elements(tree).filter((node) => typeof node.props.onClick === "function");
+    buttons.find((node) => text(node.props.children) === "Open spec")?.props.onClick?.();
+    buttons.find((node) => text(node.props.children) === "Edit")?.props.onClick?.();
+    expect(onOpenSpec).toHaveBeenCalledWith(shown);
+    expect(onEdit).toHaveBeenCalledWith(shown);
+    const event = (key: string) => ({ key, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    const enter = event("Enter");
+    tree.props.onKeyDown(enter);
+    expect(enter.preventDefault).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    const escapeKey = event("Escape");
+    tree.props.onKeyDown(escapeKey);
+    expect(escapeKey.preventDefault).toHaveBeenCalled();
+    expect(escapeKey.stopPropagation).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes focus when opened from the keyboard only", () => {
+    hooks.focus.mockClear();
+    ProjectTaskDetails({ task: task(), status: "Building", onEdit() {}, onClose() {} });
+    hooks.effect?.();
+    expect(hooks.focus).not.toHaveBeenCalled();
+    ProjectTaskDetails({
+      task: task(),
+      status: "Building",
+      focusOnOpen: true,
+      onEdit() {},
+      onClose() {},
+    });
+    hooks.effect?.();
+    expect(hooks.focus).toHaveBeenCalledTimes(1);
   });
 
   it("closes on Escape only", () => {

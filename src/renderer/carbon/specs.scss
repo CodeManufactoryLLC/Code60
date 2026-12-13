@@ -73,11 +73,92 @@ $chat-width: min(30rem, 45vw);
     text-align: center;
   }
 
+  // The whole card opens its Factory; the name is the keyboard stop for it.
+  .factory-card {
+    cursor: pointer;
+  }
+
+  .factory-card-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  // The detail page: each stage's specs, a spec's Factory note under its name, and Save.
+  .factory-stage-specs {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .factory-stage-spec-meta,
+  .factory-stage-spec-note {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+  }
+
+  .factory-stage-spec-note {
+    margin: space.$spacing-02 0 0;
+  }
+
+  // The stages sit right under the tabs, so the first has no rule above it. Their numbered names
+  // are larger than body text, in the theme's accent.
+  .factory-stages {
+    > .cds--accordion__item:first-child {
+      border-block-start: 0;
+    }
+
+    .cds--accordion__title {
+      @include type.type-style('heading-03');
+      color: var(--accent);
+    }
+  }
+
+  // When the Factory next pulls from its queue, between the Factories link and the tabs.
+  .factory-next-pull {
+    @include type.type-style('body-01');
+    margin: 0 0 space.$spacing-05;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Both tabs keep the reading width of Help, from the page's start edge.
+  .factory-detail .cds--tab-content {
+    max-inline-size: 48rem;
+    padding-inline: 0;
+  }
+
+  .factory-settings-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-start: space.$spacing-06;
+  }
+
   .factory-card-settings {
     position: absolute;
     z-index: 1;
     inset-block-start: 0;
     inset-inline-end: 0;
+  }
+
+  // A Factory that is on: a green check in the card's top-left corner, opposite the gear.
+  .factory-card-on {
+    position: absolute;
+    inset-block-start: space.$spacing-04;
+    inset-inline-start: space.$spacing-04;
+    fill: var(--cds-support-success);
   }
 
   .factory-card-icon {

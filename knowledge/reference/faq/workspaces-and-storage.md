@@ -51,8 +51,9 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 Each task belongs to one project folder. Code60 saves tasks in the connected database, not in your repository, so adding a task never changes repository files.
 
 - **Which projects you can use:** The **Projects** page shows tasks for every project Code60 knows, whether or not it is open. You do not need to open a project to edit its tasks.
-- **Seeing every project at once:** The **List** view shows all projects' tasks together, with a **Project** column. Use **Project** to filter to one project. The **Kanban** board always shows one project.
-- **Board columns:** Every project's **Kanban** board has the same eight columns: Backlog, Spec, Queued, Building, In review, Deploying, Needs attention, and Done. Nobody can add, rename, move, or delete a column. A new task starts at the top of Backlog, and an upgrade moves tasks from older columns, such as Ready, to the bottom of Backlog.
+- **Seeing every project at once:** The list shows all projects' tasks together, with a **Project** column. Use **Project** to filter to one project.
+- **Tasks and specs:** Every task has exactly one spec, and every spec has exactly one task. A new task creates its spec, a spec written on the **Specs** page creates its task, and deleting either deletes both.
+- **Statuses:** A task's status follows its spec and the work on it: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention, and Done. When every step of the spec is approved, the task is Ready, and you choose **Add To Factory Queue** or **Run Manually**. An upgrade puts tasks from Backlog in Spec.
 - **Adding a task from the full list:** The task dialog asks which project the task belongs to.
 - **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.

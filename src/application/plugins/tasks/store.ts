@@ -14,6 +14,9 @@ import type { PluginMigrations, PluginStore } from "../store.js";
  * per-project columns. Version 3 fixes every board to the Factory's columns (KB-ARCH-019): tasks of
  * any other column go to Backlog, after its own tasks and in their old board order, and the saved
  * columns go away. A moved task gets a new revision, so an edit made before the move is refused.
+ * Version 4 gives every task a spec (KB-ARCH-019): it adds the link, merges Backlog and the
+ * Factory's Spec column into Spec, and cuts names to a spec title's length. `PAIRING_MIGRATIONS`
+ * then fills in the links, once every plugin's tables exist.
  */
 export const TASKS_MIGRATIONS: PluginMigrations = {
   plugin: "tasks",
@@ -50,21 +53,31 @@ export const TASKS_MIGRATIONS: PluginMigrations = {
       "position = (SELECT next FROM moving WHERE moving.id = code60_project_tasks.id) " +
       "WHERE id IN (SELECT id FROM moving);" +
       "DROP TABLE code60_project_task_columns",
+    "ALTER TABLE code60_project_tasks ADD COLUMN spec_id TEXT;" +
+      "CREATE UNIQUE INDEX IF NOT EXISTS code60_project_tasks_spec " +
+      "ON code60_project_tasks (project_path, spec_id);" +
+      // The Factory's Spec column follows Backlog rather than interleaving with it.
+      "UPDATE code60_project_tasks SET position = position + 1 + COALESCE((SELECT MAX(b.position) " +
+      "FROM code60_project_tasks b WHERE b.project_path = code60_project_tasks.project_path " +
+      "AND b.status = 'backlog'), -1) WHERE status = 'factory-spec';" +
+      "UPDATE code60_project_tasks SET status = 'spec', revision = revision + 1 " +
+      "WHERE status IN ('backlog', 'factory-spec');" +
+      "UPDATE code60_project_tasks SET name = rtrim(substr(name, 1, 120)), revision = revision + 1 " +
+      "WHERE length(name) > 120",
   ],
 };
 
 interface NewProjectTask {
   id: string;
+  specId: string;
   name: string;
-  description: string;
   tags?: readonly string[];
 }
-/** Omitted fields keep their saved values. A task changes column only through a placement. */
+/** Omitted fields keep their saved values. A task changes status only through a placement. */
 interface ProjectTaskEdit {
   id: string;
   revision: number;
   name?: string;
-  description?: string;
   tags?: readonly string[];
 }
 interface ProjectTaskPlacement {
@@ -76,24 +89,28 @@ interface ProjectTaskPlacement {
 
 /** Project tasks in the connected database. Tasks have no link to recent-project history. */
 export interface ProjectTaskStore {
-  /** Tasks of one project path, in board order. */
+  /** Tasks of one project path, in status order. */
   projectTasks(project: string): ProjectTask[];
+  /** The task of a spec. */
+  projectTaskOfSpec(project: string, specId: string): ProjectTask | undefined;
+  /** Every task in `status`, in every project. */
+  tasksWithStatus(status: ProjectTaskStatus): { project: string; task: ProjectTask }[];
   /** Paths of projects with tasks, the one with the most recently changed task first. */
   projectsWithTasks(): string[];
-  /** Puts a new task at the top of Backlog, where every new task starts. */
+  /** Puts a new task at the top of Spec, where every new task starts. */
   createProjectTask(project: string, task: NewProjectTask, at: string): void;
   /** Throws when the task is missing or its revision is stale. */
   updateProjectTask(project: string, task: ProjectTaskEdit, at: string): void;
   /**
-   * Moves a task to `index` of the `status` column (clamped to its end) and renumbers the
-   * affected columns. Only the moved task gets a new revision. Throws like `updateProjectTask`.
+   * Moves a task to `index` of the `status` group (clamped to its end) and renumbers the
+   * affected groups. Only the moved task gets a new revision. Throws like `updateProjectTask`.
    */
   placeProjectTask(project: string, task: ProjectTaskPlacement, at: string): void;
   deleteProjectTask(project: string, id: string): boolean;
 }
 
 const taskColumns =
-  "id, name, description, status, tags, position, revision, created_at AS createdAt, updated_at AS updatedAt";
+  "id, spec_id AS specId, name, status, tags, position, revision, created_at AS createdAt, updated_at AS updatedAt";
 
 /** Saved tags are a JSON array; unreadable text reads as no tags rather than hiding the task. */
 const readTags = (text: unknown): string[] => {
@@ -115,7 +132,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           "ORDER BY max(updated_at) DESC, project_path",
       )
       .map((row) => String(row.path));
-  /** Task ids of one column in board order, without `except`. */
+  /** Task ids of one status in order, without `except`. */
   const column = (project: string, status: ProjectTaskStatus, except?: string): string[] =>
     store
       .all(
@@ -136,7 +153,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         position,
       );
   };
-  /** Takes `id` out of its column and inserts it at `index` of `status`, clamped to the end. */
+  /** Takes `id` out of its status and inserts it at `index` of `status`, clamped to the end. */
   const arrange = (
     project: string,
     id: string,
@@ -171,6 +188,21 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           project,
         )
         .map(readTask),
+    projectTaskOfSpec: (project, specId) => {
+      const row = store.get(
+        `SELECT ${taskColumns} FROM code60_project_tasks WHERE project_path = ? AND spec_id = ?`,
+        project,
+        specId,
+      );
+      return row && readTask(row);
+    },
+    tasksWithStatus: (status) =>
+      store
+        .all(
+          `SELECT project_path AS project, ${taskColumns} FROM code60_project_tasks WHERE status = ? ORDER BY project_path, position, created_at, id`,
+          status,
+        )
+        .map(({ project, ...row }) => ({ project: String(project), task: readTask(row) })),
     createProjectTask: (project, task, at) => {
       const entry = parseValue(projectTaskSchema, {
         ...task,
@@ -190,18 +222,18 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         );
         if (count >= PROJECT_TASK_LIMIT)
           throw new Error(`You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`);
-        // New tasks go to the top: one shift keeps the column's order without a full renumber.
+        // New tasks go to the top: one shift keeps the status's order without a full renumber.
         store.run(
           "UPDATE code60_project_tasks SET position = position + 1 WHERE project_path = ? AND status = ?",
           project,
           entry.status,
         );
         store.run(
-          "INSERT INTO code60_project_tasks (id, project_path, name, description, status, tags, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, 1, ?, ?)",
           entry.id,
           project,
+          entry.specId,
           entry.name,
-          entry.description,
           entry.status,
           JSON.stringify(entry.tags),
           0,
@@ -216,15 +248,13 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         const next = parseValue(projectTaskSchema, {
           ...saved,
           name: edit.name ?? saved.name,
-          description: edit.description ?? saved.description,
           tags: edit.tags ?? saved.tags,
           revision: saved.revision + 1,
           updatedAt: at,
         });
         store.run(
-          "UPDATE code60_project_tasks SET name = ?, description = ?, tags = ?, revision = ?, updated_at = ? WHERE id = ? AND project_path = ? AND revision = ?",
+          "UPDATE code60_project_tasks SET name = ?, tags = ?, revision = ?, updated_at = ? WHERE id = ? AND project_path = ? AND revision = ?",
           next.name,
-          next.description,
           JSON.stringify(next.tags),
           next.revision,
           at,

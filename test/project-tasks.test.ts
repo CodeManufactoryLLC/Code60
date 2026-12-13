@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
-  FACTORY_COLUMN_IDS,
+  canRunManually,
+  FACTORY_STATUS_IDS,
   NEW_PROJECT_TASK_STATUS,
-  PROJECT_TASK_COLUMNS,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_NAME_MAX,
+  PROJECT_TASK_STATUS_LIST,
   PROJECT_TASK_STATUSES,
   PROJECT_TASK_TAG_LIMIT,
   parseDeleteProjectTask,
-  parsePlaceProjectTask,
+  parseMoveProjectTask,
   parseProjectTaskIdentity,
+  parseReorderProjectTask,
   parseSaveProjectTask,
   projectTaskFieldsSchema,
+  projectTaskMoves,
   projectTaskSchema,
+  projectTaskStatusName,
   projectTaskTagKey,
+  SPEC_LIMITS,
   TASKS_METHODS,
 } from "../src/bridge/index.js";
 
@@ -22,23 +27,56 @@ const id = "01900000-0000-4000-8000-000000000002";
 const identity = { projectId, databaseEpoch: 3 };
 
 describe("project task contracts", () => {
-  it("gives every board the Factory's fixed columns, new tasks starting in Backlog", () => {
-    expect(PROJECT_TASK_COLUMNS).toEqual([
-      { id: "backlog", name: "Backlog" },
-      { id: "factory-spec", name: "Spec" },
+  it("gives every task one of the fixed statuses, new tasks starting in Spec", () => {
+    expect(PROJECT_TASK_STATUS_LIST).toEqual([
+      { id: "spec", name: "Spec" },
+      { id: "ready", name: "Ready" },
       { id: "factory-queued", name: "Queued" },
       { id: "factory-building", name: "Building" },
       { id: "factory-review", name: "In review" },
       { id: "factory-deploying", name: "Deploying" },
+      { id: "running", name: "Running" },
       { id: "factory-attention", name: "Needs attention" },
       { id: "done", name: "Done" },
     ]);
-    expect(PROJECT_TASK_STATUSES).toEqual(PROJECT_TASK_COLUMNS.map((column) => column.id));
-    expect(NEW_PROJECT_TASK_STATUS).toBe(PROJECT_TASK_COLUMNS[0].id);
-    // The Factory owns every column between Backlog and Done.
-    expect(FACTORY_COLUMN_IDS).toEqual(PROJECT_TASK_STATUSES.slice(1, -1));
-    // Nothing can change the columns.
-    expect(Object.keys(TASKS_METHODS)).toEqual(["list", "listAll", "save", "place", "delete"]);
+    expect(PROJECT_TASK_STATUSES).toEqual(PROJECT_TASK_STATUS_LIST.map((entry) => entry.id));
+    expect(NEW_PROJECT_TASK_STATUS).toBe("spec");
+    expect(projectTaskStatusName("factory-review")).toBe("In review");
+    expect(projectTaskStatusName("unknown")).toBe("unknown");
+    expect(FACTORY_STATUS_IDS).toEqual([
+      "factory-queued",
+      "factory-building",
+      "factory-review",
+      "factory-deploying",
+      "factory-attention",
+    ]);
+    // No method lets a person pick a status: only Back to Ready, Mark done and queue order.
+    expect(Object.keys(TASKS_METHODS)).toEqual([
+      "list",
+      "listAll",
+      "save",
+      "move",
+      "reorder",
+      "delete",
+    ]);
+    // A task's name is its spec's title.
+    expect(PROJECT_TASK_NAME_MAX).toBe(SPEC_LIMITS.title);
+    expect(PROJECT_TASK_DESCRIPTION_MAX).toBe(SPEC_LIMITS.intent);
+  });
+
+  it("offers each status only its own moves", () => {
+    expect(projectTaskMoves("spec")).toEqual([]);
+    expect(projectTaskMoves("ready")).toEqual(["done"]);
+    expect(projectTaskMoves("factory-queued")).toEqual(["ready"]);
+    expect(projectTaskMoves("factory-building")).toEqual(["ready"]);
+    expect(projectTaskMoves("running")).toEqual(["ready", "done"]);
+    expect(projectTaskMoves("factory-attention")).toEqual(["ready", "done"]);
+    expect(projectTaskMoves("done")).toEqual(["ready"]);
+    expect(PROJECT_TASK_STATUSES.filter(canRunManually)).toEqual([
+      "ready",
+      "factory-attention",
+      "done",
+    ]);
   });
 
   it("bounds names and descriptions and defaults the description", () => {
@@ -59,8 +97,8 @@ describe("project task contracts", () => {
       { ...ok, name: "  " },
       { ...ok, name: "two\nlines" },
       { ...ok, description: "x".repeat(PROJECT_TASK_DESCRIPTION_MAX + 1) },
-      // A task's column is not something the editor sets.
-      { ...ok, status: "backlog" },
+      // A task's status is not something the editor sets.
+      { ...ok, status: "spec" },
       { ...ok, tags: [" padded"] },
       { ...ok, tags: ["two\nlines"] },
       { ...ok, tags: ["x".repeat(33)] },
@@ -71,11 +109,11 @@ describe("project task contracts", () => {
       expect(projectTaskFieldsSchema.safeParse(invalid).success).toBe(false);
   });
 
-  it("accepts only the fixed columns as a task's status", () => {
+  it("accepts only the fixed statuses as a task's status, and needs its spec", () => {
     const task = {
       id,
+      specId: projectId,
       name: "A",
-      description: "",
       tags: [],
       position: 0,
       revision: 1,
@@ -84,8 +122,16 @@ describe("project task contracts", () => {
     };
     for (const status of PROJECT_TASK_STATUSES)
       expect(projectTaskSchema.safeParse({ ...task, status }).success).toBe(true);
+    expect(
+      projectTaskSchema.safeParse({ ...task, status: "spec", specId: undefined }).success,
+    ).toBe(false);
+    // A saved task has no description: its spec's intent holds it.
+    expect(projectTaskSchema.safeParse({ ...task, status: "spec", description: "" }).success).toBe(
+      false,
+    );
     for (const status of [
-      "ready",
+      "backlog",
+      "factory-spec",
       "in-progress",
       "Backlog",
       "",
@@ -108,7 +154,7 @@ describe("project task contracts", () => {
       name: "New",
       description: "",
     });
-    // A save never picks a column: new tasks start in Backlog and only a move changes it.
+    // A save never picks a status: new tasks start in Spec and only a move changes it.
     expect(() => parseSaveProjectTask({ ...identity, name: "New", status: "done" })).toThrow();
     expect(parseSaveProjectTask({ ...identity, id, revision: 2, name: "Edit" })).toMatchObject({
       id,
@@ -118,18 +164,21 @@ describe("project task contracts", () => {
       "Edits need the task revision",
     );
     expect(() => parseSaveProjectTask({ ...identity, id, revision: 0, name: "Edit" })).toThrow();
-    expect(
-      parsePlaceProjectTask({ ...identity, id, status: "done", revision: 1, index: 0 }),
-    ).toEqual({
+    expect(parseMoveProjectTask({ ...identity, id, revision: 1, to: "done" })).toEqual({
       ...identity,
       id,
-      status: "done",
+      revision: 1,
+      to: "done",
+    });
+    expect(() => parseMoveProjectTask({ ...identity, id, revision: 1 })).toThrow();
+    expect(parseReorderProjectTask({ ...identity, id, revision: 1, index: 0 })).toEqual({
+      ...identity,
+      id,
       revision: 1,
       index: 0,
     });
-    expect(() => parsePlaceProjectTask({ ...identity, id, status: "done", revision: 1 })).toThrow();
     expect(() =>
-      parsePlaceProjectTask({ ...identity, id, status: "ready", revision: 1, index: 0 }),
+      parseReorderProjectTask({ ...identity, id, status: "done", revision: 1, index: 0 }),
     ).toThrow();
     expect(parseDeleteProjectTask({ ...identity, id })).toEqual({ ...identity, id });
     expect(() => parseDeleteProjectTask({ ...identity, id: "not-a-uuid" })).toThrow();
