@@ -11,12 +11,32 @@ export interface HostHeartbeatPorts {
   stopRun(runId: string): Promise<unknown>;
   /** True once application shutdown has begun. */
   isClosing(): boolean;
+  /** Reconnects the built-in Relay when it is down; true once it is connected again. */
+  reconnectRelay(): Promise<boolean>;
+  /** The time in milliseconds, for the reconnect limit. Defaults to the system clock. */
+  now?(): number;
   readonly memory: MemoryService;
 }
 
+/** Relay reconnects Maintenance may try in one window, so a connection that cannot work rests. */
+const RELAY_RECONNECT_WINDOW_MS = 60 * 60_000;
+const RELAY_MAX_RECONNECTS_PER_WINDOW = 3;
+
 /** Host inspection and bounded self-healing for the Heartbeat service. */
 export class HostHeartbeat {
+  private readonly relayReconnects: number[] = [];
+
   constructor(private readonly ports: HostHeartbeatPorts) {}
+
+  /** Counts one reconnect attempt against the hourly limit; false when the limit is reached. */
+  private mayReconnectRelay(): boolean {
+    const now = this.ports.now?.() ?? Date.now();
+    while ((this.relayReconnects[0] ?? now) < now - RELAY_RECONNECT_WINDOW_MS)
+      this.relayReconnects.shift();
+    if (this.relayReconnects.length >= RELAY_MAX_RECONNECTS_PER_WINDOW) return false;
+    this.relayReconnects.push(now);
+    return true;
+  }
 
   repoPaths(): string[] {
     const snap = this.ports.summary();
@@ -77,7 +97,7 @@ export class HostHeartbeat {
   }> {
     let restartedSidecars = 0;
     const sidecarIssues: string[] = [];
-    const relayReconnected = false;
+    let relayReconnected = false;
     let relayError: string | null = null;
     const { memory } = this.ports;
 
@@ -105,9 +125,13 @@ export class HostHeartbeat {
       }
     }
 
-    const snap = this.ports.summary();
-    const relay = snap.chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
-    if (relay?.error) relayError = relay.error;
+    const builtIn = () =>
+      this.ports.summary().chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
+    const relay = builtIn();
+    const down = relay?.run ? relay.run.status === "failed" : !!relay?.error;
+    if (down && options.mode === "maintain" && !this.ports.isClosing() && this.mayReconnectRelay())
+      relayReconnected = await this.ports.reconnectRelay().catch(() => false);
+    relayError = (relayReconnected ? builtIn() : relay)?.error ?? null;
 
     return { restartedSidecars, sidecarIssues, relayReconnected, relayError };
   }

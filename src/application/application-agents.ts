@@ -137,6 +137,12 @@ export class ApplicationAgents {
   incidentRelayReady(): boolean {
     return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
   }
+  /** Maintenance: reconnect the built-in Relay when it is down. True once it is connected. */
+  reconnectRelay(): Promise<boolean> {
+    return this.closing || this.providerTransition || this.suspended.has(this.relay)
+      ? Promise.resolve(false)
+      : this.relay.reconnectIfDown();
+  }
   briefRelay(text: string): Promise<boolean> {
     return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
   }

@@ -23,6 +23,7 @@ import { type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
+import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
@@ -1428,6 +1429,32 @@ it("labels Relay chat and worker sessions without leaking full filesystem paths"
   const workerId = String(dispatched.runId);
   expect(relay.sessionLabel(workerId)).toBe("Relay worker: Parser fix (target)");
   expect(relay.sessionLabel(workerId)).not.toContain(root);
+});
+it("reconnects for Maintenance only when Relay is down and no person stopped it", async () => {
+  let failing = true;
+  relay = create(async () => {
+    if (failing) throw new Error("Storage is not ready");
+  });
+  const config = { ...DEFAULT_CONFIG, agents: { claude: required(DEFAULT_CONFIG.agents.claude) } };
+  // Never connected and no failure on record: Maintenance starts nothing by itself.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  await relay.sync("claude", config).catch(() => {});
+  await vi.waitFor(() => expect(relay.snapshot().error).not.toBeNull());
+  expect(relay.snapshot().run).toBeNull();
+  // The cause is still there: the attempt is made and reported as not connected.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  expect(relay.snapshot().error).not.toBeNull();
+  failing = false;
+  expect(await relay.reconnectIfDown()).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+    timeout: UNIT_CONDITION_WAIT_MS,
+  });
+  expect(relay.snapshot().error).toBeNull();
+  // A connected Relay is left alone, and so is one a person stopped.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+  expect(await relay.reconnectIfDown()).toBe(false);
+  expect(relay.snapshot().run).toBeNull();
 });
 it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
   const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));

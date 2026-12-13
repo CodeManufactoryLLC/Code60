@@ -290,13 +290,12 @@ const HEARTBEAT_REPAIRS: Partial<Record<HeartbeatActionId, DebugRepairId>> = {
 };
 
 /**
- * Findings that running their action again cannot change: the guard frees no disk space, a capped
- * restart stays capped, and the Relay check only reads Relay's error. They skip the repair rung.
+ * Findings that running their action again cannot change: the guard frees no disk space, and a
+ * capped restart stays capped. They skip the repair rung.
  */
 const UNREPAIRABLE_FINDINGS: ReadonlySet<HeartbeatFindingCode> = new Set([
   "low_disk_warning",
   "sidecar_restart_capped",
-  "relay_reconnect_failed",
 ]);
 
 const token = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/, "Invalid debug target");

@@ -599,7 +599,10 @@ describe("repairs", () => {
     // The guard frees no space, a capped restart stays capped, and a refused stop is refused again.
     expect(debugRepairFor(finding("disk-pressure-guard", "low_disk_warning"))).toBeUndefined();
     expect(debugRepairFor(finding("runtime-self-heal", "sidecar_restart_capped"))).toBeUndefined();
-    expect(debugRepairFor(finding("runtime-self-heal", "relay_reconnect_failed"))).toBeUndefined();
+    // Maintenance can reconnect a Relay that is down, so that finding has its repair.
+    expect(debugRepairFor(finding("runtime-self-heal", "relay_reconnect_failed"))).toBe(
+      "heal-relay-and-sidecars",
+    );
     expect(
       debugRepairFor(finding("stuck-execution-watchdog", "orphan_agent_unverified", "error")),
     ).toBeUndefined();
