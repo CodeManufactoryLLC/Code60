@@ -489,6 +489,52 @@ describe("HeartbeatService reliability", () => {
     expect(pausedAll).toBe(true);
     await service.stop();
   });
+
+  it("resumes jobs the scheduler paused for low disk space once space is back", async () => {
+    const env = await makeStateEnv();
+    let availableBytes = 3 * 1024 ** 3;
+    let pausedAll = true;
+    const resumeAll = vi.fn(async () => {
+      pausedAll = false;
+    });
+    const ports = makePorts(env);
+    const service = new HeartbeatService({
+      ...ports,
+      probeVolumes: async (inputs) =>
+        inputs.map((i) => ({
+          id: i.id,
+          label: i.label,
+          path: i.path,
+          availableBytes,
+          totalBytes: 100 * 1024 ** 3,
+          freePercent: Math.round((availableBytes / (100 * 1024 ** 3)) * 100),
+        })),
+      scheduler: {
+        ...ports.scheduler,
+        status: () => ({
+          ...(ports.scheduler.status() ?? never()),
+          pausedAll,
+          ...(pausedAll ? { pausedFor: "low_disk" as const } : {}),
+          block: null,
+        }),
+        resumeAll,
+      },
+    });
+    await service.start();
+    // Looking changes nothing, and space between the pause and resume floors is not enough.
+    await service.handle({ action: "run", mode: "inspect" });
+    expect(
+      (await service.handle({ action: "run", mode: "maintain" })).lowDiskPausedByHeartbeat,
+    ).toBe(true);
+    expect(resumeAll).not.toHaveBeenCalled();
+    availableBytes = 5 * 1024 ** 3;
+    expect(
+      (await service.handle({ action: "run", mode: "maintain" })).lowDiskPausedByHeartbeat,
+    ).toBe(false);
+    expect(resumeAll).toHaveBeenCalledOnce();
+    expect(pausedAll).toBe(false);
+    await service.stop();
+  });
 });
 
 describe("HeartbeatService resume", () => {

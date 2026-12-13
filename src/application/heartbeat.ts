@@ -653,6 +653,10 @@ export class HeartbeatService {
           // so a later pause by the user must not be undone automatically.
           if (this.state.lowDiskPausedByHeartbeat && sched !== null && !sched.pausedAll)
             this.state.lowDiskPausedByHeartbeat = false;
+          // The scheduler pauses itself when a job runs out of disk space. Heartbeat takes that
+          // pause over, so it ends the same way as its own once space is back.
+          if (mode === "maintain" && sched?.pausedAll && sched.pausedFor === "low_disk")
+            this.state.lowDiskPausedByHeartbeat = true;
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {
