@@ -46,6 +46,7 @@ import {
   SPEC_REVISE_STEP_TEMPLATE,
   SPEC_WRITE_STEP_TEMPLATE,
 } from "./spec-prompts.js";
+import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
 
 export const PROMPT_DOMAINS = [
   { id: "command", label: "Command" },
@@ -78,6 +79,7 @@ export const READONLY_PROMPT_IDS = [
   "context.resume-notice",
   "context.code-mode-tools",
   "task.context",
+  "task.timer-wake",
   "worker.updates.relay",
   "worker.update-item",
   "plan.accepted.relay",
@@ -397,6 +399,17 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Continue task prompt",
     "Sent automatically when the user explicitly continues a stopped or paused project task.",
     "Project chats",
+  ),
+
+  readOnlyEntry(
+    "task.timer-wake",
+    "task",
+    "Timer wake-up",
+    "Sent automatically to a project chat, between its turns, when timers it set with code60_set_timer come due. One line per timer, ending with the chat's own note.",
+    "Project chats",
+    "The message reports recorded facts about the chat's own timers; it carries no instructions to edit.",
+    `${TIMER_WAKE_HEADER}\n${TIMER_WAKE_ITEM_TEMPLATE}\n\n{{schedule}} is "one-time", or "repeats every <interval>" followed by " until cancelled", "; <n> more wake-ups" or "; this was its last wake-up".\n{{merged}} is empty, or says how many more times the timer came due while the chat was busy or paused.`,
+    TIMER_WAKE_FIELDS,
   ),
 
   // Worker

@@ -18,6 +18,7 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isSpecTool,
+  isTimerTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
@@ -286,6 +287,11 @@ export class HostChatTools {
         this.ports.persistChatSoon(session);
         this.ports.changed();
       }
+      return result;
+    }
+    if (isTimerTool(name)) {
+      const result = session.timers.call(name, args, session.taskId);
+      this.ports.changed();
       return result;
     }
     if (isActivityTool(name)) {

@@ -1114,6 +1114,10 @@ export class HostChats {
       ];
       session.tasks = session.tasks.slice(0, restored.taskCount);
       session.taskId = session.tasks.at(-1)?.id;
+      // Timers set by the rewound tasks go with them.
+      session.timers.retain(
+        (taskId) => taskId === undefined || session.tasks.some((task) => task.id === taskId),
+      );
       session.reviewTask = undefined;
       this.ports.projects.current.state.conversations.forgetWorkers(session);
       // Workers of the rewound tasks no longer belong to this chat; keep them out of the chat list.
@@ -1253,6 +1257,16 @@ export class HostChats {
       return this.ports.changeHarnessMode(request.id, request.change, true).then(() => undefined);
     if (request.type === "save-model-default")
       return this.ports.saveModelDefault(request.id, true).then(() => undefined);
+    if (request.type === "cancel-timer") {
+      try {
+        if (!this.chatSession(request.id).timers.cancel(request.timerId))
+          throw new Error("This timer has already ended.");
+      } catch (cause) {
+        return Promise.reject(cause);
+      }
+      this.ports.changed();
+      return Promise.resolve(undefined);
+    }
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
     if (isChatQueueAction(request)) return this.messages.queueAction(request);

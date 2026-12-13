@@ -2090,7 +2090,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 5841,
+      "bytes": 5923,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -2100,6 +2100,29 @@
         "plugins",
         "specs",
         "factory",
+        "reference"
+      ]
+    },
+    {
+      "id": "KB-REF-022",
+      "title": "Capabilities: Agent Timers",
+      "domain": "reference",
+      "kind": "reference",
+      "status": "active",
+      "summary": "Generated capability spec for Agent Timers, which a project chat sets to wake itself later, once or on a repeating interval, such as to monitor a build or pull request.",
+      "updated": "2026-11-30",
+      "path": "knowledge/reference/capabilities/agent-timers.md",
+      "lines": 39,
+      "bytes": 2369,
+      "code_refs": [
+        "src/contracts/knowledge.ts",
+        "src/contracts/navigation.ts"
+      ],
+      "tags": [
+        "capabilities",
+        "automation",
+        "timers",
+        "orchestration",
         "reference"
       ]
     }
