@@ -41,6 +41,7 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatMessages, restoreQueue } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
+import { releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
@@ -105,6 +106,8 @@ export interface HostChatsPorts {
   /** Advances and returns the snapshot revision. */
   nextRevision(): number;
   liveView(id: string): RunView | undefined;
+  /** Whether a view shows this project's conversation with this run ID. */
+  watchesChat(projectId: string, runId: string): boolean;
   /** Fresh per-session MCP connector resources for a role. */
   connectorResources(role: McpConnectorRole, root?: string): ReturnType<McpRuntime["factory"]>;
   changeHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void>;
@@ -264,7 +267,12 @@ export class HostChats {
     const { events } = await this.chatHistory(session.saved);
     await this.chatCheckpoints(session);
     session.plans = await this.openPlanStore(session.chatDirectory, session.saved.runId);
-    session.chatEvents = events.map((event) => ({ revision: this.ports.nextRevision(), event }));
+    const released = session.releasedRevision;
+    session.chatEvents = events.map((event) => ({
+      revision: released ?? this.ports.nextRevision(),
+      event,
+    }));
+    session.releasedRevision = undefined;
     session.replies.reset(
       events.filter(
         (_, index) => session.checkpoints?.visible(session.saved?.runId ?? "", index) !== false,
@@ -544,6 +552,38 @@ export class HostChats {
     }
     // Project chats start only on explicit creation or restart.
     if (restart) await this.startChat(this.ports.projects.current.state.conversations.current);
+  }
+
+  /** Frees transcripts nobody is reading from chats with no live session (#677). */
+  releaseChats(): void {
+    const { sessions, current } = this.ports.projects.current.state.conversations;
+    for (const session of transcriptsToRelease(sessions, current, (session) =>
+      this.releasable(session),
+    ))
+      releaseTranscript(session);
+  }
+
+  /** Whether the chat's transcript is loaded, saved in full and unused by any session or view. */
+  private releasable(session: ChatSession): boolean {
+    const conversations = this.ports.projects.current.state.conversations;
+    const run = session.run;
+    return (
+      session.historyLoaded &&
+      !session.chat &&
+      !!session.saved &&
+      !!session.chatDirectory &&
+      !!this.ports.projects.current.state.chatStore &&
+      !session.revoked &&
+      !session.rewinding &&
+      !conversations.hasPendingDelivery(session) &&
+      ![...conversations.workers].some(
+        ([id, worker]) =>
+          worker.generation === session.chatGeneration &&
+          ACTIVE_STATUSES.has(this.ports.liveView(id)?.status ?? "finished"),
+      ) &&
+      !!run &&
+      !this.ports.watchesChat(this.ports.projects.current.id, run.id)
+    );
   }
 
   async disposeChat(session: ChatSession): Promise<void> {
@@ -1302,6 +1342,7 @@ export class HostChats {
         });
         session.selectedAt = Date.now();
         await this.saveChat(session);
+        this.releaseChats();
       } else if (request.type === "rename") {
         session.title = request.title.trim();
         session.titleTask?.abort.abort();
@@ -1327,6 +1368,7 @@ export class HostChats {
             });
           }
         }
+        this.releaseChats();
       } else if (request.type === "resume-updates") {
         if (session.restored || !session.chat)
           throw new Error("Continue the stopped chat explicitly first");

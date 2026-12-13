@@ -85,6 +85,11 @@ export class ChatSession {
   chatError: string | null = null;
   chatEvents: SequencedEvent[] = [];
   chatPending: SequencedEvent[] = [];
+  /**
+   * The newest revision views had seen when the transcript was released from memory. Reloaded
+   * events carry it, so a view that kept the transcript does not append it a second time.
+   */
+  releasedRevision: number | undefined;
   chatDisposers: (() => void)[] = [];
   mcpGateway: McpGateway | undefined;
   browser: BrowserAutomation | undefined;
@@ -319,6 +324,19 @@ export class ConversationCoordinator {
   resume(session: ChatSession): void {
     session.updatesPaused = false;
     this.scheduleUpdates();
+  }
+
+  /** Whether the chat still has queued messages, worker updates, timer wake-ups or plan or review feedback to send. */
+  hasPendingDelivery(session: ChatSession): boolean {
+    return (
+      session.queue.length > 0 ||
+      session.inbox.length > 0 ||
+      session.timers.pending().length > 0 ||
+      session.deliveryPending ||
+      session.updatesDelivering ||
+      session.queueDraining ||
+      !!this.deps.hasPendingFeedback?.(session)
+    );
   }
 
   rotateScopes(): void {

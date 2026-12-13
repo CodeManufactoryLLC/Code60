@@ -77,6 +77,27 @@ describe("detail subscription ownership", () => {
     details.unsubscribe(watched.subscriptionId);
     expect(details.watches([projectId])).toBe(false);
   });
+  it("tells whether a view shows one project conversation", () => {
+    const details = new DetailSubscriptions();
+    const projectId = randomUUID();
+    const watched: DetailRequest = {
+      subscriptionId: randomUUID(),
+      scope: {
+        kind: "conversation",
+        conversationId: "run-a",
+        generation: 1,
+        projectId,
+        databaseEpoch: 1,
+      },
+    };
+    expect(details.watchesConversation(projectId, "run-a")).toBe(false);
+    details.subscribe(watched, 1, { valid() {}, read: () => payload(), emit() {} });
+    expect(details.watchesConversation(projectId, "run-a")).toBe(true);
+    expect(details.watchesConversation(projectId, "run-b")).toBe(false);
+    expect(details.watchesConversation(randomUUID(), "run-a")).toBe(false);
+    details.unsubscribe(watched.subscriptionId);
+    expect(details.watchesConversation(projectId, "run-a")).toBe(false);
+  });
 
   it("releases every registration even when a cleanup callback fails", () => {
     const released = vi.fn(() => {

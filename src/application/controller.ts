@@ -1106,6 +1106,7 @@ export class ApplicationHost {
       revision: () => this.revision,
       nextRevision: () => ++this.revision,
       liveView: (id) => this.runs.liveView(id),
+      watchesChat: (projectId, runId) => this.details.watchesConversation(projectId, runId),
       connectorResources: (role, root) => this.connectorResources(role, root),
       changeHarnessMode: (id, change, chat) => this.runs.changeHarnessMode(id, change, chat),
       saveModelDefault: (id, chat) => this.runs.saveModelDefault(id, chat),
