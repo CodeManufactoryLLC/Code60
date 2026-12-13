@@ -175,8 +175,8 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({ path: test.info().outputPath("factory-projects.png"), fullPage: true });
 
-    // The card opens the Factory's page, named for it, on the Specs tab: a numbered row for each
-    // stage, from Drafting Spec to Done.
+    // The card opens the Factory's page, named for it, on the Specs tab: a flowchart with a
+    // numbered card for each stage, from Drafting Spec to Done.
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
     const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
     await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
@@ -199,12 +199,9 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       "Done",
     ].entries())
       await expect(
-        detail.getByRole("button", { name: `${index + 1}. ${stage} (0)`, exact: true }),
-      ).toBeVisible();
-    await detail.getByRole("button", { name: "2. Queued (0)", exact: true }).click();
-    await expect(detail.getByText("No specs in this stage.").filter({ visible: true })).toHaveCount(
-      1,
-    );
+        detail.getByRole("region", { name: `${index + 1}. ${stage}`, exact: true }),
+      ).toContainText("0 specs");
+    await expect(detail.getByText("No specs in this stage.")).toHaveCount(7);
     await page.screenshot({
       path: test.info().outputPath("factory-detail-specs.png"),
       fullPage: true,
@@ -245,10 +242,10 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
-    const inProgress = page.getByRole("main", { name: "factory-one Factory", exact: true });
-    await expect(
-      inProgress.getByRole("button", { name: "1. Drafting Spec (1)", exact: true }),
-    ).toBeVisible();
+    const inProgress = page
+      .getByRole("main", { name: "factory-one Factory", exact: true })
+      .getByRole("region", { name: "1. Drafting Spec", exact: true });
+    await expect(inProgress).toContainText("1 spec");
     await expect(
       inProgress.getByText("Its steps are still being written or approved."),
     ).toBeVisible();

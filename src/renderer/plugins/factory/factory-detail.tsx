@@ -1,5 +1,5 @@
-import { Accordion, AccordionItem, Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
-import { useEffect, useState } from "react";
+import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
@@ -50,10 +50,10 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
 }
 
 /**
- * One stage as an accordion row: its number in the pipeline, name and count, open while it holds a
- * spec.
+ * One stage as a card of the flowchart: its number in the pipeline and name as a heading, how
+ * many specs it holds, and each spec, which opens in the spec editor.
  */
-export function FactoryStageItem({
+export function FactoryStageCard({
   stage,
   number,
   onOpenSpec,
@@ -63,12 +63,15 @@ export function FactoryStageItem({
   number: number;
   onOpenSpec?: ((specId: string) => void) | undefined;
 }) {
+  const heading = `factory-stage-${stage.id}`;
+  const count = stage.specs.length;
   return (
-    <AccordionItem
-      title={`${number}. ${stage.name} (${stage.specs.length})`}
-      open={stage.specs.length > 0}
-    >
-      {stage.specs.length === 0 ? (
+    <section className="factory-stage" data-stage={stage.id} aria-labelledby={heading}>
+      <header className="factory-stage-header">
+        <h3 id={heading}>{`${number}. ${stage.name}`}</h3>
+        <span className="factory-stage-count">{count === 1 ? "1 spec" : `${count} specs`}</span>
+      </header>
+      {count === 0 ? (
         <p className="empty">No specs in this stage.</p>
       ) : (
         <ul className="factory-stage-specs" aria-label={`Specs in ${stage.name}`}>
@@ -87,13 +90,74 @@ export function FactoryStageItem({
           ))}
         </ul>
       )}
-    </AccordionItem>
+    </section>
+  );
+}
+
+/** Where a stage's card sits in the flowchart: its grid row and column. */
+const FLOW_PLACES: Record<FactoryStage["id"], { row: string; column: number }> = {
+  drafting: { row: "1", column: 1 },
+  "factory-queued": { row: "3", column: 1 },
+  "factory-building": { row: "5", column: 1 },
+  "factory-review": { row: "7", column: 1 },
+  "factory-deploying": { row: "9", column: 1 },
+  done: { row: "11", column: 1 },
+  // Building, review and deploying can each stop for a person, so it spans their rows.
+  "factory-attention": { row: "5 / 10", column: 3 },
+};
+
+/** The stages that can each stop in Needs attention, by the row of their card. */
+const ATTENTION_FROM = [5, 7, 9];
+
+/**
+ * The stages as a flowchart: down arrows lead from Drafting Spec to Done, and Building, In review
+ * and Deploying each have an arrow across to Needs attention. A narrow page stacks them in order.
+ */
+export function FactoryFlow({
+  stages,
+  onOpenSpec,
+}: {
+  stages: readonly FactoryStage[];
+  onOpenSpec?: ((specId: string) => void) | undefined;
+}) {
+  const main = stages.filter((stage) => FLOW_PLACES[stage.id].column === 1);
+  return (
+    <div className="factory-flow">
+      {stages.map((stage, index) => {
+        const place = FLOW_PLACES[stage.id];
+        return (
+          <div
+            key={stage.id}
+            className="factory-flow-cell"
+            style={{ "--flow-row": place.row, "--flow-column": place.column } as CSSProperties}
+          >
+            <FactoryStageCard stage={stage} number={index + 1} onOpenSpec={onOpenSpec} />
+          </div>
+        );
+      })}
+      {main.slice(1).map((stage) => (
+        <span
+          key={`to-${stage.id}`}
+          className="factory-flow-arrow factory-flow-arrow--down"
+          aria-hidden="true"
+          style={{ "--flow-row": Number(FLOW_PLACES[stage.id].row) - 1 } as CSSProperties}
+        />
+      ))}
+      {ATTENTION_FROM.map((row) => (
+        <span
+          key={`attention-${row}`}
+          className="factory-flow-arrow factory-flow-arrow--across"
+          aria-hidden="true"
+          style={{ "--flow-row": row } as CSSProperties}
+        />
+      ))}
+    </div>
   );
 }
 
 /**
- * One project's Factory (KB-ARCH-019), titled with its name: the Specs tab lists each stage and
- * the specs in it; the Settings tab holds its switch and settings.
+ * One project's Factory (KB-ARCH-019), titled with its name: the Specs tab shows its stages as a
+ * flowchart of cards with the specs in each; the Settings tab holds its switch and settings.
  */
 export function FactoryDetail({
   card,
@@ -150,18 +214,7 @@ export function FactoryDetail({
               {(factory.state === "loading" || tasks.state === "loading") && (
                 <p className="empty">Reading the Factory…</p>
               )}
-              {stages && (
-                <Accordion className="factory-stages">
-                  {stages.map((stage, index) => (
-                    <FactoryStageItem
-                      key={stage.id}
-                      stage={stage}
-                      number={index + 1}
-                      onOpenSpec={onOpenSpec}
-                    />
-                  ))}
-                </Accordion>
-              )}
+              {stages && <FactoryFlow stages={stages} onOpenSpec={onOpenSpec} />}
             </TabPanel>
             <TabPanel>
               {error && <ErrorNotice message={error} />}

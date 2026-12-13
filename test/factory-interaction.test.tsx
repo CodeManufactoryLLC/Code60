@@ -26,8 +26,9 @@ import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js"
 import {
   FactoryDetail,
   type FactoryDetailTab,
+  FactoryFlow,
   FactoryNextPullTimer,
-  FactoryStageItem,
+  FactoryStageCard,
   type FactoryTasksRead,
 } from "../src/renderer/plugins/factory/factory-detail.js";
 import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
@@ -699,36 +700,60 @@ describe("Factory settings dialog", () => {
         onSave: vi.fn(),
       }),
     );
-    const items = tree.filter((node) => node.type === FactoryStageItem);
+    // The Specs tab shows the stages as a flowchart.
+    const flow = tree.find((node) => node.type === FactoryFlow);
+    expect(flow?.props.stages).toEqual(stages);
+    const chart = elements(FactoryFlow({ stages, onOpenSpec: vi.fn() }));
+    const items = chart.filter((node) => node.type === FactoryStageCard);
     expect(items.map((node) => (node.props.stage as { name: string }).name)).toEqual(
       stages.map((stage) => stage.name),
     );
     // Numbered in pipeline order, from 1.
     expect(items.map((node) => node.props.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // Arrows lead down the pipeline, between six stages, and across to Needs attention from
+    // Building, In review and Deploying; Needs attention sits beside those three.
+    const arrows = (kind: string) =>
+      chart.filter((node) => String(node.props.className).includes(`factory-flow-arrow--${kind}`));
+    expect(arrows("down")).toHaveLength(5);
+    expect(arrows("across").map((node) => node.props.style)).toEqual([
+      { "--flow-row": 5 },
+      { "--flow-row": 7 },
+      { "--flow-row": 9 },
+    ]);
+    const attention = chart.find(
+      (node) =>
+        node.props.className === "factory-flow-cell" &&
+        (node.props.children as { props: { stage: FactoryStage } }).props.stage.id ===
+          "factory-attention",
+    );
+    expect(attention?.props.style).toEqual({ "--flow-row": "5 / 10", "--flow-column": 3 });
     // A spec in progress opens in the spec editor.
     const writing = vi.fn();
     const inProgress = elements(
-      FactoryStageItem({ stage: stages[0] as FactoryStage, number: 1, onOpenSpec: writing }),
+      FactoryStageCard({ stage: stages[0] as FactoryStage, number: 1, onOpenSpec: writing }),
     );
-    expect(inProgress[0]?.props).toMatchObject({ title: "1. Drafting Spec (2)", open: true });
+    expect(inProgress[0]?.props).toMatchObject({ "aria-labelledby": "factory-stage-drafting" });
+    expect(inProgress.find((node) => node.type === "h3")?.props.children).toBe("1. Drafting Spec");
+    expect(inProgress.some((node) => text(node) === "2 specs")).toBe(true);
     click(button(inProgress, "Task 6"));
     expect(writing).toHaveBeenCalledWith(task(6, "").specId);
-    // A stage with specs is open; an empty one says so.
+    // A card lists its specs, with their pull request and note; an empty one says so.
     const onOpenSpec = vi.fn();
     const review = elements(
-      FactoryStageItem({ stage: stages[3] as FactoryStage, number: 4, onOpenSpec }),
+      FactoryStageCard({ stage: stages[3] as FactoryStage, number: 4, onOpenSpec }),
     );
-    expect(review[0]?.props).toMatchObject({ title: "4. In review (1)", open: true });
+    expect(review.find((node) => node.type === "h3")?.props.children).toBe("4. In review");
+    expect(review.some((node) => text(node) === "1 spec")).toBe(true);
     expect(review.some((node) => text(node).includes("Pull request #12"))).toBe(true);
     expect(review.some((node) => text(node) === "Reviewer asked for tests.")).toBe(true);
     click(button(review, "Task 3"));
     expect(onOpenSpec).toHaveBeenCalledWith(task(3, "").specId);
-    const empty = elements(FactoryStageItem({ stage: stages[2] as FactoryStage, number: 3 }));
-    expect(empty[0]?.props).toMatchObject({ title: "3. Building (0)", open: false });
+    const empty = elements(FactoryStageCard({ stage: stages[2] as FactoryStage, number: 3 }));
+    expect(empty.some((node) => text(node) === "0 specs")).toBe(true);
     expect(empty.some((node) => text(node) === "No specs in this stage.")).toBe(true);
     // Without the Specs plugin a spec is plain text.
     expect(
-      button(elements(FactoryStageItem({ stage: stages[3] as FactoryStage, number: 4 })), "Task 3"),
+      button(elements(FactoryStageCard({ stage: stages[3] as FactoryStage, number: 4 })), "Task 3"),
     ).toBeUndefined();
     // Still reading, or a read that failed.
     const reading = elements(
@@ -747,7 +772,7 @@ describe("Factory settings dialog", () => {
     expect(reading.find((node) => node.type === ErrorNotice)?.props.message).toBe(
       "Could not read the project's tasks. Tasks is off.",
     );
-    expect(reading.some((node) => node.type === FactoryStageItem)).toBe(false);
+    expect(reading.some((node) => node.type === FactoryFlow)).toBe(false);
   });
 });
 

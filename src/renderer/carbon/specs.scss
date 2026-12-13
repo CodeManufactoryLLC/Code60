@@ -113,17 +113,146 @@ $chat-width: min(30rem, 45vw);
     margin: space.$spacing-02 0 0;
   }
 
-  // The stages sit right under the tabs, so the first has no rule above it. Their numbered names
-  // are larger than body text, in the theme's accent.
-  .factory-stages {
-    > .cds--accordion__item:first-child {
-      border-block-start: 0;
+  // A Factory's stages as a flowchart: the pipeline runs down the first column, and Needs attention
+  // sits beside the three stages that can stop in it, with an arrow across from each.
+  .factory-flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) space.$spacing-09 minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .factory-flow-cell {
+    display: flex;
+    grid-row: var(--flow-row);
+    grid-column: var(--flow-column);
+  }
+
+  .factory-flow-arrow {
+    position: relative;
+    grid-row: var(--flow-row);
+    color: var(--cds-icon-secondary);
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+    }
+  }
+
+  // Down to the next stage: a line and a head pointing down.
+  .factory-flow-arrow--down {
+    grid-column: 1;
+    justify-self: center;
+    inline-size: 1rem;
+    block-size: space.$spacing-07;
+
+    &::before {
+      inset-block: 0 0.5rem;
+      inset-inline-start: calc(50% - 1px);
+      inline-size: 2px;
+      background: currentColor;
     }
 
-    .cds--accordion__title {
+    &::after {
+      inset-block-end: 0;
+      inset-inline-start: calc(50% - 0.375rem);
+      border-inline: 0.375rem solid transparent;
+      border-block-start: 0.5rem solid currentColor;
+    }
+  }
+
+  // Across to Needs attention: a dashed line, as it is the way out of the pipeline.
+  .factory-flow-arrow--across {
+    grid-column: 2;
+    align-self: center;
+    margin-inline: space.$spacing-02;
+    block-size: 0.75rem;
+    color: var(--cds-support-error);
+
+    &::before {
+      inset-inline: 0 0.5rem;
+      inset-block-start: calc(50% - 1px);
+      border-block-start: 2px dashed currentColor;
+    }
+
+    &::after {
+      inset-inline-end: 0;
+      inset-block-start: 0;
+      border-block: 0.375rem solid transparent;
+      border-inline-start: 0.5rem solid currentColor;
+    }
+  }
+
+  .factory-stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    min-inline-size: 0;
+    padding: space.$spacing-05;
+    border: 1px solid var(--cds-border-subtle-01);
+    border-block-start: 3px solid var(--accent);
+    background: var(--cds-layer-01);
+
+    &[data-stage='factory-attention'] {
+      border-block-start-color: var(--cds-support-error);
+    }
+
+    .empty {
+      margin: 0;
+    }
+  }
+
+  // The numbered name is larger than body text, in the theme's accent.
+  .factory-stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: space.$spacing-02 space.$spacing-04;
+
+    h3 {
       @include type.type-style('heading-03');
+      margin: 0;
       color: var(--accent);
     }
+  }
+
+  .factory-stage-count {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
+  // Too narrow for two columns: the cards stack in stage order, without arrows.
+  @container factory-specs (max-width: 36rem) {
+    .factory-flow {
+      grid-template-columns: minmax(0, 1fr);
+      gap: space.$spacing-05;
+    }
+
+    .factory-flow-cell {
+      grid-row: auto;
+      grid-column: auto;
+    }
+
+    .factory-flow-arrow {
+      display: none;
+    }
+  }
+
+  // The open Factory sits on subtle grid paper; the page and its tabs let it show through.
+  .page-panel:has(.factory-detail) {
+    --factory-grid: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
+    background-color: var(--cds-background);
+    background-image:
+      linear-gradient(to right, var(--factory-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--factory-grid) 1px, transparent 1px);
+    background-size: 1.5rem 1.5rem;
+  }
+
+  .factory-detail {
+    background: transparent;
   }
 
   // When the Factory next pulls from its queue, between the Factories link and the tabs.
@@ -138,6 +267,12 @@ $chat-width: min(30rem, 45vw);
   .factory-detail .cds--tab-content {
     max-inline-size: 48rem;
     padding-inline: 0;
+  }
+
+  // The flowchart has two columns of cards, so the Specs tab is wider.
+  .factory-detail .cds--tab-content:has(.factory-flow) {
+    container: factory-specs / inline-size;
+    max-inline-size: 60rem;
   }
 
   .factory-settings-actions {
