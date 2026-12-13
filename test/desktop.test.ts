@@ -5675,6 +5675,8 @@ describe("app-wide orchestration chat", {
     await chatAction({ type: "send", id: live, text: "Continue" });
     await vi.waitFor(() => expect(session(live)?.run?.status).toBe("idle"));
     await chatAction({ type: "new", projectId: shown().projectId });
+    // The new chat starts its own session in the background; count only once it has.
+    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
     const starts = agents.sessions.length;
     const stops = agents.sessions.map((agent) => agent.stops.length);
     await chatAction({ type: "archive", id: read });
