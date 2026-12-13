@@ -248,6 +248,18 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
+  // A row's actions sit side by side and wrap on a narrow card; why one is unavailable sits below.
+  .factory-spec-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+
+    > p {
+      flex-basis: 100%;
+    }
+  }
+
   // The stage's name is larger than body text, in the theme's accent.
   .factory-stage-header {
     display: flex;
