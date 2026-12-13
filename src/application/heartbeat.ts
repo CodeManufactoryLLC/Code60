@@ -161,11 +161,24 @@ function healthCheckFixHint(check: HealthCheckItem): string {
   }
 }
 
+/** A policy saved before the retry switch existed reads with that switch off. */
+const withRetrySwitch = (policy: unknown): unknown =>
+  policy && typeof policy === "object" && !Array.isArray(policy)
+    ? { autoRetryFailedWork: false, ...policy }
+    : policy;
+
 function migrateLegacyState(raw: unknown, now: Date): HeartbeatPersistedState | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const candidate = raw as Record<string, unknown>;
+  // Format 2 lacked only the retry switch: everything else, run history included, is kept.
+  if (candidate.format === 2)
+    return heartbeatPersistedStateSchema.parse({
+      ...candidate,
+      format: HEARTBEAT_STATE_FORMAT,
+      policy: withRetrySwitch(candidate.policy),
+    });
   if (candidate.format !== 1) return null;
-  const parsedPolicy = heartbeatPolicySchema.safeParse(candidate.policy);
+  const parsedPolicy = heartbeatPolicySchema.safeParse(withRetrySwitch(candidate.policy));
   const anchor =
     typeof candidate.anchor === "string" && !Number.isNaN(Date.parse(candidate.anchor))
       ? candidate.anchor

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -407,6 +407,32 @@ describe("HeartbeatService reliability", () => {
     const restored = await reloaded.handle({ action: "snapshot" });
     expect(restored.policy.intervalMinutes).toBe(30);
     expect(restored.storageWarning).toBeNull();
+  });
+
+  it("reads a format 2 state, keeping its policy and history, with retries switched off", async () => {
+    const env = await makeStateEnv();
+    const first = new HeartbeatService(makePorts(env));
+    await first.handle({
+      action: "updatePolicy",
+      policy: { ...DEFAULT_HEARTBEAT_POLICY, enabled: false, intervalMinutes: 60 },
+    });
+    await first.handle({ action: "run", mode: "inspect" });
+    await first.stop();
+    // Rewrite the saved file as format 2 wrote it: no retry switch in the policy.
+    const path = join(env.XDG_STATE_HOME, "code60", "heartbeat", "state.json");
+    const saved = JSON.parse(await readFile(path, "utf8"));
+    const { autoRetryFailedWork: _switch, ...policy } = saved.policy;
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, JSON.stringify({ ...saved, format: 2, policy }), { mode: 0o600 });
+
+    const service = new HeartbeatService(makePorts(env));
+    const restored = await service.handle({ action: "snapshot" });
+    expect(restored.storageWarning).toBeNull();
+    expect(restored.policy).toMatchObject({ intervalMinutes: 60, autoRetryFailedWork: false });
+    expect(restored.recentRuns).toHaveLength(saved.runs.length);
+    expect(saved.runs.length).toBeGreaterThan(0);
+    expect(JSON.parse(await readFile(path, "utf8")).format).toBe(3);
+    await service.stop();
   });
 
   it("keeps saving after a sweep reports an oversized finding, across consecutive sweeps", async () => {

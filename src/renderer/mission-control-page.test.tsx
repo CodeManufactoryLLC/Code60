@@ -575,6 +575,7 @@ describe("MissionControlPage", () => {
         cleanWorktreeMinAgeHours: 24,
         autoHealSidecars: true,
         lowDiskGuard: true,
+        autoRetryFailedWork: false,
       },
       nextRunAt: "2026-11-28T19:30:00.000Z",
       running: false,

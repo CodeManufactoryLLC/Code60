@@ -347,9 +347,14 @@ function repairHarness(
   let relayReady = options.relay ?? false;
   let relayAccepts = true;
   let reported: { events: IncidentEvent[]; settled: { resolved: string[] } } | undefined;
+  const restarted: string[] = [];
   let wake: (() => void) | undefined;
   const service = new DebuggerService({
     readEvents: async () => reported,
+    runDirectRepair: async (repairId, subject) => {
+      if (failure) throw failure;
+      restarted.push(`${repairId}:${subject.id}`);
+    },
     ...(options.relay === undefined
       ? {}
       : {
@@ -412,6 +417,7 @@ function repairHarness(
   return {
     service,
     ran,
+    restarted,
     policies,
     briefs,
     /** Moves the clock, then runs the ladder pass its timer would have started. */
@@ -838,6 +844,68 @@ describe("Supervisor ladder", () => {
     });
     expect(h.service.snapshot().open).toHaveLength(0);
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("lets Relay run a failed job again once, only while Retry failed work is on", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    h.setReported([JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const id = h.service.snapshot().open[0]?.id;
+    // The switch starts off: the Supervisor did not retry, and Relay is told why it may not.
+    expect(h.service.snapshot().autonomy?.retries).toBe(false);
+    expect(h.service.snapshot().open[0]).toMatchObject({ owner: "relay" });
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Turn on Retry failed work to let Code60 repair this.",
+    });
+    expect(h.restarted).toEqual([]);
+
+    await h.service.handle({ action: "autonomy", domain: "retries", enabled: true });
+    await settled(h.service);
+    // Switching it on starts nothing by itself: the retry is Relay's step.
+    expect(h.restarted).toEqual([]);
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "retry_started",
+      incident: { attempts: [{ repair: "rerun-job", outcome: "started" }] },
+    });
+    expect(h.restarted).toEqual([`rerun-job:${JOB_FAILED.subject.id}`]);
+    // One retry for a failure: a second is refused, for Relay and for a person.
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Code60 already tried this once for this failure.",
+    });
+    await expect(h.service.handle({ action: "repair", caseId: id ?? "" })).rejects.toThrow(
+      "already tried this once",
+    );
+    expect(h.restarted).toHaveLength(1);
+    expectSound(h.service);
+    // The run that was started succeeds: the case clears, and Relay gets the credit.
+    await h.service.observeEvents("scheduler", [], { resolved: [JOB_FAILED.key] });
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("records a retry that could not start, and offers none for a job that could not start", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, { autoRetryFailedWork: true }, { relay: true });
+    await h.service.start();
+    h.setReported([JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const id = h.service.snapshot().open[0]?.id;
+    h.failWith(new Error("The scheduler is not running."));
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "still_failing",
+      incident: { attempts: [{ repair: "rerun-job", outcome: "failed" }] },
+    });
+    const blocked = { ...JOB_FAILED, key: "job:blocked", code: "job_blocked" as const };
+    await h.service.observeEvents("scheduler", [JOB_FAILED, blocked], NONE);
+    const other = h.service
+      .snapshot()
+      .open.find((item) => item.symptoms[0]?.summary && item.id !== id);
+    expect(await h.service.tool("code60_incident_get", { id: other?.id })).toMatchObject({
+      incident: { repair: null },
+    });
   });
 
   it("clears a pushed failure whose subject is gone", async () => {

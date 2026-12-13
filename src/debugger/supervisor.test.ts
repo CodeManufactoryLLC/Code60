@@ -37,6 +37,7 @@ const ALL_ON: Record<DebugAutonomyDomain, boolean> = {
   sidecars: true,
   disk: true,
   worktrees: true,
+  retries: true,
 };
 
 function ids() {
@@ -394,9 +395,14 @@ describe("incident briefs", () => {
     const asked = askPerson({ ...empty(), cases: [event] }, event.id, "Check the branch.", at(1))
       .cases[0];
     if (!asked) throw new Error("expected a case");
+    // Without Maintenance the retry switch cannot be read, so the retry counts as off.
     expect(incidentBrief(asked, null, at(2))).toMatchObject({
       owner: "person",
-      repair: null,
+      repair: {
+        id: "rerun-job",
+        available: false,
+        reason: "Turn on Retry failed work to let Code60 repair this.",
+      },
       link: "Scheduled Jobs",
       question: "Check the branch.",
       symptoms: [{ source: "event", code: "job_failed" }],

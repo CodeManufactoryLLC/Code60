@@ -3,7 +3,7 @@ import { z } from "zod";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
-export const HEARTBEAT_STATE_FORMAT = 2;
+export const HEARTBEAT_STATE_FORMAT = 3;
 export const HEARTBEAT_HISTORY_LIMIT = 50;
 export const HEARTBEAT_FINDING_LIMIT = 32;
 export const HEARTBEAT_STATE_MAX_BYTES = 512 * 1024;
@@ -311,6 +311,11 @@ export const heartbeatPolicySchema = z.strictObject({
   cleanWorktreeMinAgeHours: z.number().int().min(1).max(720),
   autoHealSidecars: z.boolean(),
   lowDiskGuard: z.boolean(),
+  /**
+   * Lets Relay start failed work again for an incident. It spends provider budget, so it is the
+   * one switch that starts off. Maintenance itself never retries work.
+   */
+  autoRetryFailedWork: z.boolean(),
 });
 export type HeartbeatPolicy = z.infer<typeof heartbeatPolicySchema>;
 
@@ -323,6 +328,7 @@ export const DEFAULT_HEARTBEAT_POLICY: Readonly<HeartbeatPolicy> = {
   cleanWorktreeMinAgeHours: 24,
   autoHealSidecars: true,
   lowDiskGuard: true,
+  autoRetryFailedWork: false,
 };
 
 export const heartbeatPersistedStateSchema = z.strictObject({

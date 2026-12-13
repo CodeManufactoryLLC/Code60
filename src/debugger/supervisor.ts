@@ -83,8 +83,9 @@ function place(item: DebugCase, state: DebugPersistedState, ctx: LadderContext):
   if (item.question) return { owner: "person", action: "await_person" };
 
   // Rung 2: a catalog repair, within its budget and after its backoff.
+  // A repair that spends provider budget is never the Supervisor's to start: it waits for Relay.
   const repair = debugRepairAvailability(item, ctx.autonomy, ctx.now);
-  if (repair.available) {
+  if (repair.available && DEBUG_REPAIRS[repair.repairId].rung !== "relay") {
     const attempts = item.attempts ?? [];
     const last = attempts[0];
     const backoff = DEBUG_LIMITS.repairBackoffMinutes;

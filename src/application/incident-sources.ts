@@ -51,11 +51,12 @@ const JOB_BLOCKS = new Set([
 const REASON = /^[a-z_]{1,40}$/;
 
 function jobCode(entry: SchedulerExecutionEntry): IncidentEvent["code"] | undefined {
-  if (entry.status === "failed") return "job_failed";
+  // A run refused before it started is a job that could not start, whatever status records it.
+  const refused = entry.reason !== null && JOB_BLOCKS.has(entry.reason);
+  if (entry.status === "failed") return refused ? "job_blocked" : "job_failed";
   if (entry.status === "timed_out") return "job_timed_out";
   if (entry.status === "interrupted") return "job_interrupted";
-  if (entry.status === "skipped" && entry.reason && JOB_BLOCKS.has(entry.reason))
-    return "job_blocked";
+  if (entry.status === "skipped" && refused) return "job_blocked";
   return undefined;
 }
 
