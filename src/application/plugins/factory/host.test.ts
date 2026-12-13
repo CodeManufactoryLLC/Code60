@@ -395,26 +395,19 @@ describe("Factory", () => {
     expect((await fresh.factory()).enabled).toBe(false);
   });
 
-  it("does nothing while its plugin is switched off in Settings", async () => {
-    const on = host();
-    await on.turnOn();
-    const task = await readyTask(on, "Inbox alerts");
-
-    // The same database, opened with the plugin switched off in Settings.
-    const off = host({ factory: false });
-    await expect(off.factory()).rejects.toThrow(
-      "Factory is turned off. Turn it on in Settings → Plugins.",
-    );
+  it("keeps working when its plugin was switched off before it became part of the core", async () => {
+    const saved = host({ factory: false });
+    // The plugin is always on, but each project's Factory still starts off until a person turns it on.
+    expect((await saved.factory()).enabled).toBe(false);
+    await saved.turnOn();
+    const task = await readyTask(saved, "Inbox alerts");
     await expect(
-      off.plugins.invoke("factory", "queue", {
+      saved.plugins.invoke("factory", "queue", {
         ...identity,
         taskId: task.id,
         revision: task.revision,
       }),
-    ).rejects.toThrow("Factory is turned off. Turn it on in Settings → Plugins.");
-    // Specs and tasks still pair without it.
-    const loose = await off.addTask("Loose");
-    expect(loose.status).toBe("spec");
+    ).resolves.toBeDefined();
   });
 
   it("keeps a spec approval when the Factory fails afterwards", async () => {
@@ -807,11 +800,12 @@ describe("Factory tick", () => {
     expect(await statusOf(task.id)).toBe("factory-queued");
   });
 
-  it("does nothing without workflows, without its plugin, or for a task no person queued", async () => {
+  it("does nothing without workflows, while the project's Factory is off, or for a task no person queued", async () => {
     const idle = host();
     await idle.turnOn();
     await expect(idle.plugins.factoryTick(["/repo"])).resolves.toBeUndefined();
 
+    // Never turned on; a stale saved "off" for the always-on plugin changes nothing.
     const off = host({ factory: false });
     const start = vi.fn();
     off.plugins.attachFactoryBuilds({

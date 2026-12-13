@@ -5,6 +5,7 @@ export const OPENSPEC_PLUGIN = {
   id: "openspec",
   label: "OpenSpec",
   defaultEnabled: true,
+  switchable: true,
   page: {
     id: "openspec",
     initialOrder: 38,

@@ -10,6 +10,7 @@ import {
   parseValue,
   pluginMethodOf,
   pluginStates,
+  pluginSwitchable,
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
@@ -203,13 +204,13 @@ export class HostPlugins {
   }
 
   /**
-   * One Factory step for each open project, against the database of `databaseEpoch`; does nothing
-   * while the Factory plugin is off. Then each manual run is followed, while Project Tasks is on.
+   * One Factory step for each open project, against the database of `databaseEpoch`, then each
+   * manual run is followed. Factory and Project Tasks are always on.
    */
   async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
-    if (this.states().factory) await this.#factory.tick(loadedPaths, databaseEpoch);
+    await this.#factory.tick(loadedPaths, databaseEpoch);
     const builds = this.#builds;
-    if (builds && this.states().tasks)
+    if (builds)
       await this.#tasks.followRuns((workflowId) => builds.state(workflowId), databaseEpoch);
   }
 
@@ -223,7 +224,16 @@ export class HostPlugins {
     return pluginStates(this.#saved);
   }
 
+  /**
+   * Saves a Settings → Plugins switch. Projects, Specs and Factory are always on: turning one on
+   * does nothing, and turning one off is refused.
+   */
   setEnabled({ plugin, enabled }: PluginEnabled): Promise<void> {
+    if (!pluginSwitchable(plugin)) {
+      if (enabled) return Promise.resolve();
+      const label = PLUGINS.find((entry) => entry.id === plugin)?.label ?? plugin;
+      return Promise.reject(new Error(`Could not turn off ${label}. It is part of Code60.`));
+    }
     const write = this.#writes.then(async () => {
       await this.#loaded;
       const next = { ...this.#saved, [plugin]: enabled };
@@ -256,9 +266,6 @@ export class HostPlugins {
    * the chat's own project and the database epoch it runs against.
    */
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
-    await this.#loaded;
-    if (!this.states().specs)
-      throw new Error("Specs is turned off. Ask the person to turn it on in Settings → Plugins.");
     return this.#specs.tool(name, args, scope);
   }
 

@@ -426,10 +426,10 @@ describe("Running a spec's plan", () => {
     const blocked = withWork(clash, ready);
     expect(blocked.match(/disabled=""/g)?.length).toBe(2);
     expect(blocked).toContain("Lane A");
-    // Without the Factory plugin, Add To Factory Queue stays, disabled, and says how to turn it on.
+    // Without a queue action, Add To Factory Queue stays, disabled, and sends no one to Settings.
     const { queue: _queue, ...noFactory } = ready;
     const off = withWork(approved, noFactory);
-    expect(off).toContain("Turn on the Factory plugin in Settings → Plugins");
+    expect(off).not.toContain("Settings → Plugins");
     expect(off).toMatch(/<button[^>]*disabled=""[^>]*>Add To Factory Queue/);
     expect(off).not.toContain("Open Factory");
     // Until the task is read, it cannot be queued but can still run.

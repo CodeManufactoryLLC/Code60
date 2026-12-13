@@ -619,16 +619,10 @@ export function AppPages(props: AppPagesProps) {
           onOpenProject={() => void openProjectFolder()}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
           work={{
-            ...(snapshot.plugins?.factory
-              ? {
-                  queue: (request) => factoryApi(api).queue(request),
-                  openFactory: () =>
-                    setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
-                }
-              : {}),
-            ...(snapshot.plugins?.tasks
-              ? { move: (request) => projectTasksApi(api).moveProjectTask(request) }
-              : {}),
+            queue: (request) => factoryApi(api).queue(request),
+            openFactory: () =>
+              setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
+            move: (request) => projectTasksApi(api).moveProjectTask(request),
           }}
           chat={specChat(
             {
@@ -660,14 +654,10 @@ export function AppPages(props: AppPagesProps) {
           onOpenProject={() => void openProjectFolder()}
           active={!splash && tabs.active === "factory"}
           onOpenWorkflow={onOpenWorkflow}
-          onOpenSpec={
-            snapshot.plugins?.specs
-              ? (project, specId) => {
-                  setSpecFocus({ project, specId });
-                  setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-                }
-              : undefined
-          }
+          onOpenSpec={(project, specId) => {
+            setSpecFocus({ project, specId });
+            setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+          }}
         />
       ) : (
         <section className="welcome">
@@ -683,34 +673,28 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           specs={{
-            ...(snapshot.plugins?.specs
-              ? {
-                  open: (spec) => {
-                    setSpecFocus(spec);
-                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-                  },
-                  run: async (project, specId) => {
-                    const specs = specsApi(api);
-                    const spec = await specs.get({ ...project, id: specId });
-                    const problem = specPlanRunProblems(spec)[0];
-                    if (problem) throw new Error(problem);
-                    onDraftWorkflow(
-                      specPlanWorkflow(spec),
-                      (record) =>
-                        specs.linkRun({
-                          ...project,
-                          id: spec.id,
-                          revision: spec.revision,
-                          workflowId: record.id,
-                        }),
-                      project,
-                    );
-                  },
-                }
-              : {}),
-            ...(snapshot.plugins?.factory
-              ? { queue: (request) => factoryApi(api).queue(request) }
-              : {}),
+            open: (spec) => {
+              setSpecFocus(spec);
+              setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+            },
+            run: async (project, specId) => {
+              const specs = specsApi(api);
+              const spec = await specs.get({ ...project, id: specId });
+              const problem = specPlanRunProblems(spec)[0];
+              if (problem) throw new Error(problem);
+              onDraftWorkflow(
+                specPlanWorkflow(spec),
+                (record) =>
+                  specs.linkRun({
+                    ...project,
+                    id: spec.id,
+                    revision: spec.revision,
+                    workflowId: record.id,
+                  }),
+                project,
+              );
+            },
+            queue: (request) => factoryApi(api).queue(request),
           }}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}

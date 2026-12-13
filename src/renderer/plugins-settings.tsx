@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { PLUGINS, type PluginEnabled, type PluginId } from "../bridge/index.js";
+import { type PluginEnabled, type PluginId, SWITCHABLE_PLUGINS } from "../bridge/index.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { ErrorNotice } from "./error-notice.js";
 import { ControlDescription } from "./overlays.js";
@@ -33,7 +33,7 @@ export async function savePlugin(
   }
 }
 
-/** Settings → Plugins: one switch per first-party plugin. */
+/** Settings → Plugins: one switch per first-party plugin that can be turned off. */
 export function PluginsSettings({
   states,
   onChange,
@@ -46,16 +46,16 @@ export function PluginsSettings({
   const id = useId();
   const [saving, setSaving] = useState<PluginId | null>(null);
   const [failed, setFailed] = useState<PluginId | null>(null);
-  const failedLabel = PLUGINS.find((plugin) => plugin.id === failed)?.label;
+  const failedLabel = SWITCHABLE_PLUGINS.find((plugin) => plugin.id === failed)?.label;
   return (
     <section className="settings-section" aria-labelledby={`${id}-heading`}>
       <SettingsHeader
         page="plugins"
         id={`${id}-heading`}
-        tip="Plugins are features built into Code60 that you can switch off. A switched-off plugin leaves the sidebar and Commands; its saved data is kept."
+        tip="Plugins are optional features built into Code60. A switched-off plugin leaves the sidebar and Commands; its saved data is kept. Projects, Specs and Factory are always on."
       />
       <SettingsCard>
-        {PLUGINS.map((plugin) => (
+        {SWITCHABLE_PLUGINS.map((plugin) => (
           <div className="settings-row" key={plugin.id}>
             <CarbonSwitch
               labelText={

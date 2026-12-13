@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { pinnedAdapterCommand } from "./compatibility.js";
 import { pages, settingsSections } from "./navigation.js";
-import { PLUGINS } from "./plugins/index.js";
+import { PLUGINS, SWITCHABLE_PLUGINS } from "./plugins/index.js";
 
 z.config({ jitless: true });
 
@@ -330,11 +330,17 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "plugins",
     "Plugins",
-    "Turn first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit.",
-    "Settings → Plugins → the switch beside each plugin",
+    "Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Project Tasks, Specs and Factory are the core of Code60 and are always on.",
+    "Settings → Plugins → the switch beside each optional plugin",
     "none",
     "human-only",
-    `Lists every plugin that ships with this version of Code60 (${PLUGINS.map((plugin) => plugin.label).join(", ")}); Code60 does not install plugins from anywhere else. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.`,
+    `Lists every optional plugin that ships with this version of Code60 (${SWITCHABLE_PLUGINS.map((plugin) => plugin.label).join(", ")}); Code60 does not install plugins from anywhere else. ${PLUGINS.filter(
+      (plugin) => !plugin.switchable,
+    )
+      .map((plugin) => plugin.label)
+      .join(
+        ", ",
+      )} are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.`,
   ),
   feature(
     "workers",
@@ -1056,7 +1062,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
+      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
     tags: ["capabilities", "plugins", "settings", "reference"],
     capabilities: ["plugins", "project-tasks", "openspec"],
   },
