@@ -31,6 +31,7 @@ import {
   liveStatus,
 } from "./chat-presentation.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
+import { ChatTimerList } from "./chat-timer-list.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
@@ -174,6 +175,7 @@ export function ChatPage({
   // A turn is running: a new message waits in the backend queue or interrupts the turn.
   const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
   const queued = chat?.queued ?? [];
+  const timers = chat?.timers ?? [];
   const initialized = Boolean(
     available && run && (run.turns > 0 || run.status === "idle" || chat?.restored || ended),
   );
@@ -447,6 +449,7 @@ export function ChatPage({
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
     queued.length ||
+    timers.length ||
     queuedSend ||
     draftState.attachments.length > 0 ||
     fileNotices.length > 0 ||
@@ -465,6 +468,15 @@ export function ChatPage({
             }
             onClear={() => void action({ type: "clear-queue", id: run.id })}
             onResume={() => void action({ type: "resume-queue", id: run.id })}
+          />
+        )}
+        {run && (
+          <ChatTimerList
+            timers={timers}
+            disabled={busy || !available}
+            onCancel={(timer) =>
+              void action({ type: "cancel-timer", id: run.id, timerId: timer.timerId })
+            }
           />
         )}
         {queuedSend && (
