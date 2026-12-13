@@ -129,6 +129,14 @@ export const SPECS_METHODS = {
   approve: pluginMethod(parseApproveSpecStep, specSchema),
   /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
+  /**
+   * Context: a person adds, edits, refreshes or removes a note, project file or link. Chats can
+   * read context through code60_read_spec but have no tool that changes it.
+   */
+  addContext: pluginMethod(parseAddSpecContext, specSchema),
+  updateContext: pluginMethod(parseUpdateSpecContext, specSchema),
+  refreshContext: pluginMethod(parseRefreshSpecContext, specSchema),
+  removeContext: pluginMethod(parseRemoveSpecContext, specSchema),
   /** Asks for confirmation; null when declined. */
   delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
 } as const;
