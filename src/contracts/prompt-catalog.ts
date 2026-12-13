@@ -41,6 +41,7 @@ import {
   SPEC_ASSISTANT_BOUND,
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
+  SPEC_CONTEXT_NOTE,
   SPEC_NEW_TEMPLATE,
   SPEC_RESYNC_TEMPLATE,
   SPEC_REVISE_STEP_TEMPLATE,
@@ -107,6 +108,7 @@ export const READONLY_PROMPT_IDS = [
   "spec.write-step",
   "spec.revise-step",
   "spec.resync",
+  "spec.context-note",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -725,6 +727,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     SPEC_RESYNC_TEMPLATE,
     ["specId", "title", "steps"],
+  ),
+  readOnlyEntry(
+    "spec.context-note",
+    "spec",
+    "Spec context note",
+    "Added after a Write, Ask for changes or Resync request, on a new paragraph, when the spec has context items the person attached.",
+    "Apps → Specs",
+    SPEC_REASON,
+    SPEC_CONTEXT_NOTE,
   ),
 
   // Built-in $ commands
