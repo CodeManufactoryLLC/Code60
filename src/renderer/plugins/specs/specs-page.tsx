@@ -2,6 +2,7 @@ import { Select, SelectItem, Tag } from "@carbon/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   outdatedSpecSteps,
+  type RemoveSpecContext,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
@@ -34,6 +35,7 @@ import {
   selectedPluginProject,
 } from "../projects.js";
 import type { SpecsApi } from "./specs-api.js";
+import { type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import {
   coverageWarnings,
   followPlanRun,
@@ -43,7 +45,9 @@ import {
   type PlanRunView,
   planGrid,
   requirementRows,
+  specStepsKey,
   stepNote,
+  stepsChangedSinceRun,
   trackerSteps,
 } from "./specs-model.js";
 
@@ -268,14 +272,7 @@ export function SpecsPage({
                     variant="secondary"
                     disabled={busy || resync.status !== "ready"}
                     title={RESYNC}
-                    onClick={() =>
-                      resync.send(
-                        renderSpecResync(
-                          { specId: open.id, title: open.title },
-                          outdated.map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
-                        ),
-                      )
-                    }
+                    onClick={() => resync.send(resyncRequest(open))}
                   >
                     Resync
                   </AppButton>
@@ -338,6 +335,15 @@ export function SpecsPage({
                 active={active}
                 openLink={api.openWebLink}
                 request={request(spec.id)}
+                context={
+                  identity
+                    ? specContextControls(api, {
+                        ...identity,
+                        id: spec.id,
+                        revision: spec.revision,
+                      })
+                    : undefined
+                }
                 run={
                   identity && workflows
                     ? {
@@ -376,6 +382,26 @@ export function SpecsPage({
       </div>
     </main>
   );
+}
+
+/** Resync's request: write every out-of-date step again, saying when the spec has context. */
+export const resyncRequest = (spec: Spec): string =>
+  renderSpecResync(
+    { specId: spec.id, title: spec.title, contextItems: spec.context.length },
+    outdatedSpecSteps(spec.steps).map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
+  );
+
+/** Context changes for one saved revision of a spec; a stale revision is refused by the host. */
+export function specContextControls(
+  api: Pick<SpecsApi, "addContext" | "updateContext" | "refreshContext" | "removeContext">,
+  spec: Omit<RemoveSpecContext, "itemId">,
+): SpecContextControls {
+  return {
+    add: (item) => api.addContext({ ...spec, item }),
+    update: (itemId, changes) => api.updateContext({ ...spec, itemId, changes }),
+    refresh: (itemId) => api.refreshContext({ ...spec, itemId }),
+    remove: (itemId) => api.removeContext({ ...spec, itemId }),
+  };
 }
 
 /** The Workflows page, as the Specs page uses it. */
@@ -452,7 +478,7 @@ export function PlanRun({
           : view?.state === "failed"
             ? `Could not read the workflow. ${view.error}`
             : "Reading the workflow…"}
-        {spec.revision !== saved.revision &&
+        {stepsChangedSinceRun(spec) &&
           " The spec changed after this workflow started, so the workflow may not match it."}
       </p>
       <div className="specs-panel-actions">
@@ -524,9 +550,12 @@ export function SpecView({
   onApprove,
   request,
   run,
+  context,
 }: {
   spec: Spec;
   busy: boolean;
+  /** The person's changes to the spec's context; absent where the spec cannot be changed. */
+  context?: SpecContextControls | undefined;
   /** Absent where the plan cannot be run, such as a page with no Workflows page behind it. */
   run?: SpecRunControls | undefined;
   /** The page is shown; a hidden page closes the step's menu. */
@@ -537,16 +566,24 @@ export function SpecView({
 }) {
   // The person's choice holds until the spec changes. A chat write or an approval moves the view
   // to the step that now waits, so the person sees what the chat just wrote.
-  const [picked, setPicked] = useState<{ step: SpecStep; revision: number }>();
-  const step = picked?.revision === spec.revision ? picked.step : openingStep(spec.steps);
+  // Context changes bump the revision but not the steps, so they leave the step in view alone.
+  const version = specStepsKey(spec);
+  const [picked, setPicked] = useState<{ step: SpecStep; version: string }>();
+  const step = picked?.version === version ? picked.step : openingStep(spec.steps);
   const warnings = coverageWarnings(spec, step);
-  const setStep = (next: SpecStep) => setPicked({ step: next, revision: spec.revision });
+  const setStep = (next: SpecStep) => setPicked({ step: next, version });
+  const [showContext, setShowContext] = useState(false);
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const tabs = useRef<Partial<Record<SpecStep, HTMLButtonElement | null>>>({});
   const steps = trackerSteps(spec.steps);
   const note = stepNote(spec.steps, step);
   const label = SPEC_STEP_LABELS[step];
-  const ask = { specId: spec.id, title: spec.title, step: label.toLowerCase() };
+  const ask = {
+    specId: spec.id,
+    title: spec.title,
+    step: label.toLowerCase(),
+    contextItems: spec.context.length,
+  };
   const choose = (next: SpecStep) => {
     setStep(next);
     tabs.current[next]?.focus();
@@ -584,48 +621,74 @@ export function SpecView({
   };
   return (
     <article className="specs-spec">
-      <div className="specs-tracker" role="tablist" aria-label="Spec steps">
-        {steps.map((entry) => {
-          const menu = tabMenu(entry.step);
-          const cell = ["specs-tab-cell", menu && "specs-tab-cell--menu"];
-          if (entry.outdated) cell.push("specs-tab-cell--warning");
-          return (
-            // The tab and its menu are siblings: a button cannot hold another button.
-            <div key={entry.step} role="presentation" className={cell.filter(Boolean).join(" ")}>
-              <button
-                ref={(element) => {
-                  tabs.current[entry.step] = element;
-                }}
-                type="button"
-                role="tab"
-                id={`specs-tab-${entry.step}`}
-                aria-selected={entry.step === step}
-                aria-controls="specs-panel"
-                tabIndex={entry.step === step ? 0 : -1}
-                className={`specs-tab specs-tab--${entry.state}`}
-                data-tooltip={entry.outdated ? OUTDATED : undefined}
-                onClick={() => setStep(entry.step)}
-                onKeyDown={onKeyDown}
-              >
-                <span className="specs-tab-bar" aria-hidden="true" />
-                <span className="specs-tab-label">
-                  <span className="specs-tab-number" aria-hidden="true">
-                    {entry.number}
+      <div className="specs-head">
+        <div className="specs-tracker" role="tablist" aria-label="Spec steps">
+          {steps.map((entry) => {
+            const menu = tabMenu(entry.step);
+            const cell = ["specs-tab-cell", menu && "specs-tab-cell--menu"];
+            if (entry.outdated) cell.push("specs-tab-cell--warning");
+            return (
+              // The tab and its menu are siblings: a button cannot hold another button.
+              <div key={entry.step} role="presentation" className={cell.filter(Boolean).join(" ")}>
+                <button
+                  ref={(element) => {
+                    tabs.current[entry.step] = element;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`specs-tab-${entry.step}`}
+                  aria-selected={entry.step === step}
+                  aria-controls="specs-panel"
+                  tabIndex={entry.step === step ? 0 : -1}
+                  className={`specs-tab specs-tab--${entry.state}`}
+                  data-tooltip={entry.outdated ? OUTDATED : undefined}
+                  onClick={() => setStep(entry.step)}
+                  onKeyDown={onKeyDown}
+                >
+                  <span className="specs-tab-bar" aria-hidden="true" />
+                  <span className="specs-tab-label">
+                    <span className="specs-tab-number" aria-hidden="true">
+                      {entry.number}
+                    </span>
+                    {entry.label}
                   </span>
-                  {entry.label}
-                </span>
-                {entry.outdated && (
-                  <>
-                    <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
-                    <span className="sr-only">. {OUTDATED}</span>
-                  </>
-                )}
-              </button>
-              {menu && <div className="specs-tab-menu">{menu}</div>}
-            </div>
-          );
-        })}
+                  {entry.outdated && (
+                    <>
+                      <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
+                      <span className="sr-only">. {OUTDATED}</span>
+                    </>
+                  )}
+                </button>
+                {menu && <div className="specs-tab-menu">{menu}</div>}
+              </div>
+            );
+          })}
+        </div>
+        {context && (
+          // A plain wrapper carries the layout: Carbon's own styles win on the button itself.
+          <div className="specs-context-toggle">
+            <AppButton
+              variant="quiet"
+              className="small"
+              aria-expanded={showContext}
+              aria-controls={showContext ? "specs-context" : undefined}
+              onClick={() => setShowContext(!showContext)}
+            >
+              <Icon name="attachment" className="carbon-icon" />
+              Context ({spec.context.length})
+            </AppButton>
+          </div>
+        )}
       </div>
+      {/* After its toggle for keyboard order; the stylesheet shows it above the tracker. */}
+      {context && showContext && (
+        <SpecContextPanel
+          context={spec.context}
+          controls={context}
+          openLink={openLink}
+          active={active}
+        />
+      )}
       <section
         id="specs-panel"
         role="tabpanel"

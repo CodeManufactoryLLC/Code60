@@ -1,20 +1,56 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Spec, SpecSteps, WorkflowRecord } from "../../../bridge/index.js";
+import type { Spec, SpecContextItem, SpecSteps, WorkflowRecord } from "../../../bridge/index.js";
+import { SpecContextPanel } from "./specs-context.js";
 import {
+  contextRows,
+  contextSave,
+  contextSize,
   coverageWarnings,
+  editContextDraft,
   followPlanRun,
   movedStep,
+  newContextDraft,
+  noteCount,
   openingStep,
   PLAN_RUN_POLL_MS,
   type PlanRunState,
   planGrid,
   planRunView,
   requirementRows,
+  specStepsKey,
   stepNote,
+  stepsChangedSinceRun,
   trackerSteps,
 } from "./specs-model.js";
-import { PlanGrid, PlanRun, SpecView } from "./specs-page.js";
+import { PlanGrid, PlanRun, resyncRequest, SpecView, specContextControls } from "./specs-page.js";
+
+/** The sentence a step request adds when the spec has context. */
+const SPEC_CONTEXT_NOTE = "The spec has context attached; read it in code60_read_spec's reply.";
+const added = "2026-12-04T09:30:00.000Z";
+const note: SpecContextItem = {
+  id: "11111111-1111-4111-8111-111111111111",
+  kind: "note",
+  title: "Support call notes",
+  text: "Customers miss alerts when the window is hidden.",
+  addedAt: added,
+  updatedAt: added,
+};
+const file: SpecContextItem = {
+  id: "22222222-2222-4222-8222-222222222222",
+  kind: "file",
+  path: "docs/alerts.md",
+  text: "x".repeat(1234),
+  copiedAt: "2026-12-04T09:45:00.000Z",
+  addedAt: added,
+};
+const link: SpecContextItem = {
+  id: "44444444-4444-4444-8444-444444444444",
+  kind: "link",
+  url: "https://example.com/alerts",
+  label: "Alert guidelines",
+  addedAt: added,
+};
 
 const steps = (
   intent: SpecSteps["intent"]["status"],
@@ -361,9 +397,23 @@ describe("Running a spec's plan", () => {
     expect(gone).toContain("Could not read the workflow. This workflow no longer exists");
     expect(gone).toContain("Run plan again");
 
+    const running6 = { state: "ready", value: planRunView(record("running")) } as const;
+    // Adding context bumps the revision but leaves the steps alone, so the run still matches.
+    const withContext: Spec = { ...linked, revision: 6, context: [note] };
+    expect(stepsChangedSinceRun(withContext)).toBe(false);
+    expect(line(withContext, running6)).not.toContain("The spec changed");
+    // A step written again, or approved again after the run started, does count.
+    const later = "2026-12-04T12:00:00.000Z";
+    const reapproved: Spec = {
+      ...linked,
+      revision: 8,
+      steps: { ...linked.steps, design: { status: "approved", approvedAt: later } },
+    };
+    expect(line(reapproved, running6)).toContain("The spec changed after this workflow started");
     expect(
-      line({ ...linked, revision: 6 }, { state: "ready", value: planRunView(record("running")) }),
-    ).toContain("The spec changed after this workflow started");
+      stepsChangedSinceRun({ ...linked, steps: { ...linked.steps, plan: { status: "draft" } } }),
+    ).toBe(true);
+    expect(stepsChangedSinceRun(approved)).toBe(false);
   });
 
   it("puts each task's state on its card", () => {
@@ -548,5 +598,210 @@ describe("Specs coverage", () => {
     expect(html).toContain("Approve");
     // A design that covers every active requirement has no warning.
     expect(render(spec)).not.toContain("specs-coverage");
+  });
+});
+
+describe("Spec context", () => {
+  const controls = {
+    add: async () => undefined,
+    update: async () => undefined,
+    refresh: async () => undefined,
+    remove: async () => undefined,
+  };
+  const panel = (context: SpecContextItem[]) =>
+    renderToStaticMarkup(
+      <SpecContextPanel
+        context={context}
+        controls={controls}
+        openLink={async () => false}
+        active
+      />,
+    );
+
+  it("sizes notes and files in characters and links not at all", () => {
+    expect(contextSize(note)).toBe("48 characters");
+    expect(contextSize(file)).toBe("1,234 characters");
+    expect(contextSize({ ...note, text: "x" })).toBe("1 character");
+    expect(contextSize(link)).toBeUndefined();
+    expect(noteCount("x".repeat(1500))).toBe("1,500 / 20,000 characters");
+  });
+
+  it("names each row and gives it its kind's actions", () => {
+    expect(
+      contextRows([note, file, link, { ...link, label: undefined }]).map(
+        ({ name, size, copiedAt, actions }) => ({ name, size, copiedAt, actions }),
+      ),
+    ).toEqual([
+      {
+        name: "Support call notes",
+        size: "48 characters",
+        copiedAt: undefined,
+        actions: ["edit", "remove"],
+      },
+      {
+        name: "docs/alerts.md",
+        size: "1,234 characters",
+        copiedAt: "2026-12-04T09:45:00.000Z",
+        actions: ["refresh", "remove"],
+      },
+      {
+        name: "Alert guidelines",
+        size: undefined,
+        copiedAt: undefined,
+        actions: ["edit", "open", "remove"],
+      },
+      {
+        name: "https://example.com/alerts",
+        size: undefined,
+        copiedAt: undefined,
+        actions: ["edit", "open", "remove"],
+      },
+    ]);
+  });
+
+  it("saves new items, only the changed fields of an edit, and nothing while incomplete", () => {
+    expect(contextSave(newContextDraft("note"))).toBeUndefined();
+    expect(contextSave({ kind: "note", title: " Notes ", text: "Body" })).toEqual({
+      action: "add",
+      item: { kind: "note", title: "Notes", text: "Body" },
+    });
+    expect(contextSave({ kind: "file", path: " docs/a.md " })).toEqual({
+      action: "add",
+      item: { kind: "file", path: "docs/a.md" },
+    });
+    expect(contextSave(newContextDraft("file"))).toBeUndefined();
+    expect(contextSave({ kind: "link", url: "https://a.example", label: "" })).toEqual({
+      action: "add",
+      item: { kind: "link", url: "https://a.example" },
+    });
+    expect(contextSave({ kind: "link", url: "https://a.example", label: "A" })).toEqual({
+      action: "add",
+      item: { kind: "link", url: "https://a.example", label: "A" },
+    });
+    expect(contextSave(newContextDraft("link"))).toBeUndefined();
+
+    const noteDraft = editContextDraft(note);
+    expect(noteDraft).toEqual({
+      kind: "note",
+      itemId: note.id,
+      title: note.title,
+      text: note.text,
+    });
+    if (noteDraft?.kind !== "note") throw new Error("Expected a note draft");
+    expect(contextSave(noteDraft, note)).toBeUndefined();
+    expect(contextSave({ ...noteDraft, text: "New" }, note)).toEqual({
+      action: "update",
+      itemId: note.id,
+      changes: { kind: "note", text: "New" },
+    });
+    expect(contextSave({ ...noteDraft, title: "Renamed" }, note)).toEqual({
+      action: "update",
+      itemId: note.id,
+      changes: { kind: "note", title: "Renamed" },
+    });
+
+    const linkDraft = editContextDraft(link);
+    if (linkDraft?.kind !== "link") throw new Error("Expected a link draft");
+    expect(contextSave(linkDraft, link)).toBeUndefined();
+    // Clearing the label removes it.
+    expect(contextSave({ ...linkDraft, label: "" }, link)).toEqual({
+      action: "update",
+      itemId: link.id,
+      changes: { kind: "link", label: null },
+    });
+    expect(contextSave({ ...linkDraft, url: "https://b.example" }, link)).toEqual({
+      action: "update",
+      itemId: link.id,
+      changes: { kind: "link", url: "https://b.example" },
+    });
+    expect(editContextDraft(file)).toBeUndefined();
+  });
+
+  it("shows the count beside the tracker and the empty state", () => {
+    const html = renderToStaticMarkup(
+      <SpecView
+        spec={spec}
+        busy={false}
+        openLink={async () => false}
+        onApprove={() => undefined}
+        context={controls}
+      />,
+    );
+    expect(html).toContain("Context (0)</button>");
+    expect(html).toContain('aria-expanded="false"');
+    expect(
+      renderToStaticMarkup(
+        <SpecView
+          spec={{ ...spec, context: [note, file, link] }}
+          busy
+          openLink={async () => false}
+          onApprove={() => undefined}
+          context={controls}
+        />,
+      ),
+    ).toContain("Context (3)</button>");
+    // Without a way to change context, the page shows no control.
+    expect(render(spec)).not.toContain("Context (");
+    expect(panel([])).toContain("No context yet.");
+    expect(panel([])).toContain("Add");
+  });
+
+  it("lists a row of each kind with its icon, name, size and copy time, and a menu", () => {
+    const html = panel([note, file, link]);
+    expect(html).not.toContain("No context yet.");
+    expect(html.match(/class="specs-context-row"/g)).toHaveLength(3);
+    for (const name of [
+      "Note: </span>Support call notes",
+      "File: </span>docs/alerts.md",
+      "Link: </span>Alert guidelines",
+    ])
+      expect(html).toContain(name);
+    expect(html).toContain("48 characters");
+    expect(html).toContain("1,234 characters · Copied ");
+    for (const name of ["Support call notes", "docs/alerts.md", "Alert guidelines"])
+      expect(html).toContain(`aria-label="Actions for ${name}"`);
+  });
+
+  it("sends each change with the spec's identity and revision", async () => {
+    const calls: unknown[] = [];
+    const record = (name: string) => async (request: unknown) => {
+      calls.push([name, request]);
+      return spec;
+    };
+    const base = { projectPath: "/repo", id: spec.id, revision: 5 } as never;
+    const sent = specContextControls(
+      {
+        addContext: record("add"),
+        updateContext: record("update"),
+        refreshContext: record("refresh"),
+        removeContext: record("remove"),
+      },
+      base,
+    );
+    await sent.add({ kind: "link", url: "https://a.example" });
+    await sent.update(note.id, { kind: "note", text: "New" });
+    await sent.refresh(file.id);
+    await sent.remove(link.id);
+    expect(calls).toEqual([
+      ["add", { ...(base as object), item: { kind: "link", url: "https://a.example" } }],
+      ["update", { ...(base as object), itemId: note.id, changes: { kind: "note", text: "New" } }],
+      ["refresh", { ...(base as object), itemId: file.id }],
+      ["remove", { ...(base as object), itemId: link.id }],
+    ]);
+  });
+
+  it("keeps the steps key when only context changes", () => {
+    const changed: Spec = { ...spec, revision: 9, context: [note] };
+    expect(specStepsKey(changed)).toBe(specStepsKey(spec));
+    expect(specStepsKey({ ...spec, intent: "Other" })).not.toBe(specStepsKey(spec));
+  });
+
+  it("tells the chat about context in Resync only when the spec has some", () => {
+    const outdated: Spec = {
+      ...spec,
+      steps: { ...spec.steps, design: { status: "draft", outdated: true } },
+    };
+    expect(resyncRequest(outdated)).not.toContain(SPEC_CONTEXT_NOTE);
+    expect(resyncRequest({ ...outdated, context: [note] })).toContain(SPEC_CONTEXT_NOTE);
   });
 });
