@@ -89,6 +89,7 @@ import {
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
+import { openSpecAlert, type SpecRequest, specAlertActions } from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
@@ -149,7 +150,7 @@ export function App({
 
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
   const [requestedWorkflow, setRequestedWorkflow] = useState<WorkflowPageRequest | null>(null);
-  const [requestedSpec, setRequestedSpec] = useState<{ project: string; specId: string }>();
+  const [requestedSpec, setRequestedSpec] = useState<SpecRequest>();
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -541,6 +542,7 @@ export function App({
   const latestOpenPage = useRef(openPageNow);
   latestOpenPage.current = openPageNow;
   const openPage = useCallback((page: RenderedPageId) => latestOpenPage.current(page), []);
+  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;
@@ -563,12 +565,7 @@ export function App({
         openConversation(target.id);
         return;
       case "spec":
-        if (!pageAvailable("specs", database)) {
-          notify("Connect to a database first.", "error");
-          return;
-        }
-        setRequestedSpec({ project: target.projectId, specId: target.specId });
-        void navigation.open({ kind: "page", id: "specs" });
+        openSpecAlert(target, database, specAlerts);
         return;
       case "page":
         if (!pageAvailable(target.id, database)) {
