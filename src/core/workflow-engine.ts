@@ -309,6 +309,10 @@ const sharedShape = {
       question: questionSchema.optional(),
     })
     .optional(),
+  /** Minutes of active running time the person allowed beyond the plan's workflow time limit. */
+  extraMinutes: z.number().int().min(0).optional(),
+  /** The question of a workflow that reached its time limit and was paused for an answer. */
+  timeQuestion: questionSchema.optional(),
   /** Sequence number of the workflow's last event when the record was written. */
   cursor: z.number().int().min(0).default(0),
 };
@@ -424,6 +428,8 @@ interface StoredRun {
   lanes?: Record<string, { path: string; branch: string }>;
   checked?: number[];
   barrier?: { stage: number; repairs: number; question?: Question };
+  extraMinutes?: number;
+  timeQuestion?: Question;
   cursor: number;
   // The fields below are saved as the run record's own fields.
   /** The directory the agents work in: the repository, or this workflow's worktree. */
@@ -1201,7 +1207,7 @@ export class WorkflowEngine {
       this.budgets.delete(r.id);
     } else {
       // The whole-workflow budget is this layer's own, measured on the kernel's active clock.
-      const limit = r.plan.workflowTimeoutMinutes * this.minuteMs;
+      const limit = this.timeLimitMinutes(r) * this.minuteMs;
       if (!budget && limit > 0) {
         budget = activeDeadline(this.clockPort, clock, Math.max(0, limit - clock.elapsed), () =>
           this.budgetSpent(r),
@@ -1215,11 +1221,43 @@ export class WorkflowEngine {
     if (coordinator) this.turns.get(coordinator)?.deadline?.sync();
   }
 
+  /** The workflow's time limit now: the plan's, and the minutes the person allowed since. */
+  private timeLimitMinutes(r: StoredRun): number {
+    const planned = r.plan.workflowTimeoutMinutes;
+    return planned > 0 ? planned + (r.extraMinutes ?? 0) : 0;
+  }
+
+  /**
+   * The workflow's time limit is reached: it is paused and asks the person for more time. A run
+   * nobody attends fails instead, because it never waits for an answer (SEC-2.3.3).
+   */
   private budgetSpent(r: StoredRun): void {
     this.budgets.delete(r.id);
     if (this.closing || r.status !== "running") return;
-    this.failFatal(r, `Workflow time limit of ${minutes(r.plan.workflowTimeoutMinutes)} reached.`);
-    void this.dispose(r, "failed").catch(() => {});
+    const reason = `Workflow time limit of ${minutes(this.timeLimitMinutes(r))} reached.`;
+    if (r.plan.unattended) {
+      this.failFatal(r, reason);
+      void this.dispose(r, "failed").catch(() => {});
+      return;
+    }
+    r.timeQuestion = {
+      id: randomUUID(),
+      text: `${reason} Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
+    };
+    void this.save(r, "needs_input", r.timeQuestion);
+    void this.pause(r.id).catch((error) =>
+      this.warn(`could not pause workflow ${r.id} at its time limit: ${diagnostic(error)}`),
+    );
+  }
+
+  /** The person allows a workflow at its time limit as much time again as the plan set. */
+  private allowMoreTime(r: StoredRun, answer: string, actor?: WorkflowActor): void {
+    const question = r.timeQuestion;
+    if (!question) return;
+    r.extraMinutes = (r.extraMinutes ?? 0) + r.plan.workflowTimeoutMinutes;
+    delete r.timeQuestion;
+    r.lastAnswer = { id: question.id, answer };
+    void this.save(r, "answered", { question, answer, ...by(actor) });
   }
 
   private getRun(id: string): StoredRun {
@@ -1407,6 +1445,11 @@ export class WorkflowEngine {
         kind: "question",
       });
     }
+    const time = over ? undefined : r.timeQuestion;
+    if (time) {
+      // The question belongs to the workflow; it is shown with the task it stopped at.
+      decisions.push({ ...time, taskIndex: at < 0 ? r.slots.length - 1 : at, kind: "question" });
+    }
     const pause = over
       ? undefined
       : r.pause
@@ -1414,7 +1457,7 @@ export class WorkflowEngine {
         : r.pauseAt
           ? { requested: r.pauseAt }
           : undefined;
-    const question = r.slots.find((slot) => slot.question)?.question ?? barrier;
+    const question = time ?? r.slots.find((slot) => slot.question)?.question ?? barrier;
     return jsonCopy({
       runId: id,
       provider: r.plan.provider,
@@ -1480,6 +1523,12 @@ export class WorkflowEngine {
     const r = this.getRun(id);
     if (r.lastAnswer?.id === questionId && r.lastAnswer.answer === answer) {
       return this.status(id);
+    }
+    if (!isTerminal(r.status) && r.timeQuestion?.id === questionId) {
+      if (r.status !== "paused") throw new Error("Workflow is still pausing.");
+      // The answer allows more time, and the workflow goes on.
+      this.allowMoreTime(r, answer, actor);
+      return this.resume(id, actor);
     }
     const barrier = r.barrier?.question;
     if (!isTerminal(r.status) && r.barrier && barrier?.id === questionId) {
@@ -1629,6 +1678,8 @@ export class WorkflowEngine {
     if (r.status === "pausing" || r.pauseAt !== undefined)
       throw new Error("Workflow is still pausing.");
     if (r.status !== "paused") return this.status(id);
+    // Resuming a workflow that waits at its time limit allows it more time, as an answer does.
+    this.allowMoreTime(r, "Resumed.", actor);
     const pause = r.pause;
     const slots = this.pausedSlots(r);
     for (const slot of slots) {
@@ -1722,6 +1773,7 @@ export class WorkflowEngine {
       delete slot.questionKind;
       delete slot.retryQuestion;
     }
+    delete r.timeQuestion;
     if (r.barrier) delete r.barrier.question;
   }
 

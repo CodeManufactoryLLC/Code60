@@ -2499,14 +2499,99 @@ describe("WorkflowEngine", () => {
       expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
     });
 
-    it("fails the workflow when its active running time reaches the limit", async () => {
-      const { agents, started } = createStubAgents(hangForever);
+    it("pauses and asks for more time when its active running time reaches the limit", async () => {
+      let hang = true;
+      const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        if (hang) await hangForever();
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "in time" }) });
+      });
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
         repository: repo,
         provider: "claude",
         confirmed: true,
         idempotencyKey: "workflow-limit",
+        retries: 5,
+        workflowTimeoutMinutes: 2,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      const asked = async (limit: number) => {
+        await until(() =>
+          expect(engine?.status(run.runId)).toMatchObject({
+            status: "paused",
+            pause: { turnCutShort: true },
+            decision: {
+              text: `Workflow time limit of ${limit} minutes reached. Answer or resume to allow 2 minutes more, or stop the workflow.`,
+            },
+            decisions: [{ kind: "question", taskIndex: 0 }],
+          }),
+        );
+        return engine?.status(run.runId).decision?.id ?? "";
+      };
+      const first = await asked(2);
+      expect(started.every((session) => session.stopped)).toBe(true);
+      // Time spent waiting for the answer counts toward no limit.
+      const waitingSince = Date.now();
+      await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(3 * minuteMs));
+      expect(engine.status(run.runId).decision?.id).toBe(first);
+
+      // An answer allows as much time again; the task still hangs, so the limit is reached again.
+      expect(engine.answer(run.runId, first, "Keep going.").status).toBe("running");
+      const second = await asked(4);
+      expect(second).not.toBe(first);
+
+      // Resuming allows more time as an answer does.
+      hang = false;
+      expect(engine.resume(run.runId).decision).toBeUndefined();
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const done = engine.status(run.runId);
+      expect(done.result).toBe("in time");
+      // The time limit used none of the task's retries.
+      expect(done.attempts).toEqual([]);
+      const events = await engine.events(run.runId, 0);
+      expect(events.filter((e) => e.kind === "answered").map((e) => e.detail.answer)).toEqual([
+        "Keep going.",
+        "Resumed.",
+      ]);
+    });
+
+    it("keeps the question for more time across a restart, and drops it when the workflow is stopped", async () => {
+      const { agents } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit-restart",
+        workflowTimeoutMinutes: 1,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
+      const question = engine.status(run.runId).decision;
+      expect(question?.text).toContain("Workflow time limit of 1 minute reached.");
+      await engine.close();
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      await engine.ready;
+      expect(engine.status(run.runId)).toMatchObject({ status: "paused", decision: question });
+      const stopped = await engine.cancel(run.runId);
+      expect(stopped.status).toBe("cancelled");
+      expect(stopped.decision).toBeUndefined();
+      expect(() => engine?.answer(run.runId, question?.id ?? "", "More.")).toThrow(
+        "This decision is no longer pending.",
+      );
+    });
+
+    it("fails a run nobody attends when its active running time reaches the limit (SEC-2.3.3)", async () => {
+      const { agents, started } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit-unattended",
+        unattended: true,
         retries: 5,
         workflowTimeoutMinutes: 2,
         tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
