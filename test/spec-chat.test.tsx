@@ -206,9 +206,15 @@ describe("the chat bar", () => {
     expect(navigation.chatAction).toHaveBeenCalledWith(newSpecChat(projectId, specId), {
       stayOnPage: true,
     });
-    expect(text(bar(value, undefined).find((node) => node.type === "p"))).toBe(
-      "Start a spec chat, then tell it what you want to build.",
+  });
+
+  it("tells a new spec that Submit starts its chat, with no Start button", () => {
+    const { value } = context({ chat: plain, chats: [] });
+    const tree = bar(value, undefined);
+    expect(text(tree.find((node) => node.type === "p"))).toBe(
+      "Submit an idea to start the spec chat.",
     );
+    expect(tree.some((node) => text(node) === "Start spec chat")).toBe(false);
   });
 
   it("opens the spec's chat once while the page is shown", async () => {

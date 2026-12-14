@@ -1459,7 +1459,11 @@
     .cds--side-nav__submenu[aria-expanded='false'] + ul { display: none; }
     .cds--side-nav__submenu[aria-expanded='true'] + ul { max-block-size: none; }
     .product-nav-destinations { list-style: none; }
-    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 3.875rem; }
+    // A sub-item starts where its group heading does: the same 1rem inset, then an empty slot the
+    // size of the heading's icon, so its label lines up with the heading's label. No extra indent.
+    .product-nav-destinations .page-tab .cds--btn:not(:has(> .page-tab-icon))::before {
+      content: ''; flex: 0 0 1rem; inline-size: 1rem; margin-inline-end: .375rem;
+    }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}

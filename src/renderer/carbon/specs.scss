@@ -258,6 +258,13 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
+  // Submit sits at the right edge, under the idea.
+  .specs-new-actions {
+    display: flex;
+    justify-content: flex-end;
+    inline-size: 100%;
+  }
+
   .specs-details {
     min-width: 0;
   }

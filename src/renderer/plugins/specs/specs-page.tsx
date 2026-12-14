@@ -179,6 +179,75 @@ export function SpecsPage({
     }
   }
 
+  // Submit on New spec starts the project's new spec chat when it has none, then sends the idea
+  // once that chat is selected and ready. One submission at a time, so a double click never starts
+  // two chats; the form keeps its text until the idea is sent.
+  const submission = useRef<{
+    project: string;
+    text: string;
+    phase: NewSpecSubmitStep;
+    resolve(sent: boolean): void;
+  } | null>(null);
+  const [waitingIdea, setWaitingIdea] = useState(false);
+  const finishSubmit = (sent: boolean, failure?: string, cause?: unknown) => {
+    const current = submission.current;
+    if (!current) return;
+    submission.current = null;
+    setWaitingIdea(false);
+    setBusy(false);
+    if (failure) setActionError(`${failure} ${errorMessage(cause, "Try again.")}`);
+    current.resolve(sent);
+  };
+  const sendIdea = (project: string, text: string) => {
+    if (!chat || !submission.current) return;
+    submission.current.phase = "send";
+    chat.send(project, undefined, text).then(
+      () => finishSubmit(true),
+      (cause: unknown) => finishSubmit(false, "Could not send the idea to the chat.", cause),
+    );
+  };
+  const submitIdea =
+    chatProject && chat
+      ? (text: string) => {
+          if (busy || submission.current) return Promise.resolve(false);
+          return new Promise<boolean>((resolve) => {
+            const step = newSpecSubmitStep(chat.status(chatProject, undefined));
+            submission.current = { project: chatProject, text, phase: step, resolve };
+            setBusy(true);
+            setActionError("");
+            if (step === "send") return sendIdea(chatProject, text);
+            setWaitingIdea(true);
+            if (step === "start")
+              chat.start(chatProject, undefined).catch((cause: unknown) => {
+                if (submission.current?.phase !== "send")
+                  finishSubmit(false, "Could not start a spec chat.", cause);
+              });
+          });
+        }
+      : undefined;
+  // Each render sees the latest chats, so the idea goes out as soon as the new chat is ready.
+  useEffect(() => {
+    const current = submission.current;
+    if (!waitingIdea || !chat || !current || current.phase === "send") return;
+    if (chat.status(current.project, undefined) === "ready")
+      sendIdea(current.project, current.text);
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the timer belongs to one wait.
+  useEffect(() => {
+    if (!waitingIdea) return;
+    const timer = setTimeout(
+      () =>
+        submission.current?.phase !== "send" &&
+        finishSubmit(
+          false,
+          "Could not send the idea to the chat.",
+          new Error("The spec chat did not become ready. Try again."),
+        ),
+      NEW_SPEC_CHAT_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [waitingIdea]);
+
   const request = (specId: string | undefined) =>
     chatProject && chat
       ? {
@@ -317,7 +386,7 @@ export function SpecsPage({
         {list.state === "failed" && <ErrorNotice message={list.error} />}
         {actionError && <ErrorNotice message={actionError} />}
         {list.state === "loading" && <p className="empty">Reading specs…</p>}
-        {newSpec && <NewSpec busy={busy} request={request(undefined)} />}
+        {newSpec && <NewSpec busy={busy} onSubmit={submitIdea} />}
         {!newSpec && list.state === "ready" && specs.length === 0 && (
           <section className="welcome">
             <p>
@@ -483,8 +552,29 @@ const OUTDATED = "An earlier step changed after this one was written. Review it 
 /** Why the step controls wait when the spec has no chat. While the chat works they just wait. */
 const NO_CHAT = "Start the spec chat to use these controls.";
 
+/** How long Submit waits for a new spec chat to start and become ready before it gives up. */
+export const NEW_SPEC_CHAT_TIMEOUT_MS = 60_000;
+
+/**
+ * What Submit does with an idea, by the New spec chat's status: send it to a ready chat, start a
+ * chat when there is none, or wait for a chat that is starting, opening or still working.
+ */
+export type NewSpecSubmitStep = "send" | "start" | "wait";
+export const newSpecSubmitStep = (status: SpecChatStatus): NewSpecSubmitStep =>
+  status === "ready" ? "send" : status === "none" ? "start" : "wait";
+
+/** Submit takes any idea while nothing else is in progress; it starts the chat itself. */
+export const canSubmitIdea = (busy: boolean, idea: string) => !busy && !!idea.trim();
+
 /** New spec: the idea the chat turns into an Intent. The person may also type it in the chat. */
-export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest | undefined }) {
+export function NewSpec({
+  busy,
+  onSubmit,
+}: {
+  busy: boolean;
+  /** Sends the idea, starting the spec chat first when needed; true once the chat has it. */
+  onSubmit?: ((idea: string) => Promise<boolean>) | undefined;
+}) {
   const [idea, setIdea] = useState("");
   return (
     <section className="specs-new" aria-label="New spec">
@@ -500,17 +590,21 @@ export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest
         value={idea}
         onChange={(event) => setIdea(event.target.value)}
       />
-      {request?.status === "none" && <p className="specs-note">{NO_CHAT}</p>}
-      <AppButton
-        variant="primary"
-        disabled={busy || request?.status !== "ready" || !idea.trim()}
-        onClick={() => {
-          request?.send(renderSpecNew(idea));
-          setIdea("");
-        }}
-      >
-        Write intent
-      </AppButton>
+      <div className="specs-new-actions">
+        <AppButton
+          variant="primary"
+          disabled={!onSubmit || !canSubmitIdea(busy, idea)}
+          onClick={() => {
+            const submitted = idea;
+            void onSubmit?.(renderSpecNew(submitted)).then((sent) => {
+              // Text typed while the idea was on its way stays.
+              if (sent) setIdea((current) => (current === submitted ? "" : current));
+            });
+          }}
+        >
+          Submit
+        </AppButton>
+      </div>
     </section>
   );
 }

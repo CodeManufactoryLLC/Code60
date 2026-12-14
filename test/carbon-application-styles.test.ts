@@ -75,6 +75,20 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toMatch(
     /\.carbon-app \.product-navigation #navigation-sidebar-content\s*\{[^}]*scrollbar-width:\s*none;[^}]*padding-inline-end:\s*0;/,
   );
+  // Sub-items line up with their group heading: no extra indent, and an empty slot the size of the
+  // heading's 1rem icon (with the primary rows' icon spacing) before the label.
+  const navRule = (selector: string) =>
+    css.match(new RegExp(`\\.carbon-app \\.product-navigation ${selector}\\s*\\{([^}]*)\\}`))?.[1];
+  expect(navRule("\\.product-nav-destinations \\.page-tab \\.cds--btn\\s")).toBeUndefined();
+  expect(css).not.toContain("3.875rem");
+  const slot = navRule(
+    "\\.product-nav-destinations \\.page-tab \\.cds--btn:not\\(:has\\(> \\.page-tab-icon\\)\\)::before",
+  );
+  const icon = navRule("\\.page-tab-icon");
+  expect(slot).toMatch(/flex:\s*0 0 1rem;/);
+  expect(icon).toMatch(/inline-size:\s*1rem;/);
+  const gap = (rule: string | undefined) => rule?.match(/margin-inline-end:\s*([^;]+);/)?.[1];
+  expect(gap(slot)).toBe(gap(icon));
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).
   expect(css).toContain(".carbon-app .cds--menu-button__container");
   expect(css).toMatch(

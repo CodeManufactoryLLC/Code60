@@ -24,7 +24,10 @@ vi.mock("react", async (original) => {
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
 import {
+  canSubmitIdea,
+  NEW_SPEC_CHAT_TIMEOUT_MS,
   NewSpec,
+  newSpecSubmitStep,
   type SpecChatStatus,
   SpecsPage,
   SpecView,
@@ -460,29 +463,59 @@ describe("Specs api", () => {
 });
 
 describe("New spec", () => {
-  const form = (request?: { status: SpecChatStatus; send(text: string): void }) =>
-    elements(harness().render(() => NewSpec({ busy: false, request })));
-  const write = (tree: Node[]) => tree.find((node) => text(node) === "Write intent")?.props;
+  const form = (onSubmit?: (idea: string) => Promise<boolean>, busy = false) =>
+    elements(harness().render(() => NewSpec({ busy, onSubmit })));
+  const submit = (tree: Node[]) =>
+    tree.find((node) => text(node) === "Submit" && "onClick" in node.props)?.props;
+  const type = (tree: Node[], value: string) =>
+    invoke(tree.find((node) => node.props.labelText)?.props.onChange, { target: { value } });
+  const idea = (tree: Node[]) => tree.find((node) => node.props.labelText)?.props.value;
 
-  it("sends the idea to the chat as a new spec's Intent", () => {
-    const send = vi.fn();
-    const request = { status: "ready" as const, send };
-    let tree = form(request);
-    expect(write(tree)?.disabled).toBe(true);
-    invoke(tree.find((node) => node.props.labelText)?.props.onChange, {
-      target: { value: "Show waiting runs in one inbox." },
-    });
-    tree = form(request);
-    invoke(write(tree)?.onClick);
-    expect(send).toHaveBeenCalledWith(renderSpecNew("Show waiting runs in one inbox."));
-    expect(write(form(request))?.disabled).toBe(true);
+  it("submits the idea as a new spec's Intent and clears it once sent", async () => {
+    const onSubmit = vi.fn(async () => true);
+    let tree = form(onSubmit);
+    expect(submit(tree)?.disabled).toBe(true);
+    type(tree, "Show waiting runs in one inbox.");
+    tree = form(onSubmit);
+    // Submit needs no chat yet: it starts one.
+    expect(submit(tree)?.disabled).toBe(false);
+    invoke(submit(tree)?.onClick);
+    expect(onSubmit).toHaveBeenCalledWith(renderSpecNew("Show waiting runs in one inbox."));
+    await settle();
+    tree = form(onSubmit);
+    expect(idea(tree)).toBe("");
+    expect(submit(tree)?.disabled).toBe(true);
   });
 
-  it("says why it waits only when the spec has no chat", () => {
-    const note = (status: SpecChatStatus) =>
-      form({ status, send: vi.fn() }).find((node) => node.props.className === "specs-note");
-    expect(note("busy")).toBeUndefined();
-    expect(text(note("none"))).toBe("Start the spec chat to use these controls.");
+  it("keeps the idea when it was not sent", async () => {
+    const onSubmit = vi.fn(async () => false);
+    type(form(onSubmit), "Keep me.");
+    invoke(submit(form(onSubmit))?.onClick);
+    await settle();
+    expect(idea(form(onSubmit))).toBe("Keep me.");
+  });
+
+  it("right-aligns Submit under the idea, with no note about the chat", () => {
+    const tree = form(vi.fn(async () => true));
+    const actions = tree.find((node) => node.props.className === "specs-new-actions");
+    expect(elements(actions?.props.children).some((node) => text(node) === "Submit")).toBe(true);
+    expect(tree.find((node) => node.props.className === "specs-note")).toBeUndefined();
+    expect(tree.some((node) => text(node) === "Write intent")).toBe(false);
+  });
+
+  it("waits while busy and without a chat project", () => {
+    type(form(undefined, true), "An idea.");
+    expect(submit(form(vi.fn(), true))?.disabled).toBe(true);
+    expect(submit(form(undefined))?.disabled).toBe(true);
+  });
+
+  it("chooses to send, start or wait by the chat's status", () => {
+    expect(newSpecSubmitStep("ready")).toBe("send");
+    expect(newSpecSubmitStep("none")).toBe("start");
+    expect(newSpecSubmitStep("busy")).toBe("wait");
+    expect(canSubmitIdea(false, "  an idea ")).toBe(true);
+    expect(canSubmitIdea(false, "   ")).toBe(false);
+    expect(canSubmitIdea(true, "an idea")).toBe(false);
   });
 });
 
@@ -573,15 +606,95 @@ describe("Specs page with the spec assistant", () => {
     expect(without.action("Delete")).toBeDefined();
   });
 
-  it("offers New spec in place of the empty state", async () => {
+  const empty = () => ({ list: vi.fn(async () => ({ specs: [] })) });
+  const submitOf = (page: ReturnType<typeof setup>) => {
+    const onSubmit = page.find(NewSpec)?.onSubmit;
+    if (typeof onSubmit !== "function") throw new Error("No submit");
+    return onSubmit as (idea: string) => Promise<boolean>;
+  };
+
+  it("offers New spec in place of the empty state and sends to a ready chat", async () => {
     const chat = chatPort();
-    const page = setup({ list: vi.fn(async () => ({ specs: [] })) }, true, {}, chat);
-    const tree = await page.load();
-    const form = tree.find((node) => node.type === NewSpec)?.props;
-    expect(form).toBeDefined();
-    invoke(sendOf(form), "Start a spec.");
-    await settle();
+    const page = setup(empty(), true, {}, chat);
+    await page.load();
+    expect(page.find(NewSpec)).toBeDefined();
+    const sent = submitOf(page)("Start a spec.");
+    await expect(sent).resolves.toBe(true);
+    expect(chat.start).not.toHaveBeenCalled();
     expect(chat.send).toHaveBeenCalledWith(projectId, undefined, "Start a spec.");
+  });
+
+  it("starts the spec chat on Submit and sends the idea once the chat is ready", async () => {
+    const chat = chatPort("none");
+    const page = setup(empty(), true, {}, chat);
+    await page.load();
+    const sent = submitOf(page)("Start a spec.");
+    // A second click while the first is on its way starts nothing.
+    await expect(submitOf(page)("Start a spec.")).resolves.toBe(false);
+    await settle();
+    expect(chat.start).toHaveBeenCalledTimes(1);
+    expect(chat.start).toHaveBeenCalledWith(projectId, undefined);
+    // The chat appears, then is selected; only a ready chat gets the idea.
+    chat.state.status = "busy";
+    await page.load();
+    expect(page.find(NewSpec)?.busy).toBe(true);
+    expect(chat.send).not.toHaveBeenCalled();
+    chat.state.status = "ready";
+    await page.load();
+    await page.load();
+    await expect(sent).resolves.toBe(true);
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    expect(chat.send).toHaveBeenCalledWith(projectId, undefined, "Start a spec.");
+    page.render();
+    expect(page.find(NewSpec)?.busy).toBe(false);
+  });
+
+  it("names the failure when the spec chat cannot start", async () => {
+    const chat = chatPort("none");
+    chat.start.mockRejectedValue(new Error("Code60 could not start the chat."));
+    const page = setup(empty(), true, {}, chat);
+    await page.load();
+    await expect(submitOf(page)("Start a spec.")).resolves.toBe(false);
+    page.render();
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not start a spec chat. Code60 could not start the chat.",
+    });
+    expect(page.find(NewSpec)?.busy).toBe(false);
+  });
+
+  it("gives up when the new chat never becomes ready", async () => {
+    vi.useFakeTimers();
+    try {
+      const chat = chatPort("none");
+      const page = setup(empty(), true, {}, chat);
+      await page.load();
+      const sent = submitOf(page)("Start a spec.");
+      chat.state.status = "busy";
+      await page.load();
+      vi.advanceTimersByTime(NEW_SPEC_CHAT_TIMEOUT_MS);
+      await expect(sent).resolves.toBe(false);
+      page.render();
+      expect(chat.send).not.toHaveBeenCalled();
+      expect(page.find(ErrorNotice)).toMatchObject({
+        message:
+          "Could not send the idea to the chat. The spec chat did not become ready. Try again.",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the idea's failure when the chat refuses it", async () => {
+    const chat = chatPort();
+    chat.send.mockRejectedValue(new Error("The spec chat is busy."));
+    const page = setup(empty(), true, {}, chat);
+    await page.load();
+    await expect(submitOf(page)("Start a spec.")).resolves.toBe(false);
+    page.render();
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not send the idea to the chat. The spec chat is busy.",
+    });
   });
 
   it("names the failure when the chat cannot take a request", async () => {

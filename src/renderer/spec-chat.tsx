@@ -105,7 +105,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   };
 }
 
-/** The chat bar beside a spec: its chat, or a way to start one. */
+/** The chat bar beside a spec: its chat, or how one starts. */
 function SpecChatBar({
   context,
   projectId,
@@ -136,14 +136,17 @@ function SpecChatBar({
   }, [active, selected, chatId, navigation]);
 
   if (!snapshot) return null;
+  // A new spec's chat starts when the person submits the idea in the New spec form.
+  if (!chat && !specId)
+    return (
+      <section className="specs-chat-start">
+        <p>Submit an idea to start the spec chat.</p>
+      </section>
+    );
   if (!chat)
     return (
       <section className="specs-chat-start">
-        <p>
-          {specId
-            ? "This spec has no assistant chat yet. Start one to write and change its steps."
-            : "Start a spec chat, then tell it what you want to build."}
-        </p>
+        <p>This spec has no assistant chat yet. Start one to write and change its steps.</p>
         <AppButton
           variant="primary"
           disabled={navigation.pending}
