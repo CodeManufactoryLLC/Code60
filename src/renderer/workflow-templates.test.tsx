@@ -27,6 +27,7 @@ import {
   type WorkflowsPageHost,
   type WorkflowTemplateEditorHost,
   workflowOriginLabel,
+  workflowRowClick,
   workflowsPageActions,
   workflowTemplateBlocker,
   workflowTemplateDraft,
@@ -882,6 +883,65 @@ describe("workflows page actions", () => {
       "copied:none",
       "using:none",
     ]);
+  });
+
+  it("opens a row on a click outside its controls only", () => {
+    const { calls, actions } = page();
+    const on = (control: boolean) => ({
+      target: {
+        closest: (selector: string) => (control && selector.includes("button") ? {} : null),
+      },
+    });
+    workflowRowClick(actions.record(record).open)(on(false));
+    workflowRowClick(actions.template(template).use)(on(false));
+    expect(calls).toEqual([
+      `selected:${record.id}`,
+      `using:${template.id}`,
+      "copied:none",
+      "creating:true",
+    ]);
+    calls.length = 0;
+    workflowRowClick(actions.record(record).open)(on(true));
+    workflowRowClick(actions.template(template).use)(on(true));
+    expect(calls).toEqual([]);
+    workflowRowClick(actions.record(record).open)({ target: null });
+    expect(calls).toEqual([`selected:${record.id}`]);
+  });
+
+  it("makes each row clickable with a named button for keyboard users", () => {
+    const { calls, actions } = page();
+    const element = WorkflowHistoryRow({
+      entry: record,
+      busy: false,
+      provider: "Claude",
+      row: actions.record(record),
+    }) as { props: { className: string; onClick(event: { target: null }): void } };
+    expect(element.props.className).toBe("workflow-row-link");
+    element.props.onClick({ target: null });
+    const idle = WorkflowTemplateRow({
+      entry: template,
+      busy: false,
+      row: actions.template(template),
+    });
+    const busy = WorkflowTemplateRow({
+      entry: template,
+      busy: true,
+      row: actions.template(template),
+    });
+    (busy as typeof element).props.onClick({ target: null });
+    (idle as typeof element).props.onClick({ target: null });
+    expect(calls).toEqual([
+      `selected:${record.id}`,
+      `using:${template.id}`,
+      "copied:none",
+      "creating:true",
+    ]);
+    const markup = renderToStaticMarkup(
+      <table>
+        <tbody>{idle}</tbody>
+      </table>,
+    );
+    expect(markup).toMatch(/<button[^>]*>Fix \{\{ticket\}\}<\/button>/);
   });
 
   it("renders template and history rows with their actions", () => {

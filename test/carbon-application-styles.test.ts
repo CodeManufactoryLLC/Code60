@@ -72,6 +72,10 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   }
   // Buttons are nowrap app-wide; an alert's long detail must still wrap within the Alerts panel.
   expect(css).toMatch(/\.carbon-app \.alert-item-link\s*\{[^}]*white-space:\s*normal;/);
+  // Base buttons center content; alerts must start at one edge whatever their length.
+  expect(css).toMatch(/\.carbon-app \.alert-item-link\s*\{[^}]*justify-content:\s*flex-start;/);
+  expect(css).toMatch(/\.carbon-app \.alert-item-body\s*\{[^}]*flex:\s*1 1 auto;/);
+  expect(css).toMatch(/\.carbon-app \.alert-item-leading\s*\{[^}]*inline-size:\s*1rem;/);
   expect(css).toMatch(
     /\.carbon-app \.product-navigation #navigation-sidebar-content\s*\{[^}]*scrollbar-width:\s*none;[^}]*padding-inline-end:\s*0;/,
   );

@@ -39,6 +39,7 @@ import {
   type WorkflowPageRequest,
   type WorkflowTemplateDraft,
   workflowOriginLabel,
+  workflowRowClick,
   workflowsPageActions,
 } from "./workflow-template-form.js";
 import { workflowRoleSummary } from "./workflow-wizard.js";
@@ -444,9 +445,14 @@ export function WorkflowTemplateRow({
   busy: boolean;
   row: ReturnType<PageActions["template"]>;
 }) {
+  // The whole row opens the template as Use does; the name button is the keyboard path.
   return (
-    <TableRow>
-      <TableCell>{entry.name}</TableCell>
+    <TableRow className="workflow-row-link" onClick={workflowRowClick(busy ? () => {} : row.use)}>
+      <TableCell>
+        <AppButton variant="quiet" disabled={busy} onClick={row.use}>
+          {entry.name}
+        </AppButton>
+      </TableCell>
       <TableCell>{entry.parameters.length}</TableCell>
       <TableCell>{entry.tasks.length}</TableCell>
       <TableCell>{entry.lastRepositoryLabel ?? "Not run yet"}</TableCell>
@@ -489,8 +495,9 @@ export function WorkflowHistoryRow({
   provider: string;
   row: ReturnType<PageActions["record"]>;
 }) {
+  // The whole row opens the execution; the name button is the keyboard path.
   return (
-    <TableRow>
+    <TableRow className="workflow-row-link" onClick={workflowRowClick(row.open)}>
       <TableCell>
         <AppButton variant="quiet" onClick={row.open}>
           {entry.name}

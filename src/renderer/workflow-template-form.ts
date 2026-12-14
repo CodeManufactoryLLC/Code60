@@ -523,6 +523,22 @@ export interface WorkflowsPageHost {
   refresh(): unknown;
 }
 
+/** Controls inside a row that do their own work, so a click on them never opens the row. */
+const rowControls =
+  "button, a, input, select, textarea, label, [role=button], [role=menu], [role=menuitem]";
+
+/**
+ * A click handler for a whole table row: it opens the row unless the click landed on a
+ * control inside it. Keyboard users reach the same action through the row's name button.
+ */
+export function workflowRowClick(open: () => void) {
+  return (event: { target: unknown }) => {
+    const target = event.target as { closest?(selector: string): unknown } | null;
+    if (target?.closest?.(rowControls)) return;
+    open();
+  };
+}
+
 /** Opening, closing and row actions of the Workflows page, as plain functions. */
 export function workflowsPageActions(host: WorkflowsPageHost) {
   const open = (using: WorkflowTemplate | undefined, copied: WorkflowRecord | undefined) => {

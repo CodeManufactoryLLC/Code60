@@ -1320,6 +1320,8 @@
     min-inline-size: 0;
     display: flex;
     align-items: flex-start;
+    // Base buttons center their content, which indented short alerts but not wrapping ones.
+    justify-content: flex-start;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-02 space.$spacing-03 space.$spacing-04;
     border: 0;
@@ -1338,8 +1340,10 @@
   .carbon-app .alert-item-leading {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    inline-size: 1rem;
     padding-block-start: 0.125rem;
-    flex-shrink: 0;
+    flex: 0 0 auto;
   }
   .carbon-app .alert-item-severity {
     flex-shrink: 0;
@@ -1355,6 +1359,7 @@
   }
   .carbon-app .alert-item-body {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: 0.125rem;
     min-inline-size: 0;
@@ -1594,6 +1599,8 @@
     .workflow-empty { padding-block: space.$spacing-07; }
     .workflow-empty h2 { @include type.type-style('heading-03'); margin: 0; }
     .workflow-empty p { @include type.type-style('body-01'); margin-block: .5rem 1rem; }
+    // A whole workflow row opens it; Carbon's row hover already shades it.
+    .cds--data-table tbody tr.workflow-row-link { cursor: pointer; }
     .command-form { max-inline-size: 40rem; gap: space.$spacing-06; }
     .command-form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .prompt-editor-list .cds--btn { max-inline-size: 100%; inline-size: 100%; }
