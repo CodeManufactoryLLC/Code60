@@ -242,7 +242,7 @@ const COORDINATOR_TURN_MINUTES = 10;
  * asking after it was told to decide is ending its attempts, not making progress.
  */
 const UNATTENDED_QUESTIONS = 3;
-/** How much of a failure reason the question for more retries repeats. */
+/** How much of a failure reason a question to the person repeats. */
 const RETRY_REASON_LENGTH = 4_096;
 /** Fresh-session retries one answer of the person adds to a task that used its own up. */
 const retryStep = (plan: WorkflowEnginePlan): number => Math.max(1, plan.retries);
@@ -311,8 +311,11 @@ const sharedShape = {
     .optional(),
   /** Minutes of active running time the person allowed beyond the plan's workflow time limit. */
   extraMinutes: z.number().int().min(0).optional(),
-  /** The question of a workflow that reached its time limit and was paused for an answer. */
-  timeQuestion: questionSchema.optional(),
+  /**
+   * Why the engine paused the workflow for the person, and its question: the workflow reached
+   * its time limit, or a provider could not be used.
+   */
+  hold: z.object({ kind: z.enum(["time", "provider"]), question: questionSchema }).optional(),
   /** Sequence number of the workflow's last event when the record was written. */
   cursor: z.number().int().min(0).default(0),
 };
@@ -429,7 +432,7 @@ interface StoredRun {
   checked?: number[];
   barrier?: { stage: number; repairs: number; question?: Question };
   extraMinutes?: number;
-  timeQuestion?: Question;
+  hold?: { kind: "time" | "provider"; question: Question };
   cursor: number;
   // The fields below are saved as the run record's own fields.
   /** The directory the agents work in: the repository, or this workflow's worktree. */
@@ -1240,24 +1243,34 @@ export class WorkflowEngine {
       void this.dispose(r, "failed").catch(() => {});
       return;
     }
-    r.timeQuestion = {
-      id: randomUUID(),
-      text: `${reason} Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
-    };
-    void this.save(r, "needs_input", r.timeQuestion);
-    void this.pause(r.id).catch((error) =>
-      this.warn(`could not pause workflow ${r.id} at its time limit: ${diagnostic(error)}`),
+    this.holdFor(
+      r,
+      "time",
+      `${reason} Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
     );
   }
 
-  /** The person allows a workflow at its time limit as much time again as the plan set. */
-  private allowMoreTime(r: StoredRun, answer: string, actor?: WorkflowActor): void {
-    const question = r.timeQuestion;
-    if (!question) return;
-    r.extraMinutes = (r.extraMinutes ?? 0) + r.plan.workflowTimeoutMinutes;
-    delete r.timeQuestion;
-    r.lastAnswer = { id: question.id, answer };
-    void this.save(r, "answered", { question, answer, ...by(actor) });
+  /** Pauses the workflow and asks the person a question; an answer or a resume lets it go on. */
+  private holdFor(r: StoredRun, kind: "time" | "provider", text: string): void {
+    r.hold = { kind, question: { id: randomUUID(), text } };
+    void this.save(r, "needs_input", r.hold.question);
+    void this.pause(r.id).catch((error) =>
+      this.warn(`could not pause workflow ${r.id} for its question: ${diagnostic(error)}`),
+    );
+  }
+
+  /**
+   * The person lets a held workflow go on. At its time limit that allows as much time again as
+   * the plan set; after a provider failure the task is simply tried again.
+   */
+  private release(r: StoredRun, answer: string, actor?: WorkflowActor): void {
+    const hold = r.hold;
+    if (!hold) return;
+    if (hold.kind === "time")
+      r.extraMinutes = (r.extraMinutes ?? 0) + r.plan.workflowTimeoutMinutes;
+    delete r.hold;
+    r.lastAnswer = { id: hold.question.id, answer };
+    void this.save(r, "answered", { question: hold.question, answer, ...by(actor) });
   }
 
   private getRun(id: string): StoredRun {
@@ -1445,10 +1458,10 @@ export class WorkflowEngine {
         kind: "question",
       });
     }
-    const time = over ? undefined : r.timeQuestion;
-    if (time) {
+    const held = over ? undefined : r.hold?.question;
+    if (held) {
       // The question belongs to the workflow; it is shown with the task it stopped at.
-      decisions.push({ ...time, taskIndex: at < 0 ? r.slots.length - 1 : at, kind: "question" });
+      decisions.push({ ...held, taskIndex: at < 0 ? r.slots.length - 1 : at, kind: "question" });
     }
     const pause = over
       ? undefined
@@ -1457,7 +1470,7 @@ export class WorkflowEngine {
         : r.pauseAt
           ? { requested: r.pauseAt }
           : undefined;
-    const question = time ?? r.slots.find((slot) => slot.question)?.question ?? barrier;
+    const question = held ?? r.slots.find((slot) => slot.question)?.question ?? barrier;
     return jsonCopy({
       runId: id,
       provider: r.plan.provider,
@@ -1524,10 +1537,10 @@ export class WorkflowEngine {
     if (r.lastAnswer?.id === questionId && r.lastAnswer.answer === answer) {
       return this.status(id);
     }
-    if (!isTerminal(r.status) && r.timeQuestion?.id === questionId) {
+    if (!isTerminal(r.status) && r.hold?.question.id === questionId) {
       if (r.status !== "paused") throw new Error("Workflow is still pausing.");
-      // The answer allows more time, and the workflow goes on.
-      this.allowMoreTime(r, answer, actor);
+      // The answer lets the workflow go on.
+      this.release(r, answer, actor);
       return this.resume(id, actor);
     }
     const barrier = r.barrier?.question;
@@ -1678,8 +1691,8 @@ export class WorkflowEngine {
     if (r.status === "pausing" || r.pauseAt !== undefined)
       throw new Error("Workflow is still pausing.");
     if (r.status !== "paused") return this.status(id);
-    // Resuming a workflow that waits at its time limit allows it more time, as an answer does.
-    this.allowMoreTime(r, "Resumed.", actor);
+    // Resuming a workflow the engine paused for a question lets it go on, as an answer does.
+    this.release(r, "Resumed.", actor);
     const pause = r.pause;
     const slots = this.pausedSlots(r);
     for (const slot of slots) {
@@ -1773,7 +1786,7 @@ export class WorkflowEngine {
       delete slot.questionKind;
       delete slot.retryQuestion;
     }
-    delete r.timeQuestion;
+    delete r.hold;
     if (r.barrier) delete r.barrier.question;
   }
 
@@ -2852,8 +2865,19 @@ export class WorkflowEngine {
         error instanceof WorkflowProviderError ||
         (error instanceof AgentStartError && error.authRequired)
       ) {
-        this.failFatal(r, diagnostic(error));
-        await this.dispose(r, "failed");
+        const reason = diagnostic(error);
+        if (r.plan.unattended) {
+          // Nobody can fix the provider and answer, so the run fails (SEC-2.3.3).
+          this.failFatal(r, reason);
+          await this.dispose(r, "failed");
+          return;
+        }
+        // Another attempt would fail the same way, so the workflow waits for the person.
+        this.holdFor(
+          r,
+          "provider",
+          `${reason.slice(0, RETRY_REASON_LENGTH)} Answer or resume to try again, or stop the workflow.`,
+        );
         return;
       }
       await this.giveUp(r, slot, diagnostic(error));

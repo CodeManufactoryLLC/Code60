@@ -384,7 +384,60 @@ describe("WorkflowEngine", () => {
     }
   });
 
-  it("fails fast without burning retries on AgentStartError with authRequired", async () => {
+  it("pauses and asks when a provider needs sign-in, burns no retries, and goes on once it works", async () => {
+    let starts = 0;
+    const stub = createStubAgents(async ({ prompt, emit }) => {
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          prompt.startsWith("Implement")
+            ? { kind: "result", summary: "signed in" }
+            : { kind: "verdict", decision: "accept", reason: "ok" },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    const agents: Agents = {
+      ...stub.agents,
+      async start(...args) {
+        starts++;
+        if (starts <= 2) throw new AgentStartError("Provider requires login.", "", true);
+        return stub.agents.start(...args);
+      },
+    };
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "opencode",
+      confirmed: true,
+      idempotencyKey: "auth-fail",
+      retries: 3,
+      tasks: [{ name: "T1", instructions: "I", verify: "V" }],
+    });
+    const asked = async (count: number) => {
+      await until(() =>
+        expect(engine?.status(run.runId)).toMatchObject({
+          status: "paused",
+          decision: {
+            text: "Provider requires login. Answer or resume to try again, or stop the workflow.",
+          },
+          decisions: [{ kind: "question", taskIndex: 0 }],
+        }),
+      );
+      expect(starts).toBe(count);
+      return engine?.status(run.runId).decision?.id ?? "";
+    };
+    // The provider still fails after the first answer, so the workflow asks again.
+    const first = await asked(1);
+    engine.answer(run.runId, first, "Signed in.");
+    const second = await asked(2);
+    expect(second).not.toBe(first);
+    engine.resume(run.runId);
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    expect(engine.status(run.runId)).toMatchObject({ result: "signed in", attempts: [] });
+  });
+
+  it("fails fast without burning retries when a provider needs sign-in and nobody attends (SEC-2.3.3)", async () => {
     let starts = 0;
     const agents: Agents = {
       async start() {
@@ -397,7 +450,8 @@ describe("WorkflowEngine", () => {
       repository: repo,
       provider: "opencode",
       confirmed: true,
-      idempotencyKey: "auth-fail",
+      idempotencyKey: "auth-fail-unattended",
+      unattended: true,
       retries: 3,
       tasks: [{ name: "T1", instructions: "I", verify: "V" }],
     });

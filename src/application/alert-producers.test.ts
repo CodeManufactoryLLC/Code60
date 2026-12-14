@@ -295,6 +295,26 @@ describe("alert producers", () => {
       }),
     ]);
     expect(collectWorkflowFailureAlert(wfId, "Release", needsInput)).toBeNull();
+    // A workflow the engine paused for a question alerts too; one a person paused does not.
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", {
+        ...needsInput,
+        status: "paused",
+        decision: {
+          id: "550e8400-e29b-41d4-a716-446655440023",
+          text: "Claude is not signed in. Answer or resume to try again, or stop the workflow.",
+        },
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        dedupeKey: expect.stringContaining(":needs-input:550e8400-e29b-41d4-a716-446655440023"),
+        title: "Workflow needs sign-in: Release",
+      }),
+    ]);
+    const { decision: _decision, ...pausedByPerson } = needsInput;
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...pausedByPerson, status: "paused" }),
+    ).toEqual([]);
     expect(
       collectWorkflowFailureAlert(wfId, "Release", {
         ...needsInput,

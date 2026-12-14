@@ -588,6 +588,11 @@ export function WorkflowPlayer({
             <AppButton type="submit" disabled={!controllable || !answer.trim()}>
               Send answer
             </AppButton>
+            {isSignInRequired(decision.text) && openPage && (
+              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
+                Open Providers
+              </AppButton>
+            )}
           </form>
         );
       })}
