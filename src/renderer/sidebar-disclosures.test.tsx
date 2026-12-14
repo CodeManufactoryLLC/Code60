@@ -147,7 +147,7 @@ it("activates Chat through the top-level Chat button", () => {
   expect(onOpenChat).toHaveBeenCalledExactlyOnceWith();
 });
 
-it("selects the Factory for Workflows and keeps Assistants a row under Chats", () => {
+it("selects the Factory for Workflows, and Chats for Custom Assistants", () => {
   const view = tabList({ tabs: { ...initialTabs, active: "factory", requested: "workflows" } });
   const selected = (id: string) => byId(view.tree(), id).props["aria-selected"];
   expect(selected("tab-factory")).toBe(true);
@@ -159,11 +159,9 @@ it("selects the Factory for Workflows and keeps Assistants a row under Chats", (
     ),
   ).toThrow("Missing navigation element");
 
-  view.render({ tabs: { ...initialTabs, active: "custom-agents" } });
-  const customTab = byId(view.tree(), "tab-custom-agents");
-  expect(customTab.props["aria-controls"]).toBe("panel-custom-agents");
-  expect(customTab.props["aria-selected"]).toBe(true);
-  expect(customTab.props["aria-expanded"]).toBeUndefined();
+  view.render({ tabs: { ...initialTabs, active: "chat", requested: "custom-agents" } });
+  expect(() => byId(view.tree(), "tab-custom-agents")).toThrow("Missing navigation element");
+  expect(selected("tab-chat")).toBe(true);
 
   // A page the System or Settings page lists selects that page's row.
   view.render({ tabs: { ...initialTabs, active: "vector-search" } });
@@ -194,10 +192,10 @@ it("opens the Settings page on its list from its row", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Inbox, Factory, Projects, Assistants and Search from their rows", () => {
+it("opens Inbox, Factory, Projects and Search from their rows", () => {
   const onSelect = vi.fn();
   const view = tabList({ onSelect });
-  const ids = ["inbox", "factory", "projects", "custom-agents", "search"];
+  const ids = ["inbox", "factory", "projects", "search"];
   for (const id of ids) click(view.tree(), `tab-${id}`);
   expect(onSelect.mock.calls.map(([id]) => id)).toEqual(ids);
 });
@@ -208,24 +206,17 @@ it("selects the Settings row for Providers, which has no row of its own", () => 
   expect(byId(view.tree(), "tab-settings").props["aria-selected"]).toBe(true);
 });
 
-it("returns Left Arrow from a child row to its parent and leaves top-level rows alone", () => {
+it("leaves Left Arrow alone on every row, none of which has a parent", () => {
   const view = tabList();
   const press = (id: string) => {
     const event = { key: "ArrowLeft", preventDefault: vi.fn() };
     (byId(view.tree(), id).props.onKeyDown as (value: typeof event) => void)(event);
     return event.preventDefault;
   };
-  // Inbox and the other top-level rows have no parent, so the key keeps its default.
+  // The rows have no parent, so the key keeps its default.
   expect(press("tab-inbox")).not.toHaveBeenCalled();
+  expect(press("tab-chat")).not.toHaveBeenCalled();
   expect(press("tab-settings")).not.toHaveBeenCalled();
-  // Assistants, a child row of Chats, returns to the Chats row.
-  const chats = { focus: vi.fn() };
-  vi.stubGlobal("document", {
-    getElementById: (id: string) => (id === "tab-chat" ? chats : null),
-    querySelector: () => null,
-  });
-  expect(press("tab-custom-agents")).toHaveBeenCalledOnce();
-  expect(chats.focus).toHaveBeenCalledOnce();
 });
 
 it("moves between rows with the arrow, Home and End keys", () => {

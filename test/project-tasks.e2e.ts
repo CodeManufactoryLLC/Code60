@@ -95,6 +95,24 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
 
+    // The spec assistant is in the Ask drawer, not a column of the page, and Relay is one switch
+    // away. Opening it with the keyboard sends nothing.
+    await expect(specsPage(page).locator(".specs-chat")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    const askViews = ask.getByRole("tablist", { name: "Ask view", exact: true });
+    await expect(
+      askViews.getByRole("tab", { name: "Spec assistant", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(ask.getByRole("button", { name: "Start spec chat", exact: true })).toBeVisible();
+    await askViews.getByRole("tab", { name: "Relay", exact: true }).click();
+    await expect(
+      ask.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
+    ).toBeVisible();
+    await expect(ask.getByRole("button", { name: "Start spec chat", exact: true })).toHaveCount(0);
+    await ask.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(ask).toBeHidden();
+
     // Back on Projects, the spec is in Draft until every step of its spec is approved.
     projects = await projectsTab(page);
     const row = projects.getByRole("row").filter({ hasText: "Write docs" });

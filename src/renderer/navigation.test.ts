@@ -52,10 +52,12 @@ describe("navigation registry", () => {
     expect(new Set(pages.map((page) => page.id)).size).toBe(pages.length);
     expect(renderedPages.map((page) => page.id)).toEqual(
       pages
-        .filter((page) => !["files", "workflows", "automations"].includes(page.id))
+        .filter((page) => !["files", "custom-agents", "workflows", "automations"].includes(page.id))
         .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
+    // Custom Assistants are managed in the Chats history.
+    expect(resolvePage("custom-agents")).toBe("chat");
     // Workflows and Scheduled Jobs are the Factory's Templates and Schedules tabs.
     expect(resolvePage("workflows")).toBe("factory");
     expect(resolvePage("automations")).toBe("factory");
@@ -141,16 +143,17 @@ describe("navigation registry", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
     // Chat has its own commands, so Chats' row is not a page command here.
-    expect(labels.slice(0, 7)).toEqual([
+    expect(labels.slice(0, 6)).toEqual([
       "Inbox",
       "Factory",
       "Projects",
-      "Custom Assistants",
       "Search",
       "System",
       "Settings",
     ]);
-    const rest = labels.slice(7);
+    // Custom Assistants has no row, but its command still opens Chats at its assistants.
+    expect(labels).toContain("Custom Assistants");
+    const rest = labels.slice(6);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");

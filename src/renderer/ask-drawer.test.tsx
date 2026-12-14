@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
-import { AskDrawer, askDrawerKeyDown, closesDrawer, openInChats } from "./ask-drawer.js";
+import {
+  AskDrawer,
+  askDrawerKeyDown,
+  closesDrawer,
+  drawerLifecycle,
+  openInChats,
+} from "./ask-drawer.js";
 import { ChatPage } from "./chat-page.js";
 import type { ShownState } from "./shown-view.js";
 
@@ -35,11 +41,20 @@ const state = (chats: OrchestrationChat[]) =>
     snapshot: { chat: project, chats, runs: [], reviews: [], liveIds: [], workers: [] },
     chatEventsByRun: {},
   }) as unknown as ShownState;
-const drawer = (chats: OrchestrationChat[]) =>
+const drawer = (
+  chats: OrchestrationChat[],
+  ask: { view: "assistant" | "relay"; assistant: string | undefined } = {
+    view: "relay",
+    assistant: undefined,
+  },
+) =>
   renderToStaticMarkup(
     <AskDrawer
       api={api}
       state={state(chats)}
+      ask={ask}
+      onView={() => {}}
+      assistantSlot={() => {}}
       onClose={() => {}}
       onOpenInChats={() => {}}
       onCopied={() => {}}
@@ -77,6 +92,27 @@ describe("AskDrawer", () => {
     expect(html).toBe(chats);
   });
 
+  it("offers the page's assistant beside Relay, and leaves its place to the page", () => {
+    const html = drawer([project, relay], { view: "assistant", assistant: "Spec assistant" });
+    expect(html).toContain('aria-label="Ask view"');
+    expect(html).toContain("Spec assistant");
+    expect(html).toContain(">Relay<");
+    expect(html).not.toContain('class="ask-drawer-heading"');
+    // The page renders its assistant into this slot; Relay's conversation stays out.
+    expect(html).toContain('<div class="ask-drawer-assistant chat-conversations"></div>');
+    expect(html).not.toContain('aria-label="Message to orchestrator"');
+    // Open in Chats is Relay's, so it leaves with Relay.
+    expect(html).not.toContain("Open in Chats");
+  });
+
+  it("shows Relay under the switch once Relay is chosen", () => {
+    const html = drawer([project, relay], { view: "relay", assistant: "Spec assistant" });
+    expect(html).toContain('aria-label="Ask view"');
+    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).not.toContain("ask-drawer-assistant");
+    expect(html).toContain("Open in Chats");
+  });
+
   it("still opens before Relay is listed", () => {
     const html = drawer([project]);
     expect(html).toContain('aria-label="Ask"');
@@ -89,7 +125,7 @@ describe("askDrawerKeyDown", () => {
     key,
     defaultPrevented: false,
     preventDefault: vi.fn(),
-    nativeEvent: { isComposing: false },
+    isComposing: false,
     target: {
       closest: (selector: string) => (inside && selector.includes(inside) ? {} : null),
       getAttribute: () => null,
@@ -117,6 +153,38 @@ describe("askDrawerKeyDown", () => {
     askDrawerKeyDown(event("Escape", "menu"), close);
     expect(close).not.toHaveBeenCalled();
     expect(enter.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("listens for Escape on the drawer itself, and stops once the drawer goes", () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const element = {
+      addEventListener: vi.fn((type: string, listener: (event: unknown) => void) =>
+        listeners.set(type, listener),
+      ),
+      removeEventListener: vi.fn(),
+      querySelector: () => null,
+      contains: () => false,
+      focus: vi.fn(),
+    };
+    const frames = { request: vi.fn(() => 1), cancel: vi.fn() };
+    const close = vi.fn();
+    const stop = drawerLifecycle(
+      element as unknown as HTMLElement,
+      close,
+      { activeElement: null, body: null } as unknown as Document,
+      frames,
+    );
+    listeners.get("keydown")?.(event("Escape"));
+    expect(close).toHaveBeenCalledOnce();
+    stop();
+    expect(element.removeEventListener).toHaveBeenCalledWith("keydown", listeners.get("keydown"));
+    expect(frames.cancel).toHaveBeenCalledWith(1);
+  });
+
+  it("ignores an event with no target", () => {
+    const close = vi.fn();
+    askDrawerKeyDown({ ...event("Escape"), target: null }, close);
+    expect(close).not.toHaveBeenCalled();
   });
 });
 

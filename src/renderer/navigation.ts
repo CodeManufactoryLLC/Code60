@@ -12,7 +12,7 @@ import { pageCommandId } from "./command-registry.js";
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
-import { pageIcon, primaryRows } from "./page-icons.js";
+import { pageIcon, primaryItems } from "./page-icons.js";
 
 export { type ParentPageId, pages, parentPageIds };
 
@@ -48,13 +48,21 @@ export function pageOfTab(page: PageId, tab: string): PageId | undefined {
     (id) => pageTabs[id].page === page && pageTabs[id].tab === tab,
   );
 }
-export type RenderedPageId = Exclude<PageId, "files" | TabPageId>;
+/**
+ * Pages another page took over. Their ids still open, on the page that took them over, which
+ * reads the asked id from `PageTabs.requested`: Files opens Chats with the File Explorer, and
+ * Custom Assistants opens Chats on its assistants.
+ */
+const retiredPages = { files: "chat", "custom-agents": "chat" } as const;
+type RetiredPageId = keyof typeof retiredPages;
+const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
+export type RenderedPageId = Exclude<PageId, RetiredPageId | TabPageId>;
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,
   PageDefinition
 >;
 export const renderedPages = pages.filter(
-  (page) => page.id !== "files" && !Object.hasOwn(pageTabs, page.id),
+  (page) => !isRetired(page.id) && !Object.hasOwn(pageTabs, page.id),
 ) as readonly (PageDefinition & { id: RenderedPageId })[];
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 export const settingsSectionIds = settingsSections.map((section) => section.id);
@@ -122,7 +130,7 @@ export function openedPage(id: PageId, database: string | null): PageId {
   return id === "home" ? startPage(database) : id;
 }
 export function resolvePage(id: PageId): RenderedPageId {
-  if (id === "files") return "chat";
+  if (isRetired(id)) return retiredPages[id];
   return Object.hasOwn(pageTabs, id) ? pageTabs[id as TabPageId].page : (id as RenderedPageId);
 }
 export function pageCommands(
@@ -130,9 +138,9 @@ export function pageCommands(
   database: string | null,
   navigate: (id: PageId) => void,
 ): Command[] {
-  // Primary pages and their child rows first in the sidebar's conceptual order, then the rest
-  // alphabetically (UX-1.2.4).
-  const primary: readonly string[] = primaryRows;
+  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
+  // (UX-1.2.4).
+  const primary: readonly string[] = primaryItems;
   const rank = (id: PageId) => {
     const index = primary.indexOf(id);
     return index < 0 ? primary.length : index;

@@ -274,6 +274,44 @@ describe("chat history model", () => {
   });
 });
 
+describe("chat history assistants", () => {
+  const build = (manageAssistants: boolean, agents = customAgents) =>
+    buildChatHistorySections({
+      chats,
+      runs,
+      loadedProjects: [],
+      customAgents: agents,
+      selectedId: undefined,
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+      manageAssistants,
+    });
+
+  it("names each assistant's row with its assistant, but not its workers", () => {
+    const section = build(false).find((entry) => entry.kind === "custom-agents");
+    expect(section?.items.map((item) => [item.id, item.assistant])).toEqual([
+      ["custom-agent:agent-2", { id: "agent-2", revision: 1, archived: false }],
+      ["custom-run-1", { id: "agent-1", revision: 1, archived: false }],
+    ]);
+  });
+
+  it("lists archived assistants to restore only where assistants are managed", () => {
+    expect(build(false).map((section) => section.kind)).not.toContain("archived-assistants");
+    const archived = build(true).find((section) => section.kind === "archived-assistants");
+    expect(archived?.title).toBe("Archived Assistants");
+    expect(archived?.items.map((item) => [item.id, item.label, item.assistant?.archived])).toEqual([
+      ["custom-agent:agent-archived", "Retired", true],
+    ]);
+  });
+
+  it("keeps the assistants group, for New Assistant, while there are none", () => {
+    expect(build(false, []).map((section) => section.kind)).not.toContain("custom-agents");
+    const section = build(true, []).find((entry) => entry.kind === "custom-agents");
+    expect(section).toMatchObject({ title: "Custom Assistants", items: [] });
+  });
+});
+
 function elements(node: ReactNode, out: ReactElement<Record<string, unknown>>[] = []) {
   if (Array.isArray(node)) {
     for (const child of node) elements(child, out);
@@ -360,5 +398,84 @@ describe("Carbon chat history provider marks", () => {
       expect(items.get(worker)).not.toHaveProperty("style");
       expect(items.get(worker)?.["data-working"]).toBe("");
     }
+  });
+});
+
+describe("Carbon chat history assistants", () => {
+  const sections = buildChatHistorySections({
+    chats,
+    runs,
+    loadedProjects: [],
+    customAgents,
+    selectedId: undefined,
+    chatOpen: false,
+    database: "default",
+    pending: false,
+    manageAssistants: true,
+  });
+  const assistants = { pending: false, create: vi.fn(), run: vi.fn() };
+  const render = (manage: boolean) => {
+    hookState.index = 0;
+    hookState.slots = [];
+    return CarbonChatHistory({
+      sections,
+      collapsedGroups: new Set(),
+      loadedProjects: [],
+      database: "default",
+      navigation: { pending: false, error: "", open: vi.fn() } as unknown as NavigationActions,
+      onClose: () => {},
+      onOpenProject: () => {},
+      onConnectDatabase: () => {},
+      ...(manage ? { assistants } : {}),
+    }) as ReactNode;
+  };
+
+  it("puts New Assistant on the Custom Assistants group's header", () => {
+    const tree = elements(render(true));
+    const group = tree.find((element) => element.props["data-history-assistants-group"] === "");
+    const button = elements(group?.props.children as ReactNode).find(
+      (element) => element.props.onCreate,
+    );
+    expect(button?.props).toMatchObject({ id: "chat-history-new-assistant", disabled: false });
+    (button?.props.onCreate as (() => void) | undefined)?.();
+    expect(assistants.create).toHaveBeenCalledOnce();
+    expect(
+      tree.find((element) => element.props["data-history-group"] === "Archived Assistants"),
+    ).toBeDefined();
+  });
+
+  it("edits and archives an assistant, and restores an archived one, from its row", () => {
+    const items = historyItems(render(true), "HistoryPanelItem");
+    const reviewer = items.get("custom-run-1");
+    expect(
+      (reviewer?.actions as { text: string }[] | undefined)?.map((action) => action.text),
+    ).toEqual(["Edit", "Archive"]);
+    (reviewer?.onMenuAction as ((event: Event) => void) | undefined)?.(
+      new CustomEvent("action", { detail: { action: "Edit" } }),
+    );
+    expect(assistants.run).toHaveBeenLastCalledWith("Edit", {
+      id: "agent-1",
+      revision: 1,
+      archived: false,
+    });
+    const retired = items.get("custom-agent:agent-archived");
+    expect(
+      (retired?.actions as { text: string }[] | undefined)?.map((action) => action.text),
+    ).toEqual(["Restore"]);
+    (retired?.onSelected as (() => void) | undefined)?.();
+    expect(assistants.run).toHaveBeenLastCalledWith("Restore", {
+      id: "agent-archived",
+      revision: 1,
+      archived: true,
+    });
+  });
+
+  it("only opens assistants where they are not managed", () => {
+    const tree = render(false);
+    const items = historyItems(tree, "HistoryPanelItem");
+    expect(items.get("custom-run-1")?.actions).toEqual([]);
+    expect(
+      elements(tree).some((element) => element.props["data-history-assistants-group"] === ""),
+    ).toBe(false);
   });
 });

@@ -24,6 +24,8 @@ export interface ChatHistoryItem {
   canManage: boolean;
   projectId?: string | undefined;
   projectPath?: string | undefined;
+  /** The Custom Assistant this row opens, for its Edit, Archive and Restore actions. */
+  assistant?: AssistantRef | undefined;
   /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
   agent?: string | undefined;
   /** The run is starting or taking a turn; a run waiting on an approval is not working. */
@@ -32,10 +34,17 @@ export interface ChatHistoryItem {
   approvals: number;
 }
 
+/** A Custom Assistant as its history row's actions name it. */
+export interface AssistantRef {
+  id: string;
+  revision: number;
+  archived: boolean;
+}
+
 export interface ChatHistorySection {
   id: string;
   title: string;
-  kind: "relay" | "custom-agents" | "project";
+  kind: "relay" | "custom-agents" | "archived-assistants" | "project";
   projectId?: string | undefined;
   projectPath?: string | undefined;
   items: ChatHistoryItem[];
@@ -51,6 +60,11 @@ export interface ChatHistoryModelInput {
   database: string | null;
   pending: boolean;
   unreadById?: Readonly<Record<string, number>> | undefined;
+  /**
+   * Assistants are managed here: their group shows with none yet, so New Assistant has a place,
+   * and archived assistants show in their own group to restore.
+   */
+  manageAssistants?: boolean | undefined;
 }
 
 function itemLabel(
@@ -76,6 +90,7 @@ export function buildChatHistorySections({
   database,
   pending,
   unreadById = {},
+  manageAssistants = false,
 }: ChatHistoryModelInput): ChatHistorySection[] {
   const sections: ChatHistorySection[] = [];
   const chatById = new Map(chats.map((chat) => [conversationId(chat), chat]));
@@ -131,15 +146,32 @@ export function buildChatHistorySections({
   }
 
   // 2. Custom Assistants (alphabetically sorted) and their workers
-  const activeCustomAgents = customAgents
-    .filter((agent) => !agent.archived)
-    .sort(
-      (a, b) =>
-        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
-        a.name.localeCompare(b.name) ||
-        a.id.localeCompare(b.id),
-    );
-  if (activeCustomAgents.length > 0) {
+  const byName = (a: CustomAgentSummary, b: CustomAgentSummary) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+    a.name.localeCompare(b.name) ||
+    a.id.localeCompare(b.id);
+  const ref = (agent: CustomAgentSummary): AssistantRef => ({
+    id: agent.id,
+    revision: agent.revision,
+    archived: agent.archived,
+  });
+  const agentRow = (agent: CustomAgentSummary, groupLabel: string): ChatHistoryItem => ({
+    id: `custom-agent:${agent.id}`,
+    rawLabel: agent.name,
+    label: agent.name,
+    kind: "custom-agent",
+    target: { kind: "custom-agent", id: agent.id },
+    groupLabel,
+    selected: false,
+    disabled: pending,
+    canManage: false,
+    assistant: ref(agent),
+    working: false,
+    unread: 0,
+    approvals: 0,
+  });
+  const activeCustomAgents = customAgents.filter((agent) => !agent.archived).sort(byName);
+  if (activeCustomAgents.length > 0 || manageAssistants) {
     const items: ChatHistoryItem[] = [];
     for (const agent of activeCustomAgents) {
       const chat = chats.find((entry) => entry.customAgentId === agent.id);
@@ -148,33 +180,30 @@ export function buildChatHistorySections({
         const agentRuns = runs.filter((run) => run.relay?.conversationId === chat.conversationId);
         const entries = conversations([chat], agentRuns, selectedId);
         for (const entry of entries) {
-          items.push(toItem(entry, "custom-agent", "Custom Assistants"));
+          const item = toItem(entry, "custom-agent", "Custom Assistants");
+          items.push(item.kind === "worker" ? item : { ...item, assistant: ref(agent) });
         }
       } else {
-        items.push({
-          id: `custom-agent:${agent.id}`,
-          rawLabel: agent.name,
-          label: agent.name,
-          kind: "custom-agent",
-          target: { kind: "custom-agent", id: agent.id },
-          groupLabel: "Custom Assistants",
-          selected: false,
-          disabled: pending,
-          canManage: false,
-          working: false,
-          unread: 0,
-          approvals: 0,
-        });
+        items.push(agentRow(agent, "Custom Assistants"));
       }
     }
-    if (items.length > 0) {
-      sections.push({
-        id: "history-custom-agents",
-        title: "Custom Assistants",
-        kind: "custom-agents",
-        items,
-      });
-    }
+    sections.push({
+      id: "history-custom-agents",
+      title: "Custom Assistants",
+      kind: "custom-agents",
+      items,
+    });
+  }
+  const archivedCustomAgents = manageAssistants
+    ? customAgents.filter((agent) => agent.archived).sort(byName)
+    : [];
+  if (archivedCustomAgents.length > 0) {
+    sections.push({
+      id: "history-archived-assistants",
+      title: "Archived Assistants",
+      kind: "archived-assistants",
+      items: archivedCustomAgents.map((agent) => agentRow(agent, "Archived Assistants")),
+    });
   }
 
   // 3. Project chats and workers grouped by open project

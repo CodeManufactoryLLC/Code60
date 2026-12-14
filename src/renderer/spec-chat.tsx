@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { OrchestrationChat, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { AskAssistant } from "./ask-assistant.js";
+import type { AskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
@@ -15,7 +17,12 @@ export type SpecChatContext = Pick<
 > & {
   openReview(id: string): void;
   onOpenFullChat(): void;
+  /** The Ask drawer, where the spec assistant shows. */
+  ask?: Pick<AskStore, "showAssistant"> | undefined;
 };
+
+/** The spec assistant's name in the Ask drawer. */
+const SPEC_ASSISTANT = "Spec assistant";
 
 /** A spec chat of the open project `projectId`, unarchived. */
 const isSpecChat = (chat: OrchestrationChat | undefined, projectId: string) =>
@@ -79,7 +86,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   return {
     current: (projectId) => currentSpecChat(snapshot, projectId),
     bar: (projectId, specId) => (
-      <SpecChatBar
+      <SpecAssistant
         key={`${projectId}:${specId ?? "new"}`}
         context={context}
         projectId={projectId}
@@ -93,21 +100,29 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
     },
     async start(projectId, specId) {
       // A New spec chat that has not written yet is reused, so New spec never piles them up.
-      if (specChatFor(snapshot, projectId, specId)) return;
-      if (!(await navigation.chatAction(newSpecChat(projectId, specId), { stayOnPage: true })))
+      if (
+        !specChatFor(snapshot, projectId, specId) &&
+        !(await navigation.chatAction(newSpecChat(projectId, specId), { stayOnPage: true }))
+      )
         throw new Error("Code60 could not start the chat.");
+      context.ask?.showAssistant();
     },
     async send(projectId, specId, text) {
       const chat = specChatFor(snapshot, projectId, specId);
       if (!chat?.run || !specChatReady(chat, snapshot))
         throw new Error("The spec chat is busy. Try again when it has finished.");
       await api.orchestrationChatAction({ type: "send", id: chat.run.id, text });
+      // The reply shows in the drawer, as it did beside the spec.
+      context.ask?.showAssistant();
     },
   };
 }
 
-/** The chat bar beside a spec: its chat, or a way to start one. */
-function SpecChatBar({
+/**
+ * The open spec's assistant: its chat follows the spec while the Specs page shows, so the page's
+ * step requests reach it, and the chat itself shows in the Ask drawer.
+ */
+function SpecAssistant({
   context,
   projectId,
   specId,
@@ -118,7 +133,7 @@ function SpecChatBar({
   specId: string | undefined;
   active: boolean;
 }) {
-  const { api, state, project, navigation, splash, notify } = context;
+  const { state, navigation } = context;
   const snapshot = state?.snapshot;
   const chat = specChatFor(snapshot, projectId, specId);
   const selected = !!chat && isSelectedConversation(chat, snapshot?.chat);
@@ -135,6 +150,38 @@ function SpecChatBar({
       .chatAction({ type: "show", id: chatId }, { stayOnPage: true })
       .then((opened) => setFailed(!opened));
   }, [active, selected, chatId, navigation]);
+
+  return (
+    <AskAssistant label={SPEC_ASSISTANT} active={active}>
+      <SpecChatBar
+        context={context}
+        projectId={projectId}
+        specId={specId}
+        active={active}
+        failed={failed}
+      />
+    </AskAssistant>
+  );
+}
+
+/** The spec assistant in the Ask drawer: the spec's chat, or a way to start one. */
+function SpecChatBar({
+  context,
+  projectId,
+  specId,
+  active,
+  failed,
+}: {
+  context: SpecChatContext;
+  projectId: string;
+  specId: string | undefined;
+  active: boolean;
+  failed: boolean;
+}) {
+  const { api, state, project, navigation, splash, notify } = context;
+  const snapshot = state?.snapshot;
+  const chat = specChatFor(snapshot, projectId, specId);
+  const selected = !!chat && isSelectedConversation(chat, snapshot?.chat);
 
   if (!snapshot) return null;
   if (!chat)

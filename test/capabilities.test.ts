@@ -110,7 +110,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats.*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
+        /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
       ),
     });
     expect(
@@ -230,15 +230,15 @@ describe("browser capability catalog", () => {
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")).toMatchObject({
       label: "Custom Assistants",
-      access: expect.stringContaining("Sidebar → Chats → Assistants → New Assistant"),
+      access: expect.stringContaining("Sidebar → Chats → Custom Assistants → New Assistant"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
   });
-  it("describes per-card custom assistant management", () => {
+  it("describes custom assistant management in the Chats history", () => {
     const access = APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")?.access;
-    expect(access).toContain("assistant row → More actions → Edit or Archive");
-    expect(access).toContain("title actions → Archived → row → More actions → Restore");
+    expect(access).toContain("assistant row → Actions → Edit or Archive");
+    expect(access).toContain("Archived Assistants → row → Restore");
   });
   it("describes human-only browser appearance without native window effects", () => {
     const settings = APPLICATION_CAPABILITIES.find((cap) => cap.id === "settings");

@@ -14,12 +14,18 @@ import type { OpenProject } from "../bridge/index.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import {
+  type AssistantAction,
+  type AssistantManager,
+  assistantActions,
+  NEW_ASSISTANT_ID,
+} from "./chat-history-assistants.js";
+import {
   type ChatHistoryItem,
   type ChatHistorySection,
   conversationItemSource,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
-import { ProjectNewChatButton } from "./chat-history-project-action.js";
+import { NewAssistantButton, ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
@@ -51,6 +57,8 @@ export interface CarbonChatHistoryProps {
   idPrefix?: string | undefined;
   onConversationActivated?: ((item: ChatHistoryItem) => void) | undefined;
   onNewChatStarted?: (() => void) | undefined;
+  /** Custom Assistants are created and changed here; absent, their rows only open them. */
+  assistants?: AssistantManager | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -67,6 +75,7 @@ export default function CarbonChatHistory({
   idPrefix = "",
   onConversationActivated,
   onNewChatStarted,
+  assistants,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -100,6 +109,11 @@ export default function CarbonChatHistory({
       startProjectChat(item.target.projectId);
       return;
     }
+    // An archived assistant has no conversation to open; choosing it restores it.
+    if (item.assistant?.archived) {
+      assistants?.run("Restore", item.assistant);
+      return;
+    }
     onConversationActivated?.(item);
     void navigation.open(item.target, navOptions);
   };
@@ -121,7 +135,10 @@ export default function CarbonChatHistory({
     ),
   );
 
+  const assistantMenu = (item: ChatHistoryItem): AssistantAction[] =>
+    assistants ? assistantActions(item) : [];
   const renderPanelItem = (item: ChatHistoryItem) => {
+    const forAssistant = assistantMenu(item);
     const actions = item.canManage
       ? [
           {
@@ -136,7 +153,12 @@ export default function CarbonChatHistory({
             onClick: () => {},
           },
         ]
-      : [];
+      : forAssistant.map((action) => ({
+          text: action,
+          ...(action === "Archive" ? { delete: true } : {}),
+          disabled: navigation.pending || !!assistants?.pending,
+          onClick: () => {},
+        }));
     const baseElementId =
       item.kind === "custom-agent" && item.id.startsWith("custom-agent:")
         ? item.id
@@ -159,9 +181,11 @@ export default function CarbonChatHistory({
         overflowMenuLabel={`Actions for ${item.rawLabel}`}
         onSelected={() => activateItem(item)}
         onMenuAction={(event: Event) => {
-          const detail = (event as CustomEvent<{ action?: string }>).detail;
-          if (detail?.action === "Rename") renameItem(item);
-          else if (detail?.action === "Archive") archiveItem(item);
+          const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+          const assistantAction = forAssistant.find((entry) => entry === action);
+          if (assistantAction && item.assistant) assistants?.run(assistantAction, item.assistant);
+          else if (action === "Rename") renameItem(item);
+          else if (action === "Archive") archiveItem(item);
         }}
         onRenameSave={(event: Event) => {
           const newName = (event as CustomEvent<{ newName?: string }>).detail?.newName?.trim();
@@ -172,7 +196,7 @@ export default function CarbonChatHistory({
         }}
         onRenameCancel={() => setRenamingId(null)}
       >
-        {!item.canManage && <span slot="actions" hidden />}
+        {actions.length === 0 && <span slot="actions" hidden />}
       </HistoryPanelItem>
     );
   };
@@ -228,6 +252,31 @@ export default function CarbonChatHistory({
                 )
               ) : (
                 sections.flatMap((section) => {
+                  if (section.kind === "custom-agents" && assistants) {
+                    // New Assistant sits on the group's header, as New chat does on a project's.
+                    return [
+                      <li
+                        key={section.id}
+                        className="chat-history-project-group"
+                        data-history-assistants-group=""
+                      >
+                        <NewAssistantButton
+                          id={`${idPrefix}${NEW_ASSISTANT_ID}`}
+                          disabled={navigation.pending || assistants.pending}
+                          onCreate={assistants.create}
+                        />
+                        <HistoryPanelMenu
+                          title={section.title}
+                          role="none"
+                          data-history-group={section.title}
+                          data-history-section-id={section.id}
+                          expanded={!collapsedGroups.has(section.id)}
+                        >
+                          {section.items.map(renderPanelItem)}
+                        </HistoryPanelMenu>
+                      </li>,
+                    ];
+                  }
                   if (
                     section.kind === "custom-agents" ||
                     (section.kind === "relay" && section.items.length === 1 && section.items[0])

@@ -30,6 +30,7 @@ import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
+import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -123,7 +124,8 @@ export function App({
   const [shownChatKey, setShownChat] = useState<ShownChat>();
   // The project this window showed last, which Relay's chats keep showing.
   const lastProject = useRef<string>(undefined);
-  const [askOpen, setAskOpen] = useState(false);
+  const ask = useMemo(() => new AskStore(), []);
+  const askState = useAskState(ask);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -136,7 +138,9 @@ export function App({
       // Sessions, Worktrees, Events and Messages list every loaded project's details.
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
       // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
-      askOpen ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
+      askState.open && askState.view === "relay"
+        ? askRelayChat(appState?.snapshot.chats ?? [])
+        : undefined,
     ),
     shownChatKey,
     lastProject,
@@ -477,7 +481,7 @@ export function App({
           closeMenus();
           setShortcutsOpen(true);
         },
-        toggleAsk: () => setAskOpen((open) => !open),
+        toggleAsk: () => ask.toggle(),
         notify: (text) => notify(text, "info"),
       }),
     ],
@@ -672,7 +676,7 @@ export function App({
         hidden={splash}
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
-        data-ask-open={(!splash && askOpen) || undefined}
+        data-ask-open={(!splash && askState.open) || undefined}
       >
         {!splash && (
           <PageTabBar
@@ -690,7 +694,7 @@ export function App({
               onViewAll: () => selectPage("inbox"),
             }}
             commands={() => openPalette(null)}
-            ask={{ open: askOpen, onToggle: () => setAskOpen((open) => !open) }}
+            ask={{ open: askState.open, onToggle: () => ask.toggle() }}
             navigationOpen={navigationOpen}
             onNavigationOpenChange={setNavigationOpen}
             workspace={(close) => (
@@ -762,12 +766,15 @@ export function App({
           alerts={alerts}
           openAlert={openAlert}
         />
-        {!splash && askOpen && (
+        {!splash && askState.open && (
           <AskDrawer
             api={api}
             state={state}
-            onClose={() => setAskOpen(false)}
-            onOpenInChats={openInChats(() => setAskOpen(false), openRelay, notify)}
+            ask={askState}
+            onView={(view) => ask.setView(view)}
+            assistantSlot={ask.setSlot}
+            onClose={() => ask.setOpen(false)}
+            onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
             onCopied={() => notify("Copied.")}
           />
         )}
@@ -802,18 +809,22 @@ export function App({
     </div>
   );
   return (
-    <KeymapContext.Provider value={keymap}>
-      <KeymapStoreContext.Provider value={keymapStore}>
-        <ItemCommandsContext.Provider value={itemCommands}>
-          <OpenPageContext.Provider value={openPage}>
-            <OpenWorkflowContext.Provider value={openWorkflowContext}>
-              <OpenChatContext.Provider value={openChatContext}>
-                <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
-              </OpenChatContext.Provider>
-            </OpenWorkflowContext.Provider>
-          </OpenPageContext.Provider>
-        </ItemCommandsContext.Provider>
-      </KeymapStoreContext.Provider>
-    </KeymapContext.Provider>
+    <AskStoreContext.Provider value={ask}>
+      <KeymapContext.Provider value={keymap}>
+        <KeymapStoreContext.Provider value={keymapStore}>
+          <ItemCommandsContext.Provider value={itemCommands}>
+            <OpenPageContext.Provider value={openPage}>
+              <OpenWorkflowContext.Provider value={openWorkflowContext}>
+                <OpenChatContext.Provider value={openChatContext}>
+                  <ShowChatContext.Provider value={setShownChat}>
+                    {content}
+                  </ShowChatContext.Provider>
+                </OpenChatContext.Provider>
+              </OpenWorkflowContext.Provider>
+            </OpenPageContext.Provider>
+          </ItemCommandsContext.Provider>
+        </KeymapStoreContext.Provider>
+      </KeymapContext.Provider>
+    </AskStoreContext.Provider>
   );
 }

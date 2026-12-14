@@ -18,23 +18,6 @@ export const primaryItems = [
 
 type PrimaryItem = (typeof primaryItems)[number];
 
-/** Rows indented under a primary row. Assistants stays under Chats until phase 6 retires it. */
-export const childRows = {
-  chat: ["custom-agents"],
-} as const satisfies Partial<Record<PrimaryItem, readonly PageId[]>>;
-export type ChildItem = (typeof childRows)[keyof typeof childRows][number];
-
-/** The child rows under a primary row. */
-export function childrenOf(item: PrimaryItem): readonly ChildItem[] {
-  return Object.hasOwn(childRows, item) ? childRows[item as keyof typeof childRows] : [];
-}
-
-/** The primary rows with their child rows, in sidebar order. */
-export const primaryRows: readonly (PrimaryItem | ChildItem)[] = primaryItems.flatMap((item) => [
-  item,
-  ...childrenOf(item),
-]);
-
 /**
  * The destinations a hub page lists instead of the sidebar, each alphanumeric by visible label
  * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Knowledge;
