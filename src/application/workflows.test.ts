@@ -27,7 +27,7 @@ import type {
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { workflowContext } from "./workflow-context.js";
-import { DesktopWorkflows, type WorkflowProviderPorts } from "./workflows.js";
+import { DesktopWorkflows, WORKFLOW_FREE_BYTES, type WorkflowProviderPorts } from "./workflows.js";
 
 /**
  * A workflow run starts agents and works with real Git, so waits on its progress get a named
@@ -211,6 +211,7 @@ async function fixture(options?: { failStart?: boolean }) {
     confirm?: (name: string) => Promise<boolean>,
     projectFolder?: ConstructorParameters<typeof DesktopWorkflows>[7],
     confirmDraftDelete?: (name: string) => Promise<boolean>,
+    freeBytes?: ConstructorParameters<typeof DesktopWorkflows>[9],
   ) => {
     const service = new DesktopWorkflows(
       env,
@@ -222,6 +223,7 @@ async function fixture(options?: { failStart?: boolean }) {
       confirm,
       projectFolder,
       confirmDraftDelete,
+      freeBytes,
     );
     services.push(service);
     return service;
@@ -748,6 +750,70 @@ it("auto-resumes unfinished manual workflows on reconcileOnStartup without creat
     );
   });
 }, 15_000);
+
+it("sends a start the last process left unconfirmed again at startup, and finds the same run", async () => {
+  const f = await fixture();
+  const started = await f.start();
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  await f.service.close();
+  // As the registry is when the process died between the dispatch and its answer.
+  const path = join(f.service.root, "registry.json");
+  const registry = JSON.parse(await readFile(path, "utf8")) as { entries: WorkflowRecord[] };
+  for (const entry of registry.entries) {
+    delete entry.snapshot;
+    entry.state = "uncertain";
+  }
+  await writeFile(path, JSON.stringify(registry));
+
+  const restarted = f.open();
+  await restarted.reconcileOnStartup();
+  const read = (await restarted.request({ action: "read", id: started.id })) as {
+    record: WorkflowRecord;
+  };
+  expect(read.record.state).toBe("submitted");
+  expect(read.record.snapshot?.runId).toBe(started.snapshot?.runId);
+  f.release();
+  await waitFor(async () =>
+    expect(
+      ((await restarted.request({ action: "read", id: started.id })) as { record: WorkflowRecord })
+        .record.snapshot?.status,
+    ).toBe("completed"),
+  );
+}, 15_000);
+
+it("refuses a start on a disk that is nearly full, before any record or worktree exists", async () => {
+  const f = await fixture();
+  await f.service.close();
+  let free: bigint | undefined = WORKFLOW_FREE_BYTES - 1n;
+  const service = f.open(undefined, undefined, undefined, async () => free);
+  const formId = randomUUID();
+  const ask = async () => {
+    const choice = (await service.request({
+      action: "pickRepository",
+      formId,
+    })) as WorkflowRepository;
+    const review = (await service.request({
+      action: "review",
+      formId,
+      revision: 0,
+      draft: { ...f.draft, repositoryToken: choice.token },
+    })) as WorkflowReview;
+    return service.request({
+      action: "start",
+      formId,
+      revision: 0,
+      approvalId: review.approvalId,
+    }) as Promise<WorkflowRecord>;
+  };
+  await expect(ask()).rejects.toThrow(
+    "Less than 2 GB of disk space is free where this workflow would work.",
+  );
+  expect(f.startAgent).not.toHaveBeenCalled();
+  expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain("code60/workflow-");
+  // A disk that cannot say how full it is does not block the start.
+  free = undefined;
+  expect((await ask()).state).toBe("submitted");
+});
 
 const templateFields: WorkflowTemplateFields = {
   name: "Fix {{ticket}}",

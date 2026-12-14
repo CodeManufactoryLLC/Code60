@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
@@ -132,6 +132,16 @@ export type WorkflowControlRequest =
   | { action: "steer"; message: string; task?: number }
   | { action: "answer"; questionId: string; answer: string };
 
+/** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
+export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
+
+/** Free bytes on the disk that holds `path`; undefined when the disk cannot say. */
+const freeDiskBytes = (path: string): Promise<bigint | undefined> =>
+  statfs(path, { bigint: true }).then(
+    (disk) => disk.bavail * disk.bsize,
+    () => undefined,
+  );
+
 /** Refused because the Workflow or draft is in another project; nothing was changed. */
 const OTHER_PROJECT = "This Workflow belongs to another project.";
 
@@ -209,10 +219,24 @@ export class DesktopWorkflows {
     private readonly projectFolder?: (project: WorkflowProjectRequest) => string,
     /** Asks the person to confirm deleting the named draft. */
     private readonly confirmDraftDelete?: (name: string) => Promise<boolean>,
+    /** Free bytes on the disk that holds a folder; undefined when unknown. */
+    private readonly freeBytes: (path: string) => Promise<bigint | undefined> = freeDiskBytes,
   ) {
     this.root = code60Paths(env).workflows;
     this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
     this.draftStore = new WorkflowDraftStore(join(this.root, "drafts.json"));
+  }
+
+  /**
+   * Checked before a workflow gets a record or a worktree: a start the disk cannot hold is
+   * refused while nothing is lost. A disk that cannot say how full it is does not block a start.
+   */
+  private async preflight(repository: string): Promise<void> {
+    const free = await this.freeBytes(repository);
+    if (free !== undefined && free < WORKFLOW_FREE_BYTES)
+      throw new Error(
+        "Less than 2 GB of disk space is free where this workflow would work. Free some space, then start it again.",
+      );
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -339,6 +363,11 @@ export class DesktopWorkflows {
       if (this.closed) return;
       await this.load(true);
       await this.syncActiveFromEngine();
+      // A start the last process left unconfirmed is sent again under its own key, so the
+      // engine answers with the same run when it did start. A refusal leaves it for Recover.
+      for (const record of this.entries)
+        if (!record.snapshot && ["starting", "uncertain"].includes(record.state))
+          await this.submit(record).catch(() => {});
     });
   }
 
@@ -405,6 +434,7 @@ export class DesktopWorkflows {
         this.entries.some((record) => record.repositoryIdentity === repoIdentity && !ended(record))
       )
         throw new WorkflowCheckoutBusyError();
+      await this.preflight(path);
       const baseline = await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`);
       this.providers.resolve(input.provider, path);
       const staged = isStagedWorkflow(input.tasks);
@@ -1388,6 +1418,7 @@ export class DesktopWorkflows {
         )
       )
         throw new Error("A workflow is already active or uncertain for this checkout");
+      await this.preflight(approval.choice.path);
       const id = randomUUID();
       const { repositoryToken: _token, ...definition } = approval.draft;
       const record: WorkflowRecord = {
