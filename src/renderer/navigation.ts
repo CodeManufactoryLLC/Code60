@@ -33,6 +33,21 @@ const pageTabs = {
   automations: { page: "factory", tab: "schedules" },
 } as const;
 type TabPageId = keyof typeof pageTabs;
+type PageTab = (typeof pageTabs)[TabPageId]["tab"];
+
+/** The tab a tab page shows on its page, or undefined for any other page. */
+export function tabOfPage(id: PageId | undefined): PageTab | undefined {
+  return id !== undefined && Object.hasOwn(pageTabs, id)
+    ? pageTabs[id as TabPageId].tab
+    : undefined;
+}
+
+/** The tab page a page's tab stands for, or undefined when the tab is the page's own. */
+export function pageOfTab(page: PageId, tab: string): PageId | undefined {
+  return (Object.keys(pageTabs) as TabPageId[]).find(
+    (id) => pageTabs[id].page === page && pageTabs[id].tab === tab,
+  );
+}
 export type RenderedPageId = Exclude<PageId, "files" | TabPageId>;
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,

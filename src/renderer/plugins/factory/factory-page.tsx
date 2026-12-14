@@ -7,7 +7,7 @@ import type {
   Snapshot,
 } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, errorMessage, Icon } from "../../kit.js";
 import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
 import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
@@ -146,8 +146,9 @@ export function FactoryPage({
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether the page is in front. Leaving it closes an open Factory. */
   active?: boolean;
-  /** The tab shown; another page can ask for one, so the app holds it. */
-  view: FactoryView;
+  /** Templates or Schedules when another page asked for one; otherwise the page's own tab. */
+  view?: FactoryView | undefined;
+  /** Called with each tab chosen, so the app can follow Templates and Schedules. */
   onView(view: FactoryView): void;
   /** The Workflows page, shown as the Templates tab. */
   templates: ReactNode;
@@ -156,6 +157,9 @@ export function FactoryPage({
   /** Shown in Line and Factories while no database is connected; they need one. */
   connect?: ReactNode;
 }) {
+  // Line or Factories, the tab shown when no other page asked for Templates or Schedules.
+  const [home, setHome] = useState<FactoryView>("line");
+  const shown = view ?? home;
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
   const [lineFilter, setLineFilter] = useState<LineFilter>("all");
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
@@ -431,8 +435,12 @@ export function FactoryPage({
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
         <Tabs
-          selectedIndex={FACTORY_VIEWS.indexOf(view)}
-          onChange={({ selectedIndex }) => onView(FACTORY_VIEWS[selectedIndex] ?? "line")}
+          selectedIndex={FACTORY_VIEWS.indexOf(shown)}
+          onChange={({ selectedIndex }) => {
+            const next = FACTORY_VIEWS[selectedIndex] ?? "line";
+            if (next === "line" || next === "factories") setHome(next);
+            onView(next);
+          }}
         >
           <TabList aria-label="Factory views">
             {FACTORY_VIEWS.map((id) => (

@@ -7,6 +7,7 @@ import {
   pageDefinitions,
   pageGroup,
   pageHidden,
+  pageOfTab,
   pages,
   pagesInGroup,
   renderedPages,
@@ -16,6 +17,7 @@ import {
   settingsSectionIds,
   showPlugins,
   startPage,
+  tabOfPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -58,6 +60,10 @@ describe("navigation registry", () => {
     expect(resolvePage("workflows")).toBe("factory");
     expect(resolvePage("automations")).toBe("factory");
     expect(resolvePage("specs")).toBe("specs");
+    expect([tabOfPage("workflows"), tabOfPage("automations")]).toEqual(["templates", "schedules"]);
+    expect([tabOfPage("factory"), tabOfPage(undefined)]).toEqual([undefined, undefined]);
+    expect(pageOfTab("factory", "schedules")).toBe("automations");
+    expect(pageOfTab("factory", "line")).toBeUndefined();
     for (const section of settingsSectionIds)
       expect(pageGroup(section)).toBe(settingsParents[section]);
     expect(pageGroup("episodic-memory")).toBe("advanced");
