@@ -55,7 +55,7 @@ Schema version: 1
 - ID: `custom-agents`
 - Status: shipped
 - Purpose: Create application-wide assistants with special instructions and one persistent Relay-style conversation each.
-- Access: Sidebar → Chats → Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
+- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.

@@ -15,6 +15,7 @@ import type {
   OrchestrationChat,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
+import type { AssistantManager } from "./chat-history-assistants.js";
 import { buildChatHistorySections, type ChatHistoryItem } from "./chat-history-model.js";
 import {
   chatHistoryRailBox,
@@ -49,6 +50,8 @@ export interface ChatHistoryPanelProps {
   idPrefix?: string;
   onConversationActivated?: (item: ChatHistoryItem) => void;
   onNewChatStarted?: () => void;
+  /** Custom Assistants are created and changed in this history. */
+  assistants?: AssistantManager | undefined;
 }
 
 export function ChatHistoryPanel({
@@ -71,6 +74,7 @@ export function ChatHistoryPanel({
   idPrefix,
   onConversationActivated,
   onNewChatStarted,
+  assistants,
 }: ChatHistoryPanelProps) {
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
@@ -186,6 +190,7 @@ export function ChatHistoryPanel({
         database,
         pending: navigation.pending,
         unreadById,
+        manageAssistants: assistants !== undefined,
       }),
     [
       chats,
@@ -197,6 +202,7 @@ export function ChatHistoryPanel({
       database,
       navigation.pending,
       unreadById,
+      assistants,
     ],
   );
 
@@ -224,6 +230,7 @@ export function ChatHistoryPanel({
           idPrefix={idPrefix}
           onConversationActivated={onConversationActivated}
           onNewChatStarted={onNewChatStarted}
+          assistants={assistants}
         />
       </Suspense>
       {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}

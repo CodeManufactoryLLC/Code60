@@ -508,7 +508,6 @@ function HistoryControls({
 // The sidebar names the concept; the page heading keeps the entity name.
 const sidebarLabels: { readonly [item: string]: string } = {
   chat: "Chats",
-  "custom-agents": "Assistants",
 };
 
 type PrimaryItem = (typeof primaryItems)[number];

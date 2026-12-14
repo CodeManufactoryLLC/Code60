@@ -6,6 +6,7 @@ import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
 import { chatDraftKey } from "./chat-draft.js";
+import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
 import {
@@ -15,6 +16,7 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
+import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
@@ -24,6 +26,7 @@ import { RelayPlansPanel } from "./relay-plans-panel.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
+import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
 
@@ -211,6 +214,19 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
+    notify(text, "error"),
+  );
+  // Custom Assistants' page id opens Chats on its assistants: the history, at New Assistant.
+  const assistantsAsked = !splash && shownPage(tabs) === "custom-agents";
+  useEffect(() => {
+    if (!assistantsAsked) return;
+    onChatHistoryOpenChange(true);
+    return focusNewAssistant(document, {
+      request: (callback) => requestAnimationFrame(callback),
+      cancel: (frame) => cancelAnimationFrame(frame),
+    });
+  }, [assistantsAsked, onChatHistoryOpenChange]);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
@@ -236,7 +252,9 @@ export function ChatWorkspace({
         navigation={navigation}
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
+        assistants={assistants}
       />
+      {assistantEditor}
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
         {gitSetupProject === directory && gitSetupProject && (

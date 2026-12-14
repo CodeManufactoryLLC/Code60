@@ -1,9 +1,6 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
 
-// The spec assistant chat's width. The spec, and the header's pickers, start past it.
-$chat-width: min(30rem, 45vw);
-
 @layer carbon-app {
   .specs-page {
     @include type.type-style('body-01');
@@ -446,85 +443,7 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
-  // The spec assistant chat on the left and the open spec on the right. The spec takes its full
-  // height and the page is its one scroll; the chat stays in view beside it and scrolls as a chat
-  // does. The spec starts past the chat, which sits outside the page's flow (below).
-  .specs-page--chat {
-    flex-direction: row;
-    align-items: flex-start;
-    padding-inline-start: calc(#{$chat-width} + #{space.$spacing-06});
-    overflow-y: auto;
-
-    @media (max-width: 66rem) {
-      flex-direction: column;
-      align-items: stretch;
-      gap: space.$spacing-06;
-      padding-inline-start: 0;
-    }
-  }
-
-  // The chat runs from 40px below the panel's top to its bottom, beside the header as well as the
-  // spec, and stays in view while the page scrolls the spec. Its position is the panel's, so the
-  // page's scroll does not move or clip it. The page prefix outweighs the app's own chat panel rule.
-  .specs-page--chat > .specs-chat.chat-conversations {
-    position: absolute;
-    inset-block: space.$spacing-08 0;
-    inset-inline-start: 0;
-    block-size: auto;
-
-    @media (max-width: 66rem) {
-      position: static;
-      block-size: 60dvh;
-    }
-  }
-
-  .specs-chat.chat-conversations {
-    display: flex;
-    flex: 0 0 $chat-width;
-    flex-direction: column;
-    inline-size: $chat-width;
-    block-size: 100%;
-    min-block-size: 0;
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
-    background: var(--cds-background);
-    overflow: hidden;
-    --cds-chat-prompt-background: var(--cds-field-01);
-
-    > .orchestration-chat-page {
-      flex: 1 1 auto;
-      min-block-size: 0;
-      min-inline-size: 0;
-    }
-
-    .content-page-heading {
-      padding: space.$spacing-03 space.$spacing-04 space.$spacing-02;
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-    }
-
-    .content-page-title {
-      @include type.type-style('heading-compact-01');
-      min-inline-size: 0;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-
-    @media (max-width: 66rem) {
-      flex: 0 0 auto;
-      inline-size: 100%;
-      max-inline-size: none;
-      block-size: 60dvh;
-      border-inline-end: 0;
-      border-block-end: 1px solid var(--cds-border-subtle-01);
-    }
-  }
-
-  .specs-page--chat > .specs-main {
-    padding-inline-end: space.$spacing-03;
-  }
-
-  .specs-chat-start,
-  .specs-chat-note {
+  .specs-chat-start {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -583,48 +502,6 @@ $chat-width: min(30rem, 45vw);
   // The pickers sit in the page header's action bar, in line with New and Delete.
   .content-page-action-bar > .specs-selectors {
     margin-block-end: 0;
-  }
-
-  // Beside the chat, the title is as wide as the chat column and the gap matches the page's, so
-  // the pickers start at the spec's left edge and New and Delete keep to the right. The panel
-  // prefix outweighs the app's own header rules.
-  .page-panel .content-page-heading:has(.specs-selectors--chat) {
-    column-gap: space.$spacing-06;
-
-    // The title keeps the chat's width so the pickers start at the spec's edge, and shows no
-    // text: the chat fills that space. Screen readers still read it.
-    > .content-page-title {
-      flex: 0 0 $chat-width;
-
-      > .page-title-text {
-        position: absolute;
-        overflow: hidden;
-        inline-size: 1px;
-        block-size: 1px;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
-    }
-
-    > .content-page-header-actions {
-      flex: 1 1 auto;
-
-      > .content-page-action-bar {
-        flex: 1 1 auto;
-        align-items: flex-end;
-      }
-
-      .specs-selectors {
-        margin-inline-end: auto;
-      }
-    }
-
-    // The chat stacks above the spec on narrow windows, so the title takes its own width again.
-    @media (max-width: 66rem) {
-      > .content-page-title {
-        flex: 1 0 auto;
-      }
-    }
   }
 
   .specs-panel-actions {

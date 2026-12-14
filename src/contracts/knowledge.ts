@@ -255,7 +255,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Header menu button → navigation sidebar, or Home / Apps / System / Settings lists; workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats. Chats opens Relay and Chat History. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
+    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -310,7 +310,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "custom-agents",
     "Custom Assistants",
     "Create application-wide assistants with special instructions and one persistent Relay-style conversation each.",
-    "Sidebar → Chats → Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History",
+    "Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore",
     "none",
     "human-only",
     "Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. No management MCP tools.",

@@ -105,6 +105,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 export interface SpecChat {
   /** The current chat's spec: its id, "new" before it creates one, or null for another chat. */
   current(projectId: string): string | null;
+  /** The spec assistant, which shows in the Ask drawer rather than where it is rendered. */
   bar(projectId: string, specId: string | undefined): ReactNode;
   /** Whether the spec's chat can take a request now: it has none, it is busy, or it is ready. */
   status(projectId: string, specId: string | undefined): SpecChatStatus;
@@ -116,8 +117,8 @@ export interface SpecChat {
 const NEW = "new";
 
 /**
- * Apps → Specs: a spec assistant chat on the left, and on the right the specs it writes, one step
- * at a time, for the person to approve.
+ * Apps → Specs: the specs a spec assistant writes, one step at a time, for the person to approve.
+ * The assistant itself shows in the Ask drawer.
  */
 export function SpecsPage({
   api,
@@ -310,22 +311,9 @@ export function SpecsPage({
   const outdated = open ? outdatedSpecSteps(open.steps) : [];
   const resync = open && outdated.length ? request(open.id) : undefined;
   return (
-    <main className={chat ? "specs-page specs-page--chat" : "specs-page"} aria-label="Specs">
-      {chat && (
-        <aside className="specs-chat chat-conversations" aria-labelledby="specs-chat-heading">
-          {/* Named for screen readers only, so the chat has the panel's full height. */}
-          <h2 id="specs-chat-heading" className="sr-only">
-            Spec assistant
-          </h2>
-          {chatProject ? (
-            chat.bar(chatProject, newSpec ? undefined : target)
-          ) : (
-            <p className="specs-chat-note">
-              Open {projectLabel(project.path)} to chat about its specs.
-            </p>
-          )}
-        </aside>
-      )}
+    <main className="specs-page" aria-label="Specs">
+      {/* The spec assistant shows in the Ask drawer; nothing of it renders here. */}
+      {chat && chatProject && chat.bar(chatProject, newSpec ? undefined : target)}
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle
@@ -333,9 +321,8 @@ export function SpecsPage({
             className="table-title"
             actionBarItems={
               <>
-                {/* The project and spec in view, labels above their menus. Beside the chat they
-                    start at the spec's left edge, in line with New and Delete. */}
-                <div className={chat ? "specs-selectors specs-selectors--chat" : "specs-selectors"}>
+                {/* The project and spec in view, labels above their menus. */}
+                <div className="specs-selectors">
                   <ProjectFilter
                     projects={projects}
                     value={shown}

@@ -18,10 +18,11 @@ export const primaryItems = [
 
 type PrimaryItem = (typeof primaryItems)[number];
 
-/** Rows indented under a primary row. Assistants stays under Chats until phase 6 retires it. */
-export const childRows = {
-  chat: ["custom-agents"],
-} as const satisfies Partial<Record<PrimaryItem, readonly PageId[]>>;
+/**
+ * Rows indented under a primary row. None today: Custom Assistants, once under Chats, is managed
+ * in the Chats history.
+ */
+export const childRows = {} as const satisfies Partial<Record<PrimaryItem, readonly PageId[]>>;
 export type ChildItem = (typeof childRows)[keyof typeof childRows][number];
 
 /** The child rows under a primary row. */

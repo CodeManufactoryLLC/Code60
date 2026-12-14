@@ -55,6 +55,30 @@ describe("page redirects", () => {
     expect(resolvePage("files")).toBe("chat");
   });
 
+  it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
+    expect(resolvePage("custom-agents")).toBe("chat");
+    expect(tabOfPage("custom-agents")).toBeUndefined();
+    expect(rendered.has("custom-agents")).toBe(false);
+    for (const database of databases) {
+      const tabs = openedTabs(
+        updateTabs(initialTabs, { type: "open", id: "custom-agents" }),
+        database,
+      );
+      expect(tabs.active).toBe("chat");
+      // Chats reads the asked id to open its history at the assistants.
+      expect(shownPage(tabs)).toBe("custom-agents");
+    }
+    const rows: string[] = [
+      ...primaryItems,
+      ...Object.values(childRows as Record<string, readonly string[]>).flat(),
+      ...Object.values(hubPages).flat(),
+    ];
+    expect(rows).not.toContain("custom-agents");
+    // Choosing another chat leaves the assistants.
+    const shown = updateTabs(initialTabs, { type: "open", id: "custom-agents" });
+    expect(shownPage(updateTabs(shown, { type: "select", id: "chat" }))).toBe("chat");
+  });
+
   const hubs = Object.keys(hubPages) as (keyof typeof hubPages)[];
   it.each(
     databases.flatMap((database) =>
@@ -80,7 +104,7 @@ describe("page redirects", () => {
   it("gives every sidebar row and hub destination a page or settings section, each once", () => {
     const rows: string[] = [
       ...primaryItems,
-      ...Object.values(childRows).flat(),
+      ...Object.values(childRows as Record<string, readonly string[]>).flat(),
       ...Object.values(hubPages).flat(),
     ];
     expect(new Set(rows).size).toBe(rows.length);
@@ -110,7 +134,6 @@ describe("page redirects", () => {
       "mission-control",
       "web-server",
       "token-vision",
-      "custom-agents",
       "keyboard-shortcuts",
     ])
       expect(rows).toContain(id);

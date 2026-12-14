@@ -5,6 +5,7 @@ import type { ProjectSearchOpened } from "../bridge/index.js";
 import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
+import { useAskStore } from "./ask-store.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -16,7 +17,6 @@ import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
-import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
 import { DecisionModelPage } from "./decision-model-page.js";
@@ -175,6 +175,7 @@ export function AppPages(props: AppPagesProps) {
     setChartTickMs,
   } = preferences;
   // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
+  const ask = useAskStore();
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
   // The Memory Tester extracts from any loaded project, the window's own until one is chosen.
@@ -290,15 +291,6 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-      />
-    ),
-    "custom-agents": (
-      <CustomAgentsPage
-        storageError={snapshot?.customAgentError}
-        api={api}
-        agents={snapshot?.customAgents ?? []}
-        active={!splash && tabs.active === "custom-agents"}
-        onOpen={(id) => navigation.open({ kind: "custom-agent", id })}
       />
     ),
     providers: (
@@ -642,6 +634,7 @@ export function AppPages(props: AppPagesProps) {
               openReview: props.openReview,
               onOpenFullChat: () =>
                 setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
+              ask,
             },
             !splash && tabs.active === "specs",
           )}

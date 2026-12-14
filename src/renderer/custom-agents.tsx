@@ -1,174 +1,70 @@
-import { ContentSwitcher, Switch } from "@carbon/react";
-import { useEffect, useId, useRef, useState } from "react";
-import type {
-  ApplicationClient,
-  CustomAgent,
-  CustomAgentRequest,
-  CustomAgentSummary,
-} from "../bridge/index.js";
-import { AnchoredMenu } from "./anchored-menu.js";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { ApplicationClient, CustomAgent } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
+import {
+  type AssistantAction,
+  type AssistantManager,
+  assistantFailure,
+  assistantRequest,
+} from "./chat-history-assistants.js";
+import type { AssistantRef } from "./chat-history-model.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
-import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
-import { NavigationCards } from "./navigation-cards.js";
-import { PageTitle } from "./page-title.js";
 
-export function CustomAgentsPage({
-  api,
-  agents,
-  active,
-  onOpen,
-  storageError,
-}: {
-  storageError?: string | undefined;
-  api: ApplicationClient;
-  agents: readonly CustomAgentSummary[];
-  active: boolean;
-  onOpen(id: string): Promise<boolean>;
-}) {
-  const [archived, setArchived] = useState(false);
+/**
+ * Creates and changes Custom Assistants from Chats: `manager` runs the history's assistant
+ * actions, and `editor` is the New or Edit Assistant dialog to render while one is open.
+ */
+export function useAssistantManager(
+  api: ApplicationClient,
+  onError: (message: string) => void,
+): { manager: AssistantManager | undefined; editor: ReactNode } {
   const [editor, setEditor] = useState<CustomAgent | "new">();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [menu, setMenu] = useState<{ agent: CustomAgentSummary; x: number; y: number }>();
-  const alive = useRef(active);
-  useEffect(() => {
-    alive.current = active;
-    if (!active) setMenu(undefined);
-    return () => {
+  const [pending, setPending] = useState(false);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
       alive.current = false;
-    };
-  }, [active]);
-  const act = async (request: CustomAgentRequest) => {
-    if (!api.customAgent || busy) return;
-    setBusy(true);
-    setError("");
+    },
+    [],
+  );
+  const run = async (action: AssistantAction, assistant: AssistantRef) => {
+    if (!api.customAgent) return;
+    setPending(true);
     try {
-      const result = await api.customAgent(request);
-      if (alive.current && request.type === "read" && result.agent) setEditor(result.agent);
+      const result = await api.customAgent(assistantRequest(action, assistant));
+      if (alive.current && action === "Edit" && result.agent) setEditor(result.agent);
     } catch (cause) {
-      setError(errorMessage(cause, "Could not complete the custom assistant action."));
+      if (alive.current) onError(errorMessage(cause, assistantFailure(action)));
     } finally {
-      setBusy(false);
+      if (alive.current) setPending(false);
     }
   };
-  const visible = agents.filter((a) => a.archived === archived);
-  const menuVisible =
-    active &&
-    !busy &&
-    menu &&
-    visible.some((a) => a.id === menu.agent.id && a.revision === menu.agent.revision);
-  return (
-    <section className="custom-agents-page">
-      <header className="table-controls">
-        <PageTitle
-          page="custom-agents"
-          primaryAction={
-            !archived
-              ? {
-                  id: "custom-agents-new",
-                  label: "New Assistant",
-                  disabled: busy,
-                  run: () => setEditor("new"),
-                }
-              : undefined
-          }
-        />
-      </header>
-      <div className="custom-agents-view-switcher">
-        <ContentSwitcher
-          size="sm"
-          selectedIndex={archived ? 1 : 0}
-          onChange={(selection) => {
-            setMenu(undefined);
-            setArchived(selection.name === "archived");
-          }}
-          aria-label="Custom Assistants view"
-        >
-          <Switch name="active" text="Active" />
-          <Switch name="archived" text="Archived" />
-        </ContentSwitcher>
-      </div>
-      {(error || storageError) && <ErrorNotice message={error || storageError} />}
-      <NavigationCards
-        cards={visible.map((a) => ({
-          ...a,
-          label: a.name,
-          icon: "app-custom-agents" as const,
-          available: true,
-        }))}
-        pending={busy}
-        onOpen={(a) => {
-          if (archived) void act({ type: "restore", id: a.id, revision: a.revision });
-          else void onOpen(a.id);
-        }}
-        renderActions={(a) => (
-          <AppButton
-            type="button"
-            className="icon-button home-card-actions"
-            aria-label={`More actions for ${a.name}`}
-            data-tooltip="Actions"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(menuVisible && menu?.agent.id === a.id)}
-            disabled={busy}
-            onClick={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              setMenu({ agent: a, x: bounds.left, y: bounds.bottom });
-            }}
-          >
-            <Icon name="overflow-menu--horizontal" />
-          </AppButton>
-        )}
+  const busy = pending || editor !== undefined;
+  return {
+    manager: api.customAgent
+      ? {
+          pending: busy,
+          create: () => {
+            if (!busy) setEditor("new");
+          },
+          run: (action, assistant) => {
+            if (!busy) void run(action, assistant);
+          },
+        }
+      : undefined,
+    editor: editor && (
+      <AgentEditor
+        key={editor === "new" ? "new" : editor.id}
+        agent={editor}
+        api={api}
+        onClose={() => setEditor(undefined)}
       />
-      {menuVisible && menu && (
-        <AnchoredMenu
-          x={menu.x}
-          y={menu.y}
-          label={`Actions for ${menu.agent.name}`}
-          onClose={() => setMenu(undefined)}
-          items={
-            archived
-              ? [
-                  {
-                    label: "Restore",
-                    run: () =>
-                      void act({
-                        type: "restore",
-                        id: menu.agent.id,
-                        revision: menu.agent.revision,
-                      }),
-                  },
-                ]
-              : [
-                  { label: "Edit", run: () => void act({ type: "read", id: menu.agent.id }) },
-                  {
-                    label: "Archive",
-                    danger: true,
-                    run: () =>
-                      void act({
-                        type: "archive",
-                        id: menu.agent.id,
-                        revision: menu.agent.revision,
-                      }),
-                  },
-                ]
-          }
-        />
-      )}
-      {editor && (
-        <AgentEditor
-          key={editor === "new" ? "new" : editor.id}
-          agent={editor}
-          api={api}
-          onClose={() => setEditor(undefined)}
-        />
-      )}
-    </section>
-  );
+    ),
+  };
 }
 
 export function AgentEditor({
