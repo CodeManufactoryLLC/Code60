@@ -687,6 +687,8 @@ describe("Spec view", () => {
 
   it("collects a written step's changes and sends them", () => {
     const onAskForChanges = vi.fn();
+    const open = vi.fn();
+    let status: "none" | "ready" | "busy" = "ready";
     const view = () =>
       elements(
         harness().render(() =>
@@ -696,7 +698,7 @@ describe("Spec view", () => {
             openLink: async () => true,
             onApprove: () => undefined,
             primary: "requirements",
-            onAskForChanges,
+            changes: { status, send: onAskForChanges, open },
           }),
         ),
       );
@@ -721,6 +723,14 @@ describe("Spec view", () => {
     invoke(view().find((node) => text(node) === "Cancel")?.props.onClick);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
     expect(onAskForChanges).toHaveBeenCalledTimes(1);
+    // A busy assistant cannot take changes yet.
+    status = "busy";
+    expect(view().find((node) => text(node) === "Ask for changes")?.props.disabled).toBe(true);
+    // With no assistant yet, Ask for changes opens one rather than the form.
+    status = "none";
+    invoke(view().find((node) => text(node) === "Ask for changes")?.props.onClick);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
   });
 });
 
@@ -822,7 +832,8 @@ describe("Specs page with the spec assistant", () => {
     const page = setup({ chat });
     await openFromList(page);
     expect(page.find(SpecView)?.primary).toBe("requirements");
-    invoke(page.find(SpecView)?.onAskForChanges, "intent", "Name the alerts.");
+    const changes = () => page.find(SpecView)?.changes as Parameters<typeof SpecView>[0]["changes"];
+    invoke(changes()?.send, "intent", "Name the alerts.");
     await settle();
     expect(chat.send).toHaveBeenCalledWith(
       projectId,
@@ -832,10 +843,13 @@ describe("Specs page with the spec assistant", () => {
         "Name the alerts.",
       ),
     );
-    // A busy chat cannot take changes.
-    chat.state.status = "busy";
+    expect(changes()?.status).toBe("ready");
+    // With no chat yet, Ask for changes opens one.
+    chat.state.status = "none";
     await page.load();
-    expect(page.find(SpecView)?.onAskForChanges).toBeUndefined();
+    invoke(changes()?.open);
+    await settle();
+    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
   });
 
   it("resyncs every out-of-date step through the spec's chat", async () => {

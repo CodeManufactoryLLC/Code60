@@ -586,9 +586,16 @@ export function SpecsPage({
                     readRun={workflows ? api.readWorkflow : undefined}
                     onApprove={approve}
                     primary={primary === "approve" ? next : undefined}
-                    onAskForChanges={
-                      chat && chatProject && chatStatus === "ready"
-                        ? (step, text) => askForChanges(step, text)
+                    changes={
+                      chat && chatProject
+                        ? {
+                            status: chatStatus,
+                            send: askForChanges,
+                            open: () =>
+                              void act("Could not open the assistant.", () =>
+                                chat.start(chatProject, spec.id),
+                              ),
+                          }
                         : undefined
                     }
                   />
@@ -676,7 +683,7 @@ export function SpecView({
   onApprove,
   readRun,
   primary,
-  onAskForChanges,
+  changes: assistant,
 }: {
   spec: Spec;
   busy: boolean;
@@ -688,8 +695,17 @@ export function SpecView({
   readRun?: SpecsApi["readWorkflow"] | undefined;
   /** The step the header's primary action approves, so its section does not offer it twice. */
   primary?: SpecStep | undefined;
-  /** Sends a person's requested changes to one written step to the spec's assistant. */
-  onAskForChanges?: ((step: SpecStep, text: string) => void) | undefined;
+  /**
+   * The spec's assistant, which takes a person's changes to a written step. With no chat yet,
+   * Ask for changes opens one in the Ask drawer, where the person says what to change.
+   */
+  changes?:
+    | {
+        status: "none" | "ready" | "busy";
+        send(step: SpecStep, text: string): void;
+        open(): void;
+      }
+    | undefined;
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
@@ -714,19 +730,21 @@ export function SpecView({
                   Approve
                 </Button>
               )}
-              {written && onAskForChanges && changes?.step !== step && (
+              {written && assistant && changes?.step !== step && (
                 <Button
                   kind="ghost"
                   size="md"
-                  disabled={busy}
-                  onClick={() => setChanges({ step, text: "" })}
+                  disabled={busy || assistant.status === "busy"}
+                  onClick={() =>
+                    assistant.status === "none" ? assistant.open() : setChanges({ step, text: "" })
+                  }
                 >
                   Ask for changes
                 </Button>
               )}
             </div>
             {!written && <p>Not written yet.</p>}
-            {changes?.step === step && onAskForChanges && (
+            {changes?.step === step && assistant && (
               <div className="spec-section-changes">
                 <Textarea
                   labelText={`Changes to ${label.toLowerCase()}`}
@@ -741,9 +759,9 @@ export function SpecView({
                   <Button
                     kind="primary"
                     size="md"
-                    disabled={busy || !changes.text.trim()}
+                    disabled={busy || assistant.status !== "ready" || !changes.text.trim()}
                     onClick={() => {
-                      onAskForChanges(step, changes.text);
+                      assistant.send(step, changes.text);
                       setChanges(null);
                     }}
                   >
