@@ -101,6 +101,20 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       page.getByRole("button", { name: "Write with assistant", exact: true }),
     ).toBeVisible();
+    // The spec is one page scroll: in a short window, the wheel brings its last step into view.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1024, height: 420 });
+    const plan = specsPage(page).getByRole("heading", { name: "Plan", exact: true });
+    await expect(plan).not.toBeInViewport();
+    await specsPage(page).getByRole("heading", { name: "Intent", exact: true }).hover();
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, 400);
+        return (await plan.boundingBox())?.y ?? Number.POSITIVE_INFINITY;
+      })
+      .toBeLessThan(420);
+    await expect(plan).toBeInViewport();
+    if (size) await page.setViewportSize(size);
 
     // The spec assistant is in the Ask drawer, not a column of the page, and Relay is one switch
     // away. Opening it with the keyboard sends nothing.

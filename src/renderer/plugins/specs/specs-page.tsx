@@ -306,7 +306,7 @@ export function SpecsPage({
 
   if (projects.length === 0)
     return (
-      <main className="specs-page" aria-label="Specs">
+      <main className="specs-page specs-page--scroll" aria-label="Specs">
         <header className="table-controls">
           <PageTitle page="specs" className="table-title" />
         </header>
@@ -321,7 +321,7 @@ export function SpecsPage({
 
   if (!selected || !project)
     return (
-      <main className="specs-page" aria-label="Specs">
+      <main className="specs-page specs-page--scroll" aria-label="Specs">
         <div className="specs-main">
           <header className="table-controls">
             <PageTitle page="specs" className="table-title" />
@@ -479,7 +479,7 @@ export function SpecsPage({
   };
 
   return (
-    <main className="specs-page" aria-label="Specs">
+    <main className="specs-page specs-page--scroll" aria-label="Specs">
       {/* The spec assistant shows in the Ask drawer; nothing of it renders here. */}
       {chat && chatProject && chat.bar(chatProject, selected.id)}
       <div className="specs-main">

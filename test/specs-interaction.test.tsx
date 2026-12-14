@@ -775,7 +775,7 @@ describe("Specs page with the spec assistant", () => {
       false,
     );
     expect(tree.find((node) => node.props["aria-label"] === "Specs")?.props.className).toBe(
-      "specs-page",
+      "specs-page specs-page--scroll",
     );
   });
 
