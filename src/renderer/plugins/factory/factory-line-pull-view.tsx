@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon, Modal } from "../../kit.js";
-import { type LinePull, pullable, queuedTimer } from "./factory-line-pull.js";
+import { type LinePull, pullable, pullBlocked, queuedTimer } from "./factory-line-pull.js";
 
 /**
  * Queued's countdown to the next pull, ticking each second, or Waiting while the Factory builds.
@@ -19,7 +19,13 @@ export function QueuedTimer({ pulls, now }: { pulls: readonly LinePull[]; now?: 
   if (!shown) return null;
   return (
     // A timer role is not read out on every second; the label is there when someone looks.
-    <span className="factory-line-timer" role="timer" aria-live="off" aria-label={shown.label}>
+    <span
+      className="factory-line-timer"
+      role="timer"
+      aria-live="off"
+      aria-label={shown.label}
+      title={shown.label}
+    >
       {shown.text}
     </span>
   );
@@ -41,6 +47,7 @@ export function PullNow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = pullable(pulls);
+  const blocked = pullBlocked(pulls);
   const close = () => {
     if (busy) return;
     setOpen(false);
@@ -64,8 +71,9 @@ export function PullNow({
         variant="quiet"
         className="small factory-line-add"
         aria-label="Pull now"
-        title="Pull now"
-        disabled={ready.length === 0}
+        // Disabled, the hover text says why.
+        title={blocked ?? "Pull now"}
+        disabled={!!blocked}
         onClick={() => setOpen(true)}
       >
         <Icon name="download" />

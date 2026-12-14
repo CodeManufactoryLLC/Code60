@@ -55,6 +55,7 @@ import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory
 import {
   linePulls,
   pullable,
+  pullBlocked,
   queuedTimer,
 } from "../src/renderer/plugins/factory/factory-line-pull.js";
 import { PullNow, QueuedTimer } from "../src/renderer/plugins/factory/factory-line-pull-view.js";
@@ -1690,10 +1691,36 @@ describe("Factory line pulls", () => {
       text: "Waiting",
       label: "The next pull waits for a building spec",
     });
-    // Off or closed, nothing is coming.
-    expect(queuedTimer(linePulls(groups(rows), new Map([[projectId, off]]), [project]), at)).toBe(
-      undefined,
+    // Off or closed, it says why nothing is coming.
+    const offPulls = linePulls(groups(rows), new Map([[projectId, off]]), [project]);
+    expect(queuedTimer(offPulls, at)).toEqual({
+      text: "Off",
+      label: "Turn on the project's Factory in its settings to pull",
+    });
+    const closed = linePulls(groups(rows), new Map([[projectId, on]]), [
+      { ...project, active: false },
+    ]);
+    expect(queuedTimer(closed, at)).toEqual({
+      text: "Closed",
+      label: "Open the project for its Factory to pull",
+    });
+    // A Factory still building comes before one that is off.
+    const mixed = linePulls(
+      groups([...rows, queuedRow(secondId, "Other", 1)]),
+      new Map([
+        [projectId, { ...on, items: [building] }],
+        [secondId, off],
+      ]),
+      [project, other],
     );
+    expect(queuedTimer(mixed, at)?.text).toBe("Waiting");
+    // Nothing until the Factories are read.
+    expect(queuedTimer(linePulls(groups(rows), new Map(), [project]), at)).toBeUndefined();
+    // Pull now says why it can start nothing.
+    expect(pullBlocked([])).toBe("Nothing is queued");
+    expect(pullBlocked(busy)).toBe("A spec is building");
+    expect(pullBlocked(closed)).toBe("Open the project to pull");
+    expect(pullBlocked(offPulls)).toBe("Turn on the project's Factory to pull");
     // Two projects: the sooner one counts.
     const both = linePulls(
       groups([...rows, queuedRow(secondId, "Other", 1)]),
@@ -1705,6 +1732,7 @@ describe("Factory line pulls", () => {
     );
     expect(queuedTimer(both, at + 10_000)?.text).toBe("0:20");
     expect(pullable(both).map((pull) => pull.projectId)).toEqual([projectId, secondId]);
+    expect(pullBlocked(both)).toBeUndefined();
     // A Pull now waiting for its check pulls at that check.
     const asked = factoryNextPull({ ...waiting, pullAsked: true }, true);
     expect(asked).toEqual({ kind: "waiting", from: 0, checkedAt: at });
@@ -1753,8 +1781,8 @@ describe("Factory line pulls", () => {
     expect(tree.find((node) => node.type === Modal)).toBeUndefined();
     // Nothing queued, or a Factory already building: the button is off.
     harness().unmount();
-    expect(render([]).find((node) => node.props["aria-label"] === "Pull now")?.props.disabled).toBe(
-      true,
+    expect(render([]).find((node) => node.props["aria-label"] === "Pull now")?.props).toMatchObject(
+      { disabled: true, title: "Nothing is queued" },
     );
     harness().unmount();
     const busy = linePulls(groups(rows), new Map([[projectId, { ...on, items: [building] }]]), [

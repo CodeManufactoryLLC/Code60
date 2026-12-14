@@ -34,8 +34,9 @@ export function linePulls(
 }
 
 /**
- * What Queued's timer shows at `now`: the soonest next pull as a countdown, or Waiting while every
- * Factory with queued specs is busy with a build or its review; none while no pull is coming.
+ * What Queued's timer shows at `now`: the soonest next pull as a countdown, or else why none is
+ * coming: Waiting while a Factory with queued specs builds, Closed while its project is not open,
+ * and Off while no Factory with queued specs is on. None until the Factories are read.
  */
 export function queuedTimer(
   pulls: readonly LinePull[],
@@ -51,7 +52,20 @@ export function queuedTimer(
   }
   if (pulls.some(({ next }) => next.kind === "busy"))
     return { text: "Waiting", label: "The next pull waits for a building spec" };
+  if (pulls.some(({ next }) => next.kind === "closed"))
+    return { text: "Closed", label: "Open the project for its Factory to pull" };
+  if (pulls.some(({ next }) => next.kind === "off"))
+    return { text: "Off", label: "Turn on the project's Factory in its settings to pull" };
   return undefined;
+}
+
+/** Why Pull now can start nothing, or none when it can. */
+export function pullBlocked(pulls: readonly LinePull[]): string | undefined {
+  if (pullable(pulls).length > 0) return undefined;
+  if (pulls.length === 0) return "Nothing is queued";
+  if (pulls.some(({ next }) => next.kind === "busy")) return "A spec is building";
+  if (pulls.some(({ next }) => next.kind === "closed")) return "Open the project to pull";
+  return "Turn on the project's Factory to pull";
 }
 
 /** The projects that would start a build on Pull now: on, open, not busy, with a queued spec. */
