@@ -2734,7 +2734,8 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
     await expect(sidebar.locator("#tab-custom-agents")).toHaveCount(0);
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await page.locator("#navigation-menu-button").click();
+    await expect(sidebar).toBeHidden();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
     await page.keyboard.press("ControlOrMeta+Shift+KeyP");
     await palette.getByRole("combobox").fill("Custom Assistants");
