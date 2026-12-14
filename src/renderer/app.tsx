@@ -28,6 +28,8 @@ import { useErrorToast, withNotification } from "./app-notifications.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
+import { AskDrawer, openInChats } from "./ask-drawer.js";
+import { askRelayChat } from "./ask-drawer-model.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -121,6 +123,7 @@ export function App({
   const [shownChatKey, setShownChat] = useState<ShownChat>();
   // The project this window showed last, which Relay's chats keep showing.
   const lastProject = useRef<string>(undefined);
+  const [askOpen, setAskOpen] = useState(false);
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -132,6 +135,8 @@ export function App({
       lastProject.current,
       // Sessions, Worktrees, Events and Messages list every loaded project's details.
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
+      // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
+      askOpen ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
     ),
     shownChatKey,
     lastProject,
@@ -472,6 +477,7 @@ export function App({
           closeMenus();
           setShortcutsOpen(true);
         },
+        toggleAsk: () => setAskOpen((open) => !open),
         notify: (text) => notify(text, "info"),
       }),
     ],
@@ -666,6 +672,7 @@ export function App({
         hidden={splash}
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
+        data-ask-open={(!splash && askOpen) || undefined}
       >
         {!splash && (
           <PageTabBar
@@ -683,6 +690,7 @@ export function App({
               onViewAll: () => selectPage("inbox"),
             }}
             commands={() => openPalette(null)}
+            ask={{ open: askOpen, onToggle: () => setAskOpen((open) => !open) }}
             navigationOpen={navigationOpen}
             onNavigationOpenChange={setNavigationOpen}
             workspace={(close) => (
@@ -754,6 +762,15 @@ export function App({
           alerts={alerts}
           openAlert={openAlert}
         />
+        {!splash && askOpen && (
+          <AskDrawer
+            api={api}
+            state={state}
+            onClose={() => setAskOpen(false)}
+            onOpenInChats={openInChats(() => setAskOpen(false), openRelay, notify)}
+            onCopied={() => notify("Copied.")}
+          />
+        )}
       </div>
       {splash && backendControls}
       {!splash &&

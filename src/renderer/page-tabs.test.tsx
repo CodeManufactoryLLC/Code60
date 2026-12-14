@@ -19,11 +19,16 @@ import { initialTabs, type SettingsSectionId } from "./tabs.js";
 afterEach(() => vi.unstubAllGlobals());
 
 /** The header under an explicit keymap, so the shortcut badge never depends on the host. */
-function headerWithKeymap(platform: "mac" | "other", user: UserKeymap = emptyUserKeymap) {
+function headerWithKeymap(
+  platform: "mac" | "other",
+  user: UserKeymap = emptyUserKeymap,
+  ask?: { open: boolean; onToggle(): void },
+) {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   return renderToStaticMarkup(
     <KeymapContext.Provider value={buildKeymap(commandDefinitions, user, platform, false)}>
       <PageTabBar
+        ask={ask}
         connected
         theme="system"
         onThemeChange={() => {}}
@@ -236,7 +241,7 @@ describe("database connection navigation", () => {
     // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
     expect(header).toMatch(
-      /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+K<\/kbd>/,
+      /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+Shift\+P<\/kbd>/,
     );
   });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
@@ -316,8 +321,8 @@ describe("database connection navigation", () => {
   });
   it("shows the Commands shortcut from the user's keymap, and no badge once it is cleared", () => {
     const mac = headerWithKeymap("mac");
-    expect(mac).toContain('title="Commands (⌘K)"');
-    expect(mac).toContain('<kbd class="commands-kbd">⌘K</kbd>');
+    expect(mac).toContain('title="Commands (⇧⌘P)"');
+    expect(mac).toContain('<kbd class="commands-kbd">⇧⌘P</kbd>');
     const rebound = headerWithKeymap("mac", {
       version: 1,
       bindings: [{ command: "palette.open", keys: ["Mod+P"] }],
@@ -329,6 +334,17 @@ describe("database connection navigation", () => {
     });
     expect(cleared).not.toContain("commands-kbd");
     expect(cleared).toContain('title="Commands"');
+  });
+  it("offers Ask in the header with its shortcut, expanded while the drawer is open", () => {
+    expect(headerWithKeymap("mac")).not.toContain('aria-label="Ask"');
+    const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
+    expect(closed).toMatch(/aria-expanded="false"[^>]*title="Ask \(⌘K\)"[^>]*aria-label="Ask"/);
+    expect(closed).toContain(
+      '<span class="commands-label">Ask</span><kbd class="commands-kbd">⌘K</kbd>',
+    );
+    expect(closed).not.toContain('aria-controls="ask-drawer"');
+    const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });
+    expect(open).toContain('aria-expanded="true" aria-controls="ask-drawer"');
   });
   it("puts a Carbon icon left of each primary page", () => {
     const html = navigation(null);

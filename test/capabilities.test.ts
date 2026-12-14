@@ -115,7 +115,7 @@ describe("browser capability catalog", () => {
     });
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("Commands and Workspace");
+    ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace");
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
     ).toContain("overlay at every window width");

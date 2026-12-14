@@ -1117,7 +1117,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10168,
+      "bytes": 10160,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1139,7 +1139,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10125,
+      "bytes": 10120,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1161,7 +1161,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 150,
-      "bytes": 9781,
+      "bytes": 9774,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1515,10 +1515,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.",
-      "updated": "2026-12-05",
+      "updated": "2026-12-13",
       "path": "knowledge/reference/faq/accessibility-and-support.md",
       "lines": 86,
-      "bytes": 6640,
+      "bytes": 6689,
       "code_refs": [
         "src/renderer/app.tsx",
         "src/renderer/debugger.tsx",

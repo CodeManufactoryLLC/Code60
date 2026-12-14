@@ -62,9 +62,10 @@ describe("shortcut rows", () => {
       "palette.open",
     ]);
     expect(filterRows(rows, "", undefined)).toHaveLength(rows.length);
-    expect(filterRows(rows, "ignored", "Mod+K").map((row) => row.command)).toEqual([
+    expect(filterRows(rows, "ignored", "Mod+Shift+P").map((row) => row.command)).toEqual([
       "palette.open",
     ]);
+    expect(filterRows(rows, "ignored", "Mod+K").map((row) => row.command)).toEqual(["ask.toggle"]);
     const g = filterRows(rows, "", "G").map((row) => row.command);
     expect(g).toContain("page.chat");
     expect(g).toContain("page.home");
@@ -179,13 +180,13 @@ describe("settings key handling", () => {
       keymap,
       row,
       { chords: [] },
-      press("p", { metaKey: true, shiftKey: true }),
+      press("y", { metaKey: true, shiftKey: true }),
     );
     if (step.type !== "record") throw new Error(step.type);
     expect(recorderStep(keymap, row, step.recording, press("Enter"))).toEqual({
       type: "save",
-      user: { version: 1, bindings: [{ command: "project.poll", keys: ["Mod+Shift+P"] }] },
-      message: "Poll project data is now ⇧⌘P.",
+      user: { version: 1, bindings: [{ command: "project.poll", keys: ["Mod+Shift+Y"] }] },
+      message: "Poll project data is now ⇧⌘Y.",
     });
     expect(recorderStep(keymap, row, step.recording, press("Escape"))).toEqual({ type: "cancel" });
     expect(recorderStep(keymap, row, step.recording, press("Tab"))).toEqual({ type: "ignore" });
