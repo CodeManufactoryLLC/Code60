@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Licensing, Pricing, and Token Usage
 
-> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-12`
+> **Applies to:** Code60 `v1.0.0-alpha.18` · **Last update:** `2026-12-12`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Licensing and Pricing
