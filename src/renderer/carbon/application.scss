@@ -853,6 +853,9 @@
     .content-page-breadcrumb {
       flex: 1 0 100%;
       min-inline-size: 0;
+      // Carbon's breadcrumb and link styles, only here, so other links keep theirs.
+      @include meta.load-css('@carbon/react/scss/components/link');
+      @include meta.load-css('@carbon/react/scss/components/breadcrumb');
     }
     .content-page-title-group {
       display: flex;

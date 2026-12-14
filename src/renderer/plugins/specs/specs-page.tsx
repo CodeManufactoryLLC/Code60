@@ -1,6 +1,7 @@
 import {
   Breadcrumb,
   BreadcrumbItem,
+  Button,
   Link,
   OverflowMenu,
   OverflowMenuItem,
@@ -681,9 +682,9 @@ export function SpecView({
               <h2 id={`spec-section-${step}`}>{label}</h2>
               {state.text && <p className="spec-section-state">{state.text}</p>}
               {state.approve && (
-                <AppButton variant="secondary" disabled={busy} onClick={() => onApprove(step)}>
+                <Button kind="tertiary" size="md" disabled={busy} onClick={() => onApprove(step)}>
                   Approve
-                </AppButton>
+                </Button>
               )}
             </div>
             {!written && <p>Not written yet.</p>}
