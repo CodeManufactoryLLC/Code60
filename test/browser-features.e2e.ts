@@ -9,6 +9,7 @@ import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   expandNavigation,
   openChat,
+  openHome,
   openNavigation,
   openNewChatModal,
   pickerLabel,
@@ -101,7 +102,7 @@ async function start(page: Page, directory: string) {
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
 async function openFromHome(page: Page, name: string) {
-  await page.getByRole("link", { name: "Code60", exact: true }).click();
+  await openHome(page);
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
 }
 async function app(page: Page, name: string) {

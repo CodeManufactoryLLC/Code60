@@ -15,6 +15,7 @@ import {
   settingsParents,
   settingsSectionIds,
   showPlugins,
+  startPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -109,6 +110,9 @@ describe("navigation registry", () => {
         else expect(navigate).toHaveBeenCalledWith(id);
       }
     }
+    // The wordmark opens the Factory line once a database can show it, Home before that.
+    expect(startPage(null)).toBe("home");
+    expect(startPage("/data/projects.sqlite")).toBe("factory");
     expect(pageAvailable("logs", null)).toBe(true);
     expect(pageAvailable("automations", null)).toBe(true);
     expect(pageAvailable("system-manager", null)).toBe(true);

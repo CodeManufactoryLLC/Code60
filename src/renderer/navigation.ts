@@ -85,6 +85,10 @@ export function pageHidden(id: PageId): boolean {
 export function pageAvailable(id: PageId, database: string | null) {
   return !pageHidden(id) && (!pageDefinitions[id].database || database !== null);
 }
+/** Where Code60 starts: the Factory line once a database can show it, Home before that. */
+export function startPage(database: string | null): "factory" | "home" {
+  return pageAvailable("factory", database) ? "factory" : "home";
+}
 export function resolvePage(id: PageId): RenderedPageId {
   return id === "files" ? "chat" : id;
 }

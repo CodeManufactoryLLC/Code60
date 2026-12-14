@@ -31,6 +31,7 @@ import {
   pageHidden,
   settingsIcons,
   settingsLabels,
+  startPage,
 } from "./navigation.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
@@ -306,7 +307,7 @@ export function PageTabBar({
             onClick={(event) => {
               event.preventDefault();
               closeNavigation();
-              onSelect("home");
+              onSelect(startPage(database));
             }}
           >
             Code<b className="wordmark-badge">60</b>
