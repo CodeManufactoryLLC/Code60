@@ -131,7 +131,8 @@ export function FactoryPage({
           selectedIndex={FACTORY_VIEWS.indexOf(shown)}
           onChange={({ selectedIndex }) => onView(FACTORY_VIEWS[selectedIndex] ?? "line")}
         >
-          <TabList aria-label="Factory views">
+          {/* The tabs stay under the page header while the view scrolls. */}
+          <TabList aria-label="Factory views" className="factory-tabs">
             {FACTORY_VIEWS.map((id) => (
               <Tab key={id}>{FACTORY_VIEW_LABELS[id]}</Tab>
             ))}

@@ -36,6 +36,19 @@
     overflow-y: auto;
   }
 
+  // The Factory's tabs belong to its header: they stay at the top of the page as the view scrolls,
+  // over the flowchart's cards.
+  .factory-tabs {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    inline-size: 100%;
+    // A strip of page under the tabs hides what scrolls past, without moving the view down.
+    padding-block-end: space.$spacing-05;
+    margin-block-end: calc(-1 * #{space.$spacing-05});
+    background: var(--cds-background);
+  }
+
   .specs-path,
   .specs-note,
   .specs-covers {
