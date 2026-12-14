@@ -92,6 +92,15 @@ export const FACTORY_METHODS = {
     projectTaskBoardSchema,
   ),
   /**
+   * A person lets the Factory go on with a task in Needs attention from where it stopped: the
+   * push, the pull request, the review, the repair, the merge or the checks after it. Nothing is
+   * built again. Returns the project's tasks.
+   */
+  resume: pluginMethod(
+    (value: unknown): QueueFactoryTask => parseValue(queueSchema, value),
+    projectTaskBoardSchema,
+  ),
+  /**
    * A person lets the Factory pull from its queue at its next check, without waiting out the
    * minutes between builds. It moves no task itself: the Factory's own loop starts the first
    * queued task, with every check it makes on any pull (SEC-2.3.2). Returns the project's Factory.

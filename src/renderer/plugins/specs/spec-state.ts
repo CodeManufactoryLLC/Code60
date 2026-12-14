@@ -37,6 +37,7 @@ export type SpecAction =
   | "queue"
   | "run"
   | "open-workflow"
+  | "continue"
   | "resync"
   | "back";
 
@@ -55,6 +56,8 @@ export interface SpecActionInput {
   run: boolean;
   /** Back to Ready is wired. */
   back: boolean;
+  /** Continue (a spec in Needs attention goes on from where it stopped) is wired. */
+  resume?: boolean;
   /** Resync is possible: steps are outdated and the spec has an assistant. */
   resync: boolean;
   /** The workflow building the spec, the Factory's or one started by hand. */
@@ -90,6 +93,8 @@ export function specActions(input: SpecActionInput): SpecActions {
   } else if (status) {
     const building = status === "factory-building" || status === "running";
     if (building && input.workflowId) primary = "open-workflow";
+    // The Factory goes on with what it holds; whether it holds anything, it says when asked.
+    if (status === "factory-attention" && input.resume) primary = "continue";
     if (input.run && canRunManually(status)) secondary.push("run");
   }
   const menu: SpecAction[] = [];

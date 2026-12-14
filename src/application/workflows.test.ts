@@ -779,7 +779,7 @@ it("sends a start the last process left unconfirmed again at startup, and finds 
         .record.snapshot?.status,
     ).toBe("completed"),
   );
-}, 15_000);
+});
 
 it("refuses a start on a disk that is nearly full, before any record or worktree exists", async () => {
   const f = await fixture();

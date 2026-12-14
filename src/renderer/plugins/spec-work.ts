@@ -26,6 +26,7 @@ export function specWork(
   const tasks = projectTasksApi(client);
   return {
     queue: (request) => factory.queue(request),
+    resume: (request) => factory.resume(request),
     move: (request) => tasks.moveProjectTask(request),
     factory: (request) => factory.get(request),
     statuses: (request) => factory.allTasks(request),

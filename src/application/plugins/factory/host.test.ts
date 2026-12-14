@@ -203,6 +203,7 @@ const settings: FactorySettings = {
   mergeMethod: "squash",
   requireChecks: true,
   protectedPaths: "",
+  holdProtectedPaths: false,
 };
 
 /** A task whose spec a person approved in full, so it waits in Ready. */
@@ -1388,6 +1389,7 @@ describe("Factory merge and build", () => {
   it("merges the approved commit once, then follows the merge commit to Done (SEC-4.5.12, SEC-4.5.14)", async () => {
     const { builds, started, github, tick, item, statusOf, task } = await approved({
       mergeMethod: "rebase",
+      holdProtectedPaths: true,
     });
     await tick();
     const build = started[0]?.workflowId;
@@ -1509,6 +1511,7 @@ describe("Factory merge and build", () => {
     ] as const) {
       const { builds, github, tick, item, statusOf, task } = await approved({
         protectedPaths: saved,
+        holdProtectedPaths: true,
       });
       builds.paths.mockResolvedValue(["inbox.ts", path]);
       await tick();
@@ -1523,12 +1526,21 @@ describe("Factory merge and build", () => {
       await tick();
       expect(await statusOf(task.id)).toBe("factory-deploying");
     }
-    const { builds, tick, item, statusOf, task } = await approved();
+    const { builds, tick, item, statusOf, task } = await approved({ holdProtectedPaths: true });
     builds.paths.mockRejectedValueOnce(new Error("Unknown workflow"));
     await tick();
     expect(builds.merge).not.toHaveBeenCalled();
     expect(await statusOf(task.id)).toBe("factory-attention");
     expect((await item(task.id))?.note).toContain("could not list what pull request 12 changes");
+  });
+
+  it("merges a change to a protected path like any other, unless a person asked to merge those (SEC-4.5.13)", async () => {
+    const { builds, tick, item, task } = await approved();
+    builds.paths.mockResolvedValue(["inbox.ts", "SECURITY.md"]);
+    await tick();
+    expect(builds.paths).not.toHaveBeenCalled();
+    expect(builds.merge).toHaveBeenCalledOnce();
+    expect((await item(task.id))?.note).toBe("Pull request 12 was merged.");
   });
 
   it("asks again after a refusal that sent nothing, and waits while GitHub cannot be read", async () => {
@@ -1706,6 +1718,158 @@ describe("Factory merge and build", () => {
       expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
       expect(stopped).not.toHaveProperty("stage");
     });
+  });
+});
+
+describe("Factory continue from Needs attention", () => {
+  const MERGED = "e".repeat(40);
+  const CHANGES: FactoryReview = {
+    decision: "changes",
+    summary: "Unread alerts are not counted.",
+    findings: [{ file: "inbox.ts", problem: "The count ignores unread alerts." }],
+  };
+  const built = async (saved?: Partial<FactorySettings>) => {
+    const context = await building(saved);
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    /** A person chooses Continue for the task, at the revision the page shows. */
+    const resume = async () => {
+      const shown = (await context.board()).tasks.find((entry) => entry.id === task.id);
+      return context.plugins.invoke("factory", "resume", {
+        ...identity,
+        taskId: task.id,
+        revision: shown?.revision ?? 0,
+      });
+    };
+    return { ...context, task, resume };
+  };
+
+  it("pushes a finished build again without building it again", async () => {
+    const { builds, started, tick, item, statusOf, task, resume } = await built();
+    builds.push.mockRejectedValueOnce(new Error("Git could not push the branch to origin."));
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.stoppedAt).toBe("build");
+
+    const board = await resume();
+    expect(board.tasks.find((entry) => entry.id === task.id)?.status).toBe("factory-building");
+    expect(await item(task.id)).toMatchObject({
+      building: true,
+      note: "Continued: the build goes on.",
+    });
+    expect(await item(task.id)).not.toHaveProperty("stoppedAt");
+    await tick();
+    expect(builds.push).toHaveBeenCalledTimes(2);
+    expect((await item(task.id))?.commit).toBe(COMMIT);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(started).toHaveLength(1);
+  });
+
+  it("asks for the pull request of a pushed build again", async () => {
+    const { builds, tick, item, statusOf, task, resume } = await built();
+    builds.openPullRequest.mockResolvedValueOnce({
+      outcome: "failed",
+      reason: "GitHub is not connected.",
+    });
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await resume();
+    expect((await item(task.id))?.note).toBe("Continued: the pull request is opened again.");
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+    expect(builds.openPullRequest).toHaveBeenCalledTimes(2);
+    expect(await statusOf(task.id)).toBe("factory-review");
+  });
+
+  it("reads the pull request again before it merges, so a merge that did happen is not asked for twice", async () => {
+    const refused = await built({ autoMerge: true });
+    for (let step = 0; step < 3; step++) await refused.tick();
+    refused.builds.merge.mockResolvedValueOnce({ outcome: "failed", reason: "GitHub refused." });
+    await refused.tick();
+    expect(await refused.statusOf(refused.task.id)).toBe("factory-attention");
+    expect((await refused.item(refused.task.id))?.stoppedAt).toBe("merge");
+    await refused.resume();
+    const continued = await refused.item(refused.task.id);
+    expect(continued).toMatchObject({
+      stage: "merge",
+      note: "Continued: pull request 12 is read again before it is merged.",
+    });
+    expect(continued).not.toHaveProperty("mergeAsked");
+    expect(continued).not.toHaveProperty("merging");
+    await refused.tick();
+    expect(refused.builds.merge).toHaveBeenCalledTimes(2);
+    expect((await refused.item(refused.task.id))?.note).toBe("Pull request 12 was merged.");
+
+    // GitHub did not answer, but the merge went through: continuing only reads.
+    const silent = await built({ autoMerge: true });
+    for (let step = 0; step < 3; step++) await silent.tick();
+    silent.builds.merge.mockResolvedValueOnce({ outcome: "unknown", reason: "" });
+    await silent.tick();
+    expect(await silent.statusOf(silent.task.id)).toBe("factory-attention");
+    Object.assign(silent.github, { state: "merged", mergeCommit: MERGED });
+    await silent.resume();
+    await silent.tick();
+    expect(silent.builds.merge).toHaveBeenCalledOnce();
+    expect(await silent.statusOf(silent.task.id)).toBe("factory-deploying");
+  });
+
+  it("allows as many reviews again for a task that stopped at their limit, and repairs first", async () => {
+    const { builds, started, tick, item, statusOf, task, resume } = await built({ maxReviews: 1 });
+    builds.review.mockResolvedValue(CHANGES);
+    for (let step = 0; step < 3; step++) await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await item(task.id))?.note).toBe(
+      "The reviewer still asked for changes after 1 review, which is the limit.",
+    );
+    await resume();
+    expect(await item(task.id)).toMatchObject({
+      stage: "repair",
+      extraReviews: 1,
+      note: "Continued: 1 more review allowed.",
+    });
+    await tick();
+    // The repair of what the last review found starts; nothing is built from the start.
+    expect(started).toHaveLength(2);
+    expect((await item(task.id))?.repairing).toBe(true);
+  });
+
+  it("reviews again after a review that did not finish", async () => {
+    const { builds, tick, item, statusOf, task, resume } = await built();
+    builds.review.mockRejectedValueOnce(new Error("The reviewer did not answer."));
+    for (let step = 0; step < 3; step++) await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await resume();
+    expect(await item(task.id)).toMatchObject({ stage: "review" });
+    expect(await item(task.id)).not.toHaveProperty("extraReviews");
+    await tick();
+    expect(builds.review).toHaveBeenCalledTimes(2);
+    expect((await item(task.id))?.approvedCommit).toBe(COMMIT);
+  });
+
+  it("refuses when nothing is held to go on with, for another status, and at a stale revision", async () => {
+    const { tick, finish, statusOf, task, resume, plugins, board } = await built();
+    const again =
+      "There is nothing to continue for this spec. Move it back to Ready and queue it again.";
+    await expect(resume()).rejects.toThrow("Only a spec in Needs attention can be continued.");
+    finish("cancelled");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    await expect(resume()).rejects.toThrow(again);
+    const shown = (await board()).tasks.find((entry) => entry.id === task.id);
+    await expect(
+      plugins.invoke("factory", "resume", {
+        ...identity,
+        taskId: task.id,
+        revision: (shown?.revision ?? 0) + 1,
+      }),
+    ).rejects.toThrow("This spec changed. Reload and try again.");
+    await expect(
+      plugins.invoke("factory", "resume", { ...identity, taskId: randomUUID(), revision: 1 }),
+    ).rejects.toThrow("This spec no longer exists");
+    expect(await statusOf(task.id)).toBe("factory-attention");
   });
 });
 

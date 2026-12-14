@@ -1924,14 +1924,29 @@ describe("Factory fields", () => {
     expect(merge.find((node) => node.props.labelText === "Merge method")?.props.disabled).toBe(
       true,
     );
-    expect(
-      merge.find((node) => node.props.labelText === "Paths a person must merge")?.props.disabled,
-    ).toBe(true);
+    for (const label of [
+      "Leave changes to protected paths for me to merge",
+      "More protected paths",
+    ])
+      expect(merge.find((node) => node.props.labelText === label)?.props.disabled).toBe(true);
+    // With merging on, more paths can be named only once those changes are left for a person.
+    const on = elements(
+      FactoryFields({
+        group: "merge",
+        draft: { ...draft, autoMerge: true },
+        problem: undefined,
+        onChange,
+      }),
+    );
+    expect(on.find((node) => node.props.labelText === "More protected paths")?.props.disabled).toBe(
+      true,
+    );
     for (const node of merge.filter((entry) => typeof entry.props.onChange === "function"))
       call(node.props.onChange, { target: { value: "rebase" } }, { checked: false });
     expect(onChange).toHaveBeenCalledWith({ autoMerge: false });
     expect(onChange).toHaveBeenCalledWith({ mergeMethod: "rebase" });
     expect(onChange).toHaveBeenCalledWith({ protectedPaths: "rebase" });
+    expect(onChange).toHaveBeenCalledWith({ holdProtectedPaths: false });
     expect(onChange).toHaveBeenCalledWith({ requireChecks: false });
     // The wizard names the group in its steps, so the heading stays out.
     expect(

@@ -22,6 +22,8 @@ export interface FactoryApi {
   saveSettings(request: SaveFactorySettings): Promise<Factory>;
   /** Adds a Ready task to the end of the project's queue; returns the project's tasks. */
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  /** Lets the Factory go on with a task in Needs attention from where it stopped. */
+  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** Lets the project's Factory pull from its queue now; returns its Factory. */
   pullNow(request: FactoryIdentity): Promise<Factory>;
   /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
@@ -50,6 +52,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
       queue: (request) => client.pluginCall("factory", "queue", request),
+      resume: (request) => client.pluginCall("factory", "resume", request),
       pullNow: (request) => client.pluginCall("factory", "pullNow", request),
       tasks: (request) => client.pluginCall("tasks", "list", request),
       allTasks: (request) => client.pluginCall("tasks", "listAll", request),

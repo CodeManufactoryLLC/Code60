@@ -148,6 +148,8 @@ export interface SpecWorkflows {
 export interface SpecWork {
   /** Add to Factory queue. */
   queue?(request: QueueFactoryTask): Promise<unknown>;
+  /** Continue: the Factory goes on with a spec in Needs attention from where it stopped. */
+  resume?(request: QueueFactoryTask): Promise<unknown>;
   /** Reads the project's Factory: the open spec's pull request, build and activity. */
   factory?(request: FactoryIdentity): Promise<Factory>;
   /** Back to Ready. */
@@ -161,6 +163,7 @@ const ACTION_LABELS: Readonly<Record<Exclude<SpecAction, "approve">, string>> = 
   queue: "Add to Factory queue",
   run: "Run manually",
   "open-workflow": "Open workflow",
+  continue: "Continue from where it stopped",
   resync: "Resync",
   back: "Back to Ready",
 };
@@ -381,6 +384,7 @@ export function SpecsPage({
       queue: !!(work?.queue && identity),
       run: !!(workflows && identity),
       back: !!(work?.move && identity),
+      resume: !!(work?.resume && identity),
       resync: outdated.length > 0 && !!chatProject,
       workflowId: buildId,
     });
@@ -455,6 +459,18 @@ export function SpecsPage({
         void act("Could not add the spec to the Factory queue.", async () => {
           if (!identity || !specTask) return;
           await work?.queue?.({
+            ...identity,
+            taskId: specTask.id,
+            revision: specTask.revision,
+          });
+        }),
+    },
+    continue: {
+      disabled: busy || !specTask,
+      run: () =>
+        void act("Could not continue the spec.", async () => {
+          if (!identity || !specTask) return;
+          await work?.resume?.({
             ...identity,
             taskId: specTask.id,
             revision: specTask.revision,

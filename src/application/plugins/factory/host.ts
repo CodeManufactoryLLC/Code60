@@ -98,6 +98,10 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   missing: "The record of the repair's workflow is missing.",
 };
 
+/** Where the Factory's work on a task stands, for a task that is about to stop. */
+const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
+  item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
+
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
@@ -560,7 +564,7 @@ export class HostFactory {
       });
       return;
     }
-    if (done >= settings.maxReviews) {
+    if (done >= settings.maxReviews + (item.extraReviews ?? 0)) {
       await this.attention(
         project,
         taskId,
@@ -644,7 +648,7 @@ export class HostFactory {
       : "failed";
     const record = { commenting: false, sent: sent({ kind: "comment", commit, outcome }) };
     // The comment is for people; the repair goes on whether or not it arrived.
-    if (reviews >= settings.maxReviews)
+    if (reviews >= settings.maxReviews + (item.extraReviews ?? 0))
       await this.attention(
         project,
         taskId,
@@ -835,21 +839,23 @@ export class HostFactory {
       return;
     }
     let held: string | undefined;
-    try {
-      const paths = await builds.paths(
-        item.workflowId ?? "",
-        item.buildWorkflowId ?? item.workflowId ?? "",
-        approvedCommit,
-      );
-      held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
-    } catch (error) {
-      await this.attention(
-        project,
-        taskId,
-        `Code60 could not list what pull request ${pull} changes, so it was not merged. ${message(error)}`,
-      );
-      return;
-    }
+    // Only where a person asked to merge changes to protected paths themself (SEC-4.5.13).
+    if (settings.holdProtectedPaths)
+      try {
+        const paths = await builds.paths(
+          item.workflowId ?? "",
+          item.buildWorkflowId ?? item.workflowId ?? "",
+          approvedCommit,
+        );
+        held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
+      } catch (error) {
+        await this.attention(
+          project,
+          taskId,
+          `Code60 could not list what pull request ${pull} changes, so it was not merged. ${message(error)}`,
+        );
+        return;
+      }
     if (held !== undefined) {
       await wait(
         `Pull request ${pull} changes a protected path (${held.slice(0, 200)}). Only a person may merge it.`,
@@ -1098,7 +1104,15 @@ export class HostFactory {
       if (!item) return;
       const at = this.ports.now();
       const building = status === "factory-building";
-      factory.saveItem(project, { ...item, building, ...patch }, at);
+      // A task that goes to Needs attention keeps where it stopped, for `resume`; a task that
+      // moves anywhere else has nothing to go on with.
+      const stopped =
+        status === "factory-attention"
+          ? { stoppedAt: item.stoppedAt ?? stoppedAt(item) }
+          : status
+            ? { stoppedAt: undefined }
+            : {};
+      factory.saveItem(project, { ...item, building, ...stopped, ...patch }, at);
       const task = this.task(project, taskId);
       if (!task) factory.deleteItem(project, taskId);
       else if (status && task.status !== status) {
@@ -1205,6 +1219,124 @@ export class HostFactory {
   }
 
   /**
+   * A person lets the Factory go on with a task in Needs attention from where it stopped, so
+   * the work it holds is not built again. The loop takes the step itself at its next check, with
+   * every check that step always makes: a pull request is read again before it is merged, and a
+   * review reads the pushed commit again. A task that stopped at its limit of reviews is allowed
+   * as many again.
+   */
+  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const project = this.ports.project(request);
+      const task = this.task(project, request.taskId);
+      if (!task) throw new Error("This spec no longer exists");
+      if (task.revision !== request.revision)
+        throw new Error("This spec changed. Reload and try again.");
+      if (task.status !== "factory-attention")
+        throw new Error("Only a spec in Needs attention can be continued.");
+      const factory = this.factory();
+      const item = factory.itemOfTask(project, task.id);
+      const next = item && (await this.continuation(project, item));
+      if (!item || !next)
+        throw new Error(
+          "There is nothing to continue for this spec. Move it back to Ready and queue it again.",
+        );
+      const at = this.ports.now();
+      factory.saveItem(
+        project,
+        {
+          ...item,
+          ...next.patch,
+          building: next.status === "factory-building",
+          stoppedAt: undefined,
+          note: next.note,
+        },
+        at,
+      );
+      const tasks = this.tasks();
+      tasks.placeProjectTask(
+        project,
+        { id: task.id, revision: task.revision, status: next.status, index: PROJECT_TASK_LIMIT },
+        at,
+      );
+      this.notices.tasks();
+      this.ports.changed();
+      return { tasks: tasks.projectTasks(project) };
+    });
+  }
+
+  /** Where a task in Needs attention goes on, from what it still holds; undefined for nowhere. */
+  private async continuation(
+    project: string,
+    item: FactoryItem,
+  ): Promise<{ status: ProjectTaskStatus; patch: Partial<FactoryItem>; note: string } | undefined> {
+    const startedAt = this.ports.now();
+    const { pull, commit } = item;
+    switch (item.stoppedAt) {
+      case "deploy":
+        return item.mergeCommit
+          ? {
+              status: "factory-deploying",
+              patch: { stage: "deploy", startedAt },
+              note: `Continued: waiting for the checks of commit ${item.mergeCommit.slice(0, 7)}.`,
+            }
+          : undefined;
+      case "merge":
+        // The loop reads the pull request again before it asks GitHub for anything.
+        return pull && item.approvedCommit
+          ? {
+              status: "factory-review",
+              patch: { stage: "merge", merging: false, mergeAsked: false, startedAt },
+              note: `Continued: pull request ${pull} is read again before it is merged.`,
+            }
+          : undefined;
+      case "repair":
+        return pull && commit && item.findings
+          ? {
+              status: "factory-review",
+              patch: { stage: "repair", repairing: false, commenting: false },
+              note: "Continued: the repair starts again.",
+            }
+          : undefined;
+      case "review": {
+        if (!pull || !commit) return undefined;
+        const limit = this.factory().state(project).settings.maxReviews;
+        const extra = item.extraReviews ?? 0;
+        const more = (item.reviews ?? 0) >= limit + extra ? limit : 0;
+        return {
+          status: "factory-review",
+          // After a reviewer asked for changes the next step is the repair of what it found.
+          patch: {
+            stage: more > 0 && item.findings ? "repair" : "review",
+            commenting: false,
+            extraReviews: extra + more,
+          },
+          note:
+            more > 0
+              ? `Continued: ${plural(more, "more review")} allowed.`
+              : `Continued: commit ${commit.slice(0, 7)} is reviewed again.`,
+        };
+      }
+      case "build": {
+        if (!item.workflowId) return undefined;
+        // A pushed build goes on with its pull request; a finished one with its push.
+        const state = commit ? "completed" : await this.builds()?.state(item.workflowId);
+        return state === "completed" || state === "running" || state === "waiting"
+          ? {
+              status: "factory-building",
+              patch: { opening: false },
+              note: commit
+                ? "Continued: the pull request is opened again."
+                : "Continued: the build goes on.",
+            }
+          : undefined;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  /**
    * A person took a task back (Back to Ready): stop what the Factory runs for it and take it out
    * of the queue. Its record of attempts and of what was sent stays. Runs inside the caller's
    * write.
@@ -1219,6 +1351,7 @@ export class HostFactory {
       commenting: _commenting,
       merging: _merging,
       approvedRevision: _approved,
+      stoppedAt: _stopped,
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, note }, this.ports.now());
