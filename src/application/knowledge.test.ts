@@ -304,7 +304,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: "available",
             reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Assistants"),
+            action: expect.stringContaining("Sidebar → Chats → Custom Assistants"),
           }),
         }),
       ]),
@@ -464,15 +464,6 @@ describe("DesktopKnowledge", () => {
           status: "blocked",
           action: "Connect to database.",
         }),
-      }),
-    ]);
-    const placeholder = result(
-      await knowledge.call("code60_get_capabilities", { query: "placeholder" }, project),
-    );
-    expect(placeholder.entries).toEqual([
-      expect.objectContaining({
-        id: "contributor-tools",
-        availability: expect.objectContaining({ status: "unsupported" }),
       }),
     ]);
   });

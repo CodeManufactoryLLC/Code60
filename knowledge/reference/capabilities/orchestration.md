@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -36,20 +36,6 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Assistants
-
-- ID: `assistants`
-- Status: shipped
-- Purpose: Open Relay or Custom Assistants from two destination rows on the Assistants page.
-- Access: Commands → Assistants
-- Prerequisite: none
-- Agent access: human-only
-- Confirmation: Existing permissions apply.
-- Limits: Available without a database. Opening this page does not connect a provider or start work. The heading navigates independently of the disclosure chevron; Relay availability follows the existing application conversation.
-- Pages: `assistants`
-- Settings sections: none
-- Tools: none
-
 ## Custom Assistants
 
 - ID: `custom-agents`
@@ -60,7 +46,7 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.
 - Limits: Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. No management MCP tools.
-- Pages: `custom-agents`
+- Pages: `custom-agents`, `assistants`
 - Settings sections: none
 - Tools: none
 

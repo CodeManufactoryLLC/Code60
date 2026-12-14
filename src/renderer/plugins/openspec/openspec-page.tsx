@@ -121,7 +121,7 @@ function useOverviews(
 }
 
 /**
- * Apps → OpenSpec: the OpenSpec changes, specs and archive of every project, or of the one the
+ * System → OpenSpec: the OpenSpec changes, specs and archive of every project, or of the one the
  * filter names, read-only. Each item keeps the project whose folder it is in.
  */
 export function OpenSpecPage({

@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Connect and manage coding-agent providers, find your way around the interface, manage workspace roots, open a project with the chooser, and apply or undo a chat's changes.
-updated: 2026-12-10
+updated: 2026-12-13
 code_refs:
   - src/renderer/providers-page.tsx
   - src/application/provider-setup-policy.ts
@@ -57,7 +57,7 @@ Manage verified providers under **Settings → Providers**.
 After verification Code60 returns to your last available destination for that database and browser; if it is gone, Code60 opens Relay.
 
 - **Workspace** in the header selects the database and theme.
-- The sidebar starts with **Home**, **Search**, **Chat** (Relay and project chats) and **Assistants**, followed by groups such as **Automations** (Scheduled Jobs and Workflows), **Integrations** (GitHub, MCP Servers and Providers), **Knowledge**, **Prompts**, **System** and **Settings**. Home also links to the Apps index.
+- The sidebar has seven rows: **Inbox**, **Factory** (its Line, Templates and Schedules tabs), **Projects**, **Chats** (Relay, project chats and Custom Assistants), **Search**, **System** and **Settings**. System and Settings list their pages, such as Usage, GitHub, MCP Servers and Providers. Before a database is connected, Code60 starts on **Home**.
 
 ## 5. Workspace roots
 

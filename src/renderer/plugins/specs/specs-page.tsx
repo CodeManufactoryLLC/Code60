@@ -117,7 +117,7 @@ export interface SpecChat {
 const NEW = "new";
 
 /**
- * Apps → Specs: the specs a spec assistant writes, one step at a time, for the person to approve.
+ * System → Specs: the specs a spec assistant writes, one step at a time, for the person to approve.
  * The assistant itself shows in the Ask drawer.
  */
 export function SpecsPage({

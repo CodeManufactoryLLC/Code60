@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Lists every optional plugin that ships with this version of Code60 (OpenSpec); Code60 does not install plugins from anywhere else. Projects, Specs, Factory are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
+- Limits: Lists every optional plugin that ships with this version of Code60 (OpenSpec); Code60 does not install plugins from anywhere else. Projects, Specs, Factory are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, the System and Settings lists and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
 - Pages: none
 - Settings sections: `plugins`
 - Tools: none

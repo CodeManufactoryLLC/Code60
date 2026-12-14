@@ -247,7 +247,7 @@ export class DesktopKnowledge {
       reason =
         "Assistant management is database-independent and human-only. Chat requires the shared verified provider; saved history grants no execution authority.";
       action =
-        "Home → Custom Assistants or Sidebar → Assistants; New Assistant; stop work before Edit; Archived → Restore.";
+        "Sidebar → Chats → Custom Assistants; New Assistant; stop work before Edit; Archived → Restore.";
     } else if (cap.id === "memory-recall") {
       reason =
         "Read-only tab available in Relay, project chats and workers, including without a database for Relay. Only recorded recall IDs are resolved. Memory contents are human-only.";
@@ -273,9 +273,6 @@ export class DesktopKnowledge {
         "Undo depends on the latest request checkpoint and its addressed targets, not the Git readiness of any one project. Zero-edit requests can rewind; direct-folder snapshots may also rewind manual edits.";
       action =
         "Use Undo beside the latest user message; confirm the request, targets and any draft replacement.";
-    } else if (cap.status === "placeholder") {
-      status = "unsupported";
-      reason = "Placeholder, not implemented.";
     } else if (cap.prerequisite === "database" && !state.database) {
       status = "blocked";
       reason = "No connected database.";
@@ -364,7 +361,8 @@ export class DesktopKnowledge {
         state.providers.length > 0
           ? "Ordered multi-task workflows run natively inside the Code60 backend using your verified providers in isolated Git worktrees, with pause, resume, steering, and diff inspection."
           : "Verify at least one provider before starting or drafting workflows; saved history remains readable.";
-      action = state.providers.length > 0 ? "Open Apps → Workflows." : "Open Apps → Providers.";
+      action =
+        state.providers.length > 0 ? "Open Factory → Templates." : "Open Settings → Providers.";
     } else if (cap.id === "system-manager") {
       reason =
         "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";
@@ -372,7 +370,7 @@ export class DesktopKnowledge {
     } else if (cap.id === "updates") {
       reason =
         "Code60 does not update itself. Pull a newer Docker image and recreate the container, keeping its data volume; awareness never checks, downloads or replaces code.";
-      action = "Apps → Updates.";
+      action = "Settings → Updates.";
     } else if (cap.prerequisite === "runtime") {
       status = "unknown";
       reason =

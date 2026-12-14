@@ -971,7 +971,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: `Scheduler active; ${sched.recentFailedCount} recent failed/interrupted execution(s).`,
-            detail: "Inspect execution history in Apps → Scheduled Jobs.",
+            detail: "Inspect execution history in Factory → Schedules.",
           };
         }
         return {
@@ -1333,14 +1333,14 @@ export class HealthCheckService {
           return {
             status: "error",
             summary: `MCP configuration issues detected (${mcp.recoveryPending} pending recovery, ${mcp.issueCount} validation issue(s)).`,
-            detail: "Open Apps → MCP Servers to inspect or complete recovery.",
+            detail: "Open Settings → MCP Servers to inspect or complete recovery.",
           };
         }
         if (mcp.unavailableProjects > 0) {
           return {
             status: "warning",
             summary: `MCP configurations valid across ${mcp.targetCount} target(s), with ${mcp.unavailableProjects} unavailable project(s).`,
-            detail: "Open Apps → MCP Servers for details.",
+            detail: "Open Settings → MCP Servers for details.",
           };
         }
         if (keyringOk === false) {

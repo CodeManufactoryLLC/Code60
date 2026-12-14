@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-12
+updated: 2026-12-13
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -43,7 +43,7 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 
 - **Normal lifecycle events:** Finishing, cancelling, or stopping a run leaves existing worktrees intact. Closing the browser, stopping or restarting **Code60 Gateway**, or updating Code60 also keeps them on disk.
 - **Heartbeat clean-worktree pruning:** Under **System → Maintenance**, Heartbeat removes inactive `code60/*` worktrees with zero diff against their base branch after 24 hours by default. It skips active runs, live processes, workflows, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
-- **Manual removal:** For an inactive run, open its actions menu (for example, in **Apps → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
+- **Manual removal:** For an inactive run, open its actions menu (for example, in **System → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
 
 ### Where do the tasks on the Projects page live?
