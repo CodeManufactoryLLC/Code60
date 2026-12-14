@@ -181,6 +181,9 @@ export function specActivity(item: FactoryItem | undefined): ActivityEntry[] {
       "pull-request": sent.number ? `Opened pull request #${sent.number}` : "Opened a pull request",
       comment: "Posted the review on the pull request",
       merge: "Asked GitHub to merge the pull request",
+      label: sent.label
+        ? `Set the stage label ${sent.label}${sent.number ? ` on #${sent.number}` : ""}`
+        : `Removed the stage labels${sent.number ? ` from #${sent.number}` : ""}`,
     }[sent.kind];
     entries.push({
       at: sent.at,

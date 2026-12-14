@@ -1,4 +1,9 @@
-import type { FactoryReview, FactoryReviewInput, specPlanWorkflow } from "../../../bridge/index.js";
+import type {
+  FactoryReview,
+  FactoryReviewInput,
+  FactoryStageLabel,
+  specPlanWorkflow,
+} from "../../../bridge/index.js";
 
 /**
  * Where a Factory build stands. `waiting` means the workflow wants an answer from a person, which
@@ -63,6 +68,12 @@ export interface FactoryBuilds {
    * `refused`: it was not ready, so nothing was sent. Never throws.
    */
   merge(repository: string, merge: FactoryMerge): Promise<FactoryMergeOutcome>;
+  /**
+   * Puts the stage label `label` on issue or pull request `number` and removes the other labels of
+   * the fixed set, or removes them all when `label` is null (SEC-4.5.16). Throws with words for
+   * the person; `uncertain` on the error marks a change that may have reached GitHub.
+   */
+  label(repository: string, number: number, label: FactoryStageLabel | null): Promise<void>;
   /** The checks of one commit. Throws when GitHub cannot be read. */
   checks(repository: string, commit: string): Promise<FactoryChecks>;
   /**

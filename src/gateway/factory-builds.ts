@@ -25,6 +25,7 @@ export interface FactoryDelivery {
   review: FactoryBuilds["review"];
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
   factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks>;
+  factoryStageLabel: FactoryBuilds["label"];
   factoryMerge(
     directory: string,
     merge: Parameters<FactoryBuilds["merge"]>[1],
@@ -80,6 +81,18 @@ export function factoryBuilds(
         mergeCommit: pull.mergeCommit,
         checks: pull.checks.state,
       };
+    },
+    label: async (repository, number, label) => {
+      try {
+        await delivery.factoryStageLabel(repository, number, label);
+      } catch (error) {
+        // Fixed words only (SEC-4.5.7); a change that may have reached GitHub stays marked.
+        const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
+        const uncertain = (error as { uncertain?: unknown } | null)?.uncertain === true;
+        throw Object.assign(new Error(`Could not set the stage label on #${number}. ${reason}`), {
+          uncertain,
+        });
+      }
     },
     checks: async (repository, commit) =>
       (await delivery.factoryCommitChecks(repository, commit)).state,

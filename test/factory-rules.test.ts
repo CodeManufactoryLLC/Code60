@@ -7,8 +7,11 @@ import {
   FACTORY_LIMITS,
   FACTORY_PLUGIN,
   FACTORY_PROTECTED_PATHS,
+  FACTORY_STAGE_LABEL_SET,
+  FACTORY_STAGE_LABELS,
   factoryProtectedPath,
   factorySettingsSchema,
+  factoryStageLabel,
   findPromptCatalogEntry,
   githubFactoryPullSchema,
   MCP_SPEC_TOOL_DEFINITIONS,
@@ -35,6 +38,7 @@ describe("Project Factory rules", () => {
       "SEC-4.5.12",
       "SEC-4.5.13",
       "SEC-4.5.14",
+      "SEC-4.5.16",
     ])
       expect(security.split("\n").filter((line) => line.startsWith(`- \`${id}\` `))).toHaveLength(
         1,
@@ -114,6 +118,29 @@ describe("Project Factory rules", () => {
         (name) => /open|create|push/.test(name) && /github/.test(name),
       ),
     ).toEqual([]);
+  });
+
+  it("keeps one stage label per stage from a fixed prefixed set, with no setting or tool (SEC-4.5.16)", () => {
+    expect(FACTORY_STAGE_LABELS).toEqual({
+      "factory-queued": "code60:queued",
+      "factory-building": "code60:building",
+      "factory-review": "code60:in-review",
+      "factory-deploying": "code60:deploying",
+      "factory-attention": "code60:needs-attention",
+      done: "code60:done",
+    });
+    expect(new Set(FACTORY_STAGE_LABEL_SET).size).toBe(FACTORY_STAGE_LABEL_SET.length);
+    for (const status of ["spec", "ready", "running"]) expect(factoryStageLabel(status)).toBeNull();
+    expect(Object.keys(FACTORY_DEFAULT_SETTINGS).filter((key) => /label/i.test(key))).toEqual([]);
+    expect(Object.keys(TOOL_CAPABILITIES).filter((name) => /label/.test(name))).toEqual([]);
+    for (const action of ["label", "add-label", "remove-label"])
+      expect(() =>
+        parseGithubWriteRequest({
+          projectId: "01900000-0000-4000-8000-000000000001",
+          databaseEpoch: 1,
+          write: { action, target: "issue", number: 5, label: "code60:done" },
+        }),
+      ).toThrow();
   });
 
   it("merges only when a person turned it on, with a known method (SEC-4.5.12)", () => {

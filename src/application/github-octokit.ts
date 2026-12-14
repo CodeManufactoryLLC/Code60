@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Octokit } from "@octokit/core";
 import { z } from "zod";
 import {
+  FACTORY_STAGE_LABEL_SET,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   type GithubChecks,
@@ -69,6 +70,10 @@ const installationRepositories = z.object({
   total_count: z.number().int().nonnegative(),
   repositories: z.array(z.object({ full_name: z.string().max(200) })).max(100),
 });
+/** An item's labels as GitHub lists them after a change or a read. */
+const labelList = z.array(z.object({ name: z.string().max(100) })).max(1_000);
+/** The Factory's stage labels, compared as GitHub compares label names (SEC-4.5.16). */
+const STAGE_LABELS = new Set<string>(FACTORY_STAGE_LABEL_SET);
 /** Pages of an installation's repositories read before giving up: 1000 repositories. */
 const INSTALLATION_PAGES = 10;
 
@@ -528,7 +533,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
   const change =
     (token: string, signal: AbortSignal | undefined) =>
     async (
-      route: `${"POST" | "PATCH" | "PUT"} /${string}`,
+      route: `${"POST" | "PATCH" | "PUT" | "DELETE"} /${string}`,
       parameters: Record<string, unknown>,
     ): Promise<unknown> => {
       try {
@@ -724,6 +729,47 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
       );
       // GitHub answered without a queue entry: whether the pull request is queued is unknown.
       if (!parsed.success) throw new GithubError("invalid-response", null, true);
+    },
+    async stageLabel(token, { owner, name }, number, label, signal) {
+      const send = change(token, signal);
+      const item = { owner, repo: name, issue_number: number };
+      // Adding answers with every label now on the item, so only a removal of them all reads first.
+      let names: string[];
+      if (label) {
+        const added = labelList.safeParse(
+          await send("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
+            ...item,
+            labels: [label],
+          }),
+        );
+        // GitHub answered, but not with the labels: whether the label is on the item is unknown.
+        if (!added.success) throw new GithubError("invalid-response", null, true);
+        names = added.data.map((entry) => entry.name);
+      } else {
+        const listed = await get(
+          token,
+          "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+          { ...item, per_page: 100 },
+          labelList,
+          signal,
+        );
+        names = listed.map((entry) => entry.name);
+      }
+      // GitHub compares label names without regard to case; so does the fixed set.
+      const stale = names.filter((entry) => {
+        const key = entry.toLowerCase();
+        return STAGE_LABELS.has(key) && key !== label;
+      });
+      for (const stage of stale)
+        try {
+          await send("DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}", {
+            ...item,
+            name: stage,
+          });
+        } catch (error) {
+          // Someone else removed it first.
+          if (!(error instanceof GithubError && error.problem === "not-found")) throw error;
+        }
     },
     async openPullRequest(token, { owner, name }, pull, signal) {
       const opened = z.object({ number: z.number().int().positive() }).safeParse(

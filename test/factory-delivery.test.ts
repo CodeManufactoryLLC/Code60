@@ -20,6 +20,7 @@ const STATE = {
 } as const;
 /** The merge half of the delivery, for tests about the other half. */
 const merging = {
+  factoryStageLabel: async () => {},
   factoryPull: async () => STATE,
   factoryCommitChecks: async () => CHECKS,
   factoryMerge: async () => ({ done: true, problem: null, uncertain: false, queued: false }),
@@ -35,6 +36,7 @@ function facade(open = true) {
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     factoryPull: vi.fn(async () => STATE),
     factoryCommitChecks: vi.fn(async () => CHECKS),
+    factoryStageLabel: vi.fn(async () => {}),
     factoryMerge: vi.fn(async () => ({
       done: true,
       problem: null,
@@ -141,6 +143,20 @@ describe("Factory delivery through the application", () => {
     await expect(commenting.commentFactoryPullRequest("/other", 12, "x")).rejects.toThrow(
       "no longer open",
     );
+  });
+
+  it("labels only for an open project (SEC-4.5.16)", async () => {
+    const { page, service, run } = facade();
+    await page.factoryStageLabel("/repo", 5, "code60:building");
+    expect(service.factoryStageLabel).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      5,
+      "code60:building",
+    );
+    expect(run).toHaveBeenCalledOnce();
+    const closed = facade(false);
+    await expect(closed.page.factoryStageLabel("/repo", 5, null)).rejects.toThrow("no longer open");
+    expect(closed.service.factoryStageLabel).not.toHaveBeenCalled();
   });
 
   it("opens the pull request of an open project", async () => {
@@ -263,6 +279,43 @@ describe("Factory delivery as the Factory sees it", () => {
       outcome: "failed",
       reason: "GitHub could not be asked.",
     });
+  });
+});
+
+describe("Factory stage labels through the gateway", () => {
+  const port = (factoryStageLabel: () => Promise<void>) =>
+    factoryBuilds({} as Parameters<typeof factoryBuilds>[0], () => "claude", {
+      pushFactoryBranch: async () => COMMIT,
+      openFactoryPullRequest: async () => ({ repository: "acme/widgets", number: 12 }),
+      commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
+      review: async () => ({ decision: "approve", summary: "", findings: [] }),
+      ...merging,
+      factoryStageLabel,
+    });
+
+  it("passes a label through, and says whether a failure may have reached GitHub", async () => {
+    const delivered = vi.fn(async () => {});
+    await port(delivered).label("/repo", 5, "code60:queued");
+    expect(delivered).toHaveBeenCalledExactlyOnceWith("/repo", 5, "code60:queued");
+    for (const [thrown, uncertain, words] of [
+      [new Error("GitHub refused this change."), false, "GitHub refused this change."],
+      [
+        Object.assign(new Error("Could not reach GitHub."), { uncertain: true }),
+        true,
+        "Could not reach GitHub.",
+      ],
+      ["odd", false, "GitHub could not be asked."],
+    ] as const) {
+      const error = await port(async () => {
+        throw thrown;
+      })
+        .label("/repo", 5, null)
+        .catch((cause: unknown) => cause);
+      expect(error).toMatchObject({
+        message: `Could not set the stage label on #5. ${words}`,
+        uncertain,
+      });
+    }
   });
 });
 

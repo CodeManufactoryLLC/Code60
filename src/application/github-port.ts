@@ -1,4 +1,5 @@
 import {
+  type FactoryStageLabel,
   GITHUB_APP,
   type GithubAccount,
   type GithubChecks,
@@ -162,6 +163,18 @@ export interface GithubPort {
     pull: GithubFactoryPull,
     signal?: AbortSignal,
   ): Promise<{ number: number }>;
+  /**
+   * Puts the Factory's stage label `label` on issue or pull request `number` and removes the other
+   * labels of the fixed set, or removes them all when `label` is null (SEC-4.5.16). Labels outside
+   * the set are never touched. A failure that may have reached GitHub is marked `uncertain`.
+   */
+  stageLabel(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    label: FactoryStageLabel | null,
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** One pull request as the Factory needs it before and after a merge: a fixed GraphQL read. */
   factoryPull(
     token: string,

@@ -74,6 +74,7 @@ async function setup(defaultProvider: string | null = "claude") {
     factoryPull: vi.fn(),
     factoryCommitChecks: vi.fn(),
     factoryMerge: vi.fn(),
+    factoryStageLabel: vi.fn(),
   };
   const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({

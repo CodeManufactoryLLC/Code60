@@ -4,6 +4,7 @@ import type {
   FactoryReview,
   FactoryReviewInput,
   FactorySettings,
+  FactoryStageLabel,
   ProjectTaskBoard,
   Spec,
   SpecStep,
@@ -485,6 +486,9 @@ async function building(saved?: Partial<FactorySettings>) {
     checks: vi.fn(
       async (_repository: string, _commit: string): Promise<FactoryChecks> => "success",
     ),
+    label: vi.fn(
+      async (_repository: string, _number: number, _label: FactoryStageLabel | null) => {},
+    ),
     openPullRequest: vi.fn(
       async (_repository: string, _pull: FactoryPull): Promise<FactoryPullOutcome> => ({
         outcome: "done",
@@ -827,6 +831,7 @@ describe("Factory tick", () => {
       pull: vi.fn(),
       merge: vi.fn(),
       checks: vi.fn(),
+      label: vi.fn(),
     });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
@@ -1603,6 +1608,208 @@ describe("Factory merge and build", () => {
       expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
       expect(stopped).not.toHaveProperty("stage");
     });
+  });
+});
+
+describe("Factory stage labels (SEC-4.5.16)", () => {
+  const MERGED = "e".repeat(40);
+  /** A task made from issue `number` with Make spec, approved in full and queued by a person. */
+  const queueIssue = async (context: Awaited<ReturnType<typeof building>>, number: number) => {
+    const name = `Issue ${number}`;
+    const saved = await context.plugins.invoke("tasks", "save", {
+      ...identity,
+      name,
+      description: "",
+      tags: [],
+      issue: { number },
+    });
+    const task = taskNamed(saved, name);
+    await approveAll(context, task.specId);
+    await context.enqueue(task.id);
+    return task;
+  };
+  /** The labels asked for since the last call, as [number, label]. */
+  const asked = (builds: Awaited<ReturnType<typeof building>>["builds"]) => {
+    const calls = builds.label.mock.calls.map(([repository, number, label]) => {
+      expect(repository).toBe("/repo");
+      return [number, label];
+    });
+    builds.label.mockClear();
+    return calls;
+  };
+
+  it("puts each stage's label on the spec's issue and its pull request, through Done", async () => {
+    const context = await building({ autoMerge: true });
+    const { builds, github, tick, finish, statusOf, item } = context;
+    const task = await queueIssue(context, 5);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-building");
+    // The pull request does not exist yet: only the issue is labelled.
+    expect(asked(builds)).toEqual([[5, "code60:building"]]);
+    finish("completed");
+    // The push changes no stage, so no label is sent again.
+    await tick();
+    expect(asked(builds)).toEqual([]);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(asked(builds)).toEqual([
+      [5, "code60:in-review"],
+      [12, "code60:in-review"],
+    ]);
+    // The review, the merge and the wait for GitHub to show it stay In review.
+    await tick();
+    await tick();
+    expect(asked(builds)).toEqual([]);
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    expect(asked(builds)).toEqual([
+      [5, "code60:deploying"],
+      [12, "code60:deploying"],
+    ]);
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    expect(asked(builds)).toEqual([
+      [5, "code60:done"],
+      [12, "code60:done"],
+    ]);
+    await tick();
+    expect(asked(builds)).toEqual([]);
+    // A label that worked the first time is not recorded with what was sent.
+    expect((await item(task.id))?.sent?.some((entry) => entry.kind === "label")).toBe(false);
+  });
+
+  it("labels the queue and Needs attention, and only the pull request of a spec with no issue", async () => {
+    const context = await building({ maxMinutes: 30 });
+    const { builds, tick, finish, statusOf, queue, wait } = context;
+    const first = await queue("Inbox alerts");
+    const waiting = await queueIssue(context, 7);
+    await tick();
+    // The first spec has neither an issue nor a pull request yet; the second waits in the queue.
+    expect(asked(builds)).toEqual([[7, "code60:queued"]]);
+    finish("completed");
+    await tick();
+    await tick();
+    expect(await statusOf(first.id)).toBe("factory-review");
+    expect(asked(builds)).toEqual([[12, "code60:in-review"]]);
+    // After the review and the schedule, the second build starts and runs past its limit.
+    wait(15);
+    await tick();
+    expect(await statusOf(waiting.id)).toBe("factory-building");
+    expect(asked(builds)).toEqual([[7, "code60:building"]]);
+    wait(31);
+    await tick();
+    expect(await statusOf(waiting.id)).toBe("factory-attention");
+    expect(asked(builds)).toEqual([[7, "code60:needs-attention"]]);
+  });
+
+  it("takes its labels off when a person moves the spec Back to Ready", async () => {
+    const context = await building();
+    const { builds, tick, finish, back, statusOf } = context;
+    const task = await queueIssue(context, 5);
+    await tick();
+    finish("completed");
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    asked(builds);
+    await back(task.id);
+    await tick();
+    expect(asked(builds)).toEqual([
+      [5, null],
+      [12, null],
+    ]);
+    await tick();
+    expect(asked(builds)).toEqual([]);
+  });
+
+  it("labels nothing while the project's Factory is off", async () => {
+    const context = await building();
+    const { builds, tick, plugins, factory } = context;
+    await plugins.invoke("factory", "setEnabled", {
+      ...identity,
+      enabled: false,
+      revision: (await factory()).revision,
+    });
+    await queueIssue(context, 5);
+    await tick();
+    expect(builds.label).not.toHaveBeenCalled();
+  });
+
+  it("changes the labels of a few specs per step", async () => {
+    const context = await building();
+    const { builds, tick } = context;
+    for (const number of [1, 2, 3, 4, 5]) await queueIssue(context, number);
+    await tick();
+    expect(asked(builds)).toHaveLength(3);
+    await tick();
+    expect(asked(builds)).toHaveLength(2);
+  });
+
+  it("never fails a build for a label: it records the failure and waits longer after each try", async () => {
+    const context = await building({ maxMinutes: 600 });
+    const { builds, tick, statusOf, item, wait, started } = context;
+    builds.label.mockRejectedValue(new Error("Could not set the stage label on #5."));
+    const task = await queueIssue(context, 5);
+    await tick();
+    expect(started).toHaveLength(1);
+    expect(await statusOf(task.id)).toBe("factory-building");
+    expect(asked(builds)).toEqual([[5, "code60:building"]]);
+    const failure = {
+      kind: "label",
+      number: 5,
+      label: "code60:building",
+      outcome: "failed",
+      at: expect.any(String),
+    };
+    expect((await item(task.id))?.sent).toEqual([failure]);
+    expect((await item(task.id))?.building).toBe(true);
+
+    // No try before its wait ends: 2, then 10, then 60 minutes.
+    await tick();
+    expect(asked(builds)).toEqual([]);
+    for (const minutes of [2, 10, 60]) {
+      wait(minutes - 1);
+      await tick();
+      expect(asked(builds), `${minutes}`).toEqual([]);
+      wait(1);
+      await tick();
+      expect(asked(builds), `${minutes}`).toEqual([[5, "code60:building"]]);
+    }
+    // After the last try it waits for the next stage; the tries after the first are not recorded.
+    wait(500);
+    await tick();
+    expect(asked(builds)).toEqual([]);
+    expect((await item(task.id))?.sent).toEqual([failure]);
+    expect(await statusOf(task.id)).toBe("factory-building");
+  });
+
+  it("records an unanswered label as unknown, and the try that later worked", async () => {
+    const context = await building();
+    const { builds, tick, item, wait } = context;
+    builds.label.mockRejectedValueOnce(
+      Object.assign(new Error("Could not reach GitHub."), { uncertain: true }),
+    );
+    const task = await queueIssue(context, 5);
+    await tick();
+    wait(2);
+    await tick();
+    expect(asked(builds)).toEqual([
+      [5, "code60:building"],
+      [5, "code60:building"],
+    ]);
+    expect((await item(task.id))?.sent).toEqual([
+      {
+        kind: "label",
+        number: 5,
+        label: "code60:building",
+        outcome: "unknown",
+        at: expect.any(String),
+      },
+      { kind: "label", label: "code60:building", outcome: "done", at: expect.any(String) },
+    ]);
+    await tick();
+    expect(asked(builds)).toEqual([]);
   });
 });
 
