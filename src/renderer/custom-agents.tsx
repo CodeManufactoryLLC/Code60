@@ -25,12 +25,12 @@ export function useAssistantManager(
   const [editor, setEditor] = useState<CustomAgent | "new">();
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const run = async (action: AssistantAction, assistant: AssistantRef) => {
     if (!api.customAgent) return;
     setPending(true);
