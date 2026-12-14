@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { GithubProjectOverview } from "../../../bridge/index.js";
+import type { GithubIssue, GithubProjectOverview, ProjectTask } from "../../../bridge/index.js";
 import { ProjectChats } from "./project-chats.js";
 import {
   githubTabView,
+  type IssueSpecs,
+  issueActions,
   mergedNewestFirst,
   type ProjectGithubRead,
   ProjectIssues,
@@ -200,6 +202,85 @@ describe("a project's GitHub tabs", () => {
     expect(projectGithubApi(client)).toBe(api);
     await expect(api?.read({ projectIds: ["p1"], databaseEpoch: 1 })).resolves.toBe(result);
     expect(client.githubProjects).toHaveBeenCalledWith({ projectIds: ["p1"], databaseEpoch: 1 });
+  });
+});
+
+describe("Make spec on the Issues tab", () => {
+  const issue = (number: number): GithubIssue => ({
+    number,
+    title: `Issue ${number}`,
+    author: "bo",
+    labels: [],
+    comments: 0,
+    updatedAt: "2026-12-10T10:00:00.000Z",
+  });
+  const spec = { id: "t1", specId: "s1", issue: { number: 9 } } as ProjectTask;
+  const specs = (extra: Partial<IssueSpecs> = {}): IssueSpecs => ({
+    of: (number) => (number === 9 ? spec : undefined),
+    loaded: true,
+    busy: false,
+    make: vi.fn(),
+    open: vi.fn(),
+    ...extra,
+  });
+
+  it("offers Open spec for an issue with a spec and Make spec for one without", () => {
+    const handlers = specs();
+    const [open] = issueActions(issue(9), handlers);
+    expect(open).toMatchObject({ id: "open-spec", label: "Open spec", disabled: false });
+    open?.run();
+    expect(handlers.open).toHaveBeenCalledWith(spec);
+    const [make] = issueActions(issue(10), handlers);
+    expect(make).toMatchObject({ id: "make-spec", label: "Make spec", disabled: false });
+    make?.run();
+    expect(handlers.make).toHaveBeenCalledWith(issue(10));
+  });
+
+  it("waits for the project's specs, and for a pending change, before Make spec", () => {
+    // Unread specs cannot tell whether the issue has one, so nothing is offered to open yet.
+    expect(issueActions(issue(9), specs({ loaded: false }))).toMatchObject([
+      { label: "Make spec", disabled: true },
+    ]);
+    expect(issueActions(issue(10), specs({ busy: true }))).toMatchObject([
+      { label: "Make spec", disabled: true },
+    ]);
+    const { open: _open, ...unopenable } = specs();
+    expect(issueActions(issue(9), unopenable)).toMatchObject([
+      { label: "Open spec", disabled: true },
+    ]);
+  });
+
+  it("ends each issue row in its Actions menu only when specs are given", () => {
+    const read = ready({ issues: [issue(9), issue(10)] });
+    const html = renderToStaticMarkup(
+      <ProjectIssues read={read} name="app" onRetry={() => {}} specs={specs()} />,
+    );
+    expect(html).toContain('aria-label="Actions for #9"');
+    expect(html).toContain('aria-label="Actions for #10"');
+    expect(issues(read)).not.toContain("Actions for #9");
+    expect(
+      renderToStaticMarkup(
+        <ProjectIssues read={ready()} name="app" onRetry={() => {}} specs={specs()} />,
+      ),
+    ).toContain('colSpan="6"');
+  });
+
+  it("reads one issue through the client's github-issue when it can", async () => {
+    const text = { number: 9, title: "Issue 9", body: "Body", bodyTruncated: false };
+    const client = {
+      githubProjects: vi.fn(async () => ({ databaseEpoch: 1, projects: [] })),
+      githubIssue: vi.fn(async () => text),
+    };
+    const api = projectGithubApi(client);
+    await expect(api?.issue?.({ projectId: "p1", databaseEpoch: 1, number: 9 })).resolves.toBe(
+      text,
+    );
+    expect(client.githubIssue).toHaveBeenCalledWith({
+      projectId: "p1",
+      databaseEpoch: 1,
+      number: 9,
+    });
+    expect(projectGithubApi({ githubProjects: client.githubProjects })?.issue).toBeUndefined();
   });
 });
 

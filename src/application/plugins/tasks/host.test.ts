@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { ProjectTaskStatus, Spec } from "../../../bridge/index.js";
+import { type ProjectTaskStatus, parseSaveProjectTask, type Spec } from "../../../bridge/index.js";
 import type { FactoryBuildState } from "../factory/builds.js";
 import { migratePlugins, PLUGIN_MIGRATIONS, type PluginHostPorts, sqliteStore } from "../index.js";
 import { TaskSpecPairs } from "../pairs.js";
@@ -276,6 +276,64 @@ describe("HostProjectTasks", () => {
     await expect(tasks.delete({ ...identity, id: task.id })).rejects.toThrow(
       "This spec no longer exists",
     );
+  });
+
+  it("keeps the GitHub issue a spec was made from, one spec per issue", async () => {
+    const { tasks, specs, saved, store } = host();
+    const board = await tasks.save({
+      ...identity,
+      name: "Fix login",
+      description: "The login page loops.",
+      tags: [],
+      issue: { number: 42 },
+    });
+    const [task] = board.tasks;
+    expect(task).toMatchObject({ name: "Fix login", issue: { number: 42 } });
+    expect(specs.get("/repo", task?.specId ?? "")).toMatchObject({
+      title: "Fix login",
+      intent: "The login page loops.",
+    });
+    expect(store.get("SELECT issue_number FROM code60_project_tasks")).toEqual({
+      issue_number: 42,
+    });
+    expect(saved.projectTasks("/repo")).toEqual([task]);
+
+    // An edit keeps the link, and a task made otherwise has none.
+    const edited = await tasks.save({
+      ...identity,
+      id: task?.id,
+      revision: 1,
+      name: "Fix the login loop",
+      description: "",
+      tags: ["auth"],
+    });
+    expect(edited.tasks[0]).toMatchObject({ name: "Fix the login loop", issue: { number: 42 } });
+    const plain = await tasks.save({ ...identity, name: "No issue", description: "", tags: [] });
+    expect(plain.tasks.find((entry) => entry.name === "No issue")).not.toHaveProperty("issue");
+
+    await expect(
+      tasks.save({ ...identity, name: "Again", description: "", tags: [], issue: { number: 42 } }),
+    ).rejects.toThrow("Issue #42 already has a spec");
+    expect(saved.projectTasks("/repo")).toHaveLength(2);
+    expect(specs.list("/repo")).toHaveLength(2);
+  });
+
+  it("links only a new spec to an issue", () => {
+    expect(() =>
+      parseSaveProjectTask({
+        ...identity,
+        id: randomUUID(),
+        revision: 1,
+        name: "Edit",
+        issue: { number: 3 },
+      }),
+    ).toThrow("Only a new spec can be linked to an issue");
+    expect(() =>
+      parseSaveProjectTask({ ...identity, name: "New", issue: { number: 0 } }),
+    ).toThrow();
+    expect(parseSaveProjectTask({ ...identity, name: "New", issue: { number: 3 } })).toMatchObject({
+      issue: { number: 3 },
+    });
   });
 
   it("lists every known project's tasks and checks the database epoch", async () => {
