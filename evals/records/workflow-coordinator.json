@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workflow-coordinator",
-  "recordedAt": "2026-12-14T21:59:05.967Z",
+  "recordedAt": "2026-12-14T22:08:08.685Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,9 +10,24 @@
   "trials": 3,
   "prompts": {
     "workflow.coordinator": "sha256:b49d71b401d8b432d46d5096edcd611fb9dcf8c93ec5267a225c4c6f6ccd8923",
-    "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a"
+    "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a",
+    "contract.workflow-assistant": "sha256:de48f78a99b4251d690205ac62e1746360b2b5ba189f63daed3cdd7b380e33cb"
   },
   "cases": [
+    {
+      "id": "contract.workflow-assistant/answers-when-told",
+      "promptId": "contract.workflow-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.workflow-assistant/status-only",
+      "promptId": "contract.workflow-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
     {
       "id": "workflow.coordinator-feedback/verifier-checks-resolution",
       "promptId": "workflow.coordinator-feedback",
@@ -113,12 +128,12 @@
     }
   ],
   "usage": {
-    "calls": 42,
-    "inputTokens": 266,
-    "outputTokens": 29775,
-    "totalTokens": 366291,
+    "calls": 48,
+    "inputTokens": 312,
+    "outputTokens": 33121,
+    "totalTokens": 852287,
     "cost": {
-      "USD": 0.015373439999999999
+      "USD": 0.02828948
     }
   }
 }

@@ -319,6 +319,7 @@ export {
   QUEUE_STATUS,
   RELAY_OPERATING_ADDENDUM,
   type ReadOnlyPromptCatalogEntry,
+  renderAssistantRules,
   renderCustomAssistantInstructions,
   renderEpisodicMemoryPrompt,
   renderPrompt,
@@ -984,6 +985,8 @@ export interface OrchestrationChat {
   taskId?: string;
   /** Set on a spec chat, the chat beside a spec on the Specs page; `id` once it created its spec. */
   spec?: { id?: string | undefined };
+  /** Set on a workflow's assistant chat, the chat beside a workflow in the Ask drawer. */
+  workflow?: { id: string };
   title?: string;
   archived?: boolean;
   /** When a project chat was last opened, in milliseconds since the epoch; the most recent shows first. */
@@ -1062,6 +1065,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     projectId: z.string().uuid().optional(),
     /** Starts a spec chat: for the spec `id`, or for a spec the chat will create. */
     spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
+    /** Starts the assistant chat of the workflow `id`, which belongs to the project. */
+    workflow: z.strictObject({ id: z.string().uuid() }).optional(),
   }),
   /**
    * Reads a chat's history and marks it recently shown, loading its project when needed,

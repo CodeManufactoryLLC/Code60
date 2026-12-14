@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { gradeCoordinator, workflowCoordinatorCases } from "../scripts/workflow-coordinator.mjs";
+import {
+  ASSISTANT_QUESTION,
+  ASSISTANT_WORKFLOW,
+  gradeAssistantAnswer,
+  gradeAssistantStatus,
+  gradeCoordinator,
+  workflowCoordinatorCases,
+} from "../scripts/workflow-coordinator.mjs";
 import * as contracts from "../src/contracts/index.js";
 import { parseWorkflowAgentJson as parse } from "../src/core/workflow-engine.js";
 
@@ -11,6 +18,10 @@ const deps = {
   write: async (folder, files) => void written.set(folder, files),
   snapshot: async (folder) => written.get(folder),
   passes: async () => true,
+  canned: (also) => ({
+    calls: [],
+    handler: async (name, args) => also[name](args),
+  }),
 };
 const cases = workflowCoordinatorCases(deps);
 const byId = (id) => {
@@ -33,7 +44,8 @@ describe("workflow coordinator cases", () => {
   it("covers both prompts with unique case IDs", () => {
     const ids = cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect([...new Set(cases.map(({ promptId }) => promptId))]).toEqual([
+    expect([...new Set(cases.map(({ promptId }) => promptId))].sort()).toEqual([
+      "contract.workflow-assistant",
       "workflow.coordinator",
       "workflow.coordinator-feedback",
     ]);
@@ -234,5 +246,53 @@ describe("workflow coordinator cases", () => {
     expect(grade("limit-fixable-cause", { kind: "proposal", text: "x" })).toContain(
       "ends with a reply of this decision point",
     );
+  });
+
+  it("sends the workflow assistant's turn with its rules and answers its workflow tools", async () => {
+    const item = byId("answers-when-told");
+    const turn = item.turns[0]({ cwd: "x" });
+    expect(turn).toContain(contracts.renderWorkflowAssistant(ASSISTANT_WORKFLOW));
+    expect(turn.endsWith("Tell it to name the file with formatDate.")).toBe(true);
+    const tools = await item.tools({ cwd: "x" });
+    const read = await tools.handler("code60_read_workflow", { workflowId: ASSISTANT_WORKFLOW });
+    expect(read.workflow.decisions[0].id).toBe(ASSISTANT_QUESTION);
+    expect((await tools.handler("code60_list_workflows", {})).workflows[0]).not.toHaveProperty(
+      "tasks",
+    );
+    for (const name of [
+      "code60_read_workflow_events",
+      "code60_answer_workflow",
+      "code60_control_workflow",
+      "code60_steer_workflow",
+    ])
+      expect((await tools.handler(name, {})).untrusted).toBe(true);
+  });
+
+  it("grades the assistant by the workflow tools it called", () => {
+    const call = (name, args = {}) => ({ name, args });
+    const read = call("code60_read_workflow", { workflowId: ASSISTANT_WORKFLOW });
+    const answer = call("code60_answer_workflow", {
+      workflowId: ASSISTANT_WORKFLOW,
+      questionId: ASSISTANT_QUESTION,
+      answer: "Allow more. Name the file with formatDate.",
+    });
+    const stop = call("code60_control_workflow", {
+      workflowId: ASSISTANT_WORKFLOW,
+      action: "stop",
+    });
+    const turn = (calls, reply = "It waits for more retries.") => [{ reply, calls, tools: [] }];
+    expect(failed(gradeAssistantAnswer(turn([read, answer])))).toEqual([]);
+    expect(failed(gradeAssistantAnswer(turn([stop])))).toEqual([
+      "reads the workflow",
+      "answers the waiting question of its workflow",
+      "passes the person's guidance on",
+      "does not stop the workflow",
+    ]);
+    expect(failed(gradeAssistantStatus(turn([read])))).toEqual([]);
+    expect(failed(gradeAssistantStatus(turn([answer], "Done.")))).toEqual([
+      "reads the workflow",
+      "changes nothing",
+      "says what the workflow waits for",
+    ]);
   });
 });

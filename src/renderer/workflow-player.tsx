@@ -9,6 +9,7 @@ import {
   type WorkflowRequest,
   workflowActions,
 } from "../bridge/index.js";
+import { useAskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -401,6 +402,8 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
+  // The workflow's assistant shows in the Ask drawer, when the page offers one.
+  const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const [replies, setReplies] = useState<Record<string, string>>({});
@@ -592,6 +595,11 @@ export function WorkflowPlayer({
             {isSignInRequired(decision.text) && openPage && (
               <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
                 Open Providers
+              </AppButton>
+            )}
+            {ask && (
+              <AppButton variant="quiet" type="button" onClick={() => ask.showAssistant()}>
+                Ask the workflow assistant
               </AppButton>
             )}
           </form>
