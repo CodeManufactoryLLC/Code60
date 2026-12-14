@@ -756,6 +756,11 @@
   .spec-steps {
     padding-block-end: space.$spacing-05;
     border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    // Carbon draws each step's line at the top, and shared buttons centre their content.
+    .cds--progress-step-button {
+      align-items: flex-start;
+    }
   }
 
   .spec-steps-nav {
