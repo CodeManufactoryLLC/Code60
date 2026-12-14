@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
 import {
+  animationFrames,
   askFocusLifecycle,
   askRelayChat,
   closesOnEscape,
@@ -118,5 +119,23 @@ describe("focus", () => {
     page.activeElement = {};
     close();
     expect(previous.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe("animationFrames", () => {
+  it("asks the browser for frames and cancels them", () => {
+    const request = vi.fn(() => 7);
+    const cancel = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", request);
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+    try {
+      const callback = () => {};
+      expect(animationFrames.request(callback)).toBe(7);
+      expect(request).toHaveBeenCalledWith(callback);
+      animationFrames.cancel(7);
+      expect(cancel).toHaveBeenCalledWith(7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
-import { AskDrawer, askDrawerKeyDown } from "./ask-drawer.js";
+import { AskDrawer, askDrawerKeyDown, closesDrawer, openInChats } from "./ask-drawer.js";
 import { ChatPage } from "./chat-page.js";
 import type { ShownState } from "./shown-view.js";
 
@@ -104,6 +104,12 @@ describe("askDrawerKeyDown", () => {
     expect(pressed.preventDefault).toHaveBeenCalled();
   });
 
+  it("is the drawer's keydown handler", () => {
+    const close = vi.fn();
+    closesDrawer(close)(event("Escape"));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("leaves other keys and a menu's Escape alone", () => {
     const close = vi.fn();
     const enter = event("Enter");
@@ -111,5 +117,28 @@ describe("askDrawerKeyDown", () => {
     askDrawerKeyDown(event("Escape", "menu"), close);
     expect(close).not.toHaveBeenCalled();
     expect(enter.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe("openInChats", () => {
+  it("closes the drawer and opens Relay on the Chats page", async () => {
+    const close = vi.fn();
+    const notify = vi.fn();
+    const openRelay = vi.fn(async () => {});
+    openInChats(close, openRelay, notify)();
+    expect(close).toHaveBeenCalledOnce();
+    expect(openRelay).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("says when Relay could not open", async () => {
+    const notify = vi.fn();
+    openInChats(
+      () => {},
+      async () => Promise.reject(new Error()),
+      notify,
+    )();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Could not open Relay.", "error"));
   });
 });

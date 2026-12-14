@@ -4,6 +4,7 @@ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef } 
 import type { ApplicationClient } from "../bridge/index.js";
 import {
   ASK_DRAWER_ID,
+  animationFrames,
   askFocusLifecycle,
   askRelayChat,
   closesOnEscape,
@@ -12,6 +13,7 @@ import {
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationTitle } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import type { ShownState } from "./shown-view.js";
 
 export interface AskDrawerProps {
@@ -47,6 +49,26 @@ export function askDrawerKeyDown(
   onClose();
 }
 
+/** Open in Chats: closes the drawer and shows Relay on the Chats page. */
+export const openInChats =
+  (
+    close: () => void,
+    openRelay: () => Promise<void>,
+    notify: (text: string, tone: "error") => void,
+  ) =>
+  (): void => {
+    close();
+    void openRelay().catch((cause: unknown) =>
+      notify(errorMessage(cause, "Could not open Relay."), "error"),
+    );
+  };
+
+/** The drawer's keydown handler: Escape runs `onClose`. */
+export const closesDrawer =
+  (onClose: () => void) =>
+  (event: Parameters<typeof askDrawerKeyDown>[0]): void =>
+    askDrawerKeyDown(event, onClose);
+
 /** The drawer's frame: a header with its actions, then one conversation filling the rest. */
 function AskDrawerFrame({
   title,
@@ -61,13 +83,7 @@ function AskDrawerFrame({
 }) {
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(
-    () =>
-      root.current
-        ? askFocusLifecycle(root.current, document, {
-            request: (callback) => requestAnimationFrame(callback),
-            cancel: (frame) => cancelAnimationFrame(frame),
-          })
-        : undefined,
+    () => (root.current ? askFocusLifecycle(root.current, document, animationFrames) : undefined),
     [],
   );
   return (
@@ -77,7 +93,7 @@ function AskDrawerFrame({
       className="ask-drawer"
       aria-label="Ask"
       tabIndex={-1}
-      onKeyDown={(event) => askDrawerKeyDown(event, onClose)}
+      onKeyDown={closesDrawer(onClose)}
     >
       <div className="ask-drawer-header">
         <div className="ask-drawer-title">{title}</div>
