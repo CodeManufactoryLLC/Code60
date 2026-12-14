@@ -123,24 +123,42 @@ describe("Spec view", () => {
         `${label}:${[...(rest ?? "").matchAll(/>([^<]*)</g)].map(([, text]) => text).join("")}`,
     );
 
-  it("shows the spec as one document, a section per step in reading order", () => {
-    const html = render(spec);
-    expect(sections(html)).toEqual([
-      "Intent:Approved",
-      "Requirements:Approved",
-      "Design:Approve",
-      "Plan:",
-    ]);
-    // Each written step shows its content; the unwritten plan only says so.
-    expect(html).toContain(
-      '<div class="specs-intent"><div class="chat-markdown"><p>Show me every run that needs me in one inbox.</p></div></div>',
+  /** The progress indicator's steps: each label with Carbon's state class. */
+  const progress = (html: string) =>
+    [
+      ...html.matchAll(
+        /<li class="cds--progress-step ([^"]*)">.*?cds--progress-label"[^>]*>(\w+)</g,
+      ),
+    ].map(
+      ([, classes, label]) =>
+        `${label}:${(classes ?? "")
+          .split(" ")
+          .map((name) => name.replace("cds--progress-step--", ""))
+          .join(" ")}`,
     );
-    expect(html).toContain('<td class="specs-id">REQ-1.1</td>');
+
+  it("shows the spec as a multistep form, open on the step to finish", () => {
+    const html = render(spec);
+    // Intent and requirements are approved; design waits for approval, and the plan for design.
+    expect(progress(html)).toEqual([
+      "Intent:complete",
+      "Requirements:complete",
+      "Design:current",
+      "Plan:incomplete disabled",
+    ]);
+    expect(sections(html)).toEqual(["Design:Approve"]);
     expect(html).toContain("<h3>Attention store</h3>");
     expect(html).toContain("Covers REQ-1.1");
-    expect(html).toContain("<p>Not written yet.</p>");
-    expect(html.match(/Not written yet/g)).toHaveLength(1);
-    // No steps tracker, no menus, and no sentence about earlier steps.
+    // Only the step shown: no other step's content.
+    expect(html).not.toContain("specs-intent");
+    expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
+    expect(html).toContain(">Back</button>");
+    expect(html).toContain(">Next</button>");
+    // An unwritten step only says so.
+    const fresh = render({ ...spec, steps: steps("approved", "approved", "approved") });
+    expect(sections(fresh)).toEqual(["Plan:"]);
+    expect(fresh).toContain("<p>Not written yet.</p>");
+    // No tabs, no menus, and no sentence about earlier steps.
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain("More actions");
     expect(html).not.toContain("earlier steps");
@@ -150,9 +168,11 @@ describe("Spec view", () => {
   it("renders the intent and each requirement's text as Markdown", () => {
     const html = render({
       ...spec,
+      steps: steps("draft", "empty"),
       intent:
         "## Problem\n\nA few **lifecycle** features are unused:\n\n- `session/close`\n- extra roots",
     });
+    expect(html).toContain('<div class="specs-intent"><div class="chat-markdown"><h2>Problem</h2>');
     const intent = html.slice(html.indexOf('class="specs-intent"'), html.indexOf("</section>"));
     expect(intent).toContain("<h2>Problem</h2>");
     expect(intent).toContain("<strong>lifecycle</strong>");
@@ -160,7 +180,9 @@ describe("Spec view", () => {
     expect(intent).not.toContain("##");
     expect(intent).not.toContain("**");
     // Requirement text is Markdown too.
-    expect(html).toMatch(/class="specs-requirement-text"><div class="chat-markdown"><p>/);
+    expect(render({ ...spec, steps: steps("approved", "draft") })).toMatch(
+      /class="specs-requirement-text"><div class="chat-markdown"><p>/,
+    );
   });
 
   it("offers Approve only on the next written step, and marks outdated sections", () => {
@@ -172,13 +194,27 @@ describe("Spec view", () => {
       },
       plan,
     });
-    expect(sections(html)).toEqual([
-      "Intent:Approved",
-      "Requirements:Approve",
-      "Design:Outdated",
-      "Plan:Not approved",
-    ]);
+    // The form is on requirements, the next step; the outdated design is marked in the progress.
+    expect(sections(html)).toEqual(["Requirements:Approve"]);
     expect(html.match(/>Approve</g)).toHaveLength(1);
+    expect(progress(html)).toEqual([
+      "Intent:complete",
+      "Requirements:current",
+      "Design:incomplete disabled",
+      "Plan:incomplete disabled",
+    ]);
+    expect(html).toContain("cds--progress__warning");
+    expect(html).toContain("<title>Outdated</title>");
+    // Shown, an outdated step says so on its heading row.
+    const outdated = render({
+      ...spec,
+      steps: {
+        ...steps("approved", "approved", "approved", "draft"),
+        design: { status: "approved", outdated: true },
+      },
+      plan,
+    });
+    expect(outdated).toContain("cds--progress__warning");
   });
 
   it("says why an approved plan cannot run, under the plan", () => {

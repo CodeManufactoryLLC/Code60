@@ -101,20 +101,30 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       page.getByRole("button", { name: "Write with assistant", exact: true }),
     ).toBeVisible();
-    // The spec is one page scroll: in a short window, the wheel brings its last step into view.
-    const size = page.viewportSize();
-    await page.setViewportSize({ width: 1024, height: 420 });
-    const plan = specsPage(page).getByRole("heading", { name: "Plan", exact: true });
-    await expect(plan).not.toBeInViewport();
-    await specsPage(page).getByRole("heading", { name: "Intent", exact: true }).hover();
-    await expect
-      .poll(async () => {
-        await page.mouse.wheel(0, 400);
-        return (await plan.boundingBox())?.y ?? Number.POSITIVE_INFINITY;
-      })
-      .toBeLessThan(420);
-    await expect(plan).toBeInViewport();
-    if (size) await page.setViewportSize(size);
+    // The spec is a multistep form: it moved on to Requirements, and Plan waits for the steps
+    // before it. Back returns to the approved intent, and Next comes back.
+    const steps = specsPage(page).getByRole("list").filter({ hasText: "Intent" }).first();
+    const step = (name: string) => steps.getByRole("button", { name, exact: false });
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page).getByRole("heading", { name: "Intent", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(step("Plan")).toBeDisabled();
+    await specsPage(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page)).toContainText("Explain the Factory queue.");
+    await specsPage(page).getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+    ).toBeVisible();
+    await step("Intent").click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
+    ).toBeVisible();
 
     // The spec assistant is in the Ask drawer, not a column of the page, and Relay is one switch
     // away. Opening it with the keyboard sends nothing.

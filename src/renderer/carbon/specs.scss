@@ -750,11 +750,20 @@
     > p {
       margin: 0;
     }
+  }
 
-    & + & {
-      padding-block-start: space.$spacing-07;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
-    }
+  // The multistep form's progress over the four steps, and Back and Next under the step shown.
+  .spec-steps {
+    padding-block-end: space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .spec-steps-nav {
+    display: flex;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    padding-block-start: space.$spacing-05;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
   }
 
   // A section's heading, with its state or Approve at the end of the row.

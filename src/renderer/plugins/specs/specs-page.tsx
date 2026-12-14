@@ -5,6 +5,8 @@ import {
   Link,
   OverflowMenu,
   OverflowMenuItem,
+  ProgressIndicator,
+  ProgressStep,
   Table,
   TableBody,
   TableCell,
@@ -672,8 +674,10 @@ function usePlanRun(
 }
 
 /**
- * The Spec tab: the spec as one document, a section per step in reading order. Each section's
- * heading row says how it stands, or offers Approve when it is the next step and written.
+ * The Spec tab as a multistep form: a progress indicator over the four steps, the one step shown,
+ * and Back and Next under it. A person goes back to any step and forward up to the next step to
+ * approve. The step's heading row says how it stands, or offers Approve when it is the next step
+ * and written.
  */
 export function SpecView({
   spec,
@@ -708,12 +712,54 @@ export function SpecView({
     | undefined;
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
+  // The step a person chose holds until the spec changes; then the form shows the step to finish.
+  const [choice, setChoice] = useState<{ step: SpecStep; revision: number }>();
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
   const approved = SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
   const problem = approved ? specPlanRunProblems(spec)[0] : undefined;
+  const reach = specStepReach(spec.steps);
+  const chosen = choice?.revision === spec.revision ? choice.step : undefined;
+  const shownIndex = Math.min(SPEC_STEPS.indexOf(chosen ?? SPEC_STEPS[reach] ?? "plan"), reach);
+  const show = (index: number) => {
+    const step = SPEC_STEPS[index];
+    if (!step || index > reach) return;
+    setChanges(null);
+    setChoice({ step, revision: spec.revision });
+  };
   return (
     <article className="spec-document">
-      {SPEC_STEPS.map((step) => {
+      <ProgressIndicator
+        className="spec-steps"
+        currentIndex={shownIndex}
+        onChange={show}
+        spaceEqually
+        aria-label="Spec steps"
+      >
+        {SPEC_STEPS.map((step, index) => {
+          const state = spec.steps[step];
+          return (
+            <ProgressStep
+              key={step}
+              label={SPEC_STEP_LABELS[step]}
+              // The shown step is marked current, so only the others show as done.
+              complete={state.status === "approved" && !state.outdated && index !== shownIndex}
+              invalid={!!state.outdated}
+              // The icon's title: how the step stands.
+              description={
+                state.outdated
+                  ? "Outdated"
+                  : state.status === "approved"
+                    ? "Approved"
+                    : state.status === "empty"
+                      ? "Not written"
+                      : "Not approved"
+              }
+              disabled={index > reach}
+            />
+          );
+        })}
+      </ProgressIndicator>
+      {SPEC_STEPS.filter((_, index) => index === shownIndex).map((step) => {
         const label = SPEC_STEP_LABELS[step];
         const state = sectionState(spec.steps, step, primary);
         const written = spec.steps[step].status !== "empty";
@@ -789,8 +835,37 @@ export function SpecView({
           </section>
         );
       })}
+      <div className="spec-steps-nav">
+        <Button
+          kind="ghost"
+          size="md"
+          disabled={shownIndex === 0}
+          onClick={() => show(shownIndex - 1)}
+        >
+          Back
+        </Button>
+        {shownIndex < SPEC_STEPS.length - 1 && (
+          <Button
+            kind="secondary"
+            size="md"
+            disabled={shownIndex + 1 > reach}
+            onClick={() => show(shownIndex + 1)}
+          >
+            Next
+          </Button>
+        )}
+      </div>
     </article>
   );
+}
+
+/**
+ * The last step a person can open in the spec's form: the first step not yet approved, or the
+ * plan once every step is. Later steps wait, as in any multistep form.
+ */
+function specStepReach(steps: Spec["steps"]): number {
+  const next = SPEC_STEPS.findIndex((step) => steps[step].status !== "approved");
+  return next === -1 ? SPEC_STEPS.length - 1 : next;
 }
 
 function StepContent({

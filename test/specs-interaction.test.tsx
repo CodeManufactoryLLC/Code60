@@ -23,7 +23,7 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import { Link, OverflowMenuItem } from "@carbon/react";
+import { Link, OverflowMenuItem, ProgressIndicator } from "@carbon/react";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import {
@@ -702,13 +702,14 @@ describe("Spec view", () => {
           }),
         ),
       );
-    // The header approves requirements, so no section offers Approve.
+    // The header approves requirements, so the step does not offer Approve.
     expect(view().filter((node) => text(node) === "Approve")).toHaveLength(0);
-    const asks = view().filter(
-      (node) => text(node) === "Ask for changes" && "onClick" in node.props,
-    );
-    expect(asks).toHaveLength(2);
-    invoke(asks[0]?.props.onClick);
+    const asks = () =>
+      view().filter((node) => text(node) === "Ask for changes" && "onClick" in node.props);
+    expect(asks()).toHaveLength(1);
+    // Back to the intent, which takes changes too.
+    invoke(view().find((node) => text(node) === "Back")?.props.onClick);
+    invoke(asks()[0]?.props.onClick);
     const area = view().find((node) => node.props.labelText === "Changes to intent");
     expect(area).toBeDefined();
     const send = () => view().find((node) => text(node) === "Send to assistant");
@@ -731,6 +732,69 @@ describe("Spec view", () => {
     invoke(view().find((node) => text(node) === "Ask for changes")?.props.onClick);
     expect(open).toHaveBeenCalledTimes(1);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
+  });
+});
+
+describe("Spec form", () => {
+  const form = (value: Spec) => {
+    const view = () =>
+      elements(
+        harness().render(() =>
+          SpecView({ spec: value, busy: false, openLink: async () => true, onApprove: () => {} }),
+        ),
+      );
+    const progress = () => view().find((node) => node.type === ProgressIndicator)?.props;
+    const nav = (label: string) =>
+      view().find((node) => text(node) === label && "onClick" in node.props);
+    const heading = () => text(view().find((node) => node.type === "h2"));
+    return { view, progress, nav, heading };
+  };
+
+  it("opens on the step to finish, goes back to any step and forward only to that step", () => {
+    const shown = form(first);
+    // Intent is approved, so the form opens on Requirements.
+    expect(shown.heading()).toBe("Requirements");
+    expect(shown.progress()?.currentIndex).toBe(1);
+    expect(shown.nav("Next")?.props.disabled).toBe(true);
+    // Design and Plan wait for Requirements: the indicator ignores them.
+    invoke(shown.progress()?.onChange, 3);
+    expect(shown.heading()).toBe("Requirements");
+    invoke(shown.nav("Back")?.props.onClick);
+    expect(shown.heading()).toBe("Intent");
+    expect(shown.nav("Back")?.props.disabled).toBe(true);
+    invoke(shown.nav("Next")?.props.onClick);
+    expect(shown.heading()).toBe("Requirements");
+    invoke(shown.progress()?.onChange, 0);
+    expect(shown.heading()).toBe("Intent");
+  });
+
+  it("goes anywhere once every step is approved, with no Next on the plan", () => {
+    const shown = form(runnable);
+    expect(shown.heading()).toBe("Plan");
+    expect(shown.nav("Next")).toBeUndefined();
+    invoke(shown.progress()?.onChange, 1);
+    expect(shown.heading()).toBe("Requirements");
+    invoke(shown.nav("Next")?.props.onClick);
+    expect(shown.heading()).toBe("Design");
+  });
+
+  it("shows the step to finish again once the spec changes", () => {
+    let value = first;
+    const view = () =>
+      elements(
+        harness().render(() =>
+          SpecView({ spec: value, busy: false, openLink: async () => true, onApprove: () => {} }),
+        ),
+      );
+    invoke(view().find((node) => text(node) === "Back")?.props.onClick);
+    expect(text(view().find((node) => node.type === "h2"))).toBe("Intent");
+    // Requirements approved: the form moves on to Design.
+    value = {
+      ...first,
+      revision: first.revision + 1,
+      steps: { ...first.steps, requirements: { status: "approved", approvedAt: at } },
+    };
+    expect(text(view().find((node) => node.type === "h2"))).toBe("Design");
   });
 });
 
