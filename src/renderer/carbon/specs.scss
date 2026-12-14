@@ -138,7 +138,8 @@
   .factory-line-card {
     min-inline-size: $line-card-min;
     padding: space.$spacing-05;
-    border-inline-start: 0;
+    // An outer border all round, in place of Carbon's bar on the left.
+    border: 1px solid var(--cds-border-strong-01);
 
     // The stage's icon sits on the line of its name.
     .cds--cc--card-node__title {
@@ -152,9 +153,20 @@
         block-size: 1.25rem;
       }
 
-      // Draft's + sits at the card's upper right.
-      .factory-line-add {
+      // Draft's +, Queued's timer and Building's Pull now sit at the card's upper right.
+      .factory-line-add,
+      .factory-line-timer {
         margin-inline-start: auto;
+      }
+
+      .factory-line-timer {
+        @include type.type-style('code-02');
+        color: var(--cds-text-secondary);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .factory-line-add {
 
         .carbon-icon {
           inline-size: 1rem;
@@ -174,6 +186,12 @@
       margin: 0;
       color: var(--cds-text-primary);
     }
+  }
+
+  .factory-line-pull-list {
+    margin: space.$spacing-03 0 0;
+    padding-inline-start: space.$spacing-06;
+    list-style: disc;
   }
 
   .factory-line-specs {

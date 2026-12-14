@@ -236,7 +236,9 @@ export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPul
   const checked = factory.checkedAt ? Date.parse(factory.checkedAt) : Number.NaN;
   return {
     kind: "waiting",
-    from: Number.isNaN(last) ? 0 : last + factory.settings.everyMinutes * 60_000,
+    // A person's Pull now skips the wait between builds: the next check pulls.
+    from:
+      Number.isNaN(last) || factory.pullAsked ? 0 : last + factory.settings.everyMinutes * 60_000,
     ...(Number.isNaN(checked) ? {} : { checkedAt: checked }),
   };
 }
@@ -245,7 +247,7 @@ export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPul
  * The time of the Factory's next pull at `now`: its first check from `from` on. Before its first
  * check since Code60 started, only the end of the wait between builds is known.
  */
-function nextPullAt(
+export function nextPullAt(
   next: Extract<FactoryNextPull, { kind: "waiting" }>,
   now: number,
 ): number | undefined {

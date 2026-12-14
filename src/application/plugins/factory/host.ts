@@ -103,6 +103,10 @@ export class HostFactory {
   private checkedAt: string | undefined;
   /** The database epoch the running tick was given; its writes fail when the database changed. */
   private epoch: number | undefined;
+  /** The open projects the loop last checked, so Pull now refuses a closed project. */
+  private loaded: readonly string[] = [];
+  /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
+  private readonly pullNowAsked = new Set<string>();
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -177,6 +181,8 @@ export class HostFactory {
         request.revision,
         at,
       );
+      // A Pull now does not outlast the Factory being turned off.
+      if (!request.enabled) this.pullNowAsked.delete(project);
       // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.3.7).
       if (!request.enabled)
         for (const item of factory
@@ -226,6 +232,7 @@ export class HostFactory {
   async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
     const builds = this.builds();
     if (!builds) return;
+    this.loaded = loadedPaths;
     this.checkedAt = this.ports.now();
     if (this.ticking) return;
     this.ticking = true;
@@ -945,11 +952,17 @@ export class HostFactory {
       );
   }
 
-  /** Starts a build for the first task in Queued whose spec is still approved as it was. */
+  /**
+   * Starts a build for the first task in Queued whose spec is still approved as it was, once the
+   * minutes between builds have passed, or at once when a person asked to pull now.
+   */
   private async startNext(project: string, builds: FactoryBuilds): Promise<void> {
     const { settings, lastStartedAt } = this.factory().state(project);
     const now = this.ports.now();
+    // A request to pull now counts for this one pull, whether or not it starts a build.
+    const asked = this.pullNowAsked.delete(project);
     if (
+      !asked &&
       lastStartedAt &&
       Date.parse(now) - Date.parse(lastStartedAt) < settings.everyMinutes * 60_000
     )
@@ -1101,6 +1114,35 @@ export class HostFactory {
    * is saved with it: a later change takes the task out of the queue. A project whose Factory is
    * off keeps its queue until it is turned on.
    */
+  /**
+   * A person lets the project's Factory pull from its queue at its next check, skipping the
+   * minutes between builds. Nothing is moved here: the loop starts the first queued task with the
+   * checks of any pull (SEC-2.3.2). Refused while the Factory is off, its project is closed, a
+   * build or its review runs, or nothing is queued.
+   */
+  pullNow(request: FactoryIdentity): Factory {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const project = this.ports.project(request);
+    if (!this.factory().state(project).enabled)
+      throw new Error("Turn this project's Factory on before it pulls from its queue.");
+    if (!this.loaded.includes(project))
+      throw new Error("Open this project for its Factory to pull from its queue.");
+    if (
+      this.factory()
+        .items(project)
+        .some((entry) => entry.building || entry.stage === "review" || entry.stage === "repair")
+    )
+      throw new Error("This project's Factory is already building a spec.");
+    if (
+      !this.tasks()
+        .projectTasks(project)
+        .some((task) => task.status === "factory-queued")
+    )
+      throw new Error("This project's queue is empty.");
+    this.pullNowAsked.add(project);
+    return this.read(project);
+  }
+
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
@@ -1180,6 +1222,7 @@ export class HostFactory {
     return {
       ...factory.state(project),
       ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
+      ...(this.pullNowAsked.has(project) ? { pullAsked: true as const } : {}),
       items: factory.items(project).map((item) => {
         const taskName = names.get(item.taskId);
         return taskName === undefined ? item : { ...item, taskName };

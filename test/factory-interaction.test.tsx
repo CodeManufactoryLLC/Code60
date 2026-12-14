@@ -53,6 +53,12 @@ import {
 } from "../src/renderer/plugins/factory/factory-line.js";
 import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
 import {
+  linePulls,
+  pullable,
+  queuedTimer,
+} from "../src/renderer/plugins/factory/factory-line-pull.js";
+import { PullNow, QueuedTimer } from "../src/renderer/plugins/factory/factory-line-pull-view.js";
+import {
   FactoryLine,
   FactoryLineFlow,
   FactoryLineStage,
@@ -135,6 +141,7 @@ function fakeApi(result: Partial<FactoryApi> = {}) {
     setEnabled: vi.fn(async () => on),
     saveSettings: vi.fn(async () => on),
     queue: vi.fn(),
+    pullNow: vi.fn(async () => on),
     tasks: vi.fn(async (): Promise<{ tasks: ProjectTask[] }> => ({ tasks: [] })),
     allTasks: vi.fn(async (): Promise<AllProjectTasks> => ({ boards: [], omitted: 0 })),
     readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
@@ -635,6 +642,34 @@ describe("Factory line", () => {
     // Any change reads the line again.
     await page.raise();
     expect(page.api.allTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the Factory of each project with queued specs for Queued's timer and Building's Pull now", async () => {
+    const queued: AllProjectTasks = {
+      boards: [
+        { projectId, tasks: [spec("Queued", "factory-queued", "2026-12-02T00:00:00.000Z")] },
+      ],
+      omitted: 0,
+    };
+    const page = setup({ allTasks: vi.fn(async () => queued) });
+    await page.load();
+    await settle();
+    expect(page.api.get).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
+    const asides = page.render().find((node) => node.type === FactoryLineWork)?.props
+      .asides as Record<
+      string,
+      {
+        type: unknown;
+        props: { pulls: { projectId: string }[]; onPull?: (id: string) => Promise<void> };
+      }
+    >;
+    expect(asides["factory-queued"]?.type).toBe(QueuedTimer);
+    expect(asides["factory-building"]?.type).toBe(PullNow);
+    expect(asides["factory-building"]?.props.pulls.map((pull) => pull.projectId)).toEqual([
+      projectId,
+    ]);
+    await asides["factory-building"]?.props.onPull?.(projectId);
+    expect(page.api.pullNow).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
   });
 
   it("says why the line could not be read", async () => {
@@ -1617,6 +1652,137 @@ describe("Factory settings dialog", () => {
       onOpenWorkflow,
       opening: false,
     });
+  });
+});
+
+describe("Factory line pulls", () => {
+  const started = "2026-12-13T10:00:00.000Z";
+  const at = Date.parse(started);
+  const other = { id: secondId, path: "/code/api", active: true };
+  const queuedRow = (projectId: string, title: string, position: number): LineRow => ({
+    projectId,
+    project: projectId === secondId ? "api" : "app",
+    specId: projectId,
+    title,
+    updatedAt: started,
+    task: { position } as ProjectTask,
+  });
+  const groups = (rows: LineRow[]) => [
+    { stage: "factory-queued" as const, name: "Queued", rows },
+    { stage: "factory-building" as const, name: "Building", rows: [] },
+  ];
+  const building = { taskId: projectId, specId: secondId, building: true };
+
+  it("counts down to the soonest pull, or waits while every Factory builds", () => {
+    const rows = [queuedRow(projectId, "Later", 2), queuedRow(projectId, "First", 1)];
+    const waiting = { ...on, lastStartedAt: started, checkedAt: started };
+    const pulls = linePulls(groups(rows), new Map([[projectId, waiting]]), [project, other]);
+    // First in line comes first; a project with nothing queued has no pull.
+    expect(pulls.map((pull) => pull.queued.map((row) => row.title))).toEqual([["First", "Later"]]);
+    expect(queuedTimer(pulls, at + 60_000)).toEqual({
+      text: "14:00",
+      label: "Next pull in 14:00",
+    });
+    const busy = linePulls(groups(rows), new Map([[projectId, { ...on, items: [building] }]]), [
+      project,
+    ]);
+    expect(queuedTimer(busy, at)).toEqual({
+      text: "Waiting",
+      label: "The next pull waits for a building spec",
+    });
+    // Off or closed, nothing is coming.
+    expect(queuedTimer(linePulls(groups(rows), new Map([[projectId, off]]), [project]), at)).toBe(
+      undefined,
+    );
+    // Two projects: the sooner one counts.
+    const both = linePulls(
+      groups([...rows, queuedRow(secondId, "Other", 1)]),
+      new Map([
+        [projectId, waiting],
+        [secondId, { ...on, checkedAt: started }],
+      ]),
+      [project, other],
+    );
+    expect(queuedTimer(both, at + 10_000)?.text).toBe("0:20");
+    expect(pullable(both).map((pull) => pull.projectId)).toEqual([projectId, secondId]);
+    // A Pull now waiting for its check pulls at that check.
+    const asked = factoryNextPull({ ...waiting, pullAsked: true }, true);
+    expect(asked).toEqual({ kind: "waiting", from: 0, checkedAt: at });
+  });
+
+  it("shows Queued's timer at the card's upper right, and nothing while no pull is coming", () => {
+    const pulls = linePulls(
+      groups([queuedRow(projectId, "First", 1)]),
+      new Map([[projectId, { ...on, lastStartedAt: started, checkedAt: started }]]),
+      [project],
+    );
+    const tree = elements(harness().render(() => QueuedTimer({ pulls, now: at + 60_000 })));
+    expect(tree[0]?.props).toMatchObject({
+      role: "timer",
+      "aria-live": "off",
+      "aria-label": "Next pull in 14:00",
+      className: "factory-line-timer",
+    });
+    expect(text(tree[0])).toBe("14:00");
+    harness().unmount();
+    expect(elements(harness().render(() => QueuedTimer({ pulls: [], now: at })))).toEqual([]);
+  });
+
+  it("pulls now only after a confirmation, and is off while nothing queued can start", async () => {
+    const rows = [queuedRow(projectId, "First", 1)];
+    const ready = linePulls(groups(rows), new Map([[projectId, on]]), [project]);
+    const onPull = vi.fn(async () => {});
+    let tree: Node[] = [];
+    const render = (pulls = ready) => {
+      tree = elements(harness().render(() => PullNow({ pulls, onPull })));
+      return tree;
+    };
+    render();
+    const pull = tree.find((node) => node.props["aria-label"] === "Pull now");
+    expect(pull?.props).toMatchObject({ disabled: false, title: "Pull now" });
+    click(pull);
+    render();
+    expect(onPull).not.toHaveBeenCalled();
+    const dialog = tree.find((node) => node.type === Modal);
+    expect(dialog?.props.title).toBe("Pull now?");
+    expect(text(tree.find((node) => node.type === "li"))).toBe("app: First");
+    click(button(footer(tree), "Pull now"));
+    await settle();
+    render();
+    expect(onPull).toHaveBeenCalledWith(projectId);
+    expect(tree.find((node) => node.type === Modal)).toBeUndefined();
+    // Nothing queued, or a Factory already building: the button is off.
+    harness().unmount();
+    expect(render([]).find((node) => node.props["aria-label"] === "Pull now")?.props.disabled).toBe(
+      true,
+    );
+    harness().unmount();
+    const busy = linePulls(groups(rows), new Map([[projectId, { ...on, items: [building] }]]), [
+      project,
+    ]);
+    expect(
+      render(busy).find((node) => node.props["aria-label"] === "Pull now")?.props.disabled,
+    ).toBe(true);
+  });
+
+  it("keeps the dialog open and says why when a pull fails", async () => {
+    const ready = linePulls(
+      groups([queuedRow(projectId, "First", 1)]),
+      new Map([[projectId, on]]),
+      [project],
+    );
+    const onPull = vi.fn(async () => {
+      throw new Error("This project's queue is empty.");
+    });
+    let tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    click(tree.find((node) => node.props["aria-label"] === "Pull now"));
+    tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    click(button(footer(tree), "Pull now"));
+    await settle();
+    tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    expect(tree.find((node) => node.type === ErrorNotice)?.props.message).toBe(
+      "Could not pull from the queue. This project's queue is empty.",
+    );
   });
 });
 

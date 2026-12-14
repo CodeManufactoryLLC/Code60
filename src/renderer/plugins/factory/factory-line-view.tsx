@@ -5,7 +5,14 @@ import {
   CardNodeTitle,
   Edge,
 } from "@carbon/charts-react";
-import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -17,6 +24,9 @@ import {
 } from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+
+/** What stages show at their card's upper right, by stage. */
+export type LineAsides = Partial<Record<ProjectTaskStatus, ReactNode>>;
 
 export type LineRead =
   | { state: "loading" }
@@ -34,12 +44,15 @@ export function FactoryLineStage({
   onActions,
   onNew,
   newDisabled = false,
+  aside,
 }: {
   group: LineGroup;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
+  /** What sits at the card's upper right, such as Queued's timer and Building's Pull now. */
+  aside?: ReactNode;
 }) {
   const heading = useId();
   return (
@@ -61,6 +74,7 @@ export function FactoryLineStage({
                 <Icon name="add" />
               </AppButton>
             )}
+            {aside}
           </CardNodeTitle>
           {group.rows.length > 0 && (
             <ul className="factory-line-specs" aria-labelledby={heading}>
@@ -115,6 +129,7 @@ export function FactoryLineFlow({
   onActions,
   onNew,
   newDisabled = false,
+  asides,
 }: {
   groups: readonly LineGroup[];
   onOpenSpec(projectId: string, specId: string): void;
@@ -122,6 +137,8 @@ export function FactoryLineFlow({
   /** Opens New spec from Draft's + button. */
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
+  /** What each stage shows at its card's upper right. */
+  asides?: LineAsides | undefined;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
@@ -193,6 +210,7 @@ export function FactoryLineFlow({
               onActions={onActions}
               onNew={group.stage === "spec" ? onNew : undefined}
               newDisabled={newDisabled}
+              aside={asides?.[group.stage]}
             />
           </div>
         );
@@ -212,8 +230,11 @@ export function FactoryLine({
   onNew,
   newDisabled = false,
   omitted = 0,
+  asides,
 }: {
   read: LineRead;
+  /** What each stage shows at its card's upper right. */
+  asides?: LineAsides | undefined;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** New spec; absent, the line offers none. */
@@ -246,6 +267,7 @@ export function FactoryLine({
           onActions={onActions}
           onNew={onNew}
           newDisabled={newDisabled}
+          asides={asides}
         />
       )}
     </div>
