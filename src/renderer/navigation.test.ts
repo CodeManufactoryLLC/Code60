@@ -141,15 +141,16 @@ describe("navigation registry", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
     // Chat has its own commands, so Chats' row is not a page command here.
-    expect(labels.slice(0, 6)).toEqual([
+    expect(labels.slice(0, 7)).toEqual([
       "Inbox",
       "Factory",
       "Projects",
       "Custom Assistants",
       "Search",
       "System",
+      "Settings",
     ]);
-    const rest = labels.slice(6);
+    const rest = labels.slice(7);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");

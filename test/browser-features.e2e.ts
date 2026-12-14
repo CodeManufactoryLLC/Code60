@@ -7,12 +7,13 @@ import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
-  expandNavigation,
   openApps,
   openChat,
   openHome,
   openNavigation,
   openNewChatModal,
+  openSettings,
+  openSettingsPage,
   openSystemPage,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
@@ -123,11 +124,7 @@ async function app(page: Page, name: string) {
  * then returns to Chat.
  */
 async function turnOffAutoApprove(page: Page) {
-  await expandNavigation(page, "Settings");
-  await page
-    .getByRole("tablist", { name: "Settings", exact: true })
-    .getByRole("tab", { name: "Auto-Approve", exact: true })
-    .click();
+  await openSettingsPage(page, "Auto-Approve");
   const approval = page.getByRole("switch", {
     name: "Auto-approve permission requests",
     exact: true,
@@ -149,11 +146,7 @@ test("browser: Settings → Rules saves global rules and keeps them across a rel
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     const openRules = async () => {
-      await expandNavigation(page, "Settings");
-      await page
-        .getByRole("tablist", { name: "Settings", exact: true })
-        .getByRole("tab", { name: "Rules", exact: true })
-        .click();
+      await openSettingsPage(page, "Rules");
       await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible();
     };
     await openRules();
@@ -517,34 +510,30 @@ test("browser: Carbon application navigation, appearance controls and retained d
     }
     await expectPageAlignment("#panel-apps .content-page-title", "#panel-apps .navigation-list");
     const nav = page.getByRole("navigation", { name: "Product navigation" });
-    const group = (name: string) => nav.getByRole("button", { name, exact: true });
-    await expandNavigation(page, "Settings");
-    const connect = group("Settings");
-    const mcp = nav.getByRole("tab", { name: "MCP Servers", exact: true });
-    // System is a row that opens its page, not a group.
-    await expect(group("System")).toHaveCount(0);
-    const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
-    expect(
-      await connect.locator(".cds--side-nav__submenu-title").evaluate(fontSize),
-    ).toBeGreaterThan(await mcp.locator(".page-tab-label").evaluate(fontSize));
+    await openNavigation(page);
+    // System and Settings are rows that open their pages; nothing in the sidebar is a group.
+    await expect(nav.locator("[id^=nav-group-]")).toHaveCount(0);
+    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(0);
+    const settingsRow = nav.getByRole("tab", { name: "Settings", exact: true });
     // Responsive layout can settle before the sidebar's input fence is released.
     await expect(nav).toHaveJSProperty("inert", false);
-    await mcp.press("Escape");
-    await expect(connect).toBeFocused();
-    await expect(connect).toHaveAttribute("aria-expanded", "false");
-    await expect(mcp).toBeHidden();
+    await settingsRow.press("Escape");
+    await expect(nav).toBeHidden();
+    await expect(page.locator("#navigation-menu-button")).toBeFocused();
     await expect(page.locator("#panel-apps")).toBeVisible();
-    await connect.press("Space");
-    await expect(mcp).toBeVisible();
-    await mcp.click();
+    await openNavigation(page);
+    await settingsRow.click();
     // Choosing a destination closes the overlay navigation and returns focus to its menu button.
     await expect(nav).toBeHidden();
     await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await page
+      .locator("#panel-settings")
+      .getByRole("button", { name: "Open MCP Servers", exact: true })
+      .click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
     await openNavigation(page);
-    // MCP Servers has exactly one sidebar row.
-    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
-    await expect(mcp).toHaveAttribute("aria-selected", "true");
+    // A page the Settings page lists selects the Settings row.
+    await expect(settingsRow).toHaveAttribute("aria-selected", "true");
     await openApps(page);
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
     await openNavigation(page);
@@ -567,6 +556,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Assistants",
       "Search",
       "System",
+      "Settings",
     ]);
     await primary.getByRole("tab", { name: "System", exact: true }).click();
     const systemPage = page.locator("#panel-system");
@@ -589,9 +579,12 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Specs",
       "Usage",
     ]);
-    await expandNavigation(page, "Settings");
-    const promptsNav = nav.getByRole("tablist", { name: "Settings", exact: true });
-    await expect(promptsNav.getByRole("tab")).toHaveText([
+    await openSettings(page);
+    const settingsPage = page.locator("#panel-settings");
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
+    ).toBeVisible();
+    await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
       "Auto-Approve",
@@ -601,6 +594,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Container Preview",
       "Decision Model",
       "GitHub",
+      "Keyboard Shortcuts",
       "MCP Servers",
       "Memory Tester",
       "Mission Control",
@@ -616,7 +610,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "TokenVision",
       "Updates",
     ]);
-    await promptsNav.getByRole("tab", { name: "System Prompts", exact: true }).click();
+    await settingsPage.getByRole("button", { name: "Open System Prompts", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "System Prompts", level: 1, exact: true }),
     ).toBeVisible();
@@ -668,8 +662,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
-    await expandNavigation(page, "Settings");
-    await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
     ).toBeVisible();
@@ -732,7 +725,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       animations: "disabled",
     });
     await appearance.getByRole("combobox", { name: "Theme", exact: true }).selectOption("light");
-    await page.getByRole("tab", { name: "Text", exact: true }).click();
+    await openSettingsPage(page, "Text");
     const size = page
       .locator("#panel-settings-text")
       .getByRole("combobox", { name: "Interface text size", exact: true })
@@ -758,37 +751,28 @@ test("browser: Carbon application navigation, appearance controls and retained d
       )
       .toBe(0);
     await composer.fill("Unsent Carbon migration draft");
-    for (const [groupName, destinations] of [
-      [
-        "Settings",
-        [
-          ["Memory Tester", "episodic-memory"],
-          ["Retrieval Tests", "rag"],
-          ["About", "settings-about"],
-          ["Auto-Approve", "settings-auto-approve"],
-          ["Auto-Refresh", "settings-polling-settings"],
-          ["Plugins", "settings-plugins"],
-          ["Rules", "settings-rules"],
-          ["Table Defaults", "settings-table-defaults"],
-          ["Updates", "settings-updates"],
-        ],
-      ],
-      ["Settings", [["Remote Access (Beta)", "web-server"]]],
+    for (const [label, panelId] of [
+      ["Memory Tester", "episodic-memory"],
+      ["Retrieval Tests", "rag"],
+      ["About", "settings-about"],
+      ["Auto-Approve", "settings-auto-approve"],
+      ["Auto-Refresh", "settings-polling-settings"],
+      ["Plugins", "settings-plugins"],
+      ["Rules", "settings-rules"],
+      ["Table Defaults", "settings-table-defaults"],
+      ["Updates", "settings-updates"],
+      ["Remote Access (Beta)", "web-server"],
     ] as const) {
-      for (const [label, panelId] of destinations) {
-        // Each destination closes the overlay navigation, so reopen it for the next one.
-        await expandNavigation(page, groupName);
-        await nav.getByRole("tab", { name: label, exact: true }).click();
-        await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
-        await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
-      }
+      await openSettingsPage(page, label);
+      await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
+      await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
     }
     await openSystemPage(page, "Data Viewer");
     await expect(page.locator("#panel-tables")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Data Viewer", exact: true })).toBeVisible();
-    await expandNavigation(page, "Settings");
+    await openNavigation(page);
     await page.setViewportSize({ width: 1600, height: 1280 });
-    await page.screenshot({ path: test.info().outputPath("sidebar-groups.png") });
+    await page.screenshot({ path: test.info().outputPath("sidebar-rows.png") });
     await app(page, "Memory");
     await openChat(page);
     await expect(composer).toHaveValue("Unsent Carbon migration draft");
@@ -1615,11 +1599,7 @@ test("browser: GitHub page offers write-only token entry while not connected", a
   try {
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Settings");
-    await page
-      .getByRole("tablist", { name: "Settings", exact: true })
-      .getByRole("tab", { name: "GitHub", exact: true })
-      .click();
+    await openSettingsPage(page, "GitHub");
     const github = page.getByRole("main", { name: "GitHub", exact: true });
     const form = github.getByRole("form", { name: "GitHub token" });
     const token = form.getByLabel("Personal access token", { exact: true });
@@ -1697,11 +1677,7 @@ test("browser: GitHub page switches between the open projects' repositories", as
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     for (const name of ["alpha", "gamma", "beta"]) await openProject(page, fixture.directory, name);
-    await expandNavigation(page, "Settings");
-    await page
-      .getByRole("tablist", { name: "Settings", exact: true })
-      .getByRole("tab", { name: "GitHub", exact: true })
-      .click();
+    await openSettingsPage(page, "GitHub");
     const main = page.getByRole("main", { name: "GitHub", exact: true });
 
     // The page starts on the first open repository, whatever chat the window shows, and names
@@ -1834,11 +1810,11 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await fixture.restart();
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Settings");
-    const nav = page.getByRole("tablist", { name: "Settings", exact: true });
+    await openSettings(page);
+    const list = page.locator("#panel-settings");
     for (const name of ["GitHub", "MCP Servers", "Providers"])
-      await expect(nav.getByRole("tab", { name, exact: true })).toBeVisible();
-    await nav.getByRole("tab", { name: "Providers", exact: true }).click();
+      await expect(list.getByRole("button", { name: `Open ${name}`, exact: true })).toBeVisible();
+    await list.getByRole("button", { name: "Open Providers", exact: true }).click();
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });
     await expect(names).toHaveText(["Claude (Primary)"]);
@@ -1969,8 +1945,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       }),
     );
     await start(page, fixture.directory);
-    await expandNavigation(page, "Settings");
-    await page.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
     await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
@@ -2145,8 +2120,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await expandNavigation(page, "Settings");
-    await page.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
     await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
@@ -2349,13 +2323,16 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
-      await expandNavigation(page, "Settings");
-      const appearanceTab = page.getByRole("tab", { name: "Appearance", exact: true });
-      await appearanceTab.click();
-      await expectNoFocusBorder(`${scheme} sidebar Appearance tab (click)`);
+      const settingsRow = (await openNavigation(page)).getByRole("tab", {
+        name: "Settings",
+        exact: true,
+      });
+      await settingsRow.click();
+      await expectNoFocusBorder(`${scheme} sidebar Settings row (click)`);
       await openNavigation(page);
-      await appearanceTab.focus();
-      await expectNoFocusBorder(`${scheme} sidebar Appearance tab (focus)`);
+      await settingsRow.focus();
+      await expectNoFocusBorder(`${scheme} sidebar Settings row (focus)`);
+      await openSettingsPage(page, "Appearance");
 
       const appearancePanel = page.locator("#panel-settings-appearance");
       await expect(appearancePanel).toBeVisible();
@@ -2659,7 +2636,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
     // Left nav has top-level Inbox, Factory, Projects (the task page), Chats with Assistants
-    // under it, Search and System rows, then the Settings group, and no projects tree node.
+    // under it, Search, System and Settings rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Inbox",
       "Factory",
@@ -2668,8 +2645,9 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       "Assistants",
       "Search",
       "System",
+      "Settings",
     ]);
-    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(1);
+    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();
     await expect(sidebar.locator("#tab-chat")).toHaveText("Chats");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };

@@ -73,37 +73,42 @@ export async function openFactoryTab(page: Page, tab: "Line" | "Templates" | "Sc
     .click();
 }
 
-/** Opens the System page from its sidebar row. */
-export async function openSystem(page: Page) {
+/** Opens the System or Settings page, on its list of destinations, from its sidebar row. */
+async function openHub(page: Page, hub: "System" | "Settings") {
   const nav = await openNavigation(page);
   await nav
     .getByRole("tablist", { name: "Primary", exact: true })
-    .getByRole("tab", { name: "System", exact: true })
+    .getByRole("tab", { name: hub, exact: true })
     .click();
-  await expect(page.locator("#panel-system")).toBeVisible();
+  const list = page.locator(hub === "System" ? "#panel-system" : "#panel-settings");
+  await expect(list.locator(".navigation-list")).toBeVisible();
+  return list;
+}
+
+/** Opens the System page from its sidebar row. */
+export async function openSystem(page: Page) {
+  await openHub(page, "System");
 }
 
 /** Opens a destination the System page lists, such as Usage. */
 export async function openSystemPage(page: Page, label: string) {
-  await openSystem(page);
-  await page
-    .locator("#panel-system")
-    .getByRole("button", { name: `Open ${label}`, exact: true })
-    .click();
+  const list = await openHub(page, "System");
+  await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
-export async function expandNavigation(page: Page, group: "Settings") {
-  const nav = await openNavigation(page);
-  const menu = nav.getByRole("button", { name: group, exact: true });
-  if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
+/** Opens the Settings page on its list of destinations from its sidebar row. */
+export async function openSettings(page: Page) {
+  await openHub(page, "Settings");
+}
+
+/** Opens a destination the Settings page lists, such as GitHub or Appearance. */
+export async function openSettingsPage(page: Page, label: string) {
+  const list = await openHub(page, "Settings");
+  await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
 export async function openMcpServers(page: Page) {
-  await expandNavigation(page, "Settings");
-  await page
-    .getByRole("tablist", { name: "Settings", exact: true })
-    .getByRole("tab", { name: "MCP Servers", exact: true })
-    .click();
+  await openSettingsPage(page, "MCP Servers");
 }
 
 export async function openChat(page: Page) {

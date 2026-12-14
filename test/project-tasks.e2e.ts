@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   createDatabase,
-  expandNavigation,
   onboard,
   openApps,
   openNavigation,
   openProject,
+  openSettingsPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -164,9 +164,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await openProject(page, fixture.directory, "factory-two");
     // The Factory is part of Code60 and always on, so Plugins has no switch for it; each project's
     // Factory stays off until a person turns it on (SEC-2.3.1).
-    await expandNavigation(page, "Settings");
-    const nav = await openNavigation(page);
-    await nav.getByRole("tab", { name: "Plugins", exact: true }).click();
+    await openSettingsPage(page, "Plugins");
     await expect(page.getByRole("switch", { name: "OpenSpec", exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "Factory", exact: true })).toHaveCount(0);
     await expect
@@ -499,8 +497,7 @@ test("browser: Memory Tester extracts from any loaded project", async ({ browser
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "memory-one");
     await openProject(page, fixture.directory, "memory-two");
-    await expandNavigation(page, "Settings");
-    await page.locator("#tab-episodic-memory").click();
+    await openSettingsPage(page, "Memory Tester");
     const picker = page.locator("#panel-episodic-memory").getByLabel("Project", { exact: true });
     await expect(picker.getByRole("option")).toHaveText(["memory-one", "memory-two"]);
     await picker.selectOption({ label: "memory-one" });

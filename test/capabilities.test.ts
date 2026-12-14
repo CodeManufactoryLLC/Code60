@@ -110,7 +110,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Inbox, Factory, Projects, Chats, Search and System are top-level buttons, with Assistants under Chats.*System lists its pages\. Settings is an expandable group.*Skip to main content.*the Factory as the fallback/,
+        /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats.*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
       ),
     });
     expect(
@@ -287,7 +287,7 @@ describe("browser capability catalog", () => {
   it("keeps navigation disclosures human-only and independent from execution", () => {
     const settings = APPLICATION_CAPABILITIES.find((capability) => capability.id === "settings");
     expect(settings).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
-    expect(settings?.limitations).toContain("Navigation groups expand or collapse independently");
+    expect(settings?.limitations).not.toContain("Navigation groups");
     expect(settings?.limitations).toContain(
       "Project and conversation disclosures retain their own state",
     );

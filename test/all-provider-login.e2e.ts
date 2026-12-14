@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { syntheticProviderDownload } from "./fixtures/provider-artifacts.js";
 import { assertProviderStateSecretFree } from "./fixtures/provider-state-scan.js";
@@ -211,8 +211,7 @@ test("browser: paired HTTP LAN browser installs and signs in without a secure-co
     await expect(wizard.locator("p[role=status]")).toHaveText("Kiro connected");
     await page.screenshot({ path: test.info().outputPath("lan-provider-connected.png") });
     await local.page.getByRole("button", { name: "Take control", exact: true }).click();
-    await expandNavigation(local.page, "Settings");
-    await local.page.locator("#tab-web-server").click();
+    await openSettingsPage(local.page, "Remote Access (Beta)");
     await expect(settings.getByRole("switch")).toBeEnabled();
     await settings.getByRole("switch").press("Space");
     await expect(settings.locator("p[role=status]")).toHaveText("Off");
