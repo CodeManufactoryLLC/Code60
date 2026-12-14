@@ -66,14 +66,16 @@ export function staticChildren(parent: ParentPageId, database: string | null): N
       ({ id }) =>
         !pageDefinitions[id].internal && !pageHidden(id) && navigationParent(id) === parent,
     )
-    .map(({ id }): NavigationNode => ({
-      id,
-      label: pageDefinitions[id].label,
-      icon: pageDefinitions[id].icon,
-      available: pageAvailable(id, database),
-      ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
-      target: { kind: "page", id },
-    }))
+    .map(
+      ({ id }): NavigationNode => ({
+        id,
+        label: pageDefinitions[id].label,
+        icon: pageDefinitions[id].icon,
+        available: pageAvailable(id, database),
+        ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
+        target: { kind: "page", id },
+      }),
+    )
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
