@@ -12,7 +12,7 @@ import { pageCommandId } from "./command-registry.js";
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
-import { pageIcon, primaryRows } from "./page-icons.js";
+import { pageIcon, primaryItems } from "./page-icons.js";
 
 export { type ParentPageId, pages, parentPageIds };
 
@@ -138,9 +138,9 @@ export function pageCommands(
   database: string | null,
   navigate: (id: PageId) => void,
 ): Command[] {
-  // Primary pages and their child rows first in the sidebar's conceptual order, then the rest
-  // alphabetically (UX-1.2.4).
-  const primary: readonly string[] = primaryRows;
+  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
+  // (UX-1.2.4).
+  const primary: readonly string[] = primaryItems;
   const rank = (id: PageId) => {
     const index = primary.indexOf(id);
     return index < 0 ? primary.length : index;

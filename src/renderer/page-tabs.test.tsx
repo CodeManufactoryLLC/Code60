@@ -78,27 +78,22 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows seven rows: Inbox, Factory, Projects, Chats with Assistants, Search, System and Settings", () => {
+  it("shows seven rows: Inbox, Factory, Projects, Chats, Search, System and Settings", () => {
     const html = navigation(null);
     const items = [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items).toEqual([
-      "inbox",
-      "factory",
-      "projects",
-      "chat",
-      "custom-agents",
-      "search",
-      "system",
-      "settings",
-    ]);
-    // Assistants is a child row of Chats, the only one.
-    expect([...html.matchAll(/data-sidebar-item="([^"]+)" data-sidebar-child="true"/g)]).toEqual([
-      expect.arrayContaining(["custom-agents"]),
-    ]);
+    expect(items).toEqual(["inbox", "factory", "projects", "chat", "search", "system", "settings"]);
+    expect(html).not.toContain("data-sidebar-child");
     for (const id of items) expect(html).toContain(`id="tab-${id}"`);
-    // Home, Workflows, Scheduled Jobs and the pages System and Settings list have no rows of their
-    // own, and nothing expands as a group.
-    for (const id of ["home", "workflows", "automations", ...hubPages.system, ...hubPages.settings])
+    // Home, Workflows, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
+    // pages System and Settings list have no rows of their own, and nothing expands as a group.
+    for (const id of [
+      "home",
+      "workflows",
+      "automations",
+      "custom-agents",
+      ...hubPages.system,
+      ...hubPages.settings,
+    ])
       expect(html).not.toContain(`id="tab-${id}"`);
     expect(html).not.toContain("tab-settings-");
     expect(html).not.toContain('id="nav-group-');
@@ -109,7 +104,6 @@ describe("database connection navigation", () => {
       "Factory",
       "Projects",
       "Chats",
-      "Assistants",
       "Search",
       "System",
       "Settings",
@@ -348,7 +342,7 @@ describe("database connection navigation", () => {
   });
   it("puts a Carbon icon left of each primary page", () => {
     const html = navigation(null);
-    // Seven primary pages; the Assistants child row has none.
+    // Seven primary pages.
     expect(html.match(/page-tab-icon/g)).toHaveLength(7);
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
@@ -395,7 +389,7 @@ describe("database connection navigation", () => {
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
     // System and Settings stay open without a database; their lists gate their own pages.
-    for (const id of ["inbox", "factory", "chat", "custom-agents", "system", "settings"]) {
+    for (const id of ["inbox", "factory", "chat", "system", "settings"]) {
       const tab = html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0];
       expect(tab).toBeDefined();
       expect(tab).not.toContain("disabled");

@@ -61,7 +61,6 @@ const journey = [
   { step: "factory", tab: "Factory", panel: "panel-factory" },
   { step: "search", tab: "Search", panel: "panel-search" },
   { step: "search-again", tab: "Search", panel: "panel-search" },
-  { step: "assistants", tab: "Assistants", panel: "panel-custom-agents" },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
   { step: "chat", tab: "Chats", panel: "panel-chat" },
   { step: "factory-return", tab: "Factory", panel: "panel-factory" },

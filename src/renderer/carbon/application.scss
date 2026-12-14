@@ -1476,16 +1476,6 @@
       @include type.type-style('heading-compact-02');
       font-family: inherit;
     }
-    // A child row (Assistants under Chats) starts at its parent's label and reads as a destination.
-    .product-nav-primary [data-sidebar-child] .page-tab .cds--btn {
-      padding-inline-start: 2.375rem;
-    }
-    .product-nav-primary [data-sidebar-child] .page-tab .cds--btn:not([aria-selected='true']) {
-      color: var(--cds-text-secondary);
-    }
-    .product-nav-primary [data-sidebar-child] .page-tab-label {
-      @include type.type-style('body-compact-01');
-    }
     .cds--side-nav__submenu {
       @include type.type-style('heading-compact-02');
       font-family: inherit;

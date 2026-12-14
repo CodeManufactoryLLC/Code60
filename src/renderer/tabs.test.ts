@@ -27,7 +27,6 @@ describe("page tabs", () => {
         "tables",
         "advanced",
         "experiments",
-        "custom-agents",
         "assistants",
         "providers",
         "mcp-servers",

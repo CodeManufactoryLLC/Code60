@@ -394,8 +394,8 @@ test("browser: custom assistant, memory settings and manual update information s
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await openNavigation(page);
-    await page.getByRole("tab", { name: "Assistants", exact: true }).click();
+    // Custom Assistants are created from the Chats history.
+    await openChat(page);
     await page.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Browser reviewer");
@@ -421,10 +421,9 @@ test("browser: custom assistant, memory settings and manual update information s
     );
     await page.unroute("**/api/operation");
     await editor.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "Open Browser reviewer", exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Open Browser reviewer", exact: true }).click();
+    const reviewerRow = page.locator('cds-aichat-history-panel-item[name="Browser reviewer"]');
+    await expect(reviewerRow).toBeVisible();
+    await reviewerRow.click();
     const reviewer = page.getByRole("main", { name: "Browser reviewer", exact: true });
     await expect(reviewer).toBeVisible();
     const reviewerInput = reviewer.getByRole("textbox", {
@@ -553,7 +552,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Factory",
       "Projects",
       "Chats",
-      "Assistants",
       "Search",
       "System",
       "Settings",
@@ -2668,7 +2666,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, Workflows as a Factory tab, and Assistants under Chats", async ({
+test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, Workflows as a Factory tab, and Custom Assistants in Chat History", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2683,14 +2681,13 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Inbox, Factory, Projects (the task page), Chats with Assistants
-    // under it, Search, System and Settings rows, no groups, and no projects tree node.
+    // Left nav has top-level Inbox, Factory, Projects (the task page), Chats, Search, System and
+    // Settings rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Inbox",
       "Factory",
       "Projects",
       "Chats",
-      "Assistants",
       "Search",
       "System",
       "Settings",
@@ -2733,39 +2730,31 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       projectsBar.getByRole("button", { name: "Add Project", exact: true }),
     ).toBeVisible();
     await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
-    // Assistants is a row under Chats without nested conversation children.
+    // Custom Assistants has no row; its page id opens Chats at New Assistant in Chat History.
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
-    await expect(
-      sidebar.locator(".product-nav-primary [data-sidebar-child] #tab-custom-agents"),
-    ).toBeVisible();
+    await expect(sidebar.locator("#tab-custom-agents")).toHaveCount(0);
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await page.keyboard.press("ControlOrMeta+Shift+KeyP");
+    await palette.getByRole("combobox").fill("Custom Assistants");
+    await palette.getByRole("option", { name: /^Custom Assistants/ }).click();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const newAssistant = page.getByRole("button", { name: "New Assistant", exact: true });
+    await expect(newAssistant).toBeFocused();
 
-    // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
-    await sidebar.locator("#tab-custom-agents").click();
-    // The Active/Archived selector stays within about 4 inches (384 CSS pixels) on a wide page.
-    const viewSwitcher = page.getByRole("tablist", { name: "Custom Assistants view" });
-    await expect(viewSwitcher).toBeVisible();
-    expect(
-      (await viewSwitcher.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
-    ).toBeLessThanOrEqual(384);
-    // New Assistant ends no further right than the 60rem (960px) content area.
-    const newAssistant = await page.getByRole("button", { name: "New Assistant" }).boundingBox();
-    const switcherBox = await viewSwitcher.boundingBox();
-    expect(
-      newAssistant && switcherBox
-        ? newAssistant.x + newAssistant.width - switcherBox.x
-        : Number.NaN,
-    ).toBeLessThanOrEqual(960);
+    // Create two Custom Assistants out of alphabetical order to verify the alpha-sorted listing.
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
-      await page.getByRole("button", { name: "New Assistant", exact: true }).click();
+      await newAssistant.click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
       await editor.getByLabel("Name", { exact: true }).fill(assistantName);
       await editor
         .getByLabel("Special instructions", { exact: true })
         .fill(`Help with ${assistantName}.`);
       await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(editor).toBeHidden();
       await expect(
-        page.getByRole("button", { name: `Open ${assistantName}`, exact: true }),
+        page.locator(`cds-aichat-history-panel-item[name="${assistantName}"]`),
       ).toBeVisible();
     }
 
@@ -2824,10 +2813,17 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await openProject(page, fixture.directory, projectName);
 
     // Project group and its Chat 1 appear inside Carbon's Chat History panel.
-    // Custom Assistants are flat and alphabetically sorted below Relay and above project folders.
-    await expect(
-      page.locator('cds-aichat-history-panel-menu[data-history-group="Custom Assistants"]'),
-    ).toHaveCount(0);
+    // Custom Assistants are a group, alphabetically sorted, below Relay and above project folders.
+    const assistantsMenu = page.locator(
+      'cds-aichat-history-panel-menu[data-history-group="Custom Assistants"]',
+    );
+    await expect
+      .poll(() =>
+        assistantsMenu
+          .locator("cds-aichat-history-panel-item")
+          .evaluateAll((items) => items.map((item) => item.getAttribute("name"))),
+      )
+      .toEqual(["Alpha Helper", "Zebra Helper"]);
     const projectMenu = page.locator(
       `cds-aichat-history-panel-menu[data-history-group="${projectName}"]`,
     );
@@ -2849,8 +2845,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     });
     expect(topLevelOrder).toEqual([
       { tag: "cds-aichat-history-panel-item", label: "Relay" },
-      { tag: "cds-aichat-history-panel-item", label: "Alpha Helper" },
-      { tag: "cds-aichat-history-panel-item", label: "Zebra Helper" },
+      { tag: "cds-aichat-history-panel-menu", label: "Custom Assistants" },
       { tag: "cds-aichat-history-panel-menu", label: projectName },
     ]);
     const projectChatItem = projectMenu.locator("cds-aichat-history-panel-item").first();

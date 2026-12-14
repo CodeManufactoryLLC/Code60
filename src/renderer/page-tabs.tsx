@@ -28,13 +28,7 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
-import {
-  type ChildItem,
-  childrenOf,
-  primaryItems,
-  primaryRows,
-  topLevelIcons,
-} from "./page-icons.js";
+import { primaryItems, topLevelIcons } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -511,10 +505,7 @@ const sidebarLabels: { readonly [item: string]: string } = {
 };
 
 type PrimaryItem = (typeof primaryItems)[number];
-type SidebarItem = PrimaryItem | ChildItem;
-/** The primary row a child row sits under, for Left Arrow. */
-const parentRow = (item: SidebarItem): PrimaryItem | undefined =>
-  primaryItems.find((primary) => (childrenOf(primary) as readonly string[]).includes(item));
+type SidebarItem = PrimaryItem;
 
 function PageTabList({
   tabs,
@@ -537,7 +528,7 @@ function PageTabList({
     tabs.active === "settings" ? (settingsSection ?? "settings") : tabs.active,
   );
   // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
-  const rows = primaryRows.filter((item) => !pageHidden(item));
+  const rows = primaryItems.filter((item) => !pageHidden(item));
   const visible = rows.filter((item) => pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
@@ -546,14 +537,6 @@ function PageTabList({
     button?.focus();
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
-    if (event.key === "ArrowLeft") {
-      // A child row returns to its primary row; other rows have nothing to return to.
-      const parent = parentRow(id);
-      if (!parent) return;
-      event.preventDefault();
-      document.getElementById(sidebarPageElementId(parent))?.focus();
-      return;
-    }
     const index = visible.indexOf(id);
     const next =
       event.key === "ArrowDown"
@@ -610,11 +593,7 @@ function PageTabList({
       <li className="cds--side-nav__item product-nav-primary">
         <div role="tablist" aria-label="Primary" aria-orientation="vertical">
           {rows.map((item) => (
-            <div
-              key={item}
-              data-sidebar-item={item}
-              data-sidebar-child={parentRow(item) !== undefined || undefined}
-            >
+            <div key={item} data-sidebar-item={item}>
               {link(item)}
             </div>
           ))}

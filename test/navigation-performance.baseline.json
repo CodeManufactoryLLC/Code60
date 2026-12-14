@@ -17,12 +17,6 @@
     "hiddenRenders": 0,
     "commits": 2
   },
-  "assistants": {
-    "transcriptReads": 0,
-    "responseKiB": 10,
-    "hiddenRenders": 0,
-    "commits": 7
-  },
   "usage": {
     "transcriptReads": 0,
     "responseKiB": 1,
