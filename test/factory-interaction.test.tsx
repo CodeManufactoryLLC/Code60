@@ -555,7 +555,7 @@ describe("Open Workflow on the Factory page", () => {
     await select(missing);
     expect(missing.onOpenWorkflow).not.toHaveBeenCalled();
     expect(notice(missing)).toBe(
-      "Could not find this spec's workflow. It may have been removed after its task finished.",
+      "Could not find this spec's workflow. It may have been removed after its build finished.",
     );
     expect(missing.detail()?.card.id).toBe(projectId);
     readOnly(missing.api);
@@ -894,10 +894,10 @@ describe("Factory settings dialog", () => {
       ],
     };
     const stages = factoryStages(tasks, factory);
-    // Pipeline order, Drafting Spec first and Done last; Queued in queue order; Done only for tasks
+    // Pipeline order, Draft first and Done last; Queued in queue order; Done only for tasks
     // the Factory handled. A manual run is in no stage.
     expect(stages.map((stage) => [stage.name, stage.specs.map((spec) => spec.name)])).toEqual([
-      ["Drafting Spec", ["Task 7", "Task 6"]],
+      ["Draft", ["Task 7", "Task 6"]],
       ["Queued", ["Task 2", "Task 1"]],
       ["Building", []],
       ["In review", ["Task 3"]],
@@ -956,7 +956,7 @@ describe("Factory settings dialog", () => {
       FactoryStageCard({ stage: stages[0] as FactoryStage, onOpenSpec: writing }),
     );
     expect(inProgress[0]?.props).toMatchObject({ "aria-labelledby": "factory-stage-drafting" });
-    expect(inProgress.find((node) => node.type === "h3")?.props.children).toBe("Drafting Spec");
+    expect(inProgress.find((node) => node.type === "h3")?.props.children).toBe("Draft");
     expect(inProgress.some((node) => text(node) === "2 specs")).toBe(true);
     const rows = inProgress.filter((node) => node.type === "details");
     expect(rows.map((node) => node.props.open)).toEqual([undefined, undefined]);
@@ -969,7 +969,7 @@ describe("Factory settings dialog", () => {
     expect(
       second.some((node) => text(node) === "Its steps are still being written or approved."),
     ).toBe(true);
-    click(button(second, "Open in spec editor"));
+    click(button(second, "Open spec"));
     expect(writing).toHaveBeenCalledWith(task(6, "").specId);
     // A row shows the spec's pull request and the Factory's note.
     const onOpenSpec = vi.fn();
@@ -978,7 +978,7 @@ describe("Factory settings dialog", () => {
     expect(review.some((node) => text(node) === "1 spec")).toBe(true);
     expect(review.some((node) => text(node) === "Pull request #12")).toBe(true);
     expect(review.some((node) => text(node) === "Reviewer asked for tests.")).toBe(true);
-    click(button(review, "Open in spec editor"));
+    click(button(review, "Open spec"));
     expect(onOpenSpec).toHaveBeenCalledWith(task(3, "").specId);
     // An empty stage shows only its heading and count.
     const empty = elements(FactoryStageCard({ stage: stages[2] as FactoryStage }));
@@ -987,10 +987,7 @@ describe("Factory settings dialog", () => {
     expect(empty.some((node) => text(node) === "No specs in this stage.")).toBe(false);
     // Without the Specs plugin a row cannot open the spec.
     expect(
-      button(
-        elements(FactoryStageCard({ stage: stages[3] as FactoryStage })),
-        "Open in spec editor",
-      ),
+      button(elements(FactoryStageCard({ stage: stages[3] as FactoryStage })), "Open spec"),
     ).toBeUndefined();
     // Still reading, or a read that failed.
     const reading = elements(
@@ -1050,16 +1047,14 @@ describe("Factory settings dialog", () => {
         .filter((node) => node.type === "details")
         .map((row) => elements(row.props.children));
 
-    // Every row in every stage has the button, with and without Open in spec editor, next to it.
+    // Every row in every stage has the button, with and without Open spec, next to it.
     for (const stage of stages) {
       for (const props of [{ onOpenSpec: vi.fn() }, {}]) {
         for (const row of rowsOf(stage, { ...props, onOpenWorkflow: vi.fn() })) {
           const actions = row.find((node) => node.props.className === "factory-spec-row-actions");
           const inside = elements(actions?.props.children);
           expect(button(inside, "Open Workflow"), stage.id).toBeDefined();
-          expect(button(inside, "Open in spec editor") !== undefined, stage.id).toBe(
-            "onOpenSpec" in props,
-          );
+          expect(button(inside, "Open spec") !== undefined, stage.id).toBe("onOpenSpec" in props);
         }
       }
     }
@@ -1403,12 +1398,12 @@ describe("Factory help", () => {
     const tree = elements(FactoryHelp());
     expect(tree.find((node) => node.type === "h2")?.props.children).toBe("Help");
     expect(tree.filter((node) => node.props.title).map((node) => node.props.title)).toEqual([
-      "Task stages",
+      "Spec stages",
       "Needs attention",
       "Build settings",
       "Review settings",
       "Merge settings",
-      "Task statuses",
+      "Spec statuses",
       "Branches and clean-up",
     ]);
     const items = tree.filter((node) => node.type === "li").map(text);
@@ -1419,8 +1414,8 @@ describe("Factory help", () => {
     const all = tree.map(text).join(" ");
     expect(all).toContain("Queued, Building, In review, Deploying and Needs attention.");
     // Only a person queues a task, and Back to Ready stops the work on it.
-    expect(all).toContain("A person puts a Ready task in Queued with Add To Factory Queue.");
-    expect(all).toContain("Back to Ready takes a task out of the queue");
+    expect(all).toContain("A person puts a Ready spec in Queued with Add To Factory Queue.");
+    expect(all).toContain("Back to Ready takes a spec out of the queue");
     expect(all).toContain(".github, CODEOWNERS, SECURITY.md or CONSTITUTION.md");
   });
 

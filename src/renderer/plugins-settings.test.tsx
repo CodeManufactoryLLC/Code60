@@ -14,8 +14,7 @@ describe("Plugins settings", () => {
     expect(html).toContain('aria-checked="false"');
     expect(html).not.toContain("disabled");
     // Projects, Specs and Factory are part of the core and have no switch.
-    for (const core of [">Project Tasks<", ">Specs<", ">Factory<"])
-      expect(html).not.toContain(core);
+    for (const core of [">Projects<", ">Specs<", ">Factory<"]) expect(html).not.toContain(core);
   });
 
   it("shows each plugin's default and disables the switches until the backend can save", () => {

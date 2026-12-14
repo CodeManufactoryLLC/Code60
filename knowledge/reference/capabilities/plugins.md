@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.
+summary: Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -26,26 +26,26 @@ Schema version: 1
 
 - ID: `plugins`
 - Status: shipped
-- Purpose: Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Project Tasks, Specs and Factory are the core of Code60 and are always on.
+- Purpose: Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Projects, Specs and Factory are the core of Code60 and are always on.
 - Access: Settings → Plugins → the switch beside each optional plugin
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Lists every optional plugin that ships with this version of Code60 (OpenSpec); Code60 does not install plugins from anywhere else. Project Tasks, Specs, Factory are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
+- Limits: Lists every optional plugin that ships with this version of Code60 (OpenSpec); Code60 does not install plugins from anywhere else. Projects, Specs, Factory are always on: a choice saved to turn one off before it became part of the core is ignored, and turning one off is refused. Choices are saved in the desktop preferences, not the database, so they apply to every database. A switched-off plugin's page leaves the sidebar, Home and Commands, and its requests are refused; its saved data stays in the database and returns when it is switched on again. No agent or MCP access.
 - Pages: none
 - Settings sections: `plugins`
 - Tools: none
 
-## Project Tasks
+## Projects
 
 - ID: `project-tasks`
 - Status: shipped
-- Purpose: Track the work of each project the database knows, loaded or not, as a list of tasks with a name, tags and a status. Every task has exactly one spec and every spec has exactly one task: a new task creates its spec, a spec written on the Specs page or by a chat creates its task, and deleting either deletes both. The status follows the spec and the work: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.
-- Access: Sidebar → Projects; Project filters the list; New task (asks for the project when listing all) creates the task and its spec and opens the spec; click a row for details; a row's Actions → Edit, Open spec, Add To Factory Queue (Ready), Run Manually (Ready, Needs attention, Done), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag)
+- Purpose: Track the work of each project the database knows, loaded or not, as a list of specs with a name, tags and a status. A spec is the unit of work; the tasks of its plan are its steps. New spec on the list creates a spec, as does a spec written on the Specs page or by a chat, and deleting it removes it everywhere. The status follows the spec and the work: Draft, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.
+- Access: Sidebar → Projects; Project filters the list; New spec (asks for the project when listing all) creates the spec and opens it; click a row for details; a row's Actions → Edit, Open spec, Add To Factory Queue (Ready), Run Manually (Ready, Needs attention, Done), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag)
 - Prerequisite: database
 - Agent access: human-only
-- Confirmation: Deleting a task, which also deletes its spec, requires browser confirmation.
-- Limits: Stored in the connected database by project path, so tasks outlast closing a project. Up to 500 tasks per project, 120-character single-line names (the spec's title; renaming one renames the other), a 2,000-character description that becomes the new spec's intent, and 10 tags of up to 32 characters per task. The list starts on all projects' tasks with a Project column, newest project first, up to 5,000 tasks; whole projects past that are left out and counted. Tasks are editable without opening their project; a forgotten project's tasks are hidden until it is added again. A new task starts in Spec. Approving every step of its spec moves it to Ready; a chat writing a step again moves a Ready, Queued, Needs attention or Done task back to Spec. Add To Factory Queue puts it at the end of Queued; Run Manually opens the Workflows wizard and the task shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). Back to Ready takes a task out of the queue and stops the Factory's work on it. Only the Factory moves tasks into Building, In review and Deploying. The list sorts by project, status, then queue order. Details are read-only; Edit opens the editor. Stale edits are refused. No agent or MCP access.
+- Confirmation: Deleting a spec requires browser confirmation.
+- Limits: Stored in the connected database by project path, so specs outlast closing a project. Up to 500 specs per project, 120-character single-line names (the spec's title), a 2,000-character description that becomes the new spec's intent, and 10 tags of up to 32 characters per spec. The list starts on all projects' specs with a Project column, newest project first, up to 5,000 specs; whole projects past that are left out and counted. Specs are editable without opening their project; a forgotten project's specs are hidden until it is added again. A new spec starts in Draft. Approving every step moves it to Ready; a chat writing a step again moves a Ready, Queued, Needs attention or Done spec back to Draft. Add To Factory Queue puts it at the end of Queued; Run Manually opens the Workflows wizard and the spec shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). Back to Ready takes a spec out of the queue and stops the Factory's work on it. Only the Factory moves specs into Building, In review and Deploying. The list sorts by project, status, then queue order. Details are read-only; Edit opens the editor. Stale edits are refused. No agent or MCP access.
 - Pages: `projects`
 - Settings sections: none
 - Tools: none

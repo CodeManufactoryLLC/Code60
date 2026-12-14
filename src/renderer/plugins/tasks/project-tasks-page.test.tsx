@@ -62,14 +62,14 @@ describe("Projects page", () => {
     const html = page({ knownProjects: [] });
     expect(html).toContain("Open a project to track its tasks.");
     expect(html).toContain(">Open Project</button>");
-    expect(html).not.toContain("New task");
+    expect(html).not.toContain("New spec");
   });
 
   it("shows the list and project picker for known projects, with no board or view switch", () => {
     const html = page({
       knownProjects: [loaded(1, "/code/app", true), known(2, "/code/api")],
     });
-    expect(html).toContain("New task");
+    expect(html).toContain("New spec");
     expect(html).not.toContain('aria-label="Task view"');
     expect(html).not.toContain(">Kanban<");
     expect(html).not.toContain("project-task-board");
@@ -90,7 +90,7 @@ describe("Projects page", () => {
     expect(both.match(/>app</g)).toHaveLength(1);
 
     const unloaded = page({ knownProjects: [known(2, "/code/old")] });
-    expect(unloaded).toContain("New task");
+    expect(unloaded).toContain("New spec");
     expect(unloaded).not.toContain(">Open Project</button>");
     expect(unloaded).toContain("<table");
   });
@@ -100,14 +100,14 @@ describe("Projects page", () => {
       knownProjects: [loaded(1, "/code/app", true)],
     });
     expect(html).not.toContain(">Project<");
-    expect(html).toContain("New task");
+    expect(html).toContain("New spec");
     // The one project's name stands in for the picker, and the list waits for its tasks.
     expect(html).toContain('class="project-tasks-path" title="/code/app">app</p>');
-    expect(html).toContain("Loading tasks…");
+    expect(html).toContain("Loading specs…");
     // Several projects show no single name.
     const both = page({ knownProjects: [loaded(1, "/code/app", true), known(2, "/code/api")] });
     expect(both).not.toContain("project-tasks-path");
-    expect(both).toContain("Loading tasks…");
+    expect(both).toContain("Loading specs…");
   });
 });
 
@@ -124,10 +124,10 @@ describe("Project task dialog and list", () => {
         onClose={vi.fn()}
       />,
     );
-    for (const text of ["New task", "Name", "Tags", "Description", "Cancel", "Create task"])
+    for (const text of ["New spec", "Name", "Tags", "Description", "Cancel", "Create spec"])
       expect(create).toContain(text);
     // A new task's description starts its spec.
-    expect(create).toContain("Starts the task&#x27;s spec");
+    expect(create).toContain("Starts the spec: the spec assistant");
     expect(create).toMatch(/<textarea/);
     expect(create).toContain('placeholder="Add a tag and press Enter"');
     expect(create).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
@@ -141,12 +141,12 @@ describe("Project task dialog and list", () => {
         initial={{ name: "Docs", description: "", tags: ["UI", "bug"] }}
         knownTags={["UI", "api"]}
         busy={false}
-        error="Could not save task. Disk is full."
+        error="Could not save the spec. Disk is full."
         onSave={vi.fn()}
         onClose={vi.fn()}
       />,
     );
-    expect(edit).toContain("Edit task");
+    expect(edit).toContain("Edit spec");
     expect(edit).toContain(">Save<");
     expect(edit).toContain("Disk is full.");
     // Editing never moves a task, so there is no status field here either.
@@ -155,7 +155,7 @@ describe("Project task dialog and list", () => {
     expect(edit).not.toContain("Description");
     expect(edit).not.toMatch(/<textarea/);
     expect(edit).not.toMatch(/<select/);
-    expect(edit).toContain('<ul class="project-task-dialog-tags" aria-label="Tags on this task">');
+    expect(edit).toContain('<ul class="project-task-dialog-tags" aria-label="Tags on this spec">');
     expect(edit).toContain(">UI</");
     // Tags already on the task are not suggested again.
     expect(edit).toMatch(/<datalist[^>]*><option value="api"><\/option><\/datalist>/);
@@ -204,7 +204,7 @@ describe("Project task dialog and list", () => {
     );
     expect(rows.map((row) => [row.id, row.project, row.status])).toEqual([
       [uuid(1), "app", "Done"],
-      [uuid(2), "api", "Spec"],
+      [uuid(2), "api", "Draft"],
     ]);
     // The first project's last status still sorts before the second project's first.
     expect(rows[0]?.order).toBeLessThan(rows[1]?.order ?? 0);

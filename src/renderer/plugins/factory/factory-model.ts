@@ -144,7 +144,7 @@ export interface FactoryStage {
 }
 
 /**
- * The stages whose specs can show a Factory workflow: from Building on. Drafting Spec and Queued
+ * The stages whose specs can show a Factory workflow: from Building on. Draft and Queued
  * never do, even when an earlier build left a workflow on the task.
  */
 export const WORKFLOW_STAGES: ReadonlySet<FactoryStage["id"]> = new Set<FactoryStage["id"]>([
@@ -165,7 +165,7 @@ const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
 };
 
 /**
- * The Factory's stages in pipeline order: Drafting Spec (specs still being written, and approved
+ * The Factory's stages in pipeline order: Draft (specs still being written, and approved
  * specs not yet queued), Queued to Needs attention, then Done. Each holds the specs of its tasks
  * in queue order. Done holds only tasks the Factory itself handled, not ones a person ran by hand
  * or marked done.
@@ -175,7 +175,7 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
   const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
     {
       id: "drafting",
-      name: "Drafting Spec",
+      name: "Draft",
       holds: (task) => task.status === "spec" || task.status === "ready",
     },
     ...FACTORY_STATUSES.map(({ id, name }) => ({
@@ -185,7 +185,7 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
     })),
     { id: "done", name: "Done", holds: (task) => task.status === "done" && items.has(task.id) },
   ];
-  // Within Drafting Spec, approved specs come first: they are the next ones to queue.
+  // Within Draft, approved specs come first: they are the next ones to queue.
   const rank = (task: ProjectTask) => (task.status === "ready" ? 0 : 1);
   return stages.map(({ id, name, holds }) => ({
     id,

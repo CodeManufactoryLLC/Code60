@@ -330,7 +330,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "plugins",
     "Plugins",
-    "Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Project Tasks, Specs and Factory are the core of Code60 and are always on.",
+    "Turn optional first-party plugins on or off. Plugins are features built into Code60 that can be switched off as a unit; Projects, Specs and Factory are the core of Code60 and are always on.",
     "Settings → Plugins → the switch beside each optional plugin",
     "none",
     "human-only",
@@ -952,7 +952,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. Project Tasks is under Plugins (KB-REF-020).",
+      "Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).",
     tags: ["capabilities", "orchestration", "chat", "reference"],
     capabilities: [
       "relay",
@@ -1071,7 +1071,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
+      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
     tags: ["capabilities", "plugins", "settings", "reference"],
     capabilities: ["plugins", "project-tasks", "openspec"],
   },

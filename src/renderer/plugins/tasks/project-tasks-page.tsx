@@ -43,10 +43,7 @@ import {
 } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 
-/**
- * What the list asks of the Specs and Factory plugins. Each member is absent while
- * the plugin behind it is off.
- */
+/** What the list asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
   /** Shows the spec on the Specs page, in its project named by stored ID. */
   open?(spec: { project: string; specId: string }): void;
@@ -244,7 +241,7 @@ export function ProjectTasksPage({
       if (!identity) return;
       void session.act(
         identity,
-        "Could not add the task to the Factory queue.",
+        "Could not add the spec to the Factory queue.",
         () =>
           specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
           Promise.resolve(),
@@ -278,9 +275,9 @@ export function ProjectTasksPage({
     );
   const newTask = {
     id: "project-task-new",
-    label: "New task",
+    label: "New spec",
     disabled: busy || !identity || atLimit,
-    reason: atLimit ? `A project can have at most ${PROJECT_TASK_LIMIT} tasks` : undefined,
+    reason: atLimit ? `A project can have at most ${PROJECT_TASK_LIMIT} specs` : undefined,
     run: () => openEditor(),
   };
   const controls = (

@@ -216,7 +216,7 @@ describe("HostPlugins", () => {
     // A task whose spec waits for approval cannot be marked done.
     await expect(
       plugins.invoke("tasks", "move", { ...identity, id: task.id, revision: 1, to: "done" }),
-    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
+    ).rejects.toThrow("Mark done does not apply to a spec in Draft.");
     store.run(
       "UPDATE code60_project_tasks SET status = 'ready', revision = 2 WHERE id = ?",
       task.id,
@@ -260,7 +260,7 @@ describe("HostPlugins", () => {
     ).rejects.toThrow();
   });
 
-  it("follows manual runs on each Factory tick while Project Tasks is on", async () => {
+  it("follows manual runs on each Factory tick", async () => {
     const { plugins, store } = host({}, memorySwitches({ factory: false }));
     const {
       tasks: [task],
@@ -291,20 +291,6 @@ describe("HostPlugins", () => {
     expect((await plugins.invoke("tasks", "list", identity)).tasks[0]?.status).toBe("done");
   });
 
-  it("skips manual runs while Project Tasks is off", async () => {
-    const { plugins, store } = host({}, memorySwitches({ tasks: false, factory: false }));
-    const state = vi.fn(async () => "completed" as const);
-    plugins.attachFactoryBuilds({ state } as never);
-    store.run(
-      "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) " +
-        "VALUES (?, '/repo', ?, 'Run', '', 'running', '[]', 0, 1, 'a', 'a')",
-      randomUUID(),
-      randomUUID(),
-    );
-    await plugins.factoryTick(["/repo"], 1);
-    expect(state).not.toHaveBeenCalled();
-  });
-
   it("returns null without publishing when a deletion is declined", async () => {
     const { plugins, changed } = host({ confirm: async () => false });
     const {
@@ -332,7 +318,7 @@ describe("HostPlugins", () => {
     expect(plugins.states().openspec).toBe(true);
   });
 
-  it("keeps Project Tasks, Specs and Factory on whatever was saved, and refuses to turn them off", async () => {
+  it("keeps Projects, Specs and Factory on whatever was saved, and refuses to turn them off", async () => {
     const saved = { tasks: false, specs: false, factory: false };
     const { plugins, switches } = host({}, memorySwitches(saved));
     expect(plugins.states()).toEqual({ tasks: true, openspec: true, specs: true, factory: true });

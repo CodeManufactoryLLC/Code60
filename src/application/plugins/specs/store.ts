@@ -62,6 +62,8 @@ export interface SpecStore {
    */
   retitle(project: string, id: string, title: string, at: string): void;
   delete(project: string, id: string): boolean;
+  /** The spec whose plan a person ran as `workflowId`, in any project; undefined for none. */
+  ofRun(workflowId: string): { project: string; specId: string } | undefined;
 }
 
 const columns = "id, title, content, revision, created_at AS createdAt, updated_at AS updatedAt";
@@ -183,6 +185,14 @@ export function specStore(store: PluginStore): SpecStore {
         id,
         title,
       );
+    },
+    ofRun: (workflowId) => {
+      const row = store.get(
+        "SELECT project_path AS projectPath, id FROM code60_specs " +
+          "WHERE json_extract(content, '$.run.workflowId') = ? ORDER BY updated_at DESC, id LIMIT 1",
+        workflowId,
+      );
+      return row ? { project: String(row.projectPath), specId: String(row.id) } : undefined;
     },
     delete: (project, id) =>
       store.run("DELETE FROM code60_specs WHERE project_path = ? AND id = ?", project, id) > 0,

@@ -95,9 +95,7 @@ export function FactoryStageCard({
                     )}
                     <div className="factory-spec-row-actions">
                       {onOpenSpec && (
-                        <AppButton onClick={() => onOpenSpec(spec.specId)}>
-                          Open in spec editor
-                        </AppButton>
+                        <AppButton onClick={() => onOpenSpec(spec.specId)}>Open spec</AppButton>
                       )}
                       <AppButton
                         variant="secondary"
@@ -143,7 +141,7 @@ const FLOW_PLACES: Record<FactoryStage["id"], { row: string; column: number }> =
 const ATTENTION_FROM = [5, 7, 9];
 
 /**
- * The stages as a flowchart: down arrows lead from Drafting Spec to Done, and Building, In review
+ * The stages as a flowchart: down arrows lead from Draft to Done, and Building, In review
  * and Deploying each have an arrow across to Needs attention. A narrow page stacks them in order.
  */
 export function FactoryFlow({

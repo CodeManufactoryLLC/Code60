@@ -40,7 +40,7 @@ export function FactorySettingsForm({
     <>
       {notes.length > 0 && (
         <section className="factory-group" aria-labelledby="factory-updates">
-          <h3 id="factory-updates">Task updates</h3>
+          <h3 id="factory-updates">Spec updates</h3>
           <ul className="factory-updates">
             {notes.map((entry) => (
               <li key={entry.taskId}>

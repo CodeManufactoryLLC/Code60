@@ -24,7 +24,7 @@ import {
   taskSaveRequest,
 } from "./project-tasks-model.js";
 
-/** The Project Tasks plugin's methods, as the page calls them. Each returns the project's tasks. */
+/** The Projects plugin's methods, as the page calls them. Each returns the project's tasks. */
 export interface ProjectTasksApi {
   projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
   /** Tasks of every known project with tasks; does not return one project's tasks. */
@@ -38,7 +38,7 @@ export interface ProjectTasksApi {
 
 const adapters = new WeakMap<object, ProjectTasksApi>();
 
-/** Project Tasks over `plugin-call`; one adapter per client, so page sessions stay stable. */
+/** Projects over `plugin-call`; one adapter per client, so page sessions stay stable. */
 export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): ProjectTasksApi {
   let api = adapters.get(client);
   if (!api) {
@@ -129,7 +129,7 @@ export class ProjectTasksSession {
 
   /** Resolves true when saved, so the dialog can close. */
   save(identity: ProjectTaskIdentity, draft: TaskDraft, existing?: ProjectTask): Promise<boolean> {
-    return this.mutate(identity, "Could not save task.", () =>
+    return this.mutate(identity, "Could not save the spec.", () =>
       this.api.saveProjectTask(taskSaveRequest(draft, identity, existing)),
     );
   }
@@ -137,7 +137,7 @@ export class ProjectTasksSession {
   /** Back to Ready or Mark done. Resolves true when the move was saved. */
   move(identity: ProjectTaskIdentity, task: ProjectTask, to: ProjectTaskMove): Promise<boolean> {
     const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
-    return this.mutate(identity, "Could not move task.", () =>
+    return this.mutate(identity, "Could not move the spec.", () =>
       this.api.moveProjectTask({ ...identity, id: live.id, revision: live.revision, to }),
     );
   }
@@ -159,7 +159,7 @@ export class ProjectTasksSession {
     this.tasks = optimisticPlace(previous.tasks, live.id, QUEUE_STATUS, index);
     const placed = await this.mutate(
       identity,
-      "Could not move task.",
+      "Could not move the spec.",
       () =>
         this.api.reorderProjectTask({ ...identity, id: live.id, revision: live.revision, index }),
       previous,
@@ -181,7 +181,7 @@ export class ProjectTasksSession {
   }
 
   remove(identity: ProjectTaskIdentity, task: ProjectTask): Promise<boolean> {
-    return this.mutate(identity, "Could not delete task.", () =>
+    return this.mutate(identity, "Could not delete the spec.", () =>
       this.api.deleteProjectTask({ ...identity, id: task.id }),
     );
   }

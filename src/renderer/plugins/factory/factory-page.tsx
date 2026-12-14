@@ -269,7 +269,7 @@ export function FactoryPage({
       if (record) onOpenWorkflow(workflowId);
       else
         setWorkflowError(
-          "Could not find this spec's workflow. It may have been removed after its task finished.",
+          "Could not find this spec's workflow. It may have been removed after its build finished.",
         );
     } catch (cause) {
       if (visit.current === mine)

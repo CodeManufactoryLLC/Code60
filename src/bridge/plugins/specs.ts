@@ -71,18 +71,29 @@ const approveSchema = z.strictObject({
 
 /** Saves the workflow a person started from the plan of the spec at `revision`. */
 const linkRunSchema = z.strictObject({ ...pluginProjectFields, id, revision, workflowId: id });
+/** Asks which spec a workflow builds; names only the database it expects. */
+const workflowSpecRequestSchema = z.strictObject({
+  databaseEpoch: pluginProjectFields.databaseEpoch,
+  workflowId: id,
+});
+/** The spec a workflow builds, in its project named by stored ID; null when it builds none. */
+const workflowSpecSchema = z.strictObject({ projectId: id, specId: id }).nullable();
 
 export type SpecIdentity = z.infer<typeof identitySchema>;
 export type AllSpecsRequest = z.infer<typeof allSchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;
 export type ApproveSpecStep = z.infer<typeof approveSchema>;
 export type LinkSpecRun = z.infer<typeof linkRunSchema>;
+export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
+export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
 const parseAllSpecsRequest = (value: unknown): AllSpecsRequest => parseValue(allSchema, value);
 const parseSpecRequest = (value: unknown): SpecRequest => parseValue(specRequestSchema, value);
 const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(approveSchema, value);
 const parseLinkSpecRun = (value: unknown): LinkSpecRun => parseValue(linkRunSchema, value);
+const parseWorkflowSpecRequest = (value: unknown): WorkflowSpecRequest =>
+  parseValue(workflowSpecRequestSchema, value);
 
 /** Methods the Specs plugin answers through `plugin-call`. Chats write specs through MCP tools. */
 export const SPECS_METHODS = {
@@ -98,6 +109,11 @@ export const SPECS_METHODS = {
   approve: pluginMethod(parseApproveSpecStep, specSchema),
   /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
+  /**
+   * The spec a workflow builds: the Factory's current build of it, or the run a person started
+   * from its plan. A known project only; null otherwise.
+   */
+  ofWorkflow: pluginMethod(parseWorkflowSpecRequest, workflowSpecSchema),
   /** Asks for confirmation; null when declined. */
   delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
 } as const;

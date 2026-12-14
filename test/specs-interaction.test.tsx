@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllSpecs,
+  FACTORY_DEFAULT_SETTINGS,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
@@ -26,6 +27,12 @@ import { SelectItemGroup } from "@carbon/react";
 import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { ProjectFilter } from "../src/renderer/plugins/projects.js";
+import {
+  SpecBuild,
+  SpecPullRequest,
+  SpecStanding,
+  SpecTabs,
+} from "../src/renderer/plugins/specs/spec-overview.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
 import {
   NewSpec,
@@ -33,6 +40,7 @@ import {
   type SpecRunControls,
   SpecsPage,
   SpecView,
+  type SpecWork,
   type SpecWorkflows,
 } from "../src/renderer/plugins/specs/specs-page.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
@@ -53,6 +61,13 @@ const sendOf = (props: Record<string, unknown> | undefined) => {
   if (!request) throw new Error("No step request");
   return request.send;
 };
+/** A page's elements, with what the open spec's tabs hold, which sits in a prop. */
+const withPanels = (node: unknown): Node[] =>
+  elements(node).flatMap((each) =>
+    each.type === SpecTabs
+      ? [each, ...Object.values(each.props.panels as object).flatMap(withPanels)]
+      : [each],
+  );
 const settle = async () => {
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 };
@@ -148,6 +163,7 @@ function setup(
   chat?: ReturnType<typeof chatPort>,
   focus?: { project: string; specId: string },
   workflows?: SpecWorkflows,
+  work?: SpecWork,
 ) {
   const api = {
     listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(first), summary(second)] })),
@@ -173,7 +189,7 @@ function setup(
   const onOpenProject = vi.fn();
   let tree: Node[] = [];
   const render = () => {
-    tree = elements(
+    tree = withPanels(
       harness().render(() =>
         SpecsPage({
           api: api as SpecsApi,
@@ -183,6 +199,7 @@ function setup(
           onOpenProject,
           chat,
           workflows,
+          work,
         }),
       ),
     );
@@ -425,6 +442,79 @@ describe("Specs page", () => {
   });
 });
 
+describe("Spec page tabs", () => {
+  const workflowId = "01900000-0000-4000-8000-000000000077";
+  const record = {
+    id: workflowId,
+    definition: { tasks: [] },
+    snapshot: { status: "running", tasks: [], accepted: [] },
+  } as unknown as WorkflowRecord;
+  const reviewing = () => {
+    const factory = vi.fn(async () => ({
+      enabled: true,
+      revision: 1,
+      settings: { ...FACTORY_DEFAULT_SETTINGS, maxAttempts: 3 },
+      items: [
+        {
+          taskId: "00000000-0000-4000-8000-0000000000aa",
+          specId: first.id,
+          workflowId,
+          attempts: 1,
+          pull: 8,
+          repository: "acme/app",
+          stage: "review" as const,
+        },
+      ],
+    }));
+    const work: SpecWork = { factory, queue: vi.fn(async () => ({})) };
+    const page = setup(
+      {
+        task: vi.fn(async (request: { id: string }) => ({
+          id: "00000000-0000-4000-8000-0000000000aa",
+          specId: request.id,
+          status: "factory-review" as const,
+          revision: 1,
+          factoryOn: true,
+        })),
+        readWorkflow: vi.fn(async () => ({ record })),
+      },
+      true,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      work,
+    );
+    return { page, factory };
+  };
+
+  it("opens a spec in review on its pull request, with the Factory's facts above the tabs", async () => {
+    const { page, factory } = reviewing();
+    await page.load();
+    expect(factory).toHaveBeenCalledWith(identity);
+    expect(page.find(SpecStanding)).toMatchObject({
+      task: { status: "factory-review" },
+      item: { pull: 8 },
+    });
+    expect(page.find(SpecTabs)?.tab).toBe("pull-request");
+    expect(page.find(SpecPullRequest)).toMatchObject({ item: { pull: 8 } });
+  });
+
+  it("follows the build's workflow on the Build tab the person chooses", async () => {
+    const { page } = reviewing();
+    await page.load();
+    expect(page.api.readWorkflow).not.toHaveBeenCalled();
+    invoke(page.find(SpecTabs)?.onTab, "build");
+    await page.load();
+    expect(page.find(SpecTabs)?.tab).toBe("build");
+    expect(page.api.readWorkflow).toHaveBeenCalledWith(workflowId);
+    expect(page.find(SpecBuild)).toMatchObject({
+      workflowId,
+      view: { state: "ready", value: { status: "Running" } },
+    });
+  });
+});
+
 describe("Spec view", () => {
   const view = (
     shown: Spec = first,
@@ -585,6 +675,7 @@ describe("Specs api", () => {
     await api.listAll({ databaseEpoch: 3 });
     await api.get({ ...identity, id: first.id });
     await api.approve({ ...identity, id: first.id, revision: 4, step: "intent" });
+    await api.ofWorkflow({ databaseEpoch: 3, workflowId: first.id });
     await api.delete({ ...identity, id: first.id });
     await api.openWebLink({ url: "https://example.com" } as never);
     expect(client.pluginCall.mock.calls.map((call) => (call as unknown[]).slice(0, 2))).toEqual([
@@ -592,6 +683,7 @@ describe("Specs api", () => {
       ["specs", "listAll"],
       ["specs", "get"],
       ["specs", "approve"],
+      ["specs", "ofWorkflow"],
       ["specs", "delete"],
     ]);
     expect(client.openWebLink).toHaveBeenCalled();

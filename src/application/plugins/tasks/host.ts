@@ -110,11 +110,11 @@ export class HostProjectTasks {
     return this.mutate(request, async (tasks, project, at) => {
       const task = this.find(tasks, project, request.id);
       if (task.revision !== request.revision)
-        throw new Error("This task changed. Reload and try again.");
+        throw new Error("This spec changed. Reload and try again.");
       const from: readonly string[] = PROJECT_TASK_MOVES[request.to];
       if (!from.includes(task.status))
         throw new Error(
-          `${PROJECT_TASK_MOVE_LABELS[request.to]} does not apply to a task in ${projectTaskStatusName(task.status)}.`,
+          `${PROJECT_TASK_MOVE_LABELS[request.to]} does not apply to a spec in ${projectTaskStatusName(task.status)}.`,
         );
       let status: ProjectTaskStatus = request.to;
       if (request.to === "ready") {
@@ -138,7 +138,7 @@ export class HostProjectTasks {
   reorder(request: ReorderProjectTask): Promise<ProjectTaskBoard> {
     return this.mutate(request, async (tasks, project, at) => {
       const task = this.find(tasks, project, request.id);
-      if (task.status !== QUEUE_STATUS) throw new Error("Only queued tasks can be reordered.");
+      if (task.status !== QUEUE_STATUS) throw new Error("Only queued specs can be reordered.");
       tasks.placeProjectTask(
         project,
         { id: task.id, revision: request.revision, status: QUEUE_STATUS, index: request.index },
@@ -222,7 +222,7 @@ export class HostProjectTasks {
 
   private find(tasks: ProjectTaskStore, project: string, id: string): ProjectTask {
     const task = tasks.projectTasks(project).find((entry) => entry.id === id);
-    if (!task) throw new Error("This task no longer exists");
+    if (!task) throw new Error("This spec no longer exists");
     return task;
   }
 

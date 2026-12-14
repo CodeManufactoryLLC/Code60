@@ -91,7 +91,7 @@ describe("Project task details", () => {
     expect(html).toContain(">Open spec</button>");
     expect(html.indexOf(">Open spec<")).toBeLessThan(html.indexOf(">Edit<"));
     expect(html).toContain(">Edit</button>");
-    expect(html).toContain('aria-label="Close task details"');
+    expect(html).toContain('aria-label="Close spec details"');
     expect(html).toContain('data-tooltip="Close"');
     expect(details(task())).not.toContain("Open spec");
   });
@@ -150,7 +150,7 @@ describe("Project task details", () => {
     const onClose = vi.fn();
     // DetailsCloseButton has no hooks, so its element can be inspected without a DOM.
     const button = DetailsCloseButton({ onClose });
-    expect(button.props).toMatchObject({ type: "button", "aria-label": "Close task details" });
+    expect(button.props).toMatchObject({ type: "button", "aria-label": "Close spec details" });
     button.props.onClick();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(renderToStaticMarkup(button)).toBe(
