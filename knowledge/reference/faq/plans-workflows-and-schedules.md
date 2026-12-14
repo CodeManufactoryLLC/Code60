@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-13
+updated: 2026-12-14
 code_refs:
   - src/core/workflow-engine.ts
   - src/application/workflow-chat-tools.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.17` · **Last update:** `2026-12-13`
+> **Applies to:** Code60 `v1.0.0-alpha.18` · **Last update:** `2026-12-14`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -34,6 +34,7 @@ tags:
 
 - **Execution and providers:** Both **Plans** and **Workflows** run on any active **Agent Provider** through ACP. **Plans** run inside chat (**Relay**, **Custom Assistants**, or project chats), while **Workflows** start manually under **Factory → Templates** or on a cadence under **Factory → Schedules**.
 - **Structure and verification:** A **Plan** is an optional task list that an orchestrator revises in chat and executes by dispatching interactive Code60 workers. A **Workflow** defines up to 100 tasks with independent verification criteria, optional check commands, and automatic repair and retry limits. Its tasks run one after another, or several at the same time when Run tasks in stages is on.
+- **When a Workflow reaches a limit:** Running out of retries or time, or a provider that needs sign-in, no longer fails the run. The run decides for itself or pauses to ask you with an **Inbox** alert, and **Ask me before raising a limit** always asks. Factory builds wait the same way.
 - **Changes and lifecycle:** **Plans** integrate worker edits with message-level **Undo**, while **Workflows** keep all edits inside a separate Git worktree without automatic apply or **Undo**. Both continue running after closing the browser and pause or stop when **Code60 Gateway** stops.
 
 ### Do Plans use my Agent Provider's planning feature?
@@ -53,12 +54,12 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 
 ### Can a project chat create and run Workflows?
 
-Yes, in its own project. Ask the chat to draft a Workflow, and it saves a draft under **Drafts** on the **Workflows** page. The chat can start it, read its progress, steer it, answer its questions, and pause, resume or stop it, as the Workflow player's buttons allow.
+Yes, in its own project. Ask the chat to draft a Workflow, and it saves a draft under **Drafts** on **Factory → Templates**. The chat can start it, read its progress, steer it, answer its questions, and pause, resume or stop it, as the Workflow player's buttons allow.
 
 - The chat links each Workflow it touched with **Open in Workflows**.
 
-- A Workflow started from a chat uses committed files only and never changes your project folder. You review its result on the **Workflows** page.
-- Permission requests stay with you on the **Workflows** page.
+- A Workflow started from a chat uses committed files only and never changes your project folder. You review its result on **Factory → Templates**.
+- Permission requests stay with you on **Factory → Templates**.
 - Started Workflows can't be edited or deleted. See `MCP.md` for the tools and limits.
 
 ## Scheduled Jobs
