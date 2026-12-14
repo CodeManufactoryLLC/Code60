@@ -1,0 +1,147 @@
+import { useState } from "react";
+import type {
+  PluginProjectRequest,
+  ProjectTask,
+  ProjectTaskBoard,
+  QueueFactoryTask,
+} from "../../../bridge/index.js";
+import type { PluginProject } from "../projects.js";
+import { ProjectTaskDialog } from "./project-task-dialog.js";
+import {
+  emptyTaskDraft,
+  projectTags,
+  type TaskAction,
+  type TaskActionHandlers,
+  type TaskDraft,
+  taskActions,
+  taskDraft,
+} from "./project-tasks-model.js";
+import type { ProjectTasksSession } from "./project-tasks-session.js";
+
+/** What a list of specs asks of Specs and the Factory. A test may leave a member out. */
+export interface TaskSpecs {
+  /** Shows the spec on the Specs page, in its project named by stored ID. */
+  open?(spec: { project: string; specId: string }): void;
+  /** Opens the Workflows wizard with the spec's plan, as Run Manually on the Specs page does. */
+  run?(project: PluginProjectRequest, specId: string): Promise<void>;
+  /** Adds a Ready task to the end of the project's Factory queue. */
+  queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+}
+
+/** The spec dialog's project and, when editing, its spec. */
+interface Editor {
+  identity: PluginProjectRequest;
+  task?: ProjectTask;
+}
+
+/**
+ * A spec's Actions menu and the New spec and Edit dialog, shared by the Projects list and the
+ * Factory's Line. Every action changes the project it names through `session`; `show` points the
+ * session at that project first, for a list of several projects' specs.
+ */
+export function useSpecActions({
+  session,
+  specs,
+  show,
+  projects,
+}: {
+  session: ProjectTasksSession;
+  specs: TaskSpecs;
+  show?(identity: PluginProjectRequest): void;
+  /** Projects New spec can choose from; with fewer than two the dialog does not ask. */
+  projects?: readonly PluginProject[];
+}) {
+  const [editor, setEditor] = useState<Editor>();
+  const at = (identity: PluginProjectRequest) => {
+    show?.(identity);
+    return identity;
+  };
+  const openEditor = (identity: PluginProjectRequest, task?: ProjectTask) => {
+    at(identity);
+    session.error = "";
+    setEditor(task ? { identity, task } : { identity });
+  };
+  const openSpec =
+    specs.open &&
+    ((identity: PluginProjectRequest, task: ProjectTask) =>
+      specs.open?.({ project: identity.projectId, specId: task.specId }));
+  const handlers = (identity: PluginProjectRequest, close: () => void): TaskActionHandlers => ({
+    close,
+    edit: (task) => openEditor(identity, task),
+    move: (task, to) => void session.move(at(identity), task, to),
+    reorder: (task, index) => void session.reorder(at(identity), task, index),
+    remove: (task) => void session.remove(at(identity), task),
+    ...(openSpec ? { spec: (task: ProjectTask) => openSpec(identity, task) } : {}),
+    ...(specs.queue
+      ? {
+          queue: (task: ProjectTask) =>
+            void session.act(
+              at(identity),
+              "Could not add the spec to the Factory queue.",
+              () =>
+                specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
+                Promise.resolve(),
+            ),
+        }
+      : {}),
+    ...(specs.run
+      ? {
+          run: (task: ProjectTask) =>
+            void session.act(
+              at(identity),
+              "Could not open the plan's workflow.",
+              () => specs.run?.(identity, task.specId) ?? Promise.resolve(),
+            ),
+        }
+      : {}),
+  });
+  const save = ({ identity, task }: Editor, draft: TaskDraft) => {
+    const before = new Set(session.tasks.map((entry) => entry.id));
+    void session.save(identity, draft, task).then((saved) => {
+      if (!saved) return;
+      setEditor(undefined);
+      // A new spec opens, so its spec assistant can start writing it.
+      const created = !task && session.tasks.find((entry) => !before.has(entry.id));
+      if (created) openSpec?.(identity, created);
+    });
+  };
+  const choose =
+    editor && !editor.task && projects && projects.length > 1
+      ? {
+          project: {
+            projects,
+            value: editor.identity.projectId,
+            onChoose: (projectId: string) =>
+              openEditor({ projectId, databaseEpoch: editor.identity.databaseEpoch }),
+          },
+        }
+      : {};
+  return {
+    /** The grouped Actions menu of a spec of the project; `queue` is that project's queue. */
+    actions: (
+      identity: PluginProjectRequest,
+      task: ProjectTask,
+      queue: readonly ProjectTask[],
+      close: () => void,
+    ): TaskAction[][] => taskActions(task, session.busy, handlers(identity, close), queue),
+    /** New spec in the project, or Edit of one of its specs. */
+    openEditor,
+    openSpec,
+    /** Whether the dialog is open; it shows the session's error itself. */
+    editing: !!editor,
+    dialog: editor && (
+      <ProjectTaskDialog
+        editing={!!editor.task}
+        initial={editor.task ? taskDraft(editor.task) : emptyTaskDraft()}
+        knownTags={projectTags(session.tasks)}
+        busy={session.busy}
+        error={session.error}
+        {...choose}
+        onClose={() => {
+          if (!session.busy) setEditor(undefined);
+        }}
+        onSave={(draft) => save(editor, draft)}
+      />
+    ),
+  };
+}

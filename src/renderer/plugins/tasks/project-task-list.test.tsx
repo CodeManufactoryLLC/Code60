@@ -6,12 +6,7 @@ import {
   type ProjectTask,
 } from "../../../bridge/index.js";
 import { defaultTextStyles, orderedRows, parseView } from "../../kit.js";
-import {
-  allProjectTaskColumns,
-  ProjectTaskList,
-  projectTaskColumns,
-  projectTaskRows,
-} from "./project-task-list.js";
+import { ProjectTaskList, projectTaskColumns, projectTaskRows } from "./project-task-list.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (n: number, status: ProjectTask["status"], position: number): ProjectTask => ({
@@ -37,7 +32,7 @@ describe("Project task list", () => {
       task(5, "factory-building", 0),
       task(6, "running", 0),
     ];
-    const rows = projectTaskRows([{ label: "", tasks }], false);
+    const rows = projectTaskRows(tasks);
     const sorted = orderedRows(rows, { key: "order", desc: false }, () => true);
     expect(sorted.map((row) => row.name)).toEqual([
       "Task 4",
@@ -53,7 +48,6 @@ describe("Project task list", () => {
     expect(rows.find((row) => row.id === uuid(1))).toMatchObject({
       status: "Done",
       tags: "UI, bug",
-      project: "",
     });
     expect(rows.find((row) => row.id === uuid(1))).not.toHaveProperty("description");
     expect(rows.find((row) => row.id === uuid(2))).toMatchObject({ status: "Draft" });
@@ -62,26 +56,9 @@ describe("Project task list", () => {
     expect(rows.find((row) => row.id === uuid(6))).toMatchObject({ status: "Running" });
   });
 
-  it("sorts several projects by project first and shows a Project column", () => {
-    const rows = projectTaskRows(
-      [
-        { label: "web", tasks: [task(1, "done", 0)] },
-        { label: "api", tasks: [task(2, "spec", 0)] },
-      ],
-      true,
-    );
-    const sorted = orderedRows(rows, { key: "order", desc: false }, () => true);
-    expect(sorted.map((row) => `${row.project} ${row.name}`)).toEqual(["web Task 1", "api Task 2"]);
-    // The list has no Description column; Project follows Name when several projects show.
+  it("has no Description or Project column", () => {
     expect(projectTaskColumns.map((column) => column.title)).toEqual([
       "Name",
-      "Status",
-      "Tags",
-      "Updated",
-    ]);
-    expect(allProjectTaskColumns.map((column) => column.title)).toEqual([
-      "Name",
-      "Project",
       "Status",
       "Tags",
       "Updated",

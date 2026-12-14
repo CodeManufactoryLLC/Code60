@@ -1,6 +1,4 @@
 import {
-  type AllProjectTasks,
-  type AllProjectTasksRequest,
   type ApplicationClient,
   type DeleteProjectTask,
   type MoveProjectTask,
@@ -27,8 +25,6 @@ import {
 /** The Projects plugin's methods, as the page calls them. Each returns the project's tasks. */
 export interface ProjectTasksApi {
   projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
-  /** Tasks of every known project with tasks; does not return one project's tasks. */
-  allProjectTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
   saveProjectTask(request: SaveProjectTask): Promise<ProjectTaskBoard>;
   moveProjectTask(request: MoveProjectTask): Promise<ProjectTaskBoard>;
   reorderProjectTask(request: ReorderProjectTask): Promise<ProjectTaskBoard>;
@@ -44,7 +40,6 @@ export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): 
   if (!api) {
     api = {
       projectTasks: (request) => client.pluginCall("tasks", "list", request),
-      allProjectTasks: (request) => client.pluginCall("tasks", "listAll", request),
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
       moveProjectTask: (request) => client.pluginCall("tasks", "move", request),
       reorderProjectTask: (request) => client.pluginCall("tasks", "reorder", request),
@@ -116,7 +111,7 @@ export class ProjectTasksSession {
   }
 
   /**
-   * Shows a project whose tasks the page already read with every project's tasks, so a task
+   * Shows a project whose tasks the Line already read with every project's tasks, so a spec
    * of any project can be changed at once. Leaves them alone while a write is pending.
    */
   adopt(identity: ProjectTaskIdentity, board: ProjectTaskBoard): void {

@@ -3,7 +3,6 @@ import { type CSSProperties, useEffect, useId, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import {
-  type FactoryCard,
   type FactoryNextPull,
   type FactoryStage,
   factoryNextPull,
@@ -200,7 +199,7 @@ export function FactoryFlow({
  * flowchart of cards with the specs in each; the Settings tab holds its switch and settings.
  */
 export function FactoryDetail({
-  card,
+  name,
   open,
   factory,
   tasks,
@@ -214,7 +213,8 @@ export function FactoryDetail({
   opening,
   workflowError,
 }: {
-  card: FactoryCard;
+  /** The project's name. */
+  name: string;
   /** Whether the project is open: the Factory only works on an open project. */
   open: boolean;
   factory: FactoryRead;
@@ -239,9 +239,9 @@ export function FactoryDetail({
       ? factoryStages(tasks.tasks, factory.factory)
       : undefined;
   return (
-    <main className="specs-page factory-page factory-detail" aria-label={`${card.name} Factory`}>
+    <main className="specs-page factory-page factory-detail" aria-label={`${name} Factory`}>
       <div className="specs-main">
-        <PageTitle page="factory">{card.name}</PageTitle>
+        <PageTitle page="projects">{name}</PageTitle>
         {factory.state === "ready" && (
           <FactoryNextPullTimer next={factoryNextPull(factory.factory, open)} />
         )}
@@ -249,7 +249,7 @@ export function FactoryDetail({
           selectedIndex={FACTORY_DETAIL_TABS.indexOf(tab)}
           onChange={({ selectedIndex }) => onTab(FACTORY_DETAIL_TABS[selectedIndex] ?? "specs")}
         >
-          <TabList aria-label={`${card.name} Factory`}>
+          <TabList aria-label={`${name} Factory`}>
             <Tab>Specs</Tab>
             <Tab>Settings</Tab>
           </TabList>

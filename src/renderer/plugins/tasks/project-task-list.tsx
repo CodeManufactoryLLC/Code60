@@ -11,8 +11,6 @@ import { statusTasks, tasksByStatus } from "./project-tasks-model.js";
 export interface ProjectTaskRow {
   id: string;
   name: string;
-  /** The project's folder name; empty when the list shows one project. */
-  project: string;
   status: string;
   tags: string;
   updated: string;
@@ -26,13 +24,6 @@ export const projectTaskColumns = [
   { key: "tags", title: "Tags", width: 240, filter: "text" },
   { key: "updated", title: "Updated", width: 220, filter: "date" },
 ] satisfies ProjectTaskTableColumn[];
-
-/** The list's columns when it shows tasks of several projects: Project follows Name. */
-export const allProjectTaskColumns: ProjectTaskTableColumn[] = [
-  { key: "name", title: "Name", width: 360 },
-  { key: "project", title: "Project", width: 160, filter: "text" },
-  ...projectTaskColumns.filter((column) => column.key !== "name"),
-];
 
 interface ProjectTaskTableColumn {
   key: keyof ProjectTaskRow;
@@ -50,39 +41,23 @@ export const projectTaskRow = (
   task: ProjectTask,
   status: { name: string; index: number },
   rank = task.position,
-  project?: { label: string; index: number },
 ): ProjectTaskRow => ({
   id: task.id,
   name: task.name,
-  project: project?.label ?? "",
   status: status.name,
   tags: task.tags.join(", "),
   updated: task.updatedAt,
-  // Several projects sort by project first, in the order they are given.
-  order:
-    (project?.index ?? 0) * PROJECT_TASK_STATUS_LIST.length * (PROJECT_TASK_LIMIT + 1) +
-    status.index * (PROJECT_TASK_LIMIT + 1) +
-    rank,
+  order: status.index * (PROJECT_TASK_LIMIT + 1) + rank,
 });
 
-/** One project's tasks in a list of several projects' tasks. */
-export interface ProjectTaskListBoard {
-  /** The project's folder name. */
-  label: string;
-  tasks: readonly ProjectTask[];
-}
-
-/** Rows of each project in status order, the projects in the order given. */
-export function projectTaskRows(boards: readonly ProjectTaskListBoard[], spanning: boolean) {
-  return boards.flatMap((board, projectIndex) => {
-    const grouped = tasksByStatus(board.tasks);
-    const project = spanning ? { label: board.label, index: projectIndex } : undefined;
-    return PROJECT_TASK_STATUS_LIST.flatMap((entry, index) =>
-      statusTasks(grouped, entry.id).map((task, rank) =>
-        projectTaskRow(task, { name: entry.name, index }, rank, project),
-      ),
-    );
-  });
+/** The project's rows in status order. */
+export function projectTaskRows(tasks: readonly ProjectTask[]) {
+  const grouped = tasksByStatus(tasks);
+  return PROJECT_TASK_STATUS_LIST.flatMap((entry, index) =>
+    statusTasks(grouped, entry.id).map((task, rank) =>
+      projectTaskRow(task, { name: entry.name, index }, rank),
+    ),
+  );
 }
 
 const display = (row: ProjectTaskRow, key: keyof ProjectTaskRow) =>
@@ -90,18 +65,14 @@ const display = (row: ProjectTaskRow, key: keyof ProjectTaskRow) =>
 
 /**
  * Every task of the project in one sortable, filterable table, in status order by default, the
- * Factory's queue in build order. With `projects`, the tasks of each of those projects, with a
- * Project column.
+ * Factory's queue in build order.
  */
 export function ProjectTaskList({
   tasks,
-  projects,
   loading = false,
   ...options
 }: TableOptions & {
   tasks: readonly ProjectTask[];
-  /** Tasks of several projects, listed in place of `tasks`. */
-  projects?: readonly ProjectTaskListBoard[] | undefined;
   /** The tasks are still being read: the empty table says so instead of "No specs yet." */
   loading?: boolean;
   onAdd(): void;
@@ -110,17 +81,14 @@ export function ProjectTaskList({
   /** Enter on a focused row; opens that task's details. */
   onActivate(id: string): void;
 }) {
-  const rows = useMemo(
-    () => projectTaskRows(projects ?? [{ label: "", tasks }], !!projects),
-    [projects, tasks],
-  );
+  const rows = useMemo(() => projectTaskRows(tasks), [tasks]);
   return (
     <DataTable
       {...options}
       addLabel="New spec"
       emptyMessage={loading ? "Loading specs…" : "No specs yet."}
       rows={rows}
-      columns={projects ? allProjectTaskColumns : projectTaskColumns}
+      columns={projectTaskColumns}
       display={display}
       initialSort="order"
     />

@@ -8,12 +8,7 @@ import {
 } from "../../../bridge/index.js";
 import { defaultTextStyles } from "../../kit.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
-import {
-  allProjectTaskColumns,
-  projectTaskColumns,
-  projectTaskRow,
-  projectTaskRows,
-} from "./project-task-list.js";
+import { projectTaskColumns, projectTaskRow, projectTaskRows } from "./project-task-list.js";
 import { detailsTask, taskDetails } from "./project-tasks-model.js";
 import { ProjectTasksPage } from "./project-tasks-page.js";
 import type { ProjectTasksApi } from "./project-tasks-session.js";
@@ -176,7 +171,6 @@ describe("Project task dialog and list", () => {
     ).toEqual({
       id: uuid(1),
       name: "Write docs",
-      project: "",
       status: "Queued",
       tags: "UI, bug",
       updated: "2026-12-02T00:00:00.000Z",
@@ -187,30 +181,17 @@ describe("Project task dialog and list", () => {
     ).toBe(8 * (PROJECT_TASK_LIMIT + 1) + 2);
   });
 
-  it("lists several projects' tasks with a Project column, sorted by project first", () => {
-    expect(allProjectTaskColumns.map((column) => column.title)).toEqual([
-      "Name",
-      "Project",
-      "Status",
-      "Tags",
-      "Updated",
+  it("lists one project's tasks in status order", () => {
+    const rows = projectTaskRows([
+      task({ id: uuid(1), status: "done" }),
+      task({ id: uuid(2), status: "spec" }),
     ]);
-    const rows = projectTaskRows(
-      [
-        { label: "app", tasks: [task({ id: uuid(1), status: "done" })] },
-        { label: "api", tasks: [task({ id: uuid(2), status: "spec" })] },
-      ],
-      true,
-    );
-    expect(rows.map((row) => [row.id, row.project, row.status])).toEqual([
-      [uuid(1), "app", "Done"],
-      [uuid(2), "api", "Draft"],
+    expect(rows.map((row) => [row.id, row.status])).toEqual([
+      [uuid(2), "Draft"],
+      [uuid(1), "Done"],
     ]);
-    // The first project's last status still sorts before the second project's first.
     expect(rows[0]?.order).toBeLessThan(rows[1]?.order ?? 0);
-    expect(rows[1]?.order).toBe(PROJECT_TASK_STATUS_LIST.length * (PROJECT_TASK_LIMIT + 1));
-    // One project's rows name no project.
-    expect(projectTaskRows([{ label: "app", tasks: [task()] }], false)[0]?.project).toBe("");
+    expect(rows[1]?.order).toBeLessThan(PROJECT_TASK_STATUS_LIST.length * (PROJECT_TASK_LIMIT + 1));
   });
 });
 
