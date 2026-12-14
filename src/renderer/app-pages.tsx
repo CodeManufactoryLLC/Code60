@@ -209,6 +209,12 @@ export function AppPages(props: AppPagesProps) {
   useEffect(() => {
     if (requestedSpec) setSpecFocus(requestedSpec);
   }, [requestedSpec]);
+  // The project the Projects page opens on, from a spec's breadcrumb.
+  const [projectFocus, setProjectFocus] = useState<{ project: string }>();
+  const onOpenProjectsPage = (projectId?: string) => {
+    if (projectId) setProjectFocus({ project: projectId });
+    setTabs((current) => updateTabs(current, { type: "open", id: "projects" }));
+  };
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
@@ -597,10 +603,9 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "specs"}
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
+          onOpenProjectsPage={onOpenProjectsPage}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
-          work={specWork(api, () =>
-            setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
-          )}
+          work={specWork(api)}
           chat={specChat(
             {
               api,
@@ -670,6 +675,7 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
+          focus={projectFocus}
           specs={taskSpecs(api, openSpec, onDraftWorkflow)}
           factory={{ api: factoryApi(api), onOpenWorkflow }}
           github={projectGithubApi(api)}

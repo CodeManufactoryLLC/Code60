@@ -6,22 +6,17 @@ import {
   type FactoryItem,
   type SpecTask,
 } from "../../../bridge/index.js";
-import {
-  SpecActivity,
-  SpecBuild,
-  SpecPullRequest,
-  SpecStanding,
-  SpecTabs,
-} from "./spec-overview.js";
+import { SpecActivity, SpecBuild, SpecPullRequest, SpecTabs } from "./spec-overview.js";
 import {
   attentionAnswers,
   defaultSpecTab,
   mergeWords,
   pullRequestStage,
   pullRequestUrl,
+  SPEC_TABS,
+  shownSpecTab,
+  shownSpecTabs,
   specActivity,
-  specFacts,
-  specLine,
 } from "./spec-overview-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -46,47 +41,7 @@ const task = (status: SpecTask["status"]): SpecTask => ({
   revision: 1,
   factoryOn: true,
 });
-const states = (status: SpecTask["status"], from?: FactoryItem) =>
-  specLine(status, from).map((step) => step.state);
 const noLink = vi.fn(async () => true);
-
-describe("specLine", () => {
-  it("completes the stages before the spec's own and leaves the rest to come", () => {
-    expect(states("spec")).toEqual([
-      "current",
-      "incomplete",
-      "incomplete",
-      "incomplete",
-      "incomplete",
-      "incomplete",
-      "incomplete",
-    ]);
-    expect(states("factory-review")).toEqual([
-      "complete",
-      "complete",
-      "complete",
-      "complete",
-      "current",
-      "incomplete",
-      "incomplete",
-    ]);
-    expect(states("done").every((state) => state === "complete")).toBe(true);
-  });
-
-  it("names a hand-started run Running in place of Building", () => {
-    const line = specLine("running");
-    expect(line[3]).toEqual({ label: "Running", state: "current" });
-    expect(specLine("factory-building")[3]?.label).toBe("Building");
-  });
-
-  it("marks the stage where a spec in Needs attention stopped as invalid", () => {
-    expect(states("factory-attention").indexOf("invalid")).toBe(3);
-    expect(states("factory-attention", item({ pull: 7 })).indexOf("invalid")).toBe(4);
-    expect(states("factory-attention", item({ stage: "repair" })).indexOf("invalid")).toBe(4);
-    expect(states("factory-attention", item({ stage: "deploy" })).indexOf("invalid")).toBe(5);
-    expect(states("factory-attention", item({ mergeCommit: sha("a") })).indexOf("invalid")).toBe(5);
-  });
-});
 
 describe("defaultSpecTab", () => {
   it("opens a spec where its work is now", () => {
@@ -103,37 +58,23 @@ describe("defaultSpecTab", () => {
   });
 });
 
-describe("specFacts", () => {
-  it("shows only the project before the spec has a status or a Factory", () => {
-    expect(
-      specFacts({ project: "app", status: undefined, factory: undefined, item: undefined }),
-    ).toEqual([{ label: "Project", value: "app" }]);
-  });
-
-  it("adds status, Factory, pull request, branch, builds and reviews as they exist", () => {
-    const facts = specFacts({
-      project: "app",
-      status: "factory-review",
-      factory: factory({ enabled: false }),
-      item: item({
-        pull: 12,
-        repository: "acme/app",
-        headBranch: "code60/spec-1",
-        attempts: 2,
-        reviews: 1,
-      }),
-    });
-    expect(facts).toEqual([
-      { label: "Project", value: "app" },
-      { label: "Status", value: "In review" },
-      { label: "Factory", value: "Off" },
-      { label: "Pull request", value: "#12", href: "https://github.com/acme/app/pull/12" },
-      { label: "Branch", value: "code60/spec-1" },
-      { label: "Builds", value: "2 of 3" },
-      { label: "Reviews", value: "1 of 4" },
+describe("shownSpecTabs", () => {
+  it("shows Spec and Activity always, Build once a workflow builds it, Pull request once one exists", () => {
+    expect(shownSpecTabs({ build: false, pullRequest: false })).toEqual(["spec", "activity"]);
+    expect(shownSpecTabs({ build: true, pullRequest: false })).toEqual([
+      "spec",
+      "build",
+      "activity",
     ]);
+    expect(shownSpecTabs({ build: true, pullRequest: true })).toEqual([...SPEC_TABS]);
   });
 
+  it("falls back to Spec when the chosen tab is not shown", () => {
+    const shown = shownSpecTabs({ build: false, pullRequest: false });
+    expect(shownSpecTab("activity", shown)).toBe("activity");
+    expect(shownSpecTab("build", shown)).toBe("spec");
+    expect(shownSpecTab("pull-request", shown)).toBe("spec");
+  });
   it("leaves out a pull request with no repository", () => {
     expect(pullRequestUrl(item({ pull: 3 }))).toBeUndefined();
     expect(pullRequestUrl(undefined)).toBeUndefined();
@@ -262,31 +203,6 @@ describe("attentionAnswers", () => {
 });
 
 describe("spec page parts", () => {
-  it("shows the spec's title, its line of stages and its facts", () => {
-    const html = renderToStaticMarkup(
-      <SpecStanding
-        project="app"
-        task={task("factory-attention")}
-        factory={factory()}
-        item={item({ pull: 4, repository: "acme/app" })}
-        openLink={noLink}
-      />,
-    );
-    expect(html).toContain("Needs attention");
-    expect(html).toContain('href="https://github.com/acme/app/pull/4"');
-    expect(html).toContain("<dt>Status</dt><dd>Needs attention</dd>");
-    const draft = renderToStaticMarkup(
-      <SpecStanding
-        project="app"
-        task={undefined}
-        factory={undefined}
-        item={undefined}
-        openLink={noLink}
-      />,
-    );
-    expect(draft).not.toContain("cds--progress");
-  });
-
   it("shows a build's workflow, its start and its attempt, with Open workflow", () => {
     expect(
       renderToStaticMarkup(
@@ -344,6 +260,8 @@ describe("spec page parts", () => {
           repository: "acme/app",
           commit: sha("c"),
           stage: "merge",
+          headBranch: "code60/spec-1",
+          reviews: 2,
           approvedCommit: sha("c"),
           findings: "Add a test for empty reports.",
         })}
@@ -352,6 +270,8 @@ describe("spec page parts", () => {
     );
     expect(open).toContain("Pull request #4");
     expect(open).toContain("at ccccccc");
+    expect(open).toContain("Branch code60/spec-1.");
+    expect(open).toContain("Review 2 of 4.");
     expect(open).toContain("Waiting to merge.");
     expect(open).toContain("The reviewer approved ccccccc.");
     expect(open).toContain("A person merges it on GitHub.");
@@ -388,22 +308,26 @@ describe("spec page parts", () => {
         })}
       />,
     );
-    expect(working).toContain('<p class="specs-note">Waiting for checks.</p>');
+    expect(working).toContain("<p>Waiting for checks.</p>");
     expect(working).toContain('dateTime="2026-12-01T10:01:00.000Z"');
     expect(working).toContain("Pushed the branch.");
   });
 
-  it("renders the four tabs and only the chosen panel", () => {
+  it("renders only the shown tabs, and only the chosen panel", () => {
+    const panels = { spec: "S", build: "B", "pull-request": "PR panel", activity: "A" };
     const html = renderToStaticMarkup(
-      <SpecTabs
-        tab="pull-request"
-        onTab={() => undefined}
-        panels={{ spec: "S", build: "B", "pull-request": "PR panel", activity: "A" }}
-      />,
+      <SpecTabs tab="pull-request" shown={SPEC_TABS} onTab={() => undefined} panels={panels} />,
     );
     for (const label of ["Spec", "Build", "Pull request", "Activity"])
       expect(html).toContain(`>${label}<`);
     expect(html).toContain("PR panel");
     expect(html).not.toContain(">B<");
+    const draft = renderToStaticMarkup(
+      <SpecTabs tab="spec" shown={["spec", "activity"]} onTab={() => undefined} panels={panels} />,
+    );
+    expect(draft).toContain(">Spec<");
+    expect(draft).toContain(">Activity<");
+    expect(draft).not.toContain(">Build<");
+    expect(draft).not.toContain(">Pull request<");
   });
 });

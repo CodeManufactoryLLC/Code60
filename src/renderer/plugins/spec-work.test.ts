@@ -46,20 +46,19 @@ const client = (answer: (plugin: string, method: string) => unknown = () => ({})
 });
 
 describe("specWork", () => {
-  it("sends each spec action to its plugin, and shows the Factory page", async () => {
+  it("sends each spec action to its plugin, and reads every spec's status for the list", async () => {
     const fake = client();
-    const openFactory = vi.fn();
-    const work = specWork(fake as never, openFactory);
+    const work = specWork(fake as never);
     await work.queue({ ...identity, taskId: id, revision: 2 });
     await work.move({ ...identity, id, revision: 3, to: "ready" });
     await work.factory(identity);
-    work.openFactory();
+    await work.statuses({ databaseEpoch: identity.databaseEpoch });
     expect(fake.pluginCall.mock.calls).toEqual([
       ["factory", "queue", { ...identity, taskId: id, revision: 2 }],
       ["tasks", "move", { ...identity, id, revision: 3, to: "ready" }],
       ["factory", "get", identity],
+      ["tasks", "listAll", { databaseEpoch: identity.databaseEpoch }],
     ]);
-    expect(openFactory).toHaveBeenCalledOnce();
     expect(fake.workflow).not.toHaveBeenCalled();
   });
 });

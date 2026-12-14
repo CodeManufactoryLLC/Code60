@@ -1,5 +1,4 @@
 import type { Factory, FactoryItem, ProjectTask } from "../../../bridge/index.js";
-import { projectTaskStatusName } from "../../../bridge/index.js";
 
 type Status = ProjectTask["status"];
 
@@ -12,62 +11,6 @@ export const SPEC_TAB_LABELS: Readonly<Record<SpecTab, string>> = {
   "pull-request": "Pull request",
   activity: "Activity",
 };
-
-/** The stages every spec moves through, in order; Needs attention leaves the line at one of them. */
-const SPEC_LINE = [
-  "Draft",
-  "Ready",
-  "Queued",
-  "Building",
-  "In review",
-  "Deploying",
-  "Done",
-] as const;
-
-type LineState = "complete" | "current" | "incomplete" | "invalid";
-export interface LineStep {
-  label: string;
-  state: LineState;
-}
-
-const LINE_INDEX: Partial<Record<Status, number>> = {
-  spec: 0,
-  ready: 1,
-  "factory-queued": 2,
-  "factory-building": 3,
-  running: 3,
-  "factory-review": 4,
-  "factory-deploying": 5,
-  done: 6,
-};
-
-/** Where a spec in Needs attention stopped: the stage of the work that failed. */
-function stoppedAt(item: FactoryItem | undefined): number {
-  if (item?.stage === "deploy" || item?.mergeCommit) return 5;
-  if (item?.stage || item?.pull) return 4;
-  return 3;
-}
-
-/**
- * The line of stages for a spec in `status`: the stages before it complete, its own current (or
- * invalid in Needs attention), and the rest to come. Done completes every stage. A spec someone
- * runs by hand shows Running in place of Building.
- */
-export function specLine(status: Status, item?: FactoryItem): LineStep[] {
-  const attention = status === "factory-attention";
-  const at = attention ? stoppedAt(item) : (LINE_INDEX[status] ?? 0);
-  return SPEC_LINE.map((label, index) => ({
-    label: index === 3 && status === "running" ? "Running" : label,
-    state:
-      status === "done" || index < at
-        ? "complete"
-        : index === at
-          ? attention
-            ? "invalid"
-            : "current"
-          : "incomplete",
-  }));
-}
 
 /** The tab an open spec starts on: where its work is now. */
 export function defaultSpecTab(status: Status | undefined): SpecTab {
@@ -86,6 +29,20 @@ export function defaultSpecTab(status: Status | undefined): SpecTab {
   }
 }
 
+/**
+ * The tabs an open spec shows: Spec and Activity always, Build once a workflow builds it, and Pull
+ * request once the Factory opened one.
+ */
+export function shownSpecTabs(has: { build: boolean; pullRequest: boolean }): SpecTab[] {
+  return SPEC_TABS.filter(
+    (tab) => (tab !== "build" || has.build) && (tab !== "pull-request" || has.pullRequest),
+  );
+}
+
+/** The tab to show: the chosen one while it is shown, else Spec. */
+export const shownSpecTab = (tab: SpecTab, shown: readonly SpecTab[]): SpecTab =>
+  shown.includes(tab) ? tab : "spec";
+
 /** The pull request's page on GitHub, when the Factory opened one. */
 export function pullRequestUrl(item: FactoryItem | undefined): string | undefined {
   if (!item?.pull || !item.repository) return undefined;
@@ -93,48 +50,6 @@ export function pullRequestUrl(item: FactoryItem | undefined): string | undefine
 }
 
 const short = (commit: string | undefined) => commit?.slice(0, 7);
-
-export interface SpecFact {
-  label: string;
-  value: string;
-  /** A web page the value opens. */
-  href?: string;
-}
-
-/**
- * The labeled facts above an open spec's tabs (UX-4.1.4): its project and status, whether its
- * project's Factory is on, and once the Factory has built it, its pull request, branch and how many
- * builds and reviews of their limits it used.
- */
-export function specFacts({
-  project,
-  status,
-  factory,
-  item,
-}: {
-  project: string;
-  status: Status | undefined;
-  factory: Factory | undefined;
-  item: FactoryItem | undefined;
-}): SpecFact[] {
-  const facts: SpecFact[] = [{ label: "Project", value: project }];
-  if (status) facts.push({ label: "Status", value: projectTaskStatusName(status) });
-  if (factory) facts.push({ label: "Factory", value: factory.enabled ? "On" : "Off" });
-  const href = pullRequestUrl(item);
-  if (item?.pull && href) facts.push({ label: "Pull request", value: `#${item.pull}`, href });
-  if (item?.headBranch) facts.push({ label: "Branch", value: item.headBranch });
-  if (factory && item?.attempts)
-    facts.push({
-      label: "Builds",
-      value: `${item.attempts} of ${factory.settings.maxAttempts}`,
-    });
-  if (factory && item?.reviews)
-    facts.push({
-      label: "Reviews",
-      value: `${item.reviews} of ${factory.settings.maxReviews}`,
-    });
-  return facts;
-}
 
 const STAGE_WORDS: Readonly<Record<NonNullable<FactoryItem["stage"]>, string>> = {
   review: "Waiting for the reviewer",
