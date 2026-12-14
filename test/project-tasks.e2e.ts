@@ -41,6 +41,26 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
 
     // The list is the only view: no board, columns or view switch.
     await expect(projects.getByText("No specs yet.", { exact: true })).toBeVisible();
+    // The project's tabs open on Specs. Pull requests reads GitHub, which is not connected here,
+    // and says so in one line.
+    const views = projects.getByRole("tablist", { name: "Project views", exact: true });
+    await expect(views.getByRole("tab")).toHaveText([
+      "Specs",
+      "Pull requests",
+      "Issues",
+      "Chats",
+      "Settings",
+    ]);
+    await expect(views.getByRole("tab", { name: "Specs", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await views.getByRole("tab", { name: "Pull requests", exact: true }).click();
+    await expect(projects.getByText("GitHub is not connected", { exact: true })).toBeVisible();
+    await expect(projects.getByText("No specs yet.", { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("project-pull-requests.png") });
+    await views.getByRole("tab", { name: "Specs", exact: true }).click();
+    await expect(projects.getByText("No specs yet.", { exact: true })).toBeVisible();
     await expect(projects.locator(".project-task-board")).toHaveCount(0);
     await expect(page.getByRole("radiogroup", { name: "Task view" })).toHaveCount(0);
 
@@ -126,7 +146,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
   }
 });
 
-test("browser: each project's Factory opens from Projects, and the Line changes every project's specs", async ({
+test("browser: each project's Factory is on its Settings tab, and the Line changes every project's specs", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -176,9 +196,11 @@ test("browser: each project's Factory opens from Projects, and the Line changes 
     await expect(chooser.getByRole("option", { name: "All projects" })).toHaveCount(0);
     await chooser.selectOption({ label: "factory-one" });
 
-    // Without a Factory, the project's Factory button opens New Factory for it, which walks
-    // Project, Build, Review and Merge, then turns the Factory on and opens it.
-    await projectsPanel.getByRole("button", { name: "Factory", exact: true }).click();
+    // The project's Settings tab holds its Factory. Without one it offers New Factory, which
+    // walks Project, Build, Review and Merge, then turns the Factory on and shows it.
+    await projectsPanel.getByRole("tab", { name: "Settings", exact: true }).click();
+    const detail = projectsPanel.getByRole("region", { name: "Factory", exact: true });
+    await detail.getByRole("button", { name: "New Factory", exact: true }).click();
     const wizard = page.getByRole("dialog", { name: "New Factory" });
     await expect(wizard.getByLabel("Project", { exact: true })).toHaveValue("factory-one");
     for (let step = 0; step < 3; step++)
@@ -186,18 +208,16 @@ test("browser: each project's Factory opens from Projects, and the Line changes 
     await wizard.getByRole("button", { name: "Create Factory", exact: true }).click();
     await expect(wizard).toBeHidden();
 
-    // The Factory's page is named for its project and opens on the Specs tab: a flowchart with a
-    // card for each stage, from Draft to Done. An empty stage shows only its name and count.
-    const detail = page.getByRole("main", { name: "factory-one Factory", exact: true });
-    await expect(page.getByRole("heading", { name: "factory-one", exact: true })).toBeVisible();
-    // It has never built, so once the Factory has checked its queues it pulls at the next check,
-    // at most 30 seconds away.
+    // The Factory shows when it next pulls, its switch and settings, then its stages: a
+    // flowchart with a card for each stage, from Draft to Done. An empty stage shows only its
+    // name and count. It has never built, so once the Factory has checked its queues it pulls
+    // at the next check, at most 30 seconds away.
+    await expect(detail.getByRole("heading", { name: "Factory", exact: true })).toBeVisible();
     const timer = detail.getByRole("timer");
     if (await timer.count()) await expect(timer).toHaveText(/^Next pull in 0:([0-2]\d|30)\.$/);
-    await expect(detail.getByRole("tab", { name: "Specs", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+    await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await expect(detail.getByRole("tab")).toHaveCount(0);
     for (const stage of [
       "Draft",
       "Queued",
@@ -212,26 +232,24 @@ test("browser: each project's Factory opens from Projects, and the Line changes 
       );
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({
-      path: test.info().outputPath("factory-detail-specs.png"),
-      fullPage: true,
-    });
-    // The Settings tab holds the switch, on, and Save.
-    await detail.getByRole("tab", { name: "Settings", exact: true }).click();
-    await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
-    await expect(detail.getByRole("button", { name: "Save", exact: true })).toBeVisible();
-    await page.screenshot({
-      path: test.info().outputPath("factory-detail-settings.png"),
+      path: test.info().outputPath("project-settings-factory.png"),
       fullPage: true,
     });
 
-    // Leaving the page closes the Factory: coming back shows the list, and the Factory button
-    // now opens the project's Factory.
+    // The tab stays as the project changes: the other project has no Factory yet.
+    await chooser.selectOption({ label: "factory-two" });
+    await expect(projectsPanel.getByRole("tab", { name: "Settings", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(detail.getByRole("button", { name: "New Factory", exact: true })).toBeVisible();
+    await chooser.selectOption({ label: "factory-one" });
+    await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
+
+    // Leaving the page and coming back keeps the tab, which reads the Factory again.
     await openFactoryPage();
     await projectsTab(page);
-    await expect(projectsPanel.getByText("No specs yet.", { exact: true })).toBeVisible();
-    await expect(detail).toHaveCount(0);
-    await projectsPanel.getByRole("button", { name: "Factory", exact: true }).click();
-    await expect(detail.getByRole("tab", { name: "Specs", exact: true })).toBeVisible();
+    await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
 
     // New spec on the line asks for the project and opens the new spec in the spec editor.
@@ -262,7 +280,6 @@ test("browser: each project's Factory opens from Projects, and the Line changes 
     // The project's Factory shows it in Draft too; opening its row shows what it waits for.
     await projectsTab(page);
     await chooser.selectOption({ label: "factory-one" });
-    await projectsPanel.getByRole("button", { name: "Factory", exact: true }).click();
     const inProgress = detail.getByRole("region", { name: "Draft", exact: true });
     await expect(inProgress).toContainText("1 spec");
     const note = inProgress.getByText("Its steps are still being written or approved.");

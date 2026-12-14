@@ -17,5 +17,7 @@ export {
 export { specWork, taskSpecs, workflowSpecs } from "./spec-work.js";
 export { specsApi } from "./specs/specs-api.js";
 export { type SpecChat, SpecsPage } from "./specs/specs-page.js";
+export type { ProjectChat, ProjectChatsApi } from "./tasks/project-chats.js";
+export { projectGithubApi } from "./tasks/project-github.js";
 export { ProjectTasksPage } from "./tasks/project-tasks-page.js";
 export { projectTasksApi } from "./tasks/project-tasks-session.js";

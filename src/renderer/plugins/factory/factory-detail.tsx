@@ -1,7 +1,6 @@
-import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type CSSProperties, useEffect, useId, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
+import { Button as AppButton, ErrorNotice } from "../../kit.js";
 import {
   type FactoryNextPull,
   type FactoryStage,
@@ -15,10 +14,6 @@ import {
   type FactoryRead,
   FactorySettingsForm,
 } from "./factory-settings.js";
-
-/** The detail page's tabs, in the order it shows them. */
-const FACTORY_DETAIL_TABS = ["specs", "settings"] as const;
-export type FactoryDetailTab = (typeof FACTORY_DETAIL_TABS)[number];
 
 export type FactoryTasksRead =
   | { state: "loading" }
@@ -195,35 +190,28 @@ export function FactoryFlow({
 }
 
 /**
- * One project's Factory, titled with its name: the Specs tab shows its stages as a
- * flowchart of cards with the specs in each; the Settings tab holds its switch and settings.
+ * One project's Factory, as its project's Settings tab shows it: when it next pulls, its switch
+ * and settings with Save, then its stages as a flowchart of cards with the specs in each.
  */
 export function FactoryDetail({
-  name,
   open,
   factory,
   tasks,
-  tab,
   busy,
   error,
-  onTab,
   onSave,
   onOpenSpec,
   onOpenWorkflow,
   opening,
   workflowError,
 }: {
-  /** The project's name. */
-  name: string;
   /** Whether the project is open: the Factory only works on an open project. */
   open: boolean;
   factory: FactoryRead;
   tasks: FactoryTasksRead;
-  tab: FactoryDetailTab;
   busy: boolean;
   /** Why the last save failed, if it did. */
   error: string | undefined;
-  onTab(tab: FactoryDetailTab): void;
   onSave(settings: FactorySettings, enabled: boolean): void;
   /** Opens a spec on the Specs page; absent while the Specs plugin is off. */
   onOpenSpec?: ((specId: string) => void) | undefined;
@@ -231,7 +219,7 @@ export function FactoryDetail({
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
   /** Whether a workflow is being checked before it opens. */
   opening?: boolean | undefined;
-  /** Why the last Open Workflow did not open, shown on the Specs tab. */
+  /** Why the last Open Workflow did not open, shown above the stages. */
   workflowError?: string | undefined;
 }) {
   const stages =
@@ -239,64 +227,44 @@ export function FactoryDetail({
       ? factoryStages(tasks.tasks, factory.factory)
       : undefined;
   return (
-    <main className="specs-page factory-page factory-detail" aria-label={`${name} Factory`}>
-      <div className="specs-main">
-        <PageTitle page="projects">{name}</PageTitle>
-        {factory.state === "ready" && (
+    <div className="factory-detail">
+      {factory.state === "loading" && <p className="empty">Reading the Factory…</p>}
+      {factory.state === "failed" && <ErrorNotice message={factory.error} />}
+      {factory.state === "ready" && (
+        <>
           <FactoryNextPullTimer next={factoryNextPull(factory.factory, open)} />
+          {error && <ErrorNotice message={error} />}
+          <FactorySettingsForm
+            key={factory.factory.revision}
+            factory={factory.factory}
+            onSave={onSave}
+          />
+          <div className="factory-settings-actions">
+            <AppButton
+              variant="primary"
+              type="submit"
+              form={FACTORY_SETTINGS_FORM_ID}
+              disabled={busy}
+            >
+              Save
+            </AppButton>
+          </div>
+        </>
+      )}
+      <section className="factory-detail-stages" aria-label="Stages">
+        <h3>Stages</h3>
+        {workflowError && <ErrorNotice message={workflowError} />}
+        {tasks.state === "failed" && <ErrorNotice message={tasks.error} />}
+        {tasks.state === "loading" && <p className="empty">Reading the specs…</p>}
+        {stages && (
+          <FactoryFlow
+            stages={stages}
+            onOpenSpec={onOpenSpec}
+            onOpenWorkflow={onOpenWorkflow}
+            opening={opening}
+          />
         )}
-        <Tabs
-          selectedIndex={FACTORY_DETAIL_TABS.indexOf(tab)}
-          onChange={({ selectedIndex }) => onTab(FACTORY_DETAIL_TABS[selectedIndex] ?? "specs")}
-        >
-          <TabList aria-label={`${name} Factory`}>
-            <Tab>Specs</Tab>
-            <Tab>Settings</Tab>
-          </TabList>
-          <TabPanels>
-            <TabPanel>
-              {workflowError && <ErrorNotice message={workflowError} />}
-              {factory.state === "failed" && <ErrorNotice message={factory.error} />}
-              {tasks.state === "failed" && <ErrorNotice message={tasks.error} />}
-              {(factory.state === "loading" || tasks.state === "loading") && (
-                <p className="empty">Reading the Factory…</p>
-              )}
-              {stages && (
-                <FactoryFlow
-                  stages={stages}
-                  onOpenSpec={onOpenSpec}
-                  onOpenWorkflow={onOpenWorkflow}
-                  opening={opening}
-                />
-              )}
-            </TabPanel>
-            <TabPanel>
-              {error && <ErrorNotice message={error} />}
-              {factory.state === "loading" && <p className="empty">Reading the Factory…</p>}
-              {factory.state === "failed" && <ErrorNotice message={factory.error} />}
-              {factory.state === "ready" && (
-                <>
-                  <FactorySettingsForm
-                    key={factory.factory.revision}
-                    factory={factory.factory}
-                    onSave={onSave}
-                  />
-                  <div className="factory-settings-actions">
-                    <AppButton
-                      variant="primary"
-                      type="submit"
-                      form={FACTORY_SETTINGS_FORM_ID}
-                      disabled={busy}
-                    >
-                      Save
-                    </AppButton>
-                  </div>
-                </>
-              )}
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-      </div>
-    </main>
+      </section>
+    </div>
   );
 }
