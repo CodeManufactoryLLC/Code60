@@ -305,7 +305,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // The line lists it in Draft with its project, and its Actions are the Projects list's.
     main = await openFactoryPage();
     const draft = main.getByRole("region", { name: "Draft", exact: true });
-    await expect(draft.getByRole("row").filter({ hasText: "Export orders" })).toContainText(
+    await expect(draft.getByRole("listitem").filter({ hasText: "Export orders" })).toContainText(
       "factory-one",
     );
     await page.screenshot({ path: test.info().outputPath("factory-line.png"), fullPage: true });
@@ -314,7 +314,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await edit.getByLabel("Name", { exact: true }).fill("Export all orders");
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await expect(edit).toHaveCount(0);
-    await expect(draft.getByRole("row").filter({ hasText: "Export all orders" })).toHaveCount(1);
+    await expect(draft.getByRole("listitem").filter({ hasText: "Export all orders" })).toHaveCount(1);
 
     // The project's Factory shows it in Draft too; opening its row shows what it waits for.
     await projectsTab(page);

@@ -1,4 +1,4 @@
-import { TableContainer, Tabs } from "@carbon/react";
+import { Tabs } from "@carbon/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllFactories,
@@ -50,8 +50,10 @@ import {
   type LineGroup,
   type LineRow,
 } from "../src/renderer/plugins/factory/factory-line.js";
+import { LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
 import {
   FactoryLine,
+  FactoryLineFlow,
   FactoryLineStage,
 } from "../src/renderer/plugins/factory/factory-line-view.js";
 import { FactoryLineWork } from "../src/renderer/plugins/factory/factory-line-work.js";
@@ -644,7 +646,7 @@ describe("Factory line", () => {
     });
   });
 
-  it("renders each stage as a table whose titles open the spec, and says when a stage is empty", () => {
+  it("draws each stage as a card of the flowchart whose titles open the spec, and says when a stage is empty", () => {
     const onOpenSpec = vi.fn();
     const onActions = vi.fn();
     const onNew = vi.fn();
@@ -661,9 +663,24 @@ describe("Factory line", () => {
         }),
       ),
     );
+    expect(shown.find((node) => node.type === FactoryLineFlow)?.props.groups).toEqual(groups);
+    harness().unmount();
+    // The flowchart places a card per stage on its grid, in line order.
+    const flow = elements(
+      harness().render(() => FactoryLineFlow({ groups, onOpenSpec, onActions })),
+    );
     expect(
-      shown.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
+      flow.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
     ).toEqual(groups);
+    expect(
+      flow
+        .filter((node) => node.props.className === "factory-line-place")
+        .map((node) => [
+          node.props["data-stage"],
+          (node.props.style as Record<string, unknown>)["--line-column"],
+        ]),
+    ).toEqual(groups.map((group) => [group.stage, LINE_PLACES[group.stage].column]));
+    harness().unmount();
     // New spec is the page header's primary action, with the title Factory.
     const title = shown.find((node) => node.type === PageTitle)?.props;
     expect(title?.page).toBe("factory");
@@ -726,7 +743,7 @@ describe("Factory line", () => {
     );
     expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done"]);
     expect(none.some((node) => text(node) === "No specs.")).toBe(true);
-    expect(none.some((node) => node.type === TableContainer)).toBe(false);
+    expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
       /^1 project with older specs is not listed\./,
     );

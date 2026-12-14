@@ -1,13 +1,13 @@
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@carbon/react";
-import { useId } from "react";
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeSubtitle,
+  CardNodeTitle,
+  Edge,
+} from "@carbon/charts-react";
+import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ProjectTaskStatus } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ErrorNotice,
@@ -17,6 +17,7 @@ import {
   type Rectangle,
 } from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
+import { LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 
 export type LineRead =
   | { state: "loading" }
@@ -24,8 +25,8 @@ export type LineRead =
   | { state: "ready"; groups: readonly LineGroup[] };
 
 /**
- * One stage of the line: its name, then a row for each spec with its project and, when the line
- * offers them, the spec's Actions.
+ * One stage of the line as a card of the flowchart: its name, then each spec with its project and
+ * when it changed and, when the line offers them, the spec's Actions.
  */
 export function FactoryLineStage({
   group,
@@ -39,23 +40,17 @@ export function FactoryLineStage({
   const heading = useId();
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
-      <h2 id={heading}>{group.name}</h2>
-      {group.rows.length === 0 && <p className="empty">No specs.</p>}
-      {group.rows.length > 0 && (
-        <TableContainer>
-          <Table size="md" aria-labelledby={heading}>
-            <TableHead>
-              <TableRow>
-                <TableHeader>Spec</TableHeader>
-                <TableHeader>Project</TableHeader>
-                <TableHeader>Updated</TableHeader>
-                {onActions && <TableHeader scope="col">Actions</TableHeader>}
-              </TableRow>
-            </TableHead>
-            <TableBody>
+      <CardNode tag="div" position="relative" className="factory-line-card">
+        <CardNodeColumn>
+          <CardNodeTitle>
+            <h2 id={heading}>{group.name}</h2>
+          </CardNodeTitle>
+          {group.rows.length === 0 && <CardNodeSubtitle>No specs.</CardNodeSubtitle>}
+          {group.rows.length > 0 && (
+            <ul className="factory-line-specs" aria-labelledby={heading}>
               {group.rows.map((row) => (
-                <TableRow key={`${row.projectId}:${row.specId}`}>
-                  <TableCell>
+                <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
+                  <div className="factory-line-spec-text">
                     <button
                       type="button"
                       className="factory-line-open"
@@ -63,37 +58,121 @@ export function FactoryLineStage({
                     >
                       {row.title}
                     </button>
-                  </TableCell>
-                  <TableCell>{row.project}</TableCell>
-                  <TableCell>{formatDateTime(row.updatedAt)}</TableCell>
+                    <CardNodeSubtitle>
+                      {row.project}, {formatDateTime(row.updatedAt)}
+                    </CardNodeSubtitle>
+                  </div>
                   {onActions && (
-                    <TableCell>
-                      <AppButton
-                        variant="quiet"
-                        className="small"
-                        aria-label={`Actions for ${row.title}`}
-                        onClick={(event) =>
-                          onActions(row, event.currentTarget.getBoundingClientRect())
-                        }
-                      >
-                        Actions
-                        <Icon name="chevron--down" />
-                      </AppButton>
-                    </TableCell>
+                    <AppButton
+                      variant="quiet"
+                      className="small"
+                      aria-label={`Actions for ${row.title}`}
+                      onClick={(event) =>
+                        onActions(row, event.currentTarget.getBoundingClientRect())
+                      }
+                    >
+                      <Icon name="overflow-menu--horizontal" />
+                    </AppButton>
                   )}
-                </TableRow>
+                </li>
               ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
+            </ul>
+          )}
+        </CardNodeColumn>
+      </CardNode>
     </section>
   );
 }
 
 /**
- * The line: every stage in line order with its specs from every project, and New spec in the
- * page's header. A spec's title opens it on the Specs page; its Actions change it in its project.
+ * The line as a flowchart: a card per stage, the pipeline from Draft down to Done, Needs attention
+ * beside the stages that can stop for a person, and Running beside the queue for specs run by
+ * hand. The arrows follow the cards as they are laid out; a narrow page stacks the cards in
+ * order without arrows.
+ */
+export function FactoryLineFlow({
+  groups,
+  onOpenSpec,
+  onActions,
+}: {
+  groups: readonly LineGroup[];
+  onOpenSpec(projectId: string, specId: string): void;
+  onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
+  const [drawn, setDrawn] = useState<{
+    width: number;
+    height: number;
+    edges: { key: string; path: string }[];
+  }>();
+  const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const origin = root.getBoundingClientRect();
+      const boxes = new Map<ProjectTaskStatus, LineBox>();
+      for (const [stage, card] of cards.current) {
+        const box = card.getBoundingClientRect();
+        boxes.set(stage, {
+          left: box.left - origin.left,
+          top: box.top - origin.top,
+          right: box.right - origin.left,
+          bottom: box.bottom - origin.top,
+        });
+      }
+      setDrawn({ width: origin.width, height: origin.height, edges: lineEdges(boxes) });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    for (const card of cards.current.values()) observer.observe(card);
+    measure();
+    return () => observer.disconnect();
+  }, [groups]);
+  return (
+    <div className="factory-line-flow" ref={container}>
+      {drawn && drawn.edges.length > 0 && (
+        <svg
+          className="factory-line-edges"
+          aria-hidden="true"
+          width={drawn.width}
+          height={drawn.height}
+          viewBox={`0 0 ${drawn.width} ${drawn.height}`}
+        >
+          <defs>
+            <ArrowRightMarker id={marker} width={7} height={8} refX={7} />
+          </defs>
+          {drawn.edges.map((edge) => (
+            <Edge key={edge.key} path={edge.path} markerEnd={marker} />
+          ))}
+        </svg>
+      )}
+      {groups.map((group) => {
+        const place = LINE_PLACES[group.stage];
+        return (
+          <div
+            key={group.stage}
+            className="factory-line-place"
+            data-stage={group.stage}
+            style={{ "--line-column": place.column, "--line-row": place.row } as CSSProperties}
+            ref={(element) => {
+              if (element) cards.current.set(group.stage, element);
+              else cards.current.delete(group.stage);
+            }}
+          >
+            <FactoryLineStage group={group} onOpenSpec={onOpenSpec} onActions={onActions} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The line: every stage as a flowchart of cards with its specs from every project, and New spec in
+ * the page's header. A spec's title opens it on the Specs page; its Actions change it in its project.
  */
 export function FactoryLine({
   read,
@@ -129,15 +208,9 @@ export function FactoryLine({
           its specs.
         </p>
       )}
-      {read.state === "ready" &&
-        read.groups.map((group) => (
-          <FactoryLineStage
-            key={group.stage}
-            group={group}
-            onOpenSpec={onOpenSpec}
-            onActions={onActions}
-          />
-        ))}
+      {read.state === "ready" && (
+        <FactoryLineFlow groups={read.groups} onOpenSpec={onOpenSpec} onActions={onActions} />
+      )}
     </div>
   );
 }

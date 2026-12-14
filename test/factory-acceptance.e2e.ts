@@ -53,7 +53,7 @@ const stage = (page: Page, name: string) =>
   factoryPage(page).getByRole("region", { name, exact: true });
 const specRow = (region: Locator, title: string) =>
   region
-    .getByRole("row")
+    .getByRole("listitem")
     .filter({ has: region.page().getByRole("button", { name: title, exact: true }) });
 
 /** Opens a start page and checks the navigation is closed, as a person finds it. */
@@ -288,7 +288,7 @@ test.describe("Factory acceptance: four questions", () => {
           const done = stage(page, "Done");
           // Newest first, each with when it last changed. The stage lists every done spec; it has
           // no "this week" cut, so the dates answer the question.
-          await expect(done.getByRole("row").locator(".factory-line-open")).toHaveText([
+          await expect(done.getByRole("listitem").locator(".factory-line-open")).toHaveText([
             LANDED,
             LANDED_LONG_AGO,
           ]);
