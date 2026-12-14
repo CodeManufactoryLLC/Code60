@@ -44,11 +44,6 @@ import {
   type FactoryTasksRead,
 } from "../src/renderer/plugins/factory/factory-detail.js";
 import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
-import {
-  FACTORY_SETTING_HELP,
-  FACTORY_STAGES,
-  FactoryHelp,
-} from "../src/renderer/plugins/factory/factory-help.js";
 import { factoryLine, type LineRow } from "../src/renderer/plugins/factory/factory-line.js";
 import {
   FactoryLine,
@@ -234,8 +229,8 @@ describe("Factory page", () => {
     expect(button(tree, "New Factory")).toBeUndefined();
     expect(page.api.listAll).not.toHaveBeenCalled();
     expect(page.api.get).not.toHaveBeenCalled();
-    // Help sits below the line.
-    expect(tree.some((node) => node.type === FactoryHelp)).toBe(true);
+    // The page has no Help section.
+    expect(tree.some((node) => node.type === "h2" && text(node) === "Help")).toBe(false);
   });
 });
 
@@ -1768,48 +1763,5 @@ describe("New Factory wizard", () => {
     );
     const busy = render({ busy: true });
     expect(button(footer(busy), "Next")?.props.disabled).toBe(true);
-  });
-});
-
-describe("Factory help", () => {
-  const groups = ["build", "review", "merge"] as const;
-
-  it("keeps every explanation in one Help section", () => {
-    const tree = elements(FactoryHelp());
-    expect(tree.find((node) => node.type === "h2")?.props.children).toBe("Help");
-    expect(tree.filter((node) => node.props.title).map((node) => node.props.title)).toEqual([
-      "Spec stages",
-      "Needs attention",
-      "Build settings",
-      "Review settings",
-      "Merge settings",
-      "Spec statuses",
-      "Branches and clean-up",
-    ]);
-    const items = tree.filter((node) => node.type === "li").map(text);
-    expect(items).toEqual(FACTORY_STAGES);
-    expect(tree.filter((node) => node.type === "dt").map(text)).toEqual(
-      groups.flatMap((group) => FACTORY_SETTING_HELP[group].map((entry) => entry.label)),
-    );
-    const all = tree.map(text).join(" ");
-    expect(all).toContain("Queued, Building, In review, Deploying and Needs attention.");
-    // Only a person queues a task, and Back to Ready stops the work on it.
-    expect(all).toContain("A person puts a Ready spec in Queued with Add To Factory Queue.");
-    expect(all).toContain("Back to Ready takes a spec out of the queue");
-    expect(all).toContain(".github, CODEOWNERS, SECURITY.md or CONSTITUTION.md");
-  });
-
-  it("keeps sentences and paragraphs short, without semicolons or dashes", () => {
-    const tree = elements(FactoryHelp());
-    const paragraphs = tree
-      .filter((node) => node.type === "li" || node.type === "dd" || node.type === "p")
-      .map(text);
-    for (const paragraph of paragraphs) {
-      expect(paragraph).not.toMatch(/;|\u2014|--/);
-      const sentences = paragraph.split(/(?<=\.)\s+(?=[A-Z"])/);
-      expect(sentences.length, paragraph).toBeLessThanOrEqual(3);
-      for (const sentence of sentences)
-        expect(sentence.split(/\s+/).length, sentence).toBeLessThanOrEqual(25);
-    }
   });
 });

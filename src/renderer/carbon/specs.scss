@@ -397,52 +397,6 @@
     list-style: none;
   }
 
-  .factory-help {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-05;
-    max-inline-size: 48rem;
-    margin-block-start: space.$spacing-10;
-
-    h2 {
-      @include type.type-style('heading-03');
-      margin: 0;
-    }
-
-    ol {
-      margin: 0 0 space.$spacing-05;
-      padding-inline-start: space.$spacing-06;
-      list-style: decimal;
-    }
-
-    li + li {
-      margin-block-start: space.$spacing-03;
-    }
-
-    p {
-      margin: 0 0 space.$spacing-05;
-    }
-
-    p:last-child {
-      margin-block-end: 0;
-    }
-  }
-
-  .factory-help-terms {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-05;
-    margin: 0;
-
-    dt {
-      @include type.type-style('heading-compact-01');
-    }
-
-    dd {
-      margin: space.$spacing-02 0 0;
-    }
-  }
-
   .specs-chat-start {
     display: flex;
     flex-direction: column;

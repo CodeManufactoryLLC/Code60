@@ -7,7 +7,6 @@ import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
-import { FactoryHelp } from "./factory-help.js";
 import { factoryLine, type LineFilter } from "./factory-line.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
@@ -115,7 +114,6 @@ export function FactoryPage({
           filter={lineFilter}
           onFilter={setLineFilter}
         />
-        <FactoryHelp />
       </>
     ),
     templates,
