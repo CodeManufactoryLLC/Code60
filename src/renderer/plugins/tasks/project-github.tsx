@@ -8,17 +8,22 @@ import {
   TableHeader,
   TableRow,
 } from "@carbon/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import type {
   ApplicationClient,
+  GithubIssue,
+  GithubIssueRequest,
+  GithubIssueText,
   GithubMergedPullRequest,
   GithubProjectOverview,
   GithubProjects,
   GithubProjectsRequest,
   GithubRepository,
   PluginProjectRequest,
+  ProjectTask,
 } from "../../../bridge/index.js";
 import {
+  DropdownMenu,
   ErrorNotice,
   errorMessage,
   formatDateTime,
@@ -32,6 +37,8 @@ import {
 /** How the Projects page reads one project's repository on GitHub. */
 export interface ProjectGithubApi {
   read(request: GithubProjectsRequest): Promise<GithubProjects>;
+  /** One issue's title and body, of an open project; absent when the client cannot read one. */
+  issue?(request: GithubIssueRequest): Promise<GithubIssueText>;
 }
 
 const adapters = new WeakMap<object, ProjectGithubApi>();
@@ -41,16 +48,51 @@ const adapters = new WeakMap<object, ProjectGithubApi>();
  * when the client cannot read projects' repositories.
  */
 export function projectGithubApi(
-  client: Pick<ApplicationClient, "githubProjects">,
+  client: Pick<ApplicationClient, "githubProjects" | "githubIssue">,
 ): ProjectGithubApi | undefined {
   const read = client.githubProjects;
   if (!read) return undefined;
   let api = adapters.get(client);
   if (!api) {
-    api = { read: (request) => read(request) };
+    const issue = client.githubIssue;
+    api = {
+      read: (request) => read(request),
+      ...(issue ? { issue: (request: GithubIssueRequest) => issue(request) } : {}),
+    };
     adapters.set(client, api);
   }
   return api;
+}
+
+/** What the Issues tab asks of the project's specs: Make spec, or Open spec once it has one. */
+export interface IssueSpecs {
+  /** The spec made from the issue, if any. */
+  of(number: number): ProjectTask | undefined;
+  /** Whether the project's specs are read, so `of` can be trusted. */
+  loaded: boolean;
+  /** A change is pending or the project has all the specs it can hold. */
+  busy: boolean;
+  make(issue: GithubIssue): void;
+  open?(task: ProjectTask): void;
+}
+
+type RowAction = NonNullable<ComponentProps<typeof DropdownMenu>["items"]>[number];
+
+/** An issue's one action: Open spec when a spec was made from it, Make spec otherwise. */
+export function issueActions(issue: GithubIssue, specs: IssueSpecs): RowAction[] {
+  const spec = specs.loaded ? specs.of(issue.number) : undefined;
+  if (spec) {
+    const open = specs.open;
+    return [{ id: "open-spec", label: "Open spec", disabled: !open, run: () => open?.(spec) }];
+  }
+  return [
+    {
+      id: "make-spec",
+      label: "Make spec",
+      disabled: !specs.loaded || specs.busy,
+      run: () => specs.make(issue),
+    },
+  ];
 }
 
 export type ProjectGithubRead =
@@ -144,19 +186,24 @@ const When = ({ value }: { value: string }) => (
   <time dateTime={value}>{formatDateTime(value, { empty: "Unknown", invalid: "Unknown" })}</time>
 );
 
-/** One titled Carbon table of GitHub items; an empty list says so in a row. */
+/**
+ * One titled Carbon table of GitHub items; an empty list says so in a row. With `actions`, each
+ * row ends in its Actions menu, as on the GitHub page.
+ */
 function GithubTable<Row extends { number: number }>({
   title,
   headers,
   rows,
   empty,
   cells,
+  actions,
 }: {
   title: string;
   headers: readonly string[];
   rows: readonly Row[];
   empty: string;
   cells(row: Row): ReactNode;
+  actions?: ((row: Row) => RowAction[]) | undefined;
 }) {
   return (
     <TableContainer title={title} className="project-github-table">
@@ -168,23 +215,50 @@ function GithubTable<Row extends { number: number }>({
                 {header}
               </TableHeader>
             ))}
+            {actions && (
+              <TableHeader scope="col" className="project-github-actions">
+                <span className="cds--visually-hidden">Actions</span>
+              </TableHeader>
+            )}
           </TableRow>
         </TableHead>
         <TableBody>
           {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={headers.length} className="project-github-empty">
+              <TableCell
+                colSpan={headers.length + (actions ? 1 : 0)}
+                className="project-github-empty"
+              >
                 {empty}
               </TableCell>
             </TableRow>
           ) : (
-            rows.map((row) => <TableRow key={row.number}>{cells(row)}</TableRow>)
+            rows.map((row) => (
+              <TableRow key={row.number}>
+                {cells(row)}
+                {actions && (
+                  <TableCell className="project-github-actions">
+                    <RowActions label={`Actions for #${row.number}`} items={actions(row)} />
+                  </TableCell>
+                )}
+              </TableRow>
+            ))
           )}
         </TableBody>
       </Table>
     </TableContainer>
   );
 }
+
+const RowActions = ({ label, items }: { label: string; items: RowAction[] }) => (
+  <DropdownMenu
+    iconOnly
+    label={label}
+    active
+    disabled={items.every((item) => item.disabled)}
+    items={items}
+  />
+);
 
 /** The loading line, the GitHub page's line or the failure, else the tab's tables. */
 function GithubTab({
@@ -293,15 +367,17 @@ export function ProjectPullRequests({
   );
 }
 
-/** The project's open issues. */
+/** The project's open issues; with `specs`, each has Make spec or Open spec in its Actions. */
 export function ProjectIssues({
   read,
   name,
   onRetry,
+  specs,
 }: {
   read: ProjectGithubRead;
   name: string;
   onRetry(): void;
+  specs?: IssueSpecs | undefined;
 }) {
   return (
     <GithubTab view={githubTabView(read, name, "issues")} onRetry={onRetry}>
@@ -311,6 +387,7 @@ export function ProjectIssues({
           headers={["Number", "Title", "Author", "Labels", "Updated"]}
           rows={overview.issues}
           empty="No open issues"
+          actions={specs && ((issue) => issueActions(issue, specs))}
           cells={(issue) => (
             <>
               <NumberCell value={issue.number} />

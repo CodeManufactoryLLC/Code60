@@ -1,6 +1,8 @@
 import {
   canRunManually,
+  PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_MOVE_LABELS,
+  PROJECT_TASK_NAME_MAX,
   PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
   type ProjectTaskIdentity,
@@ -213,6 +215,46 @@ export function taskSaveRequest(
     ...(existing ? { id: existing.id, revision: existing.revision } : {}),
   };
 }
+
+/** The issue Make spec reads: its number and title, as the Issues tab lists it. */
+export interface IssueRef {
+  number: number;
+  title: string;
+}
+
+/** Line breaks and control characters become spaces, since a spec's name is one line. */
+const oneLine = (text: string): string =>
+  [...text]
+    .map((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127 || code === 0x2028 || code === 0x2029 ? " " : character;
+    })
+    .join("");
+
+/**
+ * Make spec on a GitHub issue: a new spec named for the issue and linked to it. Its intent is the
+ * issue's body, cut to the description limit; with no body, the spec takes its title as intent.
+ */
+export function issueSpecRequest(
+  identity: ProjectTaskIdentity,
+  issue: IssueRef,
+  body: string,
+): SaveProjectTask {
+  const name = oneLine(issue.title).trim().slice(0, PROJECT_TASK_NAME_MAX).trim();
+  return {
+    ...identity,
+    name: name || `Issue #${issue.number}`,
+    description: body.trim().slice(0, PROJECT_TASK_DESCRIPTION_MAX),
+    tags: [],
+    issue: { number: issue.number },
+  };
+}
+
+/** The spec Make spec made from issue `number` of the project, if any. */
+export const specOfIssue = (
+  tasks: readonly ProjectTask[],
+  number: number,
+): ProjectTask | undefined => tasks.find((task) => task.issue?.number === number);
 
 export interface TaskMenuItem {
   id: string;

@@ -14,10 +14,13 @@ import {
 import { errorMessage } from "../../kit.js";
 import {
   groupIndex,
+  type IssueRef,
+  issueSpecRequest,
   optimisticPlace,
   placeAnnouncement,
   queuedTasks,
   samePlace,
+  specOfIssue,
   type TaskDraft,
   taskSaveRequest,
 } from "./project-tasks-model.js";
@@ -127,6 +130,31 @@ export class ProjectTasksSession {
     return this.mutate(identity, "Could not save the spec.", () =>
       this.api.saveProjectTask(taskSaveRequest(draft, identity, existing)),
     );
+  }
+
+  /**
+   * Make spec on a GitHub issue: reads the issue's body with `body` when given, then creates a spec
+   * linked to the issue. A body that cannot be read leaves the spec with the title alone. Resolves
+   * the new spec's task, or undefined when nothing was created.
+   */
+  async makeSpec(
+    identity: ProjectTaskIdentity,
+    issue: IssueRef,
+    body?: () => Promise<string>,
+  ): Promise<ProjectTask | undefined> {
+    if (this.busy || identityKey(identity) !== this.key) return undefined;
+    const current = this.capture();
+    this.busy = true;
+    this.error = "";
+    this.publish();
+    const text = body ? await body().catch(() => "") : "";
+    // Another project shown meanwhile cleared busy; nothing is created for this one.
+    if (!current()) return undefined;
+    this.busy = false;
+    const saved = await this.mutate(identity, "Could not create the spec.", () =>
+      this.api.saveProjectTask(issueSpecRequest(identity, issue, text)),
+    );
+    return saved ? specOfIssue(this.tasks, issue.number) : undefined;
   }
 
   /** Back to Ready or Mark done. Resolves true when the move was saved. */

@@ -7,6 +7,7 @@ import {
   parseValue,
   projectTaskBoardSchema,
   projectTaskFieldsSchema,
+  projectTaskIssueSchema,
 } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
 import { pluginProjectFields } from "./project.js";
@@ -23,10 +24,16 @@ const saveSchema = z
     ...projectTaskFieldsSchema.shape,
     id: id.optional(),
     revision: revision.optional(),
+    /** Make spec: the issue a new task is made from. An edit keeps the saved link. */
+    issue: projectTaskIssueSchema.optional(),
   })
   .refine(
     (value) => (value.id === undefined) === (value.revision === undefined),
     "Edits need the task revision",
+  )
+  .refine(
+    (value) => value.id === undefined || value.issue === undefined,
+    "Only a new spec can be linked to an issue",
   );
 /** A move a person makes: Back to Ready or Mark done (`PROJECT_TASK_MOVES`). */
 const moveSchema = z.strictObject({

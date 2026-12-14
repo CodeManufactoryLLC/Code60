@@ -9,12 +9,14 @@ import {
   detailsTask,
   emptyTaskDraft,
   groupIndex,
+  issueSpecRequest,
   optimisticPlace,
   placeAnnouncement,
   projectTags,
   queuedTasks,
   reorderTarget,
   samePlace,
+  specOfIssue,
   statusTasks,
   tagColor,
   taskActions,
@@ -326,5 +328,40 @@ describe("project task menu", () => {
     });
     expect(busy.flat().every((action) => action.disabled)).toBe(true);
     expect(busy.flat().map((action) => action.label)).toEqual(["Edit", "Delete"]);
+  });
+});
+
+describe("Make spec on a GitHub issue", () => {
+  const identity = { projectId: uuid(90), databaseEpoch: 1 };
+
+  it("names the spec for the issue and starts its intent from the body, linked to the issue", () => {
+    expect(issueSpecRequest(identity, { number: 8, title: " Fix login " }, "\nSteps\n")).toEqual({
+      ...identity,
+      name: "Fix login",
+      description: "Steps",
+      tags: [],
+      issue: { number: 8 },
+    });
+  });
+
+  it("keeps the name to one line within the limit, and the body within the description limit", () => {
+    const request = issueSpecRequest(
+      identity,
+      { number: 9, title: `Line one\r\nline two\u2028${"x".repeat(200)}` },
+      "y".repeat(5_000),
+    );
+    expect(request.name).toBe(`Line one  line two ${"x".repeat(101)}`);
+    expect(request.name).toHaveLength(120);
+    expect(request.description).toHaveLength(2_000);
+    expect(issueSpecRequest(identity, { number: 9, title: "\t " }, "").name).toBe("Issue #9");
+  });
+
+  it("finds the spec made from an issue by its stored number", () => {
+    const tasks = [
+      projectTask({ id: uuid(1) }),
+      projectTask({ id: uuid(2), issue: { number: 4 } }),
+    ];
+    expect(specOfIssue(tasks, 4)?.id).toBe(uuid(2));
+    expect(specOfIssue(tasks, 5)).toBeUndefined();
   });
 });

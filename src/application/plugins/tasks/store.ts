@@ -2,6 +2,7 @@ import {
   NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
+  type ProjectTaskIssue,
   type ProjectTaskStatus,
   parseValue,
   projectTaskSchema,
@@ -65,6 +66,9 @@ export const TASKS_MIGRATIONS: PluginMigrations = {
       "UPDATE code60_project_tasks SET name = rtrim(substr(name, 1, 120)), revision = revision + 1 " +
       "WHERE length(name) > 120",
   ],
+  // The issue a task was made from with Make spec. Older readers ignore it, so it does not raise
+  // the format (VER-4.1.3).
+  columns: [{ table: "code60_project_tasks", name: "issue_number", type: "INTEGER" }],
 };
 
 interface NewProjectTask {
@@ -72,6 +76,7 @@ interface NewProjectTask {
   specId: string;
   name: string;
   tags?: readonly string[];
+  issue?: ProjectTaskIssue | undefined;
 }
 /** Omitted fields keep their saved values. A task changes status only through a placement. */
 interface ProjectTaskEdit {
@@ -110,7 +115,7 @@ export interface ProjectTaskStore {
 }
 
 const taskColumns =
-  "id, spec_id AS specId, name, status, tags, position, revision, created_at AS createdAt, updated_at AS updatedAt";
+  "id, spec_id AS specId, name, status, tags, issue_number AS issueNumber, position, revision, created_at AS createdAt, updated_at AS updatedAt";
 
 /** Saved tags are a JSON array; unreadable text reads as no tags rather than hiding the task. */
 const readTags = (text: unknown): string[] => {
@@ -121,8 +126,12 @@ const readTags = (text: unknown): string[] => {
     return [];
   }
 };
-const readTask = (row: Record<string, unknown>): ProjectTask =>
-  parseValue(projectTaskSchema, { ...row, tags: readTags(row.tags) });
+const readTask = ({ issueNumber, ...row }: Record<string, unknown>): ProjectTask =>
+  parseValue(projectTaskSchema, {
+    ...row,
+    tags: readTags(row.tags),
+    ...(issueNumber == null ? {} : { issue: { number: Number(issueNumber) } }),
+  });
 
 export function projectTaskStore(store: PluginStore): ProjectTaskStore {
   const projectsWithTasks = (): string[] =>
@@ -208,6 +217,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         ...task,
         status: NEW_PROJECT_TASK_STATUS,
         tags: task.tags ?? [],
+        ...(task.issue ? { issue: task.issue } : {}),
         position: 0,
         revision: 1,
         createdAt: at,
@@ -222,6 +232,15 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
         );
         if (count >= PROJECT_TASK_LIMIT)
           throw new Error(`You can save at most ${PROJECT_TASK_LIMIT} specs in a project`);
+        if (
+          entry.issue &&
+          store.get(
+            "SELECT 1 FROM code60_project_tasks WHERE project_path = ? AND issue_number = ?",
+            project,
+            entry.issue.number,
+          )
+        )
+          throw new Error(`Issue #${entry.issue.number} already has a spec`);
         // New tasks go to the top: one shift keeps the status's order without a full renumber.
         store.run(
           "UPDATE code60_project_tasks SET position = position + 1 WHERE project_path = ? AND status = ?",
@@ -229,13 +248,14 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           entry.status,
         );
         store.run(
-          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, issue_number, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?, ?)",
           entry.id,
           project,
           entry.specId,
           entry.name,
           entry.status,
           JSON.stringify(entry.tags),
+          entry.issue?.number ?? null,
           0,
           at,
           at,

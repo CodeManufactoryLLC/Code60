@@ -295,6 +295,7 @@ export {
   PROMPT_TEMPLATE_LIMIT,
   type ProjectTask,
   type ProjectTaskBoard,
+  type ProjectTaskIssue,
   type ProjectTaskMove,
   type ProjectTaskStatus,
   type ProjectTaskStatusEntry,
@@ -672,6 +673,10 @@ export interface ApplicationClient {
   githubProjects?(
     request: import("./github.js").GithubProjectsRequest,
   ): Promise<import("./github.js").GithubProjects>;
+  /** One issue's title and body, of an open project's repository (SEC-4.5.8). */
+  githubIssue?(
+    request: import("./github.js").GithubIssueRequest,
+  ): Promise<import("./github.js").GithubIssueText>;
   /** One change on GitHub to an open project's repository (SEC-4.5.4). */
   githubWrite?(
     request: import("./github.js").GithubWriteRequest,

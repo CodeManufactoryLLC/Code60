@@ -261,6 +261,67 @@ describe("project task session", () => {
   });
 });
 
+describe("Make spec on a GitHub issue", () => {
+  const issue = { number: 42, title: "Fix login" };
+  const linked = projectTask({ id: uuid(7), name: "Fix login", issue: { number: 42 } });
+
+  it("reads the issue's body, creates a spec linked to the issue and resolves its task", async () => {
+    const client = api();
+    client.saveProjectTask.mockResolvedValue(boardOf([projectTask(), linked]));
+    const session = new ProjectTasksSession(client, vi.fn());
+    await session.load(identity);
+    const body = deferred<string>();
+    const making = session.makeSpec(identity, issue, () => body.promise);
+    // Busy while the body is read, so a second click sends nothing.
+    expect(session.busy).toBe(true);
+    expect(await session.makeSpec(identity, issue)).toBeUndefined();
+    body.resolve("  The login page loops.  ");
+    expect(await making).toEqual(linked);
+    expect(session.busy).toBe(false);
+    expect(client.saveProjectTask).toHaveBeenCalledTimes(1);
+    expect(client.saveProjectTask).toHaveBeenCalledWith({
+      ...identity,
+      name: "Fix login",
+      description: "The login page loops.",
+      tags: [],
+      issue: { number: 42 },
+    });
+  });
+
+  it("uses the title alone when the body cannot be read or no reader is given", async () => {
+    const client = api();
+    client.saveProjectTask.mockResolvedValue(boardOf([linked]));
+    const session = new ProjectTasksSession(client, vi.fn());
+    await session.load(identity);
+    expect(
+      await session.makeSpec(identity, issue, async () => {
+        throw new Error("Open this project before using it");
+      }),
+    ).toEqual(linked);
+    expect(await session.makeSpec(identity, issue)).toEqual(linked);
+    for (const [request] of client.saveProjectTask.mock.calls as unknown as [unknown][])
+      expect(request).toMatchObject({ description: "", issue: { number: 42 } });
+    expect(session.error).toBe("");
+  });
+
+  it("reports a refused save and creates nothing for a project no longer shown", async () => {
+    const client = api();
+    client.saveProjectTask.mockRejectedValueOnce(new Error("Issue #42 already has a spec"));
+    const session = new ProjectTasksSession(client, vi.fn());
+    await session.load(identity);
+    expect(await session.makeSpec(identity, issue)).toBeUndefined();
+    expect(session.error).toBe("Could not create the spec. Issue #42 already has a spec.");
+
+    const body = deferred<string>();
+    const making = session.makeSpec(identity, issue, () => body.promise);
+    session.show({ ...identity, projectId: uuid(91) });
+    body.resolve("Late");
+    expect(await making).toBeUndefined();
+    expect(client.saveProjectTask).toHaveBeenCalledTimes(1);
+    expect(session.busy).toBe(false);
+  });
+});
+
 describe("adopting a list read with every project's tasks", () => {
   it("shows the list at once, and keeps a pending write's list", async () => {
     const client = api();

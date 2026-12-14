@@ -1598,7 +1598,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 66,
-      "bytes": 6208,
+      "bytes": 6576,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

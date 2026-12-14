@@ -138,6 +138,12 @@ it("serves the GitHub operations to the controlling page and validates their inp
       ["github-overview", { projectId, databaseEpoch: 0, repository: "other/repo" }],
       // Well formed, but it names no open project.
       ["github-overview", { projectId, databaseEpoch: 0 }],
+      // One issue, by number, of an open project named by opaque identity.
+      ["github-issue", { projectId, databaseEpoch: 0 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 0 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 1, repository: "other/repo" }],
+      ["github-issue", { projectId: "not-a-uuid", databaseEpoch: 0, number: 1 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 1 }],
       // SEC-4.5.4: only the fixed changes, to an open project named by opaque identity.
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "delete-repo" } }],
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "merge", number: 1 } }],

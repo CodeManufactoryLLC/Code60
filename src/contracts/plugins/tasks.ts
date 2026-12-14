@@ -121,6 +121,16 @@ export const projectTaskFieldsSchema = z.strictObject({
 });
 
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * The GitHub issue a spec was made from with Make spec, by number in the repository of the
+ * task's own project. A project has at most one spec per issue.
+ */
+export const projectTaskIssueSchema = z.strictObject({
+  number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+});
+export type ProjectTaskIssue = z.infer<typeof projectTaskIssueSchema>;
+
 /**
  * A saved task. It has no description of its own: the description a person gives a new task
  * becomes its spec's intent.
@@ -129,6 +139,8 @@ export const projectTaskSchema = projectTaskFieldsSchema.omit({ description: tru
   id: z.string().uuid(),
   /** The task's spec; each spec belongs to exactly one task. */
   specId: z.string().uuid(),
+  /** Absent for a spec not made from a GitHub issue. */
+  issue: projectTaskIssueSchema.optional(),
   status: projectTaskStatusSchema,
   position: counter,
   revision: counter.min(1),
@@ -182,11 +194,11 @@ export const TASKS_PLUGIN = {
     purpose:
       "Track the work of each project the database knows, loaded or not, as a list of specs with a name, tags and a status. A spec is the unit of work; the tasks of its plan are its steps. New spec on the list creates a spec, as does a spec written on the Specs page or by a chat, and deleting it removes it everywhere. The status follows the spec and the work: Draft, Ready, Queued, Building, In review, Deploying, Running, Needs attention and Done.",
     access:
-      "Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it; click a row for details; a row's Actions → Edit, Open spec, Add To Factory Queue (Ready), Run Manually (Ready, Needs attention, Done), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line",
+      "Sidebar → Projects shows one project, the first known project until Project chooses another, in tabs that stay as the project changes: Specs lists its specs; Pull requests lists its open pull requests with checks, then merged ones newest first, and Issues its open issues, each title linking to GitHub, read only while shown; an issue's Actions → Make spec creates a spec from it and opens it, or Open spec once it has one; Chats lists its chats (open projects only), a row opening the chat; Settings holds its Factory, or New Factory when it has none; on Specs, New spec creates the spec and opens it; click a row for details; a row's Actions → Edit, Open spec, Add To Factory Queue (Ready), Run Manually (Ready, Needs attention, Done), Back to Ready, Mark done, Move up, down, to top or to bottom (Queued only) or Delete; Tags field in the editor (Enter or comma adds a tag); every project's specs, with the same Actions and New spec, are on Factory → Line",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "Stored in the connected database by project path, so specs outlast closing a project. Up to 500 specs per project, 120-character single-line names (the spec's title), a 2,000-character description that becomes the new spec's intent, and 10 tags of up to 32 characters per spec. The Line reads every project's specs, newest project first, up to 5,000 specs; whole projects past that are left out and counted. Specs are editable without opening their project; a forgotten project's specs are hidden until it is added again. A new spec starts in Draft. Approving every step moves it to Ready; a chat writing a step again moves a Ready, Queued, Needs attention or Done spec back to Draft. Add To Factory Queue puts it at the end of Queued; Run Manually opens the Workflows wizard and the spec shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). Back to Ready takes a spec out of the queue and stops the Factory's work on it. Only the Factory moves specs into Building, In review and Deploying. The list sorts by status, then queue order. Details are read-only; Edit opens the editor. Stale edits are refused. No agent or MCP access.",
+      "Stored in the connected database by project path, so specs outlast closing a project. Up to 500 specs per project, 120-character single-line names (the spec's title), a 2,000-character description that becomes the new spec's intent, and 10 tags of up to 32 characters per spec. The Line reads every project's specs, newest project first, up to 5,000 specs; whole projects past that are left out and counted. Specs are editable without opening their project; a forgotten project's specs are hidden until it is added again. Make spec names the spec for the issue's title and starts its intent from the issue's body, cut to 2,000 characters, read from GitHub only while the project is open (otherwise the title alone); the spec keeps the issue's number, and an issue has one spec per project. A new spec starts in Draft. Approving every step moves it to Ready; a chat writing a step again moves a Ready, Queued, Needs attention or Done spec back to Draft. Add To Factory Queue puts it at the end of Queued; Run Manually opens the Workflows wizard and the spec shows Running until that workflow completes (Done) or fails, is cancelled or is gone (Needs attention). Back to Ready takes a spec out of the queue and stops the Factory's work on it. Only the Factory moves specs into Building, In review and Deploying. The list sorts by status, then queue order. Details are read-only; Edit opens the editor. Stale edits are refused. No agent or MCP access.",
     confirmation: "Deleting a spec requires browser confirmation.",
     status: "shipped",
   },

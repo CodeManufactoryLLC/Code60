@@ -55,6 +55,37 @@ describe("plugin migrations", () => {
     );
   });
 
+  it("adds a missing additive column without raising the plugin's format (VER-4.1.3)", () => {
+    const store = memoryStore();
+    const before = { plugin: "demo", scripts: ["CREATE TABLE demo_a (id TEXT)"] };
+    migratePlugins(store, [before]);
+    store.run("INSERT INTO demo_a (id) VALUES ('kept')");
+    const after = {
+      ...before,
+      columns: [{ table: "demo_a", name: "extra", type: "INTEGER" as const }],
+    };
+    expect(pluginsBehind(store, [after])).toBe(true);
+    migratePlugins(store, [after]);
+    expect(version(store, "demo")).toBe("1");
+    expect(pluginsBehind(store, [after])).toBe(false);
+    expect(store.all("SELECT id, extra FROM demo_a")).toEqual([{ id: "kept", extra: null }]);
+    // Running again adds nothing, and a reader that predates the column still opens the database.
+    migratePlugins(store, [after]);
+    expect(pluginsBehind(store, [before])).toBe(false);
+    migratePlugins(store, [before]);
+    expect(version(store, "demo")).toBe("1");
+  });
+
+  it("refuses a column name that is not a plain identifier", () => {
+    const store = memoryStore();
+    const plugin = {
+      plugin: "demo",
+      scripts: ["CREATE TABLE demo_a (id TEXT)"],
+      columns: [{ table: "demo_a", name: "x; DROP TABLE demo_a", type: "TEXT" as const }],
+    };
+    expect(() => migratePlugins(store, [plugin])).toThrow("Invalid plugin column");
+  });
+
   it("rolls a failed transaction back and returns a committed one's value", () => {
     const store = memoryStore();
     store.exec("CREATE TABLE demo (id TEXT)");

@@ -12,6 +12,7 @@ import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../..
 import { ProjectPicker, pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
 import { ProjectChats, type ProjectChatsApi } from "./project-chats.js";
 import {
+  type IssueSpecs,
   type ProjectGithubApi,
   ProjectIssues,
   ProjectPullRequests,
@@ -27,7 +28,7 @@ import {
 } from "./project-tabs.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskList } from "./project-task-list.js";
-import { detailsTask, queuedTasks, taskDetails } from "./project-tasks-model.js";
+import { detailsTask, queuedTasks, specOfIssue, taskDetails } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 import { type TaskSpecs, useSpecActions } from "./spec-actions.js";
 
@@ -170,6 +171,22 @@ export function ProjectTasksPage({
       </main>
     );
   const name = projectLabel(project.path);
+  const open = loadedProjects(snapshot).some((entry) => entry.knownId === project.id);
+  // GitHub is read only for an open project (SEC-4.5.8); otherwise the spec takes the title alone.
+  const readIssue = open ? github?.issue : undefined;
+  const issueSpecs: IssueSpecs = {
+    of: (number) => specOfIssue(tasks, number),
+    loaded,
+    busy: busy || atLimit,
+    make: (issue) =>
+      work.makeSpec(
+        identity,
+        issue,
+        readIssue &&
+          (() => readIssue({ ...identity, number: issue.number }).then((found) => found.body)),
+      ),
+    ...(openSpec ? { open: openSpec } : {}),
+  };
   const specsTab = (
     <>
       {session.error && !work.editing && <ErrorNotice message={session.error} />}
@@ -212,7 +229,17 @@ export function ProjectTasksPage({
     pulls: () => (
       <ProjectPullRequests read={repository.read} name={name} onRetry={repository.retry} />
     ),
-    issues: () => <ProjectIssues read={repository.read} name={name} onRetry={repository.retry} />,
+    issues: () => (
+      <>
+        {session.error && <ErrorNotice message={session.error} />}
+        <ProjectIssues
+          read={repository.read}
+          name={name}
+          onRetry={repository.retry}
+          specs={issueSpecs}
+        />
+      </>
+    ),
     chats: () => chats && <ProjectChats chats={chats.list(project.id)} onOpen={chats.open} />,
     settings: () =>
       factory &&
@@ -222,7 +249,7 @@ export function ProjectTasksPage({
           factory={factory}
           identity={identity}
           project={project}
-          open={loadedProjects(snapshot).some((entry) => entry.knownId === project.id)}
+          open={open}
           revision={`${snapshot.pluginRevisions?.factory ?? 0}:${revision ?? 0}`}
           onOpenSpec={specs.open && ((specId) => specs.open?.({ project: project.id, specId }))}
         />

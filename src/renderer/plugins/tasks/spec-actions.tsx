@@ -9,6 +9,7 @@ import type { PluginProject } from "../projects.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
 import {
   emptyTaskDraft,
+  type IssueRef,
   projectTags,
   type TaskAction,
   type TaskActionHandlers,
@@ -105,6 +106,15 @@ export function useSpecActions({
       if (created) openSpec?.(identity, created);
     });
   };
+  /** Make spec on a GitHub issue, then open the new spec, as New spec does. */
+  const makeSpec = (
+    identity: PluginProjectRequest,
+    issue: IssueRef,
+    body?: () => Promise<string>,
+  ) =>
+    void session.makeSpec(at(identity), issue, body).then((task) => {
+      if (task) openSpec?.(identity, task);
+    });
   const choose =
     editor && !editor.task && projects && projects.length > 1
       ? {
@@ -127,6 +137,7 @@ export function useSpecActions({
     /** New spec in the project, or Edit of one of its specs. */
     openEditor,
     openSpec,
+    makeSpec,
     /** Whether the dialog is open; it shows the session's error itself. */
     editing: !!editor,
     dialog: editor && (

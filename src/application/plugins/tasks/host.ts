@@ -85,7 +85,12 @@ export class HostProjectTasks {
       if (request.id === undefined || request.revision === undefined) {
         this.pairs.create(
           project,
-          { name: request.name, intent: request.description, tags: request.tags },
+          {
+            name: request.name,
+            intent: request.description,
+            tags: request.tags,
+            issue: request.issue,
+          },
           at,
         );
         // The pair announced itself; announcing again would publish the snapshot twice.
