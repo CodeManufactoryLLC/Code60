@@ -1,10 +1,13 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
-// Carbon's diagram parts for the Factory line: card nodes, edges and arrow markers. The package
-// exports only its whole stylesheet, so the diagram part is loaded by its path.
-@use '../../../node_modules/@carbon/charts/scss/components/diagrams';
+@use 'sass:meta';
 
 @layer carbon-app {
+  // Carbon's diagram parts for the Factory line: card nodes, edges and arrow markers. The package
+  // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
+  // layer, ahead of the line's own rules, so those can refine it.
+  @include meta.load-css('../../../node_modules/@carbon/charts/scss/components/diagrams');
+
   .specs-page {
     @include type.type-style('body-01');
     box-sizing: border-box;
@@ -106,6 +109,7 @@
   .factory-line-card {
     min-inline-size: $line-card-min;
     padding: space.$spacing-05;
+    border-inline-start: 0;
 
     // The stage's icon sits on the line of its name.
     .cds--cc--card-node__title {
