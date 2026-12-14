@@ -551,6 +551,96 @@ export class DesktopWorkflows {
   }
 
   /**
+   * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
+   * repair of what a review found. Refused while another workflow uses the checkout.
+   */
+  async extendScheduled(
+    workflowId: string,
+    tasks: WorkflowDraft["tasks"],
+  ): Promise<WorkflowRecord> {
+    return this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot || record.snapshot.status !== "completed")
+        throw new Error("The workflow has not completed");
+      if (
+        this.entries.some(
+          (other) =>
+            other !== record &&
+            other.repositoryIdentity === record.repositoryIdentity &&
+            !ended(other),
+        )
+      )
+        throw new WorkflowCheckoutBusyError();
+      await this.target(record);
+      const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
+      // The record lists the tasks as the run now holds them, each at the stage the run gave it.
+      record.definition.tasks = [
+        ...record.definition.tasks,
+        ...tasks.map((task, index) => {
+          const stage = next.tasks.at(index - tasks.length)?.stage;
+          return { ...task, ...(stage === undefined ? {} : { stage }) };
+        }),
+      ];
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+      return structuredClone(record);
+    });
+  }
+
+  /** Factory: records a step taken with a build's finished work on its workflow. */
+  async reportScheduled(workflowId: string, stage: string, note: string): Promise<void> {
+    await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).deliveryReport(record.snapshot.runId, stage, note);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+  }
+
+  /**
+   * Factory: a step taken with a completed build's work stopped. The run decides whether it is
+   * taken again (`continue`) or waits with a question for the person (`asked`); `unavailable`
+   * when there is no completed run to decide.
+   */
+  async stoppedScheduled(
+    workflowId: string,
+    stage: string,
+    reason: string,
+  ): Promise<"continue" | "asked" | "unavailable"> {
+    const runId = await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      const status = record?.snapshot?.status;
+      // A run that already waits with this question is asked again, and says so.
+      return record?.snapshot && (status === "completed" || status === "paused")
+        ? record.snapshot.runId
+        : undefined;
+    });
+    if (runId === undefined) return "unavailable";
+    let decided: "continue" | "asked";
+    try {
+      // Outside the queue: the run may ask its coordinator, which takes a turn of a model.
+      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason);
+    } catch {
+      return "unavailable";
+    }
+    await this.queueAction(async () => {
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).status(runId);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+    return decided;
+  }
+
+  /**
    * Factory: commits what an ended workflow left in its worktree, without hooks or
    * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
    */

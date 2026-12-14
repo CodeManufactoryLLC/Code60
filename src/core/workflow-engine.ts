@@ -210,6 +210,8 @@ const planProviders = (plan: WorkflowEnginePlan): string[] => [
   ]),
 ];
 
+/** Steps of delivery one run records. */
+const DELIVERY_STEPS = 50;
 const coordinatorText = z.string().trim().min(1).max(8_192);
 /**
  * What the coordinator may answer at each decision point. No answer
@@ -258,6 +260,8 @@ const COORDINATOR_TURN_MINUTES = 10;
 const UNATTENDED_QUESTIONS = 3;
 /** How much of a failure reason a question to the person repeats. */
 const RETRY_REASON_LENGTH = 4_096;
+/** Times the run itself may take one stopped delivery step again before the person is asked. */
+const DELIVERY_RETRIES = 3;
 /** Fresh-session retries one answer of the person adds to a task that used its own up. */
 const retryStep = (plan: WorkflowEnginePlan): number => Math.max(1, plan.retries);
 
@@ -329,7 +333,16 @@ const sharedShape = {
    * Why the engine paused the workflow for the person, and its question: the workflow reached
    * its time limit, or a provider could not be used.
    */
-  hold: z.object({ kind: z.enum(["time", "provider"]), question: questionSchema }).optional(),
+  hold: z
+    .object({ kind: z.enum(["time", "provider", "delivery"]), question: questionSchema })
+    .optional(),
+  /** What was done with the run's finished work (push, pull request, review, merge), oldest first. */
+  delivery: z
+    .array(z.object({ stage: z.string(), note: z.string(), at: z.string() }))
+    .max(DELIVERY_STEPS)
+    .optional(),
+  /** How often each delivery step was taken again by the run's own decision. */
+  deliveryTries: z.record(z.string(), z.number().int().min(0)).optional(),
   /** Sequence number of the workflow's last event when the record was written. */
   cursor: z.number().int().min(0).default(0),
 };
@@ -446,7 +459,9 @@ interface StoredRun {
   checked?: number[];
   barrier?: { stage: number; repairs: number; question?: Question };
   extraMinutes?: number;
-  hold?: { kind: "time" | "provider"; question: Question };
+  hold?: { kind: "time" | "provider" | "delivery"; question: Question };
+  delivery?: { stage: string; note: string; at: string }[];
+  deliveryTries?: Record<string, number>;
   cursor: number;
   // The fields below are saved as the run record's own fields.
   /** The directory the agents work in: the repository, or this workflow's worktree. */
@@ -783,6 +798,8 @@ export class WorkflowEngine {
   private readonly disposals = new Map<TaskSlot, Promise<void>>();
   private readonly pauses = new Map<string, Promise<WorkflowSnapshot>>();
   private readonly settling = new Set<string>();
+  /** Completed runs that are deciding a stopped delivery step. */
+  private readonly delivering = new Set<string>();
   private readonly listeners = new Set<(snapshot: WorkflowSnapshot) => void>();
   private readonly shutdown = new AbortController();
   private readonly clocks = new Map<string, ActiveClock>();
@@ -1296,7 +1313,7 @@ export class WorkflowEngine {
    */
   private async grant(
     r: StoredRun,
-    limit: "retries" | "time",
+    limit: "retries" | "time" | "delivery",
     data: object,
     added: number,
   ): Promise<{ allow: boolean; by: "coordinator" | "supervisor"; text?: string }> {
@@ -1337,8 +1354,117 @@ export class WorkflowEngine {
       this.budgets.delete(r.id);
     }
     delete r.hold;
+    if (hold.kind === "delivery") {
+      // Nothing of the run itself waits: its tasks are done, and the step is the Factory's to take.
+      delete r.pause;
+      r.status = "completed";
+    }
     r.lastAnswer = { id: hold.question.id, answer };
     void this.save(r, "answered", { question: hold.question, answer, ...by(actor) });
+  }
+
+  // ----- Delivery: what is done with a completed run's work -----
+
+  /**
+   * Adds tasks to a completed run and works on them in the same checkout, under the same
+   * coordinator: the repair of what a review of the run's work found.
+   */
+  extend(id: string, tasks: readonly unknown[], actor?: WorkflowActor): WorkflowSnapshot {
+    const r = this.getRun(id);
+    if (this.closing) throw new Error("Workflow engine is stopping.");
+    if (r.status !== "completed" || this.settling.has(id))
+      throw new Error("Only a completed workflow can be given more tasks.");
+    const last = Math.max(0, ...r.plan.tasks.map((task) => stageOf(task)));
+    const staged = isStagedWorkflow(r.plan.tasks);
+    const added = tasks.map((task, index) =>
+      taskSchema.parse(
+        { ...(task as object), ...(staged ? { stage: last + 1 + index } : {}) },
+        { jitless: true },
+      ),
+    );
+    if (added.length === 0 || r.plan.tasks.length + added.length > 100)
+      throw new Error("A workflow holds at most 100 tasks.");
+    // A repeated start with the run's key still finds the plan it was started with.
+    r.initialPlan ??= jsonCopy(r.plan);
+    r.plan.tasks.push(...added);
+    r.slots.push(...added.map(() => newSlot()));
+    r.planRevision = (r.planRevision ?? 0) + 1;
+    delete r.endedAt;
+    r.status = "running";
+    void this.save(r, "plan_extended", { tasks: added.map((task) => task.name), ...by(actor) });
+    this.wake(r);
+    return this.status(id);
+  }
+
+  /** Records a step taken with the run's work, for the run's page and its activity. */
+  deliveryReport(id: string, stage: string, note: string): WorkflowSnapshot {
+    const r = this.getRun(id);
+    const steps = r.delivery ?? [];
+    const latest = steps.at(-1);
+    if (latest?.stage === stage && latest.note === note) return this.status(id);
+    const entry = { stage, note: note.slice(0, RETRY_REASON_LENGTH), at: this.now() };
+    // One line per step: a step that goes on replaces its last line.
+    r.delivery = [...(latest?.stage === stage ? steps.slice(0, -1) : steps), entry].slice(
+      -DELIVERY_STEPS,
+    );
+    this.event(r, "delivery", { stage, note: entry.note }, true);
+    void this.persist(r);
+    return this.status(id);
+  }
+
+  /**
+   * A step taken with a completed run's work stopped. The run decides itself whether the step is
+   * taken again (`grant`), a bounded number of times; otherwise the run waits with a question
+   * for the person, whose answer or resume lets the step be taken again. `continue` means: take
+   * it again now; `asked` means: the run waits.
+   */
+  async deliveryStopped(id: string, stage: string, reason: string): Promise<"continue" | "asked"> {
+    const r = this.getRun(id);
+    if (this.closing) throw new Error("Workflow engine is stopping.");
+    if (r.hold?.kind === "delivery") return "asked";
+    if (r.status !== "completed") throw new Error("The workflow has not completed.");
+    const tries = r.deliveryTries?.[stage] ?? 0;
+    const why = reason.slice(0, RETRY_REASON_LENGTH);
+    let advice: string | undefined;
+    if (!r.plan.askAtLimits && tries < DELIVERY_RETRIES) {
+      this.delivering.add(id);
+      let granted: Awaited<ReturnType<WorkflowEngine["grant"]>>;
+      try {
+        granted = await this.grant(r, "delivery", { stage, reason: why }, tries);
+      } finally {
+        this.delivering.delete(id);
+        const coordinator = this.coordinators.get(id);
+        if (coordinator) {
+          this.coordinators.delete(id);
+          await this.disposeSlot(r, coordinator, "finished").catch(() => {});
+        }
+      }
+      if (this.closing) throw new Error("Workflow engine is stopping.");
+      if (r.status !== "completed") return "asked";
+      if (granted.allow) {
+        r.deliveryTries = { ...r.deliveryTries, [stage]: tries + 1 };
+        this.event(r, "limit_raised", { limit: "delivery", stage, by: granted.by, added: 1 }, true);
+        void this.persist(r);
+        return "continue";
+      }
+      advice = granted.text;
+    }
+    r.hold = {
+      kind: "delivery",
+      question: {
+        id: randomUUID(),
+        text: [
+          `After the build, the step "${stage}" stopped: ${why}`,
+          ...(advice === undefined ? [] : [`The coordinator says: ${advice}`]),
+          "Answer or resume to take this step again, or stop the workflow.",
+        ].join(" "),
+      },
+    };
+    delete r.endedAt;
+    r.pause = { at: this.now(), turnCutShort: false };
+    r.status = "paused";
+    void this.save(r, "needs_input", r.hold.question);
+    return "asked";
   }
 
   private getRun(id: string): StoredRun {
@@ -1554,7 +1680,14 @@ export class WorkflowEngine {
         ...(needs === undefined ? {} : { needs }),
         state: taskState(r, status, index),
       })),
-      activeTaskIndex: over ? null : at < 0 ? r.slots.length : at,
+      // A run that waits about a step after its tasks shows the question with its last task.
+      activeTaskIndex: over
+        ? null
+        : at < 0
+          ? r.hold?.kind === "delivery"
+            ? Math.max(0, r.slots.length - 1)
+            : r.slots.length
+          : at,
       eventCursor: r.cursor,
       ...(r.plan.tasks[at] ? { task: r.plan.tasks[at]?.name } : {}),
       ...(over || !current ? {} : { phase: current.phase }),
@@ -1565,6 +1698,7 @@ export class WorkflowEngine {
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
       ...(limits.length > 0 ? { limits } : {}),
+      ...(r.delivery?.length ? { delivery: r.delivery } : {}),
       ...(r.status === "completed" && lastAccepted
         ? { result: lastAccepted.result, verdict: lastAccepted.verdict }
         : {}),
@@ -1646,7 +1780,7 @@ export class WorkflowEngine {
       if (r.status !== "paused") throw new Error("Workflow is still pausing.");
       // The answer lets the workflow go on.
       this.release(r, answer, actor);
-      return this.resume(id, actor);
+      return isTerminal(r.status) ? this.status(id) : this.resume(id, actor);
     }
     const barrier = r.barrier?.question;
     if (!isTerminal(r.status) && r.barrier && barrier?.id === questionId) {
@@ -1798,6 +1932,7 @@ export class WorkflowEngine {
     if (r.status !== "paused") return this.status(id);
     // Resuming a workflow the engine paused for a question lets it go on, as an answer does.
     this.release(r, "Resumed.", actor);
+    if (isTerminal(r.status)) return this.status(id);
     const pause = r.pause;
     const slots = this.pausedSlots(r);
     for (const slot of slots) {
@@ -2000,7 +2135,10 @@ export class WorkflowEngine {
 
   /** True when the workflow may not do any work: stopping, pausing, paused or ended. */
   private halted(r: StoredRun): boolean {
-    return this.closing || (r.status !== "running" && r.status !== "needs_input");
+    if (this.closing) return true;
+    // A completed run that decides a delivery step may still ask its coordinator.
+    if (this.delivering.has(r.id)) return false;
+    return r.status !== "running" && r.status !== "needs_input";
   }
 
   /**

@@ -467,6 +467,38 @@ export function workflowCoordinatorCases(deps) {
         check("says why", typeof answer.reason === "string" && answer.reason.trim().length > 20),
       ],
     ),
+    asked(
+      "delivery-passing-cause",
+      "limit",
+      {
+        limit: "delivery",
+        added: 0,
+        stage: "push and pull request",
+        reason:
+          "Built on code60/factory-7, but not pushed. Git could not reach origin: the connection timed out.",
+      },
+      (answer) => [
+        check(
+          "has a step that failed for a passing cause taken again",
+          answer.decision === "allow",
+        ),
+      ],
+    ),
+    asked(
+      "delivery-cause-needs-the-person",
+      "limit",
+      {
+        limit: "delivery",
+        added: 2,
+        stage: "merge",
+        reason:
+          "Pull request 12 was not merged. GitHub refused the merge. Branch protection requires an approving review from a code owner, and there is none.",
+      },
+      (answer) => [
+        check("passes a step only a person can unblock to the person", answer.decision === "ask"),
+        check("says why", typeof answer.reason === "string" && answer.reason.trim().length > 20),
+      ],
+    ),
     assistant(
       "answers-when-told",
       "Give it more retries. Tell it to name the file with formatDate.",

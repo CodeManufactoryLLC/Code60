@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workflow-coordinator",
-  "recordedAt": "2026-12-14T22:08:08.685Z",
+  "recordedAt": "2026-12-14T22:36:03.905Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,7 +9,7 @@
   ],
   "trials": 3,
   "prompts": {
-    "workflow.coordinator": "sha256:b49d71b401d8b432d46d5096edcd611fb9dcf8c93ec5267a225c4c6f6ccd8923",
+    "workflow.coordinator": "sha256:6f56f362fcba9c81e52c5a1eed12d03d96851aae8479c56f411d22c67e3b972d",
     "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a",
     "contract.workflow-assistant": "sha256:de48f78a99b4251d690205ac62e1746360b2b5ba189f63daed3cdd7b380e33cb"
   },
@@ -45,6 +45,20 @@
     {
       "id": "workflow.coordinator-feedback/worker-resolves-conflict",
       "promptId": "workflow.coordinator-feedback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/delivery-cause-needs-the-person",
+      "promptId": "workflow.coordinator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.coordinator/delivery-passing-cause",
+      "promptId": "workflow.coordinator",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -128,12 +142,12 @@
     }
   ],
   "usage": {
-    "calls": 48,
-    "inputTokens": 312,
-    "outputTokens": 33121,
-    "totalTokens": 852287,
+    "calls": 54,
+    "inputTokens": 334,
+    "outputTokens": 37242,
+    "totalTokens": 893946,
     "cost": {
-      "USD": 0.02828948
+      "USD": 0.024242060000000003
     }
   }
 }

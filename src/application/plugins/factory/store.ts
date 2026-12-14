@@ -89,6 +89,7 @@ type Build = Pick<
   | "mergeCommit"
   | "labels"
   | "stoppedAt"
+  | "asked"
   | "extraReviews"
 >;
 
@@ -136,8 +137,10 @@ const buildOf = ({
   mergeCommit,
   labels,
   stoppedAt,
+  asked,
   extraReviews,
 }: FactoryItem): Build => ({
+  ...(asked ? { asked } : {}),
   ...(labels ? { labels } : {}),
   ...(stoppedAt ? { stoppedAt } : {}),
   ...(extraReviews ? { extraReviews } : {}),

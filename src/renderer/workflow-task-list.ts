@@ -68,6 +68,19 @@ export function workflowLimitRows(
   });
 }
 
+/**
+ * What was done with the run's finished work, as rows for the player's details: one per step
+ * after the build (push and pull request, review, repair, merge), with its latest note.
+ */
+export function workflowDeliveryRows(
+  snapshot: Pick<WorkflowSnapshot, "delivery"> | undefined,
+): { label: string; value: string }[] {
+  return (snapshot?.delivery ?? []).map((step, index) => ({
+    label: `After the build ${index + 1}: ${step.stage}`,
+    value: step.note,
+  }));
+}
+
 export const emptyWorkflowTask = (): WorkflowTaskDraft => ({
   name: "",
   instructions: "",

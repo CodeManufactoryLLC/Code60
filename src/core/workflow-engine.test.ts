@@ -2179,6 +2179,91 @@ describe("WorkflowEngine", () => {
           expect(kindsOf(run.runId)).not.toContain("needs_input");
         });
 
+        it("lets the coordinator have a stopped delivery step taken again, on the completed run", async () => {
+          const prompts: string[] = [];
+          const { agents } = team({
+            limit: ({ prompt }) => {
+              prompts.push(prompt);
+              return { kind: "limit", decision: "allow" };
+            },
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("delivery-allowed", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(await engine.deliveryStopped(run.runId, "push", "Git could not push.")).toBe(
+            "continue",
+          );
+          expect(prompts[0]).toContain('"limit":"delivery"');
+          expect(prompts[0]).toContain('"stage":"push","reason":"Git could not push."');
+          expect(engine.status(run.runId).status).toBe("completed");
+          await engine.close();
+          const raised = readLedger(run.runId).filter(
+            (event: { kind: string }) => event.kind === "limit_raised",
+          );
+          expect(raised.map((event: { detail: object }) => event.detail)).toMatchObject([
+            { limit: "delivery", stage: "push", by: "coordinator", added: 1 },
+          ]);
+        });
+
+        it("waits with a question when the coordinator passes a stopped delivery step to the person", async () => {
+          const { agents } = team({
+            limit: () => ({
+              kind: "limit",
+              decision: "ask",
+              reason: "GitHub needs a new sign-in.",
+            }),
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("delivery-asked", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(await engine.deliveryStopped(run.runId, "pull request", "GitHub refused.")).toBe(
+            "asked",
+          );
+          const held = engine.status(run.runId);
+          expect(held).toMatchObject({
+            status: "paused",
+            decision: {
+              text: 'After the build, the step "pull request" stopped: GitHub refused. The coordinator says: GitHub needs a new sign-in. Answer or resume to take this step again, or stop the workflow.',
+            },
+          });
+          // Asked again while it waits, it still waits with the same question.
+          expect(await engine.deliveryStopped(run.runId, "pull request", "GitHub refused.")).toBe(
+            "asked",
+          );
+          expect(engine.status(run.runId).decision?.id).toBe(held.decision?.id);
+          // The answer ends the wait: the run is complete again, and the step is the Factory's.
+          const answered = engine.answer(run.runId, held.decision?.id ?? "", "Signed in again.");
+          expect(answered.status).toBe("completed");
+          expect(answered.decision).toBeUndefined();
+          expect(answered.result).toBeDefined();
+        });
+
+        it("works on tasks added to a completed run in the same checkout, and completes again", async () => {
+          const cwds: string[] = [];
+          const { agents } = team({}, ({ prompt, spec }) => {
+            if (worker(prompt)) cwds.push(spec.cwd);
+          });
+          engine = coordinated(agents);
+          const first = staged("extended", [task("T1", 1, "Lane A")]);
+          const run = await engine.start(first);
+          await expect(async () =>
+            engine?.extend(run.runId, [task("R1", 1, "Lane A")]),
+          ).rejects.toThrow("Only a completed workflow can be given more tasks.");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const extended = engine.extend(run.runId, [task("R1", 1, "Lane A")]);
+          expect(extended).toMatchObject({ status: "running", planRevision: 1 });
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(engine.status(run.runId).tasks).toMatchObject([
+            { id: "T1", stage: 1, state: "accepted" },
+            { id: "R1", stage: 2, state: "accepted" },
+          ]);
+          expect(engine.status(run.runId).accepted).toHaveLength(2);
+          expect(cwds).toHaveLength(2);
+          // The key the run was started with still finds it.
+          expect((await engine.start(first)).runId).toBe(run.runId);
+          expect(kindsOf(run.runId)).toContain("plan_extended");
+        });
+
         it("asks the person when the coordinator will not allow more retries, with its reason", async () => {
           const { agents } = team(
             {
@@ -2748,6 +2833,64 @@ describe("WorkflowEngine", () => {
         "Keep going.",
         "Resumed.",
       ]);
+    });
+
+    it("takes a stopped delivery step again once by its own rule, then asks the person; a resume or a stop ends the wait", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Implement"))
+          return emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
+        accept(emit);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const start = (key: string, extra: object = {}) =>
+        engine?.start({
+          repository: repo,
+          provider: "claude",
+          confirmed: true,
+          idempotencyKey: key,
+          tasks: [{ name: "Build", instructions: "I", verify: "V" }],
+          ...extra,
+        });
+      const run = await start("delivery-own-rule");
+      if (!run) throw new Error("not started");
+      await expect(engine.deliveryStopped(run.runId, "push", "No network.")).rejects.toThrow(
+        "The workflow has not completed.",
+      );
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.deliveryReport(run.runId, "push", "Pushing.").delivery).toMatchObject([
+        { stage: "push", note: "Pushing." },
+      ]);
+      engine.deliveryReport(run.runId, "push", "Pushed.");
+      expect(engine.deliveryReport(run.runId, "review", "Waiting.").delivery).toMatchObject([
+        { stage: "push", note: "Pushed." },
+        { stage: "review", note: "Waiting." },
+      ]);
+      expect(await engine.deliveryStopped(run.runId, "push", "No network.")).toBe("continue");
+      expect(await engine.deliveryStopped(run.runId, "push", "No network.")).toBe("asked");
+      expect(engine.status(run.runId)).toMatchObject({
+        status: "paused",
+        decision: {
+          text: 'After the build, the step "push" stopped: No network. Answer or resume to take this step again, or stop the workflow.',
+        },
+      });
+      expect(engine.resume(run.runId).status).toBe("completed");
+      // Another step has its own count.
+      expect(await engine.deliveryStopped(run.runId, "merge", "Refused.")).toBe("continue");
+      expect(await engine.deliveryStopped(run.runId, "merge", "Refused.")).toBe("asked");
+      expect((await engine.cancel(run.runId)).status).toBe("cancelled");
+      expect(engine.status(run.runId).decision).toBeUndefined();
+
+      // Told to ask at limits, the run decides nothing itself.
+      const asking = await start("delivery-ask", { askAtLimits: true });
+      if (!asking) throw new Error("not started");
+      await until(() => expect(engine?.status(asking.runId).status).toBe("completed"));
+      expect(await engine.deliveryStopped(asking.runId, "push", "No network.")).toBe("asked");
+      const events = await engine.events(run.runId, 0);
+      expect(events.filter((e) => e.kind === "limit_raised").map((e) => e.detail)).toMatchObject([
+        { limit: "delivery", stage: "push", by: "supervisor" },
+        { limit: "delivery", stage: "merge", by: "supervisor" },
+      ]);
+      expect(events.filter((e) => e.kind === "delivery")).toHaveLength(3);
     });
 
     it("allows more time once by its own rule without stopping the work, then asks the person", async () => {

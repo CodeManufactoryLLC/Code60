@@ -9,6 +9,7 @@ import {
 import {
   type WorkflowTaskDraft,
   type WorkflowTaskEdit,
+  workflowDeliveryRows,
   workflowLimitRows,
   workflowTaskChecks,
   workflowTaskEditTitle,
@@ -309,5 +310,23 @@ describe("workflowLimitRows", () => {
     ]);
     expect(workflowLimitRows({}, [])).toEqual([]);
     expect(workflowLimitRows(undefined, [])).toEqual([]);
+  });
+});
+
+describe("workflowDeliveryRows", () => {
+  it("lists each step taken with the finished work, in order, with its latest note", () => {
+    expect(
+      workflowDeliveryRows({
+        delivery: [
+          { stage: "push and pull request", note: "Pushed code60/factory-7.", at: "t1" },
+          { stage: "review", note: "The reviewer approved commit abc1234.", at: "t2" },
+        ],
+      }),
+    ).toEqual([
+      { label: "After the build 1: push and pull request", value: "Pushed code60/factory-7." },
+      { label: "After the build 2: review", value: "The reviewer approved commit abc1234." },
+    ]);
+    expect(workflowDeliveryRows({})).toEqual([]);
+    expect(workflowDeliveryRows(undefined)).toEqual([]);
   });
 });

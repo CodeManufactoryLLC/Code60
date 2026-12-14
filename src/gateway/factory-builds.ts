@@ -54,6 +54,9 @@ export function factoryBuilds(
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
     | "removeScheduled"
+    | "extendScheduled"
+    | "reportScheduled"
+    | "stoppedScheduled"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
@@ -179,6 +182,20 @@ export function factoryBuilds(
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
     },
+    repair: async ({ workflowId, tasks }) => {
+      try {
+        await workflows.extendScheduled(workflowId, tasks);
+      } catch (error) {
+        if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        throw error;
+      }
+      return "started";
+    },
+    report: async (workflowId, stage, note) => {
+      await workflows.reportScheduled(workflowId, stage, note).catch(() => {});
+    },
+    stopped: (workflowId, stage, reason) =>
+      workflows.stoppedScheduled(workflowId, stage, reason).catch(() => "unavailable" as const),
   };
 }
 

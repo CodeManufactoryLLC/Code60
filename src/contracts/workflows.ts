@@ -194,6 +194,14 @@ export const workflowSnapshotSchema = z.object({
     )
     .max(101)
     .optional(),
+  /**
+   * What was done with the run's finished work after its tasks (push, pull request, review,
+   * merge), oldest first, one line per step. Absent for a run nothing was delivered from.
+   */
+  delivery: z
+    .array(z.object({ stage: text, note: text, at: text }))
+    .max(50)
+    .optional(),
   accepted: z
     .array(
       z.object({

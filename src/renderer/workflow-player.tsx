@@ -25,6 +25,7 @@ import {
   workflowTime,
 } from "./workflow-activity.js";
 import {
+  workflowDeliveryRows,
   workflowLimitRows,
   workflowOpenDecisions,
   workflowTaskIsCurrent,
@@ -644,7 +645,10 @@ export function WorkflowPlayer({
           <dd>{record.definition.autoApprove ? "Automatic" : "Ask"}</dd>
           <dt>When a limit is reached</dt>
           <dd>{record.definition.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
-          {workflowLimitRows(snapshot, record.definition.tasks).map((row) => (
+          {[
+            ...workflowLimitRows(snapshot, record.definition.tasks),
+            ...workflowDeliveryRows(snapshot),
+          ].map((row) => (
             <div key={row.label} className="workflow-review-value">
               <dt>{row.label}</dt>
               <dd>{row.value}</dd>
