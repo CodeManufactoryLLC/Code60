@@ -32,13 +32,14 @@ export const LINE_PLACES: Readonly<Record<ProjectTaskStatus, { column: number; r
 /**
  * One arrow of the flowchart. `down` joins two stages of the pipeline, `across` leads from a stage
  * to the middle of Needs attention beside it, turning in the gap between them when they are not
- * level, `out` leaves a stage to the right and turns down into a stage of
- * another column, and `back` leaves a stage downward and turns left into a stage of the pipeline.
+ * level, `left` does the same from a stage to the middle of the stage on its left, `out` leaves a
+ * stage to the right and turns down into a stage of another column, and `back` leaves a stage
+ * downward and turns left into a stage of the pipeline.
  */
 export interface LineEdge {
   from: ProjectTaskStatus;
   to: ProjectTaskStatus;
-  kind: "down" | "across" | "out" | "back";
+  kind: "down" | "across" | "left" | "out" | "back";
 }
 
 const PIPELINE: readonly ProjectTaskStatus[] = [
@@ -60,7 +61,9 @@ export const LINE_EDGES: readonly LineEdge[] = [
   { from: "factory-review", to: "factory-attention", kind: "across" },
   { from: "factory-deploying", to: "factory-attention", kind: "across" },
   { from: "ready", to: "running", kind: "out" },
+  // A run by hand lands in Done, or in Needs attention when it fails or is cancelled.
   { from: "running", to: "done", kind: "back" },
+  { from: "running", to: "factory-attention", kind: "left" },
 ];
 
 /** A card's box, relative to the flowchart. */
@@ -85,6 +88,12 @@ export function lineEdgePath(kind: LineEdge["kind"], from: LineBox, to: LineBox)
       if (toY === fromY) return `M${from.right} ${fromY} L${to.left} ${toY}`;
       const turn = middle(from.right, to.left);
       return `M${from.right} ${fromY} L${turn} ${fromY} L${turn} ${toY} L${to.left} ${toY}`;
+    }
+    case "left": {
+      const toY = middle(to.top, to.bottom);
+      if (toY === fromY) return `M${from.left} ${fromY} L${to.right} ${toY}`;
+      const turn = middle(to.right, from.left);
+      return `M${from.left} ${fromY} L${turn} ${fromY} L${turn} ${toY} L${to.right} ${toY}`;
     }
     case "out": {
       const toX = middle(to.left, to.right);
