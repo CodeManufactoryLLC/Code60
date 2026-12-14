@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { pageCommandId } from "./command-registry.js";
 import {
   isSettingsSection,
   openedPage,
+  pageCommands,
   pageOfTab,
   pages,
   renderedPages,
@@ -95,6 +97,38 @@ describe("page redirects", () => {
   it("keeps the former Contributor Tools and Experiments hubs under the Settings row", () => {
     for (const id of ["advanced", "experiments", "contributor-tools", "settings"] as const)
       expect(sidebarRowOf(id)).toBe("settings");
+  });
+
+  // Phase 7 retired these pages: no view, row or command of their own is left, but alerts, saved
+  // destinations, history and keymaps may still name them.
+  it.each(
+    databases.flatMap((database) =>
+      (
+        [
+          ["apps", "settings"],
+          ["advanced", "settings"],
+          ["experiments", "settings"],
+          ["contributor-tools", "settings"],
+          ["assistants", "chat"],
+        ] as const
+      ).map(([id, page]) => [id, page, database] as const),
+    ),
+  )("opens the retired %s page on %s (database %s)", (id, page, database) => {
+    expect(rendered.has(id)).toBe(false);
+    expect(resolvePage(id)).toBe(page);
+    const tabs = openedTabs(updateTabs(initialTabs, { type: "open", id }), database);
+    expect(tabs.active).toBe(page);
+    expect(tabs.open).not.toContain(id);
+    // The page that took it over reads the asked id: Chats opens its assistants.
+    expect(shownPage(tabs)).toBe(id);
+    expect(sidebarRowOf(page)).toBe(page);
+    const rows: string[] = [...primaryItems, ...Object.values(hubPages).flat()];
+    expect(rows).not.toContain(id);
+    expect(pageCommands("chat", database, () => {}).map((command) => command.id)).not.toContain(
+      pageCommandId(id),
+    );
+    // Choosing another page leaves it.
+    expect(shownPage(updateTabs(tabs, { type: "select", id: page }))).toBe(page);
   });
 
   it("gives every sidebar row and hub destination a page or settings section, each once", () => {

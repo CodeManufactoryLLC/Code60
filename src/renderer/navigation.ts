@@ -1,5 +1,4 @@
 import {
-  type Group,
   type ParentPageId,
   type PluginId,
   pages,
@@ -51,9 +50,19 @@ export function pageOfTab(page: PageId, tab: string): PageId | undefined {
 /**
  * Pages another page took over. Their ids still open, on the page that took them over, which
  * reads the asked id from `PageTabs.requested`: Files opens Chats with the File Explorer, and
- * Custom Assistants opens Chats on its assistants.
+ * Custom Assistants and the Assistants page open Chats on its assistants. The Apps, Advanced,
+ * Experiments and Contributor Tools pages listed destinations the Settings page lists now, so
+ * they open Settings on that list.
  */
-const retiredPages = { files: "chat", "custom-agents": "chat" } as const;
+const retiredPages = {
+  files: "chat",
+  "custom-agents": "chat",
+  assistants: "chat",
+  apps: "settings",
+  advanced: "settings",
+  experiments: "settings",
+  "contributor-tools": "settings",
+} as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
 export type RenderedPageId = Exclude<PageId, RetiredPageId | TabPageId>;
@@ -72,36 +81,15 @@ export const settingsLabels = Object.fromEntries(
 export const settingsIcons = Object.fromEntries(
   settingsSections.map((section) => [section.id, section.icon]),
 ) as Record<SettingsSectionId, NavigationIconName>;
-/** Stable section IDs remain adapters; parent metadata owns their visible location. */
-export const settingsParents = Object.fromEntries(
-  settingsSections.map((section) => [section.id, section.parent]),
-) as Record<SettingsSectionId, "apps" | "settings">;
-export const groups = {
-  tables: { label: pageDefinitions.tables.label, icon: "app-database" },
-  advanced: { label: pageDefinitions.advanced.label, icon: "app-analyze" },
-  experiments: { label: pageDefinitions.experiments.label, icon: "app-chemical" },
-} as const;
 export function isSettingsSection(id: string): id is SettingsSectionId {
   return settingsSectionIds.some((section) => section === id);
-}
-export function pagesInGroup(group: Group): PageId[] {
-  return [...pages]
-    .filter((page) => page.group === group)
-    .sort((a, b) => a.order - b.order)
-    .map((page) => page.id);
-}
-export function pageGroup(id: PageId | SettingsSectionId) {
-  if (isSettingsSection(id)) return settingsParents[id];
-  if (id === "tables") return "apps";
-  if (id === "advanced" || id === "experiments") return "advanced";
-  const group = pageDefinitions[id].group;
-  return group === "experiments" ? "advanced" : group;
 }
 let switchedOff: ReadonlySet<PageId> = new Set();
 /**
  * Records which plugins are on, from each snapshot (Settings → Plugins). Pages of switched-off
- * plugins leave the sidebar, Home and Commands until they are switched on again; the pages of
- * Projects, Specs and Factory never leave, since those plugins cannot be switched off.
+ * plugins leave the sidebar, the System and Settings lists and Commands until they are switched on
+ * again; the pages of Projects, Specs and Factory never leave, since those plugins cannot be
+ * switched off.
  */
 export function showPlugins(states: Partial<Record<PluginId, boolean>> | undefined): void {
   switchedOff = new Set(

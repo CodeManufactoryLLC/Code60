@@ -1,58 +1,54 @@
 import { describe, expect, it, vi } from "vitest";
 import { pageCommandId } from "./command-registry.js";
 import {
-  groups,
   pageAvailable,
   pageCommands,
   pageDefinitions,
-  pageGroup,
   pageHidden,
   pageOfTab,
   pages,
-  pagesInGroup,
   renderedPages,
   resolvePage,
   settingsIcons,
-  settingsParents,
-  settingsSectionIds,
   showPlugins,
   startPage,
   tabOfPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
+const retired = ["assistants", "apps", "advanced", "experiments", "contributor-tools"] as const;
+const tables = staticChildren("tables", null).map(({ id }) => id as keyof typeof pageDefinitions);
+
 describe("navigation registry", () => {
-  it("uses the supplied artwork for Memory, Providers and Experiments", () => {
+  it("uses the supplied artwork for Memory, Providers and the experiments", () => {
     expect(settingsIcons.memory).toBe("app-bookshelf");
     expect(pageDefinitions.providers.icon).toBe("app-helmet");
-    expect(groups.experiments.icon).toBe("app-chemical");
     expect(pageDefinitions["episodic-memory"].icon).toBe("brain");
     expect(pageDefinitions.rag.icon).toBe("flask");
   });
-  it("uses the supplied artwork for Search, tables, Table defaults and Contributor Tools", () => {
+  it("uses the supplied artwork for Search, tables and Table defaults", () => {
     expect(pageDefinitions.search.icon).toBe("app-search");
-    for (const id of pagesInGroup("tables")) expect(pageDefinitions[id].icon).toBe("app-table");
+    expect(tables.length).toBeGreaterThan(0);
+    for (const id of tables) expect(pageDefinitions[id].icon).toBe("app-table");
     expect(settingsIcons["table-defaults"]).toBe("app-table");
-    expect(pageDefinitions["contributor-tools"].icon).toBe("app-under-construction");
   });
-  it("alphabetizes Settings destinations, including the Advanced group", () => {
-    expect(staticChildren("settings", "/db").map(({ target }) => target.id)).toEqual([
-      "about",
-      "advanced",
-      "auto-approve",
-      "keyboard-shortcuts",
-      "notifications",
-      "plugins",
-      "rules",
-      "table-defaults",
-      "text",
-    ]);
+  it("lists no retired page under a parent page, and no Settings section at all", () => {
+    expect(staticChildren("settings", "/db")).toEqual([]);
+    const listed = (["apps", "settings", "advanced", "experiments", "assistants"] as const).flatMap(
+      (parent) => staticChildren(parent, "/db").map(({ id }) => id),
+    );
+    // Clone Code60, Remote Access and the experiments keep their pages under the retired hubs.
+    expect(listed).toContain("episodic-memory");
+    for (const id of retired) expect(listed).not.toContain(id);
   });
   it("defines every static destination once and routes aliases to rendered pages", () => {
     expect(new Set(pages.map((page) => page.id)).size).toBe(pages.length);
     expect(renderedPages.map((page) => page.id)).toEqual(
       pages
-        .filter((page) => !["files", "custom-agents", "workflows", "automations"].includes(page.id))
+        .filter(
+          (page) =>
+            !["files", "custom-agents", "workflows", "automations", ...retired].includes(page.id),
+        )
         .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
@@ -66,48 +62,20 @@ describe("navigation registry", () => {
     expect([tabOfPage("factory"), tabOfPage(undefined)]).toEqual([undefined, undefined]);
     expect(pageOfTab("factory", "schedules")).toBe("automations");
     expect(pageOfTab("factory", "line")).toBeUndefined();
-    for (const section of settingsSectionIds)
-      expect(pageGroup(section)).toBe(settingsParents[section]);
-    expect(pageGroup("episodic-memory")).toBe("advanced");
-    expect(pageGroup("rag")).toBe("advanced");
-    expect(pagesInGroup("experiments")).toEqual(["episodic-memory", "rag"]);
+    // The retired hubs open Settings, and Assistants opens Chats, at its assistants.
+    expect(retired.map(resolvePage)).toEqual([
+      "chat",
+      "settings",
+      "settings",
+      "settings",
+      "settings",
+    ]);
   });
-  it("keeps tables alphabetical and primary navigation in its documented order", () => {
-    const labels = pagesInGroup("tables").map((id) => pageDefinitions[id].label);
+  it("keeps tables alphabetical and the pages' documented labels", () => {
+    const labels = tables.map((id) => pageDefinitions[id].label);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
-    expect(pagesInGroup("apps")).toEqual([
-      "automations",
-      "commands",
-      "prompts",
-      "system-manager",
-      "health-check",
-      "heartbeat",
-      "debugger",
-      "workflows",
-      "usage",
-      "mcp-servers",
-      "vector-search",
-      "github",
-      "openspec",
-      "specs",
-      "factory",
-    ]);
-    expect(pagesInGroup("primary")).toEqual([
-      "home",
-      "inbox",
-      "assistants",
-      "custom-agents",
-      "providers",
-      "apps",
-      "search",
-      "projects",
-      "system",
-    ]);
-    expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");
-    expect(pageGroup("system-manager")).toBe("apps");
     expect(pageDefinitions["system-manager"].label).toBe("Services");
-    expect(pageGroup("health-check")).toBe("apps");
     expect(pageDefinitions["health-check"].label).toBe("Health Check");
   });
   it("uses the same availability for palette and sidebar, including database-free Logs", () => {
@@ -136,7 +104,6 @@ describe("navigation registry", () => {
     expect(pageAvailable("vector-search", null)).toBe(true);
     expect(pageAvailable("memories", null)).toBe(true);
     expect(pageAvailable("settings", null)).toBe(true);
-    expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
   });
   it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
@@ -153,6 +120,9 @@ describe("navigation registry", () => {
     ]);
     // Custom Assistants has no row, but its command still opens Chats at its assistants.
     expect(labels).toContain("Custom Assistants");
+    // The retired pages have no commands: each only opens the page that took it over.
+    for (const id of retired)
+      expect(commands.map((command) => command.id)).not.toContain(pageCommandId(id));
     const rest = labels.slice(6);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;

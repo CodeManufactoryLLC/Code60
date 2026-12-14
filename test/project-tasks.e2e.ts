@@ -5,10 +5,10 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   createDatabase,
   onboard,
-  openApps,
   openNavigation,
   openProject,
   openSettingsPage,
+  openSystemPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -154,8 +154,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await taskMenu(page, "Write the docs", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
     await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toHaveCount(0);
-    await openApps(page);
-    await page.getByRole("button", { name: "Open Specs", exact: true }).click();
+    await openSystemPage(page, "Specs");
     await expect(specsPage(page).getByRole("region", { name: "Write the docs" })).toHaveCount(0);
     await expect(specsPage(page).locator("#specs-picker")).toHaveCount(0);
   } finally {
@@ -189,8 +188,8 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);
     const openFactoryPage = async () => {
-      await openApps(page);
-      await page.getByRole("button", { name: "Open Factory", exact: true }).click();
+      const nav = await openNavigation(page);
+      await nav.getByRole("tab", { name: "Factory", exact: true }).click();
       return page.getByRole("main", { name: "Factory", exact: true });
     };
     let main = await openFactoryPage();
@@ -341,8 +340,7 @@ test("browser: OpenSpec lists every project's changes under its name", async ({ 
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "spec-one");
     await openProject(page, fixture.directory, "spec-two");
-    await openApps(page);
-    await page.getByRole("button", { name: "Open OpenSpec", exact: true }).click();
+    await openSystemPage(page, "OpenSpec");
 
     const list = page.getByRole("navigation", { name: "Changes", exact: true });
     // Projects keep the order the database lists them in, the newest first.
@@ -391,8 +389,7 @@ test("browser: Worktrees lists every loaded project's worktrees in one table", a
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "tree-one");
     await openProject(page, fixture.directory, "tree-two");
-    await openApps(page);
-    await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+    await openSystemPage(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Worktrees", exact: true }).click();
 
     const panel = page.getByRole("main", { name: "Worktrees", exact: true });
@@ -434,8 +431,7 @@ test("browser: Events and Messages filter every known project's history", async 
     await openProject(page, fixture.directory, "history-one");
     await openProject(page, fixture.directory, "history-two");
     for (const name of ["Events", "Messages"]) {
-      await openApps(page);
-      await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+      await openSystemPage(page, "Data Viewer");
       await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
       const filter = page
         .getByRole("tabpanel", { name, exact: true })
@@ -474,8 +470,7 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "poll-one");
     await openProject(page, fixture.directory, "poll-two");
-    await openApps(page);
-    await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
+    await openSystemPage(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Polling", exact: true }).click();
 
     const table = page

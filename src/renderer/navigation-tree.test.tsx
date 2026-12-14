@@ -54,28 +54,6 @@ describe("navigation tree", () => {
     ).toBeUndefined();
   });
   it("resolves only immediate children in alphabetical order with real destinations", () => {
-    expect(staticChildren("apps", null).map(({ id }) => id)).toEqual([
-      "appearance",
-      "polling-settings",
-      "vector-search",
-      "commands",
-      "tables",
-      "debugger",
-      "factory",
-      "github",
-      "health-check",
-      "heartbeat",
-      "mcp-servers",
-      "memory",
-      "openspec",
-      "automations",
-      "system-manager",
-      "specs",
-      "prompts",
-      "updates",
-      "usage",
-      "workflows",
-    ]);
     expect(staticChildren("tables", null).map(({ id }) => id)).toEqual([
       "configurations",
       "events",
@@ -86,27 +64,13 @@ describe("navigation tree", () => {
       "sessions",
       "worktrees",
     ]);
-    expect(staticChildren("advanced", null).map(({ id }) => id)).toEqual([
-      "clone-code60",
-      "container-preview",
-      "contributor-tools",
-      "decision-model",
-      "experiments",
-      "mission-control",
-      "web-server",
-      "token-vision",
-    ]);
     expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
       "episodic-memory",
       "rag",
     ]);
-    expect(staticChildren("apps", null).find(({ id }) => id === "appearance")?.target).toEqual({
-      kind: "settings",
-      id: "appearance",
-    });
-    expect(staticChildren("apps", null).find(({ id }) => id === "tables")?.target).toEqual({
+    expect(staticChildren("tables", null).find(({ id }) => id === "logs")?.target).toEqual({
       kind: "page",
-      id: "tables",
+      id: "logs",
     });
   });
   it("keeps parent homes and independent leaves available, gating only dependent leaves", () => {
@@ -116,6 +80,8 @@ describe("navigation tree", () => {
         .map(({ id }) => id),
     ).toEqual(["logs", "memories"]);
     expect(staticChildren("advanced", null).every(({ available }) => available)).toBe(true);
+    // The retired hubs are no one's children.
+    expect(staticChildren("advanced", null).map(({ id }) => id)).not.toContain("experiments");
     expect(
       staticChildren("experiments", null).every(
         ({ available, reason }) => !available && reason === "Connect to a database first",
@@ -183,7 +149,7 @@ describe("navigation tree", () => {
   });
   it("locates sidebar destinations", () => {
     expect(sidebarPageElementId("chat")).toBe("tab-chat");
-    expect(sidebarPageElementId("advanced")).toBe("advanced-toggle");
+    expect(sidebarPageElementId("system")).toBe("tab-system");
     expect(sidebarPageElementId("logs")).toBe("tab-logs");
   });
   it("retains direct project conversations and owned workers", () => {

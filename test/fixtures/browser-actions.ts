@@ -40,24 +40,18 @@ export async function openNavigation(page: Page) {
 
 /**
  * Opens Home through the Code60 wordmark. Home has no sidebar row, and once a database is
- * connected it opens the Factory instead, so reach Apps with `openApps` then.
+ * connected it opens the Factory instead.
  */
 export async function openHome(page: Page) {
   await page.getByRole("link", { name: "Code60", exact: true }).click();
 }
 
 /** Opens a page from Commands, which lists every page, including those without a sidebar row. */
-async function openPageFromCommands(page: Page, label: string) {
+export async function openPageFromCommands(page: Page, label: string) {
   // An open overlay navigation would cover the page that opens.
   const toggle = page.locator("#navigation-menu-button");
   if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
   await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
-}
-
-/** Opens the Apps index, which Home links to, from Commands. */
-export async function openApps(page: Page) {
-  await openPageFromCommands(page, "Apps");
-  await expect(page.locator("#panel-apps")).toBeVisible();
 }
 
 /** Opens the Factory from its sidebar row, on one of its tabs. */

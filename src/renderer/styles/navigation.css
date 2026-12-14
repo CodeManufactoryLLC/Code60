@@ -481,13 +481,6 @@
   grid-column: 1 / -1;
 }
 
-.contributor-tools {
-  display: flex;
-  flex-direction: column;
-  gap: var(--page-header-gap);
-  padding: 0 16px 20px;
-}
-
 .sidebar-settings-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

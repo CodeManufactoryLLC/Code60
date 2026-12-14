@@ -22,9 +22,10 @@ describe("page icons", () => {
     expect(hubOf("factory")).toBeUndefined();
   });
   it("gives hub-only pages a fitting icon and falls back to a document", () => {
-    expect(pageIcon("apps")).toBe("grid");
     expect(pageIcon("sessions")).toBe("database");
     expect(pageIcon("settings")).toBe("settings");
-    expect(pageIcon("assistants")).toBe("ai-agent");
+    expect(pageIcon("custom-agents")).toBe("ai-agent");
+    // A retired page has no command or card, so nothing shows its icon.
+    expect(pageIcon("apps")).toBe("document");
   });
 });

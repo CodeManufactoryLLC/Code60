@@ -20,8 +20,9 @@ type PrimaryItem = (typeof primaryItems)[number];
 
 /**
  * The destinations a hub page lists instead of the sidebar, each alphanumeric by visible label
- * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Knowledge;
- * Settings gathers its own sections with Integrations, Prompts, Contributor Tools and Experiments.
+ * (UX-1.2.3). System gathers the pages that show and maintain Code60 itself, with Memory, Specs and
+ * OpenSpec; Settings gathers its own sections with the connections (GitHub, MCP Servers,
+ * Providers), Commands, System Prompts, and the contributor and experimental pages.
  */
 export const hubPages = {
   system: [
@@ -89,12 +90,7 @@ const hubIcons: Partial<Record<PageId, IconName>> = {
   "custom-agents": "ai-agent",
   workflows: "flow",
   automations: "flow",
-  assistants: "ai-agent",
-  apps: "grid",
   files: "folder",
-  advanced: "development",
-  "contributor-tools": "development",
-  experiments: "chemistry",
   sessions: "database",
   configurations: "database",
   memories: "database",

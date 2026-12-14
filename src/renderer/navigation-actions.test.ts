@@ -82,6 +82,13 @@ describe("shared navigation actions", () => {
     await actions.open({ kind: "settings", id: "updates" });
     expect(context.onSection).toHaveBeenLastCalledWith("updates");
     expect(context.onPage).toHaveBeenLastCalledWith("settings");
+    // A retired hub that Settings took over opens Settings on its list too.
+    await actions.open({ kind: "page", id: "advanced" });
+    expect(context.onSection).toHaveBeenLastCalledWith(null);
+    expect(context.onPage).toHaveBeenLastCalledWith("advanced");
+    await actions.open({ kind: "settings", id: "updates" });
+    await actions.open({ kind: "page", id: "usage" });
+    expect(context.onSection).toHaveBeenLastCalledWith("updates");
     expect(context.api.projectAction).toHaveBeenCalledTimes(2);
   });
 

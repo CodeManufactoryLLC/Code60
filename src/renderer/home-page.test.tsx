@@ -5,7 +5,7 @@ import { NavigationHomePage } from "./navigation-home-page.js";
 
 type Card = { id: string; label: string; available: boolean; action(): void };
 type HomeView = {
-  page: "home" | "assistants";
+  page: "home";
   cards: Card[];
   error?: string;
   onOpen(card: Card): void;
@@ -23,38 +23,7 @@ vi.mock("./navigation-home-page.js", async (importOriginal) => {
 });
 
 describe("Home destinations", () => {
-  it.each([false, true])(
-    "shows two Assistants cards without a database (Relay %s)",
-    (available) => {
-      const onOpenPage = vi.fn();
-      const onOpenRelay = vi.fn(async () => {});
-      const html = renderToStaticMarkup(
-        <HomePage
-          page="assistants"
-          database={null}
-          relayAvailable={available}
-          onOpenRelay={onOpenRelay}
-          onOpenPage={onOpenPage}
-        />,
-      );
-      expect([...html.matchAll(/aria-label="Open ([^"]+)"/g)].map((match) => match[1])).toEqual([
-        "Relay",
-        "Custom Assistants",
-      ]);
-      expect(html).not.toContain("Welcome to Code60");
-      expect(onOpenRelay).not.toHaveBeenCalled();
-      expect(onOpenPage).not.toHaveBeenCalled();
-      const view = forwarded.view;
-      const relay = view?.cards[0];
-      const custom = view?.cards[1];
-      if (!view || !relay || !custom) throw new Error("Missing Assistants cards");
-      expect(relay.available).toBe(available);
-      expect(custom.available).toBe(true);
-      view.onOpen(custom);
-      expect(onOpenPage).toHaveBeenCalledExactlyOnceWith("custom-agents");
-    },
-  );
-  it.each(["apps", "settings"] as const)(
+  it.each(["system", "settings"] as const)(
     "does not add Home's welcome to the %s navigation home",
     (page) => {
       const html = renderToStaticMarkup(
@@ -71,7 +40,7 @@ describe("Home destinations", () => {
     ["/database.sqlite", false],
     ["/database.sqlite", true],
   ] as const)(
-    "shows six ordered cards including Open Project with independent gating (%s, Relay %s)",
+    "shows five ordered cards including Open Project with independent gating (%s, Relay %s)",
     (database, relayAvailable) => {
       const onOpenProject = vi.fn();
       const html = renderToStaticMarkup(
@@ -88,10 +57,9 @@ describe("Home destinations", () => {
         "Custom Assistants",
         "Search",
         "Open Project",
-        "Apps",
         "Sessions",
       ]);
-      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(6);
+      expect(html.match(/class="navigation-list-row"/g)).toHaveLength(5);
       expect(html).not.toContain("Welcome to Code60");
       expect(html).toContain('id="home-title" class="content-page-title"');
       expect(html).not.toContain("home-card-description");
@@ -100,7 +68,6 @@ describe("Home destinations", () => {
         ["custom-agents", "app-custom-agents", true],
         ["search", "app-search", Boolean(database)],
         ["projects", "app-folder", Boolean(database)],
-        ["apps", "app-apps", true],
         ["sessions", "app-table", Boolean(database)],
       ] as const) {
         const card = html.match(
@@ -120,7 +87,7 @@ describe("Home destinations", () => {
       }
       expect(
         forwarded.view?.cards.map((card) => (card as Card & { carbonIcon?: string }).carbonIcon),
-      ).toEqual(["chat", "ai-agent", "search", "folder", "grid", "database"]);
+      ).toEqual(["chat", "ai-agent", "search", "folder", "database"]);
       const projectsCard = forwarded.view?.cards.find((card) => card.id === "projects");
       expect(projectsCard?.available).toBe(Boolean(database));
       if (projectsCard) forwarded.view?.onOpen(projectsCard);
@@ -173,7 +140,6 @@ describe("Home destinations", () => {
     expect(onOpenPage.mock.calls.map(([id]) => id)).toEqual([
       "custom-agents",
       "search",
-      "apps",
       "sessions",
     ]);
     expect(onOpenProject).toHaveBeenCalledOnce();

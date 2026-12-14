@@ -942,7 +942,7 @@
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section,.workflow-content {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
-    .prompt-editor-body, .rag-page, .decision-model-page, .web-server-page, .container-preview-page, .contributor-tools {
+    .prompt-editor-body, .rag-page, .decision-model-page, .web-server-page, .container-preview-page {
       padding: 0 0 space.$spacing-07;
     }
     .home-content { scrollbar-gutter: stable; }
@@ -1476,15 +1476,6 @@
       @include type.type-style('heading-compact-02');
       font-family: inherit;
     }
-    .cds--side-nav__submenu {
-      @include type.type-style('heading-compact-02');
-      font-family: inherit;
-      color: var(--cds-text-primary);
-    }
-    .cds--side-nav__submenu[aria-expanded='false'] + ul { display: none; }
-    .cds--side-nav__submenu[aria-expanded='true'] + ul { max-block-size: none; }
-    .product-nav-destinations { list-style: none; }
-    .product-nav-destinations .page-tab .cds--btn { padding-inline-start: 3.875rem; }
     .page-tab-label { text-box: normal; }
     .cds--side-nav__items { padding: 0; }
     .page-tabs {display:block;}
@@ -1492,8 +1483,6 @@
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
     .navigation-icon {display:none;}
     .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.375rem;}
-    .cds--side-nav__submenu > .cds--side-nav__icon:first-child {flex:0 0 auto; inline-size:1rem; min-inline-size:1rem; block-size:1rem; margin:0 .5rem 0 0;}
-    .cds--side-nav__submenu .page-tab-icon {margin-inline-end:0;}
     :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);border-inline-start:3px solid var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
   .product-workspace-actions {display:grid;gap:1.5rem;}

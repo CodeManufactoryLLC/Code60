@@ -358,17 +358,16 @@ export function App({
   );
 
   useLayoutEffect(() => {
-    // Reveal nested sidebar ancestors before focus, without waiting for another frame.
+    // Focus the shown page's sidebar row, or its panel, without waiting for another frame.
     // Leave focus free on the Chat tab so the active composer can receive it directly.
     if (splash || tabs.active === "chat") return;
+    // A Settings section, like any destination without a sidebar row, focuses its page.
     const id =
-      tabs.active === "settings" && settingsSection !== null
-        ? `tab-settings-${settingsSection}`
-        : sidebarPageElementId(shown);
+      settingsSection !== null && tabs.active === "settings" ? "" : sidebarPageElementId(shown);
     return focusNavigation(
       shown === "automations"
         ? "jobs-page-heading"
-        : document.getElementById(id)
+        : id && document.getElementById(id)
           ? id
           : `panel-${tabs.active}`,
     );

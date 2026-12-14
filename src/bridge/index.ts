@@ -53,7 +53,6 @@ export {
   emptyUserKeymap,
   formatChord,
   formatKeys,
-  type Group,
   isAllowedBrowserTool,
   isCodebaseSearchTool,
   isKnowledgeRelativePath,
