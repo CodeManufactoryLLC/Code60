@@ -210,6 +210,15 @@ export const pages = [
     icon: "app-apps",
   },
   {
+    id: "system",
+    initialOrder: 41,
+    label: "System",
+    group: "primary",
+    order: 4,
+    database: false,
+    icon: "app-system-manager",
+  },
+  {
     id: "chat",
     initialOrder: 2,
     label: "Chat",

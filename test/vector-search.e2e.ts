@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
-import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
+import { openSystem, pickerLabel } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
@@ -41,9 +41,9 @@ test("browser: System → Codebase Index lists indexed repos, sizes, expandable 
     await onboard(local.page);
 
     // Open System, Codebase Index without needing a database.
-    await expandNavigation(local.page, "System");
-    const systemNav = local.page.getByRole("tablist", { name: "System", exact: true });
-    await expect(systemNav.getByRole("tab")).toHaveText([
+    await openSystem(local.page);
+    const systemPage = local.page.locator("#panel-system");
+    await expect(systemPage.locator(".navigation-destination")).toHaveText([
       "Codebase Index",
       "Data Viewer",
       "Debugger",
@@ -55,7 +55,7 @@ test("browser: System → Codebase Index lists indexed repos, sizes, expandable 
       "Specs",
       "Usage",
     ]);
-    await local.page.locator("#tab-vector-search").click();
+    await systemPage.getByRole("button", { name: "Open Codebase Index", exact: true }).click();
 
     const section = local.page.locator("section.vector-search-page");
     await expect(section).toBeVisible();

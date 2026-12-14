@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expandNavigation, openNavigation } from "./fixtures/browser-actions.js";
+import { openNavigation, openSystemPage } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -46,17 +46,15 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
     await expect(terminalRegion).toContainText("CODE60_BROWSER_TERM_OK", { timeout: 15_000 });
 
     // Navigate to Services -> Terminals and verify the active session and associated project.
-    await expandNavigation(page, "System");
-    // The Services page has its own Services tab, so scope to the sidebar row.
-    const servicesRow = page
+    await openSystemPage(page, "Services");
+    // A page the System page lists selects the System row; reopen the navigation to check it.
+    const systemRow = page
       .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "Services", exact: true });
-    await servicesRow.click();
-    // Choosing a destination closes the overlay navigation; reopen it to check the selected row.
+      .getByRole("tab", { name: "System", exact: true });
     await openNavigation(page);
-    await expect(servicesRow).toHaveAttribute("aria-selected", "true");
+    await expect(systemRow).toHaveAttribute("aria-selected", "true");
     await page.locator("#navigation-menu-button").click();
-    await expect(servicesRow).toBeHidden();
+    await expect(systemRow).toBeHidden();
     const terminalsTab = page.getByRole("tab", { name: /Terminals \(1\)/ });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();

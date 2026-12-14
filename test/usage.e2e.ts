@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { expandNavigation, openChat } from "./fixtures/browser-actions.js";
+import { openChat, openSystemPage } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 test("browser: Usage page records live turns, supports hotspot drill-down, export, CLI read, and confirmed clear", async ({
@@ -29,8 +29,7 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     });
 
     // Open Manage -> Usage without needing a database (updates live via usage-changed SSE).
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-usage").click();
+    await openSystemPage(local.page, "Usage");
 
     const page = local.page.locator("section.usage-page");
     await expect(page).toBeVisible();

@@ -252,10 +252,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "page-navigation",
     "Page navigation",
     "Open pages through the sidebar, Carbon destination lists or Back and Forward.",
-    "Header menu button → navigation sidebar, or Home / Apps / Settings lists; workspace header → Back / Forward",
+    "Header menu button → navigation sidebar, or Home / Apps / System / Settings lists; workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Factory, Projects, Chats and Search are top-level navigation buttons, with Assistants under Chats. Chats opens Relay and Carbon's Chat History panel. System and Settings are expandable navigation groups. Opening a destination reveals its group. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
+    "Inbox, Factory, Projects, Chats, Search and System are top-level buttons, with Assistants under Chats. Chats opens Relay and Carbon's Chat History panel. System lists its pages. Settings is an expandable group, opened by its destinations. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -829,6 +829,7 @@ export const PAGE_CAPABILITIES = {
   prompts: "prompts",
   commands: "commands",
   settings: "settings",
+  system: "settings",
 } as const satisfies Record<(typeof pages)[number]["id"], string>;
 
 export const SETTINGS_CAPABILITIES = {

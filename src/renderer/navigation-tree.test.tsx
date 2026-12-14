@@ -1,13 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, OpenProject, OrchestrationChat } from "../bridge/index.js";
+import { showPlugins } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import {
   conversationProject,
+  hubChildren,
   isNavigationHome,
   navigationParent,
   projectConversations,
   sidebarPageElementId,
+  sidebarRowOf,
   staticChildren,
 } from "./navigation-tree.js";
 
@@ -128,9 +131,52 @@ describe("navigation tree", () => {
       "home",
       "apps",
       "settings",
+      "system",
     ] as const)
       expect(isNavigationHome(id)).toBe(true);
     expect(isNavigationHome("chat")).toBe(false);
+  });
+  it("lists System's destinations alphabetically, gating only database pages", () => {
+    const labels = [
+      "Codebase Index",
+      "Data Viewer",
+      "Debugger",
+      "Health Check",
+      "Maintenance",
+      "Memory",
+      "OpenSpec",
+      "Services",
+      "Specs",
+      "Usage",
+    ];
+    expect(hubChildren("system", "/db").map(({ label }) => label)).toEqual(labels);
+    expect(hubChildren("system", "/db").every(({ available }) => available)).toBe(true);
+    const offline = hubChildren("system", null);
+    expect(offline.filter(({ available }) => !available).map(({ id }) => id)).toEqual([
+      "openspec",
+      "specs",
+    ]);
+    expect(offline.find(({ id }) => id === "specs")?.reason).toBe("Connect to a database first");
+    expect(offline.find(({ id }) => id === "memory")?.target).toEqual({
+      kind: "settings",
+      id: "memory",
+    });
+    expect(offline.find(({ id }) => id === "usage")?.target).toEqual({ kind: "page", id: "usage" });
+    try {
+      showPlugins({ openspec: false });
+      expect(hubChildren("system", "/db").map(({ id }) => id)).not.toContain("openspec");
+    } finally {
+      showPlugins(undefined);
+    }
+  });
+  it("selects the row of the hub that lists a page, its parent, or the page itself", () => {
+    expect(sidebarRowOf("system")).toBe("system");
+    expect(sidebarRowOf("usage")).toBe("system");
+    expect(sidebarRowOf("memory")).toBe("system");
+    expect(sidebarRowOf("sessions")).toBe("system");
+    expect(sidebarRowOf("appearance")).toBe("appearance");
+    expect(sidebarRowOf("factory")).toBe("factory");
+    expect(sidebarRowOf("custom-agents")).toBe("custom-agents");
   });
   it("locates sidebar destinations", () => {
     expect(sidebarPageElementId("chat")).toBe("tab-chat");

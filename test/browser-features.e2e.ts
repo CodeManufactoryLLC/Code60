@@ -13,6 +13,7 @@ import {
   openHome,
   openNavigation,
   openNewChatModal,
+  openSystemPage,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
 import {
@@ -520,7 +521,8 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expandNavigation(page, "Settings");
     const connect = group("Settings");
     const mcp = nav.getByRole("tab", { name: "MCP Servers", exact: true });
-    await expect(group("System")).toHaveAttribute("aria-expanded", "false");
+    // System is a row that opens its page, not a group.
+    await expect(group("System")).toHaveCount(0);
     const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
     expect(
       await connect.locator(".cds--side-nav__submenu-title").evaluate(fontSize),
@@ -544,13 +546,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
     await expect(mcp).toHaveAttribute("aria-selected", "true");
     await openApps(page);
-    await openNavigation(page);
-    await group("System").press("Enter");
-    await expect(nav.getByRole("tab", { name: "Usage" })).toBeVisible();
-    await group("System").click();
-    await expect(nav.getByRole("tab", { name: "Usage" })).toBeHidden();
-    await page.locator("#navigation-menu-button").click();
-    await expect(nav).toBeHidden();
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
     await openNavigation(page);
     // Scheduled Jobs is the Factory's Schedules tab, so the Factory row is the selected one.
@@ -571,10 +566,18 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Chats",
       "Assistants",
       "Search",
+      "System",
     ]);
-    await expandNavigation(page, "System");
-    const systemNav = nav.getByRole("tablist", { name: "System", exact: true });
-    await expect(systemNav.getByRole("tab")).toHaveText([
+    await primary.getByRole("tab", { name: "System", exact: true }).click();
+    const systemPage = page.locator("#panel-system");
+    await expect(
+      page.getByRole("heading", { name: "System", level: 1, exact: true }),
+    ).toBeVisible();
+    await expectPageAlignment(
+      "#panel-system .content-page-title",
+      "#panel-system .navigation-list",
+    );
+    await expect(systemPage.locator(".navigation-destination")).toHaveText([
       "Codebase Index",
       "Data Viewer",
       "Debugger",
@@ -770,7 +773,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
           ["Updates", "settings-updates"],
         ],
       ],
-      ["System", [["Data Viewer", "tables"]]],
       ["Settings", [["Remote Access (Beta)", "web-server"]]],
     ] as const) {
       for (const [label, panelId] of destinations) {
@@ -781,8 +783,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
         await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
       }
     }
-    for (const groupName of ["System", "Settings"] as const)
-      await expandNavigation(page, groupName);
+    await openSystemPage(page, "Data Viewer");
+    await expect(page.locator("#panel-tables")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Data Viewer", exact: true })).toBeVisible();
+    await expandNavigation(page, "Settings");
     await page.setViewportSize({ width: 1600, height: 1280 });
     await page.screenshot({ path: test.info().outputPath("sidebar-groups.png") });
     await app(page, "Memory");
@@ -834,17 +838,16 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     const first = await fixture.open();
     first.page.setDefaultTimeout(10_000);
     await start(first.page, fixture.directory);
-    await expandNavigation(first.page, "System");
-    // The Services page has its own Services tab, so scope to the sidebar row.
+    await openSystemPage(first.page, "Services");
+    // A page the System page lists selects the System row.
     const appsTab = first.page
       .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "Services", exact: true });
+      .getByRole("tab", { name: "System", exact: true });
     const tabStyles = () =>
       appsTab.evaluate((element) => {
         const style = getComputedStyle(element);
         return { font: style.font, background: style.backgroundColor, border: style.borderRadius };
       });
-    await appsTab.click();
     await openNavigation(first.page);
     await first.page.mouse.move(1590, 10);
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
@@ -1109,18 +1112,14 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(content.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
     await tab(second.page, "Execution history").click();
     await expect(table.getByRole("radio")).toHaveCount(2);
-    await expandNavigation(second.page, "System");
-    await second.page
-      .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "Services", exact: true })
-      .click();
+    await openSystemPage(second.page, "Services");
     await openNavigation(second.page);
     await second.page.mouse.move(1590, 10);
     await expect
       .poll(() =>
         second.page
           .getByRole("navigation", { name: "Product navigation" })
-          .getByRole("tab", { name: "Services", exact: true })
+          .getByRole("tab", { name: "System", exact: true })
           .evaluate((element) => {
             const style = getComputedStyle(element);
             return {
@@ -2660,7 +2659,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
     // Left nav has top-level Inbox, Factory, Projects (the task page), Chats with Assistants
-    // under it, and Search rows, then System and Settings, and no projects tree node.
+    // under it, Search and System rows, then the Settings group, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
       "Inbox",
       "Factory",
@@ -2668,8 +2667,9 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       "Chats",
       "Assistants",
       "Search",
+      "System",
     ]);
-    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(2);
+    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(1);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();
     await expect(sidebar.locator("#tab-chat")).toHaveText("Chats");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };

@@ -80,6 +80,7 @@ import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
+import { SystemPage } from "./system-page.js";
 import { updateTabs, withRequested } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
@@ -430,6 +431,16 @@ export function AppPages(props: AppPagesProps) {
     ),
     apps: (
       <AppsPage
+        database={database}
+        onOpen={(id) =>
+          void navigation.open(
+            isSettingsSection(id) ? { kind: "settings", id } : { kind: "page", id },
+          )
+        }
+      />
+    ),
+    system: (
+      <SystemPage
         database={database}
         onOpen={(id) =>
           void navigation.open(

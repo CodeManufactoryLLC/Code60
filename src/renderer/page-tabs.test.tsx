@@ -4,6 +4,8 @@ import { emptyUserKeymap, PLUGINS, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
 import { showPlugins } from "./navigation.js";
+import { hubChildren } from "./navigation-tree.js";
+import { hubPages } from "./page-icons.js";
 import {
   BackendStatus,
   escapeClosesNavigation,
@@ -83,16 +85,18 @@ describe("database connection navigation", () => {
       "chat",
       "custom-agents",
       "search",
+      "system",
     ]);
     // Assistants is a child row of Chats, the only one.
     expect([...primary.matchAll(/data-sidebar-item="([^"]+)" data-sidebar-child="true"/g)]).toEqual(
       [expect.arrayContaining(["custom-agents"])],
     );
-    for (const id of ["inbox", "factory", "projects", "chat", "custom-agents", "search"])
+    for (const id of ["inbox", "factory", "projects", "chat", "custom-agents", "search", "system"])
       expect(html).toContain(`id="tab-${id}"`);
-    // Home, Workflows and Scheduled Jobs have no rows of their own.
-    for (const id of ["home", "workflows", "automations"])
+    // Home, Workflows, Scheduled Jobs and the pages System lists have no rows of their own.
+    for (const id of ["home", "workflows", "automations", ...hubPages.system])
       expect(html).not.toContain(`id="tab-${id}"`);
+    expect(html).not.toContain("tab-settings-memory");
     for (const retired of [
       "Automations",
       "Integrations",
@@ -100,23 +104,12 @@ describe("database connection navigation", () => {
       "Prompts",
       "Contributor-Tools",
       "Experiments",
+      "System",
     ])
       expect(html).not.toContain(`id="nav-group-${retired}"`);
 
-    expect(groups.map((group) => group.split('"')[0])).toEqual(["System", "Settings"]);
+    expect(groups.map((group) => group.split('"')[0])).toEqual(["Settings"]);
     expect(groups.map(items)).toEqual([
-      [
-        "vector-search",
-        "tables",
-        "debugger",
-        "health-check",
-        "heartbeat",
-        "memory",
-        "openspec",
-        "system-manager",
-        "specs",
-        "usage",
-      ],
       [
         "about",
         "appearance",
@@ -160,14 +153,10 @@ describe("database connection navigation", () => {
       "Chats",
       "Assistants",
       "Search",
+      "System",
     ]);
     for (const label of [
-      "Codebase Index",
-      "Memory",
       "System Prompts",
-      "Data Viewer",
-      "Maintenance",
-      "Services",
       "Auto-Refresh",
       "Table Defaults",
       "Updates",
@@ -213,20 +202,38 @@ describe("database connection navigation", () => {
       );
     }
   });
+  it.each([
+    ["system", null],
+    ["usage", null],
+    ["tables", null],
+    ["sessions", null],
+    ["settings", "memory"],
+  ] as const)("selects the System row while %s (%s) shows", (active, section) => {
+    const html = navigation("/db", undefined, section, active);
+    const selected = [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>/g)].map(
+      (match) => match[0].match(/id="([^"]+)"/)?.[1],
+    );
+    expect(selected).toEqual(["tab-system"]);
+  });
   it("lists every plugin's page and drops an optional plugin's page while it is switched off", () => {
     const rows = (html: string) =>
       [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
+    // A plugin's page is a sidebar row or a destination the System page lists.
+    const destinations = (html: string) => [
+      ...rows(html),
+      ...hubChildren("system", "/db").map((node) => node.id),
+    ];
     const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
-    expect(rows(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
+    expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
     try {
       showPlugins(Object.fromEntries(PLUGINS.map((plugin) => [plugin.id, false])));
       const html = navigation("/db");
       for (const plugin of PLUGINS) {
         const page = plugin.page.id;
         if (plugin.switchable) {
-          expect(rows(html)).not.toContain(page);
+          expect(destinations(html)).not.toContain(page);
           expect(html).not.toContain(`aria-controls="panel-${page}"`);
-        } else expect(rows(html)).toContain(page);
+        } else expect(destinations(html)).toContain(page);
       }
       expect(rows(html)).toContain("plugins");
     } finally {
@@ -394,10 +401,10 @@ describe("database connection navigation", () => {
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);
-    // Five primary pages plus two group headings; the Assistants child row has none.
+    // Six primary pages plus the Settings group heading; the Assistants child row has none.
     expect(html.match(/page-tab-icon/g)).toHaveLength(7);
     const [primary = ""] = html.split('id="nav-group-');
-    expect(primary.match(/page-tab-icon/g)).toHaveLength(5);
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(6);
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
@@ -445,9 +452,7 @@ describe("database connection navigation", () => {
     }
     for (const id of [
       "chat",
-      "tables",
-      "vector-search",
-      "settings-memory",
+      "system",
       "custom-agents",
       "mcp-servers",
       "settings-polling-settings",
@@ -470,7 +475,6 @@ describe("database connection navigation", () => {
   it.each([
     ["appearance", "Settings"],
     ["about", "Settings"],
-    ["memory", "System"],
     ["text", "Settings"],
     ["polling-settings", "Settings"],
     ["auto-approve", "Settings"],

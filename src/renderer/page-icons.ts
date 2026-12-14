@@ -2,9 +2,10 @@ import type { IconName } from "./icons.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
 // Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the Factory that runs the
-// work, the projects it runs on, then the conversational and lookup destinations. Home leaves the
-// sidebar: its id still opens, and opens the Factory once a database is connected (`openedPage`).
-export const primaryItems = ["inbox", "factory", "projects", "chat", "search"] as const;
+// work, the projects it runs on, then the conversational and lookup destinations, and last System,
+// the page that lists what shows and maintains Code60 itself. Home leaves the sidebar: its id still
+// opens, and opens the Factory once a database is connected (`openedPage`).
+export const primaryItems = ["inbox", "factory", "projects", "chat", "search", "system"] as const;
 
 type PrimaryItem = (typeof primaryItems)[number];
 
@@ -25,11 +26,12 @@ export const primaryRows: readonly (PrimaryItem | ChildItem)[] = primaryItems.fl
   ...childrenOf(item),
 ]);
 
-// System gathers the pages that show and maintain Code60 itself, with Knowledge; Settings gathers
-// configuration with Integrations, Prompts, Contributor Tools and Experiments. Carbon's side
-// navigation nests one level, so each is a flat list, alphanumeric by visible label (UX-1.2.3).
-export const sidebarGroups = {
-  System: [
+/**
+ * The destinations a hub page lists instead of the sidebar. System gathers the pages that show and
+ * maintain Code60 itself, with Knowledge; the list is alphanumeric by visible label (UX-1.2.3).
+ */
+export const hubPages = {
+  system: [
     "vector-search",
     "tables",
     "debugger",
@@ -41,6 +43,20 @@ export const sidebarGroups = {
     "specs",
     "usage",
   ],
+} as const satisfies Partial<Record<PrimaryItem, readonly (PageId | SettingsSectionId)[]>>;
+type Hub = keyof typeof hubPages;
+
+/** The hub whose page lists a destination, or undefined for one the sidebar reaches directly. */
+export function hubOf(id: string): Hub | undefined {
+  return (Object.keys(hubPages) as Hub[]).find((hub) =>
+    (hubPages[hub] as readonly string[]).includes(id),
+  );
+}
+
+// Settings gathers configuration with Integrations, Prompts, Contributor Tools and Experiments.
+// Carbon's side navigation nests one level, so it is a flat list, alphanumeric by visible label
+// (UX-1.2.3).
+export const sidebarGroups = {
   Settings: [
     "about",
     "appearance",
@@ -77,7 +93,7 @@ export const topLevelIcons = {
   projects: "folder",
   chat: "chat",
   search: "search",
-  System: "chip",
+  system: "chip",
   Settings: "settings",
 } as const satisfies Record<(typeof primaryItems)[number] | NavigationGroup, IconName>;
 
@@ -106,10 +122,12 @@ const hubIcons: Partial<Record<PageId, IconName>> = {
 
 /**
  * The Carbon icon that stands for a page everywhere outside the sidebar (Home rows, the command
- * palette): a primary page's own icon, otherwise the icon of the sidebar group that holds it.
+ * palette): a primary page's own icon, otherwise the icon of the hub or sidebar group that holds it.
  */
 export function pageIcon(id: PageId): IconName {
   if (id in topLevelIcons) return topLevelIcons[id as keyof typeof topLevelIcons];
+  const hub = hubOf(id);
+  if (hub) return topLevelIcons[hub];
   const group = (Object.keys(sidebarGroups) as NavigationGroup[]).find((name) =>
     (sidebarGroups[name] as readonly string[]).includes(id),
   );

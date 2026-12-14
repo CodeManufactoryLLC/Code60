@@ -48,6 +48,7 @@ describe("page tabs", () => {
         "openspec",
         "specs",
         "factory",
+        "system",
       ],
       active: "chat",
     });
