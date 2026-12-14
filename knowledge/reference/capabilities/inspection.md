@@ -120,20 +120,6 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Contributor Tools
-
-- ID: `contributor-tools`
-- Status: placeholder
-- Purpose: Reserved contributor destination.
-- Access: Contributor Tools
-- Prerequisite: none
-- Agent access: human-only
-- Confirmation: None.
-- Limits: Placeholder, not an implemented tool.
-- Pages: `contributor-tools`
-- Settings sections: none
-- Tools: none
-
 ## Mission Control
 
 - ID: `mission-control`

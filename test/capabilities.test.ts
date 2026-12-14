@@ -203,7 +203,7 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Factory → Schedules tab (also Apps → Scheduled Jobs, which opens it)",
+      access: "Factory → Schedules tab (also Commands → Scheduled Jobs, which opens it)",
       prerequisite: "none",
       agentAccess: "human-only",
       confirmation: expect.stringContaining("Human installation and schedule consent."),
@@ -361,12 +361,12 @@ describe("browser capability catalog", () => {
       "clear saved",
     );
   });
-  it("describes the database-independent Assistants navigation home", () => {
-    const assistants = APPLICATION_CAPABILITIES.find((c) => c.id === "assistants");
-    expect(assistants?.purpose).toContain("Relay or Custom Assistants");
-    expect(assistants?.prerequisite).toBe("none");
-    expect(assistants?.limitations).toContain("does not connect a provider or start work");
-    expect(PAGE_CAPABILITIES.assistants).toBe("assistants");
+  it("maps the retired pages to the capabilities of the pages that took them over", () => {
+    for (const id of ["assistants", "contributor-tools"])
+      expect(APPLICATION_CAPABILITIES.find((c) => c.id === id)).toBeUndefined();
+    expect(PAGE_CAPABILITIES.assistants).toBe("custom-agents");
+    for (const id of ["apps", "advanced", "experiments", "contributor-tools"] as const)
+      expect(PAGE_CAPABILITIES[id]).toBe("settings");
   });
   it("has unique, fully classified descriptors", () => {
     expect(ids.size).toBe(APPLICATION_CAPABILITIES.length);

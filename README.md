@@ -161,7 +161,7 @@ Use Code60 from a phone, tablet or second computer on a trusted private network.
 <details>
 <summary><b>Appearance</b></summary>
 
-Code60 uses upstream IBM Carbon controls with White and G100 themes. Under **Settings → Appearance**, **Accent color** changes the default verdigris, and the browser remembers your choice across themes. Home, Apps, Settings and project and provider homes use destination rows with direct creation buttons. The header offers Commands and Workspace, including connection and appearance controls.
+Code60 uses upstream IBM Carbon controls with White and G100 themes. Under **Settings → Appearance**, **Accent color** changes the default verdigris, and the browser remembers your choice across themes. Home, System, Settings and project and provider homes use destination rows with direct creation buttons. The header offers Ask, Commands and Workspace, including connection and appearance controls.
 
 </details>
 

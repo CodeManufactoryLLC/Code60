@@ -163,7 +163,7 @@ export class ApplicationHost {
   private readonly authentication: McpAuthentication | undefined;
   private readonly openRouterKeys: OpenRouterKeyStore | undefined;
   private readonly githubService: GithubService;
-  /** Apps → MCP Servers human operations, validated and serialized with lifecycle actions. */
+  /** Settings → MCP Servers human operations, validated and serialized with lifecycle actions. */
   readonly mcpOperations: McpOperations;
   codebaseSessionResources = (repositoryPath: string) =>
     this.codebase.sessionResources(repositoryPath, this.storage.mcpRuntime?.expose);

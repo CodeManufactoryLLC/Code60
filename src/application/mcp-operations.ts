@@ -67,7 +67,7 @@ export interface McpOperationsPorts {
 }
 
 /**
- * Apps → MCP Servers human operations: configuration management, recovery, runtime
+ * Settings → MCP Servers human operations: configuration management, recovery, runtime
  * connections, approvals, troubleshooting and secure authentication. Every request is
  * validated here again, and RAM-only request-ID fingerprints never replay effects.
  */

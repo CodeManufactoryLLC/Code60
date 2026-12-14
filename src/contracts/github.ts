@@ -402,21 +402,21 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
   {
     name: "code60_github_pull_requests" as const,
     title: "Read GitHub pull requests",
-    description: `List the open pull requests of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open pull requests of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: numberInput("pull request"),
     required: [] as string[],
   },
   {
     name: "code60_github_issues" as const,
     title: "Read GitHub issues",
-    description: `List the open issues of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open issues of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: numberInput("issue"),
     required: [] as string[],
   },
   {
     name: "code60_github_checks" as const,
     title: "Read GitHub checks",
-    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of this chat's project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of this chat's project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: {
       ref: {
         type: "string",
@@ -449,7 +449,7 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
 
 function githubWriteToolSpecs() {
   const asks =
-    "Code60 asks the user in this chat to allow each change, unless they turned on Settings → Auto-Approve → Auto-approve GitHub changes by agents; a change the user does not allow fails. Sent once and never retried: when the outcome is unknown, read the item again before trying again. Requires a GitHub connection made by the user on Integrations → GitHub, and a token with write access.";
+    "Code60 asks the user in this chat to allow each change, unless they turned on Settings → Auto-Approve → Auto-approve GitHub changes by agents; a change the user does not allow fails. Sent once and never retried: when the outcome is unknown, read the item again before trying again. Requires a GitHub connection made by the user on Settings → GitHub, and a token with write access.";
   const target = {
     type: "string",
     enum: ["pull", "issue"],

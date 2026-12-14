@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
-import { AppsPage } from "./apps-page.js";
 import { useAskStore } from "./ask-store.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { AutomationsPage } from "./automations.js";
@@ -48,7 +47,7 @@ import { staticChildren } from "./navigation-tree.js";
 import { NotificationSettingsSection } from "./notification-settings.js";
 import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
-import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
+import { PageTitleNavigationContext } from "./page-title.js";
 import { PAGE_VERSION } from "./page-version.js";
 import {
   ALL_PROJECTS,
@@ -193,13 +192,6 @@ export function AppPages(props: AppPagesProps) {
   // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
   const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
   const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
-  const parentHome = (page: "tables" | "advanced" | "experiments") => (
-    <NavigationHomePage
-      page={page}
-      cards={staticChildren(page, database)}
-      onOpen={({ target }) => void navigation.open(target)}
-    />
-  );
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
@@ -284,15 +276,6 @@ export function AppPages(props: AppPagesProps) {
         textStyles={textStyles}
       />
     ),
-    assistants: (
-      <HomePage
-        page="assistants"
-        database={database}
-        relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
-        onOpenRelay={props.openRelay}
-        onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-      />
-    ),
     providers: (
       <ProvidersPage
         api={api}
@@ -309,9 +292,13 @@ export function AppPages(props: AppPagesProps) {
         pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),
-    tables: parentHome("tables"),
-    advanced: parentHome("advanced"),
-    experiments: parentHome("experiments"),
+    tables: (
+      <NavigationHomePage
+        page="tables"
+        cards={staticChildren("tables", database)}
+        onOpen={({ target }) => void navigation.open(target)}
+      />
+    ),
     "system-manager": (
       <SystemManagerPage
         api={api}
@@ -419,16 +406,6 @@ export function AppPages(props: AppPagesProps) {
         density={density}
         fit={fit}
         textStyles={textStyles}
-      />
-    ),
-    apps: (
-      <AppsPage
-        database={database}
-        onOpen={(id) =>
-          void navigation.open(
-            isSettingsSection(id) ? { kind: "settings", id } : { kind: "page", id },
-          )
-        }
       />
     ),
     system: (
@@ -825,14 +802,6 @@ export function AppPages(props: AppPagesProps) {
             setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
         }}
       />
-    ),
-    "contributor-tools": (
-      <>
-        <main className="contributor-tools">
-          <PageTitle page="contributor-tools" />
-          <p>No contributor tools yet.</p>
-        </main>
-      </>
     ),
     "episodic-memory": (
       <>

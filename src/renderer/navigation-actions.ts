@@ -15,7 +15,7 @@ import {
   shownChatKey,
 } from "./chats.js";
 import { errorMessage } from "./error-message.js";
-import type { PageId, SettingsSectionId } from "./navigation.js";
+import { type PageId, resolvePage, type SettingsSectionId } from "./navigation.js";
 import type { Current, Settle } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import type { ShownChat } from "./shown-view.js";
@@ -190,7 +190,8 @@ export function createNavigationActions(
         );
       case "page":
         ++serial;
-        if (target.id === "settings") context.onSection(null);
+        // Settings, and the retired pages it took over, open on its list of destinations.
+        if (resolvePage(target.id) === "settings") context.onSection(null);
         context.onPage(target.id);
         return true;
       case "settings":

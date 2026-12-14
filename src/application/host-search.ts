@@ -57,7 +57,6 @@ export function globalEvidence(
 ): GlobalEvidenceReader {
   return async (query, signal, add, issue) => {
     for (const capability of APPLICATION_CAPABILITIES) {
-      if (capability.status === "placeholder") continue;
       add({
         id: `help:${capability.id}`,
         kind: "help",

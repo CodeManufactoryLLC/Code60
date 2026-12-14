@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `page-navigation`
 - Status: shipped
 - Purpose: Open pages through the sidebar, Carbon destination lists or Back and Forward.
-- Access: Header menu button → navigation sidebar, or Home / Apps / System / Settings lists; workspace header → Back / Forward
+- Access: Header menu button → navigation sidebar, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.

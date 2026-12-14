@@ -25,8 +25,9 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep Inbox, Factory, Projects, Chats (with Assistants as its child row) and Search as top-level rows, then System and Settings in Carbon SideNavMenu disclosures. Give every destination one sidebar row and order destinations inside a group alphanumerically. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
-  projects and conversations directly reachable. Use Home and Apps as task indexes.
+- Keep exactly seven top-level sidebar rows, in this order: Inbox, Factory, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
+  projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
+  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the Factory's tab pages (Workflows, Scheduled Jobs) keep resolving through `navigation.ts`; `page-redirects.test.ts` proves every id opens a rendered page.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
   appearance values and honor the shared interface text size and system color theme.
@@ -75,7 +76,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
 
-- Apps → Memory is application-wide and database-independent. Persist its
+- System → Memory is application-wide and database-independent. Persist its
   controls through main, not local storage. Expose only the application-wide
   Memory On/Off switch, immediate-save retention selector and Manage memories
   navigation to the shared Data Viewer. No daily learning allowance, pipeline,
@@ -84,7 +85,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   switch’s accessible description; retain scope and retention descriptions for assistive technology.
   Show search repair only on an actual indexing failure.
 - The Memories browser pages main-owned records, filters by project/type/state
-  and is also available as a database-independent shared table under Apps →
+  and is also available as a database-independent shared table under System →
   Data Viewer → Memories, with the grid-nine icon. Keep its cursor pages bounded;
   keep store-wide selectors beside the title, apart from page-local table controls.
   Preserve filters and paging across navigation, defer hidden reads and reuse
@@ -158,22 +159,16 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   folder, saved chats and runs stay on disk). Both carry a name-qualified accessible name.
   Other folders continue; conversation context menus stay independent.
 - Show only Relay and project-bound conversations, not database-wide legacy chats.
-  Put Home first in the sidebar’s page list, followed by Search, Assistants, Projects,
-  Providers, Apps and Settings. The Assistants heading opens a database-independent home with
-  exactly Relay and Custom Assistants cards, using the shared Home card layout,
-  artwork, pending/error handling and existing destinations. Add no greeting there.
-  Keep their Home cards and link assistant breadcrumbs through Assistants. Remember its
-  expansion locally, keep closed contents inert, close nested disclosures on collapse,
-  and reveal the group for explicit assistant navigation. Never change selection
-  or execution ownership just by opening or closing it.
+  Home has no sidebar row, and there is no Assistants page: its id opens Chats on
+  Custom Assistants. Never change selection or execution ownership just by navigating.
   Home uses a Phosphor house icon and a standard table-controls page heading.
   Show “Welcome to Code60” above its cards, centered with the card group in the
   same scrollable content. Do not add this greeting to other navigation homes.
-  Show exactly six clickable, title-only feature cards in this order:
-  Relay, Custom Assistants, Search, Projects, Apps and Sessions. Use theme-aware
+  Show exactly five clickable, title-only feature cards in this order:
+  Relay, Custom Assistants, Search, Projects and Sessions. Use theme-aware
   artwork, the configured accent, shared focus styles and responsive stacking. Relay selects the
   application conversation and clears worker selection. Search and Sessions retain
-  database gating; Custom Assistants, Projects and Apps remain available without a database.
+  database gating; Custom Assistants remains available without a database.
   The Custom Assistants card opens management without opening a chat or connecting an agent.
   Keep errors inline and prevent duplicate Relay selections.
   Keep the existing startup destination. Remove the sidebar wordmark, retaining
@@ -292,31 +287,9 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   the shared motion duration, not the saved width itself, so resizing stays
   immediate. Keep closing contents painted until visibility settles, but inert
   and aria-hidden immediately. Do not generate an outer sidebar divider; thin lines delimit its internal sections.
-- All sidebar items share one opaque, scrollable Neobrutalism Card. Its six plain
-  accordion sections are Home/Search, Assistants, Projects, Providers, Apps and
-  Settings. Use one 1px outline, 5px corners and the main content Card shadow, with five 1px theme-border
-  separators between sections and no separate group outlines or inter-card gaps.
-  Keep 4px shell horizontal padding plus its border for the existing 6px row inset,
-  4px section vertical padding, final-row margin trimming, the 5.5px second-row gap
-  and 2.5px subsequent row gaps. The shared shell starts at the existing 6px top
-  margin and owns scrolling, retaining its border while children scroll. Section
-  wrappers own their header action positions, icon playback targets and first-row
-  markers. Window opacity/blur affects only the backdrop behind opaque foreground shells.
-  Light keeps white #ffffff shell/headers; Dark keeps charcoal with the breadcrumb’s #2f1d37 purple header bands and light labels.
-  Preserve text, distinct hover/selection, system colors, saved accordion state,
-  row heights, keyboard navigation and recursive inert/hidden disclosures.
-  Each section has a dedicated top-right chevron button with a state-specific accessible
-  name, aria-expanded and aria-controls. Only that button toggles on click; Home,
-  Projects, Apps and Settings headings navigate without changing expansion, and
-  Assistants also opens its home. Preserve keyboard Left/Right disclosure and
-  descendant reveal on explicit navigation. Home/Search also collapses Search and
-  persists its expansion. Keep collapsed descendants mounted but inert/hidden;
-  recursively close nested disclosures. Rotate the chevron over the shared motion
-  duration, give its glyph a solid primary-color backplate on hover/focus/press,
-  and use shared glyph-only press feedback. Keep aria-labels but suppress native
-  titles and shared tooltips on these chevrons with an empty data-tooltip. Use
-  Highlight/HighlightText for the backplate in forced colors.
-  Respect reduced motion/forced colors and keep header row geometry fixed.
+- The sidebar is one Carbon SideNav overlay holding a single vertical "Primary"
+  tablist of the seven rows, each with its Carbon icon. Rows navigate on click;
+  arrow keys move between them. There are no sections, chevrons or disclosures.
 
 - Prefer quiet, professional layouts over explanatory copy. Do not add sentences
   that explain how a page, filter or control works; name things clearly and use
@@ -386,7 +359,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Use the resolved attribute for the single dark palette and artwork. Import
   Glide CSS in the vendor layer. Scope runtime Monaco overrides to its internals.
   Never restore a universal important radius reset or global rounding patch.
-- RAG is a manual, database-wide snapshot experiment under Advanced → Experiments.
+- RAG is a manual, database-wide snapshot experiment under Settings → Retrieval Tests.
   About shows main-owned configured embedding identity/revision/dimensions/
   precision and the installed ONNX Runtime package name/version and CPU execution
   details, including Copy version info. Do not initialize inference to show About.
@@ -478,7 +451,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Display automatic worker prompts as labelled activity, never as user messages. Do not show a paused-updates banner or Resume updates control in Chat; sending a message resumes delivery. Label orchestrator-owned worker chats by ownership and show the current shared approval policy. MCP contract descriptions must distinguish read-only tools from tools that change worker state.
 
-- Group Configurations, Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath Apps → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
+- Group Configurations, Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath System → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
 - Logs is app-wide and available without a database. Reuse DataTable settings and
   saved filters, applying search/conditions to retained history through validated
   requests, not only the visible page. Use bounded cursors and stale-response
@@ -490,7 +463,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Orchestrator rows use main-process titles with numbered fallbacks and open through their label and offer separate named circular Rename and Archive controls matching project-row controls, plus Open, Rename and Archive in keyboard-accessible context menus. Reveal the circles on row hover or keyboard focus; reuse the project controls’ theme, press, focus, reduced-motion and forced-color styles. The main header displays and edits the same name. Archive hides the orchestrator only, retaining session records and work. Worker rows remain accessible.
 
 - Group prompt templates beneath a collapsible System disclosure. Keep saved edits in this group, preserve drafts on collapse, omit per-prompt Built-in labels, and use borderless items with blue hover and neutral gray selection.
-- Nest Command Builder, Data Viewer and Prompt Builder under Apps, in alphabetical order. Command Builder and Prompt Builder remain disabled without a database. Data Viewer stays enabled and its Apps card opens Logs and reveals both groups. Apps uses the Phosphor app-window icon. Clicking Apps opens its database-independent home page, with a card for every nested app using shared Home card styles and each app's database gating. Clicking Apps toggles its children open and closed: opening also shows the Apps home page, while closing keeps the current page. Left/Right collapses/expands them without changing the active page. Start expanded, remember manual expansion using the existing code60.toolsExpanded key, and reveal it on external navigation to any child or Data Viewer page. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
+- Settings lists Commands and System Prompts, which remain disabled without a database; System lists Data Viewer, which stays enabled and lists its tables. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
 - Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal, Workflows and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
 - Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep renderer-only blank, Explorer and file tabs separate from page navigation; clear them on project/database changes and reloads. Hide the panel outside Chat while preserving tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only for the selected Explorer/file tab while the panel is visible; discard stale reads.
 
@@ -529,8 +502,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Command Builder uses a table-controls header with an h1.table-title and New command action outside the scrolling list/editor body, so both stay visible on narrow and wide layouts.
 - Include bundled commands in the orchestrator picker and command recognition through availableCommands, with saved commands taking precedence. Built-ins are not editable database rows or counted against the saved-command limit.
 
-- Animate sidebar disclosure groups (Chat, Apps, Data Viewer, Settings, Advanced, Experiments
-  and owned workers) with a 20ms delay and the shared 175ms height/opacity transition.
+- Animate Chat History disclosure groups (projects and owned workers) with a 20ms delay and the shared 175ms height/opacity transition.
   Keep children mounted, closed groups immediately inert and ARIA-hidden, and
   rapid reversals continuous. Reduced motion and forced colors skip the transition
   and delay; reveal focused destinations immediately without clipping them.
@@ -912,7 +884,7 @@ the selector centered; compact containers reduce button size and selector paddin
 to fit the history controls. The sidebar toggle stays in the main content Card’s upper-left corner.
 Update the catalog access path without changing authority or availability.
 
-Monochrome icons are an optional Apps → Appearance → Icons preference, off
+Monochrome icons are an optional Settings → Appearance → Icons preference, off
 by default, with a native color selector defaulting to gray (#808080). Apply
 immediately and save locally without altering theme, migration markers or
 existing icon assets. Retain color when disabled, and surface failed persistence.
@@ -1086,9 +1058,9 @@ Apply opacity to each button as one composited control, preserving overlay alpha
 hit targets, saved state and click-only playback. This is independent of window
 background opacity and introduces no setting or capability/catalog change.
 
-## Apps-owned preferences and Update Manager
+## Settings-owned preferences and Update Manager
 
-Appearance, Memory, Polling controls and Update Manager are direct Apps children.
+Appearance, Auto-Refresh and Updates are Settings sections; Memory is a System destination.
 Update Manager presents manual npm installation and backend repair instructions;
 it never downloads or replaces code. Preserve their navigation artwork and saved
 non-native preferences. Native window appearance controls are removed.
@@ -1149,25 +1121,13 @@ Keep the right header height synchronized through the existing measurement,
 horizontal insets, responsive history/appearance targets and theme/forced colors.
 This supersedes earlier gutter, shell-shadow and 58px header guidance.
 
-## Permanently open top-level navigation cards
+## Top-level navigation rows
 
-Home (with Search), Assistants, Projects, Providers, Apps and Settings each own a
-separate shadowless 1px/5px Card inside the single scrolling sidebar. Give each
-header a full-width 1px bottom border and separate Cards by 16px. Remove the six
-card disclosure buttons and ignore their legacy saved collapsed flags; navigation
-never closes a top-level Card, including via Left. Keep heading navigation and
-existing Add Project/Add Provider actions. The global navigation panel toggle in
-the main content Card remains available.
+The sidebar's seven rows are the only top-level navigation; there are no
+sidebar cards or disclosure buttons, and legacy saved collapsed flags are
+ignored. The header's navigation menu button opens and closes the sidebar.
 
-Immediate child labels align with the header title using one shared artwork
-gutter. Deeper Data Viewer, Advanced/Experiments, project and conversation groups
-retain their own persisted accordions, keyboard controls and one indent step per
-level. Left from an immediate child focuses its parent heading without collapsing
-the Card; Right from the heading enters its children. Preserve selected styling,
-read/visibility ownership and cached drafts. No provider connection or agent work
-is started by card rendering. Update the navigation catalog description only; no
-new bridge, preference, persistence schema or availability rules are introduced.
-This supersedes earlier unified-shell/top-level accordion guidance.
+This supersedes earlier unified-shell, top-level accordion and sidebar card guidance.
 
 ## Sidebar header palette and title case
 
@@ -1237,7 +1197,7 @@ The workflow player uses the shared content header, owner-bound controls, bounde
 
 ## MCP connector guided management (phase 3)
 
-Apps → MCP Servers manages dedicated mcp.json files through five narrow human
+Settings → MCP Servers manages dedicated mcp.json files through five narrow human
 operations. Keep active legacy loading and connector execution untouched. User
 scope needs no database; project scope requires the captured runtime UUID/epoch
 and canonical storage identity. Serialize writes with lifecycle changes and pass

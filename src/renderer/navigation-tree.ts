@@ -10,10 +10,7 @@ import {
   pages,
   parentPageIds,
   type SettingsSectionId,
-  settingsIcons,
   settingsLabels,
-  settingsParents,
-  settingsSectionIds,
 } from "./navigation.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import { hubOf, hubPages } from "./page-icons.js";
@@ -62,30 +59,24 @@ export function sidebarRowOf(id: PageId | SettingsSectionId): string {
   return id;
 }
 
+/** The pages under a parent page, alphanumeric by label: the Data Viewer lists its tables. */
 export function staticChildren(parent: ParentPageId, database: string | null): NavigationNode[] {
-  const nodes: NavigationNode[] = pages
+  return pages
     .filter(
       ({ id }) =>
         !pageDefinitions[id].internal && !pageHidden(id) && navigationParent(id) === parent,
     )
-    .map(({ id }) => ({
-      id,
-      label: pageDefinitions[id].label,
-      icon: pageDefinitions[id].icon,
-      available: pageAvailable(id, database),
-      ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
-      target: { kind: "page", id },
-    }));
-  for (const id of settingsSectionIds)
-    if (settingsParents[id] === parent)
-      nodes.push({
+    .map(
+      ({ id }): NavigationNode => ({
         id,
-        label: settingsLabels[id],
-        icon: settingsIcons[id],
-        available: true,
-        target: { kind: "settings", id },
-      });
-  return nodes.sort((a, b) => a.label.localeCompare(b.label));
+        label: pageDefinitions[id].label,
+        icon: pageDefinitions[id].icon,
+        available: pageAvailable(id, database),
+        ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
+        target: { kind: "page", id },
+      }),
+    )
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**
@@ -146,6 +137,5 @@ export function isNavigationHome(id: PageId) {
 }
 
 export function sidebarPageElementId(id: PageId) {
-  if (id === "advanced" || id === "experiments") return `${id}-toggle`;
   return `tab-${id}`;
 }

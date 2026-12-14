@@ -7,13 +7,14 @@ import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
-  openApps,
   openChat,
   openHome,
   openNavigation,
   openNewChatModal,
+  openPageFromCommands,
   openSettings,
   openSettingsPage,
+  openSystem,
   openSystemPage,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
@@ -115,9 +116,17 @@ async function openSearch(page: Page) {
     .getByRole("tab", { name: "Search", exact: true })
     .click();
 }
-async function app(page: Page, name: string) {
-  await openApps(page);
-  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+/**
+ * Opens a destination the System or Settings page lists, from that page's sidebar row, or
+ * Scheduled Jobs from its command, which opens the Factory's Schedules tab.
+ */
+async function app(
+  page: Page,
+  name: "Data Viewer" | "Memory" | "Appearance" | "Updates" | "Scheduled Jobs",
+) {
+  if (name === "Scheduled Jobs") await openPageFromCommands(page, name);
+  else if (name === "Data Viewer" || name === "Memory") await openSystemPage(page, name);
+  else await openSettingsPage(page, name);
 }
 /**
  * Turns auto-approve off on Settings → Auto-Approve, so permission requests wait for an answer,
@@ -467,15 +476,15 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const { page } = await fixture.open();
     page.setDefaultTimeout(10_000);
     await start(page, fixture.directory);
-    await openApps(page);
+    await openSystem(page);
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
-    await expect(page.locator("#panel-apps .navigation-list-row").first()).toBeVisible();
-    await expect(page.locator("#panel-apps [data-slot='card']")).toHaveCount(0);
+    await expect(page.locator("#panel-system .navigation-list-row").first()).toBeVisible();
+    await expect(page.locator("#panel-system [data-slot='card']")).toHaveCount(0);
     // The product navigation is a hamburger overlay at every width and starts closed.
     await expect(page.getByRole("button", { name: "Open product navigation" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
     await page.screenshot({
-      path: test.info().outputPath("carbon-apps-light.png"),
+      path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
     });
     // Measure visible content from the workspace edge across both shell layouts.
@@ -507,7 +516,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
           .toEqual([inset, inset, inset]);
       }
     }
-    await expectPageAlignment("#panel-apps .content-page-title", "#panel-apps .navigation-list");
+    await expectPageAlignment(
+      "#panel-system .content-page-title",
+      "#panel-system .navigation-list",
+    );
     const nav = page.getByRole("navigation", { name: "Product navigation" });
     await openNavigation(page);
     // System and Settings are rows that open their pages; nothing in the sidebar is a group.
@@ -519,7 +531,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await settingsRow.press("Escape");
     await expect(nav).toBeHidden();
     await expect(page.locator("#navigation-menu-button")).toBeFocused();
-    await expect(page.locator("#panel-apps")).toBeVisible();
+    await expect(page.locator("#panel-system")).toBeVisible();
     await openNavigation(page);
     await settingsRow.click();
     // Choosing a destination closes the overlay navigation and returns focus to its menu button.
@@ -533,8 +545,8 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await openNavigation(page);
     // A page the Settings page lists selects the Settings row.
     await expect(settingsRow).toHaveAttribute("aria-selected", "true");
-    await openApps(page);
-    await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
+    // Scheduled Jobs keeps its command, and its id opens the Factory's Schedules tab.
+    await openPageFromCommands(page, "Scheduled Jobs");
     await openNavigation(page);
     // Scheduled Jobs is the Factory's Schedules tab, so the Factory row is the selected one.
     await expect(nav.getByRole("tab", { name: "Factory", exact: true })).toHaveAttribute(

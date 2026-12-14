@@ -217,8 +217,10 @@ export function ChatWorkspace({
   const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
     notify(text, "error"),
   );
-  // Custom Assistants' page id opens Chats on its assistants: the history, at New Assistant.
-  const assistantsAsked = !splash && shownPage(tabs) === "custom-agents";
+  // The Custom Assistants and Assistants page ids open Chats on its assistants: the history, at
+  // New Assistant.
+  const assistantsAsked =
+    !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
   useEffect(() => {
     if (!assistantsAsked) return;
     onChatHistoryOpenChange(true);
