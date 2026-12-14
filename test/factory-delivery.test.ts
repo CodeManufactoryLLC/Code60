@@ -46,6 +46,7 @@ function facade(open = true) {
   const page = new HostGithub({
     githubService: service as unknown as GithubService,
     projects: { all: () => [owner], run } as unknown as HostGithubPorts["projects"],
+    knownProjects: () => [],
     git,
   });
   return { page, git, service, run };
@@ -106,6 +107,7 @@ describe("Factory delivery through the application", () => {
   it("cannot push in a build without the Factory's push", async () => {
     const page = new HostGithub({
       githubService: {} as GithubService,
+      knownProjects: () => [],
       projects: {
         all: () => [{ key: "/repo", closed: false, state: { workspace: { dir: "/repo" } } }],
       } as unknown as HostGithubPorts["projects"],
@@ -121,6 +123,7 @@ describe("Factory delivery through the application", () => {
     const write = vi.fn(async () => ({ done: true, problem: null, uncertain: false }));
     const commenting = new HostGithub({
       githubService: { write } as unknown as GithubService,
+      knownProjects: () => [],
       projects: {
         all: () => [{ key: "/repo", closed: false, state: { workspace: { dir: "/repo" } } }],
         run: (_owner: unknown, act: () => unknown) => act(),

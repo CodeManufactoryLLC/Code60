@@ -211,6 +211,7 @@ export function createBrowserClient(
     github: (request) => call("github-connection", request),
     githubOverview: (request) => call("github-overview", request),
     githubRepositories: () => call("github-repositories"),
+    githubProjects: (request) => call("github-projects", request),
     githubWrite: (request) => call("github-write", request),
     customAgent: (request) => call("custom-agent", request),
     workflow: (request) => call("workflow", request),

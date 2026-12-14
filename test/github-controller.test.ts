@@ -8,7 +8,13 @@ import { openProjectDatabase } from "../src/application/projects.js";
 import { loadedProjects } from "../src/bridge/index.js";
 import type { CoreDeps } from "../src/core/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
-import { fakeGithub, fakeKeychain, json } from "./support/fake-github.js";
+import {
+  fakeGithub,
+  fakeKeychain,
+  json,
+  pullFixture,
+  readOnlyRequest,
+} from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 const TOKEN = syntheticSecret("github", "pat", "controller", "fixture");
@@ -336,6 +342,117 @@ it("discards a read whose project closes or whose database is replaced before it
     repositories: [],
     otherProjects: 0,
   });
+});
+
+/** The stored ID the database keeps for the project whose runtime is `instanceId`. */
+const storedIdOf = (controller: ApplicationHost, instanceId: string) => {
+  const id = controller
+    .snapshot()
+    .knownProjects?.find((entry) => entry.instanceId === instanceId)?.id;
+  if (!id) throw new Error("Project is not stored");
+  return id;
+};
+
+it("reads known projects by stored ID whether or not they are open, each on its own (SEC-4.5.15)", async () => {
+  const { controller, dir, github, open, calls } = await projectsFixture();
+  const merged = "2026-11-06T10:00:00Z";
+  github.state.routes["/repos/acme/widgets/pulls"] = ({ url }) =>
+    json(
+      url.searchParams.get("state") === "closed"
+        ? [pullFixture(7, { merged_at: merged }), pullFixture(8, { merged_at: null })]
+        : [pullFixture(1)],
+    );
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const missing = await open("missing", "https://github.com/acme/missing.git");
+  const notes = await open("notes", null);
+  const ids = [widgets, missing, notes].map((project) => storedIdOf(controller, project.id));
+  // Not open in any window: the read neither needs nor loads its runtime.
+  await controller.unloadProject(widgets.id);
+  expect(loadedProjects(controller.snapshot()).map((project) => project.id)).not.toContain(
+    widgets.id,
+  );
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+  const unknown = crypto.randomUUID();
+
+  const read = await controller.githubPage.githubProjects({
+    projectIds: [...ids, unknown],
+    databaseEpoch,
+  });
+  expect(read.databaseEpoch).toBe(databaseEpoch);
+  expect(read.projects.map(({ projectId, state, problem }) => [projectId, state, problem])).toEqual(
+    [
+      [ids[0], "ready", null],
+      [ids[1], "failed", "not-found"],
+      [ids[2], "no-remote", null],
+      [unknown, "no-project", null],
+    ],
+  );
+  expect(read.projects[0]).toMatchObject({
+    repository: { owner: "acme", name: "widgets" },
+    pullRequests: [expect.objectContaining({ number: 1 })],
+    mergedPullRequests: [expect.objectContaining({ number: 7, mergedAt: merged })],
+  });
+  expect(loadedProjects(controller.snapshot()).map((project) => project.id)).not.toContain(
+    widgets.id,
+  );
+  // The folders came from the database; none leaves the backend, and nothing is changed.
+  expect(calls).toContain(join(dir, "widgets"));
+  expect(JSON.stringify(read)).not.toContain(tmpdir());
+  expect(github.requests.every(readOnlyRequest)).toBe(true);
+
+  // A stale epoch is refused before anything is read.
+  const sent = github.requests.length;
+  await expect(
+    controller.githubPage.githubProjects({ projectIds: ids, databaseEpoch: databaseEpoch + 1 }),
+  ).rejects.toThrow("Could not read these projects from GitHub.");
+  expect(github.requests).toHaveLength(sent);
+});
+
+it("discards what it read for a project forgotten, or a database replaced, during the read", async () => {
+  const { controller, dir, github, open, hold } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const api = await open("api", "https://github.com/acme/api.git");
+  const ids = [widgets, api].map((project) => storedIdOf(controller, project.id));
+  const databaseEpoch = controller.snapshot().databaseEpoch as number;
+
+  const release = hold();
+  const forgetting = controller.githubPage.githubProjects({ projectIds: ids, databaseEpoch });
+  await controller.projectAction({ type: "remove", projectId: widgets.id });
+  release();
+  const forgotten = await forgetting;
+  expect(forgotten.projects).toEqual([
+    {
+      projectId: ids[0],
+      state: "no-project",
+      problem: null,
+      repository: null,
+      pullRequests: [],
+      mergedPullRequests: [],
+      issues: [],
+      checkedAt: expect.any(Number),
+    },
+    expect.objectContaining({ projectId: ids[1], state: "ready" }),
+  ]);
+
+  // A repository not read yet: a second read of acme/api would share the first one's answer.
+  let reopen = () => {};
+  const gate = new Promise<void>((resolve) => {
+    reopen = resolve;
+  });
+  github.state.routes["/repos/acme/tools/pulls"] = async () => {
+    await gate;
+    return json([]);
+  };
+  github.state.routes["/repos/acme/tools/issues"] = () => json([]);
+  const tools = await open("tools", "https://github.com/acme/tools.git");
+  const replacing = controller.githubPage.githubProjects({
+    projectIds: [storedIdOf(controller, tools.id)],
+    databaseEpoch,
+  });
+  const replaced = expect(replacing).rejects.toThrow("The database changed");
+  await controller.connect(join(dir, "other.sqlite"), true);
+  reopen();
+  await replaced;
 });
 
 it("writes to the repository of the open project a request names, and refuses any other", async () => {

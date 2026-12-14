@@ -331,6 +331,64 @@ describe("octokitGithub overview", () => {
   });
 });
 
+describe("octokitGithub merged pull requests", () => {
+  it("keeps the merged ones of the recently updated closed pull requests, newest merge first", async () => {
+    const at = (day: number) => `2026-11-${String(day).padStart(2, "0")}T15:00:00Z`;
+    const closed = [
+      // Closed without a merge: left out.
+      pullFixture(1, { merged_at: null }),
+      pullFixture(2, { merged_at: at(3), title: "x".repeat(400), user: null }),
+      pullFixture(3, { merged_at: at(9) }),
+      pullFixture(4),
+      // Merged on the same day as 3: the higher number first.
+      pullFixture(5, { merged_at: at(9) }),
+      ...Array.from({ length: 30 }, (_, index) => pullFixture(100 + index, { merged_at: at(1) })),
+    ];
+    const github = fakeGithub(TOKEN, {
+      "/repos/acme/widgets/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed" ? json(closed) : json([]),
+    });
+    const merged = await octokitGithub(github.network).mergedPullRequests(TOKEN, repository);
+    expect(merged).toHaveLength(20);
+    expect(merged.slice(0, 3).map(({ number }) => number)).toEqual([5, 3, 2]);
+    expect(merged[2]).toEqual({
+      number: 2,
+      title: "x".repeat(300),
+      author: null,
+      branch: "feature-2",
+      base: "main",
+      mergedAt: at(3),
+    });
+    expect(merged.slice(3).every(({ mergedAt }) => mergedAt === at(1))).toBe(true);
+    expect(JSON.stringify(merged)).not.toContain("evil.example");
+    // One read-only REST request for the closed pull requests, newest update first.
+    const [request] = github.requests;
+    expect(github.requests).toHaveLength(1);
+    expect(request?.method).toBe("GET");
+    expect(request?.url.pathname).toBe("/repos/acme/widgets/pulls");
+    expect(Object.fromEntries(request?.url.searchParams ?? [])).toEqual({
+      state: "closed",
+      sort: "updated",
+      direction: "desc",
+      per_page: "100",
+    });
+  });
+
+  it("reports a failed read as a fixed problem", async () => {
+    const github = fakeGithub(TOKEN, {
+      "/repos/acme/widgets/pulls": () => json([{ number: "not a pull request" }]),
+    });
+    const client = octokitGithub(github.network);
+    for (const [target, problem] of [
+      [repository, "invalid-response"],
+      [{ owner: "acme", name: "missing" }, "not-found"],
+    ] as const)
+      expect(
+        await client.mergedPullRequests(TOKEN, target).catch((cause: unknown) => cause),
+      ).toMatchObject({ problem });
+  });
+});
+
 describe("octokitGithub rate limits", () => {
   const NOW = 1_800_000_000_000;
   const limited = async (answer: Response) => {

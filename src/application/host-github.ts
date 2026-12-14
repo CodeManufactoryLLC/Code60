@@ -9,6 +9,9 @@ import type {
   GithubFactoryPullState,
   GithubOverview,
   GithubOverviewRequest,
+  GithubProjectOverview,
+  GithubProjects,
+  GithubProjectsRequest,
   GithubRepositories,
   GithubWriteRequest,
   GithubWriteResult,
@@ -17,10 +20,27 @@ import type { CoreDeps } from "../core/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
 
+const STALE_DATABASE =
+  "Could not read these projects from GitHub. The database changed: reopen this view and try again.";
+
+/** A project the database stopped knowing during a read: nothing read for it is kept. */
+const forgotten = (project: GithubProjectOverview): GithubProjectOverview => ({
+  projectId: project.projectId,
+  state: "no-project",
+  problem: null,
+  repository: null,
+  pullRequests: [],
+  mergedPullRequests: [],
+  issues: [],
+  checkedAt: project.checkedAt,
+});
+
 /** What the GitHub page reads from the application host that owns it. */
 export interface HostGithubPorts {
   githubService: GithubService;
   projects: Projects;
+  /** Every project the connected database knows: its stored ID and canonical folder. */
+  knownProjects(): readonly { id: string; path: string }[];
   /** Only the Factory's push uses Git here (SEC-4.5.11); the integration itself never pushes. */
   git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch">;
 }
@@ -97,6 +117,36 @@ export class HostGithub {
     // Closed or replaced during the read: the result no longer belongs to an open project.
     this.ports.projects.assertCurrent(owner);
     return overview;
+  }
+
+  /**
+   * Open pull requests, recently merged pull requests and open issues of several known projects,
+   * each named by its stored ID, whether or not it is open (SEC-4.5.15). The folder comes from the
+   * database, never the request. An ID the database does not know is answered `no-project` and
+   * nothing is read for it; one project's failure is its own state and does not fail the others.
+   */
+  async githubProjects(request: GithubProjectsRequest): Promise<GithubProjects> {
+    const databaseEpoch = this.ports.projects.databaseEpoch;
+    if (request.databaseEpoch !== databaseEpoch) throw new Error(STALE_DATABASE);
+    const folders = () => new Map(this.ports.knownProjects().map(({ id, path }) => [id, path]));
+    const known = folders();
+    const projects = await this.ports.githubService.projectOverviews(
+      request.projectIds.map((projectId) => ({
+        projectId,
+        directory: known.get(projectId) ?? null,
+      })),
+    );
+    // A replaced database discards the read; a project forgotten meanwhile keeps nothing read.
+    if (this.ports.projects.databaseEpoch !== databaseEpoch) throw new Error(STALE_DATABASE);
+    const still = folders();
+    return {
+      databaseEpoch,
+      projects: projects.map((project) =>
+        still.get(project.projectId) === known.get(project.projectId)
+          ? project
+          : forgotten(project),
+      ),
+    };
   }
 
   /**

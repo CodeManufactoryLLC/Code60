@@ -62,6 +62,7 @@ import {
 import {
   parseGithubConnectionAction,
   parseGithubOverviewRequest,
+  parseGithubProjectsRequest,
   parseGithubWriteRequest,
 } from "./github.js";
 import { parseHealthCheckRequest } from "./health-check.js";
@@ -246,6 +247,7 @@ export const OPERATIONS = {
     .returns<Bridge.GithubOverview>()
     .accepts<Bridge.GithubOverviewRequest | undefined>(),
   "github-write": op(parseGithubWriteRequest).returns<Bridge.GithubWriteResult>(),
+  "github-projects": op(parseGithubProjectsRequest).returns<Bridge.GithubProjects>(),
   "github-repositories": op(
     none("Invalid GitHub repositories request.", { allowNull: true }),
   ).returns<Bridge.GithubRepositories>(),

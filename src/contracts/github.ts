@@ -5,6 +5,10 @@ export const GITHUB_LIMITS = {
   token: 255,
   /** Open pull requests or issues returned by one read. */
   list: 30,
+  /** Recently merged pull requests returned for one project. */
+  merged: 20,
+  /** Known projects one read across projects may name. */
+  projects: 32,
   /** Check runs returned for one ref. */
   checkRuns: 100,
   title: 300,
@@ -145,6 +149,31 @@ export interface GithubOverview {
   checkedAt: number;
 }
 
+/** A pull request GitHub reports merged. */
+export interface GithubMergedPullRequest {
+  number: number;
+  title: string;
+  author: string | null;
+  branch: string;
+  base: string;
+  mergedAt: string;
+}
+/**
+ * One known project's GitHub repository, read by its stored ID (SEC-4.5.15). `state` uses the
+ * vocabulary of `GithubOverview`; `no-project` means the database does not know the ID, and
+ * nothing was read for it.
+ */
+export interface GithubProjectOverview extends GithubOverview {
+  projectId: string;
+  /** Newest merge first, at most `GITHUB_LIMITS.merged`. */
+  mergedPullRequests: GithubMergedPullRequest[];
+}
+/** The repositories of several known projects, one entry per requested ID, in request order. */
+export interface GithubProjects {
+  databaseEpoch: number;
+  projects: GithubProjectOverview[];
+}
+
 /**
  * Names one open project by its opaque instance identity (SEC-4.5.8). The browser never sends a
  * path, URL, owner or repository name.
@@ -157,6 +186,22 @@ export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
 /** Absent: no project, only whether GitHub is connected. Present: one open project by opaque identity. */
 export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
   value == null ? null : overviewRequest.parse(value);
+
+/**
+ * Names several known projects by their stored IDs, with the database epoch (SEC-4.5.15). The
+ * projects need not be open. The browser never sends a path, URL, owner or repository name.
+ */
+const projectsRequest = z.strictObject({
+  projectIds: z
+    .array(z.string().uuid())
+    .min(1)
+    .max(GITHUB_LIMITS.projects)
+    .refine((ids) => new Set(ids).size === ids.length, "Each project may be named once."),
+  databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type GithubProjectsRequest = z.infer<typeof projectsRequest>;
+export const parseGithubProjectsRequest = (value: unknown): GithubProjectsRequest =>
+  projectsRequest.parse(value);
 
 const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const commit = z.string().regex(/^[0-9a-f]{40}$/);

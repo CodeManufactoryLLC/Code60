@@ -12,8 +12,10 @@ import {
   type GithubFactoryMergeResult,
   type GithubFactoryPull,
   type GithubFactoryPullState,
+  type GithubMergedPullRequest,
   type GithubOverview,
   type GithubProblem,
+  type GithubProjectOverview,
   type GithubRepository,
   type GithubRepositoryTarget,
   type GithubSignIn,
@@ -217,10 +219,12 @@ export interface GithubServiceOptions {
 const RENEW_BEFORE_MS = 5 * 60_000;
 const iso = (time: number | null) => (time === null ? null : new Date(time).toISOString());
 
-/** How long a finished overview read answers every page, tab and poll of the same repository. */
+/** How long a finished shared read answers every page, tab and poll of the same repository. */
 const OVERVIEW_FRESH_MS = 15_000;
-/** Repositories whose last overview read is kept. */
-const OVERVIEWS = 32;
+/** Shared reads kept: the overview and the merged pull requests of 32 repositories. */
+const OVERVIEWS = 64;
+/** Projects one read across projects reads at the same time. */
+const PROJECT_BATCH = 8;
 
 type OverviewRead = Awaited<ReturnType<GithubPort["overview"]>>;
 
@@ -255,12 +259,13 @@ export class GithubService {
    */
   private account: (GithubAccount & { expiresAt: string | null }) | null = null;
   /**
-   * Overview reads by token hash and repository: one in flight or recently finished read
-   * answers every caller, so open pages and tabs do not each ask GitHub (SEC-4.5.9).
+   * Overview and merged pull request reads by kind, token hash and repository: one in flight or
+   * recently finished read answers every caller, so open pages and tabs do not each ask GitHub
+   * (SEC-4.5.9).
    */
   private readonly overviews = new Map<
     string,
-    { read: Promise<OverviewRead>; finishedAt: number | null }
+    { read: Promise<unknown>; finishedAt: number | null }
   >();
   /** A rate limit GitHub reported for one token: no request is sent with it before `until`. */
   private paused: { token: string; until: number } | null = null;
@@ -511,17 +516,39 @@ export class GithubService {
   }
 
   /** The shared overview read of one repository with one token (`OVERVIEW_FRESH_MS`). */
-  private sharedOverview(
+  private sharedOverview(token: string, repository: GithubRepository) {
+    return this.shared<OverviewRead>("", token, repository, () =>
+      this.client.overview(token, repository),
+    );
+  }
+
+  /** The shared read of one repository's recently merged pull requests with one token. */
+  private sharedMerged(token: string, repository: GithubRepository) {
+    return this.shared<GithubMergedPullRequest[]>("merged:", token, repository, () =>
+      this.client.mergedPullRequests(token, repository),
+    );
+  }
+
+  /**
+   * One read of `kind` for one repository with one token, shared with every caller while in flight
+   * and for `OVERVIEW_FRESH_MS` after. Keys end in the repository, so a change drops them all.
+   */
+  private shared<T>(
+    kind: string,
     token: string,
     repository: GithubRepository,
-  ): { read: Promise<OverviewRead>; finishedAt: () => number } {
-    const key = `${GithubService.key(token)}:${repository.owner}/${repository.name}`.toLowerCase();
-    const known = this.overviews.get(key);
+    read: () => Promise<T>,
+  ): { read: Promise<T>; finishedAt: () => number } {
+    const key =
+      `${kind}${GithubService.key(token)}:${repository.owner}/${repository.name}`.toLowerCase();
+    const known = this.overviews.get(key) as
+      | { read: Promise<T>; finishedAt: number | null }
+      | undefined;
     if (known && (known.finishedAt === null || this.now() - known.finishedAt < OVERVIEW_FRESH_MS))
       return { read: known.read, finishedAt: () => known.finishedAt ?? this.now() };
     // The shared read has no caller's signal: one caller leaving does not cancel it for others.
-    const entry: { read: Promise<OverviewRead>; finishedAt: number | null } = {
-      read: this.call(token, () => this.client.overview(token, repository)),
+    const entry: { read: Promise<T>; finishedAt: number | null } = {
+      read: this.call(token, read),
       finishedAt: null,
     };
     entry.read.then(
@@ -619,6 +646,76 @@ export class GithubService {
       if (!(error instanceof GithubError)) throw error;
       return result("failed", { repository, problem: error.problem });
     }
+  }
+
+  /**
+   * Open pull requests, recently merged pull requests and open issues of several projects'
+   * repositories, in the order given (SEC-4.5.15). Each project is read on its own: one whose
+   * remote or read fails reports that in its own state and problem, and the others are read as
+   * usual. A null directory is a project the database does not know: nothing is read for it.
+   */
+  async projectOverviews(
+    projects: readonly { projectId: string; directory: string | null }[],
+    signal?: AbortSignal,
+  ): Promise<GithubProjectOverview[]> {
+    const token = await this.token(signal);
+    const read = async ({
+      projectId,
+      directory,
+    }: {
+      projectId: string;
+      directory: string | null;
+    }): Promise<GithubProjectOverview> => {
+      const result = (
+        state: GithubProjectOverview["state"],
+        extra: Partial<GithubProjectOverview> = {},
+      ): GithubProjectOverview => ({
+        projectId,
+        state,
+        problem: null,
+        repository: null,
+        pullRequests: [],
+        mergedPullRequests: [],
+        issues: [],
+        checkedAt: this.now(),
+        ...extra,
+      });
+      if (!token) return result("not-connected");
+      if (!directory) return result("no-project");
+      let repository: GithubRepository | "no-remote" | "not-github";
+      try {
+        repository = await this.repository(directory, signal);
+      } catch (error) {
+        // A folder Git cannot read, such as one that was moved, has no remote Code60 can use.
+        if (signal?.aborted) throw error;
+        repository = "no-remote";
+      }
+      if (typeof repository === "string") return result(repository);
+      try {
+        const overview = this.sharedOverview(token, repository);
+        const merged = this.sharedMerged(token, repository);
+        const [{ pullRequests, issues }, mergedPullRequests] = await Promise.all([
+          untilAborted(overview.read, signal),
+          untilAborted(merged.read, signal),
+        ]);
+        return result("ready", {
+          repository,
+          pullRequests,
+          mergedPullRequests,
+          issues,
+          checkedAt: Math.min(overview.finishedAt(), merged.finishedAt()),
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // Only fixed problems leave the backend, never the text of an unexpected failure.
+        const problem = error instanceof GithubError ? error.problem : "invalid-response";
+        return result("failed", { repository, problem });
+      }
+    };
+    const found: GithubProjectOverview[] = [];
+    for (let start = 0; start < projects.length; start += PROJECT_BATCH)
+      found.push(...(await Promise.all(projects.slice(start, start + PROJECT_BATCH).map(read))));
+    return found;
   }
 
   /** The token and the project's github.com repository, or a fixed error saying what is missing. */
