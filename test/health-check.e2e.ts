@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { openSystemPage } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 test("browser: Health Check runs passive checks, supports granular rechecks and redacts copied reports by default", async ({
@@ -14,8 +14,7 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
     await local.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await onboard(local.page);
 
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-health-check").click();
+    await openSystemPage(local.page, "Health Check");
 
     const panel = local.page.locator("#panel-health-check");
     const page = local.page.locator("section.health-check-page");

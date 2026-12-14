@@ -158,29 +158,43 @@ it("selects the Factory for Workflows and keeps Assistants a row under Chats", (
         element.props.title === title,
     );
   expect(byId(view.tree(), "tab-factory").props["aria-selected"]).toBe(true);
-  for (const title of ["System", "Settings"])
-    expect(group(title).props.destination).toBeUndefined();
-  for (const retired of ["Automations", "Integrations", "Knowledge", "Prompts", "Experiments"])
+  expect(group("Settings").props.destination).toBeUndefined();
+  for (const retired of [
+    "Automations",
+    "Integrations",
+    "Knowledge",
+    "Prompts",
+    "Experiments",
+    "System",
+  ])
     expect(() => group(retired)).toThrow("Missing navigation element");
 
   view.render({ tabs: { ...initialTabs, active: "custom-agents" } });
-  for (const title of ["System", "Settings"])
-    expect(group(title).props.destination).toBeUndefined();
+  expect(group("Settings").props.destination).toBeUndefined();
   const customTab = byId(view.tree(), "tab-custom-agents");
   expect(customTab.props["aria-controls"]).toBe("panel-custom-agents");
   expect(customTab.props["aria-selected"]).toBe(true);
   expect(customTab.props["aria-expanded"]).toBeUndefined();
 
+  // A page the System page lists selects the System row and opens no group.
   view.render({ tabs: { ...initialTabs, active: "vector-search" } });
-  expect(group("System").props.destination).toBeDefined();
+  expect(byId(view.tree(), "tab-system").props["aria-selected"]).toBe(true);
   expect(group("Settings").props.destination).toBeUndefined();
 
   view.render({ tabs: { ...initialTabs, active: "prompts" } });
   expect(group("Settings").props.destination).toBeDefined();
+  expect(byId(view.tree(), "tab-system").props["aria-selected"]).toBe(false);
 
   view.render({ tabs: { ...initialTabs, active: "tables" } });
-  expect(group("System").props.destination).toBeDefined();
-  expect(byId(view.tree(), "tab-tables").props["aria-controls"]).toBe("panel-tables");
+  expect(byId(view.tree(), "tab-system").props["aria-selected"]).toBe(true);
+  expect(byId(view.tree(), "tab-system").props["aria-controls"]).toBe("panel-system");
+});
+
+it("opens the System page from its row", () => {
+  const onSelect = vi.fn();
+  const view = tabList({ onSelect });
+  click(view.tree(), "tab-system");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("system");
 });
 
 it("opens Inbox, Factory, Projects, Assistants and Search from their rows", () => {
@@ -223,7 +237,7 @@ it("returns Left Arrow to the group heading and leaves top-level rows alone", ()
     return event.preventDefault;
   };
   const heading = { focus: vi.fn() };
-  expect(press("tab-usage", heading)).toHaveBeenCalledOnce();
+  expect(press("tab-settings-about", heading)).toHaveBeenCalledOnce();
   expect(heading.focus).toHaveBeenCalledOnce();
   // Inbox, Factory, Projects, Chats and Search have no heading, so the key keeps its default.
   expect(press("tab-inbox", undefined)).not.toHaveBeenCalled();

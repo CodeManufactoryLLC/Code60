@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { openSystemPage } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs manual sweep, and records timing", async ({
@@ -13,8 +13,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-heartbeat").click();
+    await openSystemPage(local.page, "Maintenance");
 
     const page = local.page.locator("section.heartbeat-page");
     await expect(page).toBeVisible();
@@ -63,8 +62,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     });
 
     // Navigate to Health Check after Sweep 1 and verify Memory service remains operational on granular recheck.
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-health-check").click();
+    await openSystemPage(local.page, "Health Check");
     const healthPage = local.page.locator("section.health-check-page");
     await expect(healthPage).toBeVisible();
     const memoryRow = healthPage.locator('[data-check-id="memory-health"]');
@@ -76,8 +74,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     await expect(memoryRow).not.toContainText("Memory service is stopping");
 
     // Return to Heartbeat and execute a second consecutive sweep (KB-GOV-002 TEST-1.2.2).
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-heartbeat").click();
+    await openSystemPage(local.page, "Maintenance");
     await expect(page).toBeVisible();
     await local.page
       .locator("#panel-heartbeat")

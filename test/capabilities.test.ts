@@ -110,7 +110,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Inbox, Factory, Projects, Chats and Search are top-level navigation buttons, with Assistants under Chats.*System and Settings are expandable.*Skip to main content.*the Factory as the fallback/,
+        /Inbox, Factory, Projects, Chats, Search and System are top-level buttons, with Assistants under Chats.*System lists its pages\. Settings is an expandable group.*Skip to main content.*the Factory as the fallback/,
       ),
     });
     expect(

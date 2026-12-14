@@ -35,7 +35,7 @@ import {
 } from "./navigation.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
-import { sidebarPageElementId } from "./navigation-tree.js";
+import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import {
   type ChildItem,
   childrenOf,
@@ -574,6 +574,8 @@ function PageTabList({
   const shownId = shownPage(tabs);
   // A tab page, such as Workflows, selects the row of the page it is a tab of.
   const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
+  // A page a hub lists, such as Usage on System, selects the hub's row.
+  const selectedRow = activeItem && sidebarRowOf(activeItem);
   const destinationFor = (group: NavigationGroup) =>
     sidebarGroups[group].some((item) => item === activeItem)
       ? JSON.stringify([activeItem, shownId])
@@ -632,7 +634,7 @@ function PageTabList({
     const setting = isSettingsSection(item);
     const label =
       sidebarLabels[item] ?? (setting ? settingsLabels[item] : pageDefinitions[item].label);
-    const selected = activeItem === item;
+    const selected = selectedRow === item;
     const icon = setting ? settingsIcons[item] : pageDefinitions[item].icon;
     return (
       <div className="page-tab" data-nav-active={selected}>

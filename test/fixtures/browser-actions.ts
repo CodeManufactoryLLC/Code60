@@ -73,7 +73,26 @@ export async function openFactoryTab(page: Page, tab: "Line" | "Templates" | "Sc
     .click();
 }
 
-export async function expandNavigation(page: Page, group: "System" | "Settings") {
+/** Opens the System page from its sidebar row. */
+export async function openSystem(page: Page) {
+  const nav = await openNavigation(page);
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: "System", exact: true })
+    .click();
+  await expect(page.locator("#panel-system")).toBeVisible();
+}
+
+/** Opens a destination the System page lists, such as Usage. */
+export async function openSystemPage(page: Page, label: string) {
+  await openSystem(page);
+  await page
+    .locator("#panel-system")
+    .getByRole("button", { name: `Open ${label}`, exact: true })
+    .click();
+}
+
+export async function expandNavigation(page: Page, group: "Settings") {
   const nav = await openNavigation(page);
   const menu = nav.getByRole("button", { name: group, exact: true });
   if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isSettingsSection,
   openedPage,
   pageOfTab,
   pages,
@@ -7,7 +8,8 @@ import {
   resolvePage,
   tabOfPage,
 } from "./navigation.js";
-import { childRows, primaryItems, sidebarGroups } from "./page-icons.js";
+import { hubChildren, sidebarRowOf } from "./navigation-tree.js";
+import { childRows, hubPages, primaryItems, sidebarGroups } from "./page-icons.js";
 import { resumeFallback } from "./resume-destination.js";
 import { initialTabs, openedTabs, shownPage, updateTabs } from "./tabs.js";
 
@@ -53,11 +55,23 @@ describe("page redirects", () => {
     expect(resolvePage("files")).toBe("chat");
   });
 
-  it("gives every sidebar row a page or settings section, each once", () => {
+  it.each(databases.flatMap((database) => hubPages.system.map((id) => [id, database] as const)))(
+    "opens System's %s on its own page with the System row selected (database %s)",
+    (id, database) => {
+      expect(sidebarRowOf(id)).toBe("system");
+      expect(hubChildren("system", database).map((node) => node.id)).toContain(id);
+      if (isSettingsSection(id)) return;
+      const tabs = openedTabs(updateTabs(initialTabs, { type: "open", id }), database);
+      expect([tabs.active, shownPage(tabs)]).toEqual([id, id]);
+    },
+  );
+
+  it("gives every sidebar row and System destination a page or settings section, each once", () => {
     const rows: string[] = [
       ...primaryItems,
       ...Object.values(childRows).flat(),
       ...Object.values(sidebarGroups).flat(),
+      ...Object.values(hubPages).flat(),
     ];
     expect(new Set(rows).size).toBe(rows.length);
     // Every destination of the former groups keeps a row.
