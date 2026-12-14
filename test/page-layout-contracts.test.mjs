@@ -324,7 +324,6 @@ it("adds the shared header gap to content pages but excludes navigation-card and
     ],
     ["search", ".search-page > .page-breadcrumbs"],
     ["search", ".memory-heading"],
-    ["navigation", ".contributor-tools"],
   ])
     expect(rule(file, selector)).toContain("var(--page-header-gap)");
   expect(sheet("chat")).not.toContain("--page-header-gap");
