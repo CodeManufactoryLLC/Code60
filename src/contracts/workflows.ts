@@ -38,6 +38,12 @@ export const workflowOriginSchema = z.discriminatedUnion("kind", [
     specId: id,
     specRevision: z.number().int().min(1),
   }),
+  /** Started from a draft by the assistant in a project chat. */
+  z.strictObject({
+    kind: z.literal("chat"),
+    chatId: id,
+    projectId: id,
+  }),
 ]);
 export type WorkflowOrigin = z.infer<typeof workflowOriginSchema>;
 export const workflowDraftSchema = workflowFieldsSchema.extend({
@@ -54,6 +60,14 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   ...workflowRoleSettingsShape(providerIdSchema),
   /** The template and values the tasks came from; the backend decides `modified` at review. */
   template: workflowTemplateUseSchema.optional(),
+});
+/**
+ * A Workflow definition saved as a draft in a project: the project gives the repository, and a
+ * draft is not tied to a template.
+ */
+export const workflowDraftDefinitionSchema = workflowDraftSchema.omit({
+  repositoryToken: true,
+  template: true,
 });
 export const workflowDraftReplySchema = z.strictObject({
   message: z.string().trim().min(1).max(16_000),
@@ -131,6 +145,8 @@ export const workflowSnapshotSchema = z.object({
           .max(32)
           .optional(),
         taskIndex: z.number().int().nonnegative(),
+        /** Whether the task asks for permission or asks a question; absent in older records. */
+        kind: z.enum(["permission", "question"]).optional(),
       }),
     )
     .max(100)
@@ -190,7 +206,12 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
     /** The index of the task the message is for; absent for every task being worked on. */
     task: z.number().int().nonnegative().max(99).optional(),
   }),
-  z.strictObject({ action: z.literal("pause"), id }),
+  z.strictObject({
+    action: z.literal("pause"),
+    id,
+    /** Pause now, or after the current agent turn ends; absent means now. */
+    at: z.enum(["now", "turnEnd"]).optional(),
+  }),
   z.strictObject({ action: z.literal("resume"), id }),
   z.strictObject({ action: z.literal("cancel"), id }),
   z.strictObject({ action: z.literal("recover"), id }),
@@ -264,6 +285,7 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;
 export type WorkflowDraft = z.infer<typeof workflowDraftSchema>;
+export type WorkflowDraftDefinition = z.infer<typeof workflowDraftDefinitionSchema>;
 export type WorkflowDraftReply = z.infer<typeof workflowDraftReplySchema>;
 export type WorkflowSnapshot = z.infer<typeof workflowSnapshotSchema>;
 export type WorkflowEvent = z.infer<typeof workflowEventsSchema>["events"][number];
@@ -298,8 +320,21 @@ export interface WorkflowRecord {
   updatedAt?: string;
   state: "preparing" | "preparation_failed" | "starting" | "submitted" | "uncertain";
 }
+/** An unstarted Workflow definition saved in a project, replaced whole at each revision. */
+export interface WorkflowDraftRecord {
+  id: string;
+  projectId: string;
+  revision: number;
+  definition: WorkflowDraftDefinition;
+  /** The chat that created the draft; absent when a person made it. */
+  chatId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 export interface WorkflowList {
   entries: WorkflowRecord[];
+  /** Unstarted drafts of the listed projects, newest first; absent from older backends. */
+  drafts?: WorkflowDraftRecord[];
   providers: WorkflowProviderOption[];
   defaultProvider: string | null;
 }

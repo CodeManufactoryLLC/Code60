@@ -11,11 +11,12 @@ import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_TIMER_TOOL_DEFINITIONS } from "./timer-tools.js";
+import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
 
 /**
  * The tools each kind of orchestrator is offered. Incident tools go to the built-in Relay alone
  * (`SEC-1.3.8`): a Custom Assistant (`assistant`) gets Relay's other tools, and a project chat
- * gets everything except them. Spec and timer tools need a project chat, so only project chats get
+ * gets everything except them. Spec, timer and Workflow tools need a project chat, so only project chats get
  * them.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
@@ -198,6 +199,7 @@ export type McpToolDefinition =
   | (typeof MCP_MEMORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
   | (typeof MCP_TIMER_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -779,6 +781,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_MEMORY_TOOL_DEFINITIONS,
   ...MCP_SPEC_TOOL_DEFINITIONS,
   ...MCP_TIMER_TOOL_DEFINITIONS,
+  ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];
