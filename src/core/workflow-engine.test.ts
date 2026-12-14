@@ -437,7 +437,7 @@ describe("WorkflowEngine", () => {
     expect(engine.status(run.runId)).toMatchObject({ result: "signed in", attempts: [] });
   });
 
-  it("fails fast without burning retries when a provider needs sign-in and nobody attends (SEC-2.3.3)", async () => {
+  it("pauses and asks when a provider needs sign-in in a run nobody attends, too (SEC-2.3.3)", async () => {
     let starts = 0;
     const agents: Agents = {
       async start() {
@@ -455,10 +455,10 @@ describe("WorkflowEngine", () => {
       retries: 3,
       tasks: [{ name: "T1", instructions: "I", verify: "V" }],
     });
-    await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+    await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
     expect(starts).toBe(1);
-    expect(engine.status(run.runId).attempts).toHaveLength(1);
-    expect(engine.status(run.runId).reason).toContain("Provider requires login");
+    expect(engine.status(run.runId).attempts).toEqual([]);
+    expect(engine.status(run.runId).decision?.text).toContain("Provider requires login");
   });
 
   it("pauses cleanly, survives restart as paused, and resumes fresh", async () => {
@@ -674,7 +674,7 @@ describe("WorkflowEngine", () => {
     ).toBe(true);
   });
 
-  it("fails a task whose agent keeps asking when nobody attends the workflow", async () => {
+  it("asks the person for more retries when an agent keeps asking in a run nobody attends", async () => {
     let asked = 0;
     const { agents } = createStubAgents(async ({ prompt, emit }) => {
       if (prompt.startsWith("Implement")) asked++;
@@ -693,11 +693,16 @@ describe("WorkflowEngine", () => {
       retries: 0,
       tasks: [{ name: "Unattended task", instructions: "I", verify: "V" }],
     });
-    await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-    expect(engine.status(run.runId).reason).toContain("kept asking questions");
+    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+    const question = engine.status(run.runId).decision?.text;
+    expect(question).toContain("Unattended task used up its fresh-session retries.");
+    expect(question).toContain("kept asking questions");
     // The first question and the three it was told to decide itself.
     expect(asked).toBe(4);
-    expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
+    // Only the question for more retries reaches the person, never the agent's own.
+    expect(
+      (await engine.events(run.runId, 0)).filter((e) => e.kind === "needs_input"),
+    ).toHaveLength(1);
   });
 
   it("goes on in a fresh session each time the person allows more retries, until the task is accepted", async () => {
@@ -1793,10 +1798,12 @@ describe("WorkflowEngine", () => {
             await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
             await engine.close();
 
+            // The stage check is asked for once more before the person is.
             expect(defaultsOf(run.runId)).toEqual([
               "stage_start",
               "question",
               "merge_conflict",
+              "stage_barrier",
               "stage_barrier",
             ]);
             const integration = readRecord(run.runId).worktree;
@@ -1876,7 +1883,7 @@ describe("WorkflowEngine", () => {
           expect(kindsOf(run.runId)).not.toContain("needs_input");
         });
 
-        it("fails a stage whose check still fails when nobody attends", async () => {
+        it("asks the person about a stage whose check still fails when nobody attends", async () => {
           const { agents } = team({
             stage_barrier: () => ({
               kind: "stage",
@@ -1892,12 +1899,13 @@ describe("WorkflowEngine", () => {
               repairs: 0,
             }),
           );
-          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-          await engine.close();
-          expect(engine.status(run.runId).reason).toBe(
-            "The coordinator's check of stage 1 still fails: The merged tests fail.",
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+          expect(engine.status(run.runId).decision?.text).toBe(
+            "The coordinator's check of stage 1 still fails: The merged tests fail. Answer to go on anyway, or cancel the workflow.",
           );
-          expect(kindsOf(run.runId)).not.toContain("needs_input");
+          engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Go on");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
         });
 
         it("leaves a permission to the person and never asks the coordinator about it", async () => {
@@ -2533,7 +2541,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("fails when timed-out turns use up the retries of a run nobody attends (SEC-2.3.3)", async () => {
+    it("asks for more retries in a run nobody attends, too (SEC-2.3.3)", async () => {
       const { agents } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -2546,11 +2554,10 @@ describe("WorkflowEngine", () => {
         turnTimeoutMinutes: 1,
         tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
       });
-      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-      expect(engine.status(run.runId).reason).toBe(
-        "Agent turn exceeded its time limit of 1 minute. Fresh-session retry limit reached.",
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      expect(engine.status(run.runId).decision?.text).toContain(
+        "Stuck task used up its fresh-session retries.",
       );
-      expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
     });
 
     it("pauses and asks for more time when its active running time reaches the limit", async () => {
@@ -2637,7 +2644,7 @@ describe("WorkflowEngine", () => {
       );
     });
 
-    it("fails a run nobody attends when its active running time reaches the limit (SEC-2.3.3)", async () => {
+    it("pauses a run nobody attends at its time limit, too (SEC-2.3.3, SEC-2.3.4)", async () => {
       const { agents, started } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -2650,8 +2657,10 @@ describe("WorkflowEngine", () => {
         workflowTimeoutMinutes: 2,
         tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
       });
-      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-      expect(engine.status(run.runId).reason).toBe("Workflow time limit of 2 minutes reached.");
+      await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
+      expect(engine.status(run.runId).decision?.text).toContain(
+        "Workflow time limit of 2 minutes reached.",
+      );
       await until(() => expect(started.every((session) => session.stopped)).toBe(true));
     });
 

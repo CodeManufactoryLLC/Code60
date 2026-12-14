@@ -705,39 +705,47 @@ describe("Factory tick", () => {
     expect((await item(unseen.id))?.approvedRevision).toBeUndefined();
   });
 
-  it("denies rather than waits: a build that asks for an answer is stopped (SEC-2.3.3)", async () => {
+  it("keeps a build that waits for an answer, and says so on its task (SEC-2.3.3)", async () => {
     const { builds, started, queue, tick, finish, statusOf, item, plugins } = await building();
     const task = await queue("Inbox alerts");
     await tick();
-    expect(plugins.factoryAttention()).toEqual([]);
     expect(started[0]?.autoApprove).toBe(false);
     finish("waiting");
     await tick();
-    expect(builds.cancel).toHaveBeenCalledWith(started[0]?.workflowId);
+    await tick();
+    expect(builds.cancel).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-building");
+    expect(await item(task.id)).toMatchObject({
+      building: true,
+      workflowId: started[0]?.workflowId,
+      note: "The build is waiting for your answer. Open Workflows to answer it.",
+    });
+    // The workflow's own alert asks for the answer; the spec is not in Needs attention.
+    expect(plugins.factoryAttention()).toEqual([]);
+
+    // Once a person has answered, the build runs again and the note goes.
+    finish("running");
+    await tick();
+    expect(await item(task.id)).toMatchObject({ building: true });
+    expect((await item(task.id))?.note).toBeUndefined();
+    finish("failed");
+    await tick();
     expect(await statusOf(task.id)).toBe("factory-attention");
-    expect((await item(task.id))?.note).toBe(
-      "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
-    );
-    // The Inbox reads it in its project by stored ID; the note stays on the spec page.
-    expect(plugins.factoryAttention()).toEqual([
-      { projectId: identity.projectId, specId: task.specId, title: "Inbox alerts" },
-    ]);
+    expect((await item(task.id))?.note).toBe("The build failed. Open Workflows to see why.");
   });
 
-  it("stops a build that takes longer than its limit (SEC-2.3.4)", async () => {
+  it("leaves a build's time limit to its workflow, which stops the clock while it waits (SEC-2.3.4)", async () => {
     const { builds, started, queue, tick, statusOf, item, wait } = await building({
       maxMinutes: 45,
     });
     const task = await queue("Inbox alerts");
     await tick();
-    wait(44);
+    expect(started[0]?.maxMinutes).toBe(45);
+    wait(600);
     await tick();
+    expect(builds.cancel).not.toHaveBeenCalled();
     expect(await statusOf(task.id)).toBe("factory-building");
-    wait(2);
-    await tick();
-    expect(builds.cancel).toHaveBeenCalledWith(started[0]?.workflowId);
-    expect(await statusOf(task.id)).toBe("factory-attention");
-    expect((await item(task.id))?.note).toBe("The build took longer than 45 minutes.");
+    expect((await item(task.id))?.note).toBeUndefined();
   });
 
   it("builds one approved spec only as often as its limit allows (SEC-2.3.4)", async () => {
@@ -1291,14 +1299,30 @@ describe("Factory review and repair", () => {
     expect(after).not.toHaveProperty("commenting");
   });
 
+  it("keeps a repair that waits for an answer or runs long, and says when it waits (SEC-2.3.3)", async () => {
+    const context = await opened();
+    context.builds.review.mockResolvedValueOnce(CHANGES);
+    await context.tick();
+    await context.tick();
+    const before = await context.statusOf(context.task.id);
+    context.wait(600);
+    context.finish("waiting");
+    await context.tick();
+    expect(context.builds.cancel).not.toHaveBeenCalled();
+    expect(await context.statusOf(context.task.id)).toBe(before);
+    expect(await context.item(context.task.id)).toMatchObject({
+      repairing: true,
+      note: "The repair is waiting for your answer. Open Workflows to answer it.",
+    });
+    context.finish("running");
+    await context.tick();
+    expect(await context.item(context.task.id)).toMatchObject({ repairing: true });
+    expect((await context.item(context.task.id))?.note).toBeUndefined();
+  });
+
   it("says why a repair ended badly", async () => {
     const cases: [string, (context: Awaited<ReturnType<typeof opened>>) => void][] = [
       ["The repair failed. Open Workflows to see why.", ({ finish }) => finish("failed")],
-      [
-        "The repair asked for an answer, and the Factory does not wait for one. It was stopped.",
-        ({ finish }) => finish("waiting"),
-      ],
-      ["The repair took longer than 120 minutes.", ({ wait }) => wait(121)],
       [
         "The repair was not pushed. Git could not push the branch to origin.",
         ({ finish, builds }) => {
@@ -1766,12 +1790,12 @@ describe("Factory stage labels (SEC-4.5.16)", () => {
     await tick();
     expect(await statusOf(first.id)).toBe("factory-review");
     expect(asked(builds)).toEqual([[12, "code60:in-review"]]);
-    // After the review and the schedule, the second build starts and runs past its limit.
+    // After the review and the schedule, the second build starts and fails.
     wait(15);
     await tick();
     expect(await statusOf(waiting.id)).toBe("factory-building");
     expect(asked(builds)).toEqual([[7, "code60:building"]]);
-    wait(31);
+    finish("failed");
     await tick();
     expect(await statusOf(waiting.id)).toBe("factory-attention");
     expect(asked(builds)).toEqual([[7, "code60:needs-attention"]]);

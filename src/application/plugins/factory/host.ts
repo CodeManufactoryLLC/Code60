@@ -73,13 +73,21 @@ function pullRequestBody(spec: Spec): string {
 
 type Sent = NonNullable<FactoryItem["sent"]>[number];
 
-/** Why a build that ended, or that the Factory ended, puts its task in Needs attention. */
+/** Why a build that ended puts its task in Needs attention. */
 const STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The build failed. Open Workflows to see why.",
   cancelled: "The build was cancelled.",
   missing: "The record of the build's workflow is missing.",
-  waiting: "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
 };
+
+/**
+ * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
+ * the workflow is kept; it goes on when a person answers on the Workflows page (SEC-2.3.3).
+ */
+const WAITING = {
+  build: "The build is waiting for your answer. Open Workflows to answer it.",
+  repair: "The repair is waiting for your answer. Open Workflows to answer it.",
+} as const;
 
 /** How long after a merge was accepted the pull request may still read as open and unqueued. */
 const MERGE_SETTLE_MS = 120_000;
@@ -88,7 +96,6 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The repair failed. Open Workflows to see why.",
   cancelled: "The repair was cancelled.",
   missing: "The record of the repair's workflow is missing.",
-  waiting: "The repair asked for an answer, and the Factory does not wait for one. It was stopped.",
 };
 
 /**
@@ -378,13 +385,29 @@ export class HostFactory {
       await this.deliver(project, item, builds);
       return;
     }
-    const limit = this.factory().state(project).settings.maxMinutes;
-    const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
-    const late = elapsed > limit * 60_000;
-    const note = STOPPED[state] ?? (late ? `The build took longer than ${limit} minutes.` : "");
-    if (!note) return;
-    if (state === "waiting" || state === "running") await this.cancel(item);
-    await this.change(project, item.taskId, "factory-attention", { note });
+    // The workflow itself measures its running time against the saved limit and asks for more
+    // when it is reached (SEC-2.3.4), so time spent waiting for a person counts toward nothing.
+    if (await this.waits(project, item, state, WAITING.build)) return;
+    const note = STOPPED[state];
+    if (note) await this.change(project, item.taskId, "factory-attention", { note });
+  }
+
+  /**
+   * Keeps a build or repair that is stopped at a question, and says so on its task; the note goes
+   * when the workflow runs again. True while the workflow has not ended.
+   */
+  private async waits(
+    project: string,
+    item: FactoryItem,
+    state: FactoryBuildState,
+    waiting: string,
+  ): Promise<boolean> {
+    if (state !== "waiting" && state !== "running") return false;
+    const note = state === "waiting" ? waiting : item.note === waiting ? undefined : item.note;
+    // The task keeps its column and the item its build: only the note changes.
+    if (note !== item.note)
+      await this.change(project, item.taskId, null, { building: item.building, note });
+    return true;
   }
 
   /**
@@ -691,13 +714,9 @@ export class HostFactory {
     const state = await builds.state(workflowId);
     const at = this.ports.now();
     if (state !== "completed") {
-      const limit = this.factory().state(project).settings.maxMinutes;
-      const late = Date.parse(at) - Date.parse(item.startedAt ?? "") > limit * 60_000;
-      const note =
-        REPAIR_STOPPED[state] ?? (late ? `The repair took longer than ${limit} minutes.` : "");
-      if (!note) return;
-      if (state === "waiting" || state === "running") await this.cancel(item);
-      await this.attention(project, taskId, note);
+      if (await this.waits(project, item, state, WAITING.repair)) return;
+      const note = REPAIR_STOPPED[state];
+      if (note) await this.attention(project, taskId, note);
       return;
     }
     const sent = (entry: Omit<Sent, "at">): Sent[] =>

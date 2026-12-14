@@ -1231,18 +1231,12 @@ export class WorkflowEngine {
   }
 
   /**
-   * The workflow's time limit is reached: it is paused and asks the person for more time. A run
-   * nobody attends fails instead, because it never waits for an answer (SEC-2.3.3).
+   * The workflow's time limit is reached: it is paused and asks the person for more time.
    */
   private budgetSpent(r: StoredRun): void {
     this.budgets.delete(r.id);
     if (this.closing || r.status !== "running") return;
     const reason = `Workflow time limit of ${minutes(this.timeLimitMinutes(r))} reached.`;
-    if (r.plan.unattended) {
-      this.failFatal(r, reason);
-      void this.dispose(r, "failed").catch(() => {});
-      return;
-    }
     this.holdFor(
       r,
       "time",
@@ -1958,19 +1952,6 @@ export class WorkflowEngine {
     this.track(r);
   }
 
-  private failFatal(r: StoredRun, reason: string): void {
-    r.attempts.push(reason);
-    this.retireSessions(r);
-    this.dropQuestions(r);
-    r.failure = reason;
-    r.status = "failed";
-    void this.save(r, "attempt_ended", {
-      reason,
-      next: r.status,
-      retriesUsed: r.slots[currentIndex(r)]?.generation ?? 0,
-    });
-  }
-
   /** The fresh-session retries a task may use: the plan's, and those the person allowed since. */
   private retriesAllowed(r: StoredRun, slot: TaskSlot): number {
     return r.plan.retries + (slot.extraRetries ?? 0);
@@ -1978,8 +1959,7 @@ export class WorkflowEngine {
 
   /**
    * Ends this task's attempt: a fresh-session retry while it has one. Once the retries are used,
-   * the task asks the person for more and the workflow waits. A run nobody attends fails instead,
-   * because it never waits for an answer (SEC-2.3.3).
+   * the task asks the person for more and the workflow waits; no workflow fails over a limit.
    */
   private restart(r: StoredRun, slot: TaskSlot, reason: string, proposal?: string): void {
     r.attempts.push(reason);
@@ -1988,7 +1968,7 @@ export class WorkflowEngine {
     delete slot.question;
     delete slot.questionKind;
     delete slot.retryQuestion;
-    if (slot.generation >= this.retriesAllowed(r, slot) && !r.plan.unattended) {
+    if (slot.generation >= this.retriesAllowed(r, slot)) {
       const more = retryStep(r.plan);
       const name = r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "A task";
       const question: Question = {
@@ -2012,25 +1992,9 @@ export class WorkflowEngine {
       void this.save(r, "needs_input", question);
       return;
     }
-    if (slot.generation >= this.retriesAllowed(r, slot)) {
-      const failure = `${reason} Fresh-session retry limit reached.`;
-      if (r.slots.some((other) => other !== slot && this.working.has(other))) {
-        // The other tasks of its stage finish first; then the workflow fails (section 2.7).
-        slot.state = "failed";
-        slot.failure = failure;
-        void this.save(r, "task_failed", {
-          task: r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "",
-          reason: failure,
-        });
-        return;
-      }
-      r.failure = failure;
-      r.status = "failed";
-    } else {
-      slot.generation++;
-      slot.feedback = `${reason} Inspect existing work before continuing.`;
-      r.status = "running";
-    }
+    slot.generation++;
+    slot.feedback = `${reason} Inspect existing work before continuing.`;
+    r.status = "running";
     void this.save(r, "attempt_ended", {
       reason,
       next: r.status,
@@ -2866,12 +2830,6 @@ export class WorkflowEngine {
         (error instanceof AgentStartError && error.authRequired)
       ) {
         const reason = diagnostic(error);
-        if (r.plan.unattended) {
-          // Nobody can fix the provider and answer, so the run fails (SEC-2.3.3).
-          this.failFatal(r, reason);
-          await this.dispose(r, "failed");
-          return;
-        }
         // Another attempt would fail the same way, so the workflow waits for the person.
         this.holdFor(
           r,
@@ -3087,10 +3045,14 @@ export class WorkflowEngine {
    */
   private async checkStage(r: StoredRun, stage: number): Promise<void> {
     const tasks = r.plan.tasks.filter((task) => stageOf(task) === stage);
-    const reply = await this.consult(r, "stage_barrier", {
+    const data = {
       stage,
       tasks: tasks.map(({ id, name, verify, checks }) => ({ id, name, verify, checks })),
-    });
+    };
+    // A check that got no usable answer is asked for once more before the person is.
+    const reply =
+      (await this.consult(r, "stage_barrier", data)) ??
+      (this.halted(r) ? undefined : await this.consult(r, "stage_barrier", data));
     if (this.halted(r)) return;
     const used = r.barrier?.stage === stage ? r.barrier.repairs : 0;
     if (reply?.decision === "pass") {
@@ -3110,17 +3072,6 @@ export class WorkflowEngine {
       if (last >= 0) r.accepted.splice(last, 1);
       Object.assign(slot, newSlot(), { feedback: renderWorkflowBarrierRepair(reply.reason) });
       void this.save(r, "stage_repair", { stage, task: task.id, reason: reply.reason });
-      return;
-    }
-    if (r.plan.unattended) {
-      // Nobody can answer "go on anyway", so the run fails with the reason (SEC-2.3.3).
-      this.failFatal(
-        r,
-        reply
-          ? `The coordinator's check of stage ${stage} still fails: ${reply.reason}`
-          : `The coordinator could not check stage ${stage}.`,
-      );
-      await this.dispose(r, "failed");
       return;
     }
     const question: Question = {

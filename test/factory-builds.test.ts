@@ -246,3 +246,26 @@ describe("Factory loop", () => {
     expect(ticks).toBe(seen);
   });
 });
+
+describe("the state of a Factory build", () => {
+  const stateOf = (record: unknown) =>
+    factoryBuilds(
+      { readScheduledState: async () => record } as never,
+      () => null,
+      {} as never,
+    ).state("workflow-1");
+  const question = { id: randomUUID(), text: "Workflow time limit of 45 minutes reached." };
+
+  it("waits when its workflow needs input or was paused for a question (SEC-2.3.3)", async () => {
+    expect(await stateOf({ snapshot: { status: "needs_input" } })).toBe("waiting");
+    expect(await stateOf({ snapshot: { status: "paused", decision: question } })).toBe("waiting");
+  });
+
+  it("runs while its workflow works or a person paused it, and ends as its workflow did", async () => {
+    expect(await stateOf({ snapshot: { status: "running" } })).toBe("running");
+    expect(await stateOf({ snapshot: { status: "paused" } })).toBe("running");
+    expect(await stateOf({ snapshot: { status: "completed" } })).toBe("completed");
+    expect(await stateOf({ state: "preparation_failed" })).toBe("failed");
+    expect(await stateOf(undefined)).toBe("missing");
+  });
+});

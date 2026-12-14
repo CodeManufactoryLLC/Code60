@@ -6,8 +6,9 @@ import type {
 } from "../../../bridge/index.js";
 
 /**
- * Where a Factory build stands. `waiting` means the workflow wants an answer from a person, which
- * the Factory never gives (SEC-2.3.3). `missing` means no record of the workflow was found.
+ * Where a Factory build stands. `waiting` means the workflow is stopped at a question for a
+ * person, who answers it on the Workflows page; the Factory keeps the build and gives no answer
+ * itself (SEC-2.3.3). `missing` means no record of the workflow was found.
  */
 export type FactoryBuildState =
   | "running"
@@ -30,7 +31,7 @@ export interface FactoryBuildStart {
   branch: string;
   tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
   autoApprove: boolean;
-  /** Minutes of running time before the workflow stops itself (SEC-2.3.4). */
+  /** Minutes of running time before the workflow pauses and asks for more (SEC-2.3.4). */
   maxMinutes: number;
 }
 

@@ -41,7 +41,8 @@ const ATTEMPTS = 2;
 
 /**
  * Runs Factory builds as workflows. Every value comes from the Factory's saved
- * state; the origin marks the record so the engine never waits for a person (SEC-2.3.3).
+ * state; the origin marks the record so the engine denies what a build may not do instead of asking
+ * (SEC-2.3.3).
  */
 export function factoryBuilds(
   workflows: Pick<
@@ -171,7 +172,9 @@ export function factoryBuilds(
       if (record.state === "preparation_failed") return "failed";
       const status = record.snapshot?.status;
       if (status === "completed" || status === "failed" || status === "cancelled") return status;
-      return status === "needs_input" ? "waiting" : "running";
+      // A workflow the engine paused for a question waits as one that needs input does.
+      const held = status === "paused" && record.snapshot?.decision !== undefined;
+      return status === "needs_input" || held ? "waiting" : "running";
     },
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
