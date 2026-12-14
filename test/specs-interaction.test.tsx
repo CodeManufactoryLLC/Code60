@@ -718,15 +718,19 @@ describe("New spec", () => {
 });
 
 describe("Specs page with the spec assistant", () => {
-  it("shows the open spec's chat beside it", async () => {
+  it("offers the open spec's assistant to the Ask drawer, with no chat column", async () => {
     const chat = chatPort();
     const page = setup({}, true, {}, chat);
     const tree = await page.load();
     expect(chat.bar).toHaveBeenLastCalledWith(projectId, first.id);
-    // The chat's name is for screen readers only, so the chat has the panel's full height.
-    const heading = tree.find((node) => node.props.id === "specs-chat-heading");
-    expect(text(heading)).toBe("Spec assistant");
-    expect(heading?.props.className).toBe("sr-only");
+    // The assistant shows in the Ask drawer, so the page keeps one column and one scroll.
+    expect(tree.some((node) => node.props.id === "specs-chat-heading")).toBe(false);
+    expect(tree.some((node) => String(node.props.className ?? "").includes("specs-chat"))).toBe(
+      false,
+    );
+    expect(tree.find((node) => node.props["aria-label"] === "Specs")?.props.className).toBe(
+      "specs-page",
+    );
     expect(page.find(SpecView)?.request).toMatchObject({ status: "ready" });
   });
 
@@ -741,9 +745,7 @@ describe("Specs page with the spec assistant", () => {
       chat,
     );
     const tree = await page.load();
-    expect(text(tree.find((node) => node.props.className === "specs-chat-note"))).toBe(
-      "Open app to chat about its specs.",
-    );
+    expect(tree.some((node) => node.props.className === "specs-chat-note")).toBe(false);
     expect(chat.bar).not.toHaveBeenCalled();
     expect(page.find(SpecView)?.request).toBeUndefined();
   });

@@ -193,7 +193,14 @@ describe("the chat bar", () => {
   const bar = (value: SpecChatContext, id: string | undefined, active = true) => {
     const element = specChat(value, active).bar(projectId, id) as unknown as Node;
     const component = element.type as (props: unknown) => unknown;
-    return elements(harness().render(() => component(element.props)));
+    // The assistant renders into the Ask drawer through a portal; render what it puts there.
+    return elements(
+      harness().render(() => {
+        const offered = component(element.props) as Node;
+        const shown = offered.props.children as Node;
+        return (shown.type as (props: unknown) => unknown)(shown.props);
+      }),
+    );
   };
 
   it("offers to start a chat for a spec without one", () => {
