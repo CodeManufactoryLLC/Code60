@@ -13,7 +13,7 @@ import {
 } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import type { ShownSnapshot } from "./shown-view.js";
-import type { PageTabs, SettingsSectionId } from "./tabs.js";
+import { type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
 
 export type ChatNavigation = (request: ChatRequest) => [Settle, Current] | undefined;
 
@@ -34,7 +34,7 @@ const currentDestination = ({
   workerId,
 }: HistoryDependencies): Destination =>
   destination(
-    tabs.active,
+    shownPage(tabs),
     settingsSection,
     workerId ?? (snapshot && conversationId(snapshot.chat)),
   );

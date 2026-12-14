@@ -49,9 +49,15 @@ describe("navigation registry", () => {
   it("defines every static destination once and routes aliases to rendered pages", () => {
     expect(new Set(pages.map((page) => page.id)).size).toBe(pages.length);
     expect(renderedPages.map((page) => page.id)).toEqual(
-      pages.filter((page) => page.id !== "files").map((page) => page.id),
+      pages
+        .filter((page) => !["files", "workflows", "automations"].includes(page.id))
+        .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
+    // Workflows and Scheduled Jobs are the Factory's Templates and Schedules tabs.
+    expect(resolvePage("workflows")).toBe("factory");
+    expect(resolvePage("automations")).toBe("factory");
+    expect(resolvePage("specs")).toBe("specs");
     for (const section of settingsSectionIds)
       expect(pageGroup(section)).toBe(settingsParents[section]);
     expect(pageGroup("episodic-memory")).toBe("advanced");

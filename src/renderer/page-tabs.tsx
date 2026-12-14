@@ -38,7 +38,7 @@ import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
 import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
-import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
+import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
   readonly visible: boolean;
@@ -556,10 +556,11 @@ function PageTabList({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
+  const shownId = shownPage(tabs);
+  const activeItem = tabs.active === "settings" ? settingsSection : shownId;
   const destinationFor = (group: NavigationGroup) =>
     sidebarGroups[group].some((item) => item === activeItem)
-      ? JSON.stringify([activeItem, tabs.active])
+      ? JSON.stringify([activeItem, shownId])
       : undefined;
   // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
   const shown = (item: SidebarItem) => isSettingsSection(item) || !pageHidden(item);

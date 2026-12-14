@@ -50,6 +50,7 @@ import { PAGE_VERSION } from "./page-version.js";
 import {
   ALL_PROJECTS,
   FactoryPage,
+  type FactoryView,
   factoryApi,
   OpenSpecPage,
   openSpecApi,
@@ -75,7 +76,7 @@ import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
-import { updateTabs } from "./tabs.js";
+import { updateTabs, withRequested } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
@@ -194,6 +195,24 @@ export function AppPages(props: AppPagesProps) {
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
+  // The Factory's tab. Templates and Schedules are the Workflows and Scheduled Jobs pages, so
+  // the tabs name them (`pageTabs`); Line and Factories are the Factory's own.
+  const [factoryHome, setFactoryHome] = useState<"line" | "factories">("line");
+  const factoryView: FactoryView =
+    tabs.requested === "workflows"
+      ? "templates"
+      : tabs.requested === "automations"
+        ? "schedules"
+        : factoryHome;
+  const showFactoryView = (view: FactoryView) => {
+    if (view === "line" || view === "factories") setFactoryHome(view);
+    setTabs((current) =>
+      withRequested(
+        current,
+        view === "templates" ? "workflows" : view === "schedules" ? "automations" : undefined,
+      ),
+    );
+  };
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
   const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
   // Opens a spec on the Specs page, from any page that names one.
@@ -309,17 +328,6 @@ export function AppPages(props: AppPagesProps) {
     tables: parentHome("tables"),
     advanced: parentHome("advanced"),
     experiments: parentHome("experiments"),
-    workflows: (
-      <WorkflowsPage
-        api={api}
-        active={!splash && tabs.active === "workflows"}
-        paused={snapshot?.polling.paused ?? false}
-        providerReady={snapshot?.agentSetup?.complete ?? false}
-        requestedWorkflow={requestedWorkflow}
-        onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
-        specs={workflowSpecs(api, database ? snapshot?.databaseEpoch : undefined, openSpec)}
-      />
-    ),
     "system-manager": (
       <SystemManagerPage
         api={api}
@@ -417,14 +425,6 @@ export function AppPages(props: AppPagesProps) {
         api={api}
         active={!splash && tabs.active === "vector-search"}
         onNotify={notify}
-      />
-    ),
-    automations: (
-      <AutomationsPage
-        api={api}
-        active={!splash && tabs.active === "automations"}
-        agents={snapshot?.agents ?? []}
-        onOpenWorkflow={onOpenWorkflow}
       />
     ),
     memories: (
@@ -650,23 +650,46 @@ export function AppPages(props: AppPagesProps) {
           <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
         </section>
       ),
-    factory:
-      database && snapshot ? (
-        <FactoryPage
-          key={databaseKey}
-          api={factoryApi(api)}
-          snapshot={snapshot}
-          onOpenProject={() => void openProjectFolder()}
-          active={!splash && tabs.active === "factory"}
-          onOpenWorkflow={onOpenWorkflow}
-          onOpenSpec={openSpec}
-        />
-      ) : (
-        <section className="welcome">
-          <p>Connect to a database to set up a project's Factory.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
-      ),
+    factory: snapshot ? (
+      <FactoryPage
+        key={databaseKey}
+        api={factoryApi(api)}
+        snapshot={snapshot}
+        onOpenProject={() => void openProjectFolder()}
+        active={!splash && tabs.active === "factory"}
+        onOpenWorkflow={onOpenWorkflow}
+        onOpenSpec={openSpec}
+        view={factoryView}
+        onView={showFactoryView}
+        templates={
+          <WorkflowsPage
+            api={api}
+            active={!splash && tabs.active === "factory" && factoryView === "templates"}
+            paused={snapshot?.polling.paused ?? false}
+            providerReady={snapshot?.agentSetup?.complete ?? false}
+            requestedWorkflow={requestedWorkflow}
+            onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
+            specs={workflowSpecs(api, database ? snapshot?.databaseEpoch : undefined, openSpec)}
+          />
+        }
+        schedules={
+          <AutomationsPage
+            api={api}
+            active={!splash && tabs.active === "factory" && factoryView === "schedules"}
+            agents={snapshot?.agents ?? []}
+            onOpenWorkflow={onOpenWorkflow}
+          />
+        }
+        connect={
+          database ? undefined : (
+            <section className="welcome">
+              <p>Connect to a database to set up a project's Factory.</p>
+              <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+            </section>
+          )
+        }
+      />
+    ) : null,
     projects:
       database && snapshot ? (
         <ProjectTasksPage

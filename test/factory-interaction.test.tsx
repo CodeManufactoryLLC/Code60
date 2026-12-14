@@ -53,7 +53,11 @@ import {
   nextPullText,
   OPEN_WORKFLOW_UNAVAILABLE,
 } from "../src/renderer/plugins/factory/factory-model.js";
-import { FactoryCardView, FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
+import {
+  FactoryCardView,
+  FactoryPage,
+  type FactoryView,
+} from "../src/renderer/plugins/factory/factory-page.js";
 import {
   type FactoryRead,
   FactorySettingsForm,
@@ -142,8 +146,12 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   const onOpenSpec = vi.fn();
   const onOpenWorkflow = vi.fn();
   let tree: Node[] = [];
-  // Whether the Factory page is in front.
+  // Whether the Factory page is in front, and its tab, which the app holds.
   let active = true;
+  let view: FactoryView = "line";
+  const onView = vi.fn((next: FactoryView) => {
+    view = next;
+  });
   const render = () => {
     tree = elements(
       harness().render(() =>
@@ -154,6 +162,10 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
           onOpenSpec,
           onOpenWorkflow,
           active,
+          view,
+          onView,
+          templates: "Workflows page",
+          schedules: "Scheduled Jobs page",
         }),
       ),
     );

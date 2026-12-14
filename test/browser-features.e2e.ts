@@ -547,8 +547,8 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "true",
     );
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
-    await expect(page.locator("#panel-automations")).toBeFocused();
-    await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
+    await expect(page.locator("#panel-factory")).toBeFocused();
+    await expectPageAlignment("#jobs-page-heading", "#panel-factory .cds--tabs");
     await openNavigation(page);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
@@ -812,10 +812,13 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
     const shellBefore = await tabStyles();
     await app(first.page, "Scheduled Jobs");
-    const panel = first.page.locator("#panel-automations");
+    const panel = first.page.locator("#panel-factory");
     const pageContent = first.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
     await expect(pageContent.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
-    const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+    const tab = (page: Page, name: string) =>
+      page
+        .getByRole("tablist", { name: "Scheduled Jobs views" })
+        .getByRole("tab", { name, exact: true });
     const menu = async (page: Page, action: string) => {
       await page.getByRole("button", { name: `Actions for ${jobName}`, exact: true }).click();
       return page.getByRole("menuitem", { name: action, exact: true });
@@ -1030,7 +1033,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await second.page.evaluate(() => {
       document.documentElement.style.zoom = "2";
     });
-    const secondPanel = second.page.locator("#panel-automations");
+    const secondPanel = second.page.locator("#panel-factory");
     await expect(
       secondPanel.getByRole("button", { name: "New scheduled job", exact: true }),
     ).toBeVisible();
@@ -2416,7 +2419,7 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await app(view.page, "Scheduled Jobs");
     const content = view.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
     await view.page
-      .locator("#panel-automations")
+      .locator("#panel-factory")
       .getByRole("button", { name: "New scheduled job", exact: true })
       .click();
     const form = view.page.getByRole("region", { name: "New scheduled job", exact: true });
@@ -2689,7 +2692,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     // Navigate away to Workflows, then click Chat button to open Relay + Carbon Chat History.
     await openNavigation(page);
     await sidebar.locator("#tab-workflows").click();
-    await expect(page.locator("#panel-workflows")).toBeVisible();
+    await expect(page.locator("#panel-factory")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();

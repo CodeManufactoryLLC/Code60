@@ -24,13 +24,22 @@ type PageDefinition = Omit<SharedPageDefinition, "icon" | "commandIcon"> & {
 void (pages satisfies readonly PageDefinition[]);
 void (settingsSections satisfies readonly { icon: NavigationIconName }[]);
 export type PageId = (typeof pages)[number]["id"];
-export type RenderedPageId = Exclude<PageId, "files">;
+/**
+ * Pages shown as a tab of another page. Their ids stay valid, because alerts, commands and saved
+ * destinations name them: opening one opens its page on that tab.
+ */
+export const pageTabs = {
+  workflows: { page: "factory", tab: "templates" },
+  automations: { page: "factory", tab: "schedules" },
+} as const;
+type TabPageId = keyof typeof pageTabs;
+export type RenderedPageId = Exclude<PageId, "files" | TabPageId>;
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,
   PageDefinition
 >;
 export const renderedPages = pages.filter(
-  (page) => page.id !== "files",
+  (page) => page.id !== "files" && !Object.hasOwn(pageTabs, page.id),
 ) as readonly (PageDefinition & { id: RenderedPageId })[];
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 export const settingsSectionIds = settingsSections.map((section) => section.id);
@@ -87,10 +96,11 @@ export function pageAvailable(id: PageId, database: string | null) {
 }
 /** Where Code60 starts: the Factory line once a database can show it, Home before that. */
 export function startPage(database: string | null): "factory" | "home" {
-  return pageAvailable("factory", database) ? "factory" : "home";
+  return database !== null && pageAvailable("factory", database) ? "factory" : "home";
 }
 export function resolvePage(id: PageId): RenderedPageId {
-  return id === "files" ? "chat" : id;
+  if (id === "files") return "chat";
+  return Object.hasOwn(pageTabs, id) ? pageTabs[id as TabPageId].page : (id as RenderedPageId);
 }
 export function pageCommands(
   active: PageId,

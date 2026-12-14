@@ -1183,7 +1183,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 52,
-      "bytes": 5040,
+      "bytes": 5085,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 8655,
+      "bytes": 8752,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1666,7 +1666,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
-      "bytes": 7212,
+      "bytes": 7257,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

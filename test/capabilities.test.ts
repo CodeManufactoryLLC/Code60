@@ -203,7 +203,8 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Automations → Scheduled Jobs (also Apps → Scheduled Jobs)",
+      access:
+        "Factory → Schedules tab (also Automations → Scheduled Jobs and Apps → Scheduled Jobs, which open it)",
       prerequisite: "none",
       agentAccess: "human-only",
       confirmation: expect.stringContaining("Human installation and schedule consent."),
