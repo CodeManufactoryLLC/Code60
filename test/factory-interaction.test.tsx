@@ -704,6 +704,8 @@ describe("Factory line", () => {
     // Each stage card has an icon of its own.
     expect(stage.find((node) => node.props.name === LINE_ICONS["factory-building"])).toBeDefined();
     expect(new Set(Object.values(LINE_ICONS)).size).toBe(Object.keys(LINE_PLACES).length);
+    // A long title is cut short on screen, so hovering shows all of it.
+    expect(button(stage, "other: Login")?.props.title).toBe("other: Login");
     click(button(stage, "other: Login"));
     expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");

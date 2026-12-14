@@ -48,6 +48,8 @@
   // The Factory page's line: a table per stage, New spec in the page's header. The page is the one
   // scroll.
   .factory-line {
+    // The flowchart stacks by the width it has, not the window's.
+    container-type: inline-size;
     display: grid;
     gap: space.$spacing-07;
     padding-block-start: space.$spacing-05;
@@ -61,11 +63,15 @@
 
   // The line as a flowchart: the pipeline down the wide first column, Needs attention beside the
   // stages that can stop for a person, and Running beside the queue. The arrows are drawn under
-  // the cards from where the cards land.
+  // the cards from where the cards land. No stage card is narrower than $line-card-min.
+  $line-card-min: 16rem;
+
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns:
+      minmax($line-card-min, 2fr) minmax($line-card-min, 1fr)
+      minmax($line-card-min, 1fr);
     gap: space.$spacing-07 space.$spacing-09;
     align-items: start;
   }
@@ -98,6 +104,7 @@
   }
 
   .factory-line-card {
+    min-inline-size: $line-card-min;
     padding: space.$spacing-05;
 
     // The stage's icon sits on the line of its name.
@@ -144,17 +151,23 @@
     border: 1px solid var(--cds-border-subtle-02);
     border-radius: 0.5rem;
     background: var(--cds-layer-02);
+    // Never wider than its stage: a long title is cut short instead.
+    min-inline-size: 0;
 
     .factory-line-open {
+      display: block;
+      flex: 1 1 auto;
       min-inline-size: 0;
-      overflow-wrap: anywhere;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 
-  // A narrow page stacks the cards in line order, without arrows.
-  @media (max-width: 42rem) {
+  // Too narrow for three columns at their least, the cards stack in line order, without arrows.
+  @container (max-width: 54rem) {
     .factory-line-flow {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax($line-card-min, 1fr);
     }
 
     .factory-line-place {

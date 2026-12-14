@@ -44,9 +44,11 @@ export function FactoryLineStage({
             <ul className="factory-line-specs" aria-labelledby={heading}>
               {group.rows.map((row) => (
                 <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
+                  {/* A long title is cut short with an ellipsis; hovering shows all of it. */}
                   <button
                     type="button"
                     className="factory-line-open"
+                    title={`${row.project}: ${row.title}`}
                     onClick={() => onOpenSpec(row.projectId, row.specId)}
                   >
                     {`${row.project}: ${row.title}`}
