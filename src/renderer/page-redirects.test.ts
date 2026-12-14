@@ -9,7 +9,7 @@ import {
   tabOfPage,
 } from "./navigation.js";
 import { hubChildren, sidebarRowOf } from "./navigation-tree.js";
-import { childRows, hubPages, primaryItems, sidebarGroups } from "./page-icons.js";
+import { childRows, hubPages, primaryItems } from "./page-icons.js";
 import { resumeFallback } from "./resume-destination.js";
 import { initialTabs, openedTabs, shownPage, updateTabs } from "./tabs.js";
 
@@ -55,22 +55,32 @@ describe("page redirects", () => {
     expect(resolvePage("files")).toBe("chat");
   });
 
-  it.each(databases.flatMap((database) => hubPages.system.map((id) => [id, database] as const)))(
-    "opens System's %s on its own page with the System row selected (database %s)",
-    (id, database) => {
-      expect(sidebarRowOf(id)).toBe("system");
-      expect(hubChildren("system", database).map((node) => node.id)).toContain(id);
+  const hubs = Object.keys(hubPages) as (keyof typeof hubPages)[];
+  it.each(
+    databases.flatMap((database) =>
+      hubs.flatMap((hub) => hubPages[hub].map((id) => [hub, id, database] as const)),
+    ),
+  )(
+    "opens %s's %s on its own page or Settings section with the hub's row selected (database %s)",
+    (hub, id, database) => {
+      expect(sidebarRowOf(id)).toBe(hub);
+      expect(hubChildren(hub, database).map((node) => node.id)).toContain(id);
+      // A settings section opens inside the Settings page, the others on their own page.
       if (isSettingsSection(id)) return;
       const tabs = openedTabs(updateTabs(initialTabs, { type: "open", id }), database);
       expect([tabs.active, shownPage(tabs)]).toEqual([id, id]);
     },
   );
 
-  it("gives every sidebar row and System destination a page or settings section, each once", () => {
+  it("keeps the former Contributor Tools and Experiments hubs under the Settings row", () => {
+    for (const id of ["advanced", "experiments", "contributor-tools", "settings"] as const)
+      expect(sidebarRowOf(id)).toBe("settings");
+  });
+
+  it("gives every sidebar row and hub destination a page or settings section, each once", () => {
     const rows: string[] = [
       ...primaryItems,
       ...Object.values(childRows).flat(),
-      ...Object.values(sidebarGroups).flat(),
       ...Object.values(hubPages).flat(),
     ];
     expect(new Set(rows).size).toBe(rows.length);
@@ -101,6 +111,7 @@ describe("page redirects", () => {
       "web-server",
       "token-vision",
       "custom-agents",
+      "keyboard-shortcuts",
     ])
       expect(rows).toContain(id);
   });

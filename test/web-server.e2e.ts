@@ -1,12 +1,11 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { expandNavigation, openChat, openMcpServers } from "./fixtures/browser-actions.js";
+import { openChat, openMcpServers, openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard } from "./fixtures/browser-app.js";
 
 async function serverPage(page: Page) {
-  await expandNavigation(page, "Settings");
-  await page.locator("#tab-web-server").click();
+  await openSettingsPage(page, "Remote Access (Beta)");
   await expect(
     page.getByRole("heading", { name: "Remote Access (Beta)", exact: true }),
   ).toBeVisible();

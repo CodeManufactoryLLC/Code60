@@ -6,17 +6,9 @@ import {
   HeaderName,
   SideNav,
   SideNavItems,
-  SideNavMenu,
   SkipToContent,
 } from "@carbon/react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -29,7 +21,6 @@ import {
   pageAvailable,
   pageDefinitions,
   pageHidden,
-  settingsIcons,
   settingsLabels,
   startPage,
 } from "./navigation.js";
@@ -39,14 +30,12 @@ import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import {
   type ChildItem,
   childrenOf,
-  type NavigationGroup,
   primaryItems,
   primaryRows,
-  sidebarGroups,
   topLevelIcons,
 } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
-import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
+import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 interface WindowControlsOverlay extends EventTarget {
   readonly visible: boolean;
@@ -502,59 +491,10 @@ const sidebarLabels: { readonly [item: string]: string } = {
 };
 
 type PrimaryItem = (typeof primaryItems)[number];
-type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
-type SidebarItem = PrimaryItem | ChildItem | GroupItem;
-const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
+type SidebarItem = PrimaryItem | ChildItem;
 /** The primary row a child row sits under, for Left Arrow. */
 const parentRow = (item: SidebarItem): PrimaryItem | undefined =>
   primaryItems.find((primary) => (childrenOf(primary) as readonly string[]).includes(item));
-
-function NavigationSection({
-  title,
-  destination,
-  children,
-}: {
-  title: NavigationGroup;
-  destination: string | undefined;
-  children: ReactNode;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  // Carbon owns disclosure state. Reveal an externally selected route through
-  // its toggle, preserving any other open menus.
-  useLayoutEffect(() => {
-    if (destination && button.current?.getAttribute("aria-expanded") === "false")
-      button.current.click();
-  }, [destination]);
-  return (
-    <SideNavMenu
-      id={`nav-group-${title.replaceAll(" ", "-")}`}
-      title={title}
-      ref={button}
-      defaultExpanded={Boolean(destination)}
-      isActive={Boolean(destination)}
-      renderIcon={() => <Icon className="carbon-icon page-tab-icon" name={topLevelIcons[title]} />}
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        // An open group takes Escape to close itself; Escape on a closed one closes the navigation.
-        if (button.current?.getAttribute("aria-expanded") === "true") event.stopPropagation();
-        button.current?.focus();
-      }}
-    >
-      <li
-        className="product-nav-destinations"
-        onKeyDown={(event) => {
-          // Portal events bubble through React. Let a sidebar dialog handle its
-          // own Escape without also closing the menu behind it.
-          if (event.key === "Escape" && !event.currentTarget.contains(event.target as Node))
-            event.stopPropagation();
-        }}
-      >
-        {children}
-      </li>
-    </SideNavMenu>
-  );
-}
 
 function PageTabList({
   tabs,
@@ -571,48 +511,27 @@ function PageTabList({
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
   database: string | null;
 }) {
-  const shownId = shownPage(tabs);
-  // A tab page, such as Workflows, selects the row of the page it is a tab of.
-  const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
-  // A page a hub lists, such as Usage on System, selects the hub's row.
-  const selectedRow = activeItem && sidebarRowOf(activeItem);
-  const destinationFor = (group: NavigationGroup) =>
-    sidebarGroups[group].some((item) => item === activeItem)
-      ? JSON.stringify([activeItem, shownId])
-      : undefined;
+  // A tab page, such as Workflows, selects the row of the page it is a tab of; a page a hub lists,
+  // such as Usage on System or a Settings section, selects the hub's row.
+  const selectedRow = sidebarRowOf(
+    tabs.active === "settings" ? (settingsSection ?? "settings") : tabs.active,
+  );
   // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
-  const shown = (item: SidebarItem) => isSettingsSection(item) || !pageHidden(item);
-  const visible = [
-    ...primaryRows,
-    ...groupNames.flatMap<GroupItem>((group) => [...sidebarGroups[group]]),
-  ].filter((item) => isSettingsSection(item) || pageAvailable(item, database));
+  const rows = primaryRows.filter((item) => !pageHidden(item));
+  const visible = rows.filter((item) => pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
     if (!item) return;
-    const row = document.querySelector(`[data-sidebar-item="${item}"]`);
-    const toggle = row?.closest("li[id^=nav-group-]")?.firstElementChild;
-    if (toggle instanceof HTMLButtonElement && toggle.getAttribute("aria-expanded") === "false") {
-      toggle.focus();
-      return;
-    }
-    const button = row?.querySelector<HTMLButtonElement>('button[role="tab"]');
+    const button = document.getElementById(sidebarPageElementId(item));
     if (button?.getAttribute("aria-selected") !== "true") button?.click();
     button?.focus();
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
     if (event.key === "ArrowLeft") {
-      // A child row returns to its primary row; other top-level rows have nothing to return to.
+      // A child row returns to its primary row; other rows have nothing to return to.
       const parent = parentRow(id);
-      if (parent) {
-        event.preventDefault();
-        document.getElementById(sidebarPageElementId(parent))?.focus();
-        return;
-      }
-      const toggle = event.currentTarget
-        .closest("li[id^=nav-group-]")
-        ?.querySelector<HTMLButtonElement>(":scope > button");
-      if (!toggle) return;
+      if (!parent) return;
       event.preventDefault();
-      toggle.focus();
+      document.getElementById(sidebarPageElementId(parent))?.focus();
       return;
     }
     const index = visible.indexOf(id);
@@ -631,27 +550,26 @@ function PageTabList({
     moveTo(visible[next]);
   }
   function link(item: SidebarItem) {
-    const setting = isSettingsSection(item);
-    const label =
-      sidebarLabels[item] ?? (setting ? settingsLabels[item] : pageDefinitions[item].label);
+    const label = sidebarLabels[item] ?? pageDefinitions[item].label;
     const selected = selectedRow === item;
-    const icon = setting ? settingsIcons[item] : pageDefinitions[item].icon;
+    const icon = pageDefinitions[item].icon;
     return (
       <div className="page-tab" data-nav-active={selected}>
         <AppButton
           type="button"
           role="tab"
-          id={setting ? `tab-settings-${item}` : sidebarPageElementId(item)}
-          aria-controls={setting ? `panel-settings-${item}` : `panel-${item}`}
+          id={sidebarPageElementId(item)}
+          aria-controls={`panel-${item}`}
           aria-selected={selected}
-          disabled={!setting && !pageAvailable(item, database)}
+          disabled={!pageAvailable(item, database)}
           tabIndex={0}
           onClick={() => {
             if (item === "chat") onOpenChat();
-            else if (isSettingsSection(item)) {
-              onSettingsSectionSelect(item);
-              onSelect("settings");
-            } else onSelect(item);
+            else {
+              // The Settings row opens the Settings page on its list of destinations.
+              if (item === "settings") onSettingsSectionSelect(null);
+              onSelect(item);
+            }
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
         >
@@ -671,7 +589,7 @@ function PageTabList({
     <SideNavItems className="page-tabs">
       <li className="cds--side-nav__item product-nav-primary">
         <div role="tablist" aria-label="Primary" aria-orientation="vertical">
-          {primaryRows.filter(shown).map((item) => (
+          {rows.map((item) => (
             <div
               key={item}
               data-sidebar-item={item}
@@ -682,17 +600,6 @@ function PageTabList({
           ))}
         </div>
       </li>
-      {groupNames.map((group) => (
-        <NavigationSection key={group} title={group} destination={destinationFor(group)}>
-          <div role="tablist" aria-label={group} aria-orientation="vertical">
-            {sidebarGroups[group].filter(shown).map((item) => (
-              <div key={item} data-sidebar-item={item}>
-                {link(item)}
-              </div>
-            ))}
-          </div>
-        </NavigationSection>
-      ))}
     </SideNavItems>
   );
 }

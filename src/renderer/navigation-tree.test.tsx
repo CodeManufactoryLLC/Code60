@@ -174,7 +174,10 @@ describe("navigation tree", () => {
     expect(sidebarRowOf("usage")).toBe("system");
     expect(sidebarRowOf("memory")).toBe("system");
     expect(sidebarRowOf("sessions")).toBe("system");
-    expect(sidebarRowOf("appearance")).toBe("appearance");
+    expect(sidebarRowOf("appearance")).toBe("settings");
+    expect(sidebarRowOf("github")).toBe("settings");
+    expect(sidebarRowOf("rag")).toBe("settings");
+    expect(sidebarRowOf("settings")).toBe("settings");
     expect(sidebarRowOf("factory")).toBe("factory");
     expect(sidebarRowOf("custom-agents")).toBe("custom-agents");
   });
