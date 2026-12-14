@@ -134,18 +134,18 @@ describe("Keyboard Shortcuts settings handlers", () => {
     const ignored = press("Tab");
     keys(ignored);
     expect(ignored.preventDefault).not.toHaveBeenCalled();
-    keys(press("p", { metaKey: true, shiftKey: true }));
+    keys(press("y", { metaKey: true, shiftKey: true }));
     (recorder().props.onKeyDown as typeof keys)(press("Enter"));
     expect(save).toHaveBeenCalledWith({
       version: 1,
-      bindings: [{ command: "project.poll", keys: ["Mod+Shift+P"] }],
+      bindings: [{ command: "project.poll", keys: ["Mod+Shift+Y"] }],
     });
     await vi.waitFor(() =>
-      expect(all(render(), text("Poll project data is now ⇧⌘P."))).toHaveLength(1),
+      expect(all(render(), text("Poll project data is now ⇧⌘Y."))).toHaveLength(1),
     );
     const tree = render();
     expect(all(tree, labelled("New keys for Poll project data"))).toHaveLength(0);
-    expect(all(tree, text("Poll project data is now ⇧⌘P."))).toHaveLength(1);
+    expect(all(tree, text("Poll project data is now ⇧⌘Y."))).toHaveLength(1);
   });
 
   it("cancels recording with Escape and returns focus to Change", () => {

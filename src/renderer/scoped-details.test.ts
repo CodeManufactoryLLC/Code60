@@ -160,6 +160,35 @@ it("does not request conversation, worker or project payloads for navigation hom
     "target",
   ]);
 });
+it("watches the Ask drawer's Relay chat on every page, once", () => {
+  const state = apply(undefined, {
+    ...snapshot,
+    summaryOnly: true,
+    runs: [worker()],
+    chat,
+    chats: [chat, relay],
+  });
+  const relayScope = { kind: "conversation", conversationId: "relay", generation: 3 };
+  // A navigation home watches nothing of its own, but the drawer's chat still streams.
+  expect(requestedDetails(state, undefined, false, undefined, undefined, false, relay)).toEqual([
+    relayScope,
+  ]);
+  const shown = requestedDetails(state, undefined, true, undefined, undefined, false, relay);
+  expect(shown).toContainEqual(relayScope);
+  expect(shown.map((scope) => scope.kind)).toEqual(["project", "conversation", "conversation"]);
+  // Shown in Chats and in the drawer, Relay's chat is watched once.
+  const both = requestedDetails(state, undefined, true, "relay:", undefined, false, relay);
+  expect(
+    both.filter((scope) => detailScopeKey(scope) === detailScopeKey(relayScope as never)),
+  ).toHaveLength(1);
+  // A drawer chat with no generation yet adds nothing.
+  expect(
+    requestedDetails(state, undefined, false, undefined, undefined, false, {
+      ...relay,
+      generation: undefined,
+    } as unknown as OrchestrationChat),
+  ).toEqual([]);
+});
 it("hydrates Relay history when provider startup failed without a run", () => {
   const failed = { ...relay, run: null, error: "Provider failed" };
   const state = apply(undefined, {

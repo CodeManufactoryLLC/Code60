@@ -94,6 +94,10 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
   ];
 }
 
+/**
+ * The details a window watches: its shown chat's, plus those of a chat shown beside the page (the
+ * Ask drawer's), which it watches on every page while connected.
+ */
 export function requestedDetails(
   state: DesktopState | undefined,
   workerId?: string,
@@ -101,6 +105,22 @@ export function requestedDetails(
   shown?: ShownChat,
   lastProject?: string,
   everyProject = false,
+  beside?: OrchestrationChat,
+): DetailScope[] {
+  const scopes = shownDetails(state, workerId, active, shown, lastProject, everyProject);
+  const extra = beside && conversationScope(beside, state?.snapshot.databaseEpoch);
+  if (!extra) return scopes;
+  const key = detailScopeKey(extra);
+  return scopes.some((scope) => detailScopeKey(scope) === key) ? scopes : [...scopes, extra];
+}
+
+function shownDetails(
+  state: DesktopState | undefined,
+  workerId: string | undefined,
+  active: boolean,
+  shown: ShownChat | undefined,
+  lastProject: string | undefined,
+  everyProject: boolean,
 ): DetailScope[] {
   const snapshot = state?.snapshot;
   if (!snapshot || !active) return [];
@@ -257,11 +277,21 @@ export function useScopedDetails(
   lastProject?: string,
   /** Watch every loaded project, for a page that lists all of their details. */
   everyProject = false,
+  /** A chat shown beside the page, such as the Ask drawer's. */
+  beside?: OrchestrationChat,
 ) {
   const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
   const scopes = JSON.stringify(
-    requestedDetails(state, workerId, active && connected, shown, lastProject, everyProject),
+    requestedDetails(
+      state,
+      workerId,
+      active && connected,
+      shown,
+      lastProject,
+      everyProject,
+      connected ? beside : undefined,
+    ),
   );
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));
   // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport, error sink, or SSE connection epoch must dispose and re-subscribe detail streams.

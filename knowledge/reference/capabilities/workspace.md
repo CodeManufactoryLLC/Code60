@@ -31,7 +31,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats. Chats opens Relay and Carbon's Chat History panel. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.
+- Limits: Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats. Chats opens Relay and Chat History. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none

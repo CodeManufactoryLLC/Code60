@@ -2579,8 +2579,8 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     await expect(palette).toBeHidden();
     await expect(page.locator(":root")).toHaveAttribute("data-color-scheme", "dark");
 
-    // Reopen via keyboard shortcut (Meta+K / Control+K).
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    // Reopen via keyboard shortcut (Mod+Shift+P; Mod+K belongs to Ask).
+    await page.keyboard.press("ControlOrMeta+Shift+KeyP");
     await expect(palette).toBeVisible();
     await expect(search).toBeFocused();
 
@@ -2601,6 +2601,53 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     await expect(palette.getByRole("option", { name: /Theme: Light/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
+
+    // Mod+K opens Ask: Relay in a side sheet beside the page, which keeps its own scroll. Escape
+    // closes it and returns focus. Opening it sends nothing to Relay.
+    const chatActions: string[] = [];
+    const recordChatAction = (request: import("@playwright/test").Request) => {
+      const body = request.postData() ?? "";
+      if (request.url().includes("/api/operation") && body.includes("orchestration-chat"))
+        chatActions.push(body);
+    };
+    page.on("request", recordChatAction);
+    const askButton = page.getByRole("button", { name: "Ask", exact: true });
+    await expect(askButton).toHaveAttribute("aria-expanded", "false");
+    await commandsButton.focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    await expect(ask).toBeVisible();
+    await expect(askButton).toHaveAttribute("aria-expanded", "true");
+    await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.getElementById("ask-drawer")?.contains(document.activeElement),
+        ),
+      )
+      .toBe(true);
+    const sheet = await page.evaluate(() => {
+      const drawer = document.getElementById("ask-drawer");
+      const grid = document.querySelector<HTMLElement>(".product-page-grid");
+      const transcript = drawer?.querySelector<HTMLElement>(".chat-transcript");
+      return {
+        drawerOverflow: drawer ? getComputedStyle(drawer).overflowY : null,
+        transcriptOverflow: transcript ? getComputedStyle(transcript).overflowY : null,
+        drawerLeft: drawer?.getBoundingClientRect().left ?? 0,
+        drawerRight: drawer?.getBoundingClientRect().right ?? 0,
+        gridRight: grid?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+      };
+    });
+    expect(sheet.drawerOverflow).toBe("hidden");
+    expect(sheet.transcriptOverflow).toBe("auto");
+    expect(sheet.gridRight).toBeLessThanOrEqual(sheet.drawerLeft + 1);
+    expect(sheet.drawerRight).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
+    await page.keyboard.press("Escape");
+    await expect(ask).toBeHidden();
+    await expect(askButton).toHaveAttribute("aria-expanded", "false");
+    await expect(commandsButton).toBeFocused();
+    page.off("request", recordChatAction);
+    expect(chatActions).toEqual([]);
 
     // Restore Light theme via arrow navigation + Enter.
     await commandsButton.click();

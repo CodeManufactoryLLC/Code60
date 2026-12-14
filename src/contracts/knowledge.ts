@@ -255,7 +255,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Header menu button → navigation sidebar, or Home / Apps / System / Settings lists; workspace header → Back / Forward",
     "none",
     "human-only",
-    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats. Chats opens Relay and Carbon's Chat History panel. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
+    "Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons, with Assistants under Chats. Chats opens Relay and Chat History. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.",
     "No confirmation; navigation only.",
   ),
   feature(
@@ -292,7 +292,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "relay",
     "Relay",
     "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.",
-    "Sidebar → Chats (also available from Chat History)",
+    "Sidebar → Chats, or header → Ask (Mod+K)",
     "provider",
     "existing-tools",
     "Requires explicit target and direct/worktree mode; selection and history grant no authority. Scroll-back reads 50 saved messages per page and shows at most the latest 500; older messages stay on disk.",
@@ -658,7 +658,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → About, Appearance, Auto-Approve, Auto-Refresh, Keyboard Shortcuts, Table Defaults or Text, Workspace → Color theme; Mod+/ or ? lists every shortcut",
     "none",
     "human-only",
-    "Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any app shortcut (Change, then press keys; a clash offers Replace) and imports or exports them as JSON; the keymap is saved in desktop preferences and shared by the browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; pages open with G then a letter within one second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, work only in the desktop app; Enter, arrows and Escape cannot be rebound.",
+    "Project and conversation disclosures retain their own state. System follows the operating system. In Appearance, use the Accent color picker to change the default verdigris or reset it. This browser remembers the accent across light and dark themes. Legacy decorative preferences remain stored. Keyboard Shortcuts rebinds, removes or resets any app shortcut (Change, then press keys; a clash offers Replace) and imports or exports them as JSON; the keymap is saved in desktop preferences and shared by the browser and desktop app. Mod is Cmd on macOS and Ctrl elsewhere; Mod+K opens Ask and the palette moved to Mod+Shift+P, keeping custom keys; pages open with G then a letter within one second; plain letters never act while typing in a field, editor or terminal; keys a browser keeps, such as Mod+N, work only in the desktop app; Enter, arrows and Escape cannot be rebound.",
   ),
   feature(
     "updates",

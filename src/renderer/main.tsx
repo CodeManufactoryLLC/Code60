@@ -26,6 +26,7 @@ import "./carbon/openspec.scss";
 import "./carbon/specs.scss";
 import "./carbon/project-tasks.scss";
 import "./carbon/inbox.scss";
+import "./carbon/ask.scss";
 
 document.documentElement.classList.add("carbon-app");
 watchTitleBarArea(window, document.documentElement.style);

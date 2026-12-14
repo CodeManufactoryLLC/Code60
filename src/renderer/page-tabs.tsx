@@ -11,6 +11,7 @@ import {
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
+import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
@@ -208,6 +209,7 @@ export function PageTabBar({
   appVersion,
   alerts,
   commands,
+  ask,
   workspace,
   connected,
   services = [],
@@ -230,6 +232,8 @@ export function PageTabBar({
   appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
+  /** The Ask drawer: whether it is open, and the header button that opens and closes it. */
+  ask?: { open: boolean; onToggle(): void } | undefined;
   workspace?(close: () => void): import("react").ReactNode;
   connected?: boolean | undefined;
   /** Background services shown as dots after the backend connection. */
@@ -270,6 +274,7 @@ export function PageTabBar({
   const titleBar = useWindowControlsOverlay();
   // The badge follows the user's keymap, so a rebound or cleared shortcut shows as it is.
   const commandsShortcut = shortcutLabel(keymap, "palette.open");
+  const askShortcut = shortcutLabel(keymap, "ask.toggle");
   return (
     <>
       <Header
@@ -325,6 +330,22 @@ export function PageTabBar({
           </div>
         )}
         <div className="product-utilities">
+          {ask && (
+            <Button
+              size="md"
+              kind="ghost"
+              onClick={ask.onToggle}
+              aria-expanded={ask.open}
+              aria-controls={ask.open ? ASK_DRAWER_ID : undefined}
+              aria-keyshortcuts={shortcutAria(keymap, "ask.toggle")}
+              title={shortcutTitle(keymap, "Ask", "ask.toggle")}
+              aria-label="Ask"
+            >
+              <Icon name="chat" className="commands-icon" />
+              <span className="commands-label">Ask</span>
+              {askShortcut && <kbd className="commands-kbd">{askShortcut}</kbd>}
+            </Button>
+          )}
           <Button
             size="md"
             kind="ghost"

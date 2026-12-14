@@ -56,6 +56,15 @@ const general: CommandDefinition[] = [
     title: "Open command palette",
     group: "General",
     scope: "global",
+    // Mod+K was the palette's until Ask took it. Keymaps store only changed commands, so a
+    // keymap that kept the old default follows this one.
+    keys: ["Mod+Shift+P"],
+  },
+  {
+    command: "ask.toggle",
+    title: "Toggle Ask",
+    group: "General",
+    scope: "global",
     keys: ["Mod+K"],
   },
   {

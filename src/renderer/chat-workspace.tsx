@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { connectedProviders } from "./ask-drawer-model.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
@@ -210,15 +211,7 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  const connectedProviders = useMemo(() => {
-    const setup = snapshot?.agentSetup;
-    if (!setup?.enabled.length) return [];
-    const byId = new Map(setup.providers.map((provider) => [provider.id, provider]));
-    return setup.enabled.map((id) => {
-      const info = byId.get(id);
-      return { id, name: info?.name ?? id, logo: info?.logo ?? id };
-    });
-  }, [snapshot?.agentSetup]);
+  const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
@@ -283,7 +276,7 @@ export function ChatWorkspace({
             commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
-            providers={connectedProviders}
+            providers={providers}
             onReview={openReview}
             onRevisionPreview={(preview) => {
               if (preview.scope.kind === "relay") {

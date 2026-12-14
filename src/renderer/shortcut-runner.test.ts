@@ -39,6 +39,14 @@ describe("shortcutScopes", () => {
     ]);
     expect(shortcutScopes(null, "home")).toEqual(["page:home", "global"]);
   });
+
+  it("adds the chat scope inside the Ask drawer on any page", () => {
+    const inDrawer = {
+      closest: (selector: string) => (selector === "#ask-drawer" ? {} : null),
+      getRootNode: () => ({}),
+    } as unknown as Element;
+    expect(shortcutScopes(inDrawer, "home")).toEqual(["chat", "page:home", "global"]);
+  });
 });
 
 describe("createShortcutRunner", () => {
