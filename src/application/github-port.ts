@@ -5,6 +5,7 @@ import {
   type GithubFactoryPull,
   type GithubFactoryPullState,
   type GithubIssue,
+  type GithubMergedPullRequest,
   type GithubProblem,
   type GithubPullRequest,
   type GithubRepository,
@@ -108,6 +109,15 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubPullRequestDetail>;
+  /**
+   * Recently merged pull requests, newest merge first, at most `GITHUB_LIMITS.merged`: a REST
+   * read of the most recently updated closed pull requests, keeping those GitHub reports merged.
+   */
+  mergedPullRequests(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<GithubMergedPullRequest[]>;
   /** Open issues, most recently updated first. GitHub lists pull requests as issues too; those are left out. */
   issues(token: string, repository: GithubRepository, signal?: AbortSignal): Promise<GithubIssue[]>;
   issue(

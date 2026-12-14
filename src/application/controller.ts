@@ -930,6 +930,7 @@ export class ApplicationHost {
     this.githubPage = new HostGithub({
       githubService: this.githubService,
       projects: this.projectHost,
+      knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       git: this.deps.git,
     });
     this.memoryExtractions = new HostMemoryExtraction({
