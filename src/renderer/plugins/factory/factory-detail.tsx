@@ -95,9 +95,7 @@ export function FactoryStageCard({
                     )}
                     <div className="factory-spec-row-actions">
                       {onOpenSpec && (
-                        <AppButton onClick={() => onOpenSpec(spec.specId)}>
-                          Open in spec editor
-                        </AppButton>
+                        <AppButton onClick={() => onOpenSpec(spec.specId)}>Open spec</AppButton>
                       )}
                       <AppButton
                         variant="secondary"

@@ -1,7 +1,16 @@
-import type { ApplicationClient } from "../../bridge/index.js";
+import {
+  type ApplicationClient,
+  specPlanRunProblems,
+  specPlanWorkflow,
+} from "../../bridge/index.js";
 import { factoryApi } from "./factory/factory-api.js";
-import type { SpecWork } from "./specs/specs-page.js";
+import { specsApi } from "./specs/specs-api.js";
+import type { SpecWork, SpecWorkflows } from "./specs/specs-page.js";
+import type { TaskSpecs } from "./tasks/project-tasks-page.js";
 import { projectTasksApi } from "./tasks/project-tasks-session.js";
+
+/** Opens a spec on the Specs page, in its project named by stored ID. */
+export type OpenSpec = (project: string, specId: string) => void;
 
 /**
  * What an open spec can do with its status and its project's Factory. Projects, Specs and Factory
@@ -18,5 +27,37 @@ export function specWork(
     move: (request) => tasks.moveProjectTask(request),
     factory: (request) => factory.get(request),
     openFactory,
+  };
+}
+
+/**
+ * What a spec's row on the Projects page can do: open the spec, run its plan in the Workflows
+ * wizard as Run Manually on the Specs page does, or add it to the Factory queue.
+ */
+export function taskSpecs(
+  client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,
+  openSpec: OpenSpec,
+  startWorkflow: SpecWorkflows["start"],
+): Required<TaskSpecs> {
+  const specs = specsApi(client);
+  return {
+    open: (spec) => openSpec(spec.project, spec.specId),
+    run: async (project, specId) => {
+      const spec = await specs.get({ ...project, id: specId });
+      const problem = specPlanRunProblems(spec)[0];
+      if (problem) throw new Error(problem);
+      startWorkflow(
+        specPlanWorkflow(spec),
+        (record) =>
+          specs.linkRun({
+            ...project,
+            id: spec.id,
+            revision: spec.revision,
+            workflowId: record.id,
+          }),
+        project,
+      );
+    },
+    queue: (request) => factoryApi(client).queue(request),
   };
 }
