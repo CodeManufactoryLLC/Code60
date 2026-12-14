@@ -31,10 +31,7 @@ import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js"
 import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import { ProjectChats } from "../src/renderer/plugins/tasks/project-chats.js";
 import {
-<<<<<<< HEAD
   type IssueSpecs,
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
   type ProjectGithubApi,
   ProjectIssues,
   ProjectPullRequests,
@@ -605,15 +602,12 @@ describe("one project at a time", () => {
         databaseEpoch: 1,
         projects: projectIds.map((projectId) => ({ projectId, state: "not-connected" })),
       })),
-<<<<<<< HEAD
       issue: vi.fn(async ({ number }: { number: number }) => ({
         number,
         title: `Issue ${number}`,
         body: "The login page loops.",
         bodyTruncated: false,
       })),
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
     };
     const chatList = vi.fn((projectId: string) =>
       projectId === app ? [{ id: "chat-1", title: "Chat 1" }] : undefined,
@@ -817,7 +811,6 @@ describe("one project at a time", () => {
     expect(page.github.read).toHaveBeenCalledTimes(4);
   });
 
-<<<<<<< HEAD
   it("makes a spec from an issue and opens it, then offers Open spec for that issue", async () => {
     const page = setup({ github: true });
     const linked = task({
@@ -892,8 +885,6 @@ describe("one project at a time", () => {
     expect(page.open).not.toHaveBeenCalled();
   });
 
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
   it("holds the project's Factory on Settings, only while the page is shown", async () => {
     const page = setup({ factory: {} });
     await page.load();

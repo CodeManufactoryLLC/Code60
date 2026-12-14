@@ -1597,8 +1597,8 @@
       "summary": "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
-      "lines": 70,
-      "bytes": 7533,
+      "lines": 66,
+      "bytes": 6586,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

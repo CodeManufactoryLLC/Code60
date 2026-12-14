@@ -1,18 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-<<<<<<< HEAD
 import type { GithubIssue, GithubProjectOverview, ProjectTask } from "../../../bridge/index.js";
 import { ProjectChats } from "./project-chats.js";
 import {
   githubTabView,
   type IssueSpecs,
   issueActions,
-=======
-import type { GithubProjectOverview } from "../../../bridge/index.js";
-import { ProjectChats } from "./project-chats.js";
-import {
-  githubTabView,
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
   mergedNewestFirst,
   type ProjectGithubRead,
   ProjectIssues,
@@ -212,7 +205,6 @@ describe("a project's GitHub tabs", () => {
   });
 });
 
-<<<<<<< HEAD
 describe("Make spec on the Issues tab", () => {
   const issue = (number: number): GithubIssue => ({
     number,
@@ -292,8 +284,6 @@ describe("Make spec on the Issues tab", () => {
   });
 });
 
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
 describe("a project's Chats tab", () => {
   it("lists the project's chats as rows, or says why there are none", () => {
     const html = renderToStaticMarkup(

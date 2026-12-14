@@ -12,10 +12,7 @@ import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../..
 import { ProjectPicker, pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
 import { ProjectChats, type ProjectChatsApi } from "./project-chats.js";
 import {
-<<<<<<< HEAD
   type IssueSpecs,
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
   type ProjectGithubApi,
   ProjectIssues,
   ProjectPullRequests,
@@ -174,7 +171,6 @@ export function ProjectTasksPage({
       </main>
     );
   const name = projectLabel(project.path);
-<<<<<<< HEAD
   const open = loadedProjects(snapshot).some((entry) => entry.knownId === project.id);
   // GitHub is read only for an open project (SEC-4.5.8); otherwise the spec takes the title alone.
   const readIssue = open ? github?.issue : undefined;
@@ -191,8 +187,6 @@ export function ProjectTasksPage({
       ),
     ...(openSpec ? { open: openSpec } : {}),
   };
-=======
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
   const specsTab = (
     <>
       {session.error && !work.editing && <ErrorNotice message={session.error} />}
@@ -235,7 +229,6 @@ export function ProjectTasksPage({
     pulls: () => (
       <ProjectPullRequests read={repository.read} name={name} onRetry={repository.retry} />
     ),
-<<<<<<< HEAD
     issues: () => (
       <>
         {session.error && <ErrorNotice message={session.error} />}
@@ -247,9 +240,6 @@ export function ProjectTasksPage({
         />
       </>
     ),
-=======
-    issues: () => <ProjectIssues read={repository.read} name={name} onRetry={repository.retry} />,
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
     chats: () => chats && <ProjectChats chats={chats.list(project.id)} onOpen={chats.open} />,
     settings: () =>
       factory &&
@@ -259,11 +249,7 @@ export function ProjectTasksPage({
           factory={factory}
           identity={identity}
           project={project}
-<<<<<<< HEAD
           open={open}
-=======
-          open={loadedProjects(snapshot).some((entry) => entry.knownId === project.id)}
->>>>>>> fd27725bd39ec9bbf4e18d90baa692d59a212906
           revision={`${snapshot.pluginRevisions?.factory ?? 0}:${revision ?? 0}`}
           onOpenSpec={specs.open && ((specId) => specs.open?.({ project: project.id, specId }))}
         />
