@@ -731,6 +731,37 @@ describe("Factory line", () => {
       harness().render(() => FactoryLineStage({ group: building, onOpenSpec })),
     );
     expect(plainStage.some((node) => text(node) === "Actions")).toBe(false);
+    expect(plainStage.some((node) => node.props["aria-label"] === "Add spec")).toBe(false);
+    harness().unmount();
+    // Draft's + button opens New spec, and is off while New spec is.
+    const draftStage = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "spec", name: "Draft", rows: [] },
+          onOpenSpec,
+          onNew,
+        }),
+      ),
+    );
+    const add = draftStage.find((node) => node.props["aria-label"] === "Add spec");
+    expect(add?.props.title).toBe("Add spec");
+    onNew.mockClear();
+    call(add?.props.onClick);
+    expect(onNew).toHaveBeenCalledOnce();
+    harness().unmount();
+    const offStage = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "spec", name: "Draft", rows: [] },
+          onOpenSpec,
+          onNew,
+          newDisabled: true,
+        }),
+      ),
+    );
+    expect(offStage.find((node) => node.props["aria-label"] === "Add spec")?.props.disabled).toBe(
+      true,
+    );
     harness().unmount();
     const empty = elements(
       harness().render(() =>
@@ -743,14 +774,14 @@ describe("Factory line", () => {
     );
     expect(empty.some((node) => text(node).startsWith("No specs"))).toBe(false);
     harness().unmount();
-    // An empty stage keeps its heading and says it has no specs, with no table.
+    // An empty stage shows only its heading.
     const none = elements(
       harness().render(() =>
         FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
       ),
     );
     expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done"]);
-    expect(none.some((node) => text(node) === "No specs.")).toBe(true);
+    expect(none.some((node) => text(node) === "No specs.")).toBe(false);
     expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
       /^1 project with older specs is not listed\./,

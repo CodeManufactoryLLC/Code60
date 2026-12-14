@@ -2,7 +2,6 @@ import {
   ArrowRightMarker,
   CardNode,
   CardNodeColumn,
-  CardNodeSubtitle,
   CardNodeTitle,
   Edge,
 } from "@carbon/charts-react";
@@ -19,16 +18,21 @@ export type LineRead =
 
 /**
  * One stage of the line as a card of the flowchart: its name, then each spec as a card of its own,
- * titled with its project, with the spec's Actions when the line offers them.
+ * titled with its project, with the spec's Actions when the line offers them. An empty stage shows
+ * only its name. Given `onNew` (Draft's card), a + button beside the name adds a spec.
  */
 export function FactoryLineStage({
   group,
   onOpenSpec,
   onActions,
+  onNew,
+  newDisabled = false,
 }: {
   group: LineGroup;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  onNew?: (() => void) | undefined;
+  newDisabled?: boolean;
 }) {
   const heading = useId();
   return (
@@ -38,8 +42,19 @@ export function FactoryLineStage({
           <CardNodeTitle>
             <Icon name={LINE_ICONS[group.stage]} />
             <h2 id={heading}>{group.name}</h2>
+            {onNew && (
+              <AppButton
+                variant="quiet"
+                className="small factory-line-add"
+                aria-label="Add spec"
+                title="Add spec"
+                disabled={newDisabled}
+                onClick={onNew}
+              >
+                <Icon name="add" />
+              </AppButton>
+            )}
           </CardNodeTitle>
-          {group.rows.length === 0 && <CardNodeSubtitle>No specs.</CardNodeSubtitle>}
           {group.rows.length > 0 && (
             <ul className="factory-line-specs" aria-labelledby={heading}>
               {group.rows.map((row) => (
@@ -85,10 +100,15 @@ export function FactoryLineFlow({
   groups,
   onOpenSpec,
   onActions,
+  onNew,
+  newDisabled = false,
 }: {
   groups: readonly LineGroup[];
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  /** Opens New spec from Draft's + button. */
+  onNew?: (() => void) | undefined;
+  newDisabled?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
@@ -153,7 +173,13 @@ export function FactoryLineFlow({
               else cards.current.delete(group.stage);
             }}
           >
-            <FactoryLineStage group={group} onOpenSpec={onOpenSpec} onActions={onActions} />
+            <FactoryLineStage
+              group={group}
+              onOpenSpec={onOpenSpec}
+              onActions={onActions}
+              onNew={group.stage === "spec" ? onNew : undefined}
+              newDisabled={newDisabled}
+            />
           </div>
         );
       })}
@@ -200,7 +226,13 @@ export function FactoryLine({
         </p>
       )}
       {read.state === "ready" && (
-        <FactoryLineFlow groups={read.groups} onOpenSpec={onOpenSpec} onActions={onActions} />
+        <FactoryLineFlow
+          groups={read.groups}
+          onOpenSpec={onOpenSpec}
+          onActions={onActions}
+          onNew={onNew}
+          newDisabled={newDisabled}
+        />
       )}
     </div>
   );

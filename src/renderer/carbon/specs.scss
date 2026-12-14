@@ -118,6 +118,16 @@
         inline-size: 1.25rem;
         block-size: 1.25rem;
       }
+
+      // Draft's + sits at the card's upper right.
+      .factory-line-add {
+        margin-inline-start: auto;
+
+        .carbon-icon {
+          inline-size: 1rem;
+          block-size: 1rem;
+        }
+      }
     }
 
     .factory-line-card-body {

@@ -212,7 +212,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       "Needs attention",
       "Done",
     ]);
-    await expect(main.getByText("No specs.", { exact: true })).toHaveCount(9);
+    await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
     // The page's title stays Factory on every tab, and New spec sits in its header.
     const panel = page.locator("#panel-factory");
@@ -288,13 +288,21 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
 
-    // New spec on the line asks for the project and opens the new spec in the spec editor.
+    // New spec on the line asks for the project and opens the new spec in the spec editor. The
+    // header's New spec and Draft's + open the same dialog.
     main = await openFactoryPage();
     await page
       .locator("#panel-factory")
       .getByRole("button", { name: "New spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await main
+      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("button", { name: "Add spec", exact: true })
+      .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
     await editor.getByRole("button", { name: "Create spec", exact: true }).click();
@@ -343,7 +351,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(
       main.getByRole("button", { name: "factory-one: Export all orders", exact: true }),
     ).toHaveCount(0);
-    await expect(main.getByText("No specs.", { exact: true })).toHaveCount(9);
+    await expect(main.locator(".factory-line-spec")).toHaveCount(0);
   } finally {
     await fixture.close();
   }
