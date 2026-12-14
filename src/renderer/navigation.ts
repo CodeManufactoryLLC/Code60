@@ -24,13 +24,37 @@ type PageDefinition = Omit<SharedPageDefinition, "icon" | "commandIcon"> & {
 void (pages satisfies readonly PageDefinition[]);
 void (settingsSections satisfies readonly { icon: NavigationIconName }[]);
 export type PageId = (typeof pages)[number]["id"];
-export type RenderedPageId = Exclude<PageId, "files">;
+/**
+ * Pages shown as a tab of another page. Their ids stay valid, because alerts, commands and saved
+ * destinations name them: opening one opens its page on that tab.
+ */
+const pageTabs = {
+  workflows: { page: "factory", tab: "templates" },
+  automations: { page: "factory", tab: "schedules" },
+} as const;
+type TabPageId = keyof typeof pageTabs;
+type PageTab = (typeof pageTabs)[TabPageId]["tab"];
+
+/** The tab a tab page shows on its page, or undefined for any other page. */
+export function tabOfPage(id: PageId | undefined): PageTab | undefined {
+  return id !== undefined && Object.hasOwn(pageTabs, id)
+    ? pageTabs[id as TabPageId].tab
+    : undefined;
+}
+
+/** The tab page a page's tab stands for, or undefined when the tab is the page's own. */
+export function pageOfTab(page: PageId, tab: string): PageId | undefined {
+  return (Object.keys(pageTabs) as TabPageId[]).find(
+    (id) => pageTabs[id].page === page && pageTabs[id].tab === tab,
+  );
+}
+export type RenderedPageId = Exclude<PageId, "files" | TabPageId>;
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,
   PageDefinition
 >;
 export const renderedPages = pages.filter(
-  (page) => page.id !== "files",
+  (page) => page.id !== "files" && !Object.hasOwn(pageTabs, page.id),
 ) as readonly (PageDefinition & { id: RenderedPageId })[];
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 export const settingsSectionIds = settingsSections.map((section) => section.id);
@@ -85,8 +109,13 @@ export function pageHidden(id: PageId): boolean {
 export function pageAvailable(id: PageId, database: string | null) {
   return !pageHidden(id) && (!pageDefinitions[id].database || database !== null);
 }
+/** Where Code60 starts: the Factory line once a database can show it, Home before that. */
+export function startPage(database: string | null): "factory" | "home" {
+  return database !== null && pageAvailable("factory", database) ? "factory" : "home";
+}
 export function resolvePage(id: PageId): RenderedPageId {
-  return id === "files" ? "chat" : id;
+  if (id === "files") return "chat";
+  return Object.hasOwn(pageTabs, id) ? pageTabs[id as TabPageId].page : (id as RenderedPageId);
 }
 export function pageCommands(
   active: PageId,

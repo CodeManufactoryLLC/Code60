@@ -6,6 +6,7 @@ import {
   createDatabase,
   expandNavigation,
   onboard,
+  openHome,
   openNavigation,
   openProject,
 } from "./fixtures/browser-actions.js";
@@ -115,7 +116,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await taskMenu(page, "Write the docs", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
     await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toHaveCount(0);
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Specs", exact: true }).click();
     await expect(specsPage(page).getByRole("region", { name: "Write the docs" })).toHaveCount(0);
@@ -152,7 +153,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await expect
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
 
@@ -225,7 +226,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     // Leaving the page closes the Factory: coming back shows the cards, and the gear opens the
     // same page on Settings.
     await projectsTab(page);
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
     await expect(cards).toHaveCount(1);
@@ -246,7 +247,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
     await cards.first().getByRole("button", { name: "factory-one", exact: true }).click();
@@ -294,7 +295,7 @@ test("browser: OpenSpec lists every project's changes under its name", async ({ 
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "spec-one");
     await openProject(page, fixture.directory, "spec-two");
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open OpenSpec", exact: true }).click();
 
@@ -345,7 +346,7 @@ test("browser: Worktrees lists every loaded project's worktrees in one table", a
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "tree-one");
     await openProject(page, fixture.directory, "tree-two");
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
     await page.getByRole("button", { name: "Open Worktrees", exact: true }).click();
@@ -389,7 +390,7 @@ test("browser: Events and Messages filter every known project's history", async 
     await openProject(page, fixture.directory, "history-one");
     await openProject(page, fixture.directory, "history-two");
     for (const name of ["Events", "Messages"]) {
-      await page.getByRole("link", { name: "Code60", exact: true }).click();
+      await openHome(page);
       await page.getByRole("button", { name: "Open Apps", exact: true }).click();
       await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
       await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
@@ -430,7 +431,7 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "poll-one");
     await openProject(page, fixture.directory, "poll-two");
-    await page.getByRole("link", { name: "Code60", exact: true }).click();
+    await openHome(page);
     await page.getByRole("button", { name: "Open Apps", exact: true }).click();
     await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
     await page.getByRole("button", { name: "Open Polling", exact: true }).click();

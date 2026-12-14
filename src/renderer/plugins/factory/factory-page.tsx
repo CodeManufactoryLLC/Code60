@@ -1,5 +1,5 @@
 import { IconButton, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, Tile } from "@carbon/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   AllFactories,
   AllProjectTasks,
@@ -7,7 +7,7 @@ import type {
   Snapshot,
 } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, errorMessage, Icon } from "../../kit.js";
 import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
 import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
@@ -105,9 +105,18 @@ type TasksOverview =
   | { state: "failed"; error: string }
   | { state: "ready"; value: AllProjectTasks };
 
-/** The page's two views: the line of every project's specs, and the Factories themselves. */
-const FACTORY_VIEWS = ["line", "factories"] as const;
-type FactoryView = (typeof FACTORY_VIEWS)[number];
+/**
+ * The page's tabs: the line of every project's specs, the workflow templates and schedules that
+ * feed it, and the Factories themselves.
+ */
+const FACTORY_VIEWS = ["line", "templates", "schedules", "factories"] as const;
+export type FactoryView = (typeof FACTORY_VIEWS)[number];
+const FACTORY_VIEW_LABELS: Record<FactoryView, string> = {
+  line: "Line",
+  templates: "Templates",
+  schedules: "Schedules",
+  factories: "Factories",
+};
 
 /**
  * Factory: the line, every project's specs grouped by stage, then Factories, a card for every
@@ -121,6 +130,11 @@ export function FactoryPage({
   onOpenSpec,
   onOpenWorkflow,
   active = true,
+  view,
+  onView,
+  templates,
+  schedules,
+  connect,
 }: {
   api: FactoryApi;
   /** The app snapshot, with the project this window shows. */
@@ -130,11 +144,23 @@ export function FactoryPage({
   onOpenSpec?: ((projectId: string, specId: string) => void) | undefined;
   /** Opens a workflow run on the Workflows page. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
-  /** Whether the page is in front. Leaving it closes an open Factory, so it opens on the cards. */
+  /** Whether the page is in front. Leaving it closes an open Factory. */
   active?: boolean;
+  /** Templates or Schedules when another page asked for one; otherwise the page's own tab. */
+  view?: FactoryView | undefined;
+  /** Called with each tab chosen, so the app can follow Templates and Schedules. */
+  onView(view: FactoryView): void;
+  /** The Workflows page, shown as the Templates tab. */
+  templates: ReactNode;
+  /** The Scheduled Jobs page, shown as the Schedules tab. */
+  schedules: ReactNode;
+  /** Shown in Line and Factories while no database is connected; they need one. */
+  connect?: ReactNode;
 }) {
+  // Line or Factories, the tab shown when no other page asked for Templates or Schedules.
+  const [home, setHome] = useState<FactoryView>("line");
+  const shown = view ?? home;
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
-  const [view, setView] = useState<FactoryView>("line");
   const [lineFilter, setLineFilter] = useState<LineFilter>("all");
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const [dialog, setDialog] = useState<Dialog>();
@@ -331,22 +357,6 @@ export function FactoryPage({
       )
       .finally(() => setBusy(false));
   };
-  if (projects.length === 0)
-    return (
-      <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
-        <div className="specs-main">
-          <header className="table-controls">
-            <PageTitle page="factory" className="table-title" />
-          </header>
-          <section className="welcome">
-            <p>Open a project to set up its Factory.</p>
-            <AppButton variant="primary" onClick={onOpenProject}>
-              Open Project
-            </AppButton>
-          </section>
-        </div>
-      </main>
-    );
   if (openCard)
     return (
       <FactoryDetail
@@ -368,57 +378,81 @@ export function FactoryPage({
         workflowError={workflowError}
       />
     );
+  const welcome = (
+    <section className="welcome">
+      <p>Open a project to set up its Factory.</p>
+      <AppButton variant="primary" onClick={onOpenProject}>
+        Open Project
+      </AppButton>
+    </section>
+  );
+  // Line and Factories need a database and a project; Templates and Schedules need neither.
+  const needs = connect ?? (projects.length === 0 ? welcome : undefined);
+  const panels: Record<FactoryView, ReactNode> = {
+    line: needs ?? (
+      <FactoryLine
+        read={line}
+        filter={lineFilter}
+        onFilter={setLineFilter}
+        onOpenSpec={(projectId, specId) => onOpenSpec?.(projectId, specId)}
+      />
+    ),
+    templates,
+    schedules,
+    factories: needs ?? (
+      <>
+        <div className="factory-toolbar">
+          <AppButton
+            variant="primary"
+            disabled={overview.state !== "ready"}
+            onClick={() => setDialog({ kind: "new" })}
+          >
+            New Factory
+          </AppButton>
+        </div>
+        {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+        {overview.state === "loading" && <p className="empty">Reading every project's Factory…</p>}
+        {overview.state === "ready" && cards.length === 0 && (
+          <p className="empty">No Factories yet.</p>
+        )}
+        {cards.length > 0 && (
+          <ul className="factory-grid" aria-label="Factories">
+            {cards.map((card) => (
+              <FactoryCardView
+                key={card.id}
+                card={card}
+                onOpen={open}
+                onSettings={(target) => open(target, "settings")}
+              />
+            ))}
+          </ul>
+        )}
+        <FactoryHelp />
+      </>
+    ),
+  };
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
         <Tabs
-          selectedIndex={FACTORY_VIEWS.indexOf(view)}
-          onChange={({ selectedIndex }) => setView(FACTORY_VIEWS[selectedIndex] ?? "line")}
+          selectedIndex={FACTORY_VIEWS.indexOf(shown)}
+          onChange={({ selectedIndex }) => {
+            const next = FACTORY_VIEWS[selectedIndex] ?? "line";
+            if (next === "line" || next === "factories") setHome(next);
+            onView(next);
+          }}
         >
           <TabList aria-label="Factory views">
-            <Tab>Line</Tab>
-            <Tab>Factories</Tab>
+            {FACTORY_VIEWS.map((id) => (
+              <Tab key={id}>{FACTORY_VIEW_LABELS[id]}</Tab>
+            ))}
           </TabList>
           <TabPanels>
-            <TabPanel>
-              <FactoryLine
-                read={line}
-                filter={lineFilter}
-                onFilter={setLineFilter}
-                onOpenSpec={(projectId, specId) => onOpenSpec?.(projectId, specId)}
-              />
-            </TabPanel>
-            <TabPanel>
-              <div className="factory-toolbar">
-                <AppButton
-                  variant="primary"
-                  disabled={overview.state !== "ready"}
-                  onClick={() => setDialog({ kind: "new" })}
-                >
-                  New Factory
-                </AppButton>
-              </div>
-              {overview.state === "failed" && <ErrorNotice message={overview.error} />}
-              {overview.state === "loading" && (
-                <p className="empty">Reading every project's Factory…</p>
-              )}
-              {overview.state === "ready" && cards.length === 0 && (
-                <p className="empty">No Factories yet.</p>
-              )}
-              {cards.length > 0 && (
-                <ul className="factory-grid" aria-label="Factories">
-                  {cards.map((card) => (
-                    <FactoryCardView
-                      key={card.id}
-                      card={card}
-                      onOpen={open}
-                      onSettings={(target) => open(target, "settings")}
-                    />
-                  ))}
-                </ul>
-              )}
-              <FactoryHelp />
-            </TabPanel>
+            {FACTORY_VIEWS.map((id) => (
+              <TabPanel key={id} className={`factory-view factory-view--${id}`}>
+                {panels[id]}
+              </TabPanel>
+            ))}
           </TabPanels>
         </Tabs>
       </div>

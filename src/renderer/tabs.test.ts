@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialTabs, updateTabs } from "./tabs.js";
+import { initialTabs, shownPage, updateTabs, withRequested } from "./tabs.js";
 
 describe("page tabs", () => {
   it("starts on Chat with permanent tabs including app-wide Logs and Commands", () => {
@@ -23,7 +23,6 @@ describe("page tabs", () => {
         "settings",
         "apps",
         "memories",
-        "automations",
         "system-manager",
         "tables",
         "advanced",
@@ -32,7 +31,6 @@ describe("page tabs", () => {
         "assistants",
         "providers",
         "mcp-servers",
-        "workflows",
         "github",
         "web-server",
         "health-check",
@@ -64,6 +62,24 @@ describe("page tabs", () => {
     expect(updateTabs(settings, { type: "open", id: "settings" })).toEqual(settings);
     expect(updateTabs(settings, { type: "close", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "select", id: "chat" })).toEqual(initialTabs);
+  });
+  it("opens Workflows and Scheduled Jobs as Factory tabs, remembering which was asked for", () => {
+    for (const [id, type] of [
+      ["workflows", "open"],
+      ["automations", "select"],
+    ] as const) {
+      const result = updateTabs(initialTabs, { type, id });
+      expect(result).toEqual({ open: initialTabs.open, active: "factory", requested: id });
+    }
+    const factory = updateTabs(initialTabs, { type: "open", id: "factory" });
+    expect(factory).toEqual({ open: initialTabs.open, active: "factory" });
+    // The sidebar and history follow the tab page shown, and a Factory tab click changes it.
+    expect(shownPage(factory)).toBe("factory");
+    const templates = withRequested(factory, "workflows");
+    expect(shownPage(templates)).toBe("workflows");
+    expect(withRequested(templates, undefined)).toEqual(factory);
+    // Another page in front shows itself, whatever was asked for before.
+    expect(shownPage({ ...templates, active: "chat" })).toBe("chat");
   });
   it("routes legacy Files actions to Chat without recreating a Files page", () => {
     const settings = updateTabs(initialTabs, { type: "select", id: "settings" });

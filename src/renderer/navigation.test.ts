@@ -7,6 +7,7 @@ import {
   pageDefinitions,
   pageGroup,
   pageHidden,
+  pageOfTab,
   pages,
   pagesInGroup,
   renderedPages,
@@ -15,6 +16,8 @@ import {
   settingsParents,
   settingsSectionIds,
   showPlugins,
+  startPage,
+  tabOfPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -48,9 +51,19 @@ describe("navigation registry", () => {
   it("defines every static destination once and routes aliases to rendered pages", () => {
     expect(new Set(pages.map((page) => page.id)).size).toBe(pages.length);
     expect(renderedPages.map((page) => page.id)).toEqual(
-      pages.filter((page) => page.id !== "files").map((page) => page.id),
+      pages
+        .filter((page) => !["files", "workflows", "automations"].includes(page.id))
+        .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
+    // Workflows and Scheduled Jobs are the Factory's Templates and Schedules tabs.
+    expect(resolvePage("workflows")).toBe("factory");
+    expect(resolvePage("automations")).toBe("factory");
+    expect(resolvePage("specs")).toBe("specs");
+    expect([tabOfPage("workflows"), tabOfPage("automations")]).toEqual(["templates", "schedules"]);
+    expect([tabOfPage("factory"), tabOfPage(undefined)]).toEqual([undefined, undefined]);
+    expect(pageOfTab("factory", "schedules")).toBe("automations");
+    expect(pageOfTab("factory", "line")).toBeUndefined();
     for (const section of settingsSectionIds)
       expect(pageGroup(section)).toBe(settingsParents[section]);
     expect(pageGroup("episodic-memory")).toBe("advanced");
@@ -109,6 +122,9 @@ describe("navigation registry", () => {
         else expect(navigate).toHaveBeenCalledWith(id);
       }
     }
+    // The wordmark opens the Factory line once a database can show it, Home before that.
+    expect(startPage(null)).toBe("home");
+    expect(startPage("/data/projects.sqlite")).toBe("factory");
     expect(pageAvailable("logs", null)).toBe(true);
     expect(pageAvailable("automations", null)).toBe(true);
     expect(pageAvailable("system-manager", null)).toBe(true);

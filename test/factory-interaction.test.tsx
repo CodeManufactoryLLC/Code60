@@ -1,3 +1,4 @@
+import { Tabs } from "@carbon/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllFactories,
@@ -53,7 +54,11 @@ import {
   nextPullText,
   OPEN_WORKFLOW_UNAVAILABLE,
 } from "../src/renderer/plugins/factory/factory-model.js";
-import { FactoryCardView, FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
+import {
+  FactoryCardView,
+  FactoryPage,
+  type FactoryView,
+} from "../src/renderer/plugins/factory/factory-page.js";
 import {
   type FactoryRead,
   FactorySettingsForm,
@@ -142,8 +147,13 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   const onOpenSpec = vi.fn();
   const onOpenWorkflow = vi.fn();
   let tree: Node[] = [];
-  // Whether the Factory page is in front.
+  // Whether the Factory page is in front, and its tab, which the app holds.
   let active = true;
+  // The tab another page asked for: the app keeps Templates and Schedules, never Line or Factories.
+  let view: FactoryView | undefined;
+  const onView = vi.fn((next: FactoryView) => {
+    view = next === "templates" || next === "schedules" ? next : undefined;
+  });
   const render = () => {
     tree = elements(
       harness().render(() =>
@@ -154,6 +164,10 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
           onOpenSpec,
           onOpenWorkflow,
           active,
+          view,
+          onView,
+          templates: "Workflows page",
+          schedules: "Scheduled Jobs page",
         }),
       ),
     );
@@ -221,6 +235,11 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   };
   return {
     api,
+    onView,
+    /** Another page asks for a Factory tab, or none. */
+    ask: (next: FactoryView | undefined) => {
+      view = next;
+    },
     onOpenProject,
     onOpenSpec,
     onOpenWorkflow,
@@ -482,6 +501,27 @@ describe("Factory page", () => {
     page.wizard()?.onClose();
     page.render();
     expect(page.wizard()).toBeUndefined();
+  });
+});
+
+describe("Factory tabs", () => {
+  type TabsProps = { selectedIndex: number; onChange(state: { selectedIndex: number }): void };
+  const tabs = (tree: Node[]) => tree.find((node) => node.type === Tabs)?.props as TabsProps;
+
+  it("opens on Line, remembers Line or Factories, and follows Templates and Schedules", async () => {
+    const page = setup();
+    expect(tabs(await page.load()).selectedIndex).toBe(0);
+    tabs(page.render()).onChange({ selectedIndex: 3 });
+    expect(page.onView).toHaveBeenLastCalledWith("factories");
+    expect(tabs(page.render()).selectedIndex).toBe(3);
+    // Schedules is the Scheduled Jobs page, so the app holds it, and Factories comes back after.
+    tabs(page.render()).onChange({ selectedIndex: 2 });
+    expect(page.onView).toHaveBeenLastCalledWith("schedules");
+    expect(tabs(page.render()).selectedIndex).toBe(2);
+    page.ask(undefined);
+    expect(tabs(page.render()).selectedIndex).toBe(3);
+    page.ask("templates");
+    expect(tabs(page.render()).selectedIndex).toBe(1);
   });
 });
 

@@ -92,7 +92,7 @@ import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { openSpecAlert, type SpecRequest, specAlertActions } from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
-import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
+import { initialTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
@@ -280,8 +280,9 @@ export function App({
       pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
     );
   }, [pluginStates]);
+  const shown = shownPage(tabs);
   useKnowledgeNavigation(transport, {
-    page: tabs.active,
+    page: shown,
     settingsSection,
     splash,
     workerId,
@@ -352,15 +353,15 @@ export function App({
     const id =
       tabs.active === "settings" && settingsSection !== null
         ? `tab-settings-${settingsSection}`
-        : sidebarPageElementId(tabs.active);
+        : sidebarPageElementId(shown);
     return focusNavigation(
-      tabs.active === "automations"
+      shown === "automations"
         ? "jobs-page-heading"
         : document.getElementById(id)
           ? id
           : `panel-${tabs.active}`,
     );
-  }, [tabs.active, settingsSection, splash]);
+  }, [tabs.active, shown, settingsSection, splash]);
 
   // The keymap is shared by every window; reading it again on focus picks up another window's
   // changes. `keymapAttempt` retries after a failed read.

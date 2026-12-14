@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `automations`
 - Status: shipped
 - Purpose: Scheduled Jobs opens on Schedules in a Carbon product shell and supports both Single prompt and Workflow jobs. Scan job name, type, schedule status, next run, live run status and agent. Run/Stop applies to one job and works independently of Enabled/Paused. Expand for the saved prompt or workflow task list, cadence, repository, branch and policy. The row actions menu offers Edit job, Enable/Pause schedule, View history and Delete. New scheduled job and Refresh are in the schedules toolbar. Create and edit use a dedicated form with a Job type selector and optional workflow task copy helper. The Execution history tab supports current-page search, sorting, single execution selection and Older/Latest paging. View history opens an explicit schedule filter. Show all schedules clears it. Select a prompt run to open Transcript or Changes beside its row, including live, assembled execution transcripts, or select a workflow run to open it directly in Workflows or inspect Changes. Legacy saved grid preferences stay stored.
-- Access: Automations → Scheduled Jobs (also Apps → Scheduled Jobs)
+- Access: Factory → Schedules tab (also Automations → Scheduled Jobs and Apps → Scheduled Jobs, which open it)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Human installation and schedule consent. The repository is chosen in the host folder tree, which accepts only Git repository roots.

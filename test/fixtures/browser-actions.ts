@@ -38,6 +38,15 @@ export async function openNavigation(page: Page) {
   return nav;
 }
 
+/** Opens Home from the sidebar; the Code60 wordmark opens the Factory once a database is connected. */
+export async function openHome(page: Page) {
+  const nav = await openNavigation(page);
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: "Home", exact: true })
+    .click();
+}
+
 export async function expandNavigation(
   page: Page,
   group:
