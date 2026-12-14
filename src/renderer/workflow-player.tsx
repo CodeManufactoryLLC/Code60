@@ -24,6 +24,7 @@ import {
   workflowTime,
 } from "./workflow-activity.js";
 import {
+  workflowLimitRows,
   workflowOpenDecisions,
   workflowTaskIsCurrent,
   workflowTaskPlace,
@@ -633,6 +634,12 @@ export function WorkflowPlayer({
           <dd>{record.worktree}</dd>
           <dt>Permission approvals</dt>
           <dd>{record.definition.autoApprove ? "Automatic" : "Ask"}</dd>
+          {workflowLimitRows(snapshot, record.definition.tasks).map((row) => (
+            <div key={row.label} className="workflow-review-value">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
         </dl>
       </details>
       <AcceptedDiff api={api} record={record} connected={connected} />

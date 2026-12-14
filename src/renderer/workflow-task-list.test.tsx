@@ -9,6 +9,7 @@ import {
 import {
   type WorkflowTaskDraft,
   type WorkflowTaskEdit,
+  workflowLimitRows,
   workflowTaskChecks,
   workflowTaskEditTitle,
   workflowTaskListActions,
@@ -283,5 +284,30 @@ describe("workflow task editor", () => {
     expect(name).not.toContain("<textarea");
     expect(name).not.toContain("workflow-task-dialog-full");
     expect(name).toMatch(/>Add task</);
+  });
+});
+
+describe("workflowLimitRows", () => {
+  it("shows what each limit has used of what it allows, and what a person added", () => {
+    expect(
+      workflowLimitRows(
+        {
+          limits: [
+            { kind: "time", used: 61, allowed: 90, added: 45 },
+            { kind: "retries", taskIndex: 1, used: 1, allowed: 1, added: 0 },
+            { kind: "retries", taskIndex: 0, used: 3, allowed: 4, added: 2 },
+            { kind: "retries", taskIndex: 9, used: 0, allowed: 1, added: 1 },
+          ],
+        },
+        [{ name: "Parser" }, { name: "Printer" }],
+      ),
+    ).toEqual([
+      { label: "Running time", value: "61 of 90 minutes (45 minutes added)" },
+      { label: "Retries: Printer", value: "1 of 1 retry" },
+      { label: "Retries: Parser", value: "3 of 4 retries (2 retries added)" },
+      { label: "Retries", value: "0 of 1 retry (1 retry added)" },
+    ]);
+    expect(workflowLimitRows({}, [])).toEqual([]);
+    expect(workflowLimitRows(undefined, [])).toEqual([]);
   });
 });

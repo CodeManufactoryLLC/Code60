@@ -754,6 +754,10 @@ describe("WorkflowEngine", () => {
       const asked = engine.status(run.runId);
       expect(asked.decisions).toMatchObject([{ kind: "question", taskIndex: 0 }]);
       expect(asked.attempts).toHaveLength(count);
+      // The ledger shows the retries used, and those the person has allowed so far.
+      expect(asked.limits).toEqual([
+        { kind: "retries", taskIndex: 0, used: count - 1, allowed: count - 1, added: count - 1 },
+      ]);
       engine.answer(run.runId, asked.decision?.id ?? "", answer);
     }
     await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
@@ -2592,6 +2596,9 @@ describe("WorkflowEngine", () => {
       };
       const first = await asked(2);
       expect(started.every((session) => session.stopped)).toBe(true);
+      expect(engine.status(run.runId).limits).toEqual([
+        { kind: "time", used: 2, allowed: 2, added: 0 },
+      ]);
       // Time spent waiting for the answer counts toward no limit.
       const waitingSince = Date.now();
       await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(3 * minuteMs));
@@ -2601,6 +2608,9 @@ describe("WorkflowEngine", () => {
       expect(engine.answer(run.runId, first, "Keep going.").status).toBe("running");
       const second = await asked(4);
       expect(second).not.toBe(first);
+      expect(engine.status(run.runId).limits).toEqual([
+        { kind: "time", used: 4, allowed: 4, added: 2 },
+      ]);
 
       // Resuming allows more time as an answer does.
       hang = false;
@@ -2608,6 +2618,7 @@ describe("WorkflowEngine", () => {
       await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
       const done = engine.status(run.runId);
       expect(done.result).toBe("in time");
+      expect(done.limits).toMatchObject([{ kind: "time", allowed: 6, added: 4 }]);
       // The time limit used none of the task's retries.
       expect(done.attempts).toEqual([]);
       const events = await engine.events(run.runId, 0);

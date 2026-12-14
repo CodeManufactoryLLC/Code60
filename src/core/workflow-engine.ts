@@ -1260,8 +1260,12 @@ export class WorkflowEngine {
   private release(r: StoredRun, answer: string, actor?: WorkflowActor): void {
     const hold = r.hold;
     if (!hold) return;
-    if (hold.kind === "time")
+    if (hold.kind === "time") {
       r.extraMinutes = (r.extraMinutes ?? 0) + r.plan.workflowTimeoutMinutes;
+      // The deadline armed while the workflow was paused still measures the old limit.
+      this.budgets.get(r.id)?.clear();
+      this.budgets.delete(r.id);
+    }
     delete r.hold;
     r.lastAnswer = { id: hold.question.id, answer };
     void this.save(r, "answered", { question: hold.question, answer, ...by(actor) });
@@ -1464,6 +1468,7 @@ export class WorkflowEngine {
         : r.pauseAt
           ? { requested: r.pauseAt }
           : undefined;
+    const limits = this.limits(r);
     const question = held ?? r.slots.find((slot) => slot.question)?.question ?? barrier;
     return jsonCopy({
       runId: id,
@@ -1489,10 +1494,46 @@ export class WorkflowEngine {
       ...(pause ? { pause } : {}),
       ...(r.failure ? { reason: r.failure } : {}),
       attempts: r.attempts,
+      ...(limits.length > 0 ? { limits } : {}),
       ...(r.status === "completed" && lastAccepted
         ? { result: lastAccepted.result, verdict: lastAccepted.verdict }
         : {}),
     });
+  }
+
+  /**
+   * The run's limits as one ledger: its time limit when it has one, and the retries of every
+   * unfinished task that has used one or was allowed more.
+   */
+  private limits(r: StoredRun): NonNullable<WorkflowSnapshot["limits"]> {
+    const allowedMinutes = this.timeLimitMinutes(r);
+    const elapsed = this.clocks.get(r.id)?.elapsed ?? r.activeMs ?? 0;
+    return [
+      ...(allowedMinutes > 0
+        ? [
+            {
+              kind: "time" as const,
+              used: Math.min(allowedMinutes, Math.floor(elapsed / this.minuteMs)),
+              allowed: allowedMinutes,
+              added: r.extraMinutes ?? 0,
+            },
+          ]
+        : []),
+      ...r.slots.flatMap((slot, taskIndex) =>
+        slot.state !== "accepted" &&
+        (slot.generation > 0 || (slot.extraRetries ?? 0) > 0 || slot.retryQuestion !== undefined)
+          ? [
+              {
+                kind: "retries" as const,
+                taskIndex,
+                used: slot.generation,
+                allowed: this.retriesAllowed(r, slot),
+                added: slot.extraRetries ?? 0,
+              },
+            ]
+          : [],
+      ),
+    ];
   }
 
   /** Cursor read of the workflow's steps: up to 100 events after sequence number `after`. */
