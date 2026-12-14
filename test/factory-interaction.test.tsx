@@ -38,7 +38,6 @@ import { Modal } from "../src/renderer/modal.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import {
   FactoryDetail,
-  type FactoryDetailTab,
   FactoryFlow,
   FactoryNextPullTimer,
   FactoryStageCard,
@@ -253,7 +252,6 @@ function detailSetup(result: Partial<FactoryApi> = {}, open = true) {
         ProjectFactory({
           api: api as FactoryApi,
           identity,
-          project,
           open,
           revision,
           onOpenSpec,
@@ -271,13 +269,10 @@ function detailSetup(result: Partial<FactoryApi> = {}, open = true) {
   const detail = () =>
     tree.find((node) => node.type === FactoryDetail)?.props as
       | {
-          name: string;
           factory: FactoryRead;
           tasks: FactoryTasksRead;
-          tab: FactoryDetailTab;
           busy: boolean;
           error: string | undefined;
-          onTab(tab: FactoryDetailTab): void;
           onSave(settings: FactorySettings, enabled: boolean): void;
           onOpenSpec?(specId: string): void;
           onOpenWorkflow?(workflowId: string): void;
@@ -300,7 +295,7 @@ function detailSetup(result: Partial<FactoryApi> = {}, open = true) {
 }
 
 describe("a project's Factory", () => {
-  it("opens on the Specs tab with the Factory and its tasks, named for its project", async () => {
+  it("reads the Factory and its tasks, and opens a spec", async () => {
     const board = { tasks: [] };
     const get = vi.fn(async (): Promise<Factory> => on);
     const page = detailSetup({ get, tasks: vi.fn(async () => board) });
@@ -313,16 +308,11 @@ describe("a project's Factory", () => {
     expect(page.api.get).toHaveBeenCalledWith(identity);
     expect(page.api.tasks).toHaveBeenCalledWith(identity);
     expect(page.detail()).toMatchObject({
-      name: "app",
       // The project is open, so the Factory can pull from its queue.
       open: true,
-      tab: "specs",
       factory: { state: "ready", factory: on },
       tasks: { state: "ready", tasks: [] },
     });
-    page.detail()?.onTab("settings");
-    page.render();
-    expect(page.detail()?.tab).toBe("settings");
     page.detail()?.onOpenSpec?.("spec-1");
     expect(page.onOpenSpec).toHaveBeenCalledWith("spec-1");
     // A change reads it again, keeping what it shows meanwhile.
@@ -415,7 +405,7 @@ describe("a project's Factory", () => {
     });
     // Opening it again starts clear.
     await page.reopen();
-    expect(page.detail()).toMatchObject({ error: undefined, tab: "specs" });
+    expect(page.detail()).toMatchObject({ error: undefined });
   });
 
   it("turns a Factory on after saving, and shows it on", async () => {
@@ -1035,12 +1025,7 @@ describe("Open Workflow on a project's Factory", () => {
     expect(notice(missing)).toBe(
       "Could not find this spec's workflow. It may have been removed after its build finished.",
     );
-    expect(missing.detail()?.name).toBe("app");
     readOnly(missing.api);
-    // Changing tabs clears it.
-    missing.detail()?.onTab("settings");
-    missing.render();
-    expect(missing.detail()?.workflowError).toBeUndefined();
     harness().unmount();
 
     const readWorkflow = vi
@@ -1237,41 +1222,35 @@ describe("Factory settings dialog", () => {
     expect(groups()[0]?.props.problem).toBeUndefined();
   });
 
-  it("shows reading, failure and the form on the Settings tab, with Save only for a read Factory", () => {
-    const onTab = vi.fn();
+  it("shows reading, failure and the form, with Save only for a read Factory", () => {
     const page = (
       factory: FactoryRead,
       options: { error?: string; busy?: boolean; tasks?: FactoryTasksRead } = {},
     ) =>
       elements(
         FactoryDetail({
-          name: "app",
           open: true,
           factory,
           tasks: options.tasks ?? { state: "ready", tasks: [] },
-          tab: "settings",
           busy: options.busy ?? false,
           error: options.error,
-          onTab,
           onSave: vi.fn(),
         }),
       );
     const loading = page({ state: "loading" });
-    // The page is titled with the Factory's name, with Specs and Settings tabs.
-    expect(loading.find((node) => node.props.page === "projects")?.props.children).toBe("app");
+    // No title or tabs of its own: it sits on its project's Settings tab, its stages below.
+    expect(loading.some((node) => node.props.page === "projects")).toBe(false);
     expect(
-      loading
-        .filter((node) => (node.type as { displayName?: string }).displayName === "Tab")
-        .map(text),
-    ).toEqual(["Specs", "Settings"]);
+      loading.some((node) => (node.type as { displayName?: string }).displayName === "Tab"),
+    ).toBe(false);
+    expect(loading.find((node) => node.type === "h3")?.props.children).toBe("Stages");
     expect(loading.some((node) => text(node) === "Reading the Factory…")).toBe(true);
     expect(button(loading, "Save")).toBeUndefined();
-    // No link back to the list: leaving the page closes the Factory.
-    expect(button(loading, "Projects")).toBeUndefined();
-    const tabs = loading.find((node) => typeof node.props.selectedIndex === "number");
-    expect(tabs?.props.selectedIndex).toBe(1);
-    call(tabs?.props.onChange, { selectedIndex: 0 });
-    expect(onTab).toHaveBeenCalledWith("specs");
+    expect(
+      page({ state: "ready", factory: on }, { tasks: { state: "loading" } }).some(
+        (node) => text(node) === "Reading the specs…",
+      ),
+    ).toBe(true);
     const failed = page({ state: "failed", error: "Could not read the Factory." });
     expect(failed.find((node) => node.type === ErrorNotice)?.props.message).toBe(
       "Could not read the Factory.",
@@ -1291,7 +1270,7 @@ describe("Factory settings dialog", () => {
     ).toBe(true);
   });
 
-  it("lists every stage on the Specs tab, each spec opening on the Specs page", () => {
+  it("lists every stage, each spec opening on the Specs page", () => {
     const task = (n: number, status: string, position = 0) => ({
       id: `00000000-0000-4000-8000-00000000000${n}`,
       specId: `00000000-0000-4000-8000-00000000010${n}`,
@@ -1346,18 +1325,15 @@ describe("Factory settings dialog", () => {
 
     const tree = elements(
       FactoryDetail({
-        name: "app",
         open: true,
         factory: { state: "ready", factory },
         tasks: { state: "ready", tasks },
-        tab: "specs",
         busy: false,
         error: undefined,
-        onTab: vi.fn(),
         onSave: vi.fn(),
       }),
     );
-    // The Specs tab shows the stages as a flowchart.
+    // The stages show as a flowchart.
     const flow = tree.find((node) => node.type === FactoryFlow);
     expect(flow?.props.stages).toEqual(stages);
     const chart = elements(FactoryFlow({ stages, onOpenSpec: vi.fn() }));
@@ -1424,14 +1400,11 @@ describe("Factory settings dialog", () => {
     // Still reading, or a read that failed.
     const reading = elements(
       FactoryDetail({
-        name: "app",
         open: true,
         factory: { state: "ready", factory },
         tasks: { state: "failed", error: "Could not read the project's tasks. Tasks is off." },
-        tab: "specs",
         busy: false,
         error: undefined,
-        onTab: vi.fn(),
         onSave: vi.fn(),
       }),
     );
@@ -1536,14 +1509,11 @@ describe("Factory settings dialog", () => {
     }
     const page = elements(
       FactoryDetail({
-        name: "app",
         open: true,
         factory: { state: "ready", factory },
         tasks: { state: "ready", tasks },
-        tab: "specs",
         busy: false,
         error: undefined,
-        onTab: vi.fn(),
         onSave: vi.fn(),
         onOpenWorkflow,
         opening: false,
@@ -1625,14 +1595,11 @@ describe("Factory next pull", () => {
     const detail = (open: boolean) =>
       elements(
         FactoryDetail({
-          name: "app",
           open,
           factory: { state: "ready", factory: on },
           tasks: { state: "ready", tasks: [] },
-          tab: "specs",
           busy: false,
           error: undefined,
-          onTab: vi.fn(),
           onSave: vi.fn(),
         }),
       ).find((node) => node.type === FactoryNextPullTimer)?.props.next;

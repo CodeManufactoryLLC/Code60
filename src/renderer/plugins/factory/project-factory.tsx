@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FactorySettings, PluginProjectRequest } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
-import { type PluginProject, projectLabel } from "../projects.js";
+import type { PluginProject } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
-import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
+import { FactoryDetail, type FactoryTasksRead } from "./factory-detail.js";
 import type { FactoryRead } from "./factory-settings.js";
 import { FactoryWizard } from "./factory-wizard.js";
 
 const fail = (prefix: string, cause: unknown) => `${prefix} ${errorMessage(cause, "Try again.")}`;
 
 /**
- * What a project's Factory button opens: the project's Factory when one was saved, otherwise
+ * What a project's Settings tab shows: the project's Factory when one was saved, otherwise
  * New Factory for it.
  */
 export async function projectFactoryView(
@@ -25,14 +25,13 @@ export async function projectFactoryView(
 }
 
 /**
- * One project's Factory page: it reads the Factory and the project's specs again whenever
- * `revision` changes, counts down to its next pull, and saves its settings and switch. A check
- * of a spec's workflow that ends after the page closed does nothing.
+ * One project's Factory, on its Settings tab: it reads the Factory and the project's specs
+ * again whenever `revision` changes, counts down to its next pull, and saves its settings and
+ * switch. A check of a spec's workflow that ends after the Factory closed does nothing.
  */
 export function ProjectFactory({
   api,
   identity,
-  project,
   open,
   revision,
   onOpenSpec,
@@ -40,7 +39,6 @@ export function ProjectFactory({
 }: {
   api: FactoryApi;
   identity: PluginProjectRequest;
-  project: PluginProject;
   /** Whether the project is open: the Factory only works on an open project. */
   open: boolean;
   /** Changes whenever the Factory or a spec changes, in any window. */
@@ -50,15 +48,14 @@ export function ProjectFactory({
   /** Opens a workflow run on the Workflows page. */
   onOpenWorkflow?: ((workflowId: string) => void) | undefined;
 }) {
-  const [tab, setTab] = useState<FactoryDetailTab>("specs");
-  // Why the last save failed, shown on the Settings tab.
+  // Why the last save failed, shown above the settings.
   const [error, setError] = useState<string>();
   const [factory, setFactory] = useState<FactoryRead>({ state: "loading" });
   const [tasks, setTasks] = useState<FactoryTasksRead>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   // Set while a spec's workflow is checked before it opens, so its buttons wait.
   const [opening, setOpening] = useState(false);
-  // Why the last Open Workflow did not open, shown on the Specs tab.
+  // Why the last Open Workflow did not open, shown above the stages.
   const [workflowError, setWorkflowError] = useState<string>();
   // Raised to read the Factory again when it had not checked its queues yet, so the countdown
   // to its next pull can start.
@@ -150,17 +147,11 @@ export function ProjectFactory({
   };
   return (
     <FactoryDetail
-      name={projectLabel(project.path)}
       open={open}
       factory={factory}
       tasks={tasks}
-      tab={tab}
       busy={busy}
       error={error}
-      onTab={(next) => {
-        setWorkflowError(undefined);
-        setTab(next);
-      }}
       onSave={save}
       onOpenSpec={onOpenSpec}
       onOpenWorkflow={onOpenWorkflow && ((workflowId) => void openWorkflow(workflowId))}

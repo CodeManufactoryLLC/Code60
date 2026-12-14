@@ -304,34 +304,14 @@ $chat-width: min(30rem, 45vw);
     }
   }
 
-  // An open Factory sits on subtle grid paper across the whole workspace, which is its one
-  // scroll: the page grows with its stages instead of scrolling in a box of its own.
-  .app[data-product-screen] .product-page-grid:has(> .page-panel:not([hidden]) .factory-detail) {
-    --factory-grid: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
-    grid-template-rows: auto;
-    overflow-y: auto;
-    background-color: var(--cds-background);
-    background-image:
-      linear-gradient(to right, var(--factory-grid) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--factory-grid) 1px, transparent 1px);
-    background-size: 1.5rem 1.5rem;
-    background-attachment: local;
-
-    > .page-panel:not([hidden]) {
-      height: auto;
-      min-block-size: 100%;
-      overflow: visible;
-      background: transparent;
-    }
-  }
-
+  // A project's Factory on its Settings tab: its settings, then its stages, whose flowchart has
+  // two columns of cards until the tab is narrow.
   .factory-detail {
-    flex: 1 0 auto;
-    min-block-size: auto;
-    background: transparent;
+    display: flex;
+    flex-direction: column;
   }
 
-  // When the Factory next pulls from its queue, between the Factories link and the tabs.
+  // When the Factory next pulls from its queue, above its settings.
   .factory-next-pull {
     @include type.type-style('body-01');
     margin: 0 0 space.$spacing-05;
@@ -339,16 +319,17 @@ $chat-width: min(30rem, 45vw);
     font-variant-numeric: tabular-nums;
   }
 
-  // Both tabs keep the reading width of Help, from the page's start edge.
-  .factory-detail .cds--tab-content {
-    max-inline-size: 48rem;
-    padding-inline: 0;
-  }
-
-  // The flowchart has two columns of cards, so the Specs tab is wider.
-  .factory-detail .cds--tab-content:has(.factory-flow) {
+  .factory-detail-stages {
     container: factory-specs / inline-size;
-    max-inline-size: 60rem;
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    margin-block-start: space.$spacing-07;
+
+    > h3 {
+      @include type.type-style('heading-02');
+      margin: 0;
+    }
   }
 
   .factory-settings-actions {

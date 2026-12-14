@@ -1598,7 +1598,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 66,
-      "bytes": 5924,
+      "bytes": 6218,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 8710,
+      "bytes": 8591,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

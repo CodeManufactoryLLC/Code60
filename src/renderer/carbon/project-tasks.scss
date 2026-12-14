@@ -24,6 +24,113 @@
     }
   }
 
+  // Every tab but Specs flows down the page, which is then its one scroll; Specs keeps its
+  // table's own scroll, so the page itself does not scroll there.
+  .project-tasks-page--scroll {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding-block-end: space.$spacing-09;
+  }
+
+  .project-tasks-page > .project-tab {
+    padding: space.$spacing-05 0 0;
+  }
+
+  .project-tasks-page > .project-tab--specs:not([hidden]) {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+
+    > .cds--inline-notification {
+      margin-block-end: space.$spacing-05;
+    }
+  }
+
+  .project-tab-line {
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  // A project's pull requests and issues: titled Carbon tables, one after another.
+  .project-github {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-07;
+
+    .github-link {
+      color: var(--cds-link-primary);
+      text-decoration: none;
+
+      &:hover {
+        color: var(--cds-link-primary-hover);
+        text-decoration: underline;
+      }
+
+      &:focus-visible {
+        outline: 1px solid var(--cds-focus);
+        outline-offset: 1px;
+      }
+    }
+
+    .github-checks {
+      display: inline-flex;
+      align-items: center;
+      gap: space.$spacing-03;
+    }
+
+    .github-checks-detail {
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .project-github-table {
+    padding: 0;
+  }
+
+  .project-github-empty {
+    color: var(--cds-text-secondary);
+  }
+
+  .project-github-title,
+  .project-github-branch {
+    min-inline-size: 9rem;
+    overflow-wrap: anywhere;
+  }
+
+  .project-github-nowrap {
+    white-space: nowrap;
+  }
+
+  .project-github-id {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--cds-text-secondary);
+  }
+
+  .project-chats {
+    max-inline-size: 48rem;
+  }
+
+  // The Settings tab: the project's Factory, its settings, then its stages.
+  .project-factory {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+    max-inline-size: 60rem;
+
+    > h2 {
+      @include type.type-style('heading-03');
+      margin: 0;
+    }
+
+    > .factory-detail {
+      align-self: stretch;
+    }
+  }
+
   .project-tasks-controls {
     display: flex;
     flex-wrap: wrap;

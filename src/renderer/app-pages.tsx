@@ -46,6 +46,7 @@ import {
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
 import { NotificationSettingsSection } from "./notification-settings.js";
+import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
 import { PAGE_VERSION } from "./page-version.js";
@@ -57,6 +58,7 @@ import {
   openSpecApi,
   ProjectFilter,
   ProjectTasksPage,
+  projectGithubApi,
   projectTasksApi,
   SpecsPage,
   specsApi,
@@ -66,6 +68,7 @@ import {
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
+import { projectChatsApi } from "./project-chats.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
@@ -120,6 +123,8 @@ export function AppPages(props: AppPagesProps) {
     onDraftWorkflow,
   } = props;
   const snapshot = state?.snapshot;
+  // Opens a chat as the chat history does, for the Projects page's Chats tab.
+  const openConversation = useOpenChat();
   const titleNavigation = useMemo(
     () => ({
       selectionPending: navigation.projectPending || navigation.conversationPending,
@@ -684,6 +689,8 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "projects"}
           specs={taskSpecs(api, openSpec, onDraftWorkflow)}
           factory={{ api: factoryApi(api), onOpenWorkflow }}
+          github={projectGithubApi(api)}
+          chats={projectChatsApi(snapshot, openConversation)}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}

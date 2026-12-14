@@ -1,6 +1,5 @@
 import {
   Button as CarbonButton,
-  preview__IconIndicator as IconIndicator,
   InlineLoading,
   InlineNotification,
   Tab,
@@ -19,7 +18,7 @@ import {
   TabPanels,
   Tabs,
 } from "@carbon/react";
-import { type ComponentProps, type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
   GITHUB_DEVICE_URL,
@@ -57,6 +56,7 @@ import {
   githubTokenExpiring,
   initialGithubView,
 } from "./github-model.js";
+import { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
@@ -90,22 +90,6 @@ const memoryText: Partial<Record<GithubConnectionState["status"], string>> = {
   unavailable:
     "The system keychain is unavailable. The token is kept in memory until the backend restarts.",
 };
-const overviewText: Partial<Record<GithubOverview["state"], string>> = {
-  "not-connected": "GitHub is not connected",
-  "no-project": "No project is open",
-  "no-remote": "This project has no origin remote",
-  "not-github": "The origin remote is not a github.com repository",
-};
-type IndicatorKind = ComponentProps<typeof IconIndicator>["kind"];
-const checkIndicator: Record<
-  Exclude<GithubChecks["state"], "none">,
-  { kind: IndicatorKind; label: string }
-> = {
-  success: { kind: "succeeded", label: "Passed" },
-  failure: { kind: "failed", label: "Failed" },
-  pending: { kind: "in-progress", label: "Running" },
-};
-
 /** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
 export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
 const tokenKindText = {
@@ -122,15 +106,6 @@ const signInFailedText = {
   expired: "The sign-in code expired before it was entered",
   failed: "GitHub sign-in did not finish",
 };
-
-/** Links are built from the validated owner, name and number, never from GitHub response URLs. */
-const link = (repository: GithubRepository, path = "") =>
-  `https://github.com/${repository.owner}/${repository.name}${path}`;
-const external = {
-  target: "_blank",
-  rel: "noopener noreferrer",
-  className: "github-link",
-} as const;
 
 const matches = (query: string, ...values: (string | number | null)[]) => {
   const needle = query.trim().toLowerCase();
@@ -234,7 +209,7 @@ function SignIn({
           <p className="github-token-help">
             GitHub shows a code to enter, then asks you to approve Code60. Code60 can reach only the
             repositories where you{" "}
-            <a href={githubAppInstallUrl(app.slug)} {...external}>
+            <a href={githubAppInstallUrl(app.slug)} {...githubExternal}>
               install the Code60 app
             </a>
             . Or connect with a personal access token instead.
@@ -293,7 +268,7 @@ function TokenForm({
       />
       <p className="github-token-help">
         Use a{" "}
-        <a href={githubFineGrainedTokenUrl} {...external}>
+        <a href={githubFineGrainedTokenUrl} {...githubExternal}>
           fine-grained token
         </a>{" "}
         limited to the repositories you open in Code60. Give it read access to Metadata, Pull
@@ -306,28 +281,6 @@ function TokenForm({
         </Button>
       )}
     </form>
-  );
-}
-
-function Checks({ checks }: { checks: GithubChecks | null }) {
-  if (!checks) return <>Not read</>;
-  if (checks.state === "none") return <>No checks</>;
-  const { kind, label } = checkIndicator[checks.state];
-  const count =
-    checks.state === "success"
-      ? checks.total
-      : checks.state === "failure"
-        ? checks.failed
-        : checks.pending;
-  const running = checks.state === "failure" && checks.pending ? `, ${checks.pending} running` : "";
-  return (
-    <span className="github-checks">
-      <IconIndicator kind={kind} label={label} size={16} />
-      <span className="github-checks-detail">
-        {count} of {checks.total}
-        {running}
-      </span>
-    </span>
   );
 }
 
@@ -641,7 +594,7 @@ function RepositoryLists({
               <>
                 <TableCell className="github-cell-id">#{pull.number}</TableCell>
                 <TableCell className="github-cell-title">
-                  <a href={link(repository, `/pull/${pull.number}`)} {...external}>
+                  <a href={githubLink(repository, `/pull/${pull.number}`)} {...githubExternal}>
                     {pull.title}
                   </a>
                 </TableCell>
@@ -653,7 +606,7 @@ function RepositoryLists({
                 </TableCell>
                 <TableCell>{pull.author ?? "Unknown"}</TableCell>
                 <TableCell className="github-cell-nowrap">
-                  <Checks checks={pull.checks} />
+                  <GithubChecksCell checks={pull.checks} />
                 </TableCell>
                 <TableCell className="github-cell-nowrap">
                   <Updated value={pull.updatedAt} />
@@ -679,7 +632,7 @@ function RepositoryLists({
               <>
                 <TableCell className="github-cell-id">#{issue.number}</TableCell>
                 <TableCell className="github-cell-title">
-                  <a href={link(repository, `/issues/${issue.number}`)} {...external}>
+                  <a href={githubLink(repository, `/issues/${issue.number}`)} {...githubExternal}>
                     {issue.title}
                   </a>
                 </TableCell>
@@ -741,7 +694,7 @@ function Repository({
   const targets = repositories?.repositories ?? [];
   const target = targets.find((entry) => githubRepositoryKey(entry.repository) === view.selected);
   const repository = target?.repository ?? overview?.repository ?? null;
-  const status = overview ? overviewText[overview.state] : undefined;
+  const status = overview ? githubOverviewText[overview.state] : undefined;
   const app = typeof view.connection === "object" ? view.connection.app : undefined;
   return (
     <div className="github-repository">
@@ -779,7 +732,7 @@ function Repository({
             )
           )}
           {repository && (
-            <a href={link(repository)} {...external}>
+            <a href={githubLink(repository)} {...githubExternal}>
               Open on GitHub
             </a>
           )}
@@ -828,7 +781,7 @@ function Repository({
       )}
       {notice && view.writeNotice?.install && app && (
         <p className="github-token-help">
-          <a href={githubAppInstallUrl(app.slug)} {...external}>
+          <a href={githubAppInstallUrl(app.slug)} {...githubExternal}>
             Install the Code60 app on this repository
           </a>
           , then try again.
@@ -966,7 +919,7 @@ export function GithubContent({
           {state.token?.kind === "app" && state.app && (
             <p className="github-token-help">
               Code60 can reach only the repositories where the Code60 app is installed.{" "}
-              <a href={githubAppInstallUrl(state.app.slug)} {...external}>
+              <a href={githubAppInstallUrl(state.app.slug)} {...githubExternal}>
                 Choose repositories
               </a>
             </p>
@@ -1002,7 +955,7 @@ export function GithubContent({
             >
               <p className="github-token-help">
                 A{" "}
-                <a href={githubFineGrainedTokenUrl} {...external}>
+                <a href={githubFineGrainedTokenUrl} {...githubExternal}>
                   fine-grained token
                 </a>{" "}
                 can be limited to the repositories you open in Code60.

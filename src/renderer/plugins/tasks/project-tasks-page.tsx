@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
+import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ProjectTask, Snapshot } from "../../../bridge/index.js";
 import {
   loadedProjects,
@@ -7,36 +8,34 @@ import {
   recentProjects,
 } from "../../../bridge/index.js";
 import type { Rectangle, RowDensity, TableLines, TextStyles } from "../../kit.js";
-import {
-  AnchoredMenu,
-  Button as AppButton,
-  ErrorNotice,
-  errorMessage,
-  PageTitle,
-} from "../../kit.js";
-import type { FactoryApi } from "../factory/factory-api.js";
-import {
-  ProjectFactory,
-  ProjectFactoryWizard,
-  projectFactoryView,
-} from "../factory/project-factory.js";
+import { AnchoredMenu, Button as AppButton, ErrorNotice, PageTitle } from "../../kit.js";
 import { ProjectPicker, pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
+import { ProjectChats, type ProjectChatsApi } from "./project-chats.js";
+import {
+  type ProjectGithubApi,
+  ProjectIssues,
+  ProjectPullRequests,
+  useProjectGithub,
+} from "./project-github.js";
+import { type ProjectFactoryProps, ProjectSettings } from "./project-settings.js";
+import {
+  PROJECT_TAB_LABELS,
+  type ProjectTab,
+  projectTabs,
+  readsGithub,
+  shownProjectTab,
+} from "./project-tabs.js";
 import { ProjectTaskDetails } from "./project-task-details.js";
 import { ProjectTaskList } from "./project-task-list.js";
 import { detailsTask, queuedTasks, taskDetails } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 import { type TaskSpecs, useSpecActions } from "./spec-actions.js";
 
-/** The project whose Factory the page shows or is about to: its Factory page or New Factory. */
-interface FactoryShown {
-  projectId: string;
-  view: "checking" | "detail" | "new";
-}
-
 /**
- * Projects home: one project's specs as a list, the first known project until another is chosen.
- * Every task has one spec; it can be changed, queued or run from the list. The project's Factory
- * button opens its Factory, or New Factory when it has none.
+ * Projects home: one project at a time, the first known project until another is chosen, in
+ * tabs. Specs lists its specs, each changed, queued or run from the list; Pull requests and
+ * Issues read its repository on GitHub while they are shown; Chats opens its chats; Settings
+ * holds its Factory, or New Factory while it has none. The tab stays as the project changes.
  */
 export function ProjectTasksPage({
   api,
@@ -44,6 +43,8 @@ export function ProjectTasksPage({
   active,
   specs = {},
   factory,
+  github,
+  chats,
   onOpenProject,
   lines,
   density,
@@ -54,8 +55,12 @@ export function ProjectTasksPage({
   snapshot: Snapshot;
   active: boolean;
   specs?: TaskSpecs;
-  /** The project's Factory; absent, the page has no Factory button. */
-  factory?: { api: FactoryApi; onOpenWorkflow?: ((workflowId: string) => void) | undefined };
+  /** The project's Factory; absent, the page has no Settings tab. */
+  factory?: ProjectFactoryProps;
+  /** GitHub; absent, the page has no Pull requests or Issues tab. */
+  github?: ProjectGithubApi | undefined;
+  /** The window's chats; absent, the page has no Chats tab. */
+  chats?: ProjectChatsApi | undefined;
   onOpenProject(): void;
   lines: TableLines;
   density: RowDensity;
@@ -67,20 +72,20 @@ export function ProjectTasksPage({
   useEffect(() => () => session.dispose(), [session]);
   // The chosen project's stored ID; the first known project until one is chosen.
   const [chosen, setChosen] = useState<string>();
+  const [chosenTab, setTab] = useState<ProjectTab>("specs");
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
-  const [factoryShown, setFactoryShown] = useState<FactoryShown>();
-  const [factoryError, setFactoryError] = useState<string>();
   const opener = useRef<Element | null>(null);
-  // Counts each Factory check and each close, so a check that ends after either does nothing.
-  const factoryCheck = useRef(0);
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const project = projects.find((entry) => entry.id === chosen) ?? projects[0];
   const databaseEpoch = snapshot.databaseEpoch;
   const identity = pluginProjectIdentity(project, databaseEpoch);
   const revision = snapshot.pluginRevisions?.tasks;
   const work = useSpecActions({ session, specs });
+  const tabs = projectTabs({ github: !!github, chats: !!chats, settings: !!factory });
+  const tab = shownProjectTab(tabs, chosenTab);
+  const repository = useProjectGithub(github, identity, active && readsGithub(tab));
 
   // Reload when the page becomes visible, the project changes or any task write lands.
   // biome-ignore lint/correctness/useExhaustiveDependencies: revision is the reload signal.
@@ -93,21 +98,10 @@ export function ProjectTasksPage({
     if (active) void session.load(identity);
   }, [session, active, identity?.projectId, identity?.databaseEpoch, revision]);
 
-  // A project or database switch closes the details panel and the Factory.
+  // A project or database switch closes the details panel.
   const shownKey = identity ? `${identity.projectId}:${identity.databaseEpoch}` : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: shownKey is the close signal.
-  useEffect(() => {
-    changeDetails({ type: "project" });
-    factoryCheck.current += 1;
-    setFactoryShown(undefined);
-    setFactoryError(undefined);
-  }, [shownKey]);
-  // Leaving the page closes the Factory, so the page opens on the list again.
-  useEffect(() => {
-    if (active) return;
-    factoryCheck.current += 1;
-    setFactoryShown(undefined);
-  }, [active]);
+  useEffect(() => changeDetails({ type: "project" }), [shownKey]);
 
   const { tasks, busy, loaded } = session;
   const taskOf = (id: string) => tasks.find((entry) => entry.id === id);
@@ -135,38 +129,6 @@ export function ProjectTasksPage({
   const atLimit = tasks.length >= PROJECT_TASK_LIMIT;
   const openSpec =
     work.openSpec && ((task: ProjectTask) => identity && work.openSpec?.(identity, task));
-  /** Opens the project's Factory, or New Factory when it has none. */
-  const openFactory = () => {
-    if (!factory || !identity) return;
-    const { projectId } = identity;
-    factoryCheck.current += 1;
-    const check = factoryCheck.current;
-    setFactoryError(undefined);
-    setFactoryShown({ projectId, view: "checking" });
-    projectFactoryView(factory.api, identity).then(
-      (view) => check === factoryCheck.current && setFactoryShown({ projectId, view }),
-      (cause: unknown) => {
-        if (check !== factoryCheck.current) return;
-        setFactoryShown(undefined);
-        setFactoryError(`Could not read the Factory. ${errorMessage(cause, "Try again.")}`);
-      },
-    );
-  };
-  const factoryView =
-    project && factoryShown?.projectId === project.id ? factoryShown.view : undefined;
-  if (factory && project && identity && factoryView === "detail")
-    return (
-      <ProjectFactory
-        key={project.id}
-        api={factory.api}
-        identity={identity}
-        project={project}
-        open={loadedProjects(snapshot).some((entry) => entry.knownId === project.id)}
-        revision={`${snapshot.pluginRevisions?.factory ?? 0}:${revision ?? 0}`}
-        onOpenSpec={specs.open && ((specId) => specs.open?.({ project: project.id, specId }))}
-        onOpenWorkflow={factory.onOpenWorkflow}
-      />
-    );
   const controls = (
     <div className="project-tasks-controls">
       <ProjectPicker
@@ -179,11 +141,6 @@ export function ProjectTasksPage({
         <p className="project-tasks-path" title={project.path}>
           {projectLabel(project.path)}
         </p>
-      )}
-      {factory && (
-        <AppButton variant="quiet" disabled={factoryView === "checking"} onClick={openFactory}>
-          Factory
-        </AppButton>
       )}
     </div>
   );
@@ -198,58 +155,107 @@ export function ProjectTasksPage({
       onClose={closeDetails}
     />
   );
+  if (!project || !identity)
+    return (
+      <main className="project-tasks-page" aria-label="Projects">
+        <header className="table-controls">
+          <PageTitle page="projects" className="table-title" />
+        </header>
+        <section className="welcome">
+          <p>Open a project to track its tasks. Recent projects appear here too.</p>
+          <AppButton variant="primary" onClick={onOpenProject}>
+            Open Project
+          </AppButton>
+        </section>
+      </main>
+    );
+  const name = projectLabel(project.path);
+  const specsTab = (
+    <>
+      {session.error && !work.editing && <ErrorNotice message={session.error} />}
+      <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
+        <ProjectTaskList
+          tableId="projects"
+          heading={false}
+          workspace={project.path}
+          loading={!loaded && !session.error}
+          tasks={tasks}
+          lines={lines}
+          density={density}
+          fit={fit}
+          textStyles={textStyles}
+          selected={selected}
+          onSelect={(id) => {
+            setSelected(id);
+            const task = taskOf(id);
+            if (task) openDetails(task);
+          }}
+          onActivate={(id) => {
+            setSelected(id);
+            const task = taskOf(id);
+            if (task) openDetails(task, true);
+          }}
+          onAdd={() => work.openEditor(identity)}
+          addDisabled={busy || atLimit}
+          onActions={(id, bounds) => {
+            setSelected(id);
+            setMenu({ id, bounds });
+          }}
+        />
+        {panel}
+      </div>
+    </>
+  );
+  // Only the shown tab renders, so GitHub, chats and the Factory are read only while shown.
+  const panels: Record<ProjectTab, () => ReactNode> = {
+    specs: () => specsTab,
+    pulls: () => (
+      <ProjectPullRequests read={repository.read} name={name} onRetry={repository.retry} />
+    ),
+    issues: () => <ProjectIssues read={repository.read} name={name} onRetry={repository.retry} />,
+    chats: () => chats && <ProjectChats chats={chats.list(project.id)} onOpen={chats.open} />,
+    settings: () =>
+      factory &&
+      active && (
+        <ProjectSettings
+          key={`${project.id}:${identity.databaseEpoch}`}
+          factory={factory}
+          identity={identity}
+          project={project}
+          open={loadedProjects(snapshot).some((entry) => entry.knownId === project.id)}
+          revision={`${snapshot.pluginRevisions?.factory ?? 0}:${revision ?? 0}`}
+          onOpenSpec={specs.open && ((specId) => specs.open?.({ project: project.id, specId }))}
+        />
+      ),
+  };
   return (
-    <main className="project-tasks-page" aria-label="Projects">
-      {!project ? (
-        <>
-          <header className="table-controls">
-            <PageTitle page="projects" className="table-title" />
-          </header>
-          <section className="welcome">
-            <p>Open a project to track its tasks. Recent projects appear here too.</p>
-            <AppButton variant="primary" onClick={onOpenProject}>
-              Open Project
-            </AppButton>
-          </section>
-        </>
-      ) : (
-        <>
-          {factoryError && <ErrorNotice message={factoryError} />}
-          {session.error && !work.editing && <ErrorNotice message={session.error} />}
-          <div className={`project-tasks-body${shown ? " project-tasks-body-details" : ""}`}>
-            <ProjectTaskList
-              tableId="projects"
-              workspace={project.path}
-              loading={!loaded && !session.error}
-              pageActionBar={controls}
-              tasks={tasks}
-              lines={lines}
-              density={density}
-              fit={fit}
-              textStyles={textStyles}
-              selected={selected}
-              onSelect={(id) => {
-                setSelected(id);
-                const task = taskOf(id);
-                if (task) openDetails(task);
-              }}
-              onActivate={(id) => {
-                setSelected(id);
-                const task = taskOf(id);
-                if (task) openDetails(task, true);
-              }}
-              onAdd={() => identity && work.openEditor(identity)}
-              addDisabled={busy || !identity || atLimit}
-              onActions={(id, bounds) => {
-                setSelected(id);
-                setMenu({ id, bounds });
-              }}
-            />
-            {panel}
-          </div>
-        </>
-      )}
-      {menu && menuTask && identity && (
+    <main
+      className={`project-tasks-page${tab === "specs" ? "" : " project-tasks-page--scroll"}`}
+      aria-label="Projects"
+    >
+      <div className="table-controls">
+        <PageTitle page="projects" className="table-title" actionBarItems={controls}>
+          Projects
+        </PageTitle>
+      </div>
+      <Tabs
+        selectedIndex={tabs.indexOf(tab)}
+        onChange={({ selectedIndex }) => setTab(tabs[selectedIndex] ?? "specs")}
+      >
+        <TabList aria-label="Project views">
+          {tabs.map((id) => (
+            <Tab key={id}>{PROJECT_TAB_LABELS[id]}</Tab>
+          ))}
+        </TabList>
+        <TabPanels>
+          {tabs.map((id) => (
+            <TabPanel key={id} className={`project-tab project-tab--${id}`}>
+              {id === tab && panels[id]()}
+            </TabPanel>
+          ))}
+        </TabPanels>
+      </Tabs>
+      {menu && menuTask && (
         <AnchoredMenu
           x={menu.bounds.x}
           y={menu.bounds.y + menu.bounds.height}
@@ -259,15 +265,6 @@ export function ProjectTasksPage({
         />
       )}
       {work.dialog}
-      {factory && project && identity && factoryView === "new" && (
-        <ProjectFactoryWizard
-          api={factory.api}
-          identity={identity}
-          project={project}
-          onCreated={() => setFactoryShown({ projectId: project.id, view: "detail" })}
-          onClose={() => setFactoryShown(undefined)}
-        />
-      )}
       <p className="sr-only" role="status" aria-live="polite">
         {session.announcement}
       </p>
