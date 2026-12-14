@@ -1,7 +1,7 @@
-import { ProgressIndicator, ProgressStep, SelectItem } from "@carbon/react";
+import { ProgressIndicator, ProgressStep } from "@carbon/react";
 import { useState } from "react";
 import { FACTORY_DEFAULT_SETTINGS, type FactorySettings } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, Modal, Select } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, Modal, TextInput } from "../../kit.js";
 import { type PluginProject, projectLabel } from "../projects.js";
 import { FactoryFields, GROUP_TITLES, PermissionWarning } from "./factory-fields.js";
 import {
@@ -20,28 +20,24 @@ export const WIZARD_STEPS: readonly string[] = [
 ];
 
 /**
- * New Factory: choose a project, then its Build, Review and Merge settings. Create Factory saves
- * the settings and turns the Factory on.
+ * New Factory for a project with none yet: its project, then its Build, Review and Merge
+ * settings. Create Factory saves the settings and turns the Factory on.
  */
 export function FactoryWizard({
-  candidates,
+  project,
   busy,
   error,
   onCreate,
-  onOpenProject,
   onClose,
 }: {
-  /** Projects with no Factory yet. */
-  candidates: readonly PluginProject[];
+  project: PluginProject;
   busy: boolean;
   /** Why the last attempt to create the Factory failed, if it did. */
   error: string | undefined;
-  onCreate(projectId: string, settings: FactorySettings): void;
-  onOpenProject(): void;
+  onCreate(settings: FactorySettings): void;
   onClose(): void;
 }) {
   const [step, setStep] = useState(0);
-  const [projectId, setProjectId] = useState(candidates[0]?.id ?? "");
   const [draft, setDraft] = useState(() => settingsDraft(FACTORY_DEFAULT_SETTINGS));
   const [problem, setProblem] = useState<SettingsProblem>();
   const change = (patch: Partial<SettingsDraft>) =>
@@ -61,9 +57,8 @@ export function FactoryWizard({
     }
     setProblem(undefined);
     if (!last) setStep(step + 1);
-    else if (!("field" in result)) onCreate(projectId, result);
+    else if (!("field" in result)) onCreate(result);
   };
-  const empty = candidates.length === 0;
   return (
     <Modal
       title="New Factory"
@@ -79,21 +74,9 @@ export function FactoryWizard({
           >
             {step > 0 ? "Back" : "Cancel"}
           </AppButton>
-          {empty ? (
-            <AppButton
-              variant="primary"
-              onClick={() => {
-                onClose();
-                onOpenProject();
-              }}
-            >
-              Add Project
-            </AppButton>
-          ) : (
-            <AppButton variant="primary" disabled={busy} onClick={next}>
-              {last ? "Create Factory" : "Next"}
-            </AppButton>
-          )}
+          <AppButton variant="primary" disabled={busy} onClick={next}>
+            {last ? "Create Factory" : "Next"}
+          </AppButton>
         </>
       }
     >
@@ -108,20 +91,7 @@ export function FactoryWizard({
         ))}
       </ProgressIndicator>
       {error && <ErrorNotice message={error} />}
-      {step === 0 &&
-        (empty ? (
-          <p className="empty">Every project has a Factory.</p>
-        ) : (
-          <Select
-            labelText="Project"
-            value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
-          >
-            {candidates.map((project) => (
-              <SelectItem key={project.id} value={project.id} text={projectLabel(project.path)} />
-            ))}
-          </Select>
-        ))}
+      {step === 0 && <TextInput labelText="Project" value={projectLabel(project.path)} readOnly />}
       {group && (
         <FactoryFields
           group={group}

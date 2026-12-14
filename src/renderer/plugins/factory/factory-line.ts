@@ -1,17 +1,20 @@
 import {
   type AllProjectTasks,
   PROJECT_TASK_STATUS_LIST,
+  type ProjectTask,
   type ProjectTaskStatus,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
 
 /** One spec on the line: its title, its project and when it last changed. */
-interface LineRow {
+export interface LineRow {
   projectId: string;
   project: string;
   specId: string;
   title: string;
   updatedAt: string;
+  /** The spec's task, which its Actions change. */
+  task: ProjectTask;
 }
 
 /** One stage of the line and its specs. */
@@ -53,6 +56,7 @@ export function factoryLine(
         specId: task.specId,
         title: task.name,
         updatedAt: task.updatedAt,
+        task,
       });
       byStage.set(task.status, rows);
     }

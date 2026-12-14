@@ -7,8 +7,8 @@ import {
 import { factoryApi } from "./factory/factory-api.js";
 import { specsApi } from "./specs/specs-api.js";
 import type { SpecWork, SpecWorkflows } from "./specs/specs-page.js";
-import type { TaskSpecs } from "./tasks/project-tasks-page.js";
 import { projectTasksApi } from "./tasks/project-tasks-session.js";
+import type { TaskSpecs } from "./tasks/spec-actions.js";
 
 /** Opens a spec on the Specs page, in its project named by stored ID. */
 export type OpenSpec = (project: string, specId: string) => void;

@@ -31,7 +31,6 @@ function deferred<T>() {
 
 const api = () => ({
   projectTasks: vi.fn(async () => boardOf([projectTask()])),
-  allProjectTasks: vi.fn(async () => ({ boards: [], omitted: 0 })),
   saveProjectTask: vi.fn(async () => boardOf([projectTask({ name: "Saved" })])),
   moveProjectTask: vi.fn(async () => boardOf([projectTask({ status: "done", revision: 2 })])),
   reorderProjectTask: vi.fn(async () => boardOf([])),
@@ -297,14 +296,12 @@ describe("projectTasksApi", () => {
     expect(projectTasksApi(client)).toBe(api);
     const id = identity.projectId;
     await api.projectTasks(identity);
-    await api.allProjectTasks({ databaseEpoch: 1 });
     await api.saveProjectTask({ ...identity, name: "A" });
     await api.moveProjectTask({ ...identity, id, revision: 1, to: "done" });
     await api.reorderProjectTask({ ...identity, id, revision: 1, index: 0 });
     await api.deleteProjectTask({ ...identity, id });
     expect(pluginCall.mock.calls.map(([plugin, method]) => `${plugin}.${method}`)).toEqual([
       "tasks.list",
-      "tasks.listAll",
       "tasks.save",
       "tasks.move",
       "tasks.reorder",
@@ -312,7 +309,6 @@ describe("projectTasksApi", () => {
     ]);
     // The adapter offers task methods only; statuses are fixed.
     expect(Object.keys(api).sort()).toEqual([
-      "allProjectTasks",
       "deleteProjectTask",
       "moveProjectTask",
       "projectTasks",

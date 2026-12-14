@@ -45,13 +45,8 @@ $chat-width: min(30rem, 45vw);
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
-  // The Factory page: New Factory, then a grid of cards, one per project's Factory, and Help last.
-  // The page is the one scroll. Each card centres its icon and name, with its gear in the corner.
-  .factory-toolbar {
-    display: flex;
-    margin-block-end: space.$spacing-05;
-  }
-
+  // The Factory page's line: the Stage filter and New spec, then a table per stage, and Help last.
+  // The page is the one scroll.
   .factory-line {
     display: grid;
     gap: space.$spacing-07;
@@ -60,6 +55,24 @@ $chat-width: min(30rem, 45vw);
     .cds--dropdown__wrapper {
       max-inline-size: 16rem;
     }
+  }
+
+  .factory-line-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+
+    .cds--dropdown__wrapper {
+      flex: 1 1 12rem;
+    }
+  }
+
+  .factory-line-omitted {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
   }
 
   .factory-line-stage h2 {
@@ -79,47 +92,6 @@ $chat-width: min(30rem, 45vw);
     &:hover {
       text-decoration: underline;
     }
-
-    &:focus-visible {
-      outline: 2px solid var(--cds-focus);
-      outline-offset: 2px;
-    }
-  }
-
-  .factory-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-    gap: space.$spacing-05;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .factory-card {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: space.$spacing-04;
-    block-size: 100%;
-    box-sizing: border-box;
-    padding: space.$spacing-08 space.$spacing-05 space.$spacing-06;
-    text-align: center;
-  }
-
-  // The whole card opens its Factory; the name is the keyboard stop for it.
-  .factory-card {
-    cursor: pointer;
-  }
-
-  .factory-card-open {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: inherit;
-    cursor: pointer;
 
     &:focus-visible {
       outline: 2px solid var(--cds-focus);
@@ -383,39 +355,6 @@ $chat-width: min(30rem, 45vw);
     display: flex;
     justify-content: flex-end;
     margin-block-start: space.$spacing-06;
-  }
-
-  .factory-card-settings {
-    position: absolute;
-    z-index: 1;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-  }
-
-  // A Factory that is on: a green check in the card's top-left corner, opposite the gear.
-  .factory-card-on {
-    position: absolute;
-    inset-block-start: space.$spacing-04;
-    inset-inline-start: space.$spacing-04;
-    fill: var(--cds-support-success);
-  }
-
-  .factory-card-icon {
-    fill: var(--cds-icon-secondary);
-  }
-
-  .factory-card-name {
-    @include type.type-style('heading-03');
-    margin: 0;
-    max-inline-size: 100%;
-    overflow-wrap: anywhere;
-  }
-
-  .factory-card-state {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: space.$spacing-02;
   }
 
   // The settings dialog and the New Factory wizard. Fields in a group sit closer together than

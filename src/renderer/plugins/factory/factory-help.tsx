@@ -132,8 +132,8 @@ export function FactoryHelp() {
             build, a push, a review, a repair, a merge or a check.
           </p>
           <p>
-            To see the reason, open the project's card. On the Specs tab, the reason appears under
-            the spec in Needs attention.
+            To see the reason, choose the project on the Projects page, then Factory. On the Specs
+            tab, the reason appears under the spec in Needs attention.
           </p>
           <p>
             To stop a build, a review, a repair or a merge, choose Back to Ready on the spec. To

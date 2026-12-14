@@ -26,7 +26,12 @@ import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { DropdownMenu } from "../src/renderer/carbon/dropdown-menu.js";
 import { DataTable } from "../src/renderer/data-table.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
-import { ProjectFilter } from "../src/renderer/plugins/projects.js";
+import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
+import {
+  ProjectFactory,
+  ProjectFactoryWizard,
+} from "../src/renderer/plugins/factory/project-factory.js";
+import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import { ProjectTaskDetails } from "../src/renderer/plugins/tasks/project-task-details.js";
 import { ProjectTaskDialog } from "../src/renderer/plugins/tasks/project-task-dialog.js";
 import { ProjectTaskList } from "../src/renderer/plugins/tasks/project-task-list.js";
@@ -35,11 +40,9 @@ import {
   type TaskAction,
   type TaskDraft,
 } from "../src/renderer/plugins/tasks/project-tasks-model.js";
-import {
-  ProjectTasksPage,
-  type TaskSpecs,
-} from "../src/renderer/plugins/tasks/project-tasks-page.js";
+import { ProjectTasksPage } from "../src/renderer/plugins/tasks/project-tasks-page.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
+import type { TaskSpecs } from "../src/renderer/plugins/tasks/spec-actions.js";
 import { defaultTextStyles } from "../src/renderer/typography.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -568,24 +571,27 @@ describe("page details wiring", () => {
   });
 });
 
-describe("every project's tasks in the list", () => {
+describe("one project at a time", () => {
   const app = uuid(10);
   const api = uuid(11);
   const mine = task();
   const theirs = task({ id: uuid(2), specId: uuid(102), name: "Ship API" });
-  function setup(allTasks?: () => Promise<unknown>, specs?: TaskSpecs) {
-    const boards = [
-      { projectId: api, tasks: [theirs] },
-      { projectId: app, tasks: [mine] },
-    ];
+  function setup(factory?: Partial<FactoryApi>) {
     const client = {
-      projectTasks: vi.fn(async () => ({ tasks: [mine] })),
-      allProjectTasks: vi.fn(allTasks ?? (async () => ({ boards, omitted: 1 }))),
+      projectTasks: vi.fn(async ({ projectId }: { projectId: string }) => ({
+        tasks: projectId === api ? [theirs] : [mine],
+      })),
       moveProjectTask: vi.fn(),
       reorderProjectTask: vi.fn(),
       saveProjectTask: vi.fn(async () => ({ tasks: [theirs] })),
       deleteProjectTask: vi.fn(async () => ({ tasks: [] })),
     };
+    const factoryApi = {
+      listAll: vi.fn(async () => ({ factories: [{ projectId: app, enabled: true }] })),
+      ...factory,
+    } as unknown as FactoryApi;
+    const onOpenWorkflow = vi.fn();
+    const open = vi.fn();
     /** A loaded known project, under a runtime ID equal to its stored one. */
     const loaded = (id: string, path: string, active: boolean) => ({
       id,
@@ -596,27 +602,33 @@ describe("every project's tasks in the list", () => {
     });
     const snapshot = {
       databaseEpoch: 1,
-      pluginRevisions: { tasks: 0 },
-      // In path order, as the backend lists known projects.
-      knownProjects: [loaded(api, "/code/api", false), loaded(app, "/code/app", true)],
+      pluginRevisions: { tasks: 0, factory: 2 },
+      // In path order, as the backend lists known projects; the second is the active one.
+      knownProjects: [
+        loaded(api, "/code/api", false),
+        loaded(app, "/code/app", true),
+        { id: uuid(12), path: "/code/old", openedAt: "2026-11-01T00:00:00.000Z" },
+      ],
     } as unknown as Snapshot;
+    let shown = true;
     let tree: Node[] = [];
+    let output: unknown;
     const render = () => {
-      tree = elements(
-        harness().render(() =>
-          ProjectTasksPage({
-            api: client as unknown as ProjectTasksApi,
-            snapshot,
-            active: true,
-            ...(specs ? { specs } : {}),
-            onOpenProject() {},
-            lines: { horizontal: true, vertical: false, heading: true },
-            density: "medium",
-            fit: false,
-            textStyles: defaultTextStyles,
-          }),
-        ),
+      output = harness().render(() =>
+        ProjectTasksPage({
+          api: client as unknown as ProjectTasksApi,
+          snapshot,
+          active: shown,
+          specs: { open },
+          ...(factory ? { factory: { api: factoryApi, onOpenWorkflow } } : {}),
+          onOpenProject() {},
+          lines: { horizontal: true, vertical: false, heading: true },
+          density: "medium",
+          fit: false,
+          textStyles: defaultTextStyles,
+        }),
       );
+      tree = elements(output);
       return tree;
     };
     const load = async () => {
@@ -628,96 +640,175 @@ describe("every project's tasks in the list", () => {
     };
     const find = (type: unknown) => tree.find((node) => node.type === type)?.props as Props;
     const list = () => find(ProjectTaskList);
-    const filter = () =>
-      elements(list().pageActionBar).find((node) => node.type === ProjectFilter)?.props as Props;
-    return { client, render, load, find, list, filter };
+    const bar = () => elements(list().pageActionBar);
+    const picker = () => bar().find((node) => node.type === ProjectPicker)?.props as Props;
+    const factoryButton = () =>
+      bar().find((node) => text(node) === "Factory" && "onClick" in node.props)?.props;
+    return {
+      client,
+      factoryApi,
+      onOpenWorkflow,
+      open,
+      render,
+      load,
+      find,
+      list,
+      picker,
+      factoryButton,
+      output: () => output as Node,
+      /** Puts another page in front, or the Projects page back in front. */
+      show: async (front: boolean) => {
+        shown = front;
+        return load();
+      },
+      raise: () => {
+        const revisions = snapshot.pluginRevisions as { tasks: number; factory: number };
+        revisions.factory += 1;
+      },
+    };
   }
 
-  it("lists every project's tasks with their project, and changes a task in its own project", async () => {
-    const page = setup();
-    const tree = await page.load();
-    expect(page.client.allProjectTasks).toHaveBeenCalledWith({ databaseEpoch: 1 });
-    expect(page.filter().value).toBe("");
-    const boards = page.list().projects as { label: string; tasks: ProjectTask[] }[];
-    expect(boards.map((board) => [board.label, board.tasks.map((entry) => entry.name)])).toEqual([
-      ["api", ["Ship API"]],
-      ["app", ["Write docs"]],
-    ]);
-    expect(text(tree.find((node) => node.props.className === "project-tasks-omitted"))).toBe(
-      "1 project with older tasks is not listed. Choose a project to see its tasks.",
-    );
-
-    // Selecting api's task opens it; its menu deletes it in api.
-    call(page.list(), "onSelect", theirs.id);
-    page.render();
-    expect(page.find(ProjectTaskDetails)).toMatchObject({ task: theirs });
-    call(page.list(), "onActions", theirs.id, { x: 1, y: 2, width: 3, height: 4 });
-    page.render();
-    const remove = (page.find(AnchoredMenu).groups as TaskAction[][])
-      .flat()
-      .find((action) => action.label === "Delete");
-    remove?.run();
-    await settle();
-    expect(page.client.deleteProjectTask).toHaveBeenCalledWith({
-      projectId: api,
-      databaseEpoch: 1,
-      id: theirs.id,
-    });
-  });
-
-  it("opens another project's task's spec in that project", async () => {
-    const open = vi.fn();
-    const page = setup(undefined, { open });
-    await page.load();
-    call(page.list(), "onSelect", theirs.id);
-    page.render();
-    call(page.find(ProjectTaskDetails), "onOpenSpec", theirs);
-    expect(open).toHaveBeenCalledWith({ project: api, specId: theirs.specId });
-  });
-
-  it("asks a new task's project and creates it there", async () => {
+  it("shows the first known project's tasks, not the active one's, and offers no All projects", async () => {
     const page = setup();
     await page.load();
-    call(page.list(), "onAdd");
-    page.render();
-    const dialog = () => page.find(ProjectTaskDialog);
-    expect((dialog().project as Props).value).toBe(app);
-    call(dialog().project as Props, "onChoose", api);
-    page.render();
-    expect((dialog().project as Props).value).toBe(api);
-    // A new task names no status: the backend puts it in Draft with a new spec.
-    expect(dialog().initial).toEqual(emptyTaskDraft());
-    call(dialog(), "onSave", { ...emptyTaskDraft(), name: "Docs for API", description: "Why" });
-    await settle();
-    expect(page.client.saveProjectTask).toHaveBeenCalledWith({
-      projectId: api,
-      databaseEpoch: 1,
-      name: "Docs for API",
-      description: "Why",
-      tags: [],
-    });
-  });
+    expect(page.client.projectTasks).toHaveBeenCalledWith({ projectId: api, databaseEpoch: 1 });
+    expect(page.list().tasks).toEqual([theirs]);
+    expect(page.list().workspace).toBe("/code/api");
+    expect(page.picker().project).toMatchObject({ id: api });
+    expect(page.picker().projects).toHaveLength(3);
+    // Without the Factory there is no Factory button.
+    expect(page.factoryButton()).toBeUndefined();
 
-  it("shows one project's tasks when filtered, as before", async () => {
-    const page = setup();
+    // Choosing another project shows its tasks; a new spec is made there without asking.
+    call(page.picker(), "onChoose", app);
     await page.load();
-    call(page.filter(), "onChoose", app);
-    await page.load();
-    expect(page.list().projects).toBeUndefined();
-    expect(page.client.projectTasks).toHaveBeenCalledWith({ projectId: app, databaseEpoch: 1 });
+    expect(page.list().tasks).toEqual([mine]);
     call(page.list(), "onAdd");
     page.render();
     expect(page.find(ProjectTaskDialog).project).toBeUndefined();
+    call(page.find(ProjectTaskDialog), "onSave", { ...emptyTaskDraft(), name: "Docs" });
+    await settle();
+    expect(page.client.saveProjectTask).toHaveBeenCalledWith({
+      projectId: app,
+      databaseEpoch: 1,
+      name: "Docs",
+      description: "",
+      tags: [],
+    });
+    // The new spec, the one task the save added, opens in its project.
+    expect(page.open).toHaveBeenCalledWith({ project: app, specId: theirs.specId });
   });
 
-  it("names why every project's tasks could not be read", async () => {
-    const page = setup(async () => {
-      throw new Error("The database is closed.");
-    });
+  it("names why a project's tasks could not be read", async () => {
+    const page = setup();
+    page.client.projectTasks.mockRejectedValue(new Error("The database is closed."));
     await page.load();
     expect(page.find(ErrorNotice)).toMatchObject({
       message: "Could not load tasks. The database is closed.",
     });
+  });
+
+  it("opens the project's Factory from its Factory button, and leaving the page closes it", async () => {
+    const page = setup({});
+    await page.load();
+    call(page.picker(), "onChoose", app);
+    await page.load();
+    call(page.factoryButton() as Props, "onClick");
+    page.render();
+    // The button waits while the page checks for the project's Factory.
+    expect(page.factoryButton()?.disabled).toBe(true);
+    expect(page.factoryApi.listAll).toHaveBeenCalledWith({ databaseEpoch: 1 });
+    await settle();
+    page.render();
+    // The Factory page takes the place of the list.
+    const detail = page.output().props;
+    expect(page.output().type).toBe(ProjectFactory);
+    expect(detail).toMatchObject({
+      identity: { projectId: app, databaseEpoch: 1 },
+      project: { id: app, path: "/code/app" },
+      open: true,
+      revision: "2:0",
+    });
+    call(detail, "onOpenSpec", "spec-9");
+    expect(page.open).toHaveBeenCalledWith({ project: app, specId: "spec-9" });
+    expect(detail.onOpenWorkflow).toBe(page.onOpenWorkflow);
+    // A Factory change reads it again.
+    page.raise();
+    page.render();
+    expect(page.output().props.revision).toBe("3:0");
+
+    await page.show(false);
+    expect(page.output().type).not.toBe(ProjectFactory);
+    await page.show(true);
+    expect(page.output().type).not.toBe(ProjectFactory);
+    expect(page.list().tasks).toEqual([mine]);
+  });
+
+  it("opens New Factory for a project without one, then its Factory once created", async () => {
+    const page = setup({});
+    await page.load();
+    call(page.factoryButton() as Props, "onClick");
+    await settle();
+    page.render();
+    const wizard = page.find(ProjectFactoryWizard);
+    expect(wizard).toMatchObject({
+      identity: { projectId: api, databaseEpoch: 1 },
+      project: { id: api },
+    });
+    expect(page.list()).toBeDefined();
+    call(wizard, "onClose");
+    page.render();
+    expect(page.find(ProjectFactoryWizard)).toBeUndefined();
+
+    call(page.factoryButton() as Props, "onClick");
+    await settle();
+    page.render();
+    call(page.find(ProjectFactoryWizard), "onCreated");
+    page.render();
+    expect(page.output().type).toBe(ProjectFactory);
+    expect(page.output().props.project).toMatchObject({ id: api });
+  });
+
+  it("says why the Factory could not be read, and ignores a check for a project left behind", async () => {
+    const page = setup({ listAll: vi.fn(async () => Promise.reject(new Error("No database."))) });
+    await page.load();
+    call(page.factoryButton() as Props, "onClick");
+    await settle();
+    page.render();
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not read the Factory. No database.",
+    });
+    expect(page.factoryButton()?.disabled).toBe(false);
+
+    // A check that ends after another project was chosen opens nothing.
+    let answer: (value: unknown) => void = () => undefined;
+    (page.factoryApi.listAll as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    call(page.factoryButton() as Props, "onClick");
+    page.render();
+    call(page.picker(), "onChoose", app);
+    await page.load();
+    expect(page.find(ErrorNotice)).toBeUndefined();
+    answer({ factories: [] });
+    await settle();
+    page.render();
+    expect(page.find(ProjectFactoryWizard)).toBeUndefined();
+    expect(page.output().type).not.toBe(ProjectFactory);
+
+    // Nor does a check that fails after the page was left.
+    let refuse: (cause: Error) => void = () => undefined;
+    (page.factoryApi.listAll as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise((_, reject) => (refuse = reject)),
+    );
+    call(page.factoryButton() as Props, "onClick");
+    page.render();
+    await page.show(false);
+    refuse(new Error("No database."));
+    await settle();
+    await page.show(true);
+    expect(page.find(ErrorNotice)).toBeUndefined();
+    expect(page.factoryButton()?.disabled).toBe(false);
   });
 });
 

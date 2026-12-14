@@ -31,8 +31,7 @@
     gap: space.$spacing-05;
   }
 
-  .project-tasks-path,
-  .project-tasks-omitted {
+  .project-tasks-path {
     @include type.type-style('label-01');
     margin: space.$spacing-02 0 0;
     color: var(--cds-text-secondary);

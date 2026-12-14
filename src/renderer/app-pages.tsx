@@ -640,11 +640,10 @@ export function AppPages(props: AppPagesProps) {
       <FactoryPage
         key={databaseKey}
         api={factoryApi(api)}
+        tasks={projectTasksApi(api)}
+        specs={taskSpecs(api, openSpec, onDraftWorkflow)}
         snapshot={snapshot}
         onOpenProject={() => void openProjectFolder()}
-        active={!splash && tabs.active === "factory"}
-        onOpenWorkflow={onOpenWorkflow}
-        onOpenSpec={openSpec}
         view={factoryView}
         onView={(view) => setTabs((tabs) => withRequested(tabs, pageOfTab("factory", view)))}
         templates={
@@ -684,6 +683,7 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           specs={taskSpecs(api, openSpec, onDraftWorkflow)}
+          factory={{ api: factoryApi(api), onOpenWorkflow }}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}

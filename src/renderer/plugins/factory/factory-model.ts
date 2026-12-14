@@ -1,5 +1,4 @@
 import {
-  type AllFactories,
   FACTORY_CHECK_MS,
   FACTORY_LIMITS,
   FACTORY_STATUSES,
@@ -7,7 +6,6 @@ import {
   type FactorySettings,
   type ProjectTask,
 } from "../../../bridge/index.js";
-import { type PluginProject, projectLabel } from "../projects.js";
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
 export interface SettingsDraft {
@@ -276,53 +274,6 @@ export function nextPullText(next: FactoryNextPull, now: number): string | undef
     return "The next pull waits until the current build and its review finish.";
   const at = nextPullAt(next, now);
   return at === undefined ? undefined : `Next pull in ${countdown(at - now)}.`;
-}
-
-/** One project's Factory, as its card on the page shows it. */
-export interface FactoryCard {
-  /** The project's stored ID. */
-  id: string;
-  name: string;
-  path: string;
-  enabled: boolean;
-  /** Tasks in Needs attention; 0 while the Factory is off. */
-  attention: number;
-}
-
-const ATTENTION = FACTORY_STATUSES.findIndex((entry) => entry.id === "factory-attention");
-
-/** A card for every known project with a saved Factory, by project name. */
-export function factoryCards(
-  projects: readonly PluginProject[],
-  all: AllFactories | undefined,
-): FactoryCard[] {
-  const saved = new Map(all?.factories.map((factory) => [factory.projectId, factory]));
-  return projects
-    .flatMap((project) => {
-      const factory = saved.get(project.id);
-      if (!factory) return [];
-      return [
-        {
-          id: project.id,
-          name: projectLabel(project.path),
-          path: project.path,
-          enabled: factory.enabled,
-          attention: factory.enabled ? (factory.counts?.[ATTENTION] ?? 0) : 0,
-        },
-      ];
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Known projects with no saved Factory: the projects New Factory can set one up for. */
-export function factoryCandidates(
-  projects: readonly PluginProject[],
-  all: AllFactories | undefined,
-): PluginProject[] {
-  const saved = new Set(all?.factories.map((factory) => factory.projectId));
-  return projects
-    .filter((project) => !saved.has(project.id))
-    .sort((a, b) => projectLabel(a.path).localeCompare(projectLabel(b.path)));
 }
 
 /** The settings groups, in the order the Factory detail page and the New Factory wizard show them. */

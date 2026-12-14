@@ -3,8 +3,6 @@ import { FACTORY_DEFAULT_SETTINGS, type Factory, type ProjectTask } from "../../
 import { factoryApi } from "./factory-api.js";
 import {
   draftSettings,
-  factoryCandidates,
-  factoryCards,
   factoryNotes,
   factoryStages,
   OPEN_WORKFLOW_UNAVAILABLE,
@@ -114,47 +112,7 @@ describe("factory notes", () => {
   });
 });
 
-describe("every project's Factory", () => {
-  const projects = [
-    { id: uuid(1), path: "/code/zeta", active: true },
-    { id: uuid(2), path: "C:\\code\\alpha", active: false },
-    { id: uuid(4), path: "/code/beta", active: false },
-  ];
-  const all = {
-    factories: [
-      { projectId: uuid(1), enabled: false, counts: [9, 9, 9, 9, 9] },
-      {
-        projectId: uuid(2),
-        enabled: true,
-        lastStartedAt: "2026-12-10T08:00:00.000Z",
-        counts: [1, 2, 3, 4, 5],
-      },
-      // A Factory of a project this window does not list has no card.
-      { projectId: uuid(3), enabled: true, counts: [9, 9, 9, 9, 9] },
-    ],
-  };
-
-  it("gives every project with a saved Factory a card, by name", () => {
-    expect(factoryCards(projects, all)).toEqual([
-      { id: uuid(2), name: "alpha", path: "C:\\code\\alpha", enabled: true, attention: 5 },
-      // A Factory that is off holds no tasks, so it needs no attention.
-      { id: uuid(1), name: "zeta", path: "/code/zeta", enabled: false, attention: 0 },
-    ]);
-    expect(factoryCards(projects, undefined)).toEqual([]);
-    expect(factoryCards(projects, { factories: [{ projectId: uuid(4), enabled: true }] })).toEqual([
-      { id: uuid(4), name: "beta", path: "/code/beta", enabled: true, attention: 0 },
-    ]);
-  });
-
-  it("offers New Factory every project without one", () => {
-    expect(factoryCandidates(projects, all).map((project) => project.id)).toEqual([uuid(4)]);
-    expect(factoryCandidates(projects, undefined).map((project) => project.id)).toEqual([
-      uuid(2),
-      uuid(4),
-      uuid(1),
-    ]);
-  });
-
+describe("Factory settings groups", () => {
   it("puts every field in the group that shows it", () => {
     expect(SETTINGS_GROUPS).toEqual(["build", "review", "merge"]);
     expect(settingsGroup("maxAttempts")).toBe("build");
