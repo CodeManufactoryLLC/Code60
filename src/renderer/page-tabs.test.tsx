@@ -4,7 +4,12 @@ import { emptyUserKeymap, PLUGINS, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
 import { showPlugins } from "./navigation.js";
-import { BackendStatus, escapeClosesNavigation, PageTabBar } from "./page-tabs.js";
+import {
+  BackendStatus,
+  escapeClosesNavigation,
+  HeaderSearchButton,
+  PageTabBar,
+} from "./page-tabs.js";
 import { initialTabs, type SettingsSectionId } from "./tabs.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -181,8 +186,58 @@ describe("database connection navigation", () => {
     expect(html).toContain('aria-controls="navigation-sidebar"');
     expect(html.split("</header>")[0]).not.toContain("auto-approve");
     expect(html).not.toContain("token-vision-toggle");
-    expect(html).toContain('aria-label="Commands"');
-    expect(html).toContain(">Workspace</button>");
+    const utilities = html.match(/<div class="product-utilities">.*?<\/div>/s)?.[0] ?? "";
+    // Icon-only actions, in order: Commands, then Workspace, each named and announcing a dialog.
+    const commands = utilities.match(/<button[^>]*aria-label="Commands"[^>]*>/)?.[0];
+    const workspace = utilities.match(/<button[^>]*aria-label="Workspace"[^>]*>/)?.[0];
+    expect(utilities.indexOf('aria-label="Commands"')).toBeLessThan(
+      utilities.indexOf('aria-label="Workspace"'),
+    );
+    for (const button of [commands, workspace]) {
+      expect(button).toContain("header-icon-action");
+      expect(button).toContain('aria-haspopup="dialog"');
+    }
+    expect(workspace).toContain('data-tooltip="Workspace"');
+    expect(utilities).not.toMatch(/>(Commands|Workspace)</);
+    expect(utilities).not.toContain("<kbd");
+  });
+  it("puts an icon-only Search action first in the header utilities", () => {
+    const utilities = (database: string | null, active = initialTabs.active) =>
+      navigation(database, undefined, "appearance", active).match(
+        /<div class="product-utilities">.*?<\/div>/s,
+      )?.[0] ?? "";
+    const ready = utilities("default");
+    const first = ready.match(/<button[^>]*>/)?.[0];
+    expect(first).toContain('aria-label="Search"');
+    expect(first).toContain('data-tooltip="Search"');
+    expect(first).toContain("header-icon-action");
+    expect(first).not.toContain("aria-disabled");
+    expect(first).not.toContain("aria-current");
+    expect(ready.indexOf('aria-label="Search"')).toBeLessThan(
+      ready.indexOf('aria-label="Commands"'),
+    );
+    expect(utilities("default", "search").match(/<button[^>]*>/)?.[0]).toContain(
+      'aria-current="page"',
+    );
+    // Without a database the Search page is unavailable; the tooltip says why.
+    const offline = utilities(null).match(/<button[^>]*>/)?.[0];
+    expect(offline).toContain('aria-disabled="true"');
+    expect(offline).toContain('data-tooltip="Search (Connect to a database first)"');
+  });
+  it("opens Search from the header only while the page is available", () => {
+    for (const available of [true, false]) {
+      const closeNavigation = vi.fn();
+      const onSelect = vi.fn();
+      const button = HeaderSearchButton({
+        available,
+        current: false,
+        closeNavigation,
+        onSelect,
+      }) as { props: { onClick(): void } };
+      button.props.onClick();
+      expect(closeNavigation).toHaveBeenCalledTimes(available ? 1 : 0);
+      expect(onSelect.mock.calls).toEqual(available ? [["search"]] : []);
+    }
   });
   it("uses the hamburger overlay navigation at every width, starting closed", () => {
     const html = navigation(null);
@@ -221,27 +276,29 @@ describe("database connection navigation", () => {
       /class="product-header-center"><span role="status" class="backend-status"/,
     );
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
-    // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
+    // The brand carries the wordmark badge; Commands is icon-only with its shortcut in the tooltip.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);
-    expect(header).toMatch(
-      /<span class="commands-label">Commands<\/span><kbd class="commands-kbd">Ctrl\+K<\/kbd>/,
-    );
+    expect(header).toContain('data-tooltip="Commands (Ctrl+K)"');
+    expect(header).not.toContain("commands-label");
+    expect(header).not.toContain("<kbd");
   });
-  it("shows the Commands shortcut from the user's keymap, and no badge once it is cleared", () => {
+  it("shows the Commands shortcut from the user's keymap in its tooltip, and just the name once cleared", () => {
     const mac = headerWithKeymap("mac");
-    expect(mac).toContain('title="Commands (⌘K)"');
-    expect(mac).toContain('<kbd class="commands-kbd">⌘K</kbd>');
+    expect(mac).toContain('data-tooltip="Commands (⌘K)"');
+    expect(mac).toContain('aria-keyshortcuts="Meta+K"');
     const rebound = headerWithKeymap("mac", {
       version: 1,
       bindings: [{ command: "palette.open", keys: ["Mod+P"] }],
     });
-    expect(rebound).toContain('<kbd class="commands-kbd">⌘P</kbd>');
+    expect(rebound).toContain('data-tooltip="Commands (⌘P)"');
     const cleared = headerWithKeymap("mac", {
       version: 1,
       bindings: [{ command: "palette.open", keys: [] }],
     });
-    expect(cleared).not.toContain("commands-kbd");
-    expect(cleared).toContain('title="Commands"');
+    expect(cleared).toContain('data-tooltip="Commands"');
+    expect(cleared.match(/<button[^>]*aria-label="Commands"[^>]*>/)?.[0]).not.toContain(
+      "aria-keyshortcuts",
+    );
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);

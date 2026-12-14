@@ -22,7 +22,7 @@ import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
-import { shortcutAria, shortcutLabel, shortcutTitle, useKeymap } from "./keymap.js";
+import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
 import {
   isSettingsSection,
@@ -92,6 +92,41 @@ export function BackendStatus({ connected }: { connected: boolean }) {
   );
 }
 
+/**
+ * The header's Search action. It is aria-disabled rather than disabled, so the tooltip can still
+ * say why Search is unavailable, and it marks itself current while the Search page is showing.
+ */
+export function HeaderSearchButton({
+  available,
+  current,
+  closeNavigation,
+  onSelect,
+}: {
+  available: boolean;
+  current: boolean;
+  closeNavigation(): void;
+  onSelect(id: PageId): void;
+}) {
+  return (
+    <Button
+      size="md"
+      kind="ghost"
+      className="header-icon-action"
+      aria-label="Search"
+      data-tooltip={available ? "Search" : "Search (Connect to a database first)"}
+      aria-disabled={!available || undefined}
+      aria-current={current ? "page" : undefined}
+      onClick={() => {
+        if (!available) return;
+        closeNavigation();
+        onSelect("search");
+      }}
+    >
+      <Icon name="search" />
+    </Button>
+  );
+}
+
 export function PageTabBar({
   appVersion,
   alerts,
@@ -151,8 +186,7 @@ export function PageTabBar({
     document.getElementById(navigationMenuButtonId)?.focus();
   };
   const titleBar = useWindowControlsOverlay();
-  // The badge follows the user's keymap, so a rebound or cleared shortcut shows as it is.
-  const commandsShortcut = shortcutLabel(keymap, "palette.open");
+  const searchAvailable = pageAvailable("search", database);
   return (
     <>
       <Header
@@ -205,22 +239,34 @@ export function PageTabBar({
           </div>
         )}
         <div className="product-utilities">
+          <HeaderSearchButton
+            available={searchAvailable}
+            current={tabs.active === "search"}
+            closeNavigation={closeNavigation}
+            onSelect={onSelect}
+          />
           <Button
             size="md"
             kind="ghost"
+            className="header-icon-action"
             onClick={commands}
             aria-haspopup="dialog"
             aria-keyshortcuts={shortcutAria(keymap, "palette.open")}
-            title={shortcutTitle(keymap, "Commands", "palette.open")}
+            data-tooltip={shortcutTitle(keymap, "Commands", "palette.open")}
             aria-label="Commands"
           >
-            <Icon name="terminal" className="commands-icon" />
-            <span className="commands-label">Commands</span>
-            {/* aria-label and aria-keyshortcuts name the button; the badge is for sighted users. */}
-            {commandsShortcut && <kbd className="commands-kbd">{commandsShortcut}</kbd>}
+            <Icon name="terminal" />
           </Button>
-          <Button size="md" kind="ghost" aria-haspopup="dialog" onClick={() => setUtilities(true)}>
-            Workspace
+          <Button
+            size="md"
+            kind="ghost"
+            className="header-icon-action"
+            aria-haspopup="dialog"
+            data-tooltip="Workspace"
+            aria-label="Workspace"
+            onClick={() => setUtilities(true)}
+          >
+            <Icon name="settings--adjust" />
           </Button>
           {alerts && (
             <AlertBellButton

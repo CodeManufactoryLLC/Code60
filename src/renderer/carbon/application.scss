@@ -1190,18 +1190,23 @@
       forced-color-adjust:none;
     }
     .product-utilities {display:flex;align-items:center;margin-inline-start:auto;}
-    .product-utilities .commands-icon {display:none;}
-    .product-utilities .commands-kbd {
-      margin-inline-start:space.$spacing-03;
-      padding:0 space.$spacing-02;
-      border:1px solid var(--cds-border-strong-01);
-      border-radius:2px;
-      background:transparent;
-      color:var(--cds-text-secondary);
-      font-family:var(--mono);
-      font-size:.75rem;
-      line-height:1.25rem;
+    // The current page's header action carries Carbon's header current-item bar. A pseudo-element
+    // keeps it visible while focused, since focus rules clear box-shadow on ghost buttons.
+    .product-utilities .header-icon-action[aria-current='page']::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: 0;
+      block-size: 3px;
+      background: var(--cds-border-interactive);
     }
+    .product-utilities .header-icon-action[aria-disabled='true'] {
+      color: var(--cds-icon-disabled);
+      background: transparent;
+      cursor: not-allowed;
+    }
+    // Search, Commands, Workspace and Alerts share one square icon-action footprint.
+    .product-utilities .header-icon-action,
     .product-utilities .alert-bell-trigger {
       position: relative;
       inline-size: 2.5rem;
@@ -1564,13 +1569,10 @@
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
       .product-utilities button {padding-inline:.25rem;}
-      .product-utilities .commands-label {display:none;}
-      .product-utilities .commands-icon {display:block;width:1rem;height:1rem;}
     }
   }
   @media(max-width:42rem) {
     .product-header .product-utilities button {min-width:0;padding-inline:.5rem;}
-    .carbon-app .product-header .product-utilities .commands-kbd {display:none;}
     .app[data-product-screen] .chat-history-rail {
       flex: 0 0 auto;
       inline-size: 100%;
