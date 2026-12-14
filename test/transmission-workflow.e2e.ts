@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { startGateway as GatewayFactory } from "../src/gateway/index.js";
-import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
+import { openFactoryTab, pickerLabel } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -113,10 +113,7 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
   try {
     application = await launchWorkflowBrowser(browser, directory);
     const page = await application.firstWindow();
-    const openWorkflows = async () => {
-      await expandNavigation(page, "Automations");
-      await page.locator("#tab-workflows").click();
-    };
+    const openWorkflows = () => openFactoryTab(page, "Templates");
     const menu = (label: string) =>
       page.locator("#panel-factory").getByRole("button", { name: label, exact: true });
     const headerAction = async (label: string) => menu(label).click();

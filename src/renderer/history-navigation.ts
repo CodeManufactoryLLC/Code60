@@ -1,7 +1,7 @@
 import type { DesktopRun } from "../bridge/index.js";
 import { type ChatRequest, conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
-import { pageAvailable } from "./navigation.js";
+import { openedPage, pageAvailable } from "./navigation.js";
 import type { NavigationActions, NavigationIntent } from "./navigation-actions.js";
 import {
   type Current,
@@ -92,7 +92,7 @@ export function historyNavigation(recorder: NavigationRecorder, dependencies: Hi
         case "settings":
           return entry.page === "settings" && entry.section === target.id;
         case "page":
-          return entry.page === target.id;
+          return entry.page === openedPage(target.id, database);
       }
     }, passing());
   };

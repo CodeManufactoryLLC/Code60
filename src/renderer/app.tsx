@@ -63,7 +63,7 @@ import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
-import { useResumeDestination } from "./resume-destination.js";
+import { resumeFallback, useResumeDestination } from "./resume-destination.js";
 import { bindRunProjects } from "./run-project.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
@@ -92,7 +92,7 @@ import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { openSpecAlert, type SpecRequest, specAlertActions } from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
-import { initialTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
+import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
@@ -113,7 +113,9 @@ export function App({
   const [error, setError] = useState("");
   const { state: appState, accept } = useDesktopSnapshot(transport, setError);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
-  const [tabs, setTabs] = useState(initialTabs);
+  const [ownTabs, setTabs] = useState(initialTabs);
+  // Home opens the Factory once a database is connected (`openedPage`).
+  const tabs = openedTabs(ownTabs, appState?.snapshot.database ?? null);
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
@@ -342,7 +344,7 @@ export function App({
       ? `code60.resume.${JSON.stringify(database)}`
       : undefined,
     history,
-    builtinRelayId(snapshot?.chats ?? []),
+    resumeFallback(database, builtinRelayId(snapshot?.chats ?? [])),
     setError,
   );
 

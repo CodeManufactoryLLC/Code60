@@ -21,7 +21,7 @@ test("browser: the Decision Model page says the model is not installed", async (
     const { page } = await fixture.open();
     page.on("pageerror", (error) => errors.push(error.message));
     await onboard(page);
-    await expandNavigation(page, "Experiments");
+    await expandNavigation(page, "Settings");
     await page.locator("#tab-decision-model").click();
     const main = page.getByRole("main", { name: "Decision Model", exact: true });
     await expect(main.locator(".decision-summary").first()).toContainText(
@@ -44,7 +44,7 @@ test("browser: the Decision Model page answers a question with the real model", 
     const { page } = await fixture.open();
     page.on("pageerror", (error) => errors.push(error.message));
     await onboard(page);
-    await expandNavigation(page, "Experiments");
+    await expandNavigation(page, "Settings");
     await page.locator("#tab-decision-model").click();
     const main = page.getByRole("main", { name: "Decision Model", exact: true });
     await expect(page.getByRole("heading", { name: "Decision Model", exact: true })).toBeVisible();

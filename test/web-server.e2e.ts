@@ -5,7 +5,7 @@ import { expandNavigation, openChat, openMcpServers } from "./fixtures/browser-a
 import { browserApp, createDatabase, onboard } from "./fixtures/browser-app.js";
 
 async function serverPage(page: Page) {
-  await expandNavigation(page, "Experiments");
+  await expandNavigation(page, "Settings");
   await page.locator("#tab-web-server").click();
   await expect(
     page.getByRole("heading", { name: "Remote Access (Beta)", exact: true }),

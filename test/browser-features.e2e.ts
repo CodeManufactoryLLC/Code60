@@ -8,6 +8,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
   expandNavigation,
+  openApps,
   openChat,
   openHome,
   openNavigation,
@@ -99,14 +100,21 @@ async function start(page: Page, directory: string) {
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(join(directory, "projects.sqlite"));
+  // A connected database opens the Factory; Relay is a Chats row away.
+  await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+  await openChat(page);
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
-async function openFromHome(page: Page, name: string) {
-  await openHome(page);
-  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+/** Opens Search from its sidebar row. */
+async function openSearch(page: Page) {
+  const nav = await openNavigation(page);
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: "Search", exact: true })
+    .click();
 }
 async function app(page: Page, name: string) {
-  await openFromHome(page, "Apps");
+  await openApps(page);
   await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
 }
 /**
@@ -264,6 +272,8 @@ test("browser: approved conversation continues with no browser and reattaches wi
     const second = await fixture.open();
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    // A fresh window opens on the Factory; Relay is in Chats.
+    await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     await expect(second.page.locator(".orchestration-chat-page:visible")).toContainText(
       "After tab closed",
@@ -315,6 +325,8 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await fixture.restart();
     const second = await fixture.open();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    // A fresh window opens on the Factory; Relay is in Chats.
+    await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     chat = second.page.locator(".orchestration-chat-page:visible");
     const saved = chat.locator('.chat-row[data-kind="saved"]');
@@ -462,7 +474,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const { page } = await fixture.open();
     page.setDefaultTimeout(10_000);
     await start(page, fixture.directory);
-    await openFromHome(page, "Apps");
+    await openApps(page);
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
     await expect(page.locator("#panel-apps .navigation-list-row").first()).toBeVisible();
     await expect(page.locator("#panel-apps [data-slot='card']")).toHaveCount(0);
@@ -505,11 +517,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expectPageAlignment("#panel-apps .content-page-title", "#panel-apps .navigation-list");
     const nav = page.getByRole("navigation", { name: "Product navigation" });
     const group = (name: string) => nav.getByRole("button", { name, exact: true });
-    await expandNavigation(page, "Integrations");
-    const connect = group("Integrations");
+    await expandNavigation(page, "Settings");
+    const connect = group("Settings");
     const mcp = nav.getByRole("tab", { name: "MCP Servers", exact: true });
-    for (const name of ["Automations", "Experiments"])
-      await expect(group(name)).toHaveAttribute("aria-expanded", "false");
+    await expect(group("System")).toHaveAttribute("aria-expanded", "false");
     const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
     expect(
       await connect.locator(".cds--side-nav__submenu-title").evaluate(fontSize),
@@ -532,44 +543,76 @@ test("browser: Carbon application navigation, appearance controls and retained d
     // MCP Servers has exactly one sidebar row.
     await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
     await expect(mcp).toHaveAttribute("aria-selected", "true");
-    await openFromHome(page, "Apps");
+    await openApps(page);
     await openNavigation(page);
-    await group("Automations").press("Enter");
-    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toBeVisible();
-    await group("Automations").click();
+    await group("System").press("Enter");
+    await expect(nav.getByRole("tab", { name: "Usage" })).toBeVisible();
+    await group("System").click();
+    await expect(nav.getByRole("tab", { name: "Usage" })).toBeHidden();
     await page.locator("#navigation-menu-button").click();
     await expect(nav).toBeHidden();
     await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
     await openNavigation(page);
-    await expect(group("Automations")).toHaveAttribute("aria-expanded", "true");
-    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveAttribute(
+    // Scheduled Jobs is the Factory's Schedules tab, so the Factory row is the selected one.
+    await expect(nav.getByRole("tab", { name: "Factory", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveCount(0);
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
     await expect(page.locator("#panel-factory")).toBeFocused();
     await expectPageAlignment("#jobs-page-heading", "#panel-factory .cds--tabs");
     await openNavigation(page);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
-      "Home",
       "Inbox",
+      "Factory",
       "Projects",
-      "Search",
-      "Chat",
+      "Chats",
       "Assistants",
+      "Search",
     ]);
-    await expandNavigation(page, "Knowledge");
-    const knowledgeNav = nav.getByRole("tablist", { name: "Knowledge", exact: true });
-    await expect(knowledgeNav.getByRole("tab")).toHaveText([
+    await expandNavigation(page, "System");
+    const systemNav = nav.getByRole("tablist", { name: "System", exact: true });
+    await expect(systemNav.getByRole("tab")).toHaveText([
       "Codebase Index",
+      "Data Viewer",
+      "Debugger",
+      "Health Check",
+      "Maintenance",
       "Memory",
       "OpenSpec",
+      "Services",
       "Specs",
+      "Usage",
     ]);
-    await expandNavigation(page, "Prompts");
-    const promptsNav = nav.getByRole("tablist", { name: "Prompts", exact: true });
-    await expect(promptsNav.getByRole("tab")).toHaveText(["Commands", "System Prompts"]);
+    await expandNavigation(page, "Settings");
+    const promptsNav = nav.getByRole("tablist", { name: "Settings", exact: true });
+    await expect(promptsNav.getByRole("tab")).toHaveText([
+      "About",
+      "Appearance",
+      "Auto-Approve",
+      "Auto-Refresh",
+      "Clone Code60",
+      "Commands",
+      "Container Preview",
+      "Decision Model",
+      "GitHub",
+      "MCP Servers",
+      "Memory Tester",
+      "Mission Control",
+      "Notifications",
+      "Plugins",
+      "Providers",
+      "Remote Access (Beta)",
+      "Retrieval Tests",
+      "Rules",
+      "System Prompts",
+      "Table Defaults",
+      "Text",
+      "TokenVision",
+      "Updates",
+    ]);
     await promptsNav.getByRole("tab", { name: "System Prompts", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "System Prompts", level: 1, exact: true }),
@@ -622,7 +665,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
-    await expandNavigation(page, "Prompts");
+    await expandNavigation(page, "Settings");
     await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
@@ -714,15 +757,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await composer.fill("Unsent Carbon migration draft");
     for (const [groupName, destinations] of [
       [
-        "Contributor Tools",
+        "Settings",
         [
           ["Memory Tester", "episodic-memory"],
           ["Retrieval Tests", "rag"],
-        ],
-      ],
-      [
-        "Settings",
-        [
           ["About", "settings-about"],
           ["Auto-Approve", "settings-auto-approve"],
           ["Auto-Refresh", "settings-polling-settings"],
@@ -733,7 +771,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
         ],
       ],
       ["System", [["Data Viewer", "tables"]]],
-      ["Experiments", [["Remote Access (Beta)", "web-server"]]],
+      ["Settings", [["Remote Access (Beta)", "web-server"]]],
     ] as const) {
       for (const [label, panelId] of destinations) {
         // Each destination closes the overlay navigation, so reopen it for the next one.
@@ -743,7 +781,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
         await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
       }
     }
-    for (const groupName of ["Automations", "Integrations", "Knowledge", "Prompts"] as const)
+    for (const groupName of ["System", "Settings"] as const)
       await expandNavigation(page, groupName);
     await page.setViewportSize({ width: 1600, height: 1280 });
     await page.screenshot({ path: test.info().outputPath("sidebar-groups.png") });
@@ -1022,8 +1060,8 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(
       second.page
         .getByRole("navigation", { name: "Product navigation" })
-        .getByRole("tab", { name: "Scheduled Jobs", exact: true }),
-    ).toBeVisible();
+        .getByRole("tab", { name: "Factory", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await second.page.getByRole("button", { name: "Close product navigation" }).click();
     await second.page.screenshot({
       path: test.info().outputPath("carbon-jobs-mobile.png"),
@@ -1134,7 +1172,8 @@ test("browser: confirmed Stop Backend closes the runtime and preserves its datab
     await fixture.restart();
     const next = await fixture.open();
     await expect(next.page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    await expect(next.page.getByRole("button", { name: "Relay", exact: true })).toBeVisible();
+    // The preserved database reopens, so a fresh window starts on the Factory.
+    await expect(next.page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
     expect(fixture.gateway.application.snapshot().runs).toHaveLength(0);
   } finally {
     await fixture.close();
@@ -1211,7 +1250,7 @@ test("browser: navigation retains two projects and searches their real files", a
         .map((project) => project.path)
         .sort(),
     ).toEqual(repositories.sort());
-    await openFromHome(page, "Search");
+    await openSearch(page);
     const search = page.getByRole("main", { name: "Search", exact: true });
     await search
       .getByRole("searchbox", { name: "Query", exact: true })
@@ -1249,7 +1288,11 @@ test("browser: resumes a verified destination per database and recovers a remove
     const scope = (name: string) =>
       `code60.resume.${JSON.stringify(join(fixture.directory, name))}`;
     const first = scope("projects.sqlite");
-    await openFromHome(page, "Search");
+    // With a database, the wordmark and a saved Home both open the Factory.
+    await openHome(page);
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await expect(page.locator("#panel-home")).toBeHidden();
+    await openSearch(page);
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), first))
       .toBe(JSON.stringify({ page: "search" }));
@@ -1262,8 +1305,15 @@ test("browser: resumes a verified destination per database and recovers a remove
       first,
     );
     await page.reload();
-    await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
-    await openFromHome(page, "Search");
+    // A saved chat that no longer exists falls back to the Factory once a database is connected.
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await page.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ page: "home" })),
+      first,
+    );
+    await page.reload();
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await openSearch(page);
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     await page.locator(".footer-database-create").click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
@@ -1271,10 +1321,10 @@ test("browser: resumes a verified destination per database and recovers a remove
     await chooser.getByLabel("Database filename", { exact: true }).fill("second.sqlite");
     await chooser.getByRole("button", { name: "Create database", exact: true }).click();
     await expect(chooser).toHaveCount(0);
-    await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), scope("second.sqlite")))
-      .toContain('"page":"chat"');
+      .toBe(JSON.stringify({ page: "factory" }));
     expect(await page.evaluate((key) => localStorage.getItem(key), first)).toBe(
       JSON.stringify({ page: "search" }),
     );
@@ -1298,14 +1348,14 @@ test("browser: reads a search result in place under the query and recovers from 
     commitFixture(path);
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await openFromHome(page, "Search");
+    await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page.getByRole("button", { name: "Open project", exact: true }).click();
     // It opens the folder tree directly.
     await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await openProject(page, fixture.directory, project);
-    await openFromHome(page, "Search");
+    await openSearch(page);
     const panel = page.locator("#panel-search");
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
@@ -1566,9 +1616,9 @@ test("browser: GitHub page offers write-only token entry while not connected", a
   try {
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Integrations");
+    await expandNavigation(page, "Settings");
     await page
-      .getByRole("tablist", { name: "Integrations", exact: true })
+      .getByRole("tablist", { name: "Settings", exact: true })
       .getByRole("tab", { name: "GitHub", exact: true })
       .click();
     const github = page.getByRole("main", { name: "GitHub", exact: true });
@@ -1648,9 +1698,9 @@ test("browser: GitHub page switches between the open projects' repositories", as
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     for (const name of ["alpha", "gamma", "beta"]) await openProject(page, fixture.directory, name);
-    await expandNavigation(page, "Integrations");
+    await expandNavigation(page, "Settings");
     await page
-      .getByRole("tablist", { name: "Integrations", exact: true })
+      .getByRole("tablist", { name: "Settings", exact: true })
       .getByRole("tab", { name: "GitHub", exact: true })
       .click();
     const main = page.getByRole("main", { name: "GitHub", exact: true });
@@ -1785,9 +1835,10 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await fixture.restart();
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Integrations");
-    const nav = page.getByRole("tablist", { name: "Integrations", exact: true });
-    await expect(nav.getByRole("tab")).toHaveText(["GitHub", "MCP Servers", "Providers"]);
+    await expandNavigation(page, "Settings");
+    const nav = page.getByRole("tablist", { name: "Settings", exact: true });
+    for (const name of ["GitHub", "MCP Servers", "Providers"])
+      await expect(nav.getByRole("tab", { name, exact: true })).toBeVisible();
     await nav.getByRole("tab", { name: "Providers", exact: true }).click();
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });
@@ -1919,7 +1970,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       }),
     );
     await start(page, fixture.directory);
-    await expandNavigation(page, "Prompts");
+    await expandNavigation(page, "Settings");
     await page.getByRole("tab", { name: "Commands", exact: true }).click();
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
@@ -2095,7 +2146,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await expandNavigation(page, "Prompts");
+    await expandNavigation(page, "Settings");
     await page.getByRole("tab", { name: "Commands", exact: true }).click();
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
@@ -2593,7 +2644,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chat button opens Relay with Carbon Chat History at the page's left edge, Workflows in Automations, and Assistants as a top-level row", async ({
+test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, Workflows as a Factory tab, and Assistants under Chats", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2608,18 +2659,19 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Home, Inbox, Projects (the task page), Search, Chat and Assistants
-    // rows, no Develop or Chat sections, and no projects tree node.
+    // Left nav has top-level Inbox, Factory, Projects (the task page), Chats with Assistants
+    // under it, and Search rows, then System and Settings, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
-      "Home",
       "Inbox",
+      "Factory",
       "Projects",
-      "Search",
-      "Chat",
+      "Chats",
       "Assistants",
+      "Search",
     ]);
+    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(2);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();
-    await expect(sidebar.locator("#tab-chat")).toHaveText("Chat");
+    await expect(sidebar.locator("#tab-chat")).toHaveText("Chats");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };
     const navVersion = sidebar.locator(".product-navigation-version");
     await expect(navVersion).toBeVisible();
@@ -2645,9 +2697,9 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
     ).toHaveCount(1);
 
-    // Workflows lives under Automations.
-    await expandNavigation(page, "Automations");
-    await expect(sidebar.locator("#nav-group-Automations #tab-workflows")).toBeVisible();
+    // Workflows is the Factory's Templates tab, with no row of its own.
+    await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
+    await expect(sidebar.locator(".product-nav-primary #tab-factory")).toBeVisible();
 
     // The chat history footer offers only Add Project, with no "Projects" word beside it.
     const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
@@ -2655,9 +2707,11 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       projectsBar.getByRole("button", { name: "Add Project", exact: true }),
     ).toBeVisible();
     await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
-    // Assistants is a top-level row without nested conversation children.
+    // Assistants is a row under Chats without nested conversation children.
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
-    await expect(sidebar.locator(".product-nav-primary #tab-custom-agents")).toBeVisible();
+    await expect(
+      sidebar.locator(".product-nav-primary [data-sidebar-child] #tab-custom-agents"),
+    ).toBeVisible();
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
 
     // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
@@ -2689,9 +2743,9 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       ).toBeVisible();
     }
 
-    // Navigate away to Workflows, then click Chat button to open Relay + Carbon Chat History.
+    // Navigate away to the Factory, then click Chats to open Relay + Carbon Chat History.
     await openNavigation(page);
-    await sidebar.locator("#tab-workflows").click();
+    await sidebar.locator("#tab-factory").click();
     await expect(page.locator("#panel-factory")).toBeVisible();
 
     await openChat(page);

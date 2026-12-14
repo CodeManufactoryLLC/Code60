@@ -60,7 +60,7 @@ See [Code60 on Windows](../../operations/distribution/windows.md) for installing
 ### What software do I need to run Code60?
 
 - **Core software:** Docker and a modern web browser. To run from source instead of Docker, Node.js 24 (`>=24.22.0 <25`), `npm`, and Git.
-- **Agent Provider:** At least one Agent Provider. A user can connect an existing command-line interface (CLI) or install a private copy for catalog providers from **Integrations → Providers**.
+- **Agent Provider:** At least one Agent Provider. A user can connect an existing command-line interface (CLI) or install a private copy for catalog providers from **Settings → Providers**.
 - **Optional software:** Chrome on the host machine for `code60_browser` web automation (plus Microsoft's Playwright Chrome extension for existing-browser mode). Docker with Compose v2 also serves optional contributor container workflows.
 
 See [What are the system requirements for running Code60?](#what-are-the-system-requirements-for-running-code60) for operating-system and hardware details.
@@ -74,7 +74,7 @@ The earlier command-line installer was removed. Contributors can run Code60 from
 Desktop apps for macOS, Windows, and Linux, published today as unsigned previews, are planned to replace the Docker image. See [Does Code60 have a native desktop app?](#does-code60-have-a-native-desktop-app)
 
 - **Linux development container:** Contributors run `npm run devcontainer -- start` for the optional [Linux development container](../../../.devcontainer/README.md).
-- **Clone Code60:** In the Docker image, open **Contributor Tools → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
+- **Clone Code60:** In the Docker image, open **Settings → Clone Code60** and confirm. Code60 clones its public repository into your first writable workspace root, such as `/workspaces/code60`. It never overwrites an existing folder.
 
 Optional Docker agent workers for stricter filesystem and network boundaries appear on the future roadmap. Code60 runs without them.
 
@@ -104,4 +104,4 @@ Desktop apps for macOS, Windows, and Linux are the planned way to install Code60
 
 No. Code60 has no native iOS or Android app.
 
-A phone or tablet on the same private local network can open Code60's browser interface through **Remote Access (Beta)**. A user turns it on from the controlling localhost browser under **Experiments → Remote Access (Beta)** and enters the single-use 60-second code. File choosers still browse files on the host machine running Code60.
+A phone or tablet on the same private local network can open Code60's browser interface through **Remote Access (Beta)**. A user turns it on from the controlling localhost browser under **Settings → Remote Access (Beta)** and enters the single-use 60-second code. File choosers still browse files on the host machine running Code60.
