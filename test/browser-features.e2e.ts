@@ -858,7 +858,8 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
       await page.getByRole("button", { name: `Actions for ${jobName}`, exact: true }).click();
       return page.getByRole("menuitem", { name: action, exact: true });
     };
-    await expect(panel.getByRole("heading", { name: "Scheduled Jobs", level: 1 })).toBeVisible();
+    // Held as the Factory's Schedules tab, the page keeps Factory as its title.
+    await expect(panel.getByRole("heading", { name: "Factory", level: 1 })).toBeVisible();
     await tab(first.page, "Execution history").click();
     await expect(pageContent.getByText("No executions yet.", { exact: true })).toBeVisible();
     await tab(first.page, "Schedules").click();

@@ -17,7 +17,7 @@ export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
 export { Icon } from "./icons.js";
 export { Modal } from "./modal.js";
-export { PageTitle } from "./page-title.js";
+export { PageTitle, PageTitleTextContext } from "./page-title.js";
 export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";

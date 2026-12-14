@@ -92,7 +92,10 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
   await openProject(page, fixture.directory, PROJECT);
   for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO]) {
     await openFactoryTab(page, "Line");
-    await factoryPage(page).getByRole("button", { name: "New spec", exact: true }).click();
+    await page
+      .locator("#panel-factory")
+      .getByRole("button", { name: "New spec", exact: true })
+      .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill(title);
     await editor.getByRole("button", { name: "Create spec", exact: true }).click();

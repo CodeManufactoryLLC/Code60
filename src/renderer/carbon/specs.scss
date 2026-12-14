@@ -42,28 +42,12 @@
     margin: space.$spacing-02 0 space.$spacing-03;
   }
 
-  // The Factory page's line: the Stage filter and New spec, then a table per stage, and Help last.
-  // The page is the one scroll.
+  // The Factory page's line: a table per stage, New spec in the page's header. The page is the one
+  // scroll.
   .factory-line {
     display: grid;
     gap: space.$spacing-07;
     padding-block-start: space.$spacing-05;
-
-    .cds--dropdown__wrapper {
-      max-inline-size: 16rem;
-    }
-  }
-
-  .factory-line-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: space.$spacing-05;
-
-    .cds--dropdown__wrapper {
-      flex: 1 1 12rem;
-    }
   }
 
   .factory-line-omitted {

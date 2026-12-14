@@ -126,7 +126,10 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     await openWorkflows();
     const workflows = page.locator(".workflows-page");
-    await expect(page.getByRole("heading", { name: "Workflows", exact: true })).toBeVisible();
+    // Held as the Factory's Templates tab, the page keeps Factory as its title.
+    await expect(
+      page.getByRole("heading", { name: "Factory", level: 1, exact: true }),
+    ).toBeVisible();
     await expect(menu("Workflow sign-in")).toHaveCount(0);
     await expect(menu("New workflow")).toBeEnabled();
 

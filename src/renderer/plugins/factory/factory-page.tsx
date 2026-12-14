@@ -2,12 +2,12 @@ import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AllProjectTasks, Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage } from "../../kit.js";
+import { Button as AppButton, errorMessage, PageTitle, PageTitleTextContext } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
-import { factoryLine, type LineFilter } from "./factory-line.js";
+import { factoryLine } from "./factory-line.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 
@@ -26,9 +26,9 @@ const FACTORY_VIEW_LABELS: Record<FactoryView, string> = {
 };
 
 /**
- * Factory: the line, every project's specs grouped by stage, with each spec's Actions and New
- * spec, and Help last; then Templates and Schedules. Each project's Factory opens from its
- * project on the Projects page.
+ * Factory: the line, every stage with every project's specs, each spec's Actions, and New spec in
+ * the page's header; then Templates and Schedules, which keep Factory as the title. Each
+ * project's Factory opens from its project on the Projects page.
  */
 export function FactoryPage({
   api,
@@ -62,7 +62,6 @@ export function FactoryPage({
   connect?: ReactNode;
 }) {
   const shown = view ?? "line";
-  const [lineFilter, setLineFilter] = useState<LineFilter>("all");
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
@@ -89,7 +88,7 @@ export function FactoryPage({
   }, [listKey]);
   const line: LineRead =
     allTasks.state === "ready"
-      ? { state: "ready", groups: factoryLine(allTasks.value, projects, lineFilter) }
+      ? { state: "ready", groups: factoryLine(allTasks.value, projects) }
       : allTasks;
   const welcome = (
     <section className="welcome">
@@ -102,22 +101,28 @@ export function FactoryPage({
   // The line needs a database and a project; Templates and Schedules need neither.
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   const panels: Record<FactoryView, ReactNode> = {
-    line: needs ?? (
+    line: needs ? (
       <>
-        <FactoryLineWork
-          api={tasks}
-          specs={specs}
-          projects={projects}
-          databaseEpoch={epoch}
-          all={allTasks.state === "ready" ? allTasks.value : undefined}
-          read={line}
-          filter={lineFilter}
-          onFilter={setLineFilter}
-        />
+        <PageTitle page="factory" />
+        {needs}
       </>
+    ) : (
+      <FactoryLineWork
+        api={tasks}
+        specs={specs}
+        projects={projects}
+        databaseEpoch={epoch}
+        all={allTasks.state === "ready" ? allTasks.value : undefined}
+        read={line}
+      />
     ),
-    templates,
-    schedules,
+    // Templates and Schedules are pages of their own; held here, Factory stays the title.
+    templates: (
+      <PageTitleTextContext.Provider value="Factory">{templates}</PageTitleTextContext.Provider>
+    ),
+    schedules: (
+      <PageTitleTextContext.Provider value="Factory">{schedules}</PageTitleTextContext.Provider>
+    ),
   };
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">

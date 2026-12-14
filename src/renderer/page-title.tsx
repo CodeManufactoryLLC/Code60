@@ -14,6 +14,11 @@ import {
 import type { NavigationTarget } from "./navigation-tree.js";
 
 export type PageTitleId = PageId | SettingsSectionId | "relay" | "orchestrator" | "worker";
+/**
+ * The title a page shows when another page holds it as a tab, such as the Factory's Templates and
+ * Schedules: the holding page's name stays the title, and the page's own actions stay with it.
+ */
+export const PageTitleTextContext = createContext<string | undefined>(undefined);
 export const PageTitleNavigationContext = createContext<{
   header?: boolean;
   selectionPending?: boolean;
@@ -45,6 +50,7 @@ export function PageTitle({
   actionsTrigger?: RefObject<HTMLButtonElement | null> | undefined;
 }) {
   const navigation = useContext(PageTitleNavigationContext);
+  const heldTitle = useContext(PageTitleTextContext);
   const label =
     page === "relay"
       ? "Relay"
@@ -58,14 +64,15 @@ export function PageTitle({
   if (!breadcrumbs)
     return (
       <Heading id={id} className={className ? `page-title ${className}` : "page-title"}>
-        <span className="page-title-text">{children ?? label}</span>
+        <span className="page-title-text">{heldTitle ?? children ?? label}</span>
       </Heading>
     );
   const currentId = target
     ? `${target.kind}:${target.id}`
     : `${isSettingsSection(page) ? "settings" : "page"}:${page}`;
-  const contentLabel =
-    typeof children === "string" || typeof children === "number"
+  const contentLabel = heldTitle
+    ? heldTitle
+    : typeof children === "string" || typeof children === "number"
       ? String(children)
       : isValidElement<{ children?: ReactNode }>(children) &&
           typeof children.props.children === "string"

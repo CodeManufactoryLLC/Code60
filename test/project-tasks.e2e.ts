@@ -199,7 +199,30 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       "true",
     );
     await expect(main.getByRole("tab")).toHaveText(["Line", "Templates", "Schedules"]);
-    await expect(main.getByText("No specs yet.", { exact: true })).toBeVisible();
+    // The line lists every stage, with or without specs, and has no stage filter.
+    const stages = main.getByRole("heading", { level: 2 });
+    await expect(stages).toHaveText([
+      "Draft",
+      "Ready",
+      "Queued",
+      "Building",
+      "In review",
+      "Deploying",
+      "Running",
+      "Needs attention",
+      "Done",
+    ]);
+    await expect(main.getByText("No specs.", { exact: true })).toHaveCount(9);
+    await expect(main.getByLabel("Stage")).toHaveCount(0);
+    // The page's title stays Factory on every tab, and New spec sits in its header.
+    const panel = page.locator("#panel-factory");
+    const title = panel.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("Factory");
+    await expect(panel.getByRole("button", { name: "New spec", exact: true })).toBeVisible();
+    for (const name of ["Templates", "Schedules", "Line"]) {
+      await main.getByRole("tab", { name, exact: true }).click();
+      await expect(title).toHaveText("Factory");
+    }
 
     // Projects shows one project at a time, with no All projects choice.
     await projectsTab(page);
@@ -267,7 +290,10 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
 
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
-    await main.getByRole("button", { name: "New spec", exact: true }).click();
+    await page
+      .locator("#panel-factory")
+      .getByRole("button", { name: "New spec", exact: true })
+      .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
@@ -312,7 +338,10 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     main = await openFactoryPage();
     await taskMenu(page, "Export all orders", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
-    await expect(main.getByText("No specs yet.", { exact: true })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Export all orders", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(main.getByText("No specs.", { exact: true })).toHaveCount(9);
   } finally {
     await fixture.close();
   }

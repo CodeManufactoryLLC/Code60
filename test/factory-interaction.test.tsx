@@ -1,4 +1,4 @@
-import { Tabs } from "@carbon/react";
+import { TableContainer, Tabs } from "@carbon/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllFactories,
@@ -35,6 +35,7 @@ vi.mock("react", async (original) => {
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { Modal } from "../src/renderer/modal.js";
+import { PageTitle } from "../src/renderer/page-title.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import {
   FactoryDetail,
@@ -44,7 +45,11 @@ import {
   type FactoryTasksRead,
 } from "../src/renderer/plugins/factory/factory-detail.js";
 import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
-import { factoryLine, type LineRow } from "../src/renderer/plugins/factory/factory-line.js";
+import {
+  factoryLine,
+  type LineGroup,
+  type LineRow,
+} from "../src/renderer/plugins/factory/factory-line.js";
 import {
   FactoryLine,
   FactoryLineStage,
@@ -541,6 +546,19 @@ describe("Factory tabs", () => {
   });
 });
 
+/** Every stage of the line, in line order. */
+const STAGES = [
+  "Draft",
+  "Ready",
+  "Queued",
+  "Building",
+  "In review",
+  "Deploying",
+  "Running",
+  "Needs attention",
+  "Done",
+];
+
 describe("Factory line", () => {
   const spec = (name: string, status: ProjectTask["status"], updatedAt: string) =>
     ({
@@ -576,18 +594,20 @@ describe("Factory line", () => {
     { id: secondId, path: "/code/other", active: false },
   ];
 
-  it("groups every known project's specs by stage in line order, newest first", () => {
+  it("lists every stage in line order, each with its specs from every project, newest first", () => {
     const groups = factoryLine(boards, projects);
-    expect(groups.map((group) => group.name)).toEqual(["Draft", "Building"]);
-    expect(groups[1]?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
+    expect(groups.map((group) => group.name)).toEqual(STAGES);
+    const building = groups.find((group) => group.name === "Building");
+    expect(groups.find((group) => group.name === "Draft")?.rows).toHaveLength(1);
+    // A stage with no specs is still listed.
+    expect(groups.find((group) => group.name === "Done")?.rows).toEqual([]);
+    expect(building?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
       ["Login", "other", "Login-task"],
       ["Inbox", "app", "Inbox-task"],
     ]);
-    expect(factoryLine(boards, projects, "spec").map((group) => group.name)).toEqual(["Draft"]);
-    expect(factoryLine(boards, projects, "done")).toEqual([]);
   });
 
-  it("opens on the line, which the page reads and filters by stage", async () => {
+  it("opens on the line, which the page reads", async () => {
     const page = setup({ allTasks: vi.fn(async () => boards) });
     const tree = await page.load();
     expect(page.api.allTasks).toHaveBeenCalledWith({ databaseEpoch: 3 });
@@ -599,7 +619,6 @@ describe("Factory line", () => {
         databaseEpoch: number;
         all: AllProjectTasks;
         read: { state: string; groups?: { name: string }[] };
-        onFilter(filter: string): void;
       };
     expect(tree.some((node) => node.type === FactoryLineWork)).toBe(true);
     expect(work()).toMatchObject({
@@ -609,9 +628,7 @@ describe("Factory line", () => {
       all: boards,
     });
     expect(work().projects.map((entry) => entry.id)).toEqual([projectId, secondId]);
-    expect(work().read.groups?.map((group) => group.name)).toEqual(["Draft", "Building"]);
-    work().onFilter("factory-building");
-    expect(work().read.groups?.map((group) => group.name)).toEqual(["Building"]);
+    expect(work().read.groups?.map((group) => group.name)).toEqual(STAGES);
     // Any change reads the line again.
     await page.raise();
     expect(page.api.allTasks).toHaveBeenCalledTimes(2);
@@ -632,12 +649,11 @@ describe("Factory line", () => {
     const onActions = vi.fn();
     const onNew = vi.fn();
     const groups = factoryLine(boards, projects);
+    const building = groups.find((group) => group.name === "Building") as LineGroup;
     const shown = elements(
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
-          filter: "all",
-          onFilter: vi.fn(),
           onOpenSpec,
           onActions,
           onNew,
@@ -648,18 +664,24 @@ describe("Factory line", () => {
     expect(
       shown.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
     ).toEqual(groups);
-    click(button(shown, "New spec"));
+    // New spec is the page header's primary action, with the title Factory.
+    const title = shown.find((node) => node.type === PageTitle)?.props;
+    expect(title?.page).toBe("factory");
+    expect(title?.primaryAction).toMatchObject({ label: "New spec", disabled: false });
+    expect(button(shown, "New spec")).toBeUndefined();
+    call((title?.primaryAction as { run?(): void } | undefined)?.run);
     expect(onNew).toHaveBeenCalledOnce();
+    // The line has no stage filter.
+    expect(shown.some((node) => node.props.id === "factory-line-stage")).toBe(false);
     expect(text(shown.find((node) => node.props.className === "factory-line-omitted"))).toBe(
       "2 projects with older specs are not listed. Choose a project on the Projects page to see its specs.",
     );
     harness().unmount();
     const stage = elements(
-      harness().render(() =>
-        FactoryLineStage({ group: groups[1] as never, onOpenSpec, onActions }),
-      ),
+      harness().render(() => FactoryLineStage({ group: building, onOpenSpec, onActions })),
     );
     expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
+    expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
     click(button(stage, "Login"));
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
     // Each row's Actions open its menu under the button.
@@ -667,23 +689,21 @@ describe("Factory line", () => {
     expect(actions).toHaveLength(1);
     const bounds = { x: 1, y: 2, width: 3, height: 4 };
     call(actions[0]?.props.onClick, { currentTarget: { getBoundingClientRect: () => bounds } });
-    expect(onActions).toHaveBeenCalledWith(groups[1]?.rows[0], bounds);
+    expect(onActions).toHaveBeenCalledWith(building.rows[0], bounds);
     harness().unmount();
     // Without Actions or New spec the line offers neither.
     const plain = elements(
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
-          filter: "all",
-          onFilter: vi.fn(),
           onOpenSpec,
         }),
       ),
     );
-    expect(button(plain, "New spec")).toBeUndefined();
+    expect(plain.find((node) => node.type === PageTitle)?.props.primaryAction).toBeUndefined();
     expect(plain.some((node) => node.props.className === "factory-line-omitted")).toBe(false);
     const plainStage = elements(
-      harness().render(() => FactoryLineStage({ group: groups[1] as never, onOpenSpec })),
+      harness().render(() => FactoryLineStage({ group: building, onOpenSpec })),
     );
     expect(plainStage.some((node) => text(node) === "Actions")).toBe(false);
     harness().unmount();
@@ -691,14 +711,22 @@ describe("Factory line", () => {
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups: [] },
-          filter: "done",
-          onFilter: vi.fn(),
           onOpenSpec,
           omitted: 1,
         }),
       ),
     );
-    expect(empty.some((node) => text(node) === "No specs in Done.")).toBe(true);
+    expect(empty.some((node) => text(node).startsWith("No specs"))).toBe(false);
+    harness().unmount();
+    // An empty stage keeps its heading and says it has no specs, with no table.
+    const none = elements(
+      harness().render(() =>
+        FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
+      ),
+    );
+    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done"]);
+    expect(none.some((node) => text(node) === "No specs.")).toBe(true);
+    expect(none.some((node) => node.type === TableContainer)).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
       /^1 project with older specs is not listed\./,
     );
@@ -763,8 +791,6 @@ describe("Actions and New spec on the line", () => {
             databaseEpoch,
             all: read,
             read: { state: "ready", groups: read ? factoryLine(read, projects) : [] },
-            filter: "all",
-            onFilter: vi.fn(),
           }),
         ),
       );
