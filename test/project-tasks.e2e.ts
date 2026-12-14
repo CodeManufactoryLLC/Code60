@@ -94,6 +94,37 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
+    // The spec's one state sits beside its title, and its one primary action approves the intent.
+    await expect(page.getByText("Intent needs approval", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Approve Intent", exact: true }).click();
+    await expect(page.getByText("Requirements not written", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Write with assistant", exact: true }),
+    ).toBeVisible();
+    // The spec is a multistep form: it moved on to Requirements, and Plan waits for the steps
+    // before it. Back returns to the approved intent, and Next comes back.
+    const steps = specsPage(page).getByRole("list").filter({ hasText: "Intent" }).first();
+    const step = (name: string) => steps.getByRole("button", { name, exact: false });
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page).getByRole("heading", { name: "Intent", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(step("Plan")).toBeDisabled();
+    await specsPage(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page)).toContainText("Explain the Factory queue.");
+    await specsPage(page).getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+    ).toBeVisible();
+    await step("Intent").click();
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
+    ).toBeVisible();
 
     // The spec assistant is in the Ask drawer, not a column of the page, and Relay is one switch
     // away. Opening it with the keyboard sends nothing.
@@ -113,8 +144,14 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await ask.getByRole("button", { name: "Close", exact: true }).click();
     await expect(ask).toBeHidden();
 
-    // Back on Projects, the spec is in Draft until every step of its spec is approved.
-    projects = await projectsTab(page);
+    // The breadcrumb's project opens that project on Projects. There the spec is in Draft until
+    // every step of its spec is approved.
+    await page
+      .getByRole("navigation", { name: "Spec location", exact: true })
+      .getByRole("link", { name: "tasks-project", exact: true })
+      .click();
+    projects = page.getByRole("main", { name: "Projects", exact: true });
+    await expect(projects).toBeVisible();
     const row = projects.getByRole("row").filter({ hasText: "Write docs" });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Draft");
@@ -156,7 +193,8 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toHaveCount(0);
     await openSystemPage(page, "Specs");
     await expect(specsPage(page).getByRole("region", { name: "Write the docs" })).toHaveCount(0);
-    await expect(specsPage(page).locator("#specs-picker")).toHaveCount(0);
+    // System → Specs with no spec chosen lists every spec; none is left.
+    await expect(specsPage(page).getByText("No specs.", { exact: true })).toBeVisible();
   } finally {
     await fixture.close();
   }

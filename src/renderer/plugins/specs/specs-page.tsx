@@ -1,26 +1,42 @@
-import { Select, SelectItem, SelectItemGroup, Tag } from "@carbon/react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  Breadcrumb,
+  BreadcrumbItem,
+  Button,
+  ButtonSet,
+  Link,
+  OverflowMenu,
+  OverflowMenuItem,
+  ProgressIndicator,
+  ProgressStep,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@carbon/react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type AllProjectTasks,
+  type AllProjectTasksRequest,
   type AllSpecs,
-  canRunManually,
+  canApproveSpecStep,
+  currentSpecStep,
   type Factory,
   type FactoryIdentity,
-  isFactoryStatus,
   loadedProjects,
   type MoveProjectTask,
   outdatedSpecSteps,
   type PluginProjectRequest,
-  type ProjectSpecSummary,
-  projectTaskStatusName,
-  QUEUE_STATUS,
   type QueueFactoryTask,
   recentProjects,
-  renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Snapshot,
   SPEC_STEP_LABELS,
+  SPEC_STEPS,
   type Spec,
   type SpecStep,
   type SpecTask,
@@ -32,44 +48,44 @@ import {
 import {
   Button as AppButton,
   ChatMarkdown,
-  DropdownMenu,
   ErrorNotice,
   errorMessage,
+  formatDateTime,
   Icon,
   PageTitle,
   Textarea,
 } from "../../kit.js";
 import {
-  ALL_PROJECTS,
   loadedProjectId,
-  type PluginProject,
-  ProjectFilter,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
   selectedPluginProject,
-  storedProjectId,
 } from "../projects.js";
+import { SpecActivity, SpecBuild, SpecPullRequest, SpecTabs } from "./spec-overview.js";
 import {
-  SpecActivity,
-  SpecBuild,
-  SpecPullRequest,
-  SpecStanding,
-  SpecTabs,
-} from "./spec-overview.js";
-import { defaultSpecTab, type SpecTab } from "./spec-overview-model.js";
+  defaultSpecTab,
+  pullRequestUrl,
+  type SpecTab,
+  shownSpecTab,
+  shownSpecTabs,
+} from "./spec-overview-model.js";
+import {
+  type SpecAction,
+  type SpecListRow,
+  specActions,
+  specListRows,
+  specState,
+  specStatuses,
+} from "./spec-state.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
   coverageWarnings,
   followPlanRun,
-  movedStep,
-  openingStep,
   type PlanRunState,
   type PlanRunView,
   planGrid,
   requirementRows,
-  stepNote,
-  trackerSteps,
 } from "./specs-model.js";
 
 type Loaded<T> =
@@ -98,27 +114,66 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 }
 
 /**
- * What the Specs page asks of the application's chats, for an open project. The chat bar shows a
- * spec's chat, and the step controls send their requests to it. `specId` undefined means a chat
- * for a new spec, before it creates its spec.
+ * What the Specs page asks of the application's chats, for an open project. The chat bar is the
+ * spec's assistant, which shows in the Ask drawer; Write with assistant opens it and sends it
+ * requests.
  */
 export interface SpecChat {
-  /** The current chat's spec: its id, "new" before it creates one, or null for another chat. */
-  current(projectId: string): string | null;
   /** The spec assistant, which shows in the Ask drawer rather than where it is rendered. */
   bar(projectId: string, specId: string | undefined): ReactNode;
   /** Whether the spec's chat can take a request now: it has none, it is busy, or it is ready. */
   status(projectId: string, specId: string | undefined): SpecChatStatus;
+  /** Starts the spec's chat when it has none, and shows it in the Ask drawer. */
   start(projectId: string, specId: string | undefined): Promise<void>;
   send(projectId: string, specId: string | undefined, text: string): Promise<void>;
 }
 
-/** The open spec is a spec's id, or this while a new spec chat writes its Intent. */
-const NEW = "new";
+export type SpecChatStatus = "none" | "busy" | "ready";
+
+/** The Workflows page, as the Specs page uses it. */
+export interface SpecWorkflows {
+  open(workflowId: string): void;
+  /**
+   * Opens the workflow wizard with these tasks, its repository fixed to the spec's `project`;
+   * `created` hears which workflow was started.
+   */
+  start(
+    draft: Pick<WorkflowDraft, "name" | "tasks">,
+    created: (record: WorkflowRecord) => Promise<unknown>,
+    project: PluginProjectRequest,
+  ): void;
+}
+
+/** What the Specs page can do with a spec's status. */
+export interface SpecWork {
+  /** Add to Factory queue. */
+  queue?(request: QueueFactoryTask): Promise<unknown>;
+  /** Reads the project's Factory: the open spec's pull request, build and activity. */
+  factory?(request: FactoryIdentity): Promise<Factory>;
+  /** Back to Ready. */
+  move?(request: MoveProjectTask): Promise<unknown>;
+  /** Every project's tasks, for the state of each spec in the list. */
+  statuses?(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
+}
+
+const ACTION_LABELS: Readonly<Record<Exclude<SpecAction, "approve">, string>> = {
+  write: "Write with assistant",
+  queue: "Add to Factory queue",
+  run: "Run manually",
+  "open-workflow": "Open workflow",
+  resync: "Resync",
+  back: "Back to Ready",
+};
+
+const actionLabel = (action: SpecAction, next: SpecStep | undefined) =>
+  action === "approve"
+    ? `Approve ${next ? SPEC_STEP_LABELS[next] : ""}`.trim()
+    : ACTION_LABELS[action];
 
 /**
- * System → Specs: the specs a spec assistant writes, one step at a time, for the person to approve.
- * The assistant itself shows in the Ask drawer.
+ * System → Specs: one spec as a document of four steps, with its one state and one primary action,
+ * or the list of every project's specs when none is chosen. The spec's assistant shows in the Ask
+ * drawer.
  */
 export function SpecsPage({
   api,
@@ -126,6 +181,7 @@ export function SpecsPage({
   active,
   focus,
   onOpenProject,
+  onOpenProjectsPage,
   workflows,
   work,
   chat,
@@ -133,34 +189,35 @@ export function SpecsPage({
   api: SpecsApi;
   /** The app snapshot, with the project this window shows. */
   snapshot: Snapshot & { projectId: string | null };
-  /** The page is shown; a hidden page closes its menus. */
+  /** The page is shown. Leaving it forgets the open spec, so System → Specs opens on the list. */
   active: boolean;
-  /** A spec another page asks for: each new request selects its project and the spec. */
+  /** A spec another page asks for: each new request opens it. */
   focus?: { project: string; specId: string } | undefined;
   onOpenProject(): void;
+  /** Opens the Projects page, on the Specs tab of `projectId` when it is named. */
+  onOpenProjectsPage?: ((projectId?: string) => void) | undefined;
   /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
   workflows?: SpecWorkflows | undefined;
-  /** What the Plan tab does with the spec's status. */
+  /** What the page does with the spec's status. */
   work?: SpecWork | undefined;
   chat?: SpecChat | undefined;
 }) {
-  // The project filter: one project's stored ID, or every project.
-  const [filter, setFilter] = useState<string>(ALL_PROJECTS);
   const [selectedId, setSelectedId] = useState<string>();
-  // The project a new spec is written in, while its chat writes the Intent.
-  const [newIn, setNewIn] = useState<string>();
   useEffect(() => {
-    if (!focus) return;
-    setFilter(focus.project);
-    setSelectedId(focus.specId);
+    if (focus) setSelectedId(focus.specId);
   }, [focus]);
+  // Leaving the page forgets the open spec; a link or an alert that opens one names it again.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current && !active) setSelectedId(undefined);
+    wasActive.current = active;
+  }, [active]);
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
-  const shown = projects.some((entry) => entry.id === filter) ? filter : ALL_PROJECTS;
-  // A project chat writes its specs into the project shown in the app, so the page leans there.
-  const current = storedProjectId(loadedProjects(snapshot), snapshot.projectId);
   const databaseEpoch = snapshot.databaseEpoch;
   // A chat's write or an approval in any window bumps the revision, so every Specs page re-reads.
   const revision = snapshot.pluginRevisions?.specs ?? 0;
+  const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
   const list = useLoaded<AllSpecs>(
     databaseEpoch === undefined || projects.length === 0
       ? undefined
@@ -172,18 +229,19 @@ export function SpecsPage({
     "Could not read specs.",
   );
   const all = list.state === "ready" ? list.value.specs : [];
-  const specs = shown ? all.filter((entry) => entry.projectId === shown) : all;
-  const composing = selectedId === NEW;
-  const selected = composing
-    ? undefined
-    : (specs.find((entry) => entry.id === selectedId) ??
-      specs.find((entry) => entry.projectId === current) ??
-      specs[0]);
-  // The project the page works in: the open spec's, the new spec's, else the filtered or shown one.
-  const project = selectedPluginProject(
-    projects,
-    composing ? newIn : (selected?.projectId ?? (shown || current)),
+  const selected = selectedId ? all.find((entry) => entry.id === selectedId) : undefined;
+  // The list of every spec shows each one's state, which its task holds once it leaves Draft.
+  const statuses = useLoaded<AllProjectTasks>(
+    !selected && work?.statuses && databaseEpoch !== undefined && projects.length > 0
+      ? `${databaseEpoch}:${taskRevision}:${factoryRevision}`
+      : undefined,
+    () =>
+      databaseEpoch !== undefined && work?.statuses
+        ? work.statuses({ databaseEpoch })
+        : Promise.reject(new Error("Connect a database")),
+    "Could not read the specs' status.",
   );
+  const project = selected ? selectedPluginProject(projects, selected.projectId) : undefined;
   const identity = pluginProjectIdentity(project, databaseEpoch);
   const identityKey = identity && `${JSON.stringify(identity)}:${revision}`;
   const detail = useLoaded<Spec>(
@@ -194,10 +252,8 @@ export function SpecsPage({
         : Promise.reject(new Error("Choose a spec")),
     "Could not read the spec.",
   );
-  // The spec's task, read again after any task write, such as the Factory's. Only
-  // a page that can act on the task reads it.
-  const taskRevision = snapshot.pluginRevisions?.tasks ?? 0;
-  const factoryRevision = snapshot.pluginRevisions?.factory ?? 0;
+  // The spec's task, read again after any task write, such as the Factory's. Only a page that can
+  // act on the task reads it.
   const task = useLoaded<SpecTask>(
     work && identityKey && selected
       ? `${identityKey}:${selected.id}:${selected.revision}:${taskRevision}:${factoryRevision}`
@@ -222,27 +278,39 @@ export function SpecsPage({
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
-  const runtimeOf = (storedId: string | undefined) =>
-    loadedProjectId(loadedProjects(snapshot), storedId);
-  const chatProject = chat ? runtimeOf(project?.id) : undefined;
-  // Where New can start a spec: the filtered project, or each loaded project when showing all.
-  const newTargets = chat
-    ? projects.filter((entry) => (!shown || entry.id === shown) && runtimeOf(entry.id))
-    : [];
-  const target = selected?.id;
-
-  // A new spec's chat belongs to the spec it creates: open that spec once it is listed. The page
-  // waits to see the chat without a spec first, so an older spec chat is never mistaken for it.
-  const sawNew = useRef(false);
-  const created = chatProject ? chat?.current(chatProject) : undefined;
+  const chatProject = chat ? loadedProjectId(loadedProjects(snapshot), project?.id) : undefined;
+  // A step Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
+  const [pendingWrite, setPendingWrite] = useState<{ specId: string; step: SpecStep }>();
+  const pendingStatus =
+    pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
   useEffect(() => {
-    if (!composing) sawNew.current = false;
-    else if (created === NEW) sawNew.current = true;
-    else if (sawNew.current && created && specs.some((entry) => entry.id === created)) {
-      sawNew.current = false;
-      setSelectedId(created);
-    }
-  }, [composing, created, specs]);
+    if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
+    const { specId, step } = pendingWrite;
+    setPendingWrite(undefined);
+    const title = all.find((entry) => entry.id === specId)?.title ?? "";
+    void act("Could not send the request to the chat.", () =>
+      chat.send(
+        chatProject,
+        specId,
+        renderSpecWriteStep({ specId, title, step: SPEC_STEP_LABELS[step].toLowerCase() }),
+      ),
+    );
+  }, [pendingWrite, pendingStatus]);
+
+  // The open spec's work: its status, its Factory item, the tabs it shows and the build it follows.
+  const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
+  const specTask =
+    spec && task.state === "ready" && task.value.specId === spec.id ? task.value : undefined;
+  const projectFactory = factory.state === "ready" ? factory.value : undefined;
+  const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
+  const buildId = item?.workflowId ?? spec?.run?.workflowId;
+  const tabs = shownSpecTabs({ build: !!buildId, pullRequest: !!pullRequestUrl(item) });
+  const tab = shownSpecTab(
+    spec && tabChoice?.specId === spec.id ? tabChoice.tab : defaultSpecTab(specTask?.status),
+    tabs,
+  );
+  const build = usePlanRun(buildId, api.readWorkflow, active && tab === "build");
 
   async function act(failure: string, action: () => Promise<void>) {
     if (busy) return;
@@ -257,43 +325,9 @@ export function SpecsPage({
     }
   }
 
-  const startNew = (target: PluginProject) =>
-    void act("Could not start a spec chat.", async () => {
-      const runtime = runtimeOf(target.id);
-      if (!chat || !runtime) return;
-      await chat.start(runtime, undefined);
-      setNewIn(target.id);
-      setSelectedId(NEW);
-    });
-  const specItem = (entry: ProjectSpecSummary) => (
-    <SelectItem key={entry.id} value={entry.id} text={entry.title} />
-  );
-
-  const request = (specId: string | undefined) =>
-    chatProject && chat
-      ? {
-          status: chat.status(chatProject, specId),
-          send: (text: string) =>
-            void act("Could not send the request to the chat.", () =>
-              chat.send(chatProject, specId, text),
-            ),
-        }
-      : undefined;
-
-  // The open spec's work: its status, its Factory item, the tab it shows and the build it follows.
-  const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
-  const specTask =
-    spec && task.state === "ready" && task.value.specId === spec.id ? task.value : undefined;
-  const projectFactory = factory.state === "ready" ? factory.value : undefined;
-  const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
-  const tab =
-    spec && tabChoice?.specId === spec.id ? tabChoice.tab : defaultSpecTab(specTask?.status);
-  const buildId = item?.workflowId ?? spec?.run?.workflowId;
-  const build = usePlanRun(buildId, api.readWorkflow, active && tab === "build");
-
-  if (!project)
+  if (projects.length === 0)
     return (
-      <main className="specs-page" aria-label="Specs">
+      <main className="specs-page specs-page--scroll" aria-label="Specs">
         <header className="table-controls">
           <PageTitle page="specs" className="table-title" />
         </header>
@@ -306,283 +340,362 @@ export function SpecsPage({
       </main>
     );
 
-  const newSpec = composing || (list.state === "ready" && specs.length === 0 && !!chatProject);
-  const open = !newSpec ? spec : null;
-  const outdated = open ? outdatedSpecSteps(open.steps) : [];
-  const resync = open && outdated.length ? request(open.id) : undefined;
+  if (!selected || !project)
+    return (
+      <main className="specs-page specs-page--scroll" aria-label="Specs">
+        <div className="specs-main">
+          <header className="table-controls">
+            <PageTitle page="specs" className="table-title" />
+          </header>
+          {list.state === "failed" && <ErrorNotice message={list.error} />}
+          {statuses.state === "failed" && <ErrorNotice message={statuses.error} />}
+          {list.state === "loading" && <p className="empty">Reading specs…</p>}
+          {list.state === "ready" && (
+            <SpecList
+              rows={specListRows(
+                all,
+                specStatuses(statuses.state === "ready" ? statuses.value : undefined),
+                (id) => {
+                  const known = projects.find((entry) => entry.id === id);
+                  return known ? projectLabel(known.path) : "";
+                },
+              )}
+              onOpen={setSelectedId}
+            />
+          )}
+        </div>
+      </main>
+    );
+
+  const next = (spec && currentSpecStep(spec.steps)) ?? undefined;
+  const outdated = spec ? outdatedSpecSteps(spec.steps) : [];
+  const chatStatus = chatProject && chat ? chat.status(chatProject, selected.id) : "none";
+  const problem = spec && !next ? specPlanRunProblems(spec)[0] : undefined;
+  const actions =
+    spec &&
+    specActions({
+      steps: spec.steps,
+      status: specTask?.status,
+      factoryOn: specTask?.factoryOn ?? false,
+      assistant: !!chatProject,
+      queue: !!(work?.queue && identity),
+      run: !!(workflows && identity),
+      back: !!(work?.move && identity),
+      resync: outdated.length > 0 && !!chatProject,
+      workflowId: buildId,
+    });
+
+  const approve = (step: SpecStep) =>
+    void act(`Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`, async () => {
+      if (!identity || !spec) return;
+      await api.approve({ ...identity, id: spec.id, revision: spec.revision, step });
+    });
+  /** Opens the spec's assistant, and asks it to write the next step when that is not written. */
+  const writeWithAssistant = () => {
+    if (!chat || !chatProject || !spec) return;
+    if (next && spec.steps[next].status === "empty" && chatStatus === "ready") {
+      const step = SPEC_STEP_LABELS[next].toLowerCase();
+      void act("Could not send the request to the chat.", () =>
+        chat.send(
+          chatProject,
+          spec.id,
+          renderSpecWriteStep({ specId: spec.id, title: spec.title, step }),
+        ),
+      );
+    } else void act("Could not open the assistant.", () => chat.start(chatProject, spec.id));
+  };
+  /**
+   * Asks the spec's assistant to write one step from the spec so far. With no chat yet, it starts
+   * one and asks once that chat is ready.
+   */
+  const generate = (step: SpecStep) => {
+    if (!chat || !chatProject || !spec) return;
+    if (chatStatus === "ready")
+      void act("Could not send the request to the chat.", () =>
+        chat.send(
+          chatProject,
+          spec.id,
+          renderSpecWriteStep({
+            specId: spec.id,
+            title: spec.title,
+            step: SPEC_STEP_LABELS[step].toLowerCase(),
+          }),
+        ),
+      );
+    else if (chatStatus === "none")
+      void act("Could not open the assistant.", async () => {
+        await chat.start(chatProject, spec.id);
+        setPendingWrite({ specId: spec.id, step });
+      });
+  };
+  /** Asks the spec's assistant to change one written step, as the person describes. */
+  const askForChanges = (step: SpecStep, text: string) =>
+    void act("Could not send the request to the chat.", async () => {
+      if (!chat || !chatProject || !spec) return;
+      await chat.send(
+        chatProject,
+        spec.id,
+        renderSpecReviseStep(
+          { specId: spec.id, title: spec.title, step: SPEC_STEP_LABELS[step].toLowerCase() },
+          text,
+        ),
+      );
+    });
+  /** What each header action does, and whether it can now. */
+  const perform: Record<
+    SpecAction,
+    { disabled: boolean; reason?: string | undefined; run(): void }
+  > = {
+    write: { disabled: busy, run: writeWithAssistant },
+    approve: { disabled: busy, run: () => next && approve(next) },
+    queue: {
+      disabled: busy || !specTask || !!problem,
+      reason: problem,
+      run: () =>
+        void act("Could not add the spec to the Factory queue.", async () => {
+          if (!identity || !specTask) return;
+          await work?.queue?.({
+            ...identity,
+            taskId: specTask.id,
+            revision: specTask.revision,
+          });
+        }),
+    },
+    run: {
+      disabled: busy || !!problem,
+      reason: problem,
+      run: () => {
+        if (!spec || !identity || !workflows) return;
+        workflows.start(
+          specPlanWorkflow(spec),
+          (record) =>
+            api.linkRun({
+              ...identity,
+              id: spec.id,
+              revision: spec.revision,
+              workflowId: record.id,
+            }),
+          // The plan runs in the spec's own project, whatever else is shown.
+          identity,
+        );
+      },
+    },
+    "open-workflow": { disabled: false, run: () => buildId && workflows?.open(buildId) },
+    resync: {
+      disabled: busy || chatStatus !== "ready",
+      run: () =>
+        void act("Could not send the request to the chat.", async () => {
+          if (!chat || !chatProject || !spec) return;
+          await chat.send(
+            chatProject,
+            spec.id,
+            renderSpecResync(
+              { specId: spec.id, title: spec.title },
+              outdated.map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
+            ),
+          );
+        }),
+    },
+    back: {
+      disabled: busy || !specTask,
+      run: () =>
+        void act("Could not move the spec back to Ready.", async () => {
+          if (!identity || !specTask) return;
+          await work?.move?.({
+            ...identity,
+            id: specTask.id,
+            revision: specTask.revision,
+            to: "ready",
+          });
+        }),
+    },
+  };
+  const remove = () =>
+    void act(`Could not delete ${selected.title}.`, async () => {
+      if (!identity) return;
+      const deleted = await api.delete({ ...identity, id: selected.id });
+      if (deleted) setSelectedId(undefined);
+    });
+  const primary = actions?.primary;
+  const name = projectLabel(project.path);
+  const follow = (event: MouseEvent, target?: string) => {
+    event.preventDefault();
+    onOpenProjectsPage?.(target);
+  };
+
   return (
-    <main className="specs-page" aria-label="Specs">
+    <main className="specs-page specs-page--scroll" aria-label="Specs">
       {/* The spec assistant shows in the Ask drawer; nothing of it renders here. */}
-      {chat && chatProject && chat.bar(chatProject, newSpec ? undefined : target)}
+      {chat && chatProject && chat.bar(chatProject, selected.id)}
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle
             page="specs"
             className="table-title"
+            breadcrumb={
+              <Breadcrumb noTrailingSlash aria-label="Spec location">
+                <BreadcrumbItem>
+                  <Link href="#" onClick={(event: MouseEvent) => follow(event)}>
+                    Projects
+                  </Link>
+                </BreadcrumbItem>
+                <BreadcrumbItem>
+                  <Link href="#" onClick={(event: MouseEvent) => follow(event, project.id)}>
+                    {name}
+                  </Link>
+                </BreadcrumbItem>
+              </Breadcrumb>
+            }
+            state={spec ? specState(spec.steps, specTask?.status) : undefined}
+            primaryAction={
+              primary && {
+                id: `specs-${primary}`,
+                label: actionLabel(primary, next),
+                disabled: perform[primary].disabled,
+                reason: perform[primary].reason,
+                run: perform[primary].run,
+              }
+            }
             actionBarItems={
-              <>
-                {/* The project and spec in view, labels above their menus. */}
-                <div className="specs-selectors">
-                  <ProjectFilter
-                    projects={projects}
-                    value={shown}
-                    inline={false}
-                    onChoose={setFilter}
+              <OverflowMenu
+                key={String(active)}
+                aria-label="Actions"
+                iconDescription="Actions"
+                flipped
+                size="md"
+              >
+                {(actions?.menu ?? []).map((action) => (
+                  <OverflowMenuItem
+                    key={action}
+                    itemText={actionLabel(action, next)}
+                    disabled={perform[action].disabled}
+                    onClick={perform[action].run}
                   />
-                  {projects.length === 1 && (
-                    <p className="specs-path" title={project.path}>
-                      {projectLabel(project.path)}
-                    </p>
-                  )}
-                  {specs.length > 0 && (
-                    <Select
-                      id="specs-picker"
-                      labelText="Spec"
-                      size="sm"
-                      value={composing ? NEW : (target ?? "")}
-                      onChange={(event) => setSelectedId(event.target.value)}
-                    >
-                      {composing && <SelectItem value={NEW} text="New spec" />}
-                      {/* Showing every project, the specs are grouped under their project. */}
-                      {shown || projects.length < 2
-                        ? specs.map(specItem)
-                        : projects.map((entry) => {
-                            const own = specs.filter((spec) => spec.projectId === entry.id);
-                            return (
-                              own.length > 0 && (
-                                <SelectItemGroup key={entry.id} label={projectLabel(entry.path)}>
-                                  {own.map(specItem)}
-                                </SelectItemGroup>
-                              )
-                            );
-                          })}
-                    </Select>
-                  )}
-                </div>
-                {open && resync && (
-                  <AppButton
-                    variant="secondary"
-                    disabled={busy || resync.status !== "ready"}
-                    title={RESYNC}
-                    onClick={() =>
-                      resync.send(
-                        renderSpecResync(
-                          { specId: open.id, title: open.title },
-                          outdated.map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
-                        ),
+                ))}
+                <OverflowMenuItem
+                  itemText="Delete"
+                  isDelete
+                  hasDivider={(actions?.menu.length ?? 0) > 0}
+                  disabled={busy}
+                  onClick={remove}
+                />
+              </OverflowMenu>
+            }
+          >
+            {selected.title}
+          </PageTitle>
+        </header>
+        {actionError && <ErrorNotice message={actionError} />}
+        <section className="specs-details" aria-label={selected.title}>
+          {detail.state === "failed" && <ErrorNotice message={detail.error} />}
+          {factory.state === "failed" && <ErrorNotice message={factory.error} />}
+          {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
+          {spec && (
+            <SpecTabs
+              tab={tab}
+              shown={tabs}
+              onTab={(choice) => setTabChoice({ specId: spec.id, tab: choice })}
+              panels={{
+                build: (
+                  <SpecBuild
+                    workflowId={buildId}
+                    view={build}
+                    factory={projectFactory}
+                    item={item}
+                    onOpen={workflows?.open}
+                    plan={
+                      spec.plan && (
+                        <PlanGrid
+                          plan={spec.plan}
+                          tasks={build?.state === "ready" ? build.value.tasks : undefined}
+                        />
                       )
                     }
-                  >
-                    Resync
-                  </AppButton>
-                )}
-                {newTargets.length === 1 && newTargets[0] && (
-                  <AppButton
-                    variant="primary"
-                    disabled={busy || composing}
-                    onClick={() => newTargets[0] && startNew(newTargets[0])}
-                  >
-                    New
-                  </AppButton>
-                )}
-                {/* Showing several projects, New asks which one the spec belongs to. */}
-                {newTargets.length > 1 && (
-                  <DropdownMenu
-                    label="New"
-                    active={active}
-                    disabled={busy || composing}
-                    items={newTargets.map((target) => ({
-                      id: `specs-new-${target.id}`,
-                      label: `In ${projectLabel(target.path)}`,
-                      run: () => startNew(target),
-                    }))}
                   />
-                )}
-                {open && (
-                  <AppButton
-                    className="destructive ghost"
-                    disabled={busy}
-                    aria-label={`Delete ${open.title}`}
-                    onClick={() =>
-                      void act(`Could not delete ${open.title}.`, async () => {
-                        if (!identity) return;
-                        const deleted = await api.delete({ ...identity, id: open.id });
-                        if (deleted && open.id === selectedId) setSelectedId(undefined);
-                      })
+                ),
+                "pull-request": (
+                  <SpecPullRequest
+                    factory={projectFactory}
+                    item={item}
+                    openLink={api.openWebLink}
+                  />
+                ),
+                activity: <SpecActivity task={specTask} factory={projectFactory} item={item} />,
+                spec: (
+                  <SpecView
+                    key={spec.id}
+                    spec={spec}
+                    busy={busy}
+                    active={active}
+                    openLink={api.openWebLink}
+                    readRun={workflows ? api.readWorkflow : undefined}
+                    onApprove={approve}
+                    changes={
+                      chat && chatProject
+                        ? {
+                            status: pendingWrite ? "busy" : chatStatus,
+                            send: askForChanges,
+                            generate,
+                            open: () =>
+                              void act("Could not open the assistant.", () =>
+                                chat.start(chatProject, spec.id),
+                              ),
+                          }
+                        : undefined
                     }
-                  >
-                    Delete
-                  </AppButton>
-                )}
-              </>
-            }
-          />
-        </header>
-        {list.state === "failed" && <ErrorNotice message={list.error} />}
-        {actionError && <ErrorNotice message={actionError} />}
-        {list.state === "loading" && <p className="empty">Reading specs…</p>}
-        {newSpec && <NewSpec busy={busy} request={request(undefined)} />}
-        {!newSpec && list.state === "ready" && specs.length === 0 && (
-          <section className="welcome">
-            <p>
-              No specs yet. To start one, ask the chat in {projectLabel(project.path)} to write a
-              spec for what you want to build.
-            </p>
-          </section>
-        )}
-        {!newSpec && selected && (
-          <section className="specs-details" aria-label={selected.title}>
-            {detail.state === "failed" && <ErrorNotice message={detail.error} />}
-            {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
-            {spec && (
-              <SpecStanding
-                project={projectLabel(project.path)}
-                task={specTask}
-                factory={projectFactory}
-                item={item}
-                openLink={api.openWebLink}
-              />
-            )}
-            {factory.state === "failed" && <ErrorNotice message={factory.error} />}
-            {spec && (
-              <SpecTabs
-                tab={tab}
-                onTab={(next) => setTabChoice({ specId: spec.id, tab: next })}
-                panels={{
-                  build: (
-                    <SpecBuild
-                      workflowId={buildId}
-                      view={build}
-                      factory={projectFactory}
-                      item={item}
-                      onOpen={workflows?.open}
-                      plan={
-                        spec.plan && (
-                          <PlanGrid
-                            plan={spec.plan}
-                            tasks={build?.state === "ready" ? build.value.tasks : undefined}
-                          />
-                        )
-                      }
-                    />
-                  ),
-                  "pull-request": (
-                    <SpecPullRequest
-                      factory={projectFactory}
-                      item={item}
-                      openLink={api.openWebLink}
-                    />
-                  ),
-                  activity: <SpecActivity task={specTask} factory={projectFactory} item={item} />,
-                  spec: (
-                    <SpecView
-                      key={spec.id}
-                      spec={spec}
-                      busy={busy}
-                      active={active}
-                      openLink={api.openWebLink}
-                      request={request(spec.id)}
-                      run={
-                        identity && workflows
-                          ? {
-                              open: workflows.open,
-                              read: api.readWorkflow,
-                              start: () =>
-                                workflows.start(
-                                  specPlanWorkflow(spec),
-                                  (record) =>
-                                    api.linkRun({
-                                      ...identity,
-                                      id: spec.id,
-                                      revision: spec.revision,
-                                      workflowId: record.id,
-                                    }),
-                                  // The plan runs in the spec's own project, whatever else is shown.
-                                  identity,
-                                ),
-                            }
-                          : undefined
-                      }
-                      work={{
-                        task:
-                          task.state === "ready" && task.value.specId === spec.id
-                            ? task.value
-                            : undefined,
-                        ...(work?.queue && identity
-                          ? {
-                              queue: (entry: SpecTask) =>
-                                void act(
-                                  "Could not add the spec to the Factory queue.",
-                                  async () => {
-                                    await work.queue?.({
-                                      ...identity,
-                                      taskId: entry.id,
-                                      revision: entry.revision,
-                                    });
-                                  },
-                                ),
-                            }
-                          : {}),
-                        ...(work?.move && identity
-                          ? {
-                              back: (entry: SpecTask) =>
-                                void act("Could not move the spec back to Ready.", async () => {
-                                  await work.move?.({
-                                    ...identity,
-                                    id: entry.id,
-                                    revision: entry.revision,
-                                    to: "ready",
-                                  });
-                                }),
-                            }
-                          : {}),
-                        ...(work?.openFactory ? { openFactory: work.openFactory } : {}),
-                      }}
-                      onApprove={(step) =>
-                        void act(
-                          `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
-                          async () => {
-                            if (!identity) return;
-                            await api.approve({
-                              ...identity,
-                              id: spec.id,
-                              revision: spec.revision,
-                              step,
-                            });
-                          },
-                        )
-                      }
-                    />
-                  ),
-                }}
-              />
-            )}
-          </section>
-        )}
+                  />
+                ),
+              }}
+            />
+          )}
+        </section>
       </div>
     </main>
   );
 }
 
-/** The Workflows page, as the Specs page uses it. */
-export interface SpecWorkflows {
-  open(workflowId: string): void;
-  /**
-   * Opens the workflow wizard with these tasks, its repository fixed to the spec's `project`;
-   * `created` hears which workflow was started.
-   */
-  start(
-    draft: Pick<WorkflowDraft, "name" | "tasks">,
-    created: (record: WorkflowRecord) => Promise<unknown>,
-    project: PluginProjectRequest,
-  ): void;
-}
-
-/** Running the open spec's plan and following that run. */
-export interface SpecRunControls {
-  open(workflowId: string): void;
-  read: SpecsApi["readWorkflow"];
-  start(): void;
+/** System → Specs with no spec chosen: every project's specs, newest first. */
+export function SpecList({
+  rows,
+  onOpen,
+}: {
+  rows: readonly SpecListRow[];
+  onOpen(specId: string): void;
+}) {
+  if (rows.length === 0)
+    return (
+      <p className="empty" role="status">
+        No specs.
+      </p>
+    );
+  return (
+    <TableContainer className="specs-list">
+      <Table size="md" aria-label="Specs">
+        <TableHead>
+          <TableRow>
+            <TableHeader>Title</TableHeader>
+            <TableHeader>Project</TableHeader>
+            <TableHeader>State</TableHeader>
+            <TableHeader>Updated</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.id}>
+              <TableCell>
+                <button type="button" className="specs-list-open" onClick={() => onOpen(row.id)}>
+                  {row.title}
+                </button>
+              </TableCell>
+              <TableCell>{row.project}</TableCell>
+              <TableCell>{row.state}</TableCell>
+              <TableCell>{formatDateTime(row.updatedAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
 }
 
 /** The workflow that runs the plan, read again while it works and the page is shown. */
@@ -603,393 +716,223 @@ function usePlanRun(
   return state?.id === workflowId ? state.run : { state: "loading" };
 }
 
-/** What the Specs page can do with a spec's status. */
-export interface SpecWork {
-  /** Add To Factory Queue. */
-  queue?(request: QueueFactoryTask): Promise<unknown>;
-  /** Reads the project's Factory: the open spec's pull request, build and activity. */
-  factory?(request: FactoryIdentity): Promise<Factory>;
-  /** Back to Ready. */
-  move?(request: MoveProjectTask): Promise<unknown>;
-  /** Shows the Factory page. */
-  openFactory?(): void;
-}
-
-/** The Plan tab's controls for the open spec's task. */
-export interface SpecTaskControls {
-  /** The spec's task; absent until it is read. */
-  task: SpecTask | undefined;
-  queue?(task: SpecTask): void;
-  back?(task: SpecTask): void;
-  openFactory?(): void;
-}
-
-/** Where a spec whose steps are all approved stands, in words for the Plan tab. */
-export function planStatusNote(task: SpecTask | undefined, queueing: boolean): string {
-  if (!task || task.status === "ready")
-    return [
-      "Every step is approved.",
-      queueing ? "Add To Factory Queue lets this project's Factory build it unattended." : "",
-      "Run Manually opens a workflow with the plan's tasks that you review and start.",
-      queueing && task && !task.factoryOn
-        ? "This project's Factory is off, so a queued spec waits until you turn it on."
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  const status = projectTaskStatusName(task.status);
-  if (task.status === QUEUE_STATUS)
-    return task.factoryOn
-      ? "Queued. The Factory builds the first spec in its queue on its schedule."
-      : "Queued. This project's Factory is off, so the spec waits until you turn it on.";
-  if (isFactoryStatus(task.status) && task.status !== "factory-attention")
-    return `The Factory is working on it: ${status}.`;
-  if (task.status === "factory-attention")
-    return "Needs attention. Open the Factory or the workflow to see why.";
-  if (task.status === "done") return "Done.";
-  return `${status}.`;
-}
-
 /**
- * The Plan tab's line once every step is approved: Add To Factory Queue and Run Manually while
- * the task is Ready, then where its work stands, with Back to Ready and the workflow.
+ * The Spec tab as a multistep form: a progress indicator over the four steps, the one step shown,
+ * and Back and Next under it. A person goes back to any step and forward up to the next step to
+ * approve. The step's heading row says how it stands, or offers Approve when it is the next step
+ * and written.
  */
-export function PlanRun({
-  spec,
-  busy,
-  run,
-  view,
-  work,
-}: {
-  spec: Spec;
-  busy: boolean;
-  run?: SpecRunControls | undefined;
-  view: PlanRunState | undefined;
-  work?: SpecTaskControls | undefined;
-}) {
-  const problem = specPlanRunProblems(spec)[0];
-  const task = work?.task;
-  const status = task?.status;
-  const saved = spec.run;
-  const ready = !status || status === "ready";
-  const queue = work?.queue;
-  const back = work?.back;
-  const runnable = !!run && (!status || canRunManually(status));
-  // A started workflow shows once the task has left Ready, or when its task is unknown.
-  const showRun = !!saved && (!ready || !task);
-  const workflowLine =
-    saved && showRun
-      ? view?.state === "ready"
-        ? ` Workflow: ${view.value.status}.`
-        : view?.state === "failed"
-          ? ` Could not read the workflow. ${view.error}`
-          : ""
-      : "";
-  const changed =
-    saved && showRun && spec.revision !== saved.revision
-      ? " The spec changed after this workflow started, so the workflow may not match it."
-      : "";
-  return (
-    <div className="specs-panel-head">
-      <p className="specs-note" role="status">
-        {problem && ready ? problem : `${planStatusNote(task, !!queue)}${workflowLine}${changed}`}
-      </p>
-      <div className="specs-panel-actions">
-        {ready && (
-          <AppButton
-            variant="primary"
-            disabled={busy || !!problem || !queue || !task}
-            onClick={() => task && queue?.(task)}
-          >
-            Add To Factory Queue
-          </AppButton>
-        )}
-        {runnable && (
-          <AppButton
-            variant={ready ? "secondary" : "primary"}
-            disabled={busy || !!problem}
-            onClick={run.start}
-          >
-            Run Manually
-          </AppButton>
-        )}
-        {task && back && status && status !== "ready" && status !== "spec" && (
-          <AppButton variant="secondary" disabled={busy} onClick={() => back(task)}>
-            Back to Ready
-          </AppButton>
-        )}
-        {/* Before queueing, while this project's Factory is off; once queued, to follow it. */}
-        {task &&
-          work?.openFactory &&
-          ((ready && queue && !task.factoryOn) || isFactoryStatus(task.status)) && (
-            <AppButton variant="quiet" onClick={work.openFactory}>
-              Open Factory
-            </AppButton>
-          )}
-        {saved && showRun && (
-          <AppButton variant="secondary" onClick={() => run?.open(saved.workflowId)}>
-            Open workflow
-          </AppButton>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export type SpecChatStatus = "none" | "busy" | "ready";
-
-/** A step control's way to the spec's chat. */
-interface ChatRequest {
-  status: SpecChatStatus;
-  send(text: string): void;
-}
-
-/** What Resync does, on its tooltip. */
-const RESYNC =
-  "Ask the chat to write every step marked out of date again, so each matches the steps before it.";
-
-/** Shown on a step's tab when an earlier step was saved after it. */
-const OUTDATED = "An earlier step changed after this one was written. Review it again.";
-
-/** Why the step controls wait when the spec has no chat. While the chat works they just wait. */
-const NO_CHAT = "Start the spec chat to use these controls.";
-
-/** New spec: the idea the chat turns into an Intent. The person may also type it in the chat. */
-export function NewSpec({ busy, request }: { busy: boolean; request: ChatRequest | undefined }) {
-  const [idea, setIdea] = useState("");
-  return (
-    <section className="specs-new" aria-label="New spec">
-      <h2 className="specs-title">New spec</h2>
-      <p>
-        Say what you want to build. The chat writes the Intent, and you review it here. You can also
-        type the idea in the chat.
-      </p>
-      <Textarea
-        labelText="What do you want to build?"
-        hideLabel={false}
-        rows={4}
-        value={idea}
-        onChange={(event) => setIdea(event.target.value)}
-      />
-      {request?.status === "none" && <p className="specs-note">{NO_CHAT}</p>}
-      <AppButton
-        variant="primary"
-        disabled={busy || request?.status !== "ready" || !idea.trim()}
-        onClick={() => {
-          request?.send(renderSpecNew(idea));
-          setIdea("");
-        }}
-      >
-        Write intent
-      </AppButton>
-    </section>
-  );
-}
-
-/** One spec: its title, the step tracker and the chosen step's panel with its controls. */
 export function SpecView({
   spec,
   busy,
   active = true,
   openLink,
   onApprove,
-  request,
-  run,
-  work,
+  readRun,
+  changes: assistant,
 }: {
   spec: Spec;
   busy: boolean;
-  /** Absent where the plan cannot be run, such as a page with no Workflows page behind it. */
-  run?: SpecRunControls | undefined;
-  /** The spec's task and what the page can do with it. */
-  work?: SpecTaskControls | undefined;
-  /** The page is shown; a hidden page closes the step's menu. */
+  /** The page is shown; a hidden page stops following the plan's run. */
   active?: boolean;
   openLink: SpecsApi["openWebLink"];
   onApprove(step: SpecStep): void;
-  request?: ChatRequest | undefined;
+  /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
+  readRun?: SpecsApi["readWorkflow"] | undefined;
+  /**
+   * The spec's assistant, which writes a step on Generate and takes a person's changes to a
+   * written step on Edit. With no chat yet, Edit opens one in the Ask drawer, where the person says
+   * what to change; Generate starts one and asks it.
+   */
+  changes?:
+    | {
+        status: "none" | "ready" | "busy";
+        send(step: SpecStep, text: string): void;
+        open(): void;
+        generate(step: SpecStep): void;
+      }
+    | undefined;
 }) {
-  // The person's choice holds until the spec changes. A chat write or an approval moves the view
-  // to the step that now waits, so the person sees what the chat just wrote.
-  const [picked, setPicked] = useState<{ step: SpecStep; revision: number }>();
-  const step = picked?.revision === spec.revision ? picked.step : openingStep(spec.steps);
-  const warnings = coverageWarnings(spec, step);
-  const setStep = (next: SpecStep) => setPicked({ step: next, revision: spec.revision });
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
-  const tabs = useRef<Partial<Record<SpecStep, HTMLButtonElement | null>>>({});
-  const steps = trackerSteps(spec.steps);
-  const note = stepNote(spec.steps, step);
-  const label = SPEC_STEP_LABELS[step];
-  const ask = { specId: spec.id, title: spec.title, step: label.toLowerCase() };
-  const choose = (next: SpecStep) => {
-    setStep(next);
-    tabs.current[next]?.focus();
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const next = movedStep(step, event.key);
-    if (!next) return;
-    event.preventDefault();
-    choose(next);
-  };
-  const waiting = busy || request?.status !== "ready";
-  const planRun = usePlanRun(spec.run?.workflowId, run?.read, active);
-  /** A written step's own actions, in its tab: Ask for changes opens that step with the form. */
-  const tabMenu = (each: SpecStep) => {
-    const kind = stepNote(spec.steps, each).kind;
-    if (!request || kind === "write" || kind === "text") return null;
-    return (
-      <DropdownMenu
-        iconOnly
-        label={`More actions for ${SPEC_STEP_LABELS[each].toLowerCase()}`}
-        active={active}
-        disabled={waiting || changes?.step === each}
-        items={[
-          {
-            id: "specs-ask-for-changes",
-            label: "Ask for changes",
-            run: () => {
-              setStep(each);
-              setChanges({ step: each, text: "" });
-            },
-          },
-        ]}
-      />
-    );
+  // The step a person chose or approved stays shown; until they choose, the form shows the step
+  // to finish.
+  const [choice, setChoice] = useState<SpecStep>();
+  const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
+  const approved = SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
+  const problem = approved ? specPlanRunProblems(spec)[0] : undefined;
+  const reach = specStepReach(spec.steps);
+  const shownIndex = Math.min(SPEC_STEPS.indexOf(choice ?? SPEC_STEPS[reach] ?? "plan"), reach);
+  const show = (index: number) => {
+    const step = SPEC_STEPS[index];
+    if (!step || index > reach) return;
+    setChanges(null);
+    setChoice(step);
   };
   return (
-    <article className="specs-spec">
-      <div className="specs-tracker" role="tablist" aria-label="Spec steps">
-        {steps.map((entry) => {
-          const menu = tabMenu(entry.step);
-          const cell = ["specs-tab-cell", menu && "specs-tab-cell--menu"];
-          if (entry.outdated) cell.push("specs-tab-cell--warning");
+    <article className="spec-document">
+      <ProgressIndicator
+        className="spec-steps"
+        currentIndex={shownIndex}
+        onChange={show}
+        spaceEqually
+        aria-label="Spec steps"
+      >
+        {SPEC_STEPS.map((step, index) => {
+          const state = spec.steps[step];
           return (
-            // The tab and its menu are siblings: a button cannot hold another button.
-            <div key={entry.step} role="presentation" className={cell.filter(Boolean).join(" ")}>
-              <button
-                ref={(element) => {
-                  tabs.current[entry.step] = element;
-                }}
-                type="button"
-                role="tab"
-                id={`specs-tab-${entry.step}`}
-                aria-selected={entry.step === step}
-                aria-controls="specs-panel"
-                tabIndex={entry.step === step ? 0 : -1}
-                className={`specs-tab specs-tab--${entry.state}`}
-                data-tooltip={entry.outdated ? OUTDATED : undefined}
-                onClick={() => setStep(entry.step)}
-                onKeyDown={onKeyDown}
-              >
-                <span className="specs-tab-bar" aria-hidden="true" />
-                <span className="specs-tab-label">
-                  <span className="specs-tab-number" aria-hidden="true">
-                    {entry.number}
-                  </span>
-                  {entry.label}
-                </span>
-                {entry.outdated && (
-                  <>
-                    <Icon name="warning--alt--filled" className="carbon-icon specs-tab-warning" />
-                    <span className="sr-only">. {OUTDATED}</span>
-                  </>
-                )}
-              </button>
-              {menu && <div className="specs-tab-menu">{menu}</div>}
-            </div>
+            <ProgressStep
+              key={step}
+              label={SPEC_STEP_LABELS[step]}
+              // The shown step is marked current, so only the others show as done.
+              complete={state.status === "approved" && !state.outdated && index !== shownIndex}
+              invalid={!!state.outdated}
+              // The icon's title: how the step stands.
+              description={
+                state.outdated
+                  ? "Outdated"
+                  : state.status === "approved"
+                    ? "Approved"
+                    : state.status === "empty"
+                      ? "Not written"
+                      : "Not approved"
+              }
+              disabled={index > reach}
+            />
           );
         })}
-      </div>
-      <section
-        id="specs-panel"
-        role="tabpanel"
-        aria-labelledby={`specs-tab-${step}`}
-        // The plan's table needs the width, so the Plan step has no panel frame or padding; the
-        // requirements table runs to the panel's edges.
-        className={
-          step === "plan"
-            ? "specs-panel specs-panel--bare"
-            : step === "requirements"
-              ? "specs-panel specs-panel--flush"
-              : "specs-panel"
-        }
-      >
-        {/* An approved step has no note or action, so its content starts at the top. */}
-        {note.kind !== "approved" && (
-          <div className="specs-panel-head">
-            {note.kind === "text" && <p className="specs-note">{note.text}</p>}
-            {note.kind === "write" && !request && (
-              <p className="specs-note">Ask the chat to write this step.</p>
-            )}
-            <div className="specs-panel-actions">
-              {note.kind === "write" && request && (
-                <AppButton
-                  variant="primary"
-                  disabled={waiting}
-                  onClick={() => request.send(renderSpecWriteStep(ask))}
+      </ProgressIndicator>
+      {SPEC_STEPS.filter((_, index) => index === shownIndex).map((step) => {
+        const label = SPEC_STEP_LABELS[step];
+        const stepState = spec.steps[step];
+        const written = stepState.status !== "empty";
+        const index = SPEC_STEPS.indexOf(step);
+        const warnings = written
+          ? [...coverageWarnings(spec, step), ...(step === "plan" && problem ? [problem] : [])]
+          : [];
+        const assistantBusy = !assistant || assistant.status === "busy";
+        return (
+          <section key={step} className="spec-section" aria-labelledby={`spec-section-${step}`}>
+            <div className="spec-section-head">
+              <h2 id={`spec-section-${step}`}>{label}</h2>
+              {stepState.outdated && <p className="spec-section-state">Outdated</p>}
+              {!written && (
+                <Button
+                  kind="primary"
+                  size="md"
+                  disabled={busy || assistantBusy}
+                  // Disabled, the hover text says why.
+                  title={!assistant ? "Open the project to generate" : undefined}
+                  onClick={() => assistant?.generate(step)}
                 >
-                  Write {label.toLowerCase()}
-                </AppButton>
+                  Generate
+                </Button>
               )}
-              {note.kind === "approve" && (
-                <AppButton variant="primary" disabled={busy} onClick={() => onApprove(step)}>
-                  Approve
-                </AppButton>
+              {written && changes?.step !== step && (
+                <ButtonSet className="spec-section-actions">
+                  {assistant && (
+                    <Button
+                      kind="secondary"
+                      size="md"
+                      disabled={busy || assistant.status === "busy"}
+                      onClick={() =>
+                        assistant.status === "none"
+                          ? assistant.open()
+                          : setChanges({ step, text: "" })
+                      }
+                    >
+                      Edit
+                    </Button>
+                  )}
+                  {canApproveSpecStep(spec.steps, step) ? (
+                    <Button
+                      kind="primary"
+                      size="md"
+                      disabled={busy}
+                      onClick={() => {
+                        // The form stays on the step, whose Approve turns into Next.
+                        setChoice(step);
+                        onApprove(step);
+                      }}
+                    >
+                      Approve
+                    </Button>
+                  ) : (
+                    stepState.status === "approved" &&
+                    index < SPEC_STEPS.length - 1 && (
+                      <Button kind="primary" size="md" onClick={() => show(index + 1)}>
+                        Next
+                      </Button>
+                    )
+                  )}
+                </ButtonSet>
               )}
             </div>
-          </div>
-        )}
-        {request?.status === "none" && note.kind !== "text" && (
-          <p className="specs-note">{NO_CHAT}</p>
-        )}
-        {changes?.step === step && request && (
-          <div className="specs-changes">
-            <Textarea
-              labelText={`Changes to ${label.toLowerCase()}`}
-              hideLabel={false}
-              rows={3}
-              value={changes.text}
-              onChange={(event) => setChanges({ step, text: event.target.value })}
+            {changes?.step === step && assistant && (
+              <div className="spec-section-changes">
+                <Textarea
+                  labelText={`Changes to ${label.toLowerCase()}`}
+                  rows={3}
+                  value={changes.text}
+                  onChange={(event) => setChanges({ step, text: event.target.value })}
+                />
+                <div className="spec-section-changes-actions">
+                  <Button kind="secondary" size="md" onClick={() => setChanges(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    kind="primary"
+                    size="md"
+                    disabled={busy || assistant.status !== "ready" || !changes.text.trim()}
+                    onClick={() => {
+                      assistant.send(step, changes.text);
+                      setChanges(null);
+                    }}
+                  >
+                    Send to assistant
+                  </Button>
+                </div>
+              </div>
+            )}
+            {warnings.length > 0 && (
+              <div className="specs-coverage" role="status">
+                {warnings.map((warning) => (
+                  <p key={warning}>
+                    <Icon name="warning--alt--filled" className="carbon-icon" />
+                    {warning}
+                  </p>
+                ))}
+              </div>
+            )}
+            <StepContent
+              spec={spec}
+              step={step}
+              openLink={openLink}
+              tasks={planRun?.state === "ready" ? planRun.value.tasks : undefined}
             />
-            <div className="specs-panel-actions">
-              <AppButton variant="secondary" onClick={() => setChanges(null)}>
-                Cancel
-              </AppButton>
-              <AppButton
-                variant="primary"
-                disabled={waiting || !changes.text.trim()}
-                onClick={() => {
-                  request.send(renderSpecReviseStep(ask, changes.text));
-                  setChanges(null);
-                }}
-              >
-                Send to chat
-              </AppButton>
-            </div>
-          </div>
-        )}
-        {step === "plan" && (run || work) && note.kind === "approved" && (
-          <PlanRun spec={spec} busy={busy} run={run} view={planRun} work={work} />
-        )}
-        {warnings.length > 0 && (
-          <div className="specs-coverage" role="status">
-            {warnings.map((warning) => (
-              <p key={warning}>
-                <Icon name="warning--alt--filled" className="carbon-icon" />
-                {warning}
-              </p>
-            ))}
-          </div>
-        )}
-        <StepContent
-          spec={spec}
-          step={step}
-          openLink={openLink}
-          tasks={planRun?.state === "ready" ? planRun.value.tasks : undefined}
-        />
-      </section>
+          </section>
+        );
+      })}
+      <div className="spec-steps-nav">
+        <Button
+          kind="ghost"
+          size="md"
+          disabled={shownIndex === 0}
+          onClick={() => show(shownIndex - 1)}
+        >
+          Back
+        </Button>
+      </div>
     </article>
   );
+}
+
+/**
+ * The last step a person can open in the spec's form: the first step not yet approved, or the
+ * plan once every step is. Later steps wait, as in any multistep form.
+ */
+function specStepReach(steps: Spec["steps"]): number {
+  const next = SPEC_STEPS.findIndex((step) => steps[step].status !== "approved");
+  return next === -1 ? SPEC_STEPS.length - 1 : next;
 }
 
 function StepContent({
@@ -1007,7 +950,8 @@ function StepContent({
   if (spec.steps[step].status === "empty") return null;
   switch (step) {
     case "intent":
-      return <blockquote className="specs-intent">{spec.intent}</blockquote>;
+      // The assistant writes the intent, and each requirement, in Markdown.
+      return <div className="specs-intent">{markdown(spec.intent)}</div>;
     case "requirements":
       return (
         <table className="specs-table">
@@ -1029,14 +973,9 @@ function StepContent({
                 <td className="specs-id">{requirement.id}</td>
                 <td>
                   <span className="specs-requirement-title">
-                    {requirement.title}
-                    {stateLabel && (
-                      <Tag size="sm" type={state === "draft" ? "blue" : "gray"}>
-                        {stateLabel}
-                      </Tag>
-                    )}
+                    {stateLabel ? `${requirement.title} (${stateLabel})` : requirement.title}
                   </span>
-                  <span className="specs-requirement-text">{requirement.text}</span>
+                  <div className="specs-requirement-text">{markdown(requirement.text)}</div>
                   {dependsOn.length > 0 && (
                     <span className="specs-requirement-text">
                       Depends on {dependsOn.join(", ")}
@@ -1061,7 +1000,7 @@ function StepContent({
           {markdown(spec.design.summary)}
           {spec.design.sections.map((section) => (
             <section key={section.title} className="specs-design-section">
-              <h4>{section.title}</h4>
+              <h3>{section.title}</h3>
               {section.requirementIds.length > 0 && (
                 <p className="specs-covers">Covers {section.requirementIds.join(", ")}</p>
               )}

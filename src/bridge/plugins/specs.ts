@@ -21,7 +21,6 @@ export {
   type ProjectSpecSummary,
   parseSpecToolArgs,
   renderSpecAssistant,
-  renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
@@ -107,7 +106,7 @@ export const SPECS_METHODS = {
   task: pluginMethod(parseSpecRequest, specTaskSchema),
   /** A person approves a draft step; agents have no way to call this. */
   approve: pluginMethod(parseApproveSpecStep, specSchema),
-  /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */
+  /** Saves the workflow that runs the approved plan, so the spec page can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
   /**
    * The spec a workflow builds: the Factory's current build of it, or the run a person started

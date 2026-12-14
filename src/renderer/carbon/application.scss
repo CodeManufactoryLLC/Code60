@@ -848,6 +848,33 @@
       padding: var(--page-heading-inset) 0 var(--page-heading-gap);
       min-height: 0;
     }
+    // A page that names where it sits: the breadcrumb takes its own row above the title, and the
+    // shown item's state follows the title on its baseline.
+    .content-page-breadcrumb {
+      flex: 1 0 100%;
+      min-inline-size: 0;
+      // Carbon's breadcrumb and link styles, only here, so other links keep theirs.
+      @include meta.load-css('@carbon/react/scss/components/link');
+      @include meta.load-css('@carbon/react/scss/components/breadcrumb');
+    }
+    .content-page-title-group {
+      display: flex;
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: space.$spacing-02 space.$spacing-05;
+      min-inline-size: 0;
+
+      > .content-page-title {
+        flex: 0 1 auto;
+        min-inline-size: 0;
+      }
+    }
+    .content-page-state {
+      @include type.type-style('body-02');
+      margin: 0;
+      color: var(--cds-text-primary);
+    }
     .content-page-header-slot:has(> .content-page-heading:not(.content-page-header-fallback))
       > .content-page-header-fallback {
       display: none;

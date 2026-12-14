@@ -42,6 +42,7 @@ export function ProjectTasksPage({
   api,
   snapshot,
   active,
+  focus,
   specs = {},
   factory,
   github,
@@ -55,6 +56,8 @@ export function ProjectTasksPage({
   api: ProjectTasksApi;
   snapshot: Snapshot;
   active: boolean;
+  /** A project another page asks for: each new request shows it on the Specs tab. */
+  focus?: { project: string } | undefined;
   specs?: TaskSpecs;
   /** The project's Factory; absent, the page has no Settings tab. */
   factory?: ProjectFactoryProps;
@@ -74,6 +77,11 @@ export function ProjectTasksPage({
   // The chosen project's stored ID; the first known project until one is chosen.
   const [chosen, setChosen] = useState<string>();
   const [chosenTab, setTab] = useState<ProjectTab>("specs");
+  useEffect(() => {
+    if (!focus) return;
+    setChosen(focus.project);
+    setTab("specs");
+  }, [focus]);
   const [menu, setMenu] = useState<{ id: string; bounds: Rectangle }>();
   const [selected, setSelected] = useState<string>();
   const [details, changeDetails] = useReducer(taskDetails, undefined);
