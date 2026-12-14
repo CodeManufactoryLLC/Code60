@@ -26,6 +26,8 @@ import {
   specStepRequirementIds,
   unknownRequirementIds,
   updatedSpecStep,
+  type WorkflowSpec,
+  type WorkflowSpecRequest,
 } from "../../../bridge/index.js";
 import { factoryStore } from "../factory/store.js";
 import type { TaskSpecPairs } from "../pairs.js";
@@ -130,6 +132,21 @@ export class HostSpecs {
   }
 
   /** The spec's task and whether its project's Factory is on. */
+  /**
+   * The spec a workflow builds: the Factory's build first, then a run a person started from the
+   * plan. Null when it builds none, or its project is not one the database knows.
+   */
+  ofWorkflow(request: WorkflowSpecRequest): WorkflowSpec {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const storage = this.ports.storage();
+    const found =
+      factoryStore(storage).specOfWorkflow(request.workflowId) ??
+      this.specs().ofRun(request.workflowId);
+    if (!found) return null;
+    const projectId = this.ports.knownProjects().find(({ path }) => path === found.project)?.id;
+    return projectId ? { projectId, specId: found.specId } : null;
+  }
+
   task(request: SpecRequest): SpecTask {
     this.ports.assertDatabase(request.databaseEpoch);
     const project = this.ports.project(request);

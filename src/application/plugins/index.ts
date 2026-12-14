@@ -85,6 +85,7 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
     task: (input) => host.task(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
+    ofWorkflow: (input) => host.ofWorkflow(input),
     delete: (input) => host.delete(input),
   };
 }
