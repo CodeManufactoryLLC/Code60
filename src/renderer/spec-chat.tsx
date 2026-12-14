@@ -22,7 +22,7 @@ export type SpecChatContext = Pick<
 };
 
 /** The spec assistant's name in the Ask drawer. */
-export const SPEC_ASSISTANT = "Spec assistant";
+const SPEC_ASSISTANT = "Spec assistant";
 
 /** A spec chat of the open project `projectId`, unarchived. */
 const isSpecChat = (chat: OrchestrationChat | undefined, projectId: string) =>
