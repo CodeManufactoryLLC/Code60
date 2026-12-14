@@ -2,6 +2,13 @@
  * The shared renderer pieces plugin views may use. `test/boundaries.test.ts`
  * lets `renderer/plugins` reach the rest of the renderer only through this file.
  */
+export {
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeTitle,
+  Edge,
+} from "@carbon/charts-react";
 export { AnchoredMenu } from "./anchored-menu.js";
 export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";

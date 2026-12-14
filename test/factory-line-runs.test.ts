@@ -1,20 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectTask, WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
+import type { ProjectTask, WorkflowRecord, WorkflowSpec } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
-    | ReturnType<typeof import("../../../../test/support/hook-harness.js").createHookHarness>
+    | ReturnType<typeof import("./support/hook-harness.js").createHookHarness>
     | undefined,
 }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
-  const { createHookHarness } = await import("../../../../test/support/hook-harness.js");
+  const { createHookHarness } = await import("./support/hook-harness.js");
   runtime.current = createHookHarness();
   return { ...actual, ...runtime.current.hooks };
 });
 
-import type { LineGroup, LineRow } from "./factory-line.js";
-import { lineHasRuns, runsBySpec, useLineRuns, withRuns } from "./factory-line-runs.js";
+import type { LineGroup, LineRow } from "../src/renderer/plugins/factory/factory-line.js";
+import {
+  lineHasRuns,
+  runsBySpec,
+  useLineRuns,
+  withRuns,
+} from "../src/renderer/plugins/factory/factory-line-runs.js";
 
 const harness = () => {
   if (!runtime.current) throw new Error("The hook harness is not ready.");

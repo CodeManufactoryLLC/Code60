@@ -1,11 +1,4 @@
 import {
-  ArrowRightMarker,
-  CardNode,
-  CardNodeColumn,
-  CardNodeTitle,
-  Edge,
-} from "@carbon/charts-react";
-import {
   type CSSProperties,
   type ReactNode,
   useId,
@@ -16,6 +9,11 @@ import {
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
 import {
   Button as AppButton,
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeTitle,
+  Edge,
   ErrorNotice,
   Icon,
   PageTitle,
