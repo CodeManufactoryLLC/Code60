@@ -133,13 +133,21 @@ function projectForRun(
     ?.id;
 }
 
-/** The open project an alert belongs to, when its target or approval names a project run. */
+/**
+ * The open project an alert belongs to, when its target names a spec of it or its target or
+ * approval names a project run.
+ */
 export function alertProject(
   alert: AlertRecord,
   snapshot: InboxSnapshot | undefined,
 ): string | undefined {
   if (!snapshot) return;
   const projects = loadedProjects(snapshot);
+  const target = alert.target;
+  if (target.kind === "spec")
+    return projects.some((project) => project.id === target.projectId)
+      ? target.projectId
+      : undefined;
   const candidates = [
     parseApprovalKey(alert.dedupeKey)?.runId,
     alert.target.kind === "conversation" ? alert.target.id : undefined,

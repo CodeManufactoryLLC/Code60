@@ -628,9 +628,10 @@ describe("Factory tick", () => {
   });
 
   it("denies rather than waits: a build that asks for an answer is stopped (SEC-2.3.3)", async () => {
-    const { builds, started, queue, tick, finish, statusOf, item } = await building();
+    const { builds, started, queue, tick, finish, statusOf, item, plugins } = await building();
     const task = await queue("Inbox alerts");
     await tick();
+    expect(plugins.factoryAttention()).toEqual([]);
     expect(started[0]?.autoApprove).toBe(false);
     finish("waiting");
     await tick();
@@ -639,6 +640,10 @@ describe("Factory tick", () => {
     expect((await item(task.id))?.note).toBe(
       "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
     );
+    // The Inbox reads it in its project by stored ID; the note stays on the spec page.
+    expect(plugins.factoryAttention()).toEqual([
+      { projectId: identity.projectId, specId: task.specId, title: "Inbox alerts" },
+    ]);
   });
 
   it("stops a build that takes longer than its limit (SEC-2.3.4)", async () => {

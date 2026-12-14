@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type DesktopRun,
   type HealthSnapshot,
@@ -19,6 +19,7 @@ import {
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  factoryAlertReader,
   NO_FINISHED_TURNS,
 } from "./alert-producers.js";
 
@@ -457,5 +458,44 @@ describe("alert producers", () => {
     expect(collectFinishedAlerts(done.state, at([chat("idle", 4, 1)])).alerts).toEqual([]);
     expect(collectFinishedAlerts(done.state, at([chat("running", 4)])).alerts).toEqual([]);
     expect(collectFinishedAlerts(done.state, at([])).alerts).toEqual([]);
+  });
+});
+
+describe("Factory alerts", () => {
+  const projectId = "01900000-0000-4000-8000-000000000001";
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const stopped = { projectId, specId, title: "Inbox alerts" };
+
+  it("alerts once per spec in Needs attention, opening the spec, only after a change", () => {
+    const revisions = { tasks: 1, factory: 1 };
+    const factoryAttention = vi.fn(() => [stopped, { projectId, specId: projectId, title: "Q" }]);
+    const read = factoryAlertReader({ factoryAttention, revisions: () => ({ ...revisions }) });
+    expect(read(1)).toEqual([
+      {
+        dedupeKey: `live:factory:${projectId}:${specId}`,
+        source: "factory",
+        severity: "warning",
+        title: "Spec needs attention: Inbox alerts",
+        target: { kind: "spec", projectId, specId },
+      },
+      expect.objectContaining({ title: "Spec needs attention: Q" }),
+    ]);
+    // Nothing changed: the shown alerts stay and the database is not read again.
+    expect(read(1)).toBeUndefined();
+    revisions.tasks = 2;
+    factoryAttention.mockReturnValue([]);
+    expect(read(1)).toEqual([]);
+    expect(read(2)).toEqual([]);
+    expect(factoryAttention).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the shown alerts while no database can be read, and tries again", () => {
+    const factoryAttention = vi.fn((): never => {
+      throw new Error("No database is open.");
+    });
+    const read = factoryAlertReader({ factoryAttention, revisions: () => ({}) });
+    expect(read(undefined)).toBeUndefined();
+    expect(read(undefined)).toBeUndefined();
+    expect(factoryAttention).toHaveBeenCalledTimes(2);
   });
 });

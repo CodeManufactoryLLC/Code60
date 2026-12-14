@@ -149,6 +149,7 @@ export function App({
 
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
   const [requestedWorkflow, setRequestedWorkflow] = useState<WorkflowPageRequest | null>(null);
+  const [requestedSpec, setRequestedSpec] = useState<{ project: string; specId: string }>();
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -561,6 +562,14 @@ export function App({
       case "conversation":
         openConversation(target.id);
         return;
+      case "spec":
+        if (!pageAvailable("specs", database)) {
+          notify("Connect to a database first.", "error");
+          return;
+        }
+        setRequestedSpec({ project: target.projectId, specId: target.specId });
+        void navigation.open({ kind: "page", id: "specs" });
+        return;
       case "page":
         if (!pageAvailable(target.id, database)) {
           notify("Connect to a database first.", "error");
@@ -734,6 +743,7 @@ export function App({
           openReview={openReview}
           openRelay={openRelay}
           requestedWorkflow={requestedWorkflow}
+          requestedSpec={requestedSpec}
           onOpenWorkflow={openWorkflow}
           onDraftWorkflow={draftWorkflow}
           chatHistoryOpen={chatHistoryOpen}
