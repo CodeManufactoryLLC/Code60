@@ -497,7 +497,6 @@
     margin: 0;
     max-inline-size: 80ch;
     overflow-wrap: anywhere;
-    white-space: pre-wrap;
   }
 
   .specs-table {
@@ -840,5 +839,14 @@
     li[data-failed] {
       color: var(--cds-text-error);
     }
+  }
+}
+
+// Headings the assistant writes in a step sit under the step's own heading, so they read one level
+// down. Outside the layer, like the chat Markdown styles they refine.
+:is(.specs-intent, .specs-design, .specs-requirement-text) .chat-markdown {
+  :is(h1, h2, h3, h4, h5, h6) {
+    @include type.type-style('heading-compact-02');
+    margin-block: space.$spacing-05 space.$spacing-03;
   }
 }

@@ -133,7 +133,7 @@ describe("Spec view", () => {
     ]);
     // Each written step shows its content; the unwritten plan only says so.
     expect(html).toContain(
-      '<p class="specs-intent">Show me every run that needs me in one inbox.</p>',
+      '<div class="specs-intent"><div class="chat-markdown"><p>Show me every run that needs me in one inbox.</p></div></div>',
     );
     expect(html).toContain('<td class="specs-id">REQ-1.1</td>');
     expect(html).toContain("<h3>Attention store</h3>");
@@ -145,6 +145,22 @@ describe("Spec view", () => {
     expect(html).not.toContain("More actions");
     expect(html).not.toContain("earlier steps");
     expect(html).not.toContain("—");
+  });
+
+  it("renders the intent and each requirement's text as Markdown", () => {
+    const html = render({
+      ...spec,
+      intent:
+        "## Problem\n\nA few **lifecycle** features are unused:\n\n- `session/close`\n- extra roots",
+    });
+    const intent = html.slice(html.indexOf('class="specs-intent"'), html.indexOf("</section>"));
+    expect(intent).toContain("<h2>Problem</h2>");
+    expect(intent).toContain("<strong>lifecycle</strong>");
+    expect(intent).toContain("<li><code>session/close</code></li>");
+    expect(intent).not.toContain("##");
+    expect(intent).not.toContain("**");
+    // Requirement text is Markdown too.
+    expect(html).toMatch(/class="specs-requirement-text"><div class="chat-markdown"><p>/);
   });
 
   it("offers Approve only on the next written step, and marks outdated sections", () => {

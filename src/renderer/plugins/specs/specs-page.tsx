@@ -808,7 +808,8 @@ function StepContent({
   if (spec.steps[step].status === "empty") return null;
   switch (step) {
     case "intent":
-      return <p className="specs-intent">{spec.intent}</p>;
+      // The assistant writes the intent, and each requirement, in Markdown.
+      return <div className="specs-intent">{markdown(spec.intent)}</div>;
     case "requirements":
       return (
         <table className="specs-table">
@@ -832,7 +833,7 @@ function StepContent({
                   <span className="specs-requirement-title">
                     {stateLabel ? `${requirement.title} (${stateLabel})` : requirement.title}
                   </span>
-                  <span className="specs-requirement-text">{requirement.text}</span>
+                  <div className="specs-requirement-text">{markdown(requirement.text)}</div>
                   {dependsOn.length > 0 && (
                     <span className="specs-requirement-text">
                       Depends on {dependsOn.join(", ")}
