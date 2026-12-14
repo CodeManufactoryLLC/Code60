@@ -791,8 +791,13 @@
     flex: 0 0 auto;
     inline-size: auto;
 
-    .cds--btn {
+    // Carbon's set stretches each button to fill it; here each keeps its own width. The set's
+    // class outranks Carbon's rule.
+    &.cds--btn-set .cds--btn {
+      flex: 0 0 auto;
+      inline-size: auto;
       min-inline-size: 8rem;
+      max-inline-size: none;
     }
   }
 
