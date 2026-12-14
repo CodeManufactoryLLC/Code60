@@ -1,7 +1,13 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
+@use 'sass:meta';
 
 @layer carbon-app {
+  // Carbon's diagram parts for the Factory line: card nodes, edges and arrow markers. The package
+  // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
+  // layer, ahead of the line's own rules, so those can refine it.
+  @include meta.load-css('../../../node_modules/@carbon/charts/scss/components/diagrams');
+
   .specs-page {
     @include type.type-style('body-01');
     box-sizing: border-box;
@@ -30,6 +36,30 @@
     overflow-y: auto;
   }
 
+  // The Factory page sits on faint grid paper, which scrolls with it.
+  .factory-page {
+    $grid-line: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
+    background-color: var(--cds-background);
+    background-image:
+      linear-gradient(to right, $grid-line 1px, transparent 1px),
+      linear-gradient(to bottom, $grid-line 1px, transparent 1px);
+    background-size: space.$spacing-06 space.$spacing-06;
+    background-attachment: local;
+  }
+
+  // The Factory's tabs belong to its header: they stay at the top of the page as the view scrolls,
+  // over the flowchart's cards.
+  .factory-tabs {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    inline-size: 100%;
+    // A strip of page under the tabs hides what scrolls past, without moving the view down.
+    padding-block-end: space.$spacing-05;
+    margin-block-end: calc(-1 * #{space.$spacing-05});
+    background: var(--cds-background);
+  }
+
   .specs-covers {
     @include type.type-style('label-01');
     margin: 0;
@@ -41,28 +71,14 @@
     padding-block-start: space.$spacing-05;
   }
 
-  // The Factory page's line: the Stage filter and New spec, then a table per stage, and Help last.
-  // The page is the one scroll.
+  // The Factory page's line: a table per stage, New spec in the page's header. The page is the one
+  // scroll.
   .factory-line {
+    // The flowchart stacks by the width it has, not the window's.
+    container-type: inline-size;
     display: grid;
     gap: space.$spacing-07;
     padding-block-start: space.$spacing-05;
-
-    .cds--dropdown__wrapper {
-      max-inline-size: 16rem;
-    }
-  }
-
-  .factory-line-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: space.$spacing-05;
-
-    .cds--dropdown__wrapper {
-      flex: 1 1 12rem;
-    }
   }
 
   .factory-line-omitted {
@@ -71,9 +87,165 @@
     color: var(--cds-text-secondary);
   }
 
-  .factory-line-stage h2 {
-    @include type.type-style("heading-compact-02");
-    margin-block-end: space.$spacing-03;
+  // The line as a flowchart: the pipeline down the wide first column, Needs attention beside the
+  // stages that can stop for a person, and Running beside the queue. The arrows are drawn under
+  // the cards from where the cards land. No stage card is narrower than $line-card-min.
+  $line-card-min: 16rem;
+
+  .factory-line-flow {
+    position: relative;
+    display: grid;
+    grid-template-columns:
+      minmax($line-card-min, 2fr) minmax($line-card-min, 1fr)
+      minmax($line-card-min, 1fr);
+    gap: space.$spacing-09 space.$spacing-10;
+    align-items: start;
+  }
+
+  .factory-line-place {
+    position: relative;
+    z-index: 1;
+    grid-column: var(--line-column);
+    grid-row: var(--line-row);
+    min-inline-size: 0;
+
+    // Needs attention sits level with the middle of the stages that lead to it; Running starts
+    // beside the queue.
+    &[data-stage='factory-attention'] {
+      align-self: center;
+    }
+  }
+
+  .factory-line-edges {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+
+    // Thicker than Carbon's hairline, so the flow reads at a glance.
+    .cds--cc--edge__inner {
+      stroke-width: 2px;
+    }
+  }
+
+  .factory-line-stage,
+  .factory-line-card {
+    block-size: 100%;
+  }
+
+  .factory-line-card {
+    min-inline-size: $line-card-min;
+    padding: space.$spacing-05;
+    // An outer border all round, in place of Carbon's bar on the left.
+    border: 1px solid var(--cds-border-strong-01);
+
+    // The stage's icon sits on the line of its name.
+    .cds--cc--card-node__title {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+
+      .carbon-icon {
+        flex: none;
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+      }
+
+      // Draft's +, Queued's timer and Building's Pull now sit at the card's upper right.
+      .factory-line-add,
+      .factory-line-timer {
+        margin-inline-start: auto;
+      }
+
+      .factory-line-timer {
+        @include type.type-style('code-02');
+        color: var(--cds-text-secondary);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .factory-line-add {
+
+        .carbon-icon {
+          inline-size: 1rem;
+          block-size: 1rem;
+        }
+      }
+    }
+
+    .factory-line-card-body {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      padding-inline: 0;
+    }
+
+    h2 {
+      @include type.type-style('heading-compact-02');
+      margin: 0;
+      color: var(--cds-text-primary);
+    }
+  }
+
+  .factory-line-pull-list {
+    margin: space.$spacing-03 0 0;
+    padding-inline-start: space.$spacing-06;
+    list-style: disc;
+  }
+
+  .factory-line-specs {
+    display: grid;
+    gap: space.$spacing-03;
+    margin: space.$spacing-04 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // Each spec is a rounded card of its own inside its stage's card: its title and Actions, then,
+  // while it builds or runs, its workflow's progress.
+  .factory-line-spec {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
+    border: 1px solid var(--cds-border-subtle-02);
+    border-radius: 0.5rem;
+    background: var(--cds-layer-02);
+    // Never wider than its stage: a long title is cut short instead.
+    min-inline-size: 0;
+
+    .mission-control-workflow-stages {
+      margin-block-end: space.$spacing-02;
+    }
+  }
+
+  .factory-line-spec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+
+    .factory-line-open {
+      display: block;
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  // Too narrow for three columns at their least, the cards stack in line order, without arrows.
+  @container (max-width: 56rem) {
+    .factory-line-flow {
+      grid-template-columns: minmax($line-card-min, 1fr);
+    }
+
+    .factory-line-place {
+      grid-column: 1;
+      grid-row: auto;
+    }
   }
 
   .factory-line-open,
@@ -395,52 +567,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .factory-help {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-05;
-    max-inline-size: 48rem;
-    margin-block-start: space.$spacing-10;
-
-    h2 {
-      @include type.type-style('heading-03');
-      margin: 0;
-    }
-
-    ol {
-      margin: 0 0 space.$spacing-05;
-      padding-inline-start: space.$spacing-06;
-      list-style: decimal;
-    }
-
-    li + li {
-      margin-block-start: space.$spacing-03;
-    }
-
-    p {
-      margin: 0 0 space.$spacing-05;
-    }
-
-    p:last-child {
-      margin-block-end: 0;
-    }
-  }
-
-  .factory-help-terms {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-05;
-    margin: 0;
-
-    dt {
-      @include type.type-style('heading-compact-01');
-    }
-
-    dd {
-      margin: space.$spacing-02 0 0;
-    }
   }
 
   .specs-chat-start {

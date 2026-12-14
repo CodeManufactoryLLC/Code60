@@ -1,14 +1,16 @@
 import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useEffect, useState } from "react";
-import type { AllProjectTasks, Snapshot } from "../../../bridge/index.js";
+import type { AllProjectTasks, Factory, Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage } from "../../kit.js";
+import { Button as AppButton, errorMessage, PageTitle, PageTitleTextContext } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
-import { FactoryHelp } from "./factory-help.js";
-import { factoryLine, type LineFilter } from "./factory-line.js";
+import { factoryLine } from "./factory-line.js";
+import { linePulls } from "./factory-line-pull.js";
+import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
+import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 
@@ -27,9 +29,9 @@ const FACTORY_VIEW_LABELS: Record<FactoryView, string> = {
 };
 
 /**
- * Factory: the line, every project's specs grouped by stage, with each spec's Actions and New
- * spec, and Help last; then Templates and Schedules. Each project's Factory opens from its
- * project on the Projects page.
+ * Factory: the line, every stage with every project's specs, each spec's Actions, and New spec in
+ * the page's header; then Templates and Schedules, which keep Factory as the title. Each
+ * project's Factory opens from its project on the Projects page.
  */
 export function FactoryPage({
   api,
@@ -42,6 +44,7 @@ export function FactoryPage({
   templates,
   schedules,
   connect,
+  runs,
 }: {
   api: FactoryApi;
   /** The Projects plugin, which the line's Actions and New spec change. */
@@ -61,9 +64,10 @@ export function FactoryPage({
   schedules: ReactNode;
   /** Shown in Line while no database is connected; it needs one. */
   connect?: ReactNode;
+  /** The workflows building and running the line's specs, whose progress the cards show. */
+  runs?: LineRuns | undefined;
 }) {
   const shown = view ?? "line";
-  const [lineFilter, setLineFilter] = useState<LineFilter>("all");
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
@@ -88,10 +92,51 @@ export function FactoryPage({
       live = false;
     };
   }, [listKey]);
-  const line: LineRead =
-    allTasks.state === "ready"
-      ? { state: "ready", groups: factoryLine(allTasks.value, projects, lineFilter) }
-      : allTasks;
+  const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
+  // Building and running specs show their workflow's progress, read while the Line is shown.
+  const running = useLineRuns(runs, shown === "line" && lineHasRuns(groups), epoch);
+  const line: LineRead = groups
+    ? { state: "ready", groups: withRuns(groups, running) }
+    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
+  // The Factories of the projects with queued specs, for Queued's timer and Building's Pull now.
+  const queuedProjects = [
+    ...new Set(
+      groups?.find((group) => group.stage === "factory-queued")?.rows.map((row) => row.projectId),
+    ),
+  ].sort();
+  const factoriesKey = `${listKey}:${queuedProjects.join(",")}`;
+  const [factories, setFactories] = useState<ReadonlyMap<string, Factory>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: factoriesKey names every input of the read.
+  useEffect(() => {
+    if (epoch === undefined || queuedProjects.length === 0) return setFactories(new Map());
+    let live = true;
+    void Promise.all(
+      queuedProjects.map((projectId) =>
+        api.get({ databaseEpoch: epoch, projectId }).then(
+          (factory) => [projectId, factory] as const,
+          () => undefined,
+        ),
+      ),
+    ).then((read) => live && setFactories(new Map(read.filter((entry) => entry !== undefined))));
+    return () => {
+      live = false;
+    };
+  }, [factoriesKey]);
+  const pulls = groups ? linePulls(groups, factories, projects) : [];
+  const asides = {
+    "factory-queued": <QueuedTimer pulls={pulls} />,
+    "factory-building": (
+      <PullNow
+        pulls={pulls}
+        onPull={async (projectId) => {
+          if (epoch === undefined) throw new Error("Connect to a database.");
+          const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
+          // The countdown moves to the next check at once.
+          setFactories((shown) => new Map(shown).set(projectId, factory));
+        }}
+      />
+    ),
+  };
   const welcome = (
     <section className="welcome">
       <p>Open a project to set up its Factory.</p>
@@ -103,23 +148,29 @@ export function FactoryPage({
   // The line needs a database and a project; Templates and Schedules need neither.
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   const panels: Record<FactoryView, ReactNode> = {
-    line: needs ?? (
+    line: needs ? (
       <>
-        <FactoryLineWork
-          api={tasks}
-          specs={specs}
-          projects={projects}
-          databaseEpoch={epoch}
-          all={allTasks.state === "ready" ? allTasks.value : undefined}
-          read={line}
-          filter={lineFilter}
-          onFilter={setLineFilter}
-        />
-        <FactoryHelp />
+        <PageTitle page="factory" />
+        {needs}
       </>
+    ) : (
+      <FactoryLineWork
+        api={tasks}
+        specs={specs}
+        projects={projects}
+        databaseEpoch={epoch}
+        all={allTasks.state === "ready" ? allTasks.value : undefined}
+        read={line}
+        asides={asides}
+      />
     ),
-    templates,
-    schedules,
+    // Templates and Schedules are pages of their own; held here, Factory stays the title.
+    templates: (
+      <PageTitleTextContext.Provider value="Factory">{templates}</PageTitleTextContext.Provider>
+    ),
+    schedules: (
+      <PageTitleTextContext.Provider value="Factory">{schedules}</PageTitleTextContext.Provider>
+    ),
   };
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
@@ -128,7 +179,8 @@ export function FactoryPage({
           selectedIndex={FACTORY_VIEWS.indexOf(shown)}
           onChange={({ selectedIndex }) => onView(FACTORY_VIEWS[selectedIndex] ?? "line")}
         >
-          <TabList aria-label="Factory views">
+          {/* The tabs stay under the page header while the view scrolls. */}
+          <TabList aria-label="Factory views" className="factory-tabs">
             {FACTORY_VIEWS.map((id) => (
               <Tab key={id}>{FACTORY_VIEW_LABELS[id]}</Tab>
             ))}

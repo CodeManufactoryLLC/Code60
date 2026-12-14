@@ -53,13 +53,14 @@ describe("Project Factory rules", () => {
       ([name, capability]) => name.includes("factory") || capability === "factory",
     );
     expect(agentTools).toEqual([]);
-    // The page reaches five methods; none of them approves a spec step or starts a build.
+    // The page reaches six methods; none of them approves a spec step or starts a build.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
       "listAll",
       "setEnabled",
       "saveSettings",
       "queue",
+      "pullNow",
     ]);
   });
 

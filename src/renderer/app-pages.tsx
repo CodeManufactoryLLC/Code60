@@ -53,6 +53,7 @@ import {
   ALL_PROJECTS,
   FactoryPage,
   factoryApi,
+  lineRuns,
   OpenSpecPage,
   openSpecApi,
   ProjectFilter,
@@ -633,6 +634,7 @@ export function AppPages(props: AppPagesProps) {
         api={factoryApi(api)}
         tasks={projectTasksApi(api)}
         specs={taskSpecs(api, openSpec, onDraftWorkflow)}
+        runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
         snapshot={snapshot}
         onOpenProject={() => void openProjectFolder()}
         view={factoryView}

@@ -13,7 +13,7 @@ interface WorkflowStageSegment {
 const IN_PROGRESS_SNAPSHOT_STATUSES = new Set(["running", "pausing", "paused", "needs_input"]);
 const TERMINAL_SNAPSHOT_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
-function isWorkflowInProgress(record: WorkflowRecord): boolean {
+export function isWorkflowInProgress(record: WorkflowRecord): boolean {
   if (record.stopPending) return true;
   const snapshotStatus = record.snapshot?.status;
   if (snapshotStatus) {
@@ -121,9 +121,35 @@ function formatWorkflowTime(iso: string): string {
   });
 }
 
-function WorkflowRow({ record }: { record: WorkflowRecord }) {
+/**
+ * A workflow's progress: a segment per task, colored by its state, the running task pulsing.
+ * Mission Control's Workflows list and the Factory's spec cards both show it.
+ */
+export function WorkflowStagesBar({ record, name }: { record: WorkflowRecord; name: string }) {
   const stages = workflowStages(record);
   const acceptedCount = stages.filter((stage) => stage.status === "accepted").length;
+  return (
+    <div
+      className="mission-control-workflow-stages"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={stages.length}
+      aria-valuenow={acceptedCount}
+      aria-label={`${name}: ${acceptedCount} of ${stages.length} stages completed`}
+    >
+      {stages.map((stage) => (
+        <span
+          key={stage.index}
+          className="mission-control-workflow-stage"
+          data-stage-status={stage.status}
+          title={`${stage.name}: ${STAGE_STATUS_LABELS[stage.status]}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function WorkflowRow({ record }: { record: WorkflowRecord }) {
   const timestamp = record.createdAt;
   const fullTimestamp = Number.isFinite(Date.parse(timestamp))
     ? new Date(timestamp).toLocaleString()
@@ -144,23 +170,7 @@ function WorkflowRow({ record }: { record: WorkflowRecord }) {
           {formatWorkflowTime(timestamp)}
         </time>
       </div>
-      <div
-        className="mission-control-workflow-stages"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={stages.length}
-        aria-valuenow={acceptedCount}
-        aria-label={`${record.name}: ${acceptedCount} of ${stages.length} stages completed`}
-      >
-        {stages.map((stage) => (
-          <span
-            key={stage.index}
-            className="mission-control-workflow-stage"
-            data-stage-status={stage.status}
-            title={`${stage.name}: ${STAGE_STATUS_LABELS[stage.status]}`}
-          />
-        ))}
-      </div>
+      <WorkflowStagesBar record={record} name={record.name} />
     </li>
   );
 }

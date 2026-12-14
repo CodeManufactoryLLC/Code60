@@ -2,9 +2,11 @@ import {
   type ApplicationClient,
   specPlanRunProblems,
   specPlanWorkflow,
+  type WorkflowList,
   type WorkflowSpec,
 } from "../../bridge/index.js";
 import { factoryApi } from "./factory/factory-api.js";
+import type { LineRuns } from "./factory/factory-line-runs.js";
 import { specsApi } from "./specs/specs-api.js";
 import type { SpecWork, SpecWorkflows } from "./specs/specs-page.js";
 import { projectTasksApi } from "./tasks/project-tasks-session.js";
@@ -74,4 +76,20 @@ export function workflowSpecs(
   if (databaseEpoch === undefined) return undefined;
   const specs = specsApi(client);
   return { find: (workflowId) => specs.ofWorkflow({ databaseEpoch, workflowId }), open: openSpec };
+}
+
+/**
+ * How the Factory's line reads the workflows building its specs, in the database of
+ * `databaseEpoch`; undefined without a database.
+ */
+export function lineRuns(
+  client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,
+  databaseEpoch: number | undefined,
+): LineRuns | undefined {
+  if (databaseEpoch === undefined) return undefined;
+  const specs = specsApi(client);
+  return {
+    list: async () => ((await client.workflow({ action: "list" })) as WorkflowList).entries ?? [],
+    specOf: (workflowId) => specs.ofWorkflow({ databaseEpoch, workflowId }),
+  };
 }

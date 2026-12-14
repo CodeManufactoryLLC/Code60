@@ -237,7 +237,30 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       "true",
     );
     await expect(main.getByRole("tab")).toHaveText(["Line", "Templates", "Schedules"]);
-    await expect(main.getByText("No specs yet.", { exact: true })).toBeVisible();
+    // The line lists every stage, with or without specs, and has no stage filter.
+    const stages = main.getByRole("heading", { level: 2 });
+    await expect(stages).toHaveText([
+      "Draft",
+      "Ready",
+      "Queued",
+      "Building",
+      "In review",
+      "Deploying",
+      "Running",
+      "Needs attention",
+      "Done",
+    ]);
+    await expect(main.locator(".factory-line-spec")).toHaveCount(0);
+    await expect(main.getByLabel("Stage")).toHaveCount(0);
+    // The page's title stays Factory on every tab, and New spec sits in its header.
+    const panel = page.locator("#panel-factory");
+    const title = panel.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("Factory");
+    await expect(panel.getByRole("button", { name: "New spec", exact: true })).toBeVisible();
+    for (const name of ["Templates", "Schedules", "Line"]) {
+      await main.getByRole("tab", { name, exact: true }).click();
+      await expect(title).toHaveText("Factory");
+    }
 
     // Projects shows one project at a time, with no All projects choice.
     await projectsTab(page);
@@ -303,10 +326,21 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
 
-    // New spec on the line asks for the project and opens the new spec in the spec editor.
+    // New spec on the line asks for the project and opens the new spec in the spec editor. The
+    // header's New spec and Draft's + open the same dialog.
     main = await openFactoryPage();
-    await main.getByRole("button", { name: "New spec", exact: true }).click();
+    await page
+      .locator("#panel-factory")
+      .getByRole("button", { name: "New spec", exact: true })
+      .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await main
+      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("button", { name: "Add spec", exact: true })
+      .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
     await editor.getByLabel("Name", { exact: true }).fill("Export orders");
     await editor.getByRole("button", { name: "Create spec", exact: true }).click();
@@ -317,16 +351,18 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // The line lists it in Draft with its project, and its Actions are the Projects list's.
     main = await openFactoryPage();
     const draft = main.getByRole("region", { name: "Draft", exact: true });
-    await expect(draft.getByRole("row").filter({ hasText: "Export orders" })).toContainText(
-      "factory-one",
-    );
+    await expect(
+      draft.getByRole("button", { name: "factory-one: Export orders", exact: true }),
+    ).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("factory-line.png"), fullPage: true });
     await taskMenu(page, "Export orders", "Edit");
     const edit = page.getByRole("dialog", { name: "Edit spec", exact: true });
     await edit.getByLabel("Name", { exact: true }).fill("Export all orders");
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await expect(edit).toHaveCount(0);
-    await expect(draft.getByRole("row").filter({ hasText: "Export all orders" })).toHaveCount(1);
+    await expect(draft.getByRole("listitem").filter({ hasText: "Export all orders" })).toHaveCount(
+      1,
+    );
 
     // The project's Factory shows it in Draft too; opening its row shows what it waits for.
     await projectsTab(page);
@@ -350,7 +386,10 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     main = await openFactoryPage();
     await taskMenu(page, "Export all orders", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
-    await expect(main.getByText("No specs yet.", { exact: true })).toBeVisible();
+    await expect(
+      main.getByRole("button", { name: "factory-one: Export all orders", exact: true }),
+    ).toHaveCount(0);
+    await expect(main.locator(".factory-line-spec")).toHaveCount(0);
   } finally {
     await fixture.close();
   }

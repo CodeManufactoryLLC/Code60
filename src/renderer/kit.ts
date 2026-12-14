@@ -2,6 +2,13 @@
  * The shared renderer pieces plugin views may use. `test/boundaries.test.ts`
  * lets `renderer/plugins` reach the rest of the renderer only through this file.
  */
+export {
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeTitle,
+  Edge,
+} from "@carbon/charts-react";
 export { AnchoredMenu } from "./anchored-menu.js";
 export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";
@@ -15,9 +22,10 @@ export { errorMessage } from "./error-message.js";
 export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
-export { Icon } from "./icons.js";
+export { Icon, type IconName } from "./icons.js";
+export { isWorkflowInProgress, WorkflowStagesBar } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";
-export { PageTitle } from "./page-title.js";
+export { PageTitle, PageTitleTextContext } from "./page-title.js";
 export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";

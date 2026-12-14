@@ -18,7 +18,6 @@ export {
   FACTORY_LABEL_BACKOFF_MINUTES,
   FACTORY_LABELS_PER_STEP,
   FACTORY_LIMITS,
-  FACTORY_PROTECTED_PATHS,
   FACTORY_STAGE_LABEL_SET,
   FACTORY_STATUS_IDS,
   FACTORY_STATUSES,
@@ -91,5 +90,14 @@ export const FACTORY_METHODS = {
   queue: pluginMethod(
     (value: unknown): QueueFactoryTask => parseValue(queueSchema, value),
     projectTaskBoardSchema,
+  ),
+  /**
+   * A person lets the Factory pull from its queue at its next check, without waiting out the
+   * minutes between builds. It moves no task itself: the Factory's own loop starts the first
+   * queued task, with every check it makes on any pull (SEC-2.3.2). Returns the project's Factory.
+   */
+  pullNow: pluginMethod(
+    (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
+    factorySchema,
   ),
 } as const;

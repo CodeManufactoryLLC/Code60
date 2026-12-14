@@ -34,7 +34,9 @@ vi.mock("react", async (original) => {
 
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { WorkflowStagesBar } from "../src/renderer/mission-control-workflows.js";
 import { Modal } from "../src/renderer/modal.js";
+import { PageTitle } from "../src/renderer/page-title.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
 import {
   FactoryDetail,
@@ -45,13 +47,21 @@ import {
 } from "../src/renderer/plugins/factory/factory-detail.js";
 import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
 import {
-  FACTORY_SETTING_HELP,
-  FACTORY_STAGES,
-  FactoryHelp,
-} from "../src/renderer/plugins/factory/factory-help.js";
-import { factoryLine, type LineRow } from "../src/renderer/plugins/factory/factory-line.js";
+  factoryLine,
+  type LineGroup,
+  type LineRow,
+} from "../src/renderer/plugins/factory/factory-line.js";
+import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
+import {
+  linePulls,
+  pullable,
+  pullBlocked,
+  queuedTimer,
+} from "../src/renderer/plugins/factory/factory-line-pull.js";
+import { PullNow, QueuedTimer } from "../src/renderer/plugins/factory/factory-line-pull-view.js";
 import {
   FactoryLine,
+  FactoryLineFlow,
   FactoryLineStage,
 } from "../src/renderer/plugins/factory/factory-line-view.js";
 import { FactoryLineWork } from "../src/renderer/plugins/factory/factory-line-work.js";
@@ -132,6 +142,7 @@ function fakeApi(result: Partial<FactoryApi> = {}) {
     setEnabled: vi.fn(async () => on),
     saveSettings: vi.fn(async () => on),
     queue: vi.fn(),
+    pullNow: vi.fn(async () => on),
     tasks: vi.fn(async (): Promise<{ tasks: ProjectTask[] }> => ({ tasks: [] })),
     allTasks: vi.fn(async (): Promise<AllProjectTasks> => ({ boards: [], omitted: 0 })),
     readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
@@ -234,8 +245,8 @@ describe("Factory page", () => {
     expect(button(tree, "New Factory")).toBeUndefined();
     expect(page.api.listAll).not.toHaveBeenCalled();
     expect(page.api.get).not.toHaveBeenCalled();
-    // Help sits below the line.
-    expect(tree.some((node) => node.type === FactoryHelp)).toBe(true);
+    // The page has no Help section.
+    expect(tree.some((node) => node.type === "h2" && text(node) === "Help")).toBe(false);
   });
 });
 
@@ -546,6 +557,19 @@ describe("Factory tabs", () => {
   });
 });
 
+/** Every stage of the line, in line order. */
+const STAGES = [
+  "Draft",
+  "Ready",
+  "Queued",
+  "Building",
+  "In review",
+  "Deploying",
+  "Running",
+  "Needs attention",
+  "Done",
+];
+
 describe("Factory line", () => {
   const spec = (name: string, status: ProjectTask["status"], updatedAt: string) =>
     ({
@@ -581,18 +605,20 @@ describe("Factory line", () => {
     { id: secondId, path: "/code/other", active: false },
   ];
 
-  it("groups every known project's specs by stage in line order, newest first", () => {
+  it("lists every stage in line order, each with its specs from every project, newest first", () => {
     const groups = factoryLine(boards, projects);
-    expect(groups.map((group) => group.name)).toEqual(["Draft", "Building"]);
-    expect(groups[1]?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
+    expect(groups.map((group) => group.name)).toEqual(STAGES);
+    const building = groups.find((group) => group.name === "Building");
+    expect(groups.find((group) => group.name === "Draft")?.rows).toHaveLength(1);
+    // A stage with no specs is still listed.
+    expect(groups.find((group) => group.name === "Done")?.rows).toEqual([]);
+    expect(building?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
       ["Login", "other", "Login-task"],
       ["Inbox", "app", "Inbox-task"],
     ]);
-    expect(factoryLine(boards, projects, "spec").map((group) => group.name)).toEqual(["Draft"]);
-    expect(factoryLine(boards, projects, "done")).toEqual([]);
   });
 
-  it("opens on the line, which the page reads and filters by stage", async () => {
+  it("opens on the line, which the page reads", async () => {
     const page = setup({ allTasks: vi.fn(async () => boards) });
     const tree = await page.load();
     expect(page.api.allTasks).toHaveBeenCalledWith({ databaseEpoch: 3 });
@@ -604,7 +630,6 @@ describe("Factory line", () => {
         databaseEpoch: number;
         all: AllProjectTasks;
         read: { state: string; groups?: { name: string }[] };
-        onFilter(filter: string): void;
       };
     expect(tree.some((node) => node.type === FactoryLineWork)).toBe(true);
     expect(work()).toMatchObject({
@@ -614,12 +639,38 @@ describe("Factory line", () => {
       all: boards,
     });
     expect(work().projects.map((entry) => entry.id)).toEqual([projectId, secondId]);
-    expect(work().read.groups?.map((group) => group.name)).toEqual(["Draft", "Building"]);
-    work().onFilter("factory-building");
-    expect(work().read.groups?.map((group) => group.name)).toEqual(["Building"]);
+    expect(work().read.groups?.map((group) => group.name)).toEqual(STAGES);
     // Any change reads the line again.
     await page.raise();
     expect(page.api.allTasks).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the Factory of each project with queued specs for Queued's timer and Building's Pull now", async () => {
+    const queued: AllProjectTasks = {
+      boards: [
+        { projectId, tasks: [spec("Queued", "factory-queued", "2026-12-02T00:00:00.000Z")] },
+      ],
+      omitted: 0,
+    };
+    const page = setup({ allTasks: vi.fn(async () => queued) });
+    await page.load();
+    await settle();
+    expect(page.api.get).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
+    const asides = page.render().find((node) => node.type === FactoryLineWork)?.props
+      .asides as Record<
+      string,
+      {
+        type: unknown;
+        props: { pulls: { projectId: string }[]; onPull?: (id: string) => Promise<void> };
+      }
+    >;
+    expect(asides["factory-queued"]?.type).toBe(QueuedTimer);
+    expect(asides["factory-building"]?.type).toBe(PullNow);
+    expect(asides["factory-building"]?.props.pulls.map((pull) => pull.projectId)).toEqual([
+      projectId,
+    ]);
+    await asides["factory-building"]?.props.onPull?.(projectId);
+    expect(page.api.pullNow).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
   });
 
   it("says why the line could not be read", async () => {
@@ -632,17 +683,16 @@ describe("Factory line", () => {
     });
   });
 
-  it("renders each stage as a table whose titles open the spec, and says when a stage is empty", () => {
+  it("draws each stage as a card of the flowchart whose titles open the spec, and says when a stage is empty", () => {
     const onOpenSpec = vi.fn();
     const onActions = vi.fn();
     const onNew = vi.fn();
     const groups = factoryLine(boards, projects);
+    const building = groups.find((group) => group.name === "Building") as LineGroup;
     const shown = elements(
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
-          filter: "all",
-          onFilter: vi.fn(),
           onOpenSpec,
           onActions,
           onNew,
@@ -650,60 +700,142 @@ describe("Factory line", () => {
         }),
       ),
     );
+    expect(shown.find((node) => node.type === FactoryLineFlow)?.props.groups).toEqual(groups);
+    harness().unmount();
+    // The flowchart places a card per stage on its grid, in line order.
+    const flow = elements(
+      harness().render(() => FactoryLineFlow({ groups, onOpenSpec, onActions })),
+    );
     expect(
-      shown.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
+      flow.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
     ).toEqual(groups);
-    click(button(shown, "New spec"));
+    expect(
+      flow
+        .filter((node) => node.props.className === "factory-line-place")
+        .map((node) => [
+          node.props["data-stage"],
+          (node.props.style as Record<string, unknown>)["--line-column"],
+        ]),
+    ).toEqual(groups.map((group) => [group.stage, LINE_PLACES[group.stage].column]));
+    harness().unmount();
+    // New spec is the page header's primary action, with the title Factory.
+    const title = shown.find((node) => node.type === PageTitle)?.props;
+    expect(title?.page).toBe("factory");
+    expect(title?.primaryAction).toMatchObject({ label: "New spec", disabled: false });
+    expect(button(shown, "New spec")).toBeUndefined();
+    call((title?.primaryAction as { run?(): void } | undefined)?.run);
     expect(onNew).toHaveBeenCalledOnce();
+    // The line has no stage filter.
+    expect(shown.some((node) => node.props.id === "factory-line-stage")).toBe(false);
     expect(text(shown.find((node) => node.props.className === "factory-line-omitted"))).toBe(
       "2 projects with older specs are not listed. Choose a project on the Projects page to see its specs.",
     );
     harness().unmount();
     const stage = elements(
-      harness().render(() =>
-        FactoryLineStage({ group: groups[1] as never, onOpenSpec, onActions }),
-      ),
+      harness().render(() => FactoryLineStage({ group: building, onOpenSpec, onActions })),
     );
     expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
-    click(button(stage, "Login"));
+    expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
+    // Each spec's title names its project.
+    expect(button(stage, "Login")).toBeUndefined();
+    // Each stage card has an icon of its own.
+    expect(stage.find((node) => node.props.name === LINE_ICONS["factory-building"])).toBeDefined();
+    expect(new Set(Object.values(LINE_ICONS)).size).toBe(Object.keys(LINE_PLACES).length);
+    // A long title is cut short on screen, so hovering shows all of it.
+    expect(button(stage, "other: Login")?.props.title).toBe("other: Login");
+    click(button(stage, "other: Login"));
+    expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
     // Each row's Actions open its menu under the button.
     const actions = stage.filter((node) => node.props["aria-label"] === "Actions for Login");
     expect(actions).toHaveLength(1);
     const bounds = { x: 1, y: 2, width: 3, height: 4 };
     call(actions[0]?.props.onClick, { currentTarget: { getBoundingClientRect: () => bounds } });
-    expect(onActions).toHaveBeenCalledWith(groups[1]?.rows[0], bounds);
+    expect(onActions).toHaveBeenCalledWith(building.rows[0], bounds);
     harness().unmount();
     // Without Actions or New spec the line offers neither.
     const plain = elements(
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups },
-          filter: "all",
-          onFilter: vi.fn(),
           onOpenSpec,
         }),
       ),
     );
-    expect(button(plain, "New spec")).toBeUndefined();
+    expect(plain.find((node) => node.type === PageTitle)?.props.primaryAction).toBeUndefined();
     expect(plain.some((node) => node.props.className === "factory-line-omitted")).toBe(false);
     const plainStage = elements(
-      harness().render(() => FactoryLineStage({ group: groups[1] as never, onOpenSpec })),
+      harness().render(() => FactoryLineStage({ group: building, onOpenSpec })),
     );
     expect(plainStage.some((node) => text(node) === "Actions")).toBe(false);
+    expect(plainStage.some((node) => node.props["aria-label"] === "Add spec")).toBe(false);
+    harness().unmount();
+    // A building spec whose workflow was read shows its progress, as Mission Control does.
+    const building0 = building.rows[0];
+    if (!building0) throw new Error("Building has a spec.");
+    const run = { id: "wf", name: "Login" } as unknown as NonNullable<LineRow["run"]>;
+    const progress = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { ...building, rows: [{ ...building0, run }] },
+          onOpenSpec,
+        }),
+      ),
+    );
+    const bar = progress.find((node) => node.type === WorkflowStagesBar);
+    expect(bar?.props).toEqual({ record: run, name: "other: Login" });
+    expect(plainStage.some((node) => node.type === WorkflowStagesBar)).toBe(false);
+    harness().unmount();
+    // Draft's + button opens New spec, and is off while New spec is.
+    const draftStage = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "spec", name: "Draft", rows: [] },
+          onOpenSpec,
+          onNew,
+        }),
+      ),
+    );
+    const add = draftStage.find((node) => node.props["aria-label"] === "Add spec");
+    expect(add?.props.title).toBe("Add spec");
+    onNew.mockClear();
+    call(add?.props.onClick);
+    expect(onNew).toHaveBeenCalledOnce();
+    harness().unmount();
+    const offStage = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "spec", name: "Draft", rows: [] },
+          onOpenSpec,
+          onNew,
+          newDisabled: true,
+        }),
+      ),
+    );
+    expect(offStage.find((node) => node.props["aria-label"] === "Add spec")?.props.disabled).toBe(
+      true,
+    );
     harness().unmount();
     const empty = elements(
       harness().render(() =>
         FactoryLine({
           read: { state: "ready", groups: [] },
-          filter: "done",
-          onFilter: vi.fn(),
           onOpenSpec,
           omitted: 1,
         }),
       ),
     );
-    expect(empty.some((node) => text(node) === "No specs in Done.")).toBe(true);
+    expect(empty.some((node) => text(node).startsWith("No specs"))).toBe(false);
+    harness().unmount();
+    // An empty stage shows only its heading.
+    const none = elements(
+      harness().render(() =>
+        FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
+      ),
+    );
+    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done"]);
+    expect(none.some((node) => text(node) === "No specs.")).toBe(false);
+    expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
       /^1 project with older specs is not listed\./,
     );
@@ -768,8 +900,6 @@ describe("Actions and New spec on the line", () => {
             databaseEpoch,
             all: read,
             read: { state: "ready", groups: read ? factoryLine(read, projects) : [] },
-            filter: "all",
-            onFilter: vi.fn(),
           }),
         ),
       );
@@ -1526,6 +1656,164 @@ describe("Factory settings dialog", () => {
   });
 });
 
+describe("Factory line pulls", () => {
+  const started = "2026-12-13T10:00:00.000Z";
+  const at = Date.parse(started);
+  const other = { id: secondId, path: "/code/api", active: true };
+  const queuedRow = (projectId: string, title: string, position: number): LineRow => ({
+    projectId,
+    project: projectId === secondId ? "api" : "app",
+    specId: projectId,
+    title,
+    updatedAt: started,
+    task: { position } as ProjectTask,
+  });
+  const groups = (rows: LineRow[]) => [
+    { stage: "factory-queued" as const, name: "Queued", rows },
+    { stage: "factory-building" as const, name: "Building", rows: [] },
+  ];
+  const building = { taskId: projectId, specId: secondId, building: true };
+
+  it("counts down to the soonest pull, or waits while every Factory builds", () => {
+    const rows = [queuedRow(projectId, "Later", 2), queuedRow(projectId, "First", 1)];
+    const waiting = { ...on, lastStartedAt: started, checkedAt: started };
+    const pulls = linePulls(groups(rows), new Map([[projectId, waiting]]), [project, other]);
+    // First in line comes first; a project with nothing queued has no pull.
+    expect(pulls.map((pull) => pull.queued.map((row) => row.title))).toEqual([["First", "Later"]]);
+    expect(queuedTimer(pulls, at + 60_000)).toEqual({
+      text: "14:00",
+      label: "Next pull in 14:00",
+    });
+    const busy = linePulls(groups(rows), new Map([[projectId, { ...on, items: [building] }]]), [
+      project,
+    ]);
+    expect(queuedTimer(busy, at)).toEqual({
+      text: "Waiting",
+      label: "The next pull waits for a building spec",
+    });
+    // Off or closed, it says why nothing is coming.
+    const offPulls = linePulls(groups(rows), new Map([[projectId, off]]), [project]);
+    expect(queuedTimer(offPulls, at)).toEqual({
+      text: "Off",
+      label: "Turn on the project's Factory in its settings to pull",
+    });
+    const closed = linePulls(groups(rows), new Map([[projectId, on]]), [
+      { ...project, active: false },
+    ]);
+    expect(queuedTimer(closed, at)).toEqual({
+      text: "Closed",
+      label: "Open the project for its Factory to pull",
+    });
+    // A Factory still building comes before one that is off.
+    const mixed = linePulls(
+      groups([...rows, queuedRow(secondId, "Other", 1)]),
+      new Map([
+        [projectId, { ...on, items: [building] }],
+        [secondId, off],
+      ]),
+      [project, other],
+    );
+    expect(queuedTimer(mixed, at)?.text).toBe("Waiting");
+    // Nothing until the Factories are read.
+    expect(queuedTimer(linePulls(groups(rows), new Map(), [project]), at)).toBeUndefined();
+    // Pull now says why it can start nothing.
+    expect(pullBlocked([])).toBe("Nothing is queued");
+    expect(pullBlocked(busy)).toBe("A spec is building");
+    expect(pullBlocked(closed)).toBe("Open the project to pull");
+    expect(pullBlocked(offPulls)).toBe("Turn on the project's Factory to pull");
+    // Two projects: the sooner one counts.
+    const both = linePulls(
+      groups([...rows, queuedRow(secondId, "Other", 1)]),
+      new Map([
+        [projectId, waiting],
+        [secondId, { ...on, checkedAt: started }],
+      ]),
+      [project, other],
+    );
+    expect(queuedTimer(both, at + 10_000)?.text).toBe("0:20");
+    expect(pullable(both).map((pull) => pull.projectId)).toEqual([projectId, secondId]);
+    expect(pullBlocked(both)).toBeUndefined();
+    // A Pull now waiting for its check pulls at that check.
+    const asked = factoryNextPull({ ...waiting, pullAsked: true }, true);
+    expect(asked).toEqual({ kind: "waiting", from: 0, checkedAt: at });
+  });
+
+  it("shows Queued's timer at the card's upper right, and nothing while no pull is coming", () => {
+    const pulls = linePulls(
+      groups([queuedRow(projectId, "First", 1)]),
+      new Map([[projectId, { ...on, lastStartedAt: started, checkedAt: started }]]),
+      [project],
+    );
+    const tree = elements(harness().render(() => QueuedTimer({ pulls, now: at + 60_000 })));
+    expect(tree[0]?.props).toMatchObject({
+      role: "timer",
+      "aria-live": "off",
+      "aria-label": "Next pull in 14:00",
+      className: "factory-line-timer",
+    });
+    expect(text(tree[0])).toBe("14:00");
+    harness().unmount();
+    expect(elements(harness().render(() => QueuedTimer({ pulls: [], now: at })))).toEqual([]);
+  });
+
+  it("pulls now only after a confirmation, and is off while nothing queued can start", async () => {
+    const rows = [queuedRow(projectId, "First", 1)];
+    const ready = linePulls(groups(rows), new Map([[projectId, on]]), [project]);
+    const onPull = vi.fn(async () => {});
+    let tree: Node[] = [];
+    const render = (pulls = ready) => {
+      tree = elements(harness().render(() => PullNow({ pulls, onPull })));
+      return tree;
+    };
+    render();
+    const pull = tree.find((node) => node.props["aria-label"] === "Pull now");
+    expect(pull?.props).toMatchObject({ disabled: false, title: "Pull now" });
+    click(pull);
+    render();
+    expect(onPull).not.toHaveBeenCalled();
+    const dialog = tree.find((node) => node.type === Modal);
+    expect(dialog?.props.title).toBe("Pull now?");
+    expect(text(tree.find((node) => node.type === "li"))).toBe("app: First");
+    click(button(footer(tree), "Pull now"));
+    await settle();
+    render();
+    expect(onPull).toHaveBeenCalledWith(projectId);
+    expect(tree.find((node) => node.type === Modal)).toBeUndefined();
+    // Nothing queued, or a Factory already building: the button is off.
+    harness().unmount();
+    expect(render([]).find((node) => node.props["aria-label"] === "Pull now")?.props).toMatchObject(
+      { disabled: true, title: "Nothing is queued" },
+    );
+    harness().unmount();
+    const busy = linePulls(groups(rows), new Map([[projectId, { ...on, items: [building] }]]), [
+      project,
+    ]);
+    expect(
+      render(busy).find((node) => node.props["aria-label"] === "Pull now")?.props.disabled,
+    ).toBe(true);
+  });
+
+  it("keeps the dialog open and says why when a pull fails", async () => {
+    const ready = linePulls(
+      groups([queuedRow(projectId, "First", 1)]),
+      new Map([[projectId, on]]),
+      [project],
+    );
+    const onPull = vi.fn(async () => {
+      throw new Error("This project's queue is empty.");
+    });
+    let tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    click(tree.find((node) => node.props["aria-label"] === "Pull now"));
+    tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    click(button(footer(tree), "Pull now"));
+    await settle();
+    tree = elements(harness().render(() => PullNow({ pulls: ready, onPull })));
+    expect(tree.find((node) => node.type === ErrorNotice)?.props.message).toBe(
+      "Could not pull from the queue. This project's queue is empty.",
+    );
+  });
+});
+
 describe("Factory next pull", () => {
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
@@ -1768,48 +2056,5 @@ describe("New Factory wizard", () => {
     );
     const busy = render({ busy: true });
     expect(button(footer(busy), "Next")?.props.disabled).toBe(true);
-  });
-});
-
-describe("Factory help", () => {
-  const groups = ["build", "review", "merge"] as const;
-
-  it("keeps every explanation in one Help section", () => {
-    const tree = elements(FactoryHelp());
-    expect(tree.find((node) => node.type === "h2")?.props.children).toBe("Help");
-    expect(tree.filter((node) => node.props.title).map((node) => node.props.title)).toEqual([
-      "Spec stages",
-      "Needs attention",
-      "Build settings",
-      "Review settings",
-      "Merge settings",
-      "Spec statuses",
-      "Branches and clean-up",
-    ]);
-    const items = tree.filter((node) => node.type === "li").map(text);
-    expect(items).toEqual(FACTORY_STAGES);
-    expect(tree.filter((node) => node.type === "dt").map(text)).toEqual(
-      groups.flatMap((group) => FACTORY_SETTING_HELP[group].map((entry) => entry.label)),
-    );
-    const all = tree.map(text).join(" ");
-    expect(all).toContain("Queued, Building, In review, Deploying and Needs attention.");
-    // Only a person queues a task, and Back to Ready stops the work on it.
-    expect(all).toContain("A person puts a Ready spec in Queued with Add To Factory Queue.");
-    expect(all).toContain("Back to Ready takes a spec out of the queue");
-    expect(all).toContain(".github, CODEOWNERS, SECURITY.md or CONSTITUTION.md");
-  });
-
-  it("keeps sentences and paragraphs short, without semicolons or dashes", () => {
-    const tree = elements(FactoryHelp());
-    const paragraphs = tree
-      .filter((node) => node.type === "li" || node.type === "dd" || node.type === "p")
-      .map(text);
-    for (const paragraph of paragraphs) {
-      expect(paragraph).not.toMatch(/;|\u2014|--/);
-      const sentences = paragraph.split(/(?<=\.)\s+(?=[A-Z"])/);
-      expect(sentences.length, paragraph).toBeLessThanOrEqual(3);
-      for (const sentence of sentences)
-        expect(sentence.split(/\s+/).length, sentence).toBeLessThanOrEqual(25);
-    }
   });
 });

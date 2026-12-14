@@ -5,8 +5,8 @@ import type { PluginProject } from "../projects.js";
 import { queuedTasks } from "../tasks/project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "../tasks/project-tasks-session.js";
 import { type TaskSpecs, useSpecActions } from "../tasks/spec-actions.js";
-import type { LineFilter, LineRow } from "./factory-line.js";
-import { FactoryLine, type LineRead } from "./factory-line-view.js";
+import type { LineRow } from "./factory-line.js";
+import { FactoryLine, type LineAsides, type LineRead } from "./factory-line-view.js";
 
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
@@ -20,8 +20,7 @@ export function FactoryLineWork({
   databaseEpoch,
   all,
   read,
-  filter,
-  onFilter,
+  asides,
 }: {
   api: ProjectTasksApi;
   specs: TaskSpecs;
@@ -30,8 +29,8 @@ export function FactoryLineWork({
   /** Every project's specs as last read; an action starts from its project's board. */
   all: AllProjectTasks | undefined;
   read: LineRead;
-  filter: LineFilter;
-  onFilter(filter: LineFilter): void;
+  /** What each stage shows at its card's upper right. */
+  asides?: LineAsides | undefined;
 }) {
   const [, render] = useReducer((count: number) => count + 1, 0);
   const session = useMemo(() => new ProjectTasksSession(api, render), [api]);
@@ -56,13 +55,12 @@ export function FactoryLineWork({
       {session.error && !work.editing && <ErrorNotice message={session.error} />}
       <FactoryLine
         read={read}
-        filter={filter}
-        onFilter={onFilter}
         onOpenSpec={(project, specId) => specs.open?.({ project, specId })}
         onActions={(row, bounds) => setMenu({ row, bounds })}
         onNew={() => first && work.openEditor(first)}
         newDisabled={session.busy || !first}
         omitted={all?.omitted ?? 0}
+        asides={asides}
       />
       {menu && menuAt && (
         <AnchoredMenu

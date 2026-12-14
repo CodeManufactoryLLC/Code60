@@ -288,59 +288,6 @@
       margin-inline-start: auto;
     }
 
-    .mission-control-workflow-stages {
-      display: flex;
-      align-items: stretch;
-      gap: 2px;
-      inline-size: 100%;
-      block-size: 0.375rem;
-    }
-
-    .mission-control-workflow-stage {
-      flex: 1 1 0;
-      min-inline-size: 4px;
-      border-radius: 1px;
-      background: var(--cds-layer-accent-01, #e0e0e0);
-
-      &[data-stage-status='accepted'] {
-        background: var(--cds-support-success, #24a148);
-      }
-
-      &[data-stage-status='active'] {
-        background: var(--cds-interactive, #0f62fe);
-        animation: mc-workflow-stage-pulse 1.4s ease-in-out infinite;
-      }
-
-      &[data-stage-status='paused'] {
-        background: var(--cds-support-warning, #f1c21b);
-      }
-
-      &[data-stage-status='failed'] {
-        background: var(--cds-support-error, #da1e28);
-      }
-
-      &[data-stage-status='cancelled'] {
-        background: var(--cds-text-disabled, #8d8d8d);
-      }
-    }
-
-    @keyframes mc-workflow-stage-pulse {
-      0%,
-      100% {
-        opacity: 1;
-      }
-
-      50% {
-        opacity: 0.45;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .mission-control-workflow-stage[data-stage-status='active'] {
-        animation: none;
-      }
-    }
-
     .mission-control-events-pane {
       display: flex;
       flex-direction: column;
@@ -1443,6 +1390,63 @@
       --mc-series-acp-payloads: #ee5396;
       --mc-series-turns-started: #009d9a;
       --mc-series-turns-ended: #f1c21b;
+    }
+  }
+}
+
+// A workflow's progress bar, shown on Mission Control's Workflows list and on the Factory's spec
+// cards, so it is not tied to Mission Control's page.
+@layer carbon-app {
+  .mission-control-workflow-stages {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    inline-size: 100%;
+    block-size: 0.375rem;
+  }
+
+  .mission-control-workflow-stage {
+    flex: 1 1 0;
+    min-inline-size: 4px;
+    border-radius: 1px;
+    background: var(--cds-layer-accent-01, #e0e0e0);
+
+    &[data-stage-status='accepted'] {
+      background: var(--cds-support-success, #24a148);
+    }
+
+    &[data-stage-status='active'] {
+      background: var(--cds-interactive, #0f62fe);
+      animation: mc-workflow-stage-pulse 1.4s ease-in-out infinite;
+    }
+
+    &[data-stage-status='paused'] {
+      background: var(--cds-support-warning, #f1c21b);
+    }
+
+    &[data-stage-status='failed'] {
+      background: var(--cds-support-error, #da1e28);
+    }
+
+    &[data-stage-status='cancelled'] {
+      background: var(--cds-text-disabled, #8d8d8d);
+    }
+  }
+
+  @keyframes mc-workflow-stage-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mission-control-workflow-stage[data-stage-status='active'] {
+      animation: none;
     }
   }
 }

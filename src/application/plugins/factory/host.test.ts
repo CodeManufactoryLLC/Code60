@@ -606,6 +606,80 @@ describe("Factory tick", () => {
     expect(started).toHaveLength(2);
   });
 
+  it("pulls at once when a person asks, skipping only the wait between starts (SEC-2.3.2)", async () => {
+    const context = await building({ everyMinutes: 30 });
+    const { plugins, started, queue, tick, finish, wait } = context;
+    const pullNow = () => plugins.invoke("factory", "pullNow", identity);
+    // Nothing is queued yet.
+    await tick();
+    await expect(pullNow()).rejects.toThrow("This project's queue is empty.");
+    await queue("Inbox alerts");
+    await queue("Desktop alerts");
+    await tick();
+    expect(started).toHaveLength(1);
+    // One build at a time: a pull now never starts a second.
+    await expect(pullNow()).rejects.toThrow("This project's Factory is already building a spec.");
+    finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    wait(1);
+    await tick();
+    expect(started).toHaveLength(1);
+    // Asked, the Factory moves nothing itself; its next check pulls, 29 minutes early.
+    const asked = await pullNow();
+    expect(asked.pullAsked).toBe(true);
+    expect(started).toHaveLength(1);
+    await tick();
+    expect(started).toHaveLength(2);
+    expect((await context.factory()).pullAsked).toBeUndefined();
+    // The request counted once; the wait applies again after this build.
+    finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    await queue("Weekly digest");
+    await tick();
+    expect(started).toHaveLength(2);
+  });
+
+  it("refuses a pull now while the Factory is off or its project is closed", async () => {
+    const { plugins, queue, tick, factory } = await building({ everyMinutes: 30 });
+    const pullNow = () => plugins.invoke("factory", "pullNow", identity);
+    await tick(["/elsewhere"]);
+    await queue("Inbox alerts");
+    await expect(pullNow()).rejects.toThrow(
+      "Open this project for its Factory to pull from its queue.",
+    );
+    await plugins.invoke("factory", "setEnabled", {
+      ...identity,
+      enabled: false,
+      revision: (await factory()).revision,
+    });
+    await expect(pullNow()).rejects.toThrow(
+      "Turn this project's Factory on before it pulls from its queue.",
+    );
+  });
+
+  it("forgets a pull now when a person turns the Factory off", async () => {
+    const { plugins, queue, tick, factory, started, finish, wait } = await building({
+      everyMinutes: 30,
+    });
+    await queue("Inbox alerts");
+    await tick();
+    finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    await queue("Desktop alerts");
+    await plugins.invoke("factory", "pullNow", identity);
+    const switchTo = async (enabled: boolean) =>
+      plugins.invoke("factory", "setEnabled", {
+        ...identity,
+        enabled,
+        revision: (await factory()).revision,
+      });
+    await switchTo(false);
+    await switchTo(true);
+    wait(1);
+    await tick();
+    expect(started).toHaveLength(1);
+  });
+
   it("starts nothing for a spec that changed after approval (SEC-2.3.2)", async () => {
     const context = await building();
     const { store, started, queue, tick, tool, statusOf, item } = context;

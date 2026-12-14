@@ -51,10 +51,12 @@ const menuButton = (page: Page) => page.locator("#navigation-menu-button");
 const factoryPage = (page: Page) => page.getByRole("main", { name: "Factory", exact: true });
 const stage = (page: Page, name: string) =>
   factoryPage(page).getByRole("region", { name, exact: true });
+/** A spec on the line, whose title names its project. */
+const specTitle = (title: string) => `${PROJECT}: ${title}`;
 const specRow = (region: Locator, title: string) =>
   region
-    .getByRole("row")
-    .filter({ has: region.page().getByRole("button", { name: title, exact: true }) });
+    .getByRole("listitem")
+    .filter({ has: region.page().getByRole("button", { name: specTitle(title), exact: true }) });
 
 /** Opens a start page and checks the navigation is closed, as a person finds it. */
 async function startOn(page: Page, start: (typeof STARTS)[number]) {
@@ -92,7 +94,10 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
   await openProject(page, fixture.directory, PROJECT);
   for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO]) {
     await openFactoryTab(page, "Line");
-    await factoryPage(page).getByRole("button", { name: "New spec", exact: true }).click();
+    await page
+      .locator("#panel-factory")
+      .getByRole("button", { name: "New spec", exact: true })
+      .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill(title);
     await editor.getByRole("button", { name: "Create spec", exact: true }).click();
@@ -236,7 +241,10 @@ test.describe("Factory acceptance: four questions", () => {
       await openFactoryTab(page, "Line");
       const fromLine = new Clicks();
       await fromLine.click(
-        stage(page, "Needs attention").getByRole("button", { name: STOPPED, exact: true }),
+        stage(page, "Needs attention").getByRole("button", {
+          name: specTitle(STOPPED),
+          exact: true,
+        }),
       );
       await activity();
       expect(fromLine.count).toBe(1);
@@ -248,7 +256,10 @@ test.describe("Factory acceptance: four questions", () => {
           const sidebar = new Clicks();
           await sidebarRow(page, sidebar, "Factory");
           await sidebar.click(
-            stage(page, "Needs attention").getByRole("button", { name: STOPPED, exact: true }),
+            stage(page, "Needs attention").getByRole("button", {
+              name: specTitle(STOPPED),
+              exact: true,
+            }),
           );
           await activity();
           expect(sidebar.count).toBe(3);
@@ -283,11 +294,10 @@ test.describe("Factory acceptance: four questions", () => {
           const clicks = new Clicks();
           await sidebarRow(page, clicks, "Factory");
           const done = stage(page, "Done");
-          // Newest first, each with when it last changed. The stage lists every done spec; it has
-          // no "this week" cut, so the dates answer the question.
-          await expect(done.getByRole("row").locator(".factory-line-open")).toHaveText([
-            LANDED,
-            LANDED_LONG_AGO,
+          // Newest first. The stage lists every done spec; it has no "this week" cut.
+          await expect(done.getByRole("listitem").locator(".factory-line-open")).toHaveText([
+            specTitle(LANDED),
+            specTitle(LANDED_LONG_AGO),
           ]);
           await expect(specRow(done, LANDED)).toContainText(PROJECT);
           expect(clicks.count).toBe(2);
