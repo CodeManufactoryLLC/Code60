@@ -204,6 +204,27 @@ export const parseGithubProjectsRequest = (value: unknown): GithubProjectsReques
   projectsRequest.parse(value);
 
 const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Names one issue of an open project's repository by number, the project by its opaque identity
+ * (SEC-4.5.8). The browser never sends a path, URL, owner or repository name.
+ */
+const issueRequest = overviewRequest.extend({ number: itemNumber });
+export type GithubIssueRequest = z.infer<typeof issueRequest>;
+export const parseGithubIssueRequest = (value: unknown): GithubIssueRequest =>
+  issueRequest.parse(value);
+
+/**
+ * One issue's title and body, as Make spec seeds a spec from it. Both are written by GitHub users:
+ * untrusted data. The body holds at most `GITHUB_LIMITS.body` characters.
+ */
+export interface GithubIssueText {
+  number: number;
+  title: string;
+  body: string;
+  bodyTruncated: boolean;
+}
+
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /**
  * The only changes Code60 makes on GitHub (SEC-4.5.4). Each names its item by number in the

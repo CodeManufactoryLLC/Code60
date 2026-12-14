@@ -4,6 +4,7 @@ import {
   type FactoryItem,
   NEW_PROJECT_TASK_STATUS,
   type ProjectTask,
+  type ProjectTaskIssue,
   type ProjectTaskStatus,
   QUEUE_STATUS,
   SPEC_LIMITS,
@@ -53,6 +54,8 @@ export interface NewPair {
   /** The new spec's intent; the name when empty. */
   intent: string;
   tags?: readonly string[];
+  /** The GitHub issue Make spec made it from. */
+  issue?: ProjectTaskIssue | undefined;
 }
 
 /**
@@ -77,7 +80,7 @@ export class TaskSpecPairs {
     const id = randomUUID();
     tasks.createProjectTask(
       project,
-      { id, specId: spec.id, name: title, tags: fields.tags ?? [] },
+      { id, specId: spec.id, name: title, tags: fields.tags ?? [], issue: fields.issue },
       at,
     );
     try {

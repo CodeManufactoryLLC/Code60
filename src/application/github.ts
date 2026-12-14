@@ -12,6 +12,7 @@ import {
   type GithubFactoryMergeResult,
   type GithubFactoryPull,
   type GithubFactoryPullState,
+  type GithubIssueText,
   type GithubMergedPullRequest,
   type GithubOverview,
   type GithubProblem,
@@ -716,6 +717,27 @@ export class GithubService {
     for (let start = 0; start < projects.length; start += PROJECT_BATCH)
       found.push(...(await Promise.all(projects.slice(start, start + PROJECT_BATCH).map(read))));
     return found;
+  }
+
+  /**
+   * One issue's title and body for Make spec on the Projects page: one fixed REST read, its body
+   * cut to `GITHUB_LIMITS.body` characters. Failures carry fixed messages only.
+   */
+  async issue(
+    directory: string | null,
+    number: number,
+    signal?: AbortSignal,
+  ): Promise<GithubIssueText> {
+    const { token, repository } = await this.target(directory, signal);
+    const issue = await this.call(token, () =>
+      this.client.issue(token, repository, number, signal),
+    );
+    return {
+      number: issue.number,
+      title: issue.title,
+      body: issue.body,
+      bodyTruncated: issue.bodyTruncated,
+    };
   }
 
   /** The token and the project's github.com repository, or a fixed error saying what is missing. */

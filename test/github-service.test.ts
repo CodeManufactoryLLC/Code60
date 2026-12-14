@@ -9,6 +9,7 @@ import {
   githubWriteTitle,
   takeGithubEnvironmentToken,
 } from "../src/application/github.js";
+import { GITHUB_LIMITS } from "../src/bridge/index.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
   fakeGithub,
@@ -621,6 +622,44 @@ describe("GithubService reads across projects (SEC-4.5.15)", () => {
     expect(projects.map(({ state }) => state)).toEqual(["not-connected", "not-connected"]);
     expect(github.requests).toEqual([]);
     expect(read).toEqual([]);
+  });
+});
+
+describe("GithubService issue text for Make spec", () => {
+  it("reads one issue's title and body with one GET, its body cut to the limit", async () => {
+    const { service, github } = fixture();
+    await service.connection({ action: "connect", token: TOKEN });
+    github.requests.length = 0;
+    expect(await service.issue("/repo", 5)).toEqual({
+      number: 5,
+      title: "Issue 5",
+      body: "Issue body",
+      bodyTruncated: false,
+    });
+    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /repos/acme/widgets/issues/5",
+    ]);
+    github.state.routes["/repos/acme/widgets/issues/6"] = () =>
+      json(issueFixture(6, { body: "x".repeat(GITHUB_LIMITS.body + 5) }));
+    const long = await service.issue("/repo", 6);
+    expect(long.body).toHaveLength(GITHUB_LIMITS.body);
+    expect(long.bodyTruncated).toBe(true);
+    github.state.routes["/repos/acme/widgets/issues/7"] = () =>
+      json(issueFixture(7, { body: null }));
+    expect(await service.issue("/repo", 7)).toMatchObject({ body: "", bodyTruncated: false });
+    expect(JSON.stringify(long)).not.toContain(TOKEN);
+  });
+
+  it("fails with fixed messages, never GitHub's own words", async () => {
+    const { service, origin } = fixture();
+    await expect(service.issue("/repo", 5)).rejects.toThrow("GitHub is not connected");
+    await service.connection({ action: "connect", token: TOKEN });
+    await expect(service.issue(null, 5)).rejects.toThrow("Open a Git project");
+    await expect(service.issue("/repo", 99)).rejects.toThrow(
+      "GitHub could not find this, or the token cannot read it.",
+    );
+    origin.url = "https://example.com/acme/widgets.git";
+    await expect(service.issue("/repo", 5)).rejects.toThrow("not a github.com repository");
   });
 });
 

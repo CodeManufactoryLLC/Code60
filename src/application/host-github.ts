@@ -7,6 +7,8 @@ import type {
   GithubFactoryMergeResult,
   GithubFactoryPull,
   GithubFactoryPullState,
+  GithubIssueRequest,
+  GithubIssueText,
   GithubOverview,
   GithubOverviewRequest,
   GithubProjectOverview,
@@ -117,6 +119,23 @@ export class HostGithub {
     // Closed or replaced during the read: the result no longer belongs to an open project.
     this.ports.projects.assertCurrent(owner);
     return overview;
+  }
+
+  /**
+   * One issue's title and body, for Make spec on the Projects page: a read of the open project the
+   * request names by opaque identity, never by a path (SEC-4.5.8). A project that is not open is
+   * refused, as is a result read while it closed.
+   */
+  async githubIssue(request: GithubIssueRequest): Promise<GithubIssueText> {
+    const owner = this.ports.projects.byId(request.projectId);
+    const directory = owner.state.workspace?.dir;
+    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    const issue = await this.ports.projects.run(owner, () =>
+      this.ports.githubService.issue(directory, request.number),
+    );
+    this.ports.projects.assertCurrent(owner);
+    return issue;
   }
 
   /**

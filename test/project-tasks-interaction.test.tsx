@@ -31,6 +31,7 @@ import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js"
 import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import { ProjectChats } from "../src/renderer/plugins/tasks/project-chats.js";
 import {
+  type IssueSpecs,
   type ProjectGithubApi,
   ProjectIssues,
   ProjectPullRequests,
@@ -601,6 +602,12 @@ describe("one project at a time", () => {
         databaseEpoch: 1,
         projects: projectIds.map((projectId) => ({ projectId, state: "not-connected" })),
       })),
+      issue: vi.fn(async ({ number }: { number: number }) => ({
+        number,
+        title: `Issue ${number}`,
+        body: "The login page loops.",
+        bodyTruncated: false,
+      })),
     };
     const chatList = vi.fn((projectId: string) =>
       projectId === app ? [{ id: "chat-1", title: "Chat 1" }] : undefined,
@@ -802,6 +809,80 @@ describe("one project at a time", () => {
     expect(page.github.read).toHaveBeenCalledTimes(3);
     await page.choose("Pull requests");
     expect(page.github.read).toHaveBeenCalledTimes(4);
+  });
+
+  it("makes a spec from an issue and opens it, then offers Open spec for that issue", async () => {
+    const page = setup({ github: true });
+    const linked = task({
+      id: uuid(3),
+      specId: uuid(103),
+      name: "Fix login",
+      issue: { number: 5 },
+    });
+    page.client.saveProjectTask.mockResolvedValue({ tasks: [theirs, linked] });
+    await page.load();
+    await page.choose("Issues");
+    const issue = {
+      number: 5,
+      title: "Fix login",
+      author: "bo",
+      labels: [],
+      comments: 0,
+      updatedAt: "2026-12-10T10:00:00.000Z",
+    };
+    const specs = () => page.find(ProjectIssues).specs as IssueSpecs;
+    expect(specs()).toMatchObject({ loaded: true, busy: false });
+    expect(specs().of(5)).toBeUndefined();
+    specs().make(issue);
+    await page.load();
+    // The first project is open, so the body is read from GitHub by its stored ID (SEC-4.5.8).
+    expect(page.github.issue).toHaveBeenCalledExactlyOnceWith({
+      projectId: api,
+      databaseEpoch: 1,
+      number: 5,
+    });
+    expect(page.client.saveProjectTask).toHaveBeenCalledExactlyOnceWith({
+      projectId: api,
+      databaseEpoch: 1,
+      name: "Fix login",
+      description: "The login page loops.",
+      tags: [],
+      issue: { number: 5 },
+    });
+    expect(page.open).toHaveBeenCalledExactlyOnceWith({ project: api, specId: linked.specId });
+    expect(specs().of(5)).toEqual(linked);
+    specs().open?.(linked);
+    expect(page.open).toHaveBeenCalledTimes(2);
+
+    // A project that is not open is not read: its spec takes the title alone.
+    call(page.picker(), "onChoose", uuid(12));
+    await page.load();
+    specs().make(issue);
+    await page.load();
+    expect(page.github.issue).toHaveBeenCalledTimes(1);
+    expect(page.client.saveProjectTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ projectId: uuid(12), description: "", issue: { number: 5 } }),
+    );
+  });
+
+  it("names why a spec could not be made from an issue on the Issues tab", async () => {
+    const page = setup({ github: true });
+    page.client.saveProjectTask.mockRejectedValue(new Error("Issue #5 already has a spec"));
+    await page.load();
+    await page.choose("Issues");
+    (page.find(ProjectIssues).specs as IssueSpecs).make({
+      number: 5,
+      title: "Fix login",
+      author: null,
+      labels: [],
+      comments: 0,
+      updatedAt: "2026-12-10T10:00:00.000Z",
+    });
+    await page.load();
+    expect(page.find(ErrorNotice)).toMatchObject({
+      message: "Could not create the spec. Issue #5 already has a spec.",
+    });
+    expect(page.open).not.toHaveBeenCalled();
   });
 
   it("holds the project's Factory on Settings, only while the page is shown", async () => {
