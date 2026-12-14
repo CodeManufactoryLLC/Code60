@@ -43,10 +43,7 @@ import {
 } from "./project-tasks-model.js";
 import { type ProjectTasksApi, ProjectTasksSession } from "./project-tasks-session.js";
 
-/**
- * What the list asks of the Specs and Factory plugins. Each member is absent while
- * the plugin behind it is off.
- */
+/** What the list asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
   /** Shows the spec on the Specs page, in its project named by stored ID. */
   open?(spec: { project: string; specId: string }): void;

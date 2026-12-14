@@ -2,12 +2,7 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import {
-  loadedProjects,
-  recentProjects,
-  specPlanRunProblems,
-  specPlanWorkflow,
-} from "../bridge/index.js";
+import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppsPage } from "./apps-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
@@ -64,6 +59,7 @@ import {
   SpecsPage,
   specsApi,
   specWork,
+  taskSpecs,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
@@ -198,6 +194,11 @@ export function AppPages(props: AppPagesProps) {
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
   const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
+  // Opens a spec on the Specs page, from any page that names one.
+  const openSpec = (project: string, specId: string) => {
+    setSpecFocus({ project, specId });
+    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+  };
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
@@ -652,14 +653,7 @@ export function AppPages(props: AppPagesProps) {
           onOpenProject={() => void openProjectFolder()}
           active={!splash && tabs.active === "factory"}
           onOpenWorkflow={onOpenWorkflow}
-          onOpenSpec={
-            snapshot.plugins?.specs
-              ? (project, specId) => {
-                  setSpecFocus({ project, specId });
-                  setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-                }
-              : undefined
-          }
+          onOpenSpec={openSpec}
         />
       ) : (
         <section className="welcome">
@@ -674,36 +668,7 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
-          specs={{
-            ...(snapshot.plugins?.specs
-              ? {
-                  open: (spec) => {
-                    setSpecFocus(spec);
-                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-                  },
-                  run: async (project, specId) => {
-                    const specs = specsApi(api);
-                    const spec = await specs.get({ ...project, id: specId });
-                    const problem = specPlanRunProblems(spec)[0];
-                    if (problem) throw new Error(problem);
-                    onDraftWorkflow(
-                      specPlanWorkflow(spec),
-                      (record) =>
-                        specs.linkRun({
-                          ...project,
-                          id: spec.id,
-                          revision: spec.revision,
-                          workflowId: record.id,
-                        }),
-                      project,
-                    );
-                  },
-                }
-              : {}),
-            ...(snapshot.plugins?.factory
-              ? { queue: (request) => factoryApi(api).queue(request) }
-              : {}),
-          }}
+          specs={taskSpecs(api, openSpec, onDraftWorkflow)}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}

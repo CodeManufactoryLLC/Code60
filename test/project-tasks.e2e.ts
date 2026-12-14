@@ -256,7 +256,7 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
       path: test.info().outputPath("factory-detail-spec-row.png"),
       fullPage: true,
     });
-    await inProgress.getByRole("button", { name: "Open in spec editor", exact: true }).click();
+    await inProgress.getByRole("button", { name: "Open spec", exact: true }).click();
     await expect(
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
