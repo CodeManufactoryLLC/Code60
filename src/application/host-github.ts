@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type {
+  FactoryStageLabel,
   GithubChecks,
   GithubConnectionAction,
   GithubConnectionState,
@@ -257,6 +258,21 @@ export class HostGithub {
         number,
         body,
       }),
+    );
+  }
+
+  /**
+   * The Factory's stage label on the spec's issue or its pull request, for the open project at
+   * `directory` (SEC-4.5.16). The Factory keeps the number; nothing an agent wrote chooses it.
+   */
+  async factoryStageLabel(
+    directory: string,
+    number: number,
+    label: FactoryStageLabel | null,
+  ): Promise<void> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryStageLabel(directory, number, label),
     );
   }
 

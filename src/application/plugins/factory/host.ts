@@ -4,6 +4,8 @@ import {
   type AllFactories,
   type AllFactoriesRequest,
   FACTORY_BRANCH_PREFIX,
+  FACTORY_LABEL_BACKOFF_MINUTES,
+  FACTORY_LABELS_PER_STEP,
   FACTORY_LIMITS,
   FACTORY_STATUS_IDS,
   type Factory,
@@ -11,6 +13,8 @@ import {
   type FactoryItem,
   type FactoryReview,
   factoryProtectedPath,
+  factoryStageLabel,
+  isFactoryStatus,
   NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
   type ProjectTask,
@@ -246,6 +250,12 @@ export class HostFactory {
   }
 
   private async step(project: string, builds: FactoryBuilds): Promise<void> {
+    await this.work(project, builds);
+    // Labels come last and on their own: a label that fails never holds up a build or a stage.
+    await this.labelStep(project, builds);
+  }
+
+  private async work(project: string, builds: FactoryBuilds): Promise<void> {
     const reviewing = this.factory()
       .items(project)
       .filter((entry) => entry.stage && !entry.building);
@@ -264,6 +274,84 @@ export class HostFactory {
     )
       return;
     await this.startNext(project, builds);
+  }
+
+  /**
+   * Makes the stage label on each spec's linked issue and on its Factory pull request match the
+   * spec's stage (SEC-4.5.16): one label from the fixed set, and none of the others; none at all
+   * once the spec leaves the Factory's stages. A spec the Factory never staged is left alone. A
+   * failure waits longer after each try and gives up on that stage after the last; it never
+   * moves the spec or stops its build, and it is recorded with what the Factory sent.
+   */
+  private async labelStep(project: string, builds: FactoryBuilds): Promise<void> {
+    if (!this.factory().state(project).enabled) return;
+    const tasks = new Map(
+      this.tasks()
+        .projectTasks(project)
+        .map((task) => [task.id, task]),
+    );
+    const now = this.ports.now();
+    let changed = 0;
+    for (const item of this.factory().items(project)) {
+      if (changed >= FACTORY_LABELS_PER_STEP) return;
+      const task = tasks.get(item.taskId);
+      if (!task || (!item.labels && !isFactoryStatus(task.status))) continue;
+      const label = factoryStageLabel(task.status);
+      const targets = [...new Set([task.issue?.number, item.pull])].filter(
+        (number): number is number => number !== undefined,
+      );
+      const key = [label ?? "none", task.issue?.number ?? "", item.pull ?? ""].join(" ");
+      if (item.labels?.applied === key) continue;
+      const failed = item.labels?.failed?.key === key ? item.labels.failed : undefined;
+      if (
+        failed &&
+        (failed.tries > FACTORY_LABEL_BACKOFF_MINUTES.length ||
+          Date.parse(now) < Date.parse(failed.after))
+      )
+        continue;
+      // A spec with neither an issue nor a pull request only has its stage noted.
+      if (targets.length) changed++;
+      let problem: { number: number; outcome: "failed" | "unknown" } | undefined;
+      for (const number of targets)
+        try {
+          await builds.label(project, number, label);
+        } catch (error) {
+          const uncertain = (error as { uncertain?: unknown } | null)?.uncertain === true;
+          problem = { number, outcome: uncertain ? "unknown" : "failed" };
+          break;
+        }
+      await this.ports.write(this.epoch, async () => {
+        const factory = this.factory();
+        const fresh = factory.itemOfTask(project, item.taskId);
+        if (!fresh) return;
+        const record = (entry: Omit<Sent, "at" | "kind">): Sent[] =>
+          [...(fresh.sent ?? []), { kind: "label" as const, ...entry, at: now }].slice(
+            -FACTORY_LIMITS.sent,
+          );
+        const named = label ? { label } : {};
+        const tries = (failed?.tries ?? 0) + 1;
+        const wait = FACTORY_LABEL_BACKOFF_MINUTES[tries - 1] ?? 0;
+        const next: Partial<FactoryItem> = problem
+          ? {
+              labels: {
+                ...(fresh.labels?.applied ? { applied: fresh.labels.applied } : {}),
+                failed: {
+                  key,
+                  tries,
+                  after: new Date(Date.parse(now) + wait * 60_000).toISOString(),
+                },
+              },
+              // The first failure of a stage is recorded; the tries after it only when one works.
+              ...(failed ? {} : { sent: record({ ...problem, ...named }) }),
+            }
+          : {
+              labels: { applied: key },
+              ...(failed ? { sent: record({ outcome: "done", ...named }) } : {}),
+            };
+        factory.saveItem(project, { ...fresh, ...next }, this.ports.now());
+        if (next.sent) this.ports.changed();
+      });
+    }
   }
 
   /** Moves a building task on when its workflow ended, and stops a build that may not go on. */
