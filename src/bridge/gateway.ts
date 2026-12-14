@@ -84,6 +84,11 @@ export const confirmationPresentation = {
     action: "Delete template",
     danger: true,
   },
+  "delete-workflow-draft": {
+    title: "Delete workflow draft?",
+    action: "Delete draft",
+    danger: true,
+  },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },
 } as const;

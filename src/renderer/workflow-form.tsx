@@ -9,6 +9,7 @@ import {
   type WorkflowRepository,
   type WorkflowReview,
   type WorkflowTemplate,
+  workflowDefaults,
   workflowDraftReplySchema,
   workflowTemplateDefaults,
 } from "../bridge/index.js";
@@ -19,6 +20,7 @@ import { emptyWorkflowTask, WorkflowTaskEditor } from "./workflow-task-editor.js
 import {
   applyWorkflowTemplateFill,
   offerTemplateRepository,
+  pinDraftRepository,
   pinProjectRepository,
   workflowTemplateSettings,
   workflowTemplateValuesBlocker,
@@ -49,6 +51,7 @@ export function WorkflowForm({
   api,
   initialDefinition,
   project,
+  draftId,
   template,
   providers,
   defaultProvider,
@@ -65,6 +68,8 @@ export function WorkflowForm({
     | undefined;
   /** The project whose repository this workflow must use (a spec's); the chooser is hidden. */
   project?: PluginProjectRequest | undefined;
+  /** A saved draft this form opens: its repository is fixed, and starting removes the draft. */
+  draftId?: string | undefined;
   template?: WorkflowTemplate | undefined;
   providers: readonly WorkflowProviderOption[];
   defaultProvider: string | null;
@@ -87,9 +92,7 @@ export function WorkflowForm({
     repositoryToken: randomId(),
     ...(defaultProvider ? { provider: defaultProvider } : {}),
     tasks: [emptyWorkflowTask()],
-    repairs: 2,
-    retries: 2,
-    autoApprove: true,
+    ...workflowDefaults(),
     ...workflowTemplateSettings(template),
     ...structuredClone(initialDefinition),
   }));
@@ -210,11 +213,18 @@ export function WorkflowForm({
         setDraft,
         setError,
       });
+    else if (draftId)
+      void pinDraftRepository(api, formId, draftId, {
+        alive,
+        setRepository,
+        setDraft,
+        setError,
+      });
   }, [api, formId]);
   // A template remembers the repository it last started in; offer it again without the chooser.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per form for its template.
   useEffect(() => {
-    if (project) return;
+    if (project || draftId) return;
     void offerTemplateRepository(api, formId, template).then((choice) => {
       if (!alive.current || !choice) return;
       // The backend keeps one choice per form, so the offered one is now the form's repository.
@@ -282,6 +292,7 @@ export function WorkflowForm({
     setRepository,
     setAdvanced,
     onCreated,
+    draftId,
     ...(template ? { fillTemplate } : {}),
   });
   const repositoryLabel = review?.repository ?? repository?.label;
@@ -300,7 +311,7 @@ export function WorkflowForm({
             formId={formId}
             repositoryLabel={repository?.label}
             repositoryBusy={!!repository?.busy}
-            repositoryLocked={!!project}
+            repositoryLocked={!!project || !!draftId}
             providers={providers}
             selectedProvider={selectedProvider}
             title={draft.name}

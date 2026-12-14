@@ -10,10 +10,12 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
+  Tag,
 } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
+  WorkflowDraftRecord,
   WorkflowEvent,
   WorkflowList,
   WorkflowRead,
@@ -230,6 +232,10 @@ export function WorkflowsPage({
     setSelected,
     act,
     refresh: () => refresh.current(true),
+    findDraft: async (draftId) => {
+      const listing = (await api.workflow({ action: "list" })) as WorkflowList;
+      return listing.drafts?.find((draft) => draft.id === draftId);
+    },
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per request; the actions only call state setters.
   useEffect(() => {
@@ -306,6 +312,7 @@ export function WorkflowsPage({
             key={seed ? `draft:${seed.nonce}` : (using?.id ?? template?.id ?? "new")}
             initialDefinition={seed?.draft ?? template?.definition}
             project={seed?.project}
+            draftId={seed?.draftId}
             template={using}
             providers={list?.providers ?? []}
             defaultProvider={list?.defaultProvider ?? null}
@@ -404,6 +411,29 @@ export function WorkflowsPage({
                 <TabPanel>
                   <nav className="workflow-history" aria-label="Workflow history">
                     {!list && !error && <p role="status">Loading workflows…</p>}
+                    {list?.drafts && list.drafts.length > 0 && (
+                      <Table size="md" aria-label="Drafts">
+                        <TableHead>
+                          <TableRow>
+                            <TableHeader>Draft</TableHeader>
+                            <TableHeader>Origin</TableHeader>
+                            <TableHeader>Tasks</TableHeader>
+                            <TableHeader>Updated</TableHeader>
+                            <TableHeader>Action</TableHeader>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {list.drafts.map((draft) => (
+                            <WorkflowDraftRow
+                              key={draft.id}
+                              draft={draft}
+                              busy={!!busy}
+                              row={actions.draft(draft)}
+                            />
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
                     {list && !list.entries.length && (
                       <section className="workflow-empty">
                         <h2>No workflow executions yet</h2>
@@ -487,6 +517,55 @@ export function WorkflowTemplateRow({
             variant="quiet"
             disabled={busy}
             aria-label={`Delete template ${entry.name}`}
+            onClick={row.remove}
+          >
+            Delete
+          </AppButton>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** A draft a chat saved and nobody has started: open it in the wizard, or delete it. */
+export function WorkflowDraftRow({
+  draft,
+  busy,
+  row,
+}: {
+  draft: WorkflowDraftRecord;
+  busy: boolean;
+  row: ReturnType<PageActions["draft"]>;
+}) {
+  const name = draft.definition.name;
+  return (
+    <TableRow>
+      <TableCell>
+        <AppButton variant="quiet" disabled={busy} onClick={row.open}>
+          {name}
+        </AppButton>
+      </TableCell>
+      <TableCell>
+        <Tag size="sm" type="purple">
+          Chat
+        </Tag>
+      </TableCell>
+      <TableCell>{draft.definition.tasks.length}</TableCell>
+      <TableCell>{formatDateTime(draft.updatedAt)}</TableCell>
+      <TableCell>
+        <div className="workflow-actions">
+          <AppButton
+            variant="primary"
+            disabled={busy}
+            aria-label={`Open draft ${name}`}
+            onClick={row.open}
+          >
+            Open draft
+          </AppButton>
+          <AppButton
+            variant="quiet"
+            disabled={busy}
+            aria-label={`Delete draft ${name}`}
             onClick={row.remove}
           >
             Delete

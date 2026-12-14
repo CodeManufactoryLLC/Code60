@@ -50,7 +50,12 @@ import { pageAvailable, pageHidden, type RenderedPageId, showPlugins } from "./n
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import { OpenPageContext } from "./open-page.js";
+import {
+  OpenChatContext,
+  OpenPageContext,
+  OpenWorkflowContext,
+  type WorkflowTarget,
+} from "./open-page.js";
 import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
@@ -497,6 +502,31 @@ export function App({
     setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
   };
+  const openWorkflowTarget = (target: WorkflowTarget) => {
+    if ("workflowId" in target) return openWorkflow(target.workflowId);
+    setRequestedWorkflow({ draftId: target.draftId, nonce: Date.now() });
+    void navigation.open({ kind: "page", id: "workflows" });
+  };
+  const openConversation = (id: string) => {
+    setChatHistoryOpen(true);
+    const matchedChat = snapshot?.chats.find(
+      (chat) => chat.run?.id === id || chat.conversationId === id,
+    );
+    const resolvedId = (matchedChat && conversationId(matchedChat)) ?? id;
+    void navigation.open({ kind: "conversation", id: resolvedId }).then((opened) => {
+      if (!opened) notify("That conversation is no longer open.", "error");
+    });
+  };
+  // Stable functions for the contexts below, as `openPage` is, so hidden pages skip rendering.
+  const latestOpenWorkflow = useRef(openWorkflowTarget);
+  latestOpenWorkflow.current = openWorkflowTarget;
+  const openWorkflowContext = useCallback(
+    (target: WorkflowTarget) => latestOpenWorkflow.current(target),
+    [],
+  );
+  const latestOpenChat = useRef(openConversation);
+  latestOpenChat.current = openConversation;
+  const openChatContext = useCallback((id: string) => latestOpenChat.current(id), []);
   const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created, project) => {
     setRequestedWorkflow({ draft, created, project, nonce: Date.now() });
     void navigation.open({ kind: "page", id: "workflows" });
@@ -528,17 +558,9 @@ export function App({
       case "custom-agent":
         void navigation.open({ kind: "custom-agent", id: target.id });
         return;
-      case "conversation": {
-        setChatHistoryOpen(true);
-        const matchedChat = snapshot?.chats.find(
-          (chat) => chat.run?.id === target.id || chat.conversationId === target.id,
-        );
-        const resolvedId = (matchedChat && conversationId(matchedChat)) ?? target.id;
-        void navigation.open({ kind: "conversation", id: resolvedId }).then((opened) => {
-          if (!opened) notify("That conversation is no longer open.", "error");
-        });
+      case "conversation":
+        openConversation(target.id);
         return;
-      }
       case "page":
         if (!pageAvailable(target.id, database)) {
           notify("Connect to a database first.", "error");
@@ -757,7 +779,11 @@ export function App({
       <KeymapStoreContext.Provider value={keymapStore}>
         <ItemCommandsContext.Provider value={itemCommands}>
           <OpenPageContext.Provider value={openPage}>
-            <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
+            <OpenWorkflowContext.Provider value={openWorkflowContext}>
+              <OpenChatContext.Provider value={openChatContext}>
+                <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
+              </OpenChatContext.Provider>
+            </OpenWorkflowContext.Provider>
           </OpenPageContext.Provider>
         </ItemCommandsContext.Provider>
       </KeymapStoreContext.Provider>

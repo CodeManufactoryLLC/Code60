@@ -273,12 +273,19 @@
       min-inline-size: 0;
     }
 
+    .mission-control-workflow-meta .cds--tag {
+      flex: 0 0 auto;
+      margin-block: 0;
+    }
+
     .mission-control-workflow-time {
       @include type.type-style('label-01');
       color: var(--cds-text-secondary);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       flex: 0 0 auto;
+      // The origin tag stays beside the name; the time keeps to the end of the row.
+      margin-inline-start: auto;
     }
 
     .mission-control-workflow-stages {

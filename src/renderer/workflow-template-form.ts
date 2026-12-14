@@ -7,6 +7,7 @@ import {
   renderWorkflowTemplate,
   WORKFLOW_TEMPLATE_PARAMETER_LIMIT,
   type WorkflowDraft,
+  type WorkflowDraftRecord,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowRequest,
@@ -272,7 +273,14 @@ export function workflowTemplateValueRows(
 
 /** Where a workflow came from, for the history table. */
 export function workflowOriginLabel(record: Pick<WorkflowRecord, "origin" | "definition">) {
-  const base = record.origin?.kind === "scheduled" ? "Scheduled" : "Manual";
+  const base =
+    record.origin?.kind === "scheduled"
+      ? "Scheduled"
+      : record.origin?.kind === "chat"
+        ? "Chat"
+        : record.origin?.kind === "factory"
+          ? "Factory"
+          : "Manual";
   const use = record.definition.template;
   return use ? `${base}, from template ${use.templateName}` : base;
 }
@@ -500,14 +508,51 @@ export async function offerTemplateRepository(
 }
 
 /** What the Workflows page's list actions change; the page supplies its setters. */
-/** Another page's tasks for the workflow wizard (a spec's plan). */
+/** Another page's tasks for the workflow wizard (a spec's plan), or a draft a chat saved. */
 export interface WorkflowDraftRequest {
-  draft: Pick<WorkflowDraft, "name" | "tasks">;
+  draft: Pick<WorkflowDraft, "name" | "tasks"> & Partial<Omit<WorkflowDraft, "repositoryToken">>;
   nonce: number;
   /** Hears which workflow the person started from the draft. */
   created(record: WorkflowRecord): Promise<unknown>;
   /** The project whose repository the workflow must use; the wizard does not let it change. */
-  project: PluginProjectRequest;
+  project?: PluginProjectRequest | undefined;
+  /** A saved draft: its repository is fixed, and the backend removes it once started. */
+  draftId?: string;
+}
+
+/** The wizard request that opens a saved draft, pre-filled and fixed to its repository. */
+export const workflowDraftSeed = (draft: WorkflowDraftRecord): WorkflowDraftRequest => ({
+  draft: structuredClone(draft.definition),
+  nonce: Date.now(),
+  created: async () => {},
+  draftId: draft.id,
+});
+
+/** Offer a saved draft's repository to this form and fix it there, or show why it cannot be. */
+export async function pinDraftRepository(
+  api: Api,
+  formId: string,
+  draftId: string,
+  form: {
+    alive: { current: boolean };
+    setRepository(choice: WorkflowRepository): void;
+    setDraft(update: (latest: WorkflowDraft) => WorkflowDraft): void;
+    setError(message: string): void;
+  },
+): Promise<void> {
+  try {
+    const choice = (await api.workflow({
+      action: "draftRepository",
+      formId,
+      draftId,
+    })) as WorkflowRepository;
+    if (!form.alive.current) return;
+    form.setRepository(choice);
+    form.setDraft((latest) => ({ ...latest, repositoryToken: choice.token }));
+  } catch (cause) {
+    if (form.alive.current)
+      form.setError(errorMessage(cause, "Could not use the draft's project as the repository."));
+  }
 }
 
 /**
@@ -553,8 +598,14 @@ export async function pinProjectRepository(
       form.setError(errorMessage(cause, "Could not use the spec's project as the repository."));
   }
 }
-/** What another page asks of the Workflows page: open one workflow, or the wizard with tasks. */
-export type WorkflowPageRequest = { id: string; nonce: number } | WorkflowDraftRequest;
+/**
+ * What another page asks of the Workflows page: open one workflow, open a saved draft in the
+ * wizard (a chat's Open in Workflows), or the wizard with tasks.
+ */
+export type WorkflowPageRequest =
+  | { id: string; nonce: number }
+  | { draftId: string; nonce: number }
+  | WorkflowDraftRequest;
 
 export interface WorkflowsPageHost {
   /** Tasks another page wrote, seeding the wizard until it closes. */
@@ -568,6 +619,8 @@ export interface WorkflowsPageHost {
   setSelected(id: string | null): void;
   act(request: WorkflowRequest): unknown;
   refresh(): unknown;
+  /** The saved draft with this id, read fresh; undefined once it was started or deleted. */
+  findDraft?(draftId: string): Promise<WorkflowDraftRecord | undefined>;
 }
 
 /** Opening, closing and row actions of the Workflows page, as plain functions. */
@@ -602,6 +655,24 @@ export function workflowsPageActions(host: WorkflowsPageHost) {
       host.setEditing(null);
       host.setCopied(undefined);
       host.setUsing(undefined);
+      if ("draftId" in request && !("draft" in request)) {
+        const find = host.findDraft;
+        if (!find) return;
+        void find(request.draftId).then(
+          (draft) => {
+            if (!draft) {
+              host.setActionError("That draft was started or deleted.");
+              host.setView(1);
+              return;
+            }
+            host.setSeed(workflowDraftSeed(draft));
+            host.setSelected(null);
+            host.setCreating(true);
+          },
+          (cause: unknown) => host.setActionError(errorMessage(cause, "Could not open the draft.")),
+        );
+        return;
+      }
       if ("draft" in request) {
         host.setSeed(request);
         host.setSelected(null);
@@ -611,7 +682,7 @@ export function workflowsPageActions(host: WorkflowsPageHost) {
       host.setSeed(undefined);
       host.setCreating(false);
       host.setView(1);
-      host.setSelected(request.id);
+      if ("id" in request) host.setSelected(request.id);
     },
     newTemplate: () => host.setEditing({ initial: emptyWorkflowTemplate() }),
     closeEditor: () => host.setEditing(null),
@@ -625,6 +696,15 @@ export function workflowsPageActions(host: WorkflowsPageHost) {
       edit: () => host.setEditing({ saved: template, initial: workflowTemplateDraft(template) }),
       remove: () =>
         void host.act({ action: "deleteTemplate", id: template.id, revision: template.revision }),
+    }),
+    draft: (draft: WorkflowDraftRecord) => ({
+      open: () => {
+        host.setSeed(workflowDraftSeed(draft));
+        host.setSelected(null);
+        host.setCreating(true);
+      },
+      remove: () =>
+        void host.act({ action: "deleteDraft", draftId: draft.id, revision: draft.revision }),
     }),
     record: (record: WorkflowRecord) => ({
       open: () => host.setSelected(record.id),

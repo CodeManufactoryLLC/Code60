@@ -1584,6 +1584,11 @@ export class Run {
     return this.gate.ask(request, signal);
   }
 
+  /** Records a note Code60 writes itself, such as the Workflow a chat tool acted on. */
+  note(note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void {
+    this.emit({ type: "note", ...note });
+  }
+
   private permissionSettled(): void {
     if (!this.gate.pending().length && this.status === "waiting" && !this.ending)
       void this.setStatus(this.waitingFromIdle ? "idle" : "running");
