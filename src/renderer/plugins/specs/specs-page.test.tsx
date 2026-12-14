@@ -119,7 +119,8 @@ describe("Spec view", () => {
   const sections = (html: string) =>
     [...html.matchAll(/<h2 id="spec-section-(\w+)">(\w+)<\/h2>(.*?)<\/div>/g)].map(
       ([, , label, rest]) =>
-        `${label}:${(rest ?? "").replace(/<[^>]+>/g, "").replace(/<!-- -->/g, "")}`,
+        // The row's text is what sits between its tags, read rather than stripped out.
+        `${label}:${[...(rest ?? "").matchAll(/>([^<]*)</g)].map(([, text]) => text).join("")}`,
     );
 
   it("shows the spec as one document, a section per step in reading order", () => {
