@@ -205,6 +205,35 @@ describe("specActivity", () => {
     ).toEqual(["Opened a pull request.", "Pushed the branch.", "Started a build."]);
     expect(specActivity(undefined)).toEqual([]);
   });
+
+  it("words the stage labels the Factory set or took off (SEC-4.5.16)", () => {
+    expect(
+      specActivity(
+        item({
+          sent: [
+            {
+              kind: "label",
+              number: 5,
+              label: "code60:building",
+              outcome: "failed",
+              at: "2026-12-01T10:01:00.000Z",
+            },
+            {
+              kind: "label",
+              label: "code60:building",
+              outcome: "done",
+              at: "2026-12-01T10:03:00.000Z",
+            },
+            { kind: "label", number: 12, outcome: "unknown", at: "2026-12-01T10:05:00.000Z" },
+          ],
+        }),
+      ).map((entry) => entry.text),
+    ).toEqual([
+      "Removed the stage labels from #12: no answer came back.",
+      "Set the stage label code60:building.",
+      "Set the stage label code60:building on #5: failed.",
+    ]);
+  });
 });
 
 describe("attentionAnswers", () => {

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
+  FACTORY_STAGE_LABEL_SET,
+  type FactoryStageLabel,
   GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
@@ -826,6 +828,40 @@ export class GithubService {
       );
       changed();
       return { repository: `${repository.owner}/${repository.name}`, number };
+    } catch (error) {
+      if (!(error instanceof GithubError)) throw error;
+      if (error.uncertain) changed();
+      throw await this.explain(error, token, repository, signal);
+    }
+  }
+
+  /**
+   * The Factory's stage label on an issue or pull request of the project's own repository
+   * (SEC-4.5.16): only a label from the fixed set, and only removals of the others in it. Only the
+   * Factory of that project reaches this; no page request and no agent tool does. A failure is a
+   * `GithubError`; one marked `uncertain` may have changed the labels.
+   */
+  async factoryStageLabel(
+    directory: string,
+    number: number,
+    label: FactoryStageLabel | null,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(number) || number < 1)
+      throw new Error("Could not label this item: its number is not valid.");
+    if (label !== null && !FACTORY_STAGE_LABEL_SET.includes(label))
+      throw new Error("Could not label this item: the label is not a Factory stage label.");
+    const { token, repository } = await this.target(directory, signal);
+    const suffix = `:${repository.owner}/${repository.name}`.toLowerCase();
+    const changed = () => {
+      for (const key of [...this.overviews.keys()])
+        if (key.endsWith(suffix)) this.overviews.delete(key);
+    };
+    try {
+      await this.call(token, () =>
+        this.client.stageLabel(token, repository, number, label, signal),
+      );
+      changed();
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
       if (error.uncertain) changed();

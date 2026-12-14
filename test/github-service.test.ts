@@ -966,6 +966,53 @@ describe("GithubService writes", () => {
     });
   });
 
+  describe("the Factory's stage labels (SEC-4.5.16)", () => {
+    const changes = (github: ReturnType<typeof fakeGithub>) =>
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      );
+
+    it("labels an item of the project's own repository and drops the shared read", async () => {
+      const { github, service, reads } = writable();
+      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
+        json([{ name: "code60:building" }, { name: "bug" }]);
+      await service.overview("/repo");
+      await service.factoryStageLabel("/repo", 5, "code60:building");
+      expect(changes(github).map((request) => request.url.pathname)).toEqual([
+        "/repos/acme/widgets/issues/5/labels",
+      ]);
+      await service.overview("/repo");
+      expect(reads()).toHaveLength(2);
+    });
+
+    it("refuses a label outside the set or a number that is not one, before any request", async () => {
+      const { github, service } = writable();
+      const sent = github.requests.length;
+      await expect(service.factoryStageLabel("/repo", 5, "bug" as never)).rejects.toThrow(
+        "Could not label this item: the label is not a Factory stage label.",
+      );
+      await expect(service.factoryStageLabel("/repo", 0, null)).rejects.toThrow(
+        "Could not label this item: its number is not valid.",
+      );
+      expect(github.requests).toHaveLength(sent);
+    });
+
+    it("reports a refusal, and no answer as uncertain", async () => {
+      const { github, service } = writable();
+      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
+        json({ message: "Validation Failed" }, 422);
+      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
+        problem: "conflict",
+        uncertain: false,
+      });
+      github.state.offline = true;
+      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
+        problem: "network",
+        uncertain: true,
+      });
+    });
+  });
+
   it("refuses without a token or a github.com repository, before any request", async () => {
     const github = fakeGithub(TOKEN, routes());
     const origin = { url: "https://gitlab.com/acme/widgets" as string | null };
