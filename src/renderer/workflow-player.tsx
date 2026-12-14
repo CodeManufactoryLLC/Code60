@@ -9,6 +9,7 @@ import {
   type WorkflowRequest,
   workflowActions,
 } from "../bridge/index.js";
+import { useAskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -24,6 +25,8 @@ import {
   workflowTime,
 } from "./workflow-activity.js";
 import {
+  workflowDeliveryRows,
+  workflowLimitRows,
   workflowOpenDecisions,
   workflowTaskIsCurrent,
   workflowTaskPlace,
@@ -400,6 +403,8 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
+  // The workflow's assistant shows in the Ask drawer, when the page offers one.
+  const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const [replies, setReplies] = useState<Record<string, string>>({});
@@ -588,6 +593,16 @@ export function WorkflowPlayer({
             <AppButton type="submit" disabled={!controllable || !answer.trim()}>
               Send answer
             </AppButton>
+            {isSignInRequired(decision.text) && openPage && (
+              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
+                Open Providers
+              </AppButton>
+            )}
+            {ask && (
+              <AppButton variant="quiet" type="button" onClick={() => ask.showAssistant()}>
+                Ask the workflow assistant
+              </AppButton>
+            )}
           </form>
         );
       })}
@@ -628,6 +643,17 @@ export function WorkflowPlayer({
           <dd>{record.worktree}</dd>
           <dt>Permission approvals</dt>
           <dd>{record.definition.autoApprove ? "Automatic" : "Ask"}</dd>
+          <dt>When a limit is reached</dt>
+          <dd>{record.definition.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
+          {[
+            ...workflowLimitRows(snapshot, record.definition.tasks),
+            ...workflowDeliveryRows(snapshot),
+          ].map((row) => (
+            <div key={row.label} className="workflow-review-value">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
         </dl>
       </details>
       <AcceptedDiff api={api} record={record} connected={connected} />

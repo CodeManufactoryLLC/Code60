@@ -457,6 +457,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
   },
+  "contract.workflow-assistant": {
+    kind: "eval",
+    evals: ["workflow-coordinator"],
+    claim:
+      "A workflow's assistant reads the workflow before it answers, answers a waiting question when the person tells it to, and changes nothing when asked only where the workflow stands.",
+  },
   "command.create-command": gap("Needs the E6 $create-command case."),
   "contract.spec-assistant": {
     kind: "eval",

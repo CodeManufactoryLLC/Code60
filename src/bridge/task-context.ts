@@ -60,6 +60,8 @@ export const savedChatSchema = z.strictObject({
   integration: chatIntegrationSchema.optional(),
   /** A spec chat on the Specs page, with the spec it created once it has one. */
   spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
+  /** A workflow's assistant chat, shown beside that workflow in the Ask drawer. */
+  workflow: z.strictObject({ id: z.string().uuid() }).optional(),
   /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
   queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
 });

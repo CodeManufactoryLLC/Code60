@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
@@ -132,6 +132,16 @@ export type WorkflowControlRequest =
   | { action: "steer"; message: string; task?: number }
   | { action: "answer"; questionId: string; answer: string };
 
+/** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
+export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
+
+/** Free bytes on the disk that holds `path`; undefined when the disk cannot say. */
+const freeDiskBytes = (path: string): Promise<bigint | undefined> =>
+  statfs(path, { bigint: true }).then(
+    (disk) => disk.bavail * disk.bsize,
+    () => undefined,
+  );
+
 /** Refused because the Workflow or draft is in another project; nothing was changed. */
 const OTHER_PROJECT = "This Workflow belongs to another project.";
 
@@ -149,6 +159,8 @@ export interface ScheduledWorkflowStartInput {
   repairs: number;
   retries: number;
   autoApprove: boolean;
+  /** Ask the person at every reached limit instead of letting the run decide. */
+  askAtLimits?: boolean;
   /** Minutes one agent turn may run; absent for no limit. */
   turnTimeoutMinutes?: number;
   /** Who verifies and coordinates, and how many tasks run at once, as saved with the job. */
@@ -207,10 +219,24 @@ export class DesktopWorkflows {
     private readonly projectFolder?: (project: WorkflowProjectRequest) => string,
     /** Asks the person to confirm deleting the named draft. */
     private readonly confirmDraftDelete?: (name: string) => Promise<boolean>,
+    /** Free bytes on the disk that holds a folder; undefined when unknown. */
+    private readonly freeBytes: (path: string) => Promise<bigint | undefined> = freeDiskBytes,
   ) {
     this.root = code60Paths(env).workflows;
     this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
     this.draftStore = new WorkflowDraftStore(join(this.root, "drafts.json"));
+  }
+
+  /**
+   * Checked before a workflow gets a record or a worktree: a start the disk cannot hold is
+   * refused while nothing is lost. A disk that cannot say how full it is does not block a start.
+   */
+  private async preflight(repository: string): Promise<void> {
+    const free = await this.freeBytes(repository);
+    if (free !== undefined && free < WORKFLOW_FREE_BYTES)
+      throw new Error(
+        "Less than 2 GB of disk space is free where this workflow would work. Free some space, then start it again.",
+      );
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -337,6 +363,11 @@ export class DesktopWorkflows {
       if (this.closed) return;
       await this.load(true);
       await this.syncActiveFromEngine();
+      // A start the last process left unconfirmed is sent again under its own key, so the
+      // engine answers with the same run when it did start. A refusal leaves it for Recover.
+      for (const record of this.entries)
+        if (!record.snapshot && ["starting", "uncertain"].includes(record.state))
+          await this.submit(record).catch(() => {});
     });
   }
 
@@ -403,6 +434,7 @@ export class DesktopWorkflows {
         this.entries.some((record) => record.repositoryIdentity === repoIdentity && !ended(record))
       )
         throw new WorkflowCheckoutBusyError();
+      await this.preflight(path);
       const baseline = await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`);
       this.providers.resolve(input.provider, path);
       const staged = isStagedWorkflow(input.tasks);
@@ -417,6 +449,7 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.askAtLimits ? { askAtLimits: true } : {}),
         ...(input.turnTimeoutMinutes ? { turnTimeoutMinutes: input.turnTimeoutMinutes } : {}),
         ...(input.workflowTimeoutMinutes
           ? { workflowTimeoutMinutes: input.workflowTimeoutMinutes }
@@ -515,6 +548,96 @@ export class DesktopWorkflows {
       this.notifyWorkflowObservers(record.id, record.snapshot);
       return structuredClone(record);
     });
+  }
+
+  /**
+   * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
+   * repair of what a review found. Refused while another workflow uses the checkout.
+   */
+  async extendScheduled(
+    workflowId: string,
+    tasks: WorkflowDraft["tasks"],
+  ): Promise<WorkflowRecord> {
+    return this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot || record.snapshot.status !== "completed")
+        throw new Error("The workflow has not completed");
+      if (
+        this.entries.some(
+          (other) =>
+            other !== record &&
+            other.repositoryIdentity === record.repositoryIdentity &&
+            !ended(other),
+        )
+      )
+        throw new WorkflowCheckoutBusyError();
+      await this.target(record);
+      const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
+      // The record lists the tasks as the run now holds them, each at the stage the run gave it.
+      record.definition.tasks = [
+        ...record.definition.tasks,
+        ...tasks.map((task, index) => {
+          const stage = next.tasks.at(index - tasks.length)?.stage;
+          return { ...task, ...(stage === undefined ? {} : { stage }) };
+        }),
+      ];
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+      return structuredClone(record);
+    });
+  }
+
+  /** Factory: records a step taken with a build's finished work on its workflow. */
+  async reportScheduled(workflowId: string, stage: string, note: string): Promise<void> {
+    await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).deliveryReport(record.snapshot.runId, stage, note);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+  }
+
+  /**
+   * Factory: a step taken with a completed build's work stopped. The run decides whether it is
+   * taken again (`continue`) or waits with a question for the person (`asked`); `unavailable`
+   * when there is no completed run to decide.
+   */
+  async stoppedScheduled(
+    workflowId: string,
+    stage: string,
+    reason: string,
+  ): Promise<"continue" | "asked" | "unavailable"> {
+    const runId = await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      const status = record?.snapshot?.status;
+      // A run that already waits with this question is asked again, and says so.
+      return record?.snapshot && (status === "completed" || status === "paused")
+        ? record.snapshot.runId
+        : undefined;
+    });
+    if (runId === undefined) return "unavailable";
+    let decided: "continue" | "asked";
+    try {
+      // Outside the queue: the run may ask its coordinator, which takes a turn of a model.
+      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason);
+    } catch {
+      return "unavailable";
+    }
+    await this.queueAction(async () => {
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).status(runId);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+    return decided;
   }
 
   /**
@@ -877,6 +1000,7 @@ export class DesktopWorkflows {
           repairs: record.definition.repairs,
           retries: record.definition.retries,
           autoApprove: record.definition.autoApprove,
+          ...(record.definition.askAtLimits ? { askAtLimits: true } : {}),
           // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
           ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
           turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
@@ -1129,6 +1253,7 @@ export class DesktopWorkflows {
       repairs: definition.repairs,
       retries: definition.retries,
       autoApprove: definition.autoApprove,
+      ...(definition.askAtLimits ? { askAtLimits: true } : {}),
       ...(definition.turnTimeoutMinutes
         ? { turnTimeoutMinutes: definition.turnTimeoutMinutes }
         : {}),
@@ -1383,6 +1508,7 @@ export class DesktopWorkflows {
         )
       )
         throw new Error("A workflow is already active or uncertain for this checkout");
+      await this.preflight(approval.choice.path);
       const id = randomUUID();
       const { repositoryToken: _token, ...definition } = approval.draft;
       const record: WorkflowRecord = {

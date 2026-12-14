@@ -316,6 +316,10 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
       host.change({ ...draft, workflowTimeoutMinutes: Number(event.target.value) }),
     setAutoApprove: (event: CheckEvent) =>
       host.change({ ...draft, autoApprove: event.target.checked }),
+    setAskAtLimits: (event: CheckEvent) => {
+      const { askAtLimits: _was, ...rest } = draft;
+      host.change(event.target.checked ? { ...rest, askAtLimits: true } : rest);
+    },
     setVerifier: (event: ValueEvent) =>
       host.change(withWorkflowRole(draft, "verifier", event.target.value)),
     setCoordinator: (event: ValueEvent) =>

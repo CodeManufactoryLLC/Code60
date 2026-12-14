@@ -72,3 +72,50 @@ it("opens the Providers page from a workflow that failed for want of sign-in", (
   notice.action.onClick();
   expect(openPage).toHaveBeenCalledWith("providers");
 });
+
+it("opens the Providers page from the question of a workflow paused for want of sign-in", () => {
+  const openPage = vi.fn();
+  context._currentValue = openPage;
+  const question = {
+    id: "550e8400-e29b-41d4-a716-446655440031",
+    text: `${signInRequiredMessage("claude")} Answer or resume to try again, or stop the workflow.`,
+  };
+  const record = {
+    id: "workflow-1",
+    name: "Release",
+    repository: "/repo",
+    worktree: "/repo-worktree",
+    branch: "code60/release",
+    baseline: "a".repeat(40),
+    definition: { name: "Release", tasks: [] },
+    state: "submitted",
+    createdAt: "2026-11-27T12:00:00.000Z",
+    snapshot: {
+      status: "paused",
+      decision: question,
+      decisions: [{ ...question, taskIndex: 0, kind: "question" }],
+      tasks: [],
+      accepted: [],
+      attempts: [],
+    },
+  } as unknown as WorkflowRecord;
+  const tree = harness().render(() =>
+    WorkflowPlayer({
+      api: {} as never,
+      record,
+      providerLabel: "Claude",
+      active: true,
+      polling: false,
+      connected: true,
+      actionError: "",
+      activity: { events: [], trimmed: false, clock: emptyWorkflowClock },
+      busy: "",
+      act: async () => true,
+    }),
+  );
+  const button = elements(tree).find(
+    (node) => (node.props as { children?: unknown }).children === "Open Providers",
+  )?.props as { onClick(): void };
+  button.onClick();
+  expect(openPage).toHaveBeenCalledWith("providers");
+});

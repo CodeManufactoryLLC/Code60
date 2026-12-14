@@ -12,7 +12,7 @@ import {
   Tabs,
   Tag,
 } from "@carbon/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
   WorkflowDraftRecord,
@@ -57,6 +57,7 @@ export function WorkflowsPage({
   requestedWorkflow,
   onProvider,
   specs,
+  assistant,
 }: {
   api: ApplicationClient;
   active: boolean;
@@ -66,6 +67,8 @@ export function WorkflowsPage({
   onProvider(): void;
   /** Opens the spec a workflow builds; absent without a database. */
   specs?: WorkflowSpecs | undefined;
+  /** The open workflow's assistant, which shows in the Ask drawer; nothing renders in place. */
+  assistant?: ((workflow: Pick<WorkflowRecord, "id" | "repository">) => ReactNode) | undefined;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState(0);
@@ -335,26 +338,29 @@ export function WorkflowsPage({
             onSaved={actions.templateSaved}
           />
         ) : record && detail ? (
-          <WorkflowPlayer
-            key={record.id}
-            api={api}
-            record={record}
-            providerLabel={providerName(record.snapshot?.provider ?? record.definition.provider)}
-            roles={workflowRoleSummary(
-              {
-                ...record.definition,
-                provider: record.snapshot?.provider ?? record.definition.provider,
-              },
-              providerName,
-            )}
-            active={active}
-            polling={!paused}
-            connected={!error}
-            actionError={actionError}
-            activity={activity}
-            busy={busy}
-            act={act}
-          />
+          <>
+            {assistant?.(record)}
+            <WorkflowPlayer
+              key={record.id}
+              api={api}
+              record={record}
+              providerLabel={providerName(record.snapshot?.provider ?? record.definition.provider)}
+              roles={workflowRoleSummary(
+                {
+                  ...record.definition,
+                  provider: record.snapshot?.provider ?? record.definition.provider,
+                },
+                providerName,
+              )}
+              active={active}
+              polling={!paused}
+              connected={!error}
+              actionError={actionError}
+              activity={activity}
+              busy={busy}
+              act={act}
+            />
+          </>
         ) : (
           !selected && (
             <Tabs selectedIndex={view} onChange={({ selectedIndex }) => setView(selectedIndex)}>

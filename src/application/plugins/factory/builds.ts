@@ -6,8 +6,9 @@ import type {
 } from "../../../bridge/index.js";
 
 /**
- * Where a Factory build stands. `waiting` means the workflow wants an answer from a person, which
- * the Factory never gives (SEC-2.3.3). `missing` means no record of the workflow was found.
+ * Where a Factory build stands. `waiting` means the workflow is stopped at a question for a
+ * person, who answers it on the Workflows page; the Factory keeps the build and gives no answer
+ * itself (SEC-2.3.3). `missing` means no record of the workflow was found.
  */
 export type FactoryBuildState =
   | "running"
@@ -30,8 +31,14 @@ export interface FactoryBuildStart {
   branch: string;
   tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
   autoApprove: boolean;
-  /** Minutes of running time before the workflow stops itself (SEC-2.3.4). */
+  /** Minutes of running time before the workflow pauses and asks for more (SEC-2.3.4). */
   maxMinutes: number;
+}
+
+/** A repair: more tasks for the run that built the task. */
+export interface FactoryRepairStart {
+  workflowId: string;
+  tasks: FactoryBuildStart["tasks"];
 }
 
 /**
@@ -42,6 +49,24 @@ export interface FactoryBuilds {
   /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;
+  /**
+   * Gives the completed build `workflowId` more tasks, worked on in the same run and checkout: the
+   * repair of what a review found. `busy` when another workflow is using the project's checkout.
+   * Throws when it cannot start.
+   */
+  repair(input: FactoryRepairStart): Promise<"started" | "busy">;
+  /** Records a step taken with the build's work on its workflow, for its page. Never throws. */
+  report(workflowId: string, stage: string, note: string): Promise<void>;
+  /**
+   * A step taken with the completed build's work stopped. The workflow decides: `continue` to take
+   * the step again now, `asked` when it waits with a question for a person, `unavailable` when
+   * the workflow cannot decide (it is gone or did not complete). Never throws.
+   */
+  stopped(
+    workflowId: string,
+    stage: string,
+    reason: string,
+  ): Promise<"continue" | "asked" | "unavailable">;
   cancel(workflowId: string): Promise<void>;
   /**
    * Commits what the ended workflow left in its worktree, pushes the tip of `branch` to `target`

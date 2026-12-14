@@ -301,14 +301,18 @@ export function collectWorkflowLiveAlerts(
   name: string,
   snapshot: WorkflowSnapshot,
 ): AlertInput[] {
-  if (snapshot.status !== "needs_input") return [];
+  // A workflow the engine paused for a question waits for the person as one that needs input.
+  const held = snapshot.status === "paused" && snapshot.decision !== undefined;
+  if (snapshot.status !== "needs_input" && !held) return [];
   const decisionKey = snapshot.decision?.id ?? String(snapshot.eventCursor);
   return [
     {
       dedupeKey: `${ALERT_PREFIXES.workflowPrefix(recordId)}needs-input:${decisionKey}`,
       source: "workflow",
       severity: "warning",
-      title: `Workflow needs input: ${name}`,
+      title: isSignInRequired(snapshot.decision?.text)
+        ? `Workflow needs sign-in: ${name}`
+        : `Workflow needs input: ${name}`,
       ...(snapshot.decision?.text ? { detail: snapshot.decision.text } : {}),
       target: { kind: "workflow", id: recordId },
     },

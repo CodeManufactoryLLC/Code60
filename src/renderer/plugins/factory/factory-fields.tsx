@@ -137,10 +137,18 @@ export function FactoryFields({
           />
         ))}
       </Select>
-      <TextInput
-        labelText="Paths a person must merge"
-        value={draft.protectedPaths}
+      <Checkbox
+        id="factory-hold-protected"
+        labelText="Leave changes to protected paths for me to merge"
+        helperText="Always .github, CODEOWNERS, SECURITY.md and CONSTITUTION.md, and the paths below."
+        checked={draft.holdProtectedPaths}
         disabled={!draft.autoMerge}
+        onChange={(_event, { checked }) => onChange({ holdProtectedPaths: checked })}
+      />
+      <TextInput
+        labelText="More protected paths"
+        value={draft.protectedPaths}
+        disabled={!draft.autoMerge || !draft.holdProtectedPaths}
         onChange={(event) => onChange({ protectedPaths: event.target.value })}
         {...invalid("protectedPaths")}
       />

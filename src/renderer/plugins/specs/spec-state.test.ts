@@ -114,6 +114,15 @@ describe("specActions", () => {
     });
   });
 
+  it("continues a spec in Needs attention from where it stopped", () => {
+    expect(
+      specActions(input({ steps: approved, status: "factory-attention", resume: true })),
+    ).toEqual({ primary: "continue", menu: ["back", "run", "write"] });
+    expect(
+      specActions(input({ steps: approved, status: "factory-review", resume: true })).primary,
+    ).toBe(undefined);
+  });
+
   it("runs a stopped or finished spec again by hand from the menu", () => {
     expect(specActions(input({ steps: approved, status: "factory-attention" }))).toEqual({
       primary: undefined,

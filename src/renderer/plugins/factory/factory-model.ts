@@ -21,6 +21,7 @@ export interface SettingsDraft {
   autoApprove: boolean;
   autoMerge: boolean;
   requireChecks: boolean;
+  holdProtectedPaths: boolean;
 }
 
 export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
@@ -36,6 +37,7 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   autoApprove: settings.autoApprove,
   autoMerge: settings.autoMerge,
   requireChecks: settings.requireChecks,
+  holdProtectedPaths: settings.holdProtectedPaths,
 });
 
 /** The merge methods GitHub offers, in the order the form lists them. */
@@ -95,6 +97,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     protectedPaths,
     autoMerge: draft.autoMerge,
     requireChecks: draft.requireChecks,
+    holdProtectedPaths: draft.holdProtectedPaths,
     baseBranch,
     checkCommand,
     everyMinutes,
@@ -285,7 +288,7 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
   build: ["baseBranch", "checkCommand", "everyMinutes", "maxMinutes", "maxAttempts", "autoApprove"],
   review: ["maxReviews", "reviewNotes"],
-  merge: ["autoMerge", "mergeMethod", "protectedPaths", "requireChecks"],
+  merge: ["autoMerge", "mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
 };
 
 /** The group that holds a field, so a wizard can return to the step with the problem. */

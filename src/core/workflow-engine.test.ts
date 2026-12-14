@@ -384,7 +384,60 @@ describe("WorkflowEngine", () => {
     }
   });
 
-  it("fails fast without burning retries on AgentStartError with authRequired", async () => {
+  it("pauses and asks when a provider needs sign-in, burns no retries, and goes on once it works", async () => {
+    let starts = 0;
+    const stub = createStubAgents(async ({ prompt, emit }) => {
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          prompt.startsWith("Implement")
+            ? { kind: "result", summary: "signed in" }
+            : { kind: "verdict", decision: "accept", reason: "ok" },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    const agents: Agents = {
+      ...stub.agents,
+      async start(...args) {
+        starts++;
+        if (starts <= 2) throw new AgentStartError("Provider requires login.", "", true);
+        return stub.agents.start(...args);
+      },
+    };
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "opencode",
+      confirmed: true,
+      idempotencyKey: "auth-fail",
+      retries: 3,
+      tasks: [{ name: "T1", instructions: "I", verify: "V" }],
+    });
+    const asked = async (count: number) => {
+      await until(() =>
+        expect(engine?.status(run.runId)).toMatchObject({
+          status: "paused",
+          decision: {
+            text: "Provider requires login. Answer or resume to try again, or stop the workflow.",
+          },
+          decisions: [{ kind: "question", taskIndex: 0 }],
+        }),
+      );
+      expect(starts).toBe(count);
+      return engine?.status(run.runId).decision?.id ?? "";
+    };
+    // The provider still fails after the first answer, so the workflow asks again.
+    const first = await asked(1);
+    engine.answer(run.runId, first, "Signed in.");
+    const second = await asked(2);
+    expect(second).not.toBe(first);
+    engine.resume(run.runId);
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    expect(engine.status(run.runId)).toMatchObject({ result: "signed in", attempts: [] });
+  });
+
+  it("pauses and asks when a provider needs sign-in in a run nobody attends, too (SEC-2.3.3)", async () => {
     let starts = 0;
     const agents: Agents = {
       async start() {
@@ -397,14 +450,15 @@ describe("WorkflowEngine", () => {
       repository: repo,
       provider: "opencode",
       confirmed: true,
-      idempotencyKey: "auth-fail",
+      idempotencyKey: "auth-fail-unattended",
+      unattended: true,
       retries: 3,
       tasks: [{ name: "T1", instructions: "I", verify: "V" }],
     });
-    await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+    await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
     expect(starts).toBe(1);
-    expect(engine.status(run.runId).attempts).toHaveLength(1);
-    expect(engine.status(run.runId).reason).toContain("Provider requires login");
+    expect(engine.status(run.runId).attempts).toEqual([]);
+    expect(engine.status(run.runId).decision?.text).toContain("Provider requires login");
   });
 
   it("pauses cleanly, survives restart as paused, and resumes fresh", async () => {
@@ -620,7 +674,7 @@ describe("WorkflowEngine", () => {
     ).toBe(true);
   });
 
-  it("fails a task whose agent keeps asking when nobody attends the workflow", async () => {
+  it("asks the person for more retries when an agent keeps asking in a run nobody attends", async () => {
     let asked = 0;
     const { agents } = createStubAgents(async ({ prompt, emit }) => {
       if (prompt.startsWith("Implement")) asked++;
@@ -634,16 +688,180 @@ describe("WorkflowEngine", () => {
       provider: "claude",
       confirmed: true,
       idempotencyKey: "question-unattended-loop",
+      askAtLimits: true,
       unattended: true,
       repairs: 0,
       retries: 0,
       tasks: [{ name: "Unattended task", instructions: "I", verify: "V" }],
     });
-    await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-    expect(engine.status(run.runId).reason).toContain("kept asking questions");
+    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+    const question = engine.status(run.runId).decision?.text;
+    expect(question).toContain("Unattended task used up its fresh-session retries.");
+    expect(question).toContain("kept asking questions");
     // The first question and the three it was told to decide itself.
     expect(asked).toBe(4);
-    expect((await engine.events(run.runId, 0)).some((e) => e.kind === "needs_input")).toBe(false);
+    // Only the question for more retries reaches the person, never the agent's own.
+    expect(
+      (await engine.events(run.runId, 0)).filter((e) => e.kind === "needs_input"),
+    ).toHaveLength(1);
+  });
+
+  it("goes on in a fresh session each time the person allows more retries, until the task is accepted", async () => {
+    const workerSessions: string[] = [];
+    const workerPrompts: string[] = [];
+    let verdicts = 0;
+    const { agents } = createStubAgents(async ({ sessionId, prompt, emit }) => {
+      if (prompt.startsWith("Implement")) {
+        workerSessions.push(sessionId);
+        workerPrompts.push(prompt);
+        writeFileSync(join(repo, "out.txt"), `attempt-${workerSessions.length}\n`);
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "done" }) });
+        return "end_turn" as const;
+      }
+      verdicts++;
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          verdicts < 3
+            ? { kind: "verdict", decision: "reject", reason: `Wrong ${verdicts}.` }
+            : { kind: "verdict", decision: "accept", reason: "Good." },
+        ),
+      });
+      return "end_turn" as const;
+    });
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "more-retries",
+      askAtLimits: true,
+      repairs: 0,
+      retries: 0,
+      tasks: [{ name: "Hard task", instructions: "I", verify: "V" }],
+    });
+    for (const [count, answer] of [
+      [1, "Try the other parser."],
+      [2, "Once more."],
+    ] as const) {
+      await until(() =>
+        expect(engine?.status(run.runId)).toMatchObject({
+          status: "needs_input",
+          decision: {
+            text: `Hard task used up its fresh-session retries. Wrong ${count}. Answer to allow 1 more retry, or stop the workflow.`,
+          },
+        }),
+      );
+      const asked = engine.status(run.runId);
+      expect(asked.decisions).toMatchObject([{ kind: "question", taskIndex: 0 }]);
+      expect(asked.attempts).toHaveLength(count);
+      // The ledger shows the retries used, and those the person has allowed so far.
+      expect(asked.limits).toEqual([
+        { kind: "retries", taskIndex: 0, used: count - 1, allowed: count - 1, added: count - 1 },
+      ]);
+      engine.answer(run.runId, asked.decision?.id ?? "", answer);
+    }
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+
+    expect(new Set(workerSessions).size).toBe(3);
+    // The person's answer and the last failure reach the next attempt.
+    expect(workerPrompts[1]).toContain("Try the other parser.");
+    expect(workerPrompts[1]).toContain("Wrong 1. Inspect existing work before continuing.");
+    const kinds = (await engine.events(run.runId, 0)).map((e) => e.kind);
+    expect(kinds.filter((kind) => kind === "needs_input")).toHaveLength(2);
+    expect(kinds).not.toContain("task_failed");
+  });
+
+  it("raises a task's retries once by its own rule, then asks the person", async () => {
+    let verdicts = 0;
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      if (prompt.startsWith("Implement")) {
+        writeFileSync(join(repo, "out.txt"), `attempt-${verdicts}\n`);
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "done" }) });
+        return "end_turn" as const;
+      }
+      verdicts++;
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          verdicts < 3
+            ? { kind: "verdict", decision: "reject", reason: `Wrong ${verdicts}.` }
+            : { kind: "verdict", decision: "accept", reason: "Good." },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "own-rule-retries",
+      repairs: 0,
+      retries: 0,
+      tasks: [{ name: "Hard task", instructions: "I", verify: "V" }],
+    });
+    // The first time the retries run out nobody is asked; the second time the person is.
+    await until(() =>
+      expect(engine?.status(run.runId)).toMatchObject({
+        status: "needs_input",
+        decision: {
+          text: "Hard task used up its fresh-session retries. Wrong 2. Answer to allow 1 more retry, or stop the workflow.",
+        },
+        limits: [{ kind: "retries", taskIndex: 0, used: 1, allowed: 1, added: 1 }],
+      }),
+    );
+    engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Once more.");
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    const events = await engine.events(run.runId, 0);
+    expect(events.filter((e) => e.kind === "limit_raised").map((e) => e.detail)).toMatchObject([
+      { limit: "retries", by: "supervisor", added: 1, task: "Hard task" },
+    ]);
+    expect(events.filter((e) => e.kind === "needs_input")).toHaveLength(1);
+  });
+
+  it("keeps the question for more retries across a restart", async () => {
+    let verdicts = 0;
+    const { agents } = createStubAgents(async ({ prompt, emit }) => {
+      if (prompt.startsWith("Implement")) {
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "done" }) });
+        return "end_turn" as const;
+      }
+      verdicts++;
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          verdicts === 1
+            ? { kind: "verdict", decision: "reject", reason: `Wrong.${" x".repeat(30_000)}` }
+            : { kind: "verdict", decision: "accept", reason: "Good." },
+        ),
+      });
+      return "end_turn" as const;
+    });
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    const run = await engine.start({
+      repository: repo,
+      provider: "claude",
+      confirmed: true,
+      idempotencyKey: "more-retries-restart",
+      askAtLimits: true,
+      repairs: 0,
+      retries: 0,
+      tasks: [{ name: "Hard task", instructions: "I", verify: "V" }],
+    });
+    await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+    const question = engine.status(run.runId).decision;
+    await engine.close();
+
+    engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+    await engine.ready;
+    expect(engine.status(run.runId)).toMatchObject({ status: "needs_input", decision: question });
+    engine.answer(run.runId, question?.id ?? "", "Go on.");
+    await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+    // A reason as long as a snapshot allows is cut short in the question, not in the record.
+    expect(question?.text.length).toBeLessThan(4_300);
+    expect(engine.status(run.runId).attempts[0]).toHaveLength(60_006);
   });
 
   describe("on run records", () => {
@@ -1336,7 +1554,7 @@ describe("WorkflowEngine", () => {
           expect(guided.every((prompt) => taskOf(prompt) === "T1")).toBe(true);
         });
 
-        it("lets the rest of the stage finish when a task fails, and does not start the next stage", async () => {
+        it("lets the rest of the stage finish when a task asks for more retries, and does not start the next stage", async () => {
           let release: () => void = () => {};
           const held = new Promise<void>((resolve) => {
             release = resolve;
@@ -1367,18 +1585,20 @@ describe("WorkflowEngine", () => {
               retries: 0,
             }),
           );
-          await until(() => expect(engine?.status(run.runId).tasks[0]?.state).toBe("failed"));
+          await until(() => expect(engine?.status(run.runId).tasks[0]?.state).toBe("needs_input"));
           expect(engine.status(run.runId).status).toBe("running");
           release();
-          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
           expect(engine.status(run.runId)).toMatchObject({
-            reason: "T1 is wrong Fresh-session retry limit reached.",
-            tasks: [{ state: "failed" }, { state: "accepted" }, { state: "pending" }],
+            decision: {
+              text: expect.stringContaining("used up its fresh-session retries. T1 is wrong"),
+            },
+            tasks: [{ state: "needs_input" }, { state: "accepted" }, { state: "pending" }],
           });
           expect(workers).not.toContain("T3");
           await engine.close();
           const record = readRecord(run.runId);
-          // T2 was merged; the lane of the failed task keeps its unmerged work.
+          // T2 was merged; the lane of the task that waits keeps its unmerged work.
           expect(existsSync(join(record.worktree, "T2.txt"))).toBe(true);
           expect(existsSync(join(record.worktree, "T1.txt"))).toBe(false);
           expect(Object.keys(record.workflow.lanes)).toEqual(["Lane A"]);
@@ -1486,6 +1706,7 @@ describe("WorkflowEngine", () => {
           merge_conflict: { kind: "return" },
           stage_barrier: { kind: "stage", decision: "pass" },
           task_failed: { kind: "proposal", text: "Drop the task." },
+          limit: { kind: "limit", decision: "ask", reason: "Nothing suggests a retry helps." },
         };
         type Answers = Record<string, (ctx: TurnContext) => unknown>;
         /**
@@ -1633,10 +1854,12 @@ describe("WorkflowEngine", () => {
             await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
             await engine.close();
 
+            // The stage check is asked for once more before the person is.
             expect(defaultsOf(run.runId)).toEqual([
               "stage_start",
               "question",
               "merge_conflict",
+              "stage_barrier",
               "stage_barrier",
             ]);
             const integration = readRecord(run.runId).worktree;
@@ -1644,7 +1867,7 @@ describe("WorkflowEngine", () => {
             expect(laneDirs(run.runId)).toEqual([]);
           });
 
-          it("fails the task for the person to recover or revise, with no proposal", async () => {
+          it("asks the person for more retries, with no proposal", async () => {
             engine = coordinated(
               broken((ctx) => {
                 if (!verifier(ctx.prompt)) return;
@@ -1654,12 +1877,16 @@ describe("WorkflowEngine", () => {
               { minuteMs: 5 },
             );
             const run = await engine.start(
-              staged(`failed-${mode}`, [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+              staged(`failed-${mode}`, [task("T1", 1, "Lane A")], {
+                repairs: 0,
+                retries: 0,
+                askAtLimits: true,
+              }),
             );
-            await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+            await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
             await engine.close();
-            expect(engine.status(run.runId).reason).toBe(
-              "It is wrong. Fresh-session retry limit reached.",
+            expect(engine.status(run.runId).decision?.text).toBe(
+              "Task T1 used up its fresh-session retries. It is wrong. Answer to allow 1 more retry, or stop the workflow.",
             );
             expect(defaultsOf(run.runId)).toEqual(["stage_start", "task_failed"]);
           });
@@ -1716,7 +1943,7 @@ describe("WorkflowEngine", () => {
           expect(kindsOf(run.runId)).not.toContain("needs_input");
         });
 
-        it("fails a stage whose check still fails when nobody attends", async () => {
+        it("asks the person about a stage whose check still fails when nobody attends", async () => {
           const { agents } = team({
             stage_barrier: () => ({
               kind: "stage",
@@ -1732,12 +1959,13 @@ describe("WorkflowEngine", () => {
               repairs: 0,
             }),
           );
-          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-          await engine.close();
-          expect(engine.status(run.runId).reason).toBe(
-            "The coordinator's check of stage 1 still fails: The merged tests fail.",
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+          expect(engine.status(run.runId).decision?.text).toBe(
+            "The coordinator's check of stage 1 still fails: The merged tests fail. Answer to go on anyway, or cancel the workflow.",
           );
-          expect(kindsOf(run.runId)).not.toContain("needs_input");
+          engine.answer(run.runId, engine.status(run.runId).decision?.id ?? "", "Go on");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
         });
 
         it("leaves a permission to the person and never asks the coordinator about it", async () => {
@@ -1888,7 +2116,7 @@ describe("WorkflowEngine", () => {
           expect(laneDirs(run.runId)).toEqual([]);
         });
 
-        it("shows the coordinator's proposal when a task fails and changes nothing itself", async () => {
+        it("shows the coordinator's proposal when a task uses up its retries and changes nothing itself", async () => {
           const { agents } = team(
             { task_failed: () => ({ kind: "proposal", text: "Split T1 in two." }) },
             ({ prompt, emit }) => {
@@ -1899,17 +2127,168 @@ describe("WorkflowEngine", () => {
           );
           engine = coordinated(agents);
           const run = await engine.start(
-            staged("proposal", [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+            staged("proposal", [task("T1", 1, "Lane A")], {
+              repairs: 0,
+              retries: 0,
+              askAtLimits: true,
+            }),
           );
-          await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
           await engine.close();
           expect(engine.status(run.runId)).toMatchObject({
-            reason:
-              "It is wrong. Fresh-session retry limit reached.\nThe coordinator proposes: Split T1 in two.",
+            decision: {
+              text: "Task T1 used up its fresh-session retries. It is wrong. The coordinator proposes: Split T1 in two. Answer to allow 1 more retry, or stop the workflow.",
+            },
             planRevision: 0,
             tasks: [{ id: "T1" }],
           });
           expect(kindsOf(run.runId)).toContain("revision_proposed");
+        });
+
+        it("lets the coordinator allow more retries, with its advice for the next attempt", async () => {
+          let verdicts = 0;
+          const prompts: string[] = [];
+          const { agents } = team(
+            {
+              limit: () => ({
+                kind: "limit",
+                decision: "allow",
+                guidance: "Use the other parser.",
+              }),
+            },
+            ({ prompt, emit }) => {
+              if (worker(prompt)) prompts.push(prompt);
+              if (!verifier(prompt) || ++verdicts > 1) return;
+              say(emit, { kind: "verdict", decision: "reject", reason: "It is wrong." });
+              return true;
+            },
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("limit-allowed", [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          expect(prompts.at(-1)).toContain("The coordinator advises: Use the other parser.");
+          const raised = readLedger(run.runId).filter(
+            (event: { kind: string }) => event.kind === "limit_raised",
+          );
+          expect(raised.map((event: { detail: object }) => event.detail)).toMatchObject([
+            { limit: "retries", by: "coordinator", added: 1, task: "Task T1" },
+          ]);
+          expect(kindsOf(run.runId)).not.toContain("needs_input");
+        });
+
+        it("lets the coordinator have a stopped delivery step taken again, on the completed run", async () => {
+          const prompts: string[] = [];
+          const { agents } = team({
+            limit: ({ prompt }) => {
+              prompts.push(prompt);
+              return { kind: "limit", decision: "allow" };
+            },
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("delivery-allowed", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(await engine.deliveryStopped(run.runId, "push", "Git could not push.")).toBe(
+            "continue",
+          );
+          expect(prompts[0]).toContain('"limit":"delivery"');
+          expect(prompts[0]).toContain('"stage":"push","reason":"Git could not push."');
+          expect(engine.status(run.runId).status).toBe("completed");
+          await engine.close();
+          const raised = readLedger(run.runId).filter(
+            (event: { kind: string }) => event.kind === "limit_raised",
+          );
+          expect(raised.map((event: { detail: object }) => event.detail)).toMatchObject([
+            { limit: "delivery", stage: "push", by: "coordinator", added: 1 },
+          ]);
+        });
+
+        it("waits with a question when the coordinator passes a stopped delivery step to the person", async () => {
+          const { agents } = team({
+            limit: () => ({
+              kind: "limit",
+              decision: "ask",
+              reason: "GitHub needs a new sign-in.",
+            }),
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("delivery-asked", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(await engine.deliveryStopped(run.runId, "pull request", "GitHub refused.")).toBe(
+            "asked",
+          );
+          const held = engine.status(run.runId);
+          expect(held).toMatchObject({
+            status: "paused",
+            decision: {
+              text: 'After the build, the step "pull request" stopped: GitHub refused. The coordinator says: GitHub needs a new sign-in. Answer or resume to take this step again, or stop the workflow.',
+            },
+          });
+          // Asked again while it waits, it still waits with the same question.
+          expect(await engine.deliveryStopped(run.runId, "pull request", "GitHub refused.")).toBe(
+            "asked",
+          );
+          expect(engine.status(run.runId).decision?.id).toBe(held.decision?.id);
+          // The answer ends the wait: the run is complete again, and the step is the Factory's.
+          const answered = engine.answer(run.runId, held.decision?.id ?? "", "Signed in again.");
+          expect(answered.status).toBe("completed");
+          expect(answered.decision).toBeUndefined();
+          expect(answered.result).toBeDefined();
+        });
+
+        it("works on tasks added to a completed run in the same checkout, and completes again", async () => {
+          const cwds: string[] = [];
+          const { agents } = team({}, ({ prompt, spec }) => {
+            if (worker(prompt)) cwds.push(spec.cwd);
+          });
+          engine = coordinated(agents);
+          const first = staged("extended", [task("T1", 1, "Lane A")]);
+          const run = await engine.start(first);
+          await expect(async () =>
+            engine?.extend(run.runId, [task("R1", 1, "Lane A")]),
+          ).rejects.toThrow("Only a completed workflow can be given more tasks.");
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const extended = engine.extend(run.runId, [task("R1", 1, "Lane A")]);
+          expect(extended).toMatchObject({ status: "running", planRevision: 1 });
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(engine.status(run.runId).tasks).toMatchObject([
+            { id: "T1", stage: 1, state: "accepted" },
+            { id: "R1", stage: 2, state: "accepted" },
+          ]);
+          expect(engine.status(run.runId).accepted).toHaveLength(2);
+          expect(cwds).toHaveLength(2);
+          // The key the run was started with still finds it.
+          expect((await engine.start(first)).runId).toBe(run.runId);
+          expect(kindsOf(run.runId)).toContain("plan_extended");
+        });
+
+        it("asks the person when the coordinator will not allow more retries, with its reason", async () => {
+          const { agents } = team(
+            {
+              limit: () => ({
+                kind: "limit",
+                decision: "ask",
+                reason: "The folder /mnt/reports is missing.",
+              }),
+            },
+            ({ prompt, emit }) => {
+              if (!verifier(prompt)) return;
+              say(emit, { kind: "verdict", decision: "reject", reason: "It is wrong." });
+              return true;
+            },
+          );
+          engine = coordinated(agents);
+          const run = await engine.start(
+            staged("limit-asked", [task("T1", 1, "Lane A")], { repairs: 0, retries: 0 }),
+          );
+          await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+          await engine.close();
+          expect(engine.status(run.runId).decision?.text).toBe(
+            "Task T1 used up its fresh-session retries. It is wrong. The coordinator proposes: The folder /mnt/reports is missing. Answer to allow 1 more retry, or stop the workflow.",
+          );
+          expect(kindsOf(run.runId)).not.toContain("limit_raised");
         });
 
         it("commits a change the coordinator made outside a merge conflict and records it", async () => {
@@ -2354,7 +2733,7 @@ describe("WorkflowEngine", () => {
       expect(started[0]?.stopped).toBe(true);
     });
 
-    it("fails when timed-out turns use up the fresh-session retries", async () => {
+    it("asks for more retries when timed-out turns use up the fresh-session retries", async () => {
       const { agents } = createStubAgents(hangForever);
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
@@ -2366,26 +2745,233 @@ describe("WorkflowEngine", () => {
         turnTimeoutMinutes: 1,
         tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
       });
-      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-      expect(engine.status(run.runId).reason).toBe(
-        "Agent turn exceeded its time limit of 1 minute. Fresh-session retry limit reached.",
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      expect(engine.status(run.runId).decision?.text).toBe(
+        "Stuck task used up its fresh-session retries. Agent turn exceeded its time limit of 1 minute. Answer to allow 1 more retry, or stop the workflow.",
       );
     });
 
-    it("fails the workflow when its active running time reaches the limit", async () => {
-      const { agents, started } = createStubAgents(hangForever);
+    it("asks for more retries in a run nobody attends, too (SEC-2.3.3)", async () => {
+      const { agents } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "turn-limit-exhausted-unattended",
+        unattended: true,
+        retries: 0,
+        turnTimeoutMinutes: 1,
+        tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      expect(engine.status(run.runId).decision?.text).toContain(
+        "Stuck task used up its fresh-session retries.",
+      );
+    });
+
+    it("pauses and asks for more time when its active running time reaches the limit", async () => {
+      let hang = true;
+      const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        if (hang) await hangForever();
+        emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "in time" }) });
+      });
       engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
       const run = await engine.start({
         repository: repo,
         provider: "claude",
         confirmed: true,
         idempotencyKey: "workflow-limit",
+        askAtLimits: true,
         retries: 5,
         workflowTimeoutMinutes: 2,
         tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
       });
-      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
-      expect(engine.status(run.runId).reason).toBe("Workflow time limit of 2 minutes reached.");
+      const asked = async (limit: number) => {
+        await until(() =>
+          expect(engine?.status(run.runId)).toMatchObject({
+            status: "paused",
+            pause: { turnCutShort: true },
+            decision: {
+              text: `Workflow time limit of ${limit} minutes reached. Answer or resume to allow 2 minutes more, or stop the workflow.`,
+            },
+            decisions: [{ kind: "question", taskIndex: 0 }],
+          }),
+        );
+        return engine?.status(run.runId).decision?.id ?? "";
+      };
+      const first = await asked(2);
+      expect(started.every((session) => session.stopped)).toBe(true);
+      expect(engine.status(run.runId).limits).toEqual([
+        { kind: "time", used: 2, allowed: 2, added: 0 },
+      ]);
+      // Time spent waiting for the answer counts toward no limit.
+      const waitingSince = Date.now();
+      await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(3 * minuteMs));
+      expect(engine.status(run.runId).decision?.id).toBe(first);
+
+      // An answer allows as much time again; the task still hangs, so the limit is reached again.
+      expect(engine.answer(run.runId, first, "Keep going.").status).toBe("running");
+      const second = await asked(4);
+      expect(second).not.toBe(first);
+      expect(engine.status(run.runId).limits).toEqual([
+        { kind: "time", used: 4, allowed: 4, added: 2 },
+      ]);
+
+      // Resuming allows more time as an answer does.
+      hang = false;
+      expect(engine.resume(run.runId).decision).toBeUndefined();
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const done = engine.status(run.runId);
+      expect(done.result).toBe("in time");
+      expect(done.limits).toMatchObject([{ kind: "time", allowed: 6, added: 4 }]);
+      // The time limit used none of the task's retries.
+      expect(done.attempts).toEqual([]);
+      const events = await engine.events(run.runId, 0);
+      expect(events.filter((e) => e.kind === "answered").map((e) => e.detail.answer)).toEqual([
+        "Keep going.",
+        "Resumed.",
+      ]);
+    });
+
+    it("takes a stopped delivery step again once by its own rule, then asks the person; a resume or a stop ends the wait", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Implement"))
+          return emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "ok" }) });
+        accept(emit);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const start = (key: string, extra: object = {}) =>
+        engine?.start({
+          repository: repo,
+          provider: "claude",
+          confirmed: true,
+          idempotencyKey: key,
+          tasks: [{ name: "Build", instructions: "I", verify: "V" }],
+          ...extra,
+        });
+      const run = await start("delivery-own-rule");
+      if (!run) throw new Error("not started");
+      await expect(engine.deliveryStopped(run.runId, "push", "No network.")).rejects.toThrow(
+        "The workflow has not completed.",
+      );
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.deliveryReport(run.runId, "push", "Pushing.").delivery).toMatchObject([
+        { stage: "push", note: "Pushing." },
+      ]);
+      engine.deliveryReport(run.runId, "push", "Pushed.");
+      expect(engine.deliveryReport(run.runId, "review", "Waiting.").delivery).toMatchObject([
+        { stage: "push", note: "Pushed." },
+        { stage: "review", note: "Waiting." },
+      ]);
+      expect(await engine.deliveryStopped(run.runId, "push", "No network.")).toBe("continue");
+      expect(await engine.deliveryStopped(run.runId, "push", "No network.")).toBe("asked");
+      expect(engine.status(run.runId)).toMatchObject({
+        status: "paused",
+        decision: {
+          text: 'After the build, the step "push" stopped: No network. Answer or resume to take this step again, or stop the workflow.',
+        },
+      });
+      expect(engine.resume(run.runId).status).toBe("completed");
+      // Another step has its own count.
+      expect(await engine.deliveryStopped(run.runId, "merge", "Refused.")).toBe("continue");
+      expect(await engine.deliveryStopped(run.runId, "merge", "Refused.")).toBe("asked");
+      expect((await engine.cancel(run.runId)).status).toBe("cancelled");
+      expect(engine.status(run.runId).decision).toBeUndefined();
+
+      // Told to ask at limits, the run decides nothing itself.
+      const asking = await start("delivery-ask", { askAtLimits: true });
+      if (!asking) throw new Error("not started");
+      await until(() => expect(engine?.status(asking.runId).status).toBe("completed"));
+      expect(await engine.deliveryStopped(asking.runId, "push", "No network.")).toBe("asked");
+      const events = await engine.events(run.runId, 0);
+      expect(events.filter((e) => e.kind === "limit_raised").map((e) => e.detail)).toMatchObject([
+        { limit: "delivery", stage: "push", by: "supervisor" },
+        { limit: "delivery", stage: "merge", by: "supervisor" },
+      ]);
+      expect(events.filter((e) => e.kind === "delivery")).toHaveLength(3);
+    });
+
+    it("allows more time once by its own rule without stopping the work, then asks the person", async () => {
+      const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
+        if (!prompt.startsWith("Implement")) return accept(emit);
+        await hangForever();
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit-own-rule",
+        retries: 5,
+        workflowTimeoutMinutes: 2,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() =>
+        expect(engine?.status(run.runId)).toMatchObject({
+          status: "paused",
+          decision: {
+            text: "Workflow time limit of 4 minutes reached. Answer or resume to allow 2 minutes more, or stop the workflow.",
+          },
+          limits: [{ kind: "time", used: 4, allowed: 4, added: 2 }],
+        }),
+      );
+      // The first time the limit was reached the same session kept working.
+      expect(started).toHaveLength(1);
+      const events = await engine.events(run.runId, 0);
+      expect(events.filter((e) => e.kind === "limit_raised").map((e) => e.detail)).toMatchObject([
+        { limit: "time", by: "supervisor", added: 2 },
+      ]);
+      expect(events.filter((e) => e.kind === "needs_input")).toHaveLength(1);
+    });
+
+    it("keeps the question for more time across a restart, and drops it when the workflow is stopped", async () => {
+      const { agents } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit-restart",
+        askAtLimits: true,
+        workflowTimeoutMinutes: 1,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
+      const question = engine.status(run.runId).decision;
+      expect(question?.text).toContain("Workflow time limit of 1 minute reached.");
+      await engine.close();
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      await engine.ready;
+      expect(engine.status(run.runId)).toMatchObject({ status: "paused", decision: question });
+      const stopped = await engine.cancel(run.runId);
+      expect(stopped.status).toBe("cancelled");
+      expect(stopped.decision).toBeUndefined();
+      expect(() => engine?.answer(run.runId, question?.id ?? "", "More.")).toThrow(
+        "This decision is no longer pending.",
+      );
+    });
+
+    it("pauses a run nobody attends at its time limit, too (SEC-2.3.3, SEC-2.3.4)", async () => {
+      const { agents, started } = createStubAgents(hangForever);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      const run = await engine.start({
+        repository: repo,
+        provider: "claude",
+        confirmed: true,
+        idempotencyKey: "workflow-limit-unattended",
+        askAtLimits: true,
+        unattended: true,
+        retries: 5,
+        workflowTimeoutMinutes: 2,
+        tasks: [{ name: "Endless task", instructions: "I", verify: "V" }],
+      });
+      await until(() => expect(engine?.status(run.runId).status).toBe("paused"));
+      expect(engine.status(run.runId).decision?.text).toContain(
+        "Workflow time limit of 2 minutes reached.",
+      );
       await until(() => expect(started.every((session) => session.stopped)).toBe(true));
     });
 

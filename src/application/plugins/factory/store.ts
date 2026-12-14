@@ -88,6 +88,9 @@ type Build = Pick<
   | "mergeAsked"
   | "mergeCommit"
   | "labels"
+  | "stoppedAt"
+  | "asked"
+  | "extraReviews"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -133,8 +136,14 @@ const buildOf = ({
   mergeAsked,
   mergeCommit,
   labels,
+  stoppedAt,
+  asked,
+  extraReviews,
 }: FactoryItem): Build => ({
+  ...(asked ? { asked } : {}),
   ...(labels ? { labels } : {}),
+  ...(stoppedAt ? { stoppedAt } : {}),
+  ...(extraReviews ? { extraReviews } : {}),
   ...(merging ? { merging } : {}),
   ...(mergeAsked ? { mergeAsked } : {}),
   ...(mergeCommit ? { mergeCommit } : {}),

@@ -73,12 +73,29 @@ function pullRequestBody(spec: Spec): string {
 
 type Sent = NonNullable<FactoryItem["sent"]>[number];
 
-/** Why a build that ended, or that the Factory ended, puts its task in Needs attention. */
+/** Why a build that ended puts its task in Needs attention. */
 const STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The build failed. Open Workflows to see why.",
   cancelled: "The build was cancelled.",
   missing: "The record of the build's workflow is missing.",
-  waiting: "The build asked for an answer, and the Factory does not wait for one. It was stopped.",
+};
+
+/**
+ * Shown on a task whose build or repair is stopped at a question. The task keeps its place and
+ * the workflow is kept; it goes on when a person answers on the Workflows page (SEC-2.3.3).
+ */
+const WAITING = {
+  build: "The build is waiting for your answer. Open Workflows to answer it.",
+  repair: "The repair is waiting for your answer. Open Workflows to answer it.",
+} as const;
+
+/** The steps after a build, as the build's workflow names them. */
+const STEP_NAMES: Record<NonNullable<FactoryItem["stoppedAt"]>, string> = {
+  build: "push and pull request",
+  review: "review",
+  repair: "repair",
+  merge: "merge",
+  deploy: "checks after the merge",
 };
 
 /** How long after a merge was accepted the pull request may still read as open and unqueued. */
@@ -88,8 +105,11 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   failed: "The repair failed. Open Workflows to see why.",
   cancelled: "The repair was cancelled.",
   missing: "The record of the repair's workflow is missing.",
-  waiting: "The repair asked for an answer, and the Factory does not wait for one. It was stopped.",
 };
+
+/** Where the Factory's work on a task stands, for a task that is about to stop. */
+const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
+  item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
 
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
@@ -200,7 +220,7 @@ export class HostFactory {
             { ...rest, building: false, note: "Stopped: the Factory was turned off." },
             at,
           );
-          if (item.building || repairing) await this.cancel(item);
+          if (item.building || repairing || item.asked) await this.cancel(item);
         }
       this.ports.changed();
       // Tell the task list, so it shows the work that was stopped.
@@ -368,23 +388,41 @@ export class HostFactory {
       // A person moved or deleted the task: that is Stop.
       await this.cancel(item);
       await this.change(project, item.taskId, null, {
+        asked: false,
         note: "Stopped: the task was moved out of Building.",
       });
       return;
     }
     if (!item.workflowId) return;
+    if (await this.asking(project, item, builds)) return;
     const state = await builds.state(item.workflowId);
     if (state === "completed") {
       await this.deliver(project, item, builds);
       return;
     }
-    const limit = this.factory().state(project).settings.maxMinutes;
-    const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
-    const late = elapsed > limit * 60_000;
-    const note = STOPPED[state] ?? (late ? `The build took longer than ${limit} minutes.` : "");
-    if (!note) return;
-    if (state === "waiting" || state === "running") await this.cancel(item);
-    await this.change(project, item.taskId, "factory-attention", { note });
+    // The workflow itself measures its running time against the saved limit and asks for more
+    // when it is reached (SEC-2.3.4), so time spent waiting for a person counts toward nothing.
+    if (await this.waits(project, item, state, WAITING.build)) return;
+    const note = STOPPED[state];
+    if (note) await this.change(project, item.taskId, "factory-attention", { note });
+  }
+
+  /**
+   * Keeps a build or repair that is stopped at a question, and says so on its task; the note goes
+   * when the workflow runs again. True while the workflow has not ended.
+   */
+  private async waits(
+    project: string,
+    item: FactoryItem,
+    state: FactoryBuildState,
+    waiting: string,
+  ): Promise<boolean> {
+    if (state !== "waiting" && state !== "running") return false;
+    const note = state === "waiting" ? waiting : item.note === waiting ? undefined : item.note;
+    // The task keeps its column and the item its build: only the note changes.
+    if (note !== item.note)
+      await this.change(project, item.taskId, null, { building: item.building, note });
+    return true;
   }
 
   /**
@@ -409,13 +447,12 @@ export class HostFactory {
           message: (this.specOf(project, item.specId)?.title || branch).slice(0, 200),
         });
       } catch (error) {
-        await this.change(project, item.taskId, "factory-attention", {
-          sent: sent({ kind: "push", outcome: "failed" }),
-          note: `Built on ${branch}, but not pushed. ${message(error)}`.slice(
-            0,
-            FACTORY_LIMITS.note,
-          ),
-        });
+        await this.attention(
+          project,
+          item.taskId,
+          `Built on ${branch}, but not pushed. ${message(error)}`,
+          { sent: sent({ kind: "push", outcome: "failed" }) },
+        );
         return;
       }
       await this.change(project, item.taskId, "factory-building", {
@@ -428,11 +465,12 @@ export class HostFactory {
     const commit = item.commit;
     if (item.opening) {
       // Code60 stopped between asking and the answer. It never asks twice (SEC-4.5.4).
-      await this.change(project, item.taskId, "factory-attention", {
-        opening: false,
-        sent: sent({ kind: "pull-request", commit, outcome: "unknown" }),
-        note: `Code60 stopped while it opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`,
-      });
+      await this.attention(
+        project,
+        item.taskId,
+        `Code60 stopped while it opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`,
+        { opening: false, sent: sent({ kind: "pull-request", commit, outcome: "unknown" }) },
+      );
       return;
     }
     const spec = this.specOf(project, item.specId);
@@ -460,31 +498,89 @@ export class HostFactory {
       });
       return;
     }
-    await this.change(project, item.taskId, "factory-attention", {
-      opening: false,
-      sent: sent({ kind: "pull-request", commit, outcome: answer.outcome }),
-      note: (answer.outcome === "unknown"
+    await this.attention(
+      project,
+      item.taskId,
+      answer.outcome === "unknown"
         ? `GitHub did not answer when Code60 opened the pull request for ${branch}, so there may or may not be one. Look on GitHub.`
-        : `Pushed ${branch}, but the pull request was not opened. ${answer.reason}`
-      ).slice(0, FACTORY_LIMITS.note),
-    });
+        : `Pushed ${branch}, but the pull request was not opened. ${answer.reason}`,
+      { opening: false, sent: sent({ kind: "pull-request", commit, outcome: answer.outcome }) },
+    );
   }
 
-  /** Ends the Factory's work on a task in Needs attention, with the reason. */
-  private attention(
+  /**
+   * A step of the Factory's work on a task stopped. The task's workflow decides first: its
+   * coordinator, or its own rule, has the step taken again, or the workflow waits with a question
+   * for a person and the task keeps its column until they answer. Only when the workflow cannot
+   * decide, or nothing is held to go on with, does the task go to Needs attention with the reason.
+   */
+  private async attention(
     project: string,
     taskId: string,
     note: string,
     patch: Partial<FactoryItem> = {},
   ): Promise<void> {
-    return this.change(project, taskId, "factory-attention", {
+    const ended: Partial<FactoryItem> = {
       stage: undefined,
       repairing: false,
       commenting: false,
       merging: false,
       ...patch,
       note: note.slice(0, FACTORY_LIMITS.note),
+    };
+    const item = this.factory().itemOfTask(project, taskId);
+    const stage = item && stoppedAt(item);
+    const builds = this.builds();
+    const held: FactoryItem | undefined = item && stage && { ...item, ...ended, stoppedAt: stage };
+    const next = held?.workflowId && builds ? await this.continuation(project, held) : undefined;
+    const decided =
+      next && held?.workflowId && builds
+        ? await builds.stopped(held.workflowId, STEP_NAMES[held.stoppedAt ?? "build"], note)
+        : "unavailable";
+    if (!next || decided === "unavailable") {
+      await this.change(project, taskId, "factory-attention", ended);
+      return;
+    }
+    // The step is set up to be taken again; while the workflow waits, nothing takes it.
+    await this.change(project, taskId, next.status, {
+      ...ended,
+      ...next.patch,
+      ...(decided === "asked"
+        ? {
+            asked: true,
+            note: `Waiting for your answer on the workflow. ${note}`.slice(0, FACTORY_LIMITS.note),
+          }
+        : { note: `${next.note} Before: ${note}`.slice(0, FACTORY_LIMITS.note) }),
     });
+  }
+
+  /**
+   * For a task whose workflow was asked about a stopped step: true while nothing may be done yet.
+   * Once the person answered, the step is taken at the next check; a workflow that was stopped
+   * instead sends the task to Needs attention.
+   */
+  private async asking(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<boolean> {
+    if (!item.asked) return false;
+    const state = item.workflowId ? await builds.state(item.workflowId) : "missing";
+    if (state === "waiting") return true;
+    if (state === "completed")
+      await this.change(project, item.taskId, null, {
+        building: item.building,
+        asked: false,
+        note: "You answered: the step is taken again.",
+      });
+    else
+      await this.change(project, item.taskId, "factory-attention", {
+        asked: false,
+        stage: undefined,
+        repairing: false,
+        note: "The workflow was stopped while it waited for your answer.",
+      });
+    return true;
   }
 
   /**
@@ -498,9 +594,10 @@ export class HostFactory {
   ): Promise<void> {
     const column = item.stage === "deploy" ? "factory-deploying" : "factory-review";
     if (this.task(project, item.taskId)?.status !== column) {
-      if (item.repairing) await this.cancel(item);
+      if (item.repairing || item.asked) await this.cancel(item);
       await this.change(project, item.taskId, null, {
         stage: undefined,
+        asked: false,
         repairing: false,
         commenting: false,
         merging: false,
@@ -509,6 +606,7 @@ export class HostFactory {
       return;
     }
     if (!this.factory().state(project).enabled) return;
+    if (await this.asking(project, item, builds)) return;
     if (item.stage === "merge") await this.merge(project, item, builds);
     else if (item.stage === "deploy") await this.followBuild(project, item, builds);
     else if (item.stage === "review") await this.review(project, item, builds);
@@ -537,7 +635,7 @@ export class HostFactory {
       });
       return;
     }
-    if (done >= settings.maxReviews) {
+    if (done >= settings.maxReviews + (item.extraReviews ?? 0)) {
       await this.attention(
         project,
         taskId,
@@ -621,7 +719,7 @@ export class HostFactory {
       : "failed";
     const record = { commenting: false, sent: sent({ kind: "comment", commit, outcome }) };
     // The comment is for people; the repair goes on whether or not it arrived.
-    if (reviews >= settings.maxReviews)
+    if (reviews >= settings.maxReviews + (item.extraReviews ?? 0))
       await this.attention(
         project,
         taskId,
@@ -644,39 +742,36 @@ export class HostFactory {
       await this.attention(project, taskId, "The spec or the review of this task is gone.");
       return;
     }
-    const previous = item.workflowId;
-    const workflowId = randomUUID();
+    const { workflowId } = item;
+    if (!workflowId) {
+      await this.attention(project, taskId, "The record of this task's build is missing.");
+      return;
+    }
     const repair = renderFactoryRepair(item.findings);
-    // Saved before the workflow starts, so a restart in between finds the claim.
+    // Saved before the repair starts, so a restart in between finds the claim.
     await this.change(project, taskId, "factory-review", {
       repairing: true,
-      workflowId,
       startedAt: this.ports.now(),
     });
     try {
-      const outcome = await builds.start({
+      // The repair is more work for the run that built the task: same checkout, same coordinator.
+      const outcome = await builds.repair({
         workflowId,
-        taskId,
-        specId: spec.id,
-        specRevision: item.builtRevision,
-        name: `${spec.title}: repair ${item.reviews ?? 1}`.slice(0, 200),
-        repository: project,
-        baseBranch: item.headBranch,
-        branch: `${FACTORY_BRANCH_PREFIX}${workflowId}`,
-        tasks: [{ ...repair, checks: settings.checkCommand ? [settings.checkCommand] : [] }],
-        autoApprove: settings.autoApprove,
-        maxMinutes: settings.maxMinutes,
+        tasks: [
+          {
+            ...repair,
+            name: `${repair.name} ${item.reviews ?? 1}`.slice(0, 200),
+            checks: settings.checkCommand ? [settings.checkCommand] : [],
+          },
+        ],
       });
       if (outcome === "busy")
         await this.change(project, taskId, "factory-review", {
           repairing: false,
-          workflowId: previous,
           note: "Waiting to repair: another workflow is using this project's checkout.",
         });
     } catch (error) {
-      await this.attention(project, taskId, `The repair could not start. ${message(error)}`, {
-        workflowId: previous,
-      });
+      await this.attention(project, taskId, `The repair could not start. ${message(error)}`);
     }
   }
 
@@ -691,18 +786,17 @@ export class HostFactory {
     const state = await builds.state(workflowId);
     const at = this.ports.now();
     if (state !== "completed") {
-      const limit = this.factory().state(project).settings.maxMinutes;
-      const late = Date.parse(at) - Date.parse(item.startedAt ?? "") > limit * 60_000;
-      const note =
-        REPAIR_STOPPED[state] ?? (late ? `The repair took longer than ${limit} minutes.` : "");
-      if (!note) return;
-      if (state === "waiting" || state === "running") await this.cancel(item);
-      await this.attention(project, taskId, note);
+      if (await this.waits(project, item, state, WAITING.repair)) return;
+      const note = REPAIR_STOPPED[state];
+      if (note) await this.attention(project, taskId, note);
       return;
     }
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
-    const branch = `${FACTORY_BRANCH_PREFIX}${workflowId}`;
+    // A repair is part of the build's own run and branch. One started before that was so is a
+    // workflow of its own, on a branch named after it.
+    const own = item.buildWorkflowId !== undefined && item.buildWorkflowId !== workflowId;
+    const branch = `${FACTORY_BRANCH_PREFIX}${own ? workflowId : taskId}`;
     let commit: string;
     try {
       commit = await builds.push({
@@ -816,21 +910,23 @@ export class HostFactory {
       return;
     }
     let held: string | undefined;
-    try {
-      const paths = await builds.paths(
-        item.workflowId ?? "",
-        item.buildWorkflowId ?? item.workflowId ?? "",
-        approvedCommit,
-      );
-      held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
-    } catch (error) {
-      await this.attention(
-        project,
-        taskId,
-        `Code60 could not list what pull request ${pull} changes, so it was not merged. ${message(error)}`,
-      );
-      return;
-    }
+    // Only where a person asked to merge changes to protected paths themself (SEC-4.5.13).
+    if (settings.holdProtectedPaths)
+      try {
+        const paths = await builds.paths(
+          item.workflowId ?? "",
+          item.buildWorkflowId ?? item.workflowId ?? "",
+          approvedCommit,
+        );
+        held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
+      } catch (error) {
+        await this.attention(
+          project,
+          taskId,
+          `Code60 could not list what pull request ${pull} changes, so it was not merged. ${message(error)}`,
+        );
+        return;
+      }
     if (held !== undefined) {
       await wait(
         `Pull request ${pull} changes a protected path (${held.slice(0, 200)}). Only a person may merge it.`,
@@ -1079,7 +1175,27 @@ export class HostFactory {
       if (!item) return;
       const at = this.ports.now();
       const building = status === "factory-building";
-      factory.saveItem(project, { ...item, building, ...patch }, at);
+      // A task that goes to Needs attention keeps where it stopped, for `resume`; a task that
+      // moves anywhere else has nothing to go on with.
+      const stopped =
+        status === "factory-attention"
+          ? { stoppedAt: item.stoppedAt ?? stoppedAt(item) }
+          : status
+            ? { stoppedAt: undefined }
+            : {};
+      const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
+      factory.saveItem(project, saved, at);
+      // What is done with a finished build is recorded on its workflow, which is its one record.
+      const delivering = saved.commit !== undefined || saved.stage !== undefined;
+      if (
+        saved.workflowId &&
+        saved.note &&
+        saved.note !== item.note &&
+        (delivering || stopped.stoppedAt)
+      )
+        void this.builds()
+          ?.report(saved.workflowId, STEP_NAMES[stoppedAt(saved) ?? "build"], saved.note)
+          .catch(() => {});
       const task = this.task(project, taskId);
       if (!task) factory.deleteItem(project, taskId);
       else if (status && task.status !== status) {
@@ -1186,6 +1302,124 @@ export class HostFactory {
   }
 
   /**
+   * A person lets the Factory go on with a task in Needs attention from where it stopped, so
+   * the work it holds is not built again. The loop takes the step itself at its next check, with
+   * every check that step always makes: a pull request is read again before it is merged, and a
+   * review reads the pushed commit again. A task that stopped at its limit of reviews is allowed
+   * as many again.
+   */
+  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const project = this.ports.project(request);
+      const task = this.task(project, request.taskId);
+      if (!task) throw new Error("This spec no longer exists");
+      if (task.revision !== request.revision)
+        throw new Error("This spec changed. Reload and try again.");
+      if (task.status !== "factory-attention")
+        throw new Error("Only a spec in Needs attention can be continued.");
+      const factory = this.factory();
+      const item = factory.itemOfTask(project, task.id);
+      const next = item && (await this.continuation(project, item));
+      if (!item || !next)
+        throw new Error(
+          "There is nothing to continue for this spec. Move it back to Ready and queue it again.",
+        );
+      const at = this.ports.now();
+      factory.saveItem(
+        project,
+        {
+          ...item,
+          ...next.patch,
+          building: next.status === "factory-building",
+          stoppedAt: undefined,
+          note: next.note,
+        },
+        at,
+      );
+      const tasks = this.tasks();
+      tasks.placeProjectTask(
+        project,
+        { id: task.id, revision: task.revision, status: next.status, index: PROJECT_TASK_LIMIT },
+        at,
+      );
+      this.notices.tasks();
+      this.ports.changed();
+      return { tasks: tasks.projectTasks(project) };
+    });
+  }
+
+  /** Where a task in Needs attention goes on, from what it still holds; undefined for nowhere. */
+  private async continuation(
+    project: string,
+    item: FactoryItem,
+  ): Promise<{ status: ProjectTaskStatus; patch: Partial<FactoryItem>; note: string } | undefined> {
+    const startedAt = this.ports.now();
+    const { pull, commit } = item;
+    switch (item.stoppedAt) {
+      case "deploy":
+        return item.mergeCommit
+          ? {
+              status: "factory-deploying",
+              patch: { stage: "deploy", startedAt },
+              note: `Continued: waiting for the checks of commit ${item.mergeCommit.slice(0, 7)}.`,
+            }
+          : undefined;
+      case "merge":
+        // The loop reads the pull request again before it asks GitHub for anything.
+        return pull && item.approvedCommit
+          ? {
+              status: "factory-review",
+              patch: { stage: "merge", merging: false, mergeAsked: false, startedAt },
+              note: `Continued: pull request ${pull} is read again before it is merged.`,
+            }
+          : undefined;
+      case "repair":
+        return pull && commit && item.findings
+          ? {
+              status: "factory-review",
+              patch: { stage: "repair", repairing: false, commenting: false },
+              note: "Continued: the repair starts again.",
+            }
+          : undefined;
+      case "review": {
+        if (!pull || !commit) return undefined;
+        const limit = this.factory().state(project).settings.maxReviews;
+        const extra = item.extraReviews ?? 0;
+        const more = (item.reviews ?? 0) >= limit + extra ? limit : 0;
+        return {
+          status: "factory-review",
+          // After a reviewer asked for changes the next step is the repair of what it found.
+          patch: {
+            stage: more > 0 && item.findings ? "repair" : "review",
+            commenting: false,
+            extraReviews: extra + more,
+          },
+          note:
+            more > 0
+              ? `Continued: ${plural(more, "more review")} allowed.`
+              : `Continued: commit ${commit.slice(0, 7)} is reviewed again.`,
+        };
+      }
+      case "build": {
+        if (!item.workflowId) return undefined;
+        // A pushed build goes on with its pull request; a finished one with its push.
+        const state = commit ? "completed" : await this.builds()?.state(item.workflowId);
+        return state === "completed" || state === "running" || state === "waiting"
+          ? {
+              status: "factory-building",
+              patch: { opening: false },
+              note: commit
+                ? "Continued: the pull request is opened again."
+                : "Continued: the build goes on.",
+            }
+          : undefined;
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  /**
    * A person took a task back (Back to Ready): stop what the Factory runs for it and take it out
    * of the queue. Its record of attempts and of what was sent stays. Runs inside the caller's
    * write.
@@ -1200,16 +1434,17 @@ export class HostFactory {
       commenting: _commenting,
       merging: _merging,
       approvedRevision: _approved,
+      stoppedAt: _stopped,
       ...rest
     } = item;
-    factory.saveItem(project, { ...rest, building: false, note }, this.ports.now());
-    if (item.building || repairing) await this.cancel(item);
+    factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());
+    if (item.building || repairing || item.asked) await this.cancel(item);
     this.ports.changed();
   }
 
   /** Cancels the workflow the Factory runs for a task that is being deleted. */
   async stopWork(item: FactoryItem): Promise<void> {
-    if (item.building || item.repairing) await this.cancel(item);
+    if (item.building || item.repairing || item.asked) await this.cancel(item);
   }
 
   private read(project: string): Factory {

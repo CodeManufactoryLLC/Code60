@@ -167,7 +167,7 @@ function SpecChatBar({
   active: boolean;
   failed: boolean;
 }) {
-  const { api, state, project, navigation, splash, notify } = context;
+  const { state, navigation } = context;
   const snapshot = state?.snapshot;
   const chat = specChatFor(snapshot, projectId, specId);
   const selected = !!chat && isSelectedConversation(chat, snapshot?.chat);
@@ -193,12 +193,30 @@ function SpecChatBar({
         <p>{failed ? "Could not open the spec's chat." : "Opening the spec's chat…"}</p>
       </section>
     );
+  return assistantChat(context, chat, active);
+}
+
+/** What an assistant's chat in the Ask drawer needs from the app. */
+export type AssistantChatContext = Pick<
+  SpecChatContext,
+  "api" | "state" | "project" | "navigation" | "splash" | "notify" | "openReview" | "onOpenFullChat"
+>;
+
+/** An assistant's chat as the Ask drawer shows it: the selected chat `chat`, compact. */
+export function assistantChat(
+  context: AssistantChatContext,
+  chat: OrchestrationChat,
+  active: boolean,
+) {
+  const { api, state, project, navigation, splash, notify } = context;
+  const snapshot = state?.snapshot;
+  if (!snapshot) return null;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
   return (
     <>
       <ContentHeaderSlot />
       <ChatPage
-        key={`spec:${chatDraftKey(chat)}`}
+        key={`assistant:${chatDraftKey(chat)}`}
         api={api}
         chat={{ ...chat, title: conversationTitle(snapshot.chats, chat) }}
         hidden={false}

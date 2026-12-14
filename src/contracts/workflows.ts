@@ -62,6 +62,11 @@ export const workflowDraftSchema = workflowFieldsSchema.extend({
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
+  /**
+   * When true, a reached limit (a task's retries, the running time) always asks the person.
+   * Absent, the run decides by its own judgement. Only the person sets this, in the wizard.
+   */
+  askAtLimits: z.boolean().optional(),
   /** Minutes one agent turn may run before a fresh-session retry; 0 or absent means no limit. */
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
@@ -172,6 +177,31 @@ export const workflowSnapshotSchema = z.object({
     })
     .optional(),
   attempts: z.array(z.string().max(65_536)).max(2_000),
+  /**
+   * The run's limits in one list: what each allows now, how much of it is used, and how much of
+   * what it allows was added (by the person, the coordinator or the engine's own rule) after the plan's own limit was reached. `time` counts minutes of
+   * running time; `retries` counts one task's fresh-session retries. Absent in older records.
+   */
+  limits: z
+    .array(
+      z.object({
+        kind: z.enum(["time", "retries"]),
+        taskIndex: z.number().int().nonnegative().optional(),
+        used: z.number().int().nonnegative(),
+        allowed: z.number().int().nonnegative(),
+        added: z.number().int().nonnegative(),
+      }),
+    )
+    .max(101)
+    .optional(),
+  /**
+   * What was done with the run's finished work after its tasks (push, pull request, review,
+   * merge), oldest first, one line per step. Absent for a run nothing was delivered from.
+   */
+  delivery: z
+    .array(z.object({ stage: text, note: text, at: text }))
+    .max(50)
+    .optional(),
   accepted: z
     .array(
       z.object({

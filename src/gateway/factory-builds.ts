@@ -41,7 +41,8 @@ const ATTEMPTS = 2;
 
 /**
  * Runs Factory builds as workflows. Every value comes from the Factory's saved
- * state; the origin marks the record so the engine never waits for a person (SEC-2.3.3).
+ * state; the origin marks the record so the engine denies what a build may not do instead of asking
+ * (SEC-2.3.3).
  */
 export function factoryBuilds(
   workflows: Pick<
@@ -53,6 +54,9 @@ export function factoryBuilds(
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
     | "removeScheduled"
+    | "extendScheduled"
+    | "reportScheduled"
+    | "stoppedScheduled"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
@@ -171,11 +175,27 @@ export function factoryBuilds(
       if (record.state === "preparation_failed") return "failed";
       const status = record.snapshot?.status;
       if (status === "completed" || status === "failed" || status === "cancelled") return status;
-      return status === "needs_input" ? "waiting" : "running";
+      // A workflow the engine paused for a question waits as one that needs input does.
+      const held = status === "paused" && record.snapshot?.decision !== undefined;
+      return status === "needs_input" || held ? "waiting" : "running";
     },
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
     },
+    repair: async ({ workflowId, tasks }) => {
+      try {
+        await workflows.extendScheduled(workflowId, tasks);
+      } catch (error) {
+        if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        throw error;
+      }
+      return "started";
+    },
+    report: async (workflowId, stage, note) => {
+      await workflows.reportScheduled(workflowId, stage, note).catch(() => {});
+    },
+    stopped: (workflowId, stage, reason) =>
+      workflows.stoppedScheduled(workflowId, stage, reason).catch(() => "unavailable" as const),
   };
 }
 

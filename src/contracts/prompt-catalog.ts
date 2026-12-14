@@ -46,6 +46,7 @@ import {
   SPEC_RESYNC_TEMPLATE,
   SPEC_REVISE_STEP_TEMPLATE,
   SPEC_WRITE_STEP_TEMPLATE,
+  WORKFLOW_ASSISTANT_TEMPLATE,
 } from "./spec-prompts.js";
 import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
 
@@ -70,6 +71,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.relay-addendum",
   "contract.custom-assistant",
   "contract.spec-assistant",
+  "contract.workflow-assistant",
   "context.desktop-awareness",
   "context.turn-delimiter",
   "context.relay-history",
@@ -238,6 +240,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     `${SPEC_ASSISTANT_TEMPLATE}\n\n{{spec}} is, for a chat with a spec:\n${SPEC_ASSISTANT_BOUND}\n\nand for a chat without one yet:\n${SPEC_ASSISTANT_UNBOUND}`,
     ["spec", "specId"],
+  ),
+  readOnlyEntry(
+    "contract.workflow-assistant",
+    "contract",
+    "Workflow assistant rules",
+    "Added after the Operating Contract on every turn of a workflow's assistant chat, the chat beside a workflow in the Ask drawer.",
+    "Workflow assistant chats",
+    "The workflow tools the rules name are Code60's own, and the assistant must use them as written.",
+    WORKFLOW_ASSISTANT_TEMPLATE,
+    ["workflowId"],
   ),
 
   // Handoff

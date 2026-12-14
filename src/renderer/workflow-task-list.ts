@@ -47,6 +47,40 @@ export function workflowOpenDecisions(
   return snapshot?.decision ? [{ ...snapshot.decision, task: "" }] : [];
 }
 
+/**
+ * The run's limits as rows for the player's details: what is used of what is allowed, and how
+ * much of that a person allowed after the plan's own limit was reached.
+ */
+export function workflowLimitRows(
+  snapshot: Pick<WorkflowSnapshot, "limits"> | undefined,
+  tasks: readonly { name: string }[],
+): { label: string; value: string }[] {
+  return (snapshot?.limits ?? []).map((limit) => {
+    const units = (value: number) =>
+      limit.kind === "time"
+        ? `${value} minute${value === 1 ? "" : "s"}`
+        : `${value} ${value === 1 ? "retry" : "retries"}`;
+    const task = limit.taskIndex === undefined ? "" : (tasks[limit.taskIndex]?.name ?? "");
+    return {
+      label: limit.kind === "time" ? "Running time" : task ? `Retries: ${task}` : "Retries",
+      value: `${limit.used} of ${units(limit.allowed)}${limit.added > 0 ? ` (${units(limit.added)} added)` : ""}`,
+    };
+  });
+}
+
+/**
+ * What was done with the run's finished work, as rows for the player's details: one per step
+ * after the build (push and pull request, review, repair, merge), with its latest note.
+ */
+export function workflowDeliveryRows(
+  snapshot: Pick<WorkflowSnapshot, "delivery"> | undefined,
+): { label: string; value: string }[] {
+  return (snapshot?.delivery ?? []).map((step, index) => ({
+    label: `After the build ${index + 1}: ${step.stage}`,
+    value: step.note,
+  }));
+}
+
 export const emptyWorkflowTask = (): WorkflowTaskDraft => ({
   name: "",
   instructions: "",

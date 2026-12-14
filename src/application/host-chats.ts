@@ -16,7 +16,7 @@ import {
   isMemoryTool,
   type MemoryTool,
   parseOrchestrationChatAction,
-  renderSpecAssistant,
+  renderAssistantRules,
   type SavedChat,
 } from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
@@ -176,11 +176,10 @@ export class HostChats {
     });
   }
 
-  /** The Operating Contract, a spec chat's rules (contract.spec-assistant), then project knowledge. */
+  /** The Operating Contract, a spec or workflow chat's rules, then project knowledge. */
   private chatPromptContext(session: ChatSession): string {
     const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
-    const spec = session.spec ? `\n\n${renderSpecAssistant(session.spec.id)}` : "";
-    return `${contract}${spec}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`;
+    return `${contract}${renderAssistantRules(session)}\n\n${this.ports.knowledgeModel.knowledgeContext(session)}`;
   }
 
   async saveChat(
@@ -211,6 +210,7 @@ export class HostChats {
         : {}),
       ...(session.integration ? { integration: session.integration } : {}),
       ...(session.spec ? { spec: session.spec } : {}),
+      ...(session.workflow ? { workflow: session.workflow } : {}),
       ...(session.queue.length ? { queue: session.queue } : {}),
     };
     await this.ports.projects.current.state.chatStore.save(saved);
@@ -481,6 +481,7 @@ export class HostChats {
           for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
           session.taskId = saved.taskId;
           session.spec = saved.spec;
+          session.workflow = saved.workflow;
           session.integration = saved.integration;
           session.selectedAt = saved.selectedAt;
           session.restored = true;
@@ -1321,6 +1322,7 @@ export class HostChats {
           throw new Error("Select an available orchestration provider");
         const session = this.ports.projects.current.state.conversations.create();
         if (request.spec) session.spec = { ...request.spec };
+        if (request.workflow) session.workflow = { ...request.workflow };
         await this.startChat(session);
         // A chat that could not start is reported here: it has no run, so no list shows it.
         if (!session.run && session.chatError) throw new Error(session.chatError);
