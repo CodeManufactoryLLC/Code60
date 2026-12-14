@@ -51,9 +51,10 @@ export class AskStore {
     if (view !== this.state.view) this.update({ view });
   }
 
-  setSlot(slot: HTMLElement | null): void {
+  /** The drawer's ref callback for its slot; one function, so React calls it only on changes. */
+  readonly setSlot = (slot: HTMLElement | null): void => {
     if (slot !== this.state.slot) this.update({ slot });
-  }
+  };
 
   /** Offers an assistant until the returned function withdraws it. The latest offer shows. */
   offer(label: string): () => void {

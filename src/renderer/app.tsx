@@ -772,7 +772,7 @@ export function App({
             state={state}
             ask={askState}
             onView={(view) => ask.setView(view)}
-            assistantSlot={(element) => ask.setSlot(element)}
+            assistantSlot={ask.setSlot}
             onClose={() => ask.setOpen(false)}
             onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
             onCopied={() => notify("Copied.")}
