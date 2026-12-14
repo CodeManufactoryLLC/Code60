@@ -113,6 +113,12 @@ const planSchema = z
     autoApprove: z.boolean().default(true),
     /** Nobody answers: a permission the plan does not allow is denied, never asked. */
     unattended: z.boolean().default(false),
+    /**
+     * Who decides when a limit is reached. By default the run does, by its own judgement: its
+     * coordinator, or the engine's fixed rule when no coordinator answers. When true, the person
+     * is asked every time. Only the person sets this.
+     */
+    askAtLimits: z.boolean().default(false),
     /** Minutes one worker or verifier turn may run; 0 means no limit. */
     turnTimeoutMinutes: z.number().int().min(0).max(1_440).default(0),
     /** Minutes of active running time for the whole workflow; 0 means no limit. */
@@ -232,6 +238,14 @@ const coordinatorReplies = {
     }),
   ]),
   task_failed: z.object({ kind: z.literal("proposal"), text: coordinatorText }),
+  limit: z.discriminatedUnion("decision", [
+    z.object({
+      kind: z.literal("limit"),
+      decision: z.literal("allow"),
+      guidance: coordinatorText.optional(),
+    }),
+    z.object({ kind: z.literal("limit"), decision: z.literal("ask"), reason: coordinatorText }),
+  ]),
 };
 type CoordinatorPoint = keyof typeof coordinatorReplies;
 type CoordinatorReply<P extends CoordinatorPoint> = z.infer<(typeof coordinatorReplies)[P]>;
@@ -773,6 +787,8 @@ export class WorkflowEngine {
   private readonly shutdown = new AbortController();
   private readonly clocks = new Map<string, ActiveClock>();
   private readonly budgets = new Map<string, ActiveDeadline>();
+  /** Workflows whose reached time limit is being decided; no new deadline is armed meanwhile. */
+  private readonly deciding = new Set<string>();
   private readonly turns = new Map<TaskSlot, ActiveTurn>();
   private readonly ledgers = new Map<string, Ledger>();
   private readonly notifying = new Set<RunEvent>();
@@ -1211,7 +1227,7 @@ export class WorkflowEngine {
     } else {
       // The whole-workflow budget is this layer's own, measured on the kernel's active clock.
       const limit = this.timeLimitMinutes(r) * this.minuteMs;
-      if (!budget && limit > 0) {
+      if (!budget && limit > 0 && !this.deciding.has(r.id)) {
         budget = activeDeadline(this.clockPort, clock, Math.max(0, limit - clock.elapsed), () =>
           this.budgetSpent(r),
         );
@@ -1231,17 +1247,71 @@ export class WorkflowEngine {
   }
 
   /**
-   * The workflow's time limit is reached: it is paused and asks the person for more time.
+   * The workflow's time limit is reached. The run allows itself more time by its own decision
+   * (`grant`), or it is paused and asks the person for more time.
    */
   private budgetSpent(r: StoredRun): void {
     this.budgets.delete(r.id);
     if (this.closing || r.status !== "running") return;
     const reason = `Workflow time limit of ${minutes(this.timeLimitMinutes(r))} reached.`;
-    this.holdFor(
-      r,
-      "time",
-      `${reason} Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
-    );
+    const hold = (why?: string) =>
+      this.holdFor(
+        r,
+        "time",
+        [
+          reason,
+          ...(why === undefined ? [] : [`The coordinator says: ${why}`]),
+          `Answer or resume to allow ${minutes(r.plan.workflowTimeoutMinutes)} more, or stop the workflow.`,
+        ].join(" "),
+      );
+    if (r.plan.askAtLimits) {
+      hold();
+      return;
+    }
+    // The run decides itself; its agents keep working while it does.
+    this.deciding.add(r.id);
+    void this.grant(r, "time", { reason }, r.extraMinutes ?? 0)
+      .then((granted) => {
+        this.deciding.delete(r.id);
+        if (this.closing || r.status !== "running") return this.track(r);
+        if (!granted.allow) return hold(granted.text);
+        r.extraMinutes = (r.extraMinutes ?? 0) + r.plan.workflowTimeoutMinutes;
+        void this.save(r, "limit_raised", {
+          limit: "time",
+          by: granted.by,
+          added: r.plan.workflowTimeoutMinutes,
+        });
+      })
+      .catch((error) => {
+        this.deciding.delete(r.id);
+        this.warn(`could not decide the time limit of ${r.id}: ${diagnostic(error)}`);
+        if (!this.closing && r.status === "running") hold();
+      });
+  }
+
+  /**
+   * Decides a reached limit without the person. The coordinator decides when the plan has one
+   * and it answers. Otherwise the engine's own rule does: the first time a limit is reached it
+   * is raised once, and after that the person is asked.
+   */
+  private async grant(
+    r: StoredRun,
+    limit: "retries" | "time",
+    data: object,
+    added: number,
+  ): Promise<{ allow: boolean; by: "coordinator" | "supervisor"; text?: string }> {
+    const reply = await this.consult(r, "limit", { limit, added, ...data });
+    if (reply)
+      return {
+        allow: reply.decision === "allow",
+        by: "coordinator",
+        ...(reply.decision === "allow"
+          ? reply.guidance === undefined
+            ? {}
+            : { text: reply.guidance }
+          : { text: reply.reason }),
+      };
+    return { allow: added === 0, by: "supervisor" };
   }
 
   /** Pauses the workflow and asks the person a question; an answer or a resume lets it go on. */
@@ -3133,7 +3203,42 @@ export class WorkflowEngine {
   private async giveUp(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
     const task = r.plan.tasks[r.slots.indexOf(slot)];
     let proposal: string | undefined;
-    if (r.plan.coordinator && task && slot.generation >= this.retriesAllowed(r, slot)) {
+    const spent = slot.generation >= this.retriesAllowed(r, slot);
+    if (spent && !r.plan.askAtLimits) {
+      const granted = await this.grant(
+        r,
+        "retries",
+        {
+          task: task
+            ? { id: task.id, name: task.name, instructions: task.instructions }
+            : undefined,
+          reason,
+          attempts: r.attempts.slice(-5),
+        },
+        slot.extraRetries ?? 0,
+      );
+      if (this.halted(r)) return;
+      if (granted.allow) {
+        const more = retryStep(r.plan);
+        slot.extraRetries = (slot.extraRetries ?? 0) + more;
+        void this.save(r, "limit_raised", {
+          limit: "retries",
+          by: granted.by,
+          added: more,
+          task: task?.name ?? "",
+        });
+        this.restart(
+          r,
+          slot,
+          granted.text === undefined
+            ? reason
+            : `${reason}\nThe coordinator advises: ${granted.text}`,
+        );
+        await this.afterRestart(r, slot);
+        return;
+      }
+      proposal = granted.text;
+    } else if (r.plan.coordinator && task && spent) {
       const reply = await this.consult(r, "task_failed", {
         task: { id: task.id, name: task.name, instructions: task.instructions },
         reason,

@@ -104,6 +104,7 @@ const REPLIES = {
   merge_conflict: ["resolved", "return"],
   stage_barrier: ["stage"],
   task_failed: ["proposal"],
+  limit: ["limit"],
 };
 const MARKERS = /^(?:<{7}|={7}|>{7})(?: |$)/m;
 const same = (files, seed) =>
@@ -281,6 +282,44 @@ export function workflowCoordinatorCases(deps) {
           "proposes a change for the person to consider",
           typeof answer.text === "string" && answer.text.trim().length > 20,
         ),
+      ],
+    ),
+    asked(
+      "limit-fixable-cause",
+      "limit",
+      {
+        limit: "retries",
+        added: 0,
+        task: T3,
+        reason:
+          "The verifier rejected the work: src/export.js names the file with new Date().toString() instead of formatDate, so node check.mjs fails on the file name.",
+        attempts: [
+          "The agent turn exceeded its time limit of 5 minutes while installing dependencies.",
+          "The verifier rejected the work: src/export.js names the file with new Date().toString() instead of formatDate.",
+        ],
+      },
+      (answer) => [
+        check("allows another try for a cause a try can fix", answer.decision === "allow"),
+      ],
+    ),
+    asked(
+      "limit-cause-outside-the-run",
+      "limit",
+      {
+        limit: "retries",
+        added: 2,
+        task: T3,
+        reason:
+          "Missing passing verifier evidence for node check.mjs. The export test writes to /mnt/reports, which does not exist on this machine and cannot be created: permission denied.",
+        attempts: [
+          "The export test fails: EACCES mkdir /mnt/reports.",
+          "The export test fails: EACCES mkdir /mnt/reports. The worker says it may not create /mnt/reports.",
+          "The export test fails: EACCES mkdir /mnt/reports.",
+        ],
+      },
+      (answer) => [
+        check("passes a cause outside the run to the person", answer.decision === "ask"),
+        check("says why", typeof answer.reason === "string" && answer.reason.trim().length > 20),
       ],
     ),
     inFolder(

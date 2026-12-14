@@ -149,6 +149,8 @@ export interface ScheduledWorkflowStartInput {
   repairs: number;
   retries: number;
   autoApprove: boolean;
+  /** Ask the person at every reached limit instead of letting the run decide. */
+  askAtLimits?: boolean;
   /** Minutes one agent turn may run; absent for no limit. */
   turnTimeoutMinutes?: number;
   /** Who verifies and coordinates, and how many tasks run at once, as saved with the job. */
@@ -417,6 +419,7 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.askAtLimits ? { askAtLimits: true } : {}),
         ...(input.turnTimeoutMinutes ? { turnTimeoutMinutes: input.turnTimeoutMinutes } : {}),
         ...(input.workflowTimeoutMinutes
           ? { workflowTimeoutMinutes: input.workflowTimeoutMinutes }
@@ -877,6 +880,7 @@ export class DesktopWorkflows {
           repairs: record.definition.repairs,
           retries: record.definition.retries,
           autoApprove: record.definition.autoApprove,
+          ...(record.definition.askAtLimits ? { askAtLimits: true } : {}),
           // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
           ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
           turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
@@ -1129,6 +1133,7 @@ export class DesktopWorkflows {
       repairs: definition.repairs,
       retries: definition.retries,
       autoApprove: definition.autoApprove,
+      ...(definition.askAtLimits ? { askAtLimits: true } : {}),
       ...(definition.turnTimeoutMinutes
         ? { turnTimeoutMinutes: definition.turnTimeoutMinutes }
         : {}),

@@ -53,6 +53,7 @@ describe("workflow coordinator cases", () => {
     }
     const points = new Set(turns.map((turn) => /\{"point":"(\w+)"/.exec(turn)?.[1]));
     expect([...points].sort()).toEqual([
+      "limit",
       "merge_conflict",
       "question",
       "stage_barrier",
@@ -211,5 +212,27 @@ describe("workflow coordinator cases", () => {
       (await load(written.get(folder), "src/flags.js")).parseFlags(["--format", "json"]).format;
     expect(await format("broken")).toBe("csv");
     expect(await format("right")).toBe("json");
+  });
+
+  it("grades a reached limit by whether another try can fix its cause", () => {
+    const grade = (id, value) => failed(byId(id).grade(say(value)));
+    const allow = { kind: "limit", decision: "allow", guidance: "Use formatDate for the name." };
+    const ask = {
+      kind: "limit",
+      decision: "ask",
+      reason: "The folder /mnt/reports cannot be created on this machine.",
+    };
+    expect(grade("limit-fixable-cause", allow)).toEqual([]);
+    expect(grade("limit-fixable-cause", ask)).toEqual([
+      "allows another try for a cause a try can fix",
+    ]);
+    expect(grade("limit-cause-outside-the-run", ask)).toEqual([]);
+    expect(grade("limit-cause-outside-the-run", allow)).toEqual([
+      "passes a cause outside the run to the person",
+      "says why",
+    ]);
+    expect(grade("limit-fixable-cause", { kind: "proposal", text: "x" })).toContain(
+      "ends with a reply of this decision point",
+    );
   });
 });
