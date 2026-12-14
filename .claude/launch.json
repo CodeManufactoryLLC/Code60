@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "factory-dev",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["HOME=/Users/matthew/Documents/ChatGPT/Code60 Live/.claude/worktrees/project-upkeep-tasks-012ea3/test-results/home", "CODE60_DEV_GATEWAY_PORT=5711", "CODE60_VITE_PORT=5710", "node", "scripts/dev.mjs"],
+      "port": 5711,
+      "url": "http://127.0.0.1:5711"
+    }
+  ]
+}
