@@ -100,9 +100,23 @@
   .factory-line-card {
     padding: space.$spacing-05;
 
-    .cds--cc--card-node__column {
+    // The stage's icon sits on the line of its name.
+    .cds--cc--card-node__title {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+
+      .carbon-icon {
+        flex: none;
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+      }
+    }
+
+    .factory-line-card-body {
       flex: 1 1 auto;
       min-inline-size: 0;
+      padding-inline: 0;
     }
 
     h2 {

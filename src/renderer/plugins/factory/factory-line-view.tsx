@@ -10,7 +10,7 @@ import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "re
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, Icon, PageTitle, type Rectangle } from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
-import { LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 
 export type LineRead =
   | { state: "loading" }
@@ -34,8 +34,9 @@ export function FactoryLineStage({
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
       <CardNode tag="div" position="relative" className="factory-line-card">
-        <CardNodeColumn>
+        <CardNodeColumn className="factory-line-card-body">
           <CardNodeTitle>
+            <Icon name={LINE_ICONS[group.stage]} />
             <h2 id={heading}>{group.name}</h2>
           </CardNodeTitle>
           {group.rows.length === 0 && <CardNodeSubtitle>No specs.</CardNodeSubtitle>}

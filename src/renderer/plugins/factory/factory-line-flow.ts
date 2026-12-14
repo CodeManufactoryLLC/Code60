@@ -1,4 +1,18 @@
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
+import type { IconName } from "../../kit.js";
+
+/** Each stage's icon on its card, one of its own per stage. */
+export const LINE_ICONS: Readonly<Record<ProjectTaskStatus, IconName>> = {
+  spec: "edit",
+  ready: "checkmark--outline",
+  "factory-queued": "hourglass",
+  "factory-building": "industry",
+  "factory-review": "view",
+  "factory-deploying": "deploy",
+  done: "task--complete",
+  "factory-attention": "warning--alt",
+  running: "play",
+};
 
 /** Where a stage's card sits in the line's flowchart: its grid column and rows. */
 export const LINE_PLACES: Readonly<Record<ProjectTaskStatus, { column: number; row: string }>> = {

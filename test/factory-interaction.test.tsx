@@ -50,7 +50,7 @@ import {
   type LineGroup,
   type LineRow,
 } from "../src/renderer/plugins/factory/factory-line.js";
-import { LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
+import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
 import {
   FactoryLine,
   FactoryLineFlow,
@@ -701,6 +701,9 @@ describe("Factory line", () => {
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
     // Each spec's title names its project.
     expect(button(stage, "Login")).toBeUndefined();
+    // Each stage card has an icon of its own.
+    expect(stage.find((node) => node.props.name === LINE_ICONS["factory-building"])).toBeDefined();
+    expect(new Set(Object.values(LINE_ICONS)).size).toBe(Object.keys(LINE_PLACES).length);
     click(button(stage, "other: Login"));
     expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
