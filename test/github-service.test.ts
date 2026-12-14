@@ -500,6 +500,130 @@ describe("GithubService overview", () => {
   });
 });
 
+describe("GithubService reads across projects (SEC-4.5.15)", () => {
+  const MERGED = "2026-11-06T10:00:00Z";
+  function across(environmentToken: GithubEnvironmentToken | null = { token: TOKEN }) {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed"
+          ? json([pullFixture(7, { merged_at: MERGED }), pullFixture(8, { merged_at: null })])
+          : json([pullFixture(1), pullFixture(2, { draft: true })]),
+      // Its open pull requests and issues read, but not its closed pull requests.
+      "/repos/acme/limited/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed"
+          ? json({ message: "Resource not accessible SECRET-TEXT" }, 403)
+          : json([]),
+      "/repos/acme/limited/issues": () => json([]),
+    });
+    const origins: Record<string, string | null> = {
+      "/widgets": "git@github.com:acme/widgets.git",
+      "/widgets-clone": "https://github.com/acme/widgets",
+      "/private": "https://github.com/acme/private.git",
+      "/limited": "https://github.com/acme/limited.git",
+      "/notes": null,
+      "/mirror": "https://gitlab.com/acme/widgets.git",
+    };
+    const read: string[] = [];
+    const service = new GithubService({
+      environmentToken,
+      fetch: github.network,
+      originUrl: async (directory) => {
+        read.push(directory);
+        if (!(directory in origins)) throw new Error("ENOENT: the folder was moved");
+        return origins[directory] ?? null;
+      },
+      now: () => 1_000,
+      app: null,
+    });
+    return { github, service, read };
+  }
+  const named = (...directories: (string | null)[]) =>
+    directories.map((directory, index) => ({ projectId: `p${index}`, directory }));
+
+  it("reads every project on its own, so one that fails leaves the others ready", async () => {
+    const { github, service } = across();
+    const projects = await service.projectOverviews(
+      named("/widgets", "/private", "/limited", "/notes", "/mirror", "/moved", null, "/widgets"),
+    );
+    expect(projects.map(({ projectId, state, problem }) => [projectId, state, problem])).toEqual([
+      ["p0", "ready", null],
+      // The repository is missing, or the token cannot read it.
+      ["p1", "failed", "not-found"],
+      // The merged read failed: the project reports it, with the repository it read.
+      ["p2", "failed", "forbidden"],
+      ["p3", "no-remote", null],
+      ["p4", "not-github", null],
+      // A folder Git cannot read has no usable remote.
+      ["p5", "no-remote", null],
+      // An ID the database does not know: nothing is read.
+      ["p6", "no-project", null],
+      ["p7", "ready", null],
+    ]);
+    expect(projects[0]).toEqual({
+      projectId: "p0",
+      state: "ready",
+      problem: null,
+      repository: { owner: "acme", name: "widgets" },
+      pullRequests: [
+        expect.objectContaining({ number: 1, checks: expect.objectContaining({ total: 1 }) }),
+        expect.objectContaining({ number: 2, draft: true }),
+      ],
+      mergedPullRequests: [
+        {
+          number: 7,
+          title: "Pull 7",
+          author: "octo",
+          branch: "feature-7",
+          base: "main",
+          mergedAt: MERGED,
+        },
+      ],
+      issues: [expect.objectContaining({ number: 5 })],
+      checkedAt: 1_000,
+    });
+    expect(projects[2]).toMatchObject({
+      repository: { owner: "acme", name: "limited" },
+      pullRequests: [],
+      mergedPullRequests: [],
+    });
+    const text = JSON.stringify(projects);
+    for (const hidden of [TOKEN, "SECRET-TEXT", "evil.example", "/widgets", "ENOENT"])
+      expect(text).not.toContain(hidden);
+    // Read only (SEC-4.5.4); the two projects of acme/widgets share one read of each kind.
+    expect(github.requests.every(readOnlyRequest)).toBe(true);
+    const widgets = github.requests.filter(({ url, body }) =>
+      url.pathname === "/graphql"
+        ? (JSON.parse(body ?? "{}") as { variables?: { name?: string } }).variables?.name ===
+          "widgets"
+        : url.pathname === "/repos/acme/widgets/pulls",
+    );
+    expect(widgets).toHaveLength(2);
+  });
+
+  it("reads every project when more are named than one batch holds, in the order named", async () => {
+    const { service } = across();
+    const directories = Array.from({ length: 11 }, (_, index) =>
+      index % 2 ? "/widgets-clone" : "/notes",
+    );
+    const projects = await service.projectOverviews(named(...directories));
+    expect(projects.map(({ projectId }) => projectId)).toEqual(
+      directories.map((_, index) => `p${index}`),
+    );
+    expect(projects.map(({ state }) => state)).toEqual(
+      directories.map((_, index) => (index % 2 ? "ready" : "no-remote")),
+    );
+  });
+
+  it("reads nothing, not even a remote, without a GitHub connection", async () => {
+    const { github, service, read } = across(null);
+    const projects = await service.projectOverviews(named("/widgets", null));
+    expect(projects.map(({ state }) => state)).toEqual(["not-connected", "not-connected"]);
+    expect(github.requests).toEqual([]);
+    expect(read).toEqual([]);
+  });
+});
+
 describe("GithubService agent tools", () => {
   it("returns bounded read-only results marked as untrusted, never the token", async () => {
     const { service } = fixture();

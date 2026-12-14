@@ -6,6 +6,7 @@ import {
   GITHUB_REST_API_VERSION,
   type GithubChecks,
   type GithubIssue,
+  type GithubMergedPullRequest,
   type GithubProblem,
   type GithubPullRequest,
 } from "../bridge/index.js";
@@ -29,6 +30,7 @@ const pullRequest = z.object({
   head: branch,
   base: branch,
   updated_at: z.string().max(40),
+  merged_at: z.string().max(40).nullable().optional(),
   body: z.string().nullable().optional(),
 });
 const issue = z.object({
@@ -88,6 +90,21 @@ const pull = (value: z.infer<typeof pullRequest>): GithubPullRequest => ({
   checks: null,
   head: value.head.sha,
 });
+/** Closed pull requests one merged read looks through for the merged ones. */
+const CLOSED_PAGE = 100;
+const merged = (value: z.infer<typeof pullRequest>): GithubMergedPullRequest[] =>
+  value.merged_at
+    ? [
+        {
+          number: value.number,
+          title: value.title,
+          author: value.user?.login ?? null,
+          branch: value.head.ref,
+          base: value.base.ref,
+          mergedAt: value.merged_at,
+        },
+      ]
+    : [];
 const toIssue = (value: z.infer<typeof issue>): GithubIssue => ({
   number: value.number,
   title: value.title,
@@ -592,6 +609,35 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         signal,
       );
       return values.slice(0, GITHUB_LIMITS.list).map(pull);
+    },
+    async mergedPullRequests(token, { owner, name }, signal) {
+      // GitHub cannot list merged pull requests by merge time: the recently updated closed ones
+      // hold every recent merge, since a merge updates its pull request.
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls",
+        {
+          owner,
+          repo: name,
+          state: "closed",
+          sort: "updated",
+          direction: "desc",
+          per_page: CLOSED_PAGE,
+        },
+        z.array(pullRequest),
+        signal,
+      );
+      return values
+        .slice(0, CLOSED_PAGE)
+        .flatMap(merged)
+        .sort((left, right) =>
+          left.mergedAt === right.mergedAt
+            ? right.number - left.number
+            : left.mergedAt < right.mergedAt
+              ? 1
+              : -1,
+        )
+        .slice(0, GITHUB_LIMITS.merged);
     },
     async pullRequest(token, { owner, name }, number, signal) {
       const value = await get(

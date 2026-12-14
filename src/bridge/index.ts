@@ -668,6 +668,10 @@ export interface ApplicationClient {
   ): Promise<import("./github.js").GithubOverview>;
   /** The open projects' github.com repositories, read locally. */
   githubRepositories?(): Promise<import("./github.js").GithubRepositories>;
+  /** Pull requests, merged pull requests and issues of known projects named by stored ID. */
+  githubProjects?(
+    request: import("./github.js").GithubProjectsRequest,
+  ): Promise<import("./github.js").GithubProjects>;
   /** One change on GitHub to an open project's repository (SEC-4.5.4). */
   githubWrite?(
     request: import("./github.js").GithubWriteRequest,
