@@ -63,6 +63,7 @@ import {
   projectTasksApi,
   SpecsPage,
   specsApi,
+  specWork,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
@@ -618,18 +619,9 @@ export function AppPages(props: AppPagesProps) {
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
-          work={{
-            ...(snapshot.plugins?.factory
-              ? {
-                  queue: (request) => factoryApi(api).queue(request),
-                  openFactory: () =>
-                    setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
-                }
-              : {}),
-            ...(snapshot.plugins?.tasks
-              ? { move: (request) => projectTasksApi(api).moveProjectTask(request) }
-              : {}),
-          }}
+          work={specWork(api, () =>
+            setTabs((current) => updateTabs(current, { type: "open", id: "factory" })),
+          )}
           chat={specChat(
             {
               api,

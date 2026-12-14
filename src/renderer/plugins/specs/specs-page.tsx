@@ -3,6 +3,8 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import {
   type AllSpecs,
   canRunManually,
+  type Factory,
+  type FactoryIdentity,
   isFactoryStatus,
   loadedProjects,
   type MoveProjectTask,
@@ -48,6 +50,14 @@ import {
   selectedPluginProject,
   storedProjectId,
 } from "../projects.js";
+import {
+  SpecActivity,
+  SpecBuild,
+  SpecPullRequest,
+  SpecStanding,
+  SpecTabs,
+} from "./spec-overview.js";
+import { defaultSpecTab, type SpecTab } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
   coverageWarnings,
@@ -197,6 +207,17 @@ export function SpecsPage({
         : Promise.reject(new Error("Choose a spec")),
     "Could not read the spec's status.",
   );
+  // The project's Factory, for the open spec's pull request, build and activity.
+  const factory = useLoaded<Factory>(
+    work?.factory && identityKey ? `${identityKey}:${factoryRevision}:${taskRevision}` : undefined,
+    () =>
+      identity && work?.factory
+        ? work.factory(identity)
+        : Promise.reject(new Error("Open a project")),
+    "Could not read the project's Factory.",
+  );
+  // The person's tab holds for the spec they chose it on; another spec opens where its work is.
+  const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
@@ -258,6 +279,17 @@ export function SpecsPage({
         }
       : undefined;
 
+  // The open spec's work: its status, its Factory item, the tab it shows and the build it follows.
+  const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
+  const specTask =
+    spec && task.state === "ready" && task.value.specId === spec.id ? task.value : undefined;
+  const projectFactory = factory.state === "ready" ? factory.value : undefined;
+  const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
+  const tab =
+    spec && tabChoice?.specId === spec.id ? tabChoice.tab : defaultSpecTab(specTask?.status);
+  const buildId = item?.workflowId ?? spec?.run?.workflowId;
+  const build = usePlanRun(buildId, api.readWorkflow, active && tab === "build");
+
   if (!project)
     return (
       <main className="specs-page" aria-label="Specs">
@@ -273,7 +305,6 @@ export function SpecsPage({
       </main>
     );
 
-  const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
   const newSpec = composing || (list.state === "ready" && specs.length === 0 && !!chatProject);
   const open = !newSpec ? spec : null;
   const outdated = open ? outdatedSpecSteps(open.steps) : [];
@@ -417,80 +448,126 @@ export function SpecsPage({
             {detail.state === "failed" && <ErrorNotice message={detail.error} />}
             {!spec && detail.state !== "failed" && <p className="empty">Reading the spec…</p>}
             {spec && (
-              <SpecView
-                key={spec.id}
-                spec={spec}
-                busy={busy}
-                active={active}
+              <SpecStanding
+                project={projectLabel(project.path)}
+                task={specTask}
+                factory={projectFactory}
+                item={item}
                 openLink={api.openWebLink}
-                request={request(spec.id)}
-                run={
-                  identity && workflows
-                    ? {
-                        open: workflows.open,
-                        read: api.readWorkflow,
-                        start: () =>
-                          workflows.start(
-                            specPlanWorkflow(spec),
-                            (record) =>
-                              api.linkRun({
-                                ...identity,
-                                id: spec.id,
-                                revision: spec.revision,
-                                workflowId: record.id,
-                              }),
-                            // The plan runs in the spec's own project, whatever else is shown.
-                            identity,
-                          ),
+              />
+            )}
+            {factory.state === "failed" && <ErrorNotice message={factory.error} />}
+            {spec && (
+              <SpecTabs
+                tab={tab}
+                onTab={(next) => setTabChoice({ specId: spec.id, tab: next })}
+                panels={{
+                  build: (
+                    <SpecBuild
+                      workflowId={buildId}
+                      view={build}
+                      factory={projectFactory}
+                      item={item}
+                      onOpen={workflows?.open}
+                      plan={
+                        spec.plan && (
+                          <PlanGrid
+                            plan={spec.plan}
+                            tasks={build?.state === "ready" ? build.value.tasks : undefined}
+                          />
+                        )
                       }
-                    : undefined
-                }
-                work={{
-                  task:
-                    task.state === "ready" && task.value.specId === spec.id
-                      ? task.value
-                      : undefined,
-                  ...(work?.queue && identity
-                    ? {
-                        queue: (entry: SpecTask) =>
-                          void act("Could not add the spec to the Factory queue.", async () => {
-                            await work.queue?.({
+                    />
+                  ),
+                  "pull-request": (
+                    <SpecPullRequest
+                      factory={projectFactory}
+                      item={item}
+                      openLink={api.openWebLink}
+                    />
+                  ),
+                  activity: <SpecActivity task={specTask} factory={projectFactory} item={item} />,
+                  spec: (
+                    <SpecView
+                      key={spec.id}
+                      spec={spec}
+                      busy={busy}
+                      active={active}
+                      openLink={api.openWebLink}
+                      request={request(spec.id)}
+                      run={
+                        identity && workflows
+                          ? {
+                              open: workflows.open,
+                              read: api.readWorkflow,
+                              start: () =>
+                                workflows.start(
+                                  specPlanWorkflow(spec),
+                                  (record) =>
+                                    api.linkRun({
+                                      ...identity,
+                                      id: spec.id,
+                                      revision: spec.revision,
+                                      workflowId: record.id,
+                                    }),
+                                  // The plan runs in the spec's own project, whatever else is shown.
+                                  identity,
+                                ),
+                            }
+                          : undefined
+                      }
+                      work={{
+                        task:
+                          task.state === "ready" && task.value.specId === spec.id
+                            ? task.value
+                            : undefined,
+                        ...(work?.queue && identity
+                          ? {
+                              queue: (entry: SpecTask) =>
+                                void act(
+                                  "Could not add the spec to the Factory queue.",
+                                  async () => {
+                                    await work.queue?.({
+                                      ...identity,
+                                      taskId: entry.id,
+                                      revision: entry.revision,
+                                    });
+                                  },
+                                ),
+                            }
+                          : {}),
+                        ...(work?.move && identity
+                          ? {
+                              back: (entry: SpecTask) =>
+                                void act("Could not move the spec back to Ready.", async () => {
+                                  await work.move?.({
+                                    ...identity,
+                                    id: entry.id,
+                                    revision: entry.revision,
+                                    to: "ready",
+                                  });
+                                }),
+                            }
+                          : {}),
+                        ...(work?.openFactory ? { openFactory: work.openFactory } : {}),
+                      }}
+                      onApprove={(step) =>
+                        void act(
+                          `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
+                          async () => {
+                            if (!identity) return;
+                            await api.approve({
                               ...identity,
-                              taskId: entry.id,
-                              revision: entry.revision,
+                              id: spec.id,
+                              revision: spec.revision,
+                              step,
                             });
-                          }),
+                          },
+                        )
                       }
-                    : {}),
-                  ...(work?.move && identity
-                    ? {
-                        back: (entry: SpecTask) =>
-                          void act("Could not move the spec back to Ready.", async () => {
-                            await work.move?.({
-                              ...identity,
-                              id: entry.id,
-                              revision: entry.revision,
-                              to: "ready",
-                            });
-                          }),
-                      }
-                    : {}),
-                  ...(work?.openFactory ? { openFactory: work.openFactory } : {}),
+                    />
+                  ),
                 }}
-                onApprove={(step) =>
-                  void act(
-                    `Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`,
-                    async () => {
-                      if (!identity) return;
-                      await api.approve({
-                        ...identity,
-                        id: spec.id,
-                        revision: spec.revision,
-                        step,
-                      });
-                    },
-                  )
-                }
               />
             )}
           </section>
@@ -543,6 +620,8 @@ function usePlanRun(
 export interface SpecWork {
   /** Add To Factory Queue. */
   queue?(request: QueueFactoryTask): Promise<unknown>;
+  /** Reads the project's Factory: the open spec's pull request, build and activity. */
+  factory?(request: FactoryIdentity): Promise<Factory>;
   /** Back to Ready. */
   move?(request: MoveProjectTask): Promise<unknown>;
   /** Shows the Factory page. */
