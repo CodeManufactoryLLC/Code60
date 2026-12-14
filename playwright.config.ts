@@ -36,6 +36,7 @@ const testMatch = applyQuarantine(
     "navigation-performance.e2e.ts",
     "decision-model.e2e.ts",
     "project-tasks.e2e.ts",
+    "factory-acceptance.e2e.ts",
   ],
   (file) => `test/${file}`,
   quarantinedFiles(loadQuarantine()),
