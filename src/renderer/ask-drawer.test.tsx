@@ -56,7 +56,9 @@ describe("AskDrawer", () => {
     expect(html).toMatch(
       /^<aside id="ask-drawer" class="ask-drawer" aria-label="Ask" tabindex="-1">/,
     );
-    expect(html).toContain('<h2 class="ask-drawer-heading">Relay</h2>');
+    expect(html).toContain('<span class="ask-drawer-heading">Relay</span>');
+    // The conversation's own heading is the drawer's only one.
+    expect(html.match(/<h[1-6][^>]*>Relay<\/h[1-6]>/g)).toHaveLength(1);
     expect(html).toContain("Open in Chats");
     expect(html).toContain("Close");
     expect(html).toContain('class="chat-surface" data-compact="true"');

@@ -119,7 +119,8 @@ export function AskDrawer({ api, state, onClose, onOpenInChats, onCopied }: AskD
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <AskDrawerFrame
-      title={<h2 className="ask-drawer-heading">Relay</h2>}
+      // The conversation carries its own heading, so the visible title is plain text.
+      title={<span className="ask-drawer-heading">Relay</span>}
       onClose={onClose}
       onOpenInChats={onOpenInChats}
     >
