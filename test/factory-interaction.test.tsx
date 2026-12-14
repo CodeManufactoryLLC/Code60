@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type AllFactories,
+  type AllProjectTasks,
   FACTORY_CHECK_MS,
   FACTORY_DEFAULT_SETTINGS,
   type Factory,
@@ -38,6 +39,11 @@ import {
   FACTORY_STAGES,
   FactoryHelp,
 } from "../src/renderer/plugins/factory/factory-help.js";
+import { factoryLine } from "../src/renderer/plugins/factory/factory-line.js";
+import {
+  FactoryLine,
+  FactoryLineStage,
+} from "../src/renderer/plugins/factory/factory-line-view.js";
 import {
   countdown,
   type FactoryCard,
@@ -110,6 +116,7 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     saveSettings: vi.fn(async () => on),
     queue: vi.fn(),
     tasks: vi.fn(async (): Promise<{ tasks: ProjectTask[] }> => ({ tasks: [] })),
+    allTasks: vi.fn(async (): Promise<AllProjectTasks> => ({ boards: [], omitted: 0 })),
     readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
     ...result,
   };
@@ -478,6 +485,118 @@ describe("Factory page", () => {
   });
 });
 
+describe("Factory line", () => {
+  const spec = (name: string, status: ProjectTask["status"], updatedAt: string) =>
+    ({
+      id: `${name}-task`,
+      specId: `${name}-spec`,
+      name,
+      status,
+      tags: [],
+      position: 0,
+      revision: 1,
+      createdAt: updatedAt,
+      updatedAt,
+    }) as ProjectTask;
+  const boards: AllProjectTasks = {
+    boards: [
+      {
+        projectId,
+        tasks: [
+          spec("Inbox", "factory-building", "2026-12-02T00:00:00.000Z"),
+          spec("Search", "spec", "2026-12-01T00:00:00.000Z"),
+        ],
+      },
+      {
+        projectId: secondId,
+        tasks: [spec("Login", "factory-building", "2026-12-03T00:00:00.000Z")],
+      },
+      { projectId: "gone", tasks: [spec("Lost", "done", "2026-12-03T00:00:00.000Z")] },
+    ],
+    omitted: 0,
+  };
+  const projects = [
+    { id: projectId, path: "/code/app", active: true },
+    { id: secondId, path: "/code/other", active: false },
+  ];
+
+  it("groups every known project's specs by stage in line order, newest first", () => {
+    const groups = factoryLine(boards, projects);
+    expect(groups.map((group) => group.name)).toEqual(["Draft", "Building"]);
+    expect(groups[1]?.rows.map((row) => [row.title, row.project])).toEqual([
+      ["Login", "other"],
+      ["Inbox", "app"],
+    ]);
+    expect(factoryLine(boards, projects, "spec").map((group) => group.name)).toEqual(["Draft"]);
+    expect(factoryLine(boards, projects, "done")).toEqual([]);
+  });
+
+  it("opens on the line, opens a spec from it, and filters it by stage", async () => {
+    const page = setup({ allTasks: vi.fn(async () => boards) });
+    const tree = await page.load();
+    expect(page.api.allTasks).toHaveBeenCalledWith({ databaseEpoch: 3 });
+    const line = () =>
+      page.render().find((node) => node.type === FactoryLine)?.props as {
+        read: { state: string; groups?: { name: string }[] };
+        onFilter(filter: string): void;
+        onOpenSpec(projectId: string, specId: string): void;
+      };
+    expect(tree.some((node) => node.type === FactoryLine)).toBe(true);
+    expect(line().read.groups?.map((group) => group.name)).toEqual(["Draft", "Building"]);
+    line().onOpenSpec(projectId, "Inbox-spec");
+    expect(page.onOpenSpec).toHaveBeenCalledWith(projectId, "Inbox-spec");
+    line().onFilter("factory-building");
+    expect(line().read.groups?.map((group) => group.name)).toEqual(["Building"]);
+  });
+
+  it("says why the line could not be read", async () => {
+    const page = setup({ allTasks: vi.fn(async () => Promise.reject(new Error("No database."))) });
+    await page.load();
+    const read = page.render().find((node) => node.type === FactoryLine)?.props.read;
+    expect(read).toEqual({
+      state: "failed",
+      error: "Could not read every project's specs. No database.",
+    });
+  });
+
+  it("renders each stage as a table whose titles open the spec, and says when a stage is empty", () => {
+    const onOpenSpec = vi.fn();
+    const groups = factoryLine(boards, projects);
+    const shown = elements(
+      harness().render(() =>
+        FactoryLine({
+          read: { state: "ready", groups },
+          filter: "all",
+          onFilter: vi.fn(),
+          onOpenSpec,
+        }),
+      ),
+    );
+    expect(
+      shown.filter((node) => node.type === FactoryLineStage).map((node) => node.props.group),
+    ).toEqual(groups);
+    harness().unmount();
+    const stage = elements(
+      harness().render(() => FactoryLineStage({ group: groups[1] as never, onOpenSpec })),
+    );
+    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
+    click(button(stage, "Login"));
+    expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
+    harness().unmount();
+    const empty = elements(
+      harness().render(() =>
+        FactoryLine({
+          read: { state: "ready", groups: [] },
+          filter: "done",
+          onFilter: vi.fn(),
+          onOpenSpec,
+        }),
+      ),
+    );
+    expect(empty.some((node) => text(node) === "No specs in Done.")).toBe(true);
+  });
+});
+
 describe("Open Workflow on the Factory page", () => {
   const taskId = "00000000-0000-4000-8000-000000000401";
   const specId = "00000000-0000-4000-8000-000000000501";
@@ -675,7 +794,7 @@ describe("Open Workflow on the Factory page", () => {
       .filter(([, fn]) => (fn as { mock: { calls: unknown[] } }).mock.calls.length > 0)
       .map(([name]) => name)
       .sort();
-    expect(called).toEqual(["get", "listAll", "readWorkflow", "tasks"]);
+    expect(called).toEqual(["allTasks", "get", "listAll", "readWorkflow", "tasks"]);
   });
 });
 
