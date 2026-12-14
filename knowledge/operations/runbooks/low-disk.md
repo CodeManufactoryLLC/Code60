@@ -42,7 +42,7 @@ Scheduled Jobs history or **System → Health Check** reports `low_disk`, schedu
 
 ## 4. Verify
 
-Recheck free space on every affected volume, **System → Health Check**, **Automations → Scheduled Jobs**, and history-saving status. Confirm checkouts, Git indexes, and worker evidence remain intact. A successful read does not prove writes recovered; verify a user-authorized synthetic write rather than replaying a failed or uncertain task.
+Recheck free space on every affected volume, **System → Health Check**, **Factory → Schedules**, and history-saving status. Confirm checkouts, Git indexes, and worker evidence remain intact. A successful read does not prove writes recovered; verify a user-authorized synthetic write rather than replaying a failed or uncertain task.
 
 ## 5. Stop and escalate
 

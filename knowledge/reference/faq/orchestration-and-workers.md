@@ -70,7 +70,7 @@ No. Code60 has no native desktop Computer Use control.
 
 - **Web browser automation:** **Relay**, **Custom Assistants**, and project chats include the `code60_browser` tool using Playwright. It controls web pages in **Headless**, **Visible**, or **Existing Browser** mode and cannot control native desktop applications.
 - **Scope and limits:** Workers, helpers, and **Scheduled Jobs** do not receive `code60_browser`. Message **Undo** does not undo external website changes.
-- **External MCP servers:** A user can connect external MCP servers under **Integrations → MCP Servers** for extra automation outside Code60's browser tool.
+- **External MCP servers:** A user can connect external MCP servers under **Settings → MCP Servers** for extra automation outside Code60's browser tool.
 
 ### Does Code60 support MCP?
 
@@ -78,8 +78,8 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 
 - **Orchestration tools:** In Code60's Two-Layer Architecture, orchestrators receive Code60's MCP tools for worker control, planning, reviews, and browser automation. Workers never receive those tools.
 - **Codebase search tools:** Orchestrators, workers, **Workflows**, and **Scheduled Jobs** receive Code60's read-only Vector Codebase Search tools (`code60_search_codebase` and `code60_codebase_index_status`).
-- **External MCP servers:** Under **Integrations → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
-- **Code Mode:** Code60 Agent, the default provider, reaches external MCP servers through one script tool. Only the script's final value returns to the model. The **Code Mode** switch beside a provider in **Integrations → Providers** turns it off, and [COMPATIBILITY.md](../../../COMPATIBILITY.md) lists each provider's state.
+- **External MCP servers:** Under **Settings → MCP Servers**, a user can manage User and open-project servers with visual forms or strict JSON. Project server IDs override User IDs, new servers start off, and project servers require human approval for their exact revision.
+- **Code Mode:** Code60 Agent, the default provider, reaches external MCP servers through one script tool. Only the script's final value returns to the model. The **Code Mode** switch beside a provider in **Settings → Providers** turns it off, and [COMPATIBILITY.md](../../../COMPATIBILITY.md) lists each provider's state.
 - **Transports and scope:** Code60 supports `stdio` and Streamable HTTP transports for tools only. It omits legacy Server-Sent Events (SSE), resources, prompts, sampling, and elicitation.
 - **Secrets and limits:** MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary memory, with S256 PKCE OAuth support. **Scheduled Jobs**, setup probes, and internal helpers receive no external MCP servers.
 
@@ -87,7 +87,7 @@ Yes. Code60 supports MCP for both its own orchestration tools and external tool 
 
 Yes. Code60 has a built-in GitHub connection for the `github.com` repositories of open projects.
 
-- **Connecting:** Open **Integrations → GitHub**. Select **Sign In with GitHub** and enter the code it shows on GitHub, or paste a personal access token. Sign-in reaches only repositories where the Code60 app is installed.
+- **Connecting:** Open **Settings → GitHub**. Select **Sign In with GitHub** and enter the code it shows on GitHub, or paste a personal access token. Sign-in reaches only repositories where the Code60 app is installed.
 - **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts.
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once.
 - **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat before each change, unless you turn on **Settings → Auto-Approve → Auto-approve GitHub changes by agents**. **Relay** and workers cannot.

@@ -29,7 +29,7 @@ describe("Search help and memory evidence", () => {
     );
     expect(help.find((s) => s.id === "help:search")).toMatchObject({
       title: "Search",
-      label: "Sidebar → Search (also Home → Search)",
+      label: "Sidebar → Search",
       text: expect.stringContaining("Where: Sidebar → Search"),
     });
     const saved = add.mock.calls.map(([source]) => source).filter((s) => s.kind === "memory");

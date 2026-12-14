@@ -1,4 +1,4 @@
-import { type PageId, renderedPages, resolvePage } from "./navigation.js";
+import { openedPage, type PageId, renderedPages, resolvePage } from "./navigation.js";
 
 export type { PageId, SettingsSectionId } from "./navigation.js";
 
@@ -13,6 +13,15 @@ export const initialTabs: PageTabs = {
   open: [...renderedPages].sort((a, b) => a.initialOrder - b.initialOrder).map((page) => page.id),
   active: "chat",
 };
+
+/**
+ * The tabs as they open: Home, when active, shows the page it opens (`openedPage`), so every path
+ * that names it (sidebar history, saved destinations, alerts, Commands) lands on the same page.
+ */
+export function openedTabs(tabs: PageTabs, database: string | null): PageTabs {
+  const active = openedPage(tabs.active, database);
+  return active === tabs.active ? tabs : { ...tabs, active };
+}
 
 /** The page a person sees: the tab page asked for, when it is a tab of the active page. */
 export function shownPage(tabs: PageTabs): PageId {

@@ -46,7 +46,7 @@ Keep setup open until verification and saving finish. **Connected** confirms bot
 
 ## 3. Manage providers
 
-Manage verified providers under **Integrations → Providers**.
+Manage verified providers under **Settings → Providers**.
 
 - The primary provider shows **(Primary)** beside its name. Use a provider's **More actions** menu to change the primary provider or disconnect it.
 - Disconnecting your only provider returns Code60 to setup, and **Add Provider** reconnects it with your saved key.

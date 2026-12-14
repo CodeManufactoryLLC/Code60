@@ -22,7 +22,7 @@ export const OPENSPEC_PLUGIN = {
     purpose:
       "Browse a project's OpenSpec folder: active changes with task progress, each change's proposal, design, tasks and spec deltas, the main specs with their requirements and scenarios, and archived changes. Validate, archive and create changes with your own openspec command.",
     access:
-      "Sidebar → Apps → OpenSpec; Project shows every project's folder or one; choose Changes, Specs or Archive; select a change or spec for its details; New change (asks for the project when every project is shown); a change's Validate or Archive; More actions → Refresh or Validate all (one project)",
+      "System → OpenSpec; Project shows every project's folder or one; choose Changes, Specs or Archive; select a change or spec for its details; New change (asks for the project when every project is shown); a change's Validate or Archive; More actions → Refresh or Validate all (one project)",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:

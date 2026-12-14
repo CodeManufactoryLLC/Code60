@@ -42,7 +42,7 @@ Schema version: 1
 - ID: `updates`
 - Status: shipped
 - Purpose: Inspect the installed version and how to update it.
-- Access: Settings → Updates (also available from Apps → Updates)
+- Access: Settings → Updates
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.
@@ -56,7 +56,7 @@ Schema version: 1
 - ID: `system-manager`
 - Status: shipped
 - Purpose: Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.
-- Access: System → Services (also Apps → Services; Services and Terminals tabs)
+- Access: System → Services (Services and Terminals tabs)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Scheduled jobs and terminal sessions retain their own explicit controls.
@@ -70,7 +70,7 @@ Schema version: 1
 - ID: `health-check`
 - Status: shipped
 - Purpose: Inspect read-only system health across the Code60 backend, scheduler, providers, workspace stores, memory, MCP connectors, disk space and local machine context with granular per-check, category or full rechecks.
-- Access: System → Health Check (also available from Apps → Health Check)
+- Access: System → Health Check
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only diagnostics; active probes run only on the user's request.
@@ -84,7 +84,7 @@ Schema version: 1
 - ID: `debugger`
 - Status: shipped
 - Purpose: One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.
-- Access: System → Debugger (also Apps → Debugger)
+- Access: System → Debugger
 - Prerequisite: none
 - Agent access: existing-tools
 - Confirmation: Repairs never lose work or replay uncertain work; closing a case only records that a person resolved it.
@@ -98,7 +98,7 @@ Schema version: 1
 - ID: `usage`
 - Status: shipped
 - Purpose: Monitor estimated token burn rates by provider, model and surface, inspect heavy chats and workflows, audit individual turns, and export JSON, CSV or Markdown reports.
-- Access: System → Usage (also Apps → Usage) and local terminal → code60 usage
+- Access: System → Usage and local terminal → code60 usage
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear usage history to remove retained usage rows while keeping transcripts, databases and worktrees. Cancel keeps history.

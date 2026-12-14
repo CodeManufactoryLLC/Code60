@@ -1,9 +1,9 @@
 {
-  "home": {
+  "factory": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
-    "commits": 7
+    "commits": 6
   },
   "search": {
     "transcriptReads": 0,
@@ -35,10 +35,10 @@
     "hiddenRenders": 0,
     "commits": 13
   },
-  "home-return": {
+  "factory-return": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
-    "commits": 5
+    "commits": 4
   }
 }

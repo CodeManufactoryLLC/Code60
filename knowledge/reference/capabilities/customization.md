@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `commands`
 - Status: shipped
 - Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for Code60 acceptance. $business-evaluation: Plan an evidence-based business evaluation, then wait for Code60 acceptance. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
-- Access: Prompts → Commands (also Apps → Commands); project composer / or $ command picker
+- Access: Settings → Commands; project composer / or $ command picker
 - Prerequisite: database
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `prompts`
 - Status: shipped
 - Purpose: Inspect all 41 internal prompts by canonical dotted ID and customize the 10 editable project, handoff, and utility templates.
-- Access: Prompts → System Prompts (also Apps → System Prompts) → filter by ID/name and Save, Discard changes, or Reset to default
+- Access: Settings → System Prompts → filter by ID/name and Save, Discard changes, or Reset to default
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -83,7 +83,7 @@ Schema version: 1
 - ID: `model-settings`
 - Status: shipped
 - Purpose: Switch connector-advertised model and reasoning settings between turns and save confirmed role defaults for new sessions.
-- Access: Chat or worker composer → Model; Integrations → Providers → Clear beside a saved model default
+- Access: Chat or worker composer → Model; Settings → Providers → Clear beside a saved model default
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Human selection only; no model-switching MCP tool. Main derives saved values from the owned session.
@@ -97,10 +97,10 @@ Schema version: 1
 - ID: `memory`
 - Status: shipped
 - Purpose: Learn and recall scoped evidence when enabled, automatically and through explicit agent tools.
-- Access: Knowledge → Memory (also Apps → Memory); System → Data Viewer → Memories
+- Access: System → Memory; System → Data Viewer → Memories
 - Prerequisite: none
 - Agent access: existing-tools
-- Confirmation: Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in Knowledge → Memory.
+- Confirmation: Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in System → Memory.
 - Limits: Memory Off disables learning/recall and every memory write tool, not session-local continuity. No memory records exposed through awareness. Relay, Custom Assistants and project chats may search, list, read, record, correct, promote and forget memories; workers receive no memory tools. Scope is derived from the calling conversation, never from tool arguments: an agent reaches its own conversation, its project and global records only. An agent cannot forget a pinned record, cannot pin or unpin one, and cannot change Memory On/Off, retention, reindexing or whole-scope forgetting. Agent writes are recorded as agent-reported and credential-scrubbed, and an explicit memory is excluded from automatic extraction.
 - Pages: `memories`
 - Settings sections: `memory`
@@ -139,7 +139,7 @@ Schema version: 1
 - ID: `token-vision`
 - Status: shipped
 - Purpose: Show AI-generated text (assistant messages, thoughts, plans, workflow text and memories) in the Oxanium font, in a color you choose for light and dark mode.
-- Access: Experiments → TokenVision
+- Access: Settings → TokenVision
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Turn on the switch, then pick a color for light mode and one for dark mode. Reset returns a mode to the theme-color shade.

@@ -556,7 +556,7 @@ export function AgentSetupWizard({
         {choosing && (
           <SharingNotice id={sharingNotice}>
             Your prompts, code and files go to the provider you choose. Disconnect it any time in
-            Integrations → Providers.
+            Settings → Providers.
           </SharingNotice>
         )}
         {!choosing && candidate && (

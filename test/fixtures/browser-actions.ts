@@ -38,43 +38,58 @@ export async function openNavigation(page: Page) {
   return nav;
 }
 
-/** Opens Home from the sidebar; the Code60 wordmark opens the Factory once a database is connected. */
+/**
+ * Opens Home through the Code60 wordmark. Home has no sidebar row, and once a database is
+ * connected it opens the Factory instead, so reach Apps with `openApps` then.
+ */
 export async function openHome(page: Page) {
+  await page.getByRole("link", { name: "Code60", exact: true }).click();
+}
+
+/** Opens a page from Commands, which lists every page, including those without a sidebar row. */
+async function openPageFromCommands(page: Page, label: string) {
+  // An open overlay navigation would cover the page that opens.
+  const toggle = page.locator("#navigation-menu-button");
+  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
+}
+
+/** Opens the Apps index, which Home links to, from Commands. */
+export async function openApps(page: Page) {
+  await openPageFromCommands(page, "Apps");
+  await expect(page.locator("#panel-apps")).toBeVisible();
+}
+
+/** Opens the Factory from its sidebar row, on one of its tabs. */
+export async function openFactoryTab(page: Page, tab: "Line" | "Templates" | "Schedules") {
   const nav = await openNavigation(page);
   await nav
     .getByRole("tablist", { name: "Primary", exact: true })
-    .getByRole("tab", { name: "Home", exact: true })
+    .getByRole("tab", { name: "Factory", exact: true })
+    .click();
+  await page
+    .getByRole("main", { name: "Factory", exact: true })
+    .getByRole("tab", { name: tab, exact: true })
     .click();
 }
 
-export async function expandNavigation(
-  page: Page,
-  group:
-    | "Automations"
-    | "Integrations"
-    | "Knowledge"
-    | "Prompts"
-    | "System"
-    | "Settings"
-    | "Contributor Tools"
-    | "Experiments",
-) {
+export async function expandNavigation(page: Page, group: "System" | "Settings") {
   const nav = await openNavigation(page);
   const menu = nav.getByRole("button", { name: group, exact: true });
   if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
 }
 
 export async function openMcpServers(page: Page) {
-  await expandNavigation(page, "Integrations");
+  await expandNavigation(page, "Settings");
   await page
-    .getByRole("tablist", { name: "Integrations", exact: true })
+    .getByRole("tablist", { name: "Settings", exact: true })
     .getByRole("tab", { name: "MCP Servers", exact: true })
     .click();
 }
 
 export async function openChat(page: Page) {
   const nav = await openNavigation(page);
-  await nav.getByRole("tab", { name: "Chat", exact: true }).click();
+  await nav.getByRole("tab", { name: "Chats", exact: true }).click();
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 }
 

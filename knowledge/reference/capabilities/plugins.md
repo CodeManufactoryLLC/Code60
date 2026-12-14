@@ -55,7 +55,7 @@ Schema version: 1
 - ID: `openspec`
 - Status: shipped
 - Purpose: Browse a project's OpenSpec folder: active changes with task progress, each change's proposal, design, tasks and spec deltas, the main specs with their requirements and scenarios, and archived changes. Validate, archive and create changes with your own openspec command.
-- Access: Sidebar → Apps → OpenSpec; Project shows every project's folder or one; choose Changes, Specs or Archive; select a change or spec for its details; New change (asks for the project when every project is shown); a change's Validate or Archive; More actions → Refresh or Validate all (one project)
+- Access: System → OpenSpec; Project shows every project's folder or one; choose Changes, Specs or Archive; select a change or spec for its details; New change (asks for the project when every project is shown); a change's Validate or Archive; More actions → Refresh or Validate all (one project)
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Archiving a change requires browser confirmation.
