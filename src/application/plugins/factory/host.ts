@@ -995,11 +995,11 @@ export class HostFactory {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
-      if (!task) throw new Error("This task no longer exists");
+      if (!task) throw new Error("This spec no longer exists");
       if (task.revision !== request.revision)
-        throw new Error("This task changed. Reload and try again.");
+        throw new Error("This spec changed. Reload and try again.");
       if (task.status !== QUEUE_FROM_STATUS)
-        throw new Error("Only a Ready task can be added to the Factory queue.");
+        throw new Error("Only a Ready spec can be added to the Factory queue.");
       const spec = this.specOf(project, task.specId);
       if (!spec || !approved(spec))
         throw new Error("Approve every step of the spec before you queue it.");

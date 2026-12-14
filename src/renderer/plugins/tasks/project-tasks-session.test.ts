@@ -106,7 +106,9 @@ describe("project task session", () => {
     );
     expect(await session.move(identity, projectTask(), "done")).toBe(false);
     expect(session.tasks).toBe(before);
-    expect(session.error).toBe("Could not move task. Only the Factory moves tasks into Building.");
+    expect(session.error).toBe(
+      "Could not move the spec. Only the Factory moves tasks into Building.",
+    );
   });
 
   it("sends no reorder that would leave the task where it is, or that isn't in the queue", async () => {
@@ -172,19 +174,19 @@ describe("project task session", () => {
     await session.load(identity);
     const before = session.tasks;
     client.reorderProjectTask.mockRejectedValueOnce(
-      new Error("This task changed. Reload and try again."),
+      new Error("This spec changed. Reload and try again."),
     );
     expect(await session.reorder(identity, before[0] as ProjectTask, 1)).toBe(false);
     expect(session.tasks).toEqual(before);
     expect(queue(session.tasks)).toEqual(["A", "B", "C"]);
-    expect(session.error).toBe("Could not move task. This task changed. Reload and try again.");
+    expect(session.error).toBe("Could not move the spec. This spec changed. Reload and try again.");
     expect(session.announcement).toBe("");
     client.projectTasks.mockRejectedValueOnce(new Error(""));
     await session.load(identity);
     expect(session.error).toBe("Could not load tasks. Try again.");
     client.saveProjectTask.mockRejectedValueOnce(new Error("disk is full"));
     expect(await session.save(identity, emptyTaskDraft())).toBe(false);
-    expect(session.error).toBe("Could not save task. Disk is full.");
+    expect(session.error).toBe("Could not save the spec. Disk is full.");
   });
 
   it("drops results for a project that is no longer shown and ignores writes while busy", async () => {
@@ -245,17 +247,17 @@ describe("project task session", () => {
     );
     const action = vi.fn(async () => boardOf([]));
     expect(
-      await session.act(identity, "Could not add the task to the Factory queue.", action),
+      await session.act(identity, "Could not add the spec to the Factory queue.", action),
     ).toBe(true);
     expect(action).toHaveBeenCalledOnce();
     expect(session.tasks[0]?.status).toBe("factory-queued");
 
     action.mockRejectedValue(new Error("Approve every step of the spec first."));
     expect(
-      await session.act(identity, "Could not add the task to the Factory queue.", action),
+      await session.act(identity, "Could not add the spec to the Factory queue.", action),
     ).toBe(false);
     expect(session.error).toBe(
-      "Could not add the task to the Factory queue. Approve every step of the spec first.",
+      "Could not add the spec to the Factory queue. Approve every step of the spec first.",
     );
   });
 });

@@ -2213,11 +2213,11 @@ describe("retained project runtimes", {
     expect(edited).toMatchObject({ name: "Write the docs", status: "spec", revision: 2 });
     await expect(
       tasks("move", { ...identity, id: created.id, revision: 1, to: "done" }),
-    ).rejects.toThrow("This task changed");
+    ).rejects.toThrow("This spec changed");
     // Its spec waits for approval, so the task cannot be marked done yet.
     await expect(
       tasks("move", { ...identity, id: created.id, revision: 2, to: "done" }),
-    ).rejects.toThrow("Mark done does not apply to a task in Spec.");
+    ).rejects.toThrow("Mark done does not apply to a spec in Draft.");
     await expect(tasks("save", { ...identity, id: created.id, name: "x" })).rejects.toThrow(
       "Edits need the task revision",
     );
@@ -2236,7 +2236,7 @@ describe("retained project runtimes", {
     expect((await tasks("delete", { ...identity, id: created.id }))?.tasks).toEqual([]);
     expect((await controller.plugins.invoke("specs", "list", identity)).specs).toEqual([]);
     await expect(tasks("delete", { ...identity, id: created.id })).rejects.toThrow(
-      "This task no longer exists",
+      "This spec no longer exists",
     );
     await controller.unloadProject(b.id);
     await expect(tasks("list", { projectId: b.id, databaseEpoch: epoch })).rejects.toThrow(

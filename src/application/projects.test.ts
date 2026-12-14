@@ -586,10 +586,10 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     expect(tasks.find((entry) => entry.id === c.id)).toMatchObject({ position: 0, revision: 1 });
     expect(() =>
       taskStore(db).updateProjectTask("/repo", { id: a.id, revision: 2, name: "Late" }, "x"),
-    ).toThrow("This task changed. Reload and try again.");
+    ).toThrow("This spec changed. Reload and try again.");
     expect(() =>
       taskStore(db).updateProjectTask("/repo", { id: randomUUID(), revision: 1, name: "X" }, "x"),
-    ).toThrow("This task no longer exists");
+    ).toThrow("This spec no longer exists");
     expect(() =>
       taskStore(db).createProjectTask("/repo", { ...task("Bad"), name: "two\nlines" }, "x"),
     ).toThrow();
@@ -669,21 +669,21 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
         { id: a.id, revision: 1, status: "done", index: 0 },
         "x",
       ),
-    ).toThrow("This task changed. Reload and try again.");
+    ).toThrow("This spec changed. Reload and try again.");
     expect(() =>
       taskStore(db).placeProjectTask(
         "/repo",
         { id: randomUUID(), revision: 1, status: "done", index: 0 },
         "x",
       ),
-    ).toThrow("This task no longer exists");
+    ).toThrow("This spec no longer exists");
     expect(() =>
       taskStore(db).placeProjectTask(
         "/other",
         { id: a.id, revision: 3, status: "done", index: 0 },
         "x",
       ),
-    ).toThrow("This task no longer exists");
+    ).toThrow("This spec no longer exists");
     expect(names("spec")).toEqual(["B", "A"]);
     db.close();
   });
@@ -741,7 +741,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     ).toEqual(["Theirs"]);
     expect(() =>
       taskStore(db).updateProjectTask("/two", { id: mine.id, revision: 1, name: "Taken" }, "b"),
-    ).toThrow("This task no longer exists");
+    ).toThrow("This spec no longer exists");
     expect(taskStore(db).deleteProjectTask("/two", mine.id)).toBe(false);
     db.remove("/one");
     db.clear();
@@ -901,7 +901,7 @@ describe.skipIf(!sqliteAvailable())("project tasks", () => {
     for (let index = 0; index < PROJECT_TASK_LIMIT; index++)
       taskStore(db).createProjectTask("/full", task(`Task ${index}`), "a");
     expect(() => taskStore(db).createProjectTask("/full", task("Extra"), "a")).toThrow(
-      `You can save at most ${PROJECT_TASK_LIMIT} tasks in a project`,
+      `You can save at most ${PROJECT_TASK_LIMIT} specs in a project`,
     );
     taskStore(db).createProjectTask("/other", task("Elsewhere"), "a");
     expect(taskStore(db).projectTasks("/full")).toHaveLength(PROJECT_TASK_LIMIT);

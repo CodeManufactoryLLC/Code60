@@ -1594,11 +1594,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Project Tasks and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
+      "summary": "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 66,
-      "bytes": 5898,
+      "bytes": 5788,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 7769,
+      "bytes": 7688,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

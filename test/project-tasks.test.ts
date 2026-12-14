@@ -29,7 +29,7 @@ const identity = { projectId, databaseEpoch: 3 };
 describe("project task contracts", () => {
   it("gives every task one of the fixed statuses, new tasks starting in Spec", () => {
     expect(PROJECT_TASK_STATUS_LIST).toEqual([
-      { id: "spec", name: "Spec" },
+      { id: "spec", name: "Draft" },
       { id: "ready", name: "Ready" },
       { id: "factory-queued", name: "Queued" },
       { id: "factory-building", name: "Building" },

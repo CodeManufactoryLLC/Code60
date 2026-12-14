@@ -205,7 +205,7 @@ export class HostPlugins {
 
   /**
    * One Factory step for each open project, against the database of `databaseEpoch`, then each
-   * manual run is followed. Factory and Project Tasks are always on.
+   * manual run is followed. Factory and Projects are always on.
    */
   async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
     await this.#factory.tick(loadedPaths, databaseEpoch);

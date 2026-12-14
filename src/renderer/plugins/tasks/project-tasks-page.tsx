@@ -244,7 +244,7 @@ export function ProjectTasksPage({
       if (!identity) return;
       void session.act(
         identity,
-        "Could not add the task to the Factory queue.",
+        "Could not add the spec to the Factory queue.",
         () =>
           specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
           Promise.resolve(),
@@ -278,9 +278,9 @@ export function ProjectTasksPage({
     );
   const newTask = {
     id: "project-task-new",
-    label: "New task",
+    label: "New spec",
     disabled: busy || !identity || atLimit,
-    reason: atLimit ? `A project can have at most ${PROJECT_TASK_LIMIT} tasks` : undefined,
+    reason: atLimit ? `A project can have at most ${PROJECT_TASK_LIMIT} specs` : undefined,
     run: () => openEditor(),
   };
   const controls = (

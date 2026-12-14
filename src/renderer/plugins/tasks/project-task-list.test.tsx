@@ -56,7 +56,7 @@ describe("Project task list", () => {
       project: "",
     });
     expect(rows.find((row) => row.id === uuid(1))).not.toHaveProperty("description");
-    expect(rows.find((row) => row.id === uuid(2))).toMatchObject({ status: "Spec" });
+    expect(rows.find((row) => row.id === uuid(2))).toMatchObject({ status: "Draft" });
     expect(rows.find((row) => row.id === uuid(3))).toMatchObject({ status: "Ready" });
     expect(rows.find((row) => row.id === uuid(5))).toMatchObject({ status: "Building" });
     expect(rows.find((row) => row.id === uuid(6))).toMatchObject({ status: "Running" });
@@ -118,7 +118,7 @@ describe("Project task list", () => {
     for (const n of [1, 2])
       expect(html).toMatch(new RegExp(`<tr[^>]*data-row-id="${uuid(n)}"[^>]*tabindex="0"`));
     expect(html).toContain(">Queued<");
-    expect(html).toContain(">Spec<");
+    expect(html).toContain(">Draft<");
     expect(html).not.toContain(">Description<");
     expect(html).toContain(">UI, bug<");
     // Status order by default: the Spec task's row comes first.
@@ -147,8 +147,8 @@ describe("Project task list", () => {
           onActions={() => {}}
         />,
       );
-    expect(empty(true)).toContain("Loading tasks…");
-    expect(empty(true)).not.toContain("No tasks yet.");
-    expect(empty(false)).toContain("No tasks yet.");
+    expect(empty(true)).toContain("Loading specs…");
+    expect(empty(true)).not.toContain("No specs yet.");
+    expect(empty(false)).toContain("No specs yet.");
   });
 });
