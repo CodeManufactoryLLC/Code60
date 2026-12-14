@@ -8,14 +8,7 @@ import {
 } from "@carbon/charts-react";
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
-import {
-  Button as AppButton,
-  ErrorNotice,
-  formatDateTime,
-  Icon,
-  PageTitle,
-  type Rectangle,
-} from "../../kit.js";
+import { Button as AppButton, ErrorNotice, Icon, PageTitle, type Rectangle } from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import { LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 
@@ -25,8 +18,8 @@ export type LineRead =
   | { state: "ready"; groups: readonly LineGroup[] };
 
 /**
- * One stage of the line as a card of the flowchart: its name, then each spec with its project and
- * when it changed and, when the line offers them, the spec's Actions.
+ * One stage of the line as a card of the flowchart: its name, then each spec as a card of its own,
+ * titled with its project, with the spec's Actions when the line offers them.
  */
 export function FactoryLineStage({
   group,
@@ -50,18 +43,13 @@ export function FactoryLineStage({
             <ul className="factory-line-specs" aria-labelledby={heading}>
               {group.rows.map((row) => (
                 <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
-                  <div className="factory-line-spec-text">
-                    <button
-                      type="button"
-                      className="factory-line-open"
-                      onClick={() => onOpenSpec(row.projectId, row.specId)}
-                    >
-                      {row.title}
-                    </button>
-                    <CardNodeSubtitle>
-                      {row.project}, {formatDateTime(row.updatedAt)}
-                    </CardNodeSubtitle>
-                  </div>
+                  <button
+                    type="button"
+                    className="factory-line-open"
+                    onClick={() => onOpenSpec(row.projectId, row.specId)}
+                  >
+                    {`${row.project}: ${row.title}`}
+                  </button>
                   {onActions && (
                     <AppButton
                       variant="quiet"

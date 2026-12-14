@@ -305,16 +305,18 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // The line lists it in Draft with its project, and its Actions are the Projects list's.
     main = await openFactoryPage();
     const draft = main.getByRole("region", { name: "Draft", exact: true });
-    await expect(draft.getByRole("listitem").filter({ hasText: "Export orders" })).toContainText(
-      "factory-one",
-    );
+    await expect(
+      draft.getByRole("button", { name: "factory-one: Export orders", exact: true }),
+    ).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("factory-line.png"), fullPage: true });
     await taskMenu(page, "Export orders", "Edit");
     const edit = page.getByRole("dialog", { name: "Edit spec", exact: true });
     await edit.getByLabel("Name", { exact: true }).fill("Export all orders");
     await edit.getByRole("button", { name: "Save", exact: true }).click();
     await expect(edit).toHaveCount(0);
-    await expect(draft.getByRole("listitem").filter({ hasText: "Export all orders" })).toHaveCount(1);
+    await expect(draft.getByRole("listitem").filter({ hasText: "Export all orders" })).toHaveCount(
+      1,
+    );
 
     // The project's Factory shows it in Draft too; opening its row shows what it waits for.
     await projectsTab(page);
@@ -338,9 +340,9 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     main = await openFactoryPage();
     await taskMenu(page, "Export all orders", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
-    await expect(main.getByRole("button", { name: "Export all orders", exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      main.getByRole("button", { name: "factory-one: Export all orders", exact: true }),
+    ).toHaveCount(0);
     await expect(main.getByText("No specs.", { exact: true })).toHaveCount(9);
   } finally {
     await fixture.close();

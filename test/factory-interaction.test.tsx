@@ -699,7 +699,10 @@ describe("Factory line", () => {
     );
     expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
-    click(button(stage, "Login"));
+    // Each spec's title names its project.
+    expect(button(stage, "Login")).toBeUndefined();
+    click(button(stage, "other: Login"));
+    expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
     // Each row's Actions open its menu under the button.
     const actions = stage.filter((node) => node.props["aria-label"] === "Actions for Login");
