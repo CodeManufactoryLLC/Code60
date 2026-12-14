@@ -1405,6 +1405,72 @@ test("browser: concurrent project conversations retain their own streaming respo
   }
 });
 
+test("browser: reorders a project's chats by dragging and from the row menu, and keeps the order", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  const name = "ordered-chats";
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const repo = join(fixture.directory, name);
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "README.md"), name);
+    execFileSync("git", ["add", "README.md"], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, name);
+    await newProjectSession(page, name);
+    const rows = page.locator(
+      `cds-aichat-history-panel-menu[data-history-group="${name}"] cds-aichat-history-panel-item`,
+    );
+    await expect(rows).toHaveCount(2);
+    const names = () => rows.evaluateAll((items) => items.map((item) => item.getAttribute("name")));
+    await expect.poll(names).toEqual(["Chat 1", "Chat 2"]);
+    await expect(rows.first()).toHaveAttribute("draggable", "true");
+
+    // While dragging Chat 2 over Chat 1's top half, one insertion line marks the drop.
+    const from = await rows.nth(1).boundingBox();
+    const to = await rows.nth(0).boundingBox();
+    if (!from || !to) throw new Error("Chat rows are not laid out.");
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 4 });
+    await page.mouse.move(to.x + 40, to.y + 3, { steps: 4 });
+    await expect(page.locator("cds-aichat-history-panel-item[data-drop-edge]")).toHaveCount(1);
+    await expect(rows.first()).toHaveAttribute("data-drop-edge", "before");
+    await page.mouse.up();
+    await expect.poll(names).toEqual(["Chat 2", "Chat 1"]);
+    await expect(page.locator("cds-aichat-history-panel-item[data-drop-edge]")).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        (await page.evaluate(() => window.code60.snapshot())).chats
+          .filter((chat) => chat.kind === "project")
+          .map((chat) => chat.position),
+      )
+      .toEqual([1, 0]);
+
+    // A click without a drag still opens the chat.
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute("selected", "");
+
+    // The row menu moves a chat too, with moves that can't apply disabled.
+    await page.getByRole("button", { name: "Actions for Chat 1", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Move down", exact: true })).toHaveAttribute(
+      "disabled",
+      "",
+    );
+    await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+    await expect.poll(names).toEqual(["Chat 1", "Chat 2"]);
+
+    await page.reload();
+    await expect(rows).toHaveCount(2);
+    await expect.poll(names).toEqual(["Chat 1", "Chat 2"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: pages retained diagnostic records through the gateway", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {

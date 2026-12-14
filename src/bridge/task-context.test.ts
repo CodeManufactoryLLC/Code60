@@ -130,3 +130,31 @@ it("accepts a delivery choice on worker replies but not on continue", () => {
     id: "run-1",
   });
 });
+
+it("reads saved chats with and without a Chat History position", () => {
+  // Chats saved before reordering existed have no position and still load.
+  expect(savedChatSchema.parse(savedChat)).not.toHaveProperty("position");
+  expect(savedChatSchema.parse({ ...savedChat, position: 3 }).position).toBe(3);
+  for (const position of [-1, 1.5, 10_001, "1"])
+    expect(savedChatSchema.safeParse({ ...savedChat, position }).success).toBe(false);
+});
+
+it("accepts a project's chat order once each, bounded", () => {
+  const projectId = "00000000-0000-4000-8000-000000000009";
+  const reorder = { type: "reorder", projectId, ids: ["chat-2", "chat-1"] };
+  expect(parseOrchestrationChatAction(reorder)).toEqual(reorder);
+  expect(() => parseOrchestrationChatAction({ ...reorder, ids: ["chat-1", "chat-1"] })).toThrow(
+    "List each chat once",
+  );
+  expect(() => parseOrchestrationChatAction({ ...reorder, ids: [] })).toThrow();
+  expect(() => parseOrchestrationChatAction({ ...reorder, ids: ["../x"] })).toThrow();
+  expect(() => parseOrchestrationChatAction({ ...reorder, projectId: "p" })).toThrow();
+  expect(() => parseOrchestrationChatAction({ type: "reorder", ids: ["chat-1"] })).toThrow();
+  expect(() =>
+    parseOrchestrationChatAction({
+      ...reorder,
+      ids: Array.from({ length: 501 }, (_, i) => `c${i}`),
+    }),
+  ).toThrow();
+  expect(() => parseOrchestrationChatAction({ ...reorder, id: "chat-1" })).toThrow();
+});

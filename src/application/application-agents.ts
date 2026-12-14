@@ -271,6 +271,7 @@ export class ApplicationAgents {
     };
   }
   action(request: Request<"action">) {
+    if (request.type === "reorder") throw new Error("Only project chats can be reordered");
     if (this.providerTransition && !["select", "history", "stop", "cancel"].includes(request.type))
       throw new Error("Wait for the provider change to finish");
     const owner =

@@ -211,6 +211,20 @@ const conversation: CommandDefinition[] = [
     scope: "item:conversation",
     keys: ["E"],
   },
+  {
+    command: "conversation.move-up",
+    title: "Move conversation up",
+    group: "Conversation",
+    scope: "item:conversation",
+    keys: ["Alt+ArrowUp"],
+  },
+  {
+    command: "conversation.move-down",
+    title: "Move conversation down",
+    group: "Conversation",
+    scope: "item:conversation",
+    keys: ["Alt+ArrowDown"],
+  },
 ];
 
 const appearance: CommandDefinition[] = [

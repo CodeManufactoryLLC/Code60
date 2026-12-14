@@ -169,3 +169,12 @@ it("reserves read-only snapshots between pending and subsequent metadata writes"
   await next;
   expect((await store.snapshot()).chats[0]?.title).toBe("After");
 });
+
+it("saves a chat's Chat History position and still reads chats saved without one", async () => {
+  const { root, record, store, file } = await setup();
+  await store.save(record);
+  expect(JSON.parse(await readFile(file, "utf8"))).not.toHaveProperty("position");
+  expect((await new ChatStore(root).load()).chats).toEqual([record]);
+  await store.save({ ...record, position: 2 });
+  expect((await new ChatStore(root).load()).chats).toEqual([{ ...record, position: 2 }]);
+});

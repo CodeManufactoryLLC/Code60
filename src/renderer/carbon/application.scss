@@ -594,16 +594,19 @@
     // Provider mark before each chat label. Carbon's history items render their label in
     // shadow DOM with no icon slot, so the mark paints on the `name` part from a custom
     // property set per item (agentLogoPartProps). Every label keeps the gutter so rows
-    // without a provider yet (New Session, unstarted assistants) stay aligned.
+    // without a provider yet (New Session, unstarted assistants) stay aligned. Ahead of the
+    // mark, every row also keeps an unread-dot gutter, so labels never shift as a dot comes
+    // and goes and workers stay indented under their chat.
     .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
+      --chat-history-dot-gutter: 0.75rem;
       &::part(name) {
         position: relative;
-        padding-inline-start: space.$spacing-06;
+        padding-inline-start: calc(var(--chat-history-dot-gutter) + #{space.$spacing-06});
       }
       &[data-agent]::part(name)::before {
         content: '';
         position: absolute;
-        inset-inline-start: 0.125rem;
+        inset-inline-start: calc(var(--chat-history-dot-gutter) + 0.125rem);
         inset-block-start: 50%;
         inline-size: 1rem;
         block-size: 1rem;
@@ -611,11 +614,12 @@
         background: var(--chat-history-agent-logo) center / contain no-repeat;
         filter: var(--icon-base-filter, none);
       }
-      // A chat whose run is starting or taking a turn spins a ring around its mark.
+      // A chat whose run or any worker it owns is taking a turn spins a ring around its mark
+      // (ChatHistoryItem.working); worker rows never spin.
       &[data-working]::part(name)::after {
         content: '';
         position: absolute;
-        inset-inline-start: 0;
+        inset-inline-start: var(--chat-history-dot-gutter);
         inset-block-start: calc(50% - 0.625rem);
         inline-size: 1.25rem;
         block-size: 1.25rem;
@@ -632,9 +636,45 @@
           border-inline-end-color: Highlight;
         }
       }
-      &::part(date) { padding-inline-start: space.$spacing-06; }
+      // One accent dot for any number of unread replies on an agent row (never a worker; see
+      // historyRowProps). The label is shadow DOM, so the dot paints as the part's background
+      // and the count is spoken as the alt text of its ::after, after the working ring's rule.
+      &[data-unread]::part(name) {
+        background: radial-gradient(circle closest-side, var(--cds-interactive) 95%, transparent)
+          0.125rem 50% / 0.5rem 0.5rem no-repeat;
+        @media (forced-colors: active) {
+          forced-color-adjust: none;
+          color: inherit;
+          background-image: radial-gradient(circle closest-side, Highlight 95%, transparent);
+        }
+      }
+      &[data-unread]::part(name)::after { content: '' / var(--chat-history-unread-label); }
+      &::part(date) { padding-inline-start: calc(var(--chat-history-dot-gutter) + #{space.$spacing-06}); }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
+    }
+    // Dragging a project chat (CHAT_DRAG_TYPE): the row being moved fades and a Carbon
+    // interactive-border line marks where it will land, on the edge of the row it is over.
+    .carbon-chat-history-shell cds-aichat-history-panel-item {
+      &[data-dragging] { opacity: 0.5; }
+      &[data-drop-edge] {
+        position: relative;
+        &::before {
+          content: '';
+          position: absolute;
+          z-index: 1;
+          inset-inline: 0;
+          block-size: 2px;
+          background: var(--cds-border-interactive);
+          pointer-events: none;
+          @media (forced-colors: active) {
+            forced-color-adjust: none;
+            background: Highlight;
+          }
+        }
+      }
+      &[data-drop-edge='before']::before { inset-block-start: -1px; }
+      &[data-drop-edge='after']::before { inset-block-end: -1px; }
     }
     @keyframes chat-history-working {
       to { transform: rotate(360deg); }

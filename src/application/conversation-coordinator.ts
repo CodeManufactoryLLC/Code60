@@ -67,6 +67,8 @@ export class ChatSession {
   historyLoaded = false;
   restored = false;
   selectedAt = 0;
+  /** Where the user placed the chat in its project's Chat History; unset until reordered. */
+  position: number | undefined;
   deliveryPending = false;
   updatesDelivering = false;
   get run(): RunView | undefined {
@@ -167,6 +169,8 @@ export class ConversationCoordinator {
         ...this.dispatchedWorkers(previous, directory).keys(),
       ]);
       this.sessions.splice(this.sessions.indexOf(previous), 1, session);
+      // The replacement takes the chat's place in Chat History.
+      session.position = previous.position;
       // A restarted chat keeps its unsent messages, held until the user resumes them.
       session.queue = previous.queue.map((item) => ({
         ...item,

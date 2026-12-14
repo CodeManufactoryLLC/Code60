@@ -85,3 +85,69 @@ describe("conversation keyboard items", () => {
     expect(handlers.open).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
   });
 });
+
+describe("conversation keyboard moves", () => {
+  const project: ChatHistorySection = {
+    id: "history-project-p",
+    title: "Project",
+    kind: "project",
+    projectId: "p",
+    items: [
+      item("a"),
+      item("a-worker", { kind: "worker", canManage: false, parentId: "a" }),
+      item("b"),
+    ],
+  };
+  const setup = (list: ChatHistorySection[], pending = false) => {
+    const handlers = { rename: vi.fn(), archive: vi.fn(), open: vi.fn(), move: vi.fn() };
+    return {
+      handlers,
+      source: conversationItemSource(
+        () => list,
+        () => pending,
+        handlers,
+      ),
+    };
+  };
+  const moves = (source: ReturnType<typeof setup>["source"], id: string) =>
+    source
+      .describe(id)
+      ?.actions.filter((action) => action.command.startsWith("conversation.move"))
+      .map((action) => [action.command, action.disabled, action.reason]);
+
+  it("moves a project chat with Alt+Up and Alt+Down where it can", () => {
+    const { source, handlers } = setup([project]);
+    expect(moves(source, "a")).toEqual([
+      ["conversation.move-up", true, "Already the first chat"],
+      ["conversation.move-down", false, undefined],
+    ]);
+    expect(moves(source, "b")).toEqual([
+      ["conversation.move-up", false, undefined],
+      ["conversation.move-down", true, "Already the last chat"],
+    ]);
+    source
+      .describe("b")
+      ?.actions.find((action) => action.command === "conversation.move-up")
+      ?.run();
+    expect(handlers.move).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }), "up");
+  });
+
+  it("offers no moves outside an open project's chats or without a move handler", () => {
+    const { source } = setup(sections);
+    expect(moves(source, "a")).toEqual([]);
+    expect(moves(setup([project]).source, "a-worker")).toEqual([]);
+    const withoutMove = conversationItemSource(
+      () => [project],
+      () => false,
+      { rename: vi.fn(), archive: vi.fn(), open: vi.fn() },
+    );
+    expect(moves(withoutMove, "a")).toEqual([]);
+  });
+
+  it("waits while another action is pending", () => {
+    expect(moves(setup([project], true).source, "b")).toEqual([
+      ["conversation.move-up", true, "Wait for the current action to finish"],
+      ["conversation.move-down", true, "Wait for the current action to finish"],
+    ]);
+  });
+});

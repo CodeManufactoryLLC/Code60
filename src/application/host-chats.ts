@@ -188,6 +188,7 @@ export class HostChats {
       ...(session.title === undefined ? {} : { title: session.title }),
       archived: session.archived,
       selectedAt: session.selectedAt,
+      ...(session.position === undefined ? {} : { position: session.position }),
       tasks: session.tasks,
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.retiredWorkers.size
@@ -471,6 +472,7 @@ export class HostChats {
           session.spec = saved.spec;
           session.integration = saved.integration;
           session.selectedAt = saved.selectedAt;
+          session.position = saved.position;
           session.restored = true;
           session.updatesPaused = true;
           restoreQueue(session, saved.queue);
@@ -1163,6 +1165,36 @@ export class HostChats {
     return session;
   }
 
+  /**
+   * Places the project's listed chats in the given order, top first, and saves each moved chat.
+   * Only this project's unarchived, non-spec chats can be listed; a failed save restores the
+   * previous order.
+   */
+  private async reorderChats(ids: readonly string[]): Promise<void> {
+    const sessions = this.ports.projects.current.state.conversations.sessions;
+    const ordered = ids.map((id) => {
+      const session = sessions.find((entry) => entry.run?.id === id);
+      if (!session || session.archived || session.spec)
+        throw new Error("Only this project's listed chats can be reordered");
+      return session;
+    });
+    const previous = ordered.map((session) => session.position);
+    const saved: ChatSession[] = [];
+    try {
+      for (const [index, session] of ordered.entries()) {
+        if (session.position === index) continue;
+        session.position = index;
+        await this.saveChat(session);
+        saved.push(session);
+      }
+    } catch (cause) {
+      for (const [index, session] of ordered.entries()) session.position = previous[index];
+      // Put back the chats already saved in their new place; the first failure is the one reported.
+      await Promise.allSettled(saved.map((session) => this.saveChat(session)));
+      throw cause;
+    }
+  }
+
   orchestrationChatAction(value: OrchestrationChatAction): Promise<OrchestrationChatResult> {
     const request = parseOrchestrationChatAction(value);
     const id = "id" in request && request.id ? request.id : undefined;
@@ -1179,6 +1211,7 @@ export class HostChats {
       this.ports.relay &&
       !holder &&
       request.type !== "new" &&
+      request.type !== "reorder" &&
       !("projectId" in request && request.projectId) &&
       (this.ports.relay.owns(request.id) || (request.id === null && this.ports.relaySelected()))
     ) {
@@ -1220,6 +1253,12 @@ export class HostChats {
       return this.ports.projects.run(owner, () => this.orchestrationChatAction(request));
     if (this.ports.relay && !owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
+    if (request.type === "reorder")
+      return this.ports.exclusive(async () => {
+        await this.reorderChats(request.ids);
+        this.ports.changed();
+        return undefined;
+      });
     // A provider operation inside exclusive() may itself be waiting for this decision.
     if (request.type === "permission") {
       if (this.ports.closing()) return Promise.reject(new Error("The app is stopping"));

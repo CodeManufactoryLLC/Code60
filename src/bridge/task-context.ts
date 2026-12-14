@@ -48,6 +48,8 @@ export const savedChatSchema = z.strictObject({
   title: z.string().max(120).optional(),
   archived: z.boolean(),
   selectedAt: z.number().nonnegative(),
+  /** Where the user placed the chat in its project's Chat History. Absent in older records. */
+  position: z.number().int().nonnegative().max(10_000).optional(),
   tactic: legacy,
   tasks: z.array(taskContextSchema).max(1_000),
   taskId: z.string().uuid().optional(),

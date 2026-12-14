@@ -9,7 +9,7 @@ import {
   HistoryShell,
   HistoryToolbar,
 } from "@carbon/ai-chat-components/es/react/history/index.js";
-import { useMemo, useState } from "react";
+import { type CSSProperties, type DragEvent, useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -18,7 +18,21 @@ import {
   type ChatHistorySection,
   conversationItemSource,
   filterChatHistoryItems,
+  reorderable,
+  unreadLabel,
 } from "./chat-history-model.js";
+import {
+  applyChatOrder,
+  CHAT_DRAG_TYPE,
+  type ChatDrag,
+  type ChatMoveKind,
+  chatDrop,
+  chatMove,
+  chatMoveForAction,
+  chatMoveMenuItems,
+  type DropEdge,
+  dropEdge,
+} from "./chat-history-order.js";
 import { ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -29,11 +43,27 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
 
 /**
- * Only orchestrator rows (project chats, Relay, Custom Assistants) carry a provider mark.
- * Worker rows keep the empty, aligned gutter, where the working ring still spins.
+ * Only orchestrator rows (project chats, Relay, Custom Assistants) carry a provider mark and an
+ * unread dot. Worker rows keep the empty, aligned gutters and never spin the working ring.
+ * The dot paints from `data-unread` and its count is spoken from `--chat-history-unread-label`
+ * (see `[data-unread]::part(name)` in application.scss), since the label sits in shadow DOM.
  */
-function historyLogoProps(item: ChatHistoryItem) {
-  return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
+function historyRowProps(item: ChatHistoryItem): {
+  "data-agent"?: string;
+  "data-unread"?: string;
+  style?: CSSProperties;
+} {
+  const logo = agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
+  const unread = unreadLabel(item);
+  if (!unread) return logo;
+  return {
+    ...logo,
+    "data-unread": "",
+    style: {
+      ...logo.style,
+      "--chat-history-unread-label": JSON.stringify(unread),
+    } as CSSProperties,
+  };
 }
 
 export interface CarbonChatHistoryProps {
@@ -71,11 +101,30 @@ export default function CarbonChatHistory({
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  // A reorder shown before the host confirms it: kept while the request runs and, once it
+  // succeeded, until the next snapshot replaces `base`. A failure reverts it.
+  const [optimistic, setOptimistic] = useState<
+    | { sectionId: string; ids: string[]; base: readonly ChatHistorySection[]; inFlight: boolean }
+    | undefined
+  >(undefined);
+  const [drag, setDrag] = useState<ChatDrag | undefined>(undefined);
+  const [dropLine, setDropLine] = useState<{ id: string; edge: DropEdge } | undefined>(undefined);
+  const shown = useMemo(
+    () =>
+      optimistic && (optimistic.inFlight || optimistic.base === sections)
+        ? sections.map((section) =>
+            section.id === optimistic.sectionId
+              ? { ...section, items: applyChatOrder(section.items, optimistic.ids) }
+              : section,
+          )
+        : sections,
+    [sections, optimistic],
+  );
 
   const searching = query.trim().length > 0;
   const searchMatches = useMemo(
-    () => (searching ? filterChatHistoryItems(sections, query) : []),
-    [sections, query, searching],
+    () => (searching ? filterChatHistoryItems(shown, query) : []),
+    [shown, query, searching],
   );
   const searchAttributes = useMemo(
     () => ({
@@ -104,6 +153,23 @@ export default function CarbonChatHistory({
     void navigation.open(item.target, navOptions);
   };
 
+  const reorder = (projectId: string, sectionId: string, ids: string[]) => {
+    const next = { sectionId, ids, base: sections, inFlight: true };
+    setOptimistic(next);
+    void navigation
+      .chatAction({ type: "reorder", projectId, ids }, navOptions)
+      .then((done) => setOptimistic(done ? { ...next, inFlight: false } : undefined));
+  };
+  const moveItem = (item: ChatHistoryItem, kind: ChatMoveKind) => {
+    const place = reorderable(shown, item.id);
+    const ids = place && !navigation.pending && chatMove(place.ids, item.id, kind);
+    if (place && ids) reorder(place.projectId, place.sectionId, ids);
+  };
+  const endDrag = () => {
+    setDrag(undefined);
+    setDropLine(undefined);
+  };
+
   const renameItem = (item: ChatHistoryItem) => setRenamingId(item.id);
   const archiveItem = (item: ChatHistoryItem) => {
     setRenamingId(null);
@@ -111,17 +177,20 @@ export default function CarbonChatHistory({
   };
   useItemSource(
     conversationItemSource(
-      () => sections,
+      () => shown,
       () => navigation.pending,
       {
         rename: renameItem,
         archive: archiveItem,
         open: activateItem,
+        move: moveItem,
       },
     ),
   );
 
-  const renderPanelItem = (item: ChatHistoryItem) => {
+  const renderPanelItem = (item: ChatHistoryItem, section?: ChatHistorySection) => {
+    // Project chats of an open project move within it, by drag, the row menu or Alt+Up/Down.
+    const place = section?.projectId && item.canManage ? reorderable(shown, item.id) : undefined;
     const actions = item.canManage
       ? [
           {
@@ -129,14 +198,74 @@ export default function CarbonChatHistory({
             disabled: navigation.pending,
             onClick: () => {},
           },
+          ...(place
+            ? chatMoveMenuItems(place.ids, item.id, navigation.pending).map((move) => ({
+                ...move,
+                onClick: () => {},
+              }))
+            : []),
           {
             text: "Archive",
             delete: true,
             disabled: navigation.pending,
+            ...(place ? { divider: true } : {}),
             onClick: () => {},
           },
         ]
       : [];
+    const draggable = !!place && !item.disabled && !navigation.pending && renamingId !== item.id;
+    const dropProps =
+      section?.kind === "project" && section.projectId
+        ? {
+            onDragOver: (event: DragEvent<HTMLElement>) => {
+              if (!event.dataTransfer.types.includes(CHAT_DRAG_TYPE)) return;
+              const drop = chatDrop(
+                section.items,
+                section.id,
+                drag,
+                item.id,
+                dropEdge(event.clientY, event.currentTarget.getBoundingClientRect()),
+              );
+              if (!drop) {
+                if (dropLine) setDropLine(undefined);
+                return;
+              }
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              if (dropLine?.id !== drop.line.id || dropLine.edge !== drop.line.edge)
+                setDropLine(drop.line);
+            },
+            onDragLeave: (event: DragEvent<HTMLElement>) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                setDropLine(undefined);
+            },
+            onDrop: (event: DragEvent<HTMLElement>) => {
+              const drop = chatDrop(
+                section.items,
+                section.id,
+                drag,
+                item.id,
+                dropEdge(event.clientY, event.currentTarget.getBoundingClientRect()),
+              );
+              endDrag();
+              if (!drop || !section.projectId || navigation.pending) return;
+              event.preventDefault();
+              reorder(section.projectId, section.id, drop.ids);
+            },
+          }
+        : {};
+    const dragProps =
+      draggable && place
+        ? {
+            draggable: true,
+            onDragStart: (event: DragEvent<HTMLElement>) => {
+              event.dataTransfer.setData(CHAT_DRAG_TYPE, item.id);
+              event.dataTransfer.effectAllowed = "move";
+              setDrag({ sectionId: place.sectionId, id: item.id });
+            },
+            onDragEnd: endDrag,
+          }
+        : {};
     const baseElementId =
       item.kind === "custom-agent" && item.id.startsWith("custom-agent:")
         ? item.id
@@ -150,7 +279,11 @@ export default function CarbonChatHistory({
         id={elementId}
         data-conversation-id={item.id}
         {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
-        {...historyLogoProps(item)}
+        {...historyRowProps(item)}
+        {...dragProps}
+        {...dropProps}
+        data-dragging={drag?.id === item.id ? "" : undefined}
+        data-drop-edge={dropLine?.id === item.id ? dropLine.edge : undefined}
         data-working={item.working ? "" : undefined}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
@@ -160,8 +293,10 @@ export default function CarbonChatHistory({
         onSelected={() => activateItem(item)}
         onMenuAction={(event: Event) => {
           const detail = (event as CustomEvent<{ action?: string }>).detail;
+          const move = chatMoveForAction(detail?.action);
           if (detail?.action === "Rename") renameItem(item);
           else if (detail?.action === "Archive") archiveItem(item);
+          else if (move) moveItem(item, move);
         }}
         onRenameSave={(event: Event) => {
           const newName = (event as CustomEvent<{ newName?: string }>).detail?.newName?.trim();
@@ -216,7 +351,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
-                      {...historyLogoProps(item)}
+                      {...historyRowProps(item)}
                       data-working={item.working ? "" : undefined}
                       name={item.label}
                       date={item.groupLabel}
@@ -227,12 +362,12 @@ export default function CarbonChatHistory({
                   <p className="chat-history-empty">No matching chats.</p>
                 )
               ) : (
-                sections.flatMap((section) => {
+                shown.flatMap((section) => {
                   if (
                     section.kind === "custom-agents" ||
                     (section.kind === "relay" && section.items.length === 1 && section.items[0])
                   ) {
-                    return section.items.map(renderPanelItem);
+                    return section.items.map((item) => renderPanelItem(item));
                   }
                   const projectId = section.kind === "project" ? section.projectId : undefined;
                   if (!projectId) {
@@ -245,7 +380,7 @@ export default function CarbonChatHistory({
                         expanded={!collapsedGroups.has(section.id)}
                       >
                         {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
-                        {section.items.map(renderPanelItem)}
+                        {section.items.map((item) => renderPanelItem(item, section))}
                       </HistoryPanelMenu>,
                     ];
                   }
@@ -270,7 +405,7 @@ export default function CarbonChatHistory({
                         expanded={!collapsedGroups.has(section.id)}
                       >
                         <Icon name="folder" slot="title-icon" />
-                        {section.items.map(renderPanelItem)}
+                        {section.items.map((item) => renderPanelItem(item, section))}
                       </HistoryPanelMenu>
                     </li>,
                   ];

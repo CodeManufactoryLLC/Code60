@@ -318,6 +318,7 @@ export class HostSnapshots {
           }
         : {}),
       archived: session.archived,
+      ...(session.position === undefined ? {} : { position: session.position }),
       plans: session.plans?.list() ?? [],
       workers: owned.map(([id]) => id),
       ...(session.retiredWorkers.size ? { retiredWorkers: [...session.retiredWorkers] } : {}),

@@ -634,6 +634,101 @@ describe("retained project runtimes", {
     }
   }); // Multiple native-backed chat saves/reopens exceeded 5 s in CI: see the suite budget.
 
+  it("saves a project's Chat History order, restores it, and refuses chats it does not hold", async () => {
+    await prepareRelay();
+    const a = await project("order-a");
+    const first = (await newChat(a.id)).run?.id as string;
+    const second = (await newChat(a.id)).run?.id as string;
+    const third = (await newChat(a.id)).run?.id as string;
+    await controller.chats.orchestrationChatAction({ type: "new", projectId: a.id, spec: {} });
+    const spec = controller.snapshot().chat.run?.id as string;
+    const b = await project("order-b");
+    const other = (await newChat(b.id)).run?.id as string;
+    const relay = controller.snapshot().chats.find((chat) => chat.kind === "relay")?.run
+      ?.id as string;
+    const positions = () =>
+      Object.fromEntries(
+        controller
+          .snapshot()
+          .chats.filter((chat) => chat.projectId === a.id)
+          .map((chat) => [chat.run?.id, chat.position]),
+      );
+    // Never reordered: no positions, so Chat History keeps the listed order.
+    expect(Object.values(positions())).toEqual([undefined, undefined, undefined, undefined]);
+
+    await controller.chats.orchestrationChatAction({
+      type: "reorder",
+      projectId: a.id,
+      ids: [third, first, second],
+    });
+    expect(positions()).toEqual({ [third]: 0, [first]: 1, [second]: 2, [spec]: undefined });
+
+    // Another project's chat, Relay, a spec chat or an unknown id is refused and changes nothing.
+    for (const ids of [[first, other], [relay, first], [spec, first], ["missing-chat"]])
+      await expect(
+        controller.chats.orchestrationChatAction({ type: "reorder", projectId: a.id, ids }),
+      ).rejects.toThrow("Only this project's listed chats can be reordered");
+    expect(positions()).toEqual({ [third]: 0, [first]: 1, [second]: 2, [spec]: undefined });
+    await expect(
+      controller.chats.orchestrationChatAction({
+        type: "reorder",
+        projectId: b.id,
+        ids: [first],
+      }),
+    ).rejects.toThrow("Only this project's listed chats can be reordered");
+
+    // Saved with each chat: a new controller over the same private state restores the order.
+    await prepareRelay();
+    const restored = controller.snapshot().chats;
+    expect(
+      Object.fromEntries(
+        restored
+          .filter((chat) => [first, second, third].includes(chat.run?.id as string))
+          .map((chat) => [chat.run?.id, chat.position]),
+      ),
+    ).toEqual({ [third]: 0, [first]: 1, [second]: 2 });
+
+    // A save that fails part way restores the previous order and reports the failure.
+    const save = ChatStore.prototype.save;
+    let saves = 0;
+    const failing = vi.spyOn(ChatStore.prototype, "save").mockImplementation(function (
+      this: ChatStore,
+      record,
+    ) {
+      return ++saves === 2 ? Promise.reject(new Error("Disk full")) : save.call(this, record);
+    });
+    try {
+      const restoredA = controller.snapshot().chats.find((chat) => chat.run?.id === first)
+        ?.projectId as string;
+      await expect(
+        controller.chats.orchestrationChatAction({
+          type: "reorder",
+          projectId: restoredA,
+          ids: [first, second, third],
+        }),
+      ).rejects.toThrow("Disk full");
+    } finally {
+      failing.mockRestore();
+    }
+    expect(
+      Object.fromEntries(
+        controller
+          .snapshot()
+          .chats.filter((chat) => [first, second, third].includes(chat.run?.id as string))
+          .map((chat) => [chat.run?.id, chat.position]),
+      ),
+    ).toEqual({ [third]: 0, [first]: 1, [second]: 2 });
+    await prepareRelay();
+    expect(
+      Object.fromEntries(
+        controller
+          .snapshot()
+          .chats.filter((chat) => [first, second, third].includes(chat.run?.id as string))
+          .map((chat) => [chat.run?.id, chat.position]),
+      ),
+    ).toEqual({ [third]: 0, [first]: 1, [second]: 2 });
+  }); // Several native-backed chat saves and reopens: see the suite budget.
+
   it("persists confirmed closes, preserves cancelled closes, and isolates database replacement", async () => {
     await prepareRelay();
     const first = controller.snapshot().database as string;

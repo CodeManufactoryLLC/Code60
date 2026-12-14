@@ -4,6 +4,7 @@ import type {
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
+import { type ChatMoveKind, chatMove, chatOrder, orderChatEntries } from "./chat-history-order.js";
 import { type Conversation, conversationId, conversations } from "./chats.js";
 import type { ItemSource } from "./item-commands.js";
 import type { NavigationTarget } from "./navigation-tree.js";
@@ -24,9 +25,16 @@ export interface ChatHistoryItem {
   canManage: boolean;
   projectId?: string | undefined;
   projectPath?: string | undefined;
+  /** For a worker row, the chat it is nested under; absent for unowned workers. */
+  parentId?: string | undefined;
   /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
   agent?: string | undefined;
-  /** The run is starting or taking a turn; a run waiting on an approval is not working. */
+  /**
+   * Shows the spinner. An orchestrator row (Relay, Custom Assistant, project chat) is working while
+   * its own run, or a worker it owns (the workers nested under it), is starting or taking a turn,
+   * so a chat monitoring its subagents still spins. Worker rows never are. A run waiting on an
+   * approval is not working.
+   */
   working: boolean;
   unread: number;
   approvals: number;
@@ -53,17 +61,34 @@ export interface ChatHistoryModelInput {
   unreadById?: Readonly<Record<string, number>> | undefined;
 }
 
-function itemLabel(
-  rawLabel: string,
-  role: "orchestrator" | "worker",
-  unread: number,
-  approvals: number,
-): string {
+/**
+ * The visible row label. Unread replies show as a dot beside the row instead of text, and their
+ * count reaches assistive technology through `unreadLabel`; approvals still read "(N waiting)".
+ */
+function itemLabel(rawLabel: string, role: "orchestrator" | "worker", approvals: number): string {
   const base = role === "worker" ? `↳ ${rawLabel}` : rawLabel;
-  const parts: string[] = [];
-  if (unread > 0) parts.push(`${unread} unread`);
-  if (approvals > 0) parts.push(`${approvals} waiting`);
-  return parts.length > 0 ? `${base} (${parts.join(", ")})` : base;
+  return approvals > 0 ? `${base} (${approvals} waiting)` : base;
+}
+
+/** The unread count spoken after a row's name; only agent rows (never workers) carry one. */
+export function unreadLabel(item: Pick<ChatHistoryItem, "kind" | "unread">): string | undefined {
+  return item.kind !== "worker" && item.unread > 0 ? `, ${item.unread} unread` : undefined;
+}
+
+/**
+ * Spec chats open beside their spec on the Specs page, so the history leaves them and the workers
+ * they own or retired out of every section. They are dropped after `conversations` builds the
+ * entries, so an untitled project chat keeps the same "Chat N" label it has elsewhere.
+ */
+function specConversationIds(chats: readonly OrchestrationChat[]): Set<string> {
+  const ids = new Set<string>();
+  for (const chat of chats) {
+    if (!chat.spec) continue;
+    const id = conversationId(chat);
+    if (id) ids.add(id);
+    for (const worker of [...(chat.workers ?? []), ...(chat.retiredWorkers ?? [])]) ids.add(worker);
+  }
+  return ids;
 }
 
 export function buildChatHistorySections({
@@ -80,17 +105,32 @@ export function buildChatHistorySections({
   const sections: ChatHistorySection[] = [];
   const chatById = new Map(chats.map((chat) => [conversationId(chat), chat]));
   const runById = new Map(runs.map((run) => [run.record.id, run]));
+  const specIds = specConversationIds(chats);
+  const position = (id: string) => chatById.get(id)?.position;
+  const listed = (entries: Conversation[]) =>
+    entries.filter(
+      (entry) => !specIds.has(entry.id) && !(entry.parentId && specIds.has(entry.parentId)),
+    );
+
+  const runStatus = (id: string) => {
+    const worker = runById.get(id);
+    return (chatById.get(id)?.run ?? worker?.view)?.status ?? worker?.record.status;
+  };
+  const busy = (id: string) => {
+    const status = runStatus(id);
+    return status === "running" || status === "queued";
+  };
 
   const toItem = (
     entry: Conversation,
     kind: ChatHistoryItem["kind"],
     groupLabel: string,
-    project?: OpenProject,
+    project: OpenProject | undefined,
+    busyOwners: ReadonlySet<string>,
   ): ChatHistoryItem => {
     const chat = chatById.get(entry.id);
     const worker = runById.get(entry.id);
     const view = chat?.run ?? worker?.view;
-    const status = view?.status ?? worker?.record.status;
     const approvals = view?.pending.length ?? 0;
     const unread = entry.role === "worker" ? 0 : (unreadById[entry.id] ?? 0);
     const selected = chatOpen && entry.id === selectedId;
@@ -99,9 +139,10 @@ export function buildChatHistorySections({
     return {
       id: entry.id,
       rawLabel: entry.label,
-      label: itemLabel(entry.label, entry.role, unread, approvals),
+      label: itemLabel(entry.label, entry.role, approvals),
       kind: entry.role === "worker" ? "worker" : kind,
       target: { kind: "conversation", id: entry.id },
+      ...(entry.parentId ? { parentId: entry.parentId } : {}),
       groupLabel,
       selected,
       disabled,
@@ -109,23 +150,41 @@ export function buildChatHistorySections({
       projectId: project?.id ?? chat?.projectId,
       projectPath: project?.path,
       agent: chat?.run?.agent ?? worker?.record.agent ?? worker?.view?.agent,
-      working: status === "running" || status === "queued",
+      working: entry.role === "orchestrator" && (busy(entry.id) || busyOwners.has(entry.id)),
       unread,
       approvals,
     };
+  };
+
+  /**
+   * Rows for one section's entries. A worker lights its owner only through the `parentId` that
+   * nests it there, so orphan runs and workers of hidden spec chats light no row.
+   */
+  const toItems = (
+    entries: readonly Conversation[],
+    kind: ChatHistoryItem["kind"],
+    groupLabel: string,
+    project?: OpenProject,
+  ): ChatHistoryItem[] => {
+    const busyOwners = new Set(
+      entries.flatMap((entry) =>
+        entry.role === "worker" && entry.parentId && busy(entry.id) ? [entry.parentId] : [],
+      ),
+    );
+    return entries.map((entry) => toItem(entry, kind, groupLabel, project, busyOwners));
   };
 
   // 1. Built-in Relay and its workers
   const relay = chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
   if (relay) {
     const relayRuns = runs.filter((run) => run.relay?.conversationId === relay.conversationId);
-    const entries = conversations([relay], relayRuns, selectedId);
+    const entries = listed(conversations([relay], relayRuns, selectedId));
     if (entries.length > 0) {
       sections.push({
         id: "history-relay",
         title: "Relay",
         kind: "relay",
-        items: entries.map((entry) => toItem(entry, "relay", "Relay")),
+        items: toItems(entries, "relay", "Relay"),
       });
     }
   }
@@ -146,10 +205,8 @@ export function buildChatHistorySections({
       const id = chat && conversationId(chat);
       if (chat && id) {
         const agentRuns = runs.filter((run) => run.relay?.conversationId === chat.conversationId);
-        const entries = conversations([chat], agentRuns, selectedId);
-        for (const entry of entries) {
-          items.push(toItem(entry, "custom-agent", "Custom Assistants"));
-        }
+        const entries = listed(conversations([chat], agentRuns, selectedId));
+        items.push(...toItems(entries, "custom-agent", "Custom Assistants"));
       } else {
         items.push({
           id: `custom-agent:${agent.id}`,
@@ -181,10 +238,11 @@ export function buildChatHistorySections({
   if (openProjects) {
     for (const project of openProjects) {
       const title = pathLabel(project.path);
-      const entries = projectConversations(project, chats, runs, selectedId);
-      const items: ChatHistoryItem[] = entries.map((entry) =>
-        toItem(entry, "project-chat", title, project),
+      const entries = orderChatEntries(
+        listed(projectConversations(project, chats, runs, selectedId)),
+        position,
       );
+      const items: ChatHistoryItem[] = toItems(entries, "project-chat", title, project);
       if (items.length === 0) {
         items.push({
           id: `new-session:${project.id}`,
@@ -213,17 +271,22 @@ export function buildChatHistorySections({
       });
     }
   } else {
-    const projectEntries = conversations(
-      chats.filter((chat) => chat.kind !== "relay"),
-      runs.filter((run) => !run.relay),
-      selectedId,
+    const projectEntries = orderChatEntries(
+      listed(
+        conversations(
+          chats.filter((chat) => chat.kind !== "relay"),
+          runs.filter((run) => !run.relay),
+          selectedId,
+        ),
+      ),
+      position,
     );
     if (projectEntries.length > 0) {
       sections.push({
         id: "history-projects",
         title: "Projects",
         kind: "project",
-        items: projectEntries.map((entry) => toItem(entry, "project-chat", "Projects")),
+        items: toItems(projectEntries, "project-chat", "Projects"),
       });
     }
   }
@@ -262,6 +325,8 @@ export function conversationItemSource(
     rename(item: ChatHistoryItem): void;
     archive(item: ChatHistoryItem): void;
     open(item: ChatHistoryItem): void;
+    /** Moves a project chat within its project (Alt+Up, Alt+Down). */
+    move?(item: ChatHistoryItem, kind: ChatMoveKind): void;
   },
 ): ItemSource {
   const items = () =>
@@ -281,12 +346,31 @@ export function conversationItemSource(
         reason,
         run: () => run(item),
       });
+      const order = handlers.move && item.canManage ? reorderable(sections(), item.id) : undefined;
+      const move = (kind: ChatMoveKind, command: string, label: string) => {
+        const blocked = !order || !chatMove(order.ids, item.id, kind);
+        return {
+          ...action(command, label, (entry) => handlers.move?.(entry, kind)),
+          ...(reason === undefined && blocked
+            ? {
+                disabled: true,
+                reason: kind === "up" ? "Already the first chat" : "Already the last chat",
+              }
+            : {}),
+        };
+      };
       return {
         title: item.rawLabel,
         actions: item.canManage
           ? [
               action("conversation.rename", "Rename", handlers.rename),
               action("conversation.archive", "Archive", handlers.archive),
+              ...(order
+                ? [
+                    move("up", "conversation.move-up", "Move up"),
+                    move("down", "conversation.move-down", "Move down"),
+                  ]
+                : []),
             ]
           : [],
       };
@@ -298,4 +382,22 @@ export function conversationItemSource(
         open: () => handlers.open(item),
       })),
   };
+}
+
+/**
+ * The project and chat order a project chat row can be moved within: only rows of an open
+ * project's section, since a reorder names its project.
+ */
+export function reorderable(
+  sections: readonly ChatHistorySection[],
+  itemId: string,
+): { sectionId: string; projectId: string; ids: string[] } | undefined {
+  for (const section of sections) {
+    const item = section.items.find((entry) => entry.id === itemId);
+    if (!item) continue;
+    if (section.kind !== "project" || !section.projectId || item.kind !== "project-chat")
+      return undefined;
+    return { sectionId: section.id, projectId: section.projectId, ids: chatOrder(section.items) };
+  }
+  return undefined;
 }

@@ -949,6 +949,11 @@ export interface OrchestrationChat {
   spec?: { id?: string | undefined };
   title?: string;
   archived?: boolean;
+  /**
+   * Where the user placed this project chat in Chat History, top first. Absent until the user
+   * reorders the project's chats; unplaced chats follow placed ones in their listed order.
+   */
+  position?: number;
   plans?: import("./plans.js").PlanSummary[];
   /** Ephemeral live presentation, never reconstructed from transcript history. */
   activity?: ActivitySnapshot;
@@ -1024,6 +1029,17 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("select"), id: configurationIdSchema }),
   z.strictObject({ type: z.literal("archive"), id: configurationIdSchema }),
+  z.strictObject({
+    type: z.literal("reorder"),
+    /** The project whose chats these are. */
+    projectId: z.string().uuid(),
+    /** The project's listed chats in their new order, top first. */
+    ids: z
+      .array(configurationIdSchema)
+      .min(1, "List the chats to reorder")
+      .max(500, "List at most 500 chats")
+      .refine((ids) => new Set(ids).size === ids.length, "List each chat once"),
+  }),
   z.strictObject({
     type: z.literal("rename"),
     id: configurationIdSchema,
