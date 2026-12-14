@@ -53,6 +53,11 @@ export interface FactoryStore {
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
   saveItem(project: string, item: FactoryItem, at: string): void;
   deleteItem(project: string, taskId: string): void;
+  /**
+   * The spec the Factory builds or last built with `workflowId`, as its latest workflow or the
+   * first workflow of its build, in any project; undefined for none.
+   */
+  specOfWorkflow(workflowId: string): { project: string; specId: string } | undefined;
 }
 
 const itemColumns =
@@ -242,6 +247,16 @@ export function factoryStore(store: PluginStore): FactoryStore {
         Object.keys(build).length ? JSON.stringify(build) : null,
         at,
       );
+    },
+    specOfWorkflow: (workflowId) => {
+      const row = store.get(
+        "SELECT project_path AS projectPath, spec_id AS specId FROM code60_factory_items " +
+          "WHERE json_extract(build, '$.workflowId') = ? " +
+          "OR json_extract(build, '$.buildWorkflowId') = ? ORDER BY updated_at DESC LIMIT 1",
+        workflowId,
+        workflowId,
+      );
+      return row ? { project: String(row.projectPath), specId: String(row.specId) } : undefined;
     },
     deleteItem: (project, taskId) => {
       store.run(

@@ -2,6 +2,7 @@ import {
   type ApplicationClient,
   specPlanRunProblems,
   specPlanWorkflow,
+  type WorkflowSpec,
 } from "../../bridge/index.js";
 import { factoryApi } from "./factory/factory-api.js";
 import { specsApi } from "./specs/specs-api.js";
@@ -60,4 +61,18 @@ export function taskSpecs(
     },
     queue: (request) => factoryApi(client).queue(request),
   };
+}
+
+/**
+ * How the Workflows page finds and opens the spec a workflow builds, in the database of
+ * `databaseEpoch`; undefined without a database.
+ */
+export function workflowSpecs(
+  client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,
+  databaseEpoch: number | undefined,
+  openSpec: OpenSpec,
+): { find(workflowId: string): Promise<WorkflowSpec>; open: OpenSpec } | undefined {
+  if (databaseEpoch === undefined) return undefined;
+  const specs = specsApi(client);
+  return { find: (workflowId) => specs.ofWorkflow({ databaseEpoch, workflowId }), open: openSpec };
 }

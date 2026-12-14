@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Spec } from "../../bridge/index.js";
-import { specWork, taskSpecs } from "./spec-work.js";
+import { specWork, taskSpecs, workflowSpecs } from "./spec-work.js";
 
 const identity = { projectId: "01900000-0000-4000-8000-000000000001", databaseEpoch: 1 };
 const id = "01900000-0000-4000-8000-000000000002";
@@ -108,5 +108,25 @@ describe("taskSpecs", () => {
       taskSpecs(client(() => draft) as never, vi.fn(), start).run(identity, id),
     ).rejects.toThrow("Approve every step first. Not approved: Plan.");
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe("workflowSpecs", () => {
+  it("asks Specs which spec a workflow builds, in the open database, and opens it", async () => {
+    const fake = client(() => ({ projectId: identity.projectId, specId: id }));
+    const openSpec = vi.fn();
+    expect(workflowSpecs(fake as never, undefined, openSpec)).toBeUndefined();
+    const specs = workflowSpecs(fake as never, 4, openSpec);
+    const workflowId = "01900000-0000-4000-8000-000000000009";
+    await expect(specs?.find(workflowId)).resolves.toEqual({
+      projectId: identity.projectId,
+      specId: id,
+    });
+    expect(fake.pluginCall).toHaveBeenCalledExactlyOnceWith("specs", "ofWorkflow", {
+      databaseEpoch: 4,
+      workflowId,
+    });
+    specs?.open(identity.projectId, id);
+    expect(openSpec).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
   });
 });

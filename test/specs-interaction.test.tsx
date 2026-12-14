@@ -675,6 +675,7 @@ describe("Specs api", () => {
     await api.listAll({ databaseEpoch: 3 });
     await api.get({ ...identity, id: first.id });
     await api.approve({ ...identity, id: first.id, revision: 4, step: "intent" });
+    await api.ofWorkflow({ databaseEpoch: 3, workflowId: first.id });
     await api.delete({ ...identity, id: first.id });
     await api.openWebLink({ url: "https://example.com" } as never);
     expect(client.pluginCall.mock.calls.map((call) => (call as unknown[]).slice(0, 2))).toEqual([
@@ -682,6 +683,7 @@ describe("Specs api", () => {
       ["specs", "listAll"],
       ["specs", "get"],
       ["specs", "approve"],
+      ["specs", "ofWorkflow"],
       ["specs", "delete"],
     ]);
     expect(client.openWebLink).toHaveBeenCalled();

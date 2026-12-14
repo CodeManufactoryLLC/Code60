@@ -14,7 +14,7 @@ export {
   selectedPluginProject,
   storedProjectId,
 } from "./projects.js";
-export { specWork, taskSpecs } from "./spec-work.js";
+export { specWork, taskSpecs, workflowSpecs } from "./spec-work.js";
 export { specsApi } from "./specs/specs-api.js";
 export { type SpecChat, SpecsPage } from "./specs/specs-page.js";
 export { ProjectTasksPage } from "./tasks/project-tasks-page.js";

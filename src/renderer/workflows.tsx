@@ -35,6 +35,7 @@ import {
 } from "./workflow-activity.js";
 import { WorkflowForm } from "./workflow-form.js";
 import { statusLabel, WorkflowPlayer } from "./workflow-player.js";
+import { WorkflowSpecLink, type WorkflowSpecs } from "./workflow-spec-link.js";
 import { WorkflowTemplateEditor } from "./workflow-template-editor.js";
 import {
   readWorkflowTemplates,
@@ -53,6 +54,7 @@ export function WorkflowsPage({
   providerReady,
   requestedWorkflow,
   onProvider,
+  specs,
 }: {
   api: ApplicationClient;
   active: boolean;
@@ -60,6 +62,8 @@ export function WorkflowsPage({
   providerReady: boolean;
   requestedWorkflow?: WorkflowPageRequest | null;
   onProvider(): void;
+  /** Opens the spec a workflow builds; absent without a database. */
+  specs?: WorkflowSpecs | undefined;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState(0);
@@ -254,6 +258,7 @@ export function WorkflowsPage({
                   Workflow history
                 </AppButton>
               )}
+              {selected && specs && <WorkflowSpecLink workflowId={selected} specs={specs} />}
               {!creating && !editing && (
                 <RefreshAction
                   lastCheckedAt={lastCheckedAt}

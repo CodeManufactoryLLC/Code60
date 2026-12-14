@@ -60,6 +60,7 @@ import {
   specsApi,
   specWork,
   taskSpecs,
+  workflowSpecs,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
@@ -312,6 +313,7 @@ export function AppPages(props: AppPagesProps) {
         providerReady={snapshot?.agentSetup?.complete ?? false}
         requestedWorkflow={requestedWorkflow}
         onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
+        specs={workflowSpecs(api, database ? snapshot?.databaseEpoch : undefined, openSpec)}
       />
     ),
     "system-manager": (

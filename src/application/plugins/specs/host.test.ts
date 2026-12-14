@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { type Spec, type SpecToolResult, specSchema } from "../../../bridge/index.js";
+import { factoryStore } from "../factory/store.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -76,6 +77,46 @@ const task = (id: string, lane: string, needs: string[] = []) => ({
 });
 
 describe("Specs", () => {
+  it("finds the spec a workflow builds: the Factory's build, or a run a person started", async () => {
+    const { plugins, store, tool } = host();
+    const built = (await tool("code60_create_spec", { title: "Built", intent: "One." })).spec;
+    const run = (await tool("code60_create_spec", { title: "Run", intent: "Two." })).spec;
+    const ofWorkflow = (workflowId: string) =>
+      plugins.invoke("specs", "ofWorkflow", { databaseEpoch: 1, workflowId });
+    const [first, repair, manual] = [randomUUID(), randomUUID(), randomUUID()];
+    factoryStore(store).saveItem(
+      "/repo",
+      { taskId: randomUUID(), specId: built.id, workflowId: repair, buildWorkflowId: first },
+      "2026-12-06T00:00:00.000Z",
+    );
+    const saved = specStore(store).get("/repo", run.id);
+    specStore(store).save("/repo", {
+      ...saved,
+      revision: saved.revision + 1,
+      run: { workflowId: manual, revision: saved.revision + 1, startedAt: saved.updatedAt },
+    });
+    const at = { projectId: identity.projectId };
+    expect(await ofWorkflow(first)).toEqual({ ...at, specId: built.id });
+    expect(await ofWorkflow(repair)).toEqual({ ...at, specId: built.id });
+    expect(await ofWorkflow(manual)).toEqual({ ...at, specId: run.id });
+    expect(await ofWorkflow(randomUUID())).toBeNull();
+    await expect(ofWorkflow("not a workflow")).rejects.toThrow();
+  });
+
+  it("names no spec for a workflow in a project the database no longer knows", async () => {
+    const { plugins, store, tool } = host({ knownProjects: () => [] });
+    const spec = (await tool("code60_create_spec", { title: "Gone", intent: "Old." })).spec;
+    const workflowId = randomUUID();
+    factoryStore(store).saveItem(
+      "/repo",
+      { taskId: randomUUID(), specId: spec.id, workflowId },
+      "2026-12-06T00:00:00.000Z",
+    );
+    expect(
+      await plugins.invoke("specs", "ofWorkflow", { databaseEpoch: 1, workflowId }),
+    ).toBeNull();
+  });
+
   it("walks a chat-written spec through every step with a person approving each one", async () => {
     const { plugins, tool, approve } = host();
     const created = await tool("code60_create_spec", {
