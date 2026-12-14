@@ -242,6 +242,10 @@ const COORDINATOR_TURN_MINUTES = 10;
  * asking after it was told to decide is ending its attempts, not making progress.
  */
 const UNATTENDED_QUESTIONS = 3;
+/** How much of a failure reason the question for more retries repeats. */
+const RETRY_REASON_LENGTH = 4_096;
+/** Fresh-session retries one answer of the person adds to a task that used its own up. */
+const retryStep = (plan: WorkflowEnginePlan): number => Math.max(1, plan.retries);
 
 const questionSchema = z.object({
   id: z.string(),
@@ -321,6 +325,10 @@ const slotSchema = z.object({
   pauseBaseline: z.string().optional(),
   /** What the coordinator told this task's worker when its stage started. */
   briefing: z.string().optional(),
+  /** Fresh-session retries the person allowed this task beyond the plan's. */
+  extraRetries: z.number().int().min(0).optional(),
+  /** The id of this task's question that asks the person for more retries. */
+  retryQuestion: z.string().optional(),
 });
 type TaskSlot = z.infer<typeof slotSchema>;
 
@@ -1495,8 +1503,14 @@ export class WorkflowEngine {
     }
     const ask = this.asks.get(slot);
     const held = ask?.id === q.id ? ask : undefined;
+    if (slot.retryQuestion === q.id) {
+      // The person allows more retries: the task goes on in a fresh session.
+      slot.extraRetries = (slot.extraRetries ?? 0) + retryStep(r.plan);
+      slot.generation++;
+    }
     delete slot.question;
     delete slot.questionKind;
+    delete slot.retryQuestion;
     r.lastAnswer = { id: questionId, answer };
     this.settle(r);
     if (!held) {
@@ -1706,6 +1720,7 @@ export class WorkflowEngine {
     for (const slot of r.slots) {
       delete slot.question;
       delete slot.questionKind;
+      delete slot.retryQuestion;
     }
     if (r.barrier) delete r.barrier.question;
   }
@@ -1891,14 +1906,48 @@ export class WorkflowEngine {
     });
   }
 
-  /** Ends this task's attempt: a fresh-session retry, or failure once the retries are used. */
-  private restart(r: StoredRun, slot: TaskSlot, reason: string): void {
+  /** The fresh-session retries a task may use: the plan's, and those the person allowed since. */
+  private retriesAllowed(r: StoredRun, slot: TaskSlot): number {
+    return r.plan.retries + (slot.extraRetries ?? 0);
+  }
+
+  /**
+   * Ends this task's attempt: a fresh-session retry while it has one. Once the retries are used,
+   * the task asks the person for more and the workflow waits. A run nobody attends fails instead,
+   * because it never waits for an answer (SEC-2.3.3).
+   */
+  private restart(r: StoredRun, slot: TaskSlot, reason: string, proposal?: string): void {
     r.attempts.push(reason);
     this.retireSlot(slot);
     slot.repairsUsed = 0;
     delete slot.question;
     delete slot.questionKind;
-    if (slot.generation >= r.plan.retries) {
+    delete slot.retryQuestion;
+    if (slot.generation >= this.retriesAllowed(r, slot) && !r.plan.unattended) {
+      const more = retryStep(r.plan);
+      const name = r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "A task";
+      const question: Question = {
+        id: randomUUID(),
+        text: [
+          // The reason may be as long as a snapshot text allows; the question keeps its start.
+          `${name} used up its fresh-session retries. ${reason.slice(0, RETRY_REASON_LENGTH)}`,
+          ...(proposal === undefined ? [] : [`The coordinator proposes: ${proposal}`]),
+          `Answer to allow ${more} more ${more === 1 ? "retry" : "retries"}, or stop the workflow.`,
+        ].join(" "),
+      };
+      slot.feedback = `${reason} Inspect existing work before continuing.`;
+      slot.question = question;
+      slot.retryQuestion = question.id;
+      this.settle(r);
+      void this.save(r, "attempt_ended", {
+        reason,
+        next: r.status,
+        retriesUsed: slot.generation,
+      });
+      void this.save(r, "needs_input", question);
+      return;
+    }
+    if (slot.generation >= this.retriesAllowed(r, slot)) {
       const failure = `${reason} Fresh-session retry limit reached.`;
       if (r.slots.some((other) => other !== slot && this.working.has(other))) {
         // The other tasks of its stage finish first; then the workflow fails (section 2.7).
@@ -3016,7 +3065,7 @@ export class WorkflowEngine {
   private async giveUp(r: StoredRun, slot: TaskSlot, reason: string): Promise<void> {
     const task = r.plan.tasks[r.slots.indexOf(slot)];
     let proposal: string | undefined;
-    if (r.plan.coordinator && task && slot.generation >= r.plan.retries) {
+    if (r.plan.coordinator && task && slot.generation >= this.retriesAllowed(r, slot)) {
       const reply = await this.consult(r, "task_failed", {
         task: { id: task.id, name: task.name, instructions: task.instructions },
         reason,
@@ -3025,7 +3074,7 @@ export class WorkflowEngine {
       if (this.halted(r)) return;
       proposal = reply?.text;
     }
-    this.restart(r, slot, reason);
+    this.restart(r, slot, reason, proposal);
     if (proposal !== undefined) {
       const note = `\nThe coordinator proposes: ${proposal}`;
       if (slot.state === "failed") slot.failure = `${slot.failure ?? ""}${note}`;
