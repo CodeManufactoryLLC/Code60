@@ -109,7 +109,7 @@ type TasksOverview =
  * The page's tabs: the line of every project's specs, the workflow templates and schedules that
  * feed it, and the Factories themselves.
  */
-export const FACTORY_VIEWS = ["line", "templates", "schedules", "factories"] as const;
+const FACTORY_VIEWS = ["line", "templates", "schedules", "factories"] as const;
 export type FactoryView = (typeof FACTORY_VIEWS)[number];
 const FACTORY_VIEW_LABELS: Record<FactoryView, string> = {
   line: "Line",

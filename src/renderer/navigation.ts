@@ -28,7 +28,7 @@ export type PageId = (typeof pages)[number]["id"];
  * Pages shown as a tab of another page. Their ids stay valid, because alerts, commands and saved
  * destinations name them: opening one opens its page on that tab.
  */
-export const pageTabs = {
+const pageTabs = {
   workflows: { page: "factory", tab: "templates" },
   automations: { page: "factory", tab: "schedules" },
 } as const;
