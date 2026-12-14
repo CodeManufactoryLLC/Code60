@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code60 factory-first redesign</title>
+<meta name="claude:search" content="A proposal to rebuild the Code60 interface around one object, the spec, moving through one GitHub-backed Factory line. It pairs an interactive dark Carbon-style app mockup (Factory line, spec page, project page) with an analysis of today's navigation, a migration map of every current page, a phased delivery plan and open decisions. Similar to a product design review or UX rebuild plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@300;400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#161616);--layer:light-dark(#f4f4f4,#262626);--ink:light-dark(#161616,#f4f4f4);--ink2:light-dark(#525252,#c6c6c6);--line:light-dark(#e0e0e0,#393939);
+--blue:light-dark(#0f62fe,#78a9ff);--red:light-dark(#da1e28,#fa4d56);--green:light-dark(#198038,#42be65);--hl:light-dark(#edf5ff,#001d6c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,46px);line-height:1.05;font-weight:300;margin:0 0 16px}
+h2{font-size:clamp(24px,2.6vw,30px);line-height:1.15;font-weight:400;margin:0 0 16px}
+h3{font-size:18px;font-weight:600;margin:24px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:var(--blue)}
+code{font:14px "IBM Plex Mono",monospace;overflow-wrap:anywhere}
+.lead{font-size:18px;max-width:72ch}
+.note{font-size:13px;color:var(--ink2)}
+.alt{background:var(--layer)}
+.scroll{overflow-x:auto}
+nav.toc{display:flex;gap:20px;flex-wrap:wrap;padding-block:12px;border-bottom:1px solid var(--line);font-size:15px}
+nav.toc a{text-decoration:none}
+.decide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 32px;margin-top:20px}
+.decide div{border-top:2px solid var(--blue);padding-top:10px}
+.decide b{display:block}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;background:var(--layer);padding:10px 12px;border-bottom:1px solid var(--line)}
+.alt th{background:var(--bg)}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+
+/* one spec, eight surfaces */
+.surf{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) minmax(0,1fr);border-top:1px solid var(--line)}
+.surf>div{padding:10px 12px;border-bottom:1px solid var(--line)}
+.surf .h{font-weight:600;background:var(--layer)}
+.surf .to{color:var(--blue)}
+@media(max-width:640px){.surf{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.surf .mid{display:none}}
+
+/* lifecycle */
+.life{display:flex;flex-wrap:wrap;gap:0;margin:12px 0 4px}
+.life span{flex:1 1 110px;padding:10px 12px 8px;border-top:4px solid var(--blue);font-weight:600;font-size:15px}
+.life span:nth-child(n+5){border-top-color:var(--green)}
+.life i{display:block;font-style:normal;font-weight:400;font-size:13px;color:var(--ink2)}
+.off{border-left:4px solid var(--red);padding:8px 12px;margin-top:8px;font-size:15px}
+
+/* nav compare */
+.bar{display:flex;align-items:center;gap:12px;margin:8px 0}
+.bar b{width:110px;flex:none;font-weight:600}
+.bar span{height:22px;background:var(--ink2)}
+.bar span.n{background:var(--blue)}
+.bar em{font-style:normal;font-size:15px}
+
+/* phases */
+.ph{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.ph>b{font-size:28px;font-weight:300;line-height:1;color:var(--blue)}
+.ph h3{margin:0 0 6px}
+.ph ul{margin:6px 0 0;padding-left:20px}
+.ph li{margin:2px 0}
+
+/* ===== mockup (Carbon g100, always dark) ===== */
+.mock{--m-bg:#161616;--m-l1:#262626;--m-l2:#393939;--m-ink:#f4f4f4;--m-ink2:#c6c6c6;--m-ink3:#8d8d8d;--m-line:#393939;--m-blue:#78a9ff;--m-btn:#0f62fe;--m-red:#fa4d56;--m-green:#42be65;--m-yel:#f1c21b;
+color-scheme:dark;background:var(--m-bg);color:var(--m-ink);border:1px solid #393939;font-size:14px;line-height:1.45;margin-top:20px}
+.m-top{display:flex;align-items:center;height:48px;border-bottom:1px solid var(--m-line);padding:0 16px;gap:16px}
+.m-top b{font-weight:600}
+.m-top .sp{flex:1}
+.m-top .ask{border:1px solid var(--m-line);padding:6px 12px;color:var(--m-ink2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-body{display:grid;grid-template-columns:200px minmax(0,1fr)}
+.m-side{border-right:1px solid var(--m-line);padding:8px 0;display:flex;flex-direction:column}
+.m-side button{all:unset;cursor:pointer;display:flex;justify-content:space-between;padding:10px 16px;min-height:24px;color:var(--m-ink2);border-left:3px solid transparent}
+.m-side button:hover{background:var(--m-l1);color:var(--m-ink)}
+.m-side button[aria-current=page]{background:var(--m-l1);color:var(--m-ink);border-left-color:var(--m-btn);font-weight:600}
+.m-side button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.m-side .gap{flex:1;min-height:24px}
+.m-side small{color:var(--m-ink);background:var(--m-btn);border-radius:9px;padding:0 7px;font-size:12px;line-height:18px;height:18px}
+.m-main{padding:20px 24px 32px}
+.m-crumb{font-size:13px;color:var(--m-ink3);margin-bottom:4px}
+.m-crumb a{color:var(--m-blue);cursor:pointer;text-decoration:none}
+.m-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.m-head h4{font-size:24px;font-weight:400;margin:0;flex:1 1 240px;line-height:1.2}
+.m-btn{all:unset;cursor:pointer;background:var(--m-btn);color:#fff;padding:9px 16px;font-size:14px;white-space:nowrap}
+.m-btn.g{background:transparent;border:1px solid var(--m-ink3);color:var(--m-ink)}
+.m-btn:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.m-filters{display:flex;gap:2px;flex-wrap:wrap;margin:4px 0 16px}
+.m-filters button{all:unset;cursor:pointer;background:var(--m-l1);padding:8px 12px;color:var(--m-ink2);font-size:13px}
+.m-filters button[aria-pressed=true]{background:var(--m-l2);color:var(--m-ink);box-shadow:inset 0 -2px var(--m-btn)}
+.m-filters button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.m-filters b{color:var(--m-ink);font-weight:600;margin-left:6px}
+.m-sel{background:var(--m-l1);border:0;border-bottom:1px solid var(--m-ink3);color:var(--m-ink);padding:8px 12px;font:inherit;font-size:14px}
+.m-group{margin-top:18px}
+.m-group h5{font-size:14px;font-weight:600;margin:0 0 4px;display:flex;gap:8px;align-items:center}
+.m-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.9fr) minmax(0,1.6fr) minmax(0,1.4fr);gap:12px;padding:10px 12px;border-bottom:1px solid var(--m-line);cursor:pointer;background:var(--m-l1)}
+.m-row:hover{background:#333}
+.m-row:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.m-row .t{color:var(--m-ink);font-weight:400}
+.m-row .s{color:var(--m-ink2)}
+.m-row .gh{color:var(--m-ink2);font-family:"IBM Plex Mono",monospace;font-size:12.5px}
+.m-row.hd{background:transparent;cursor:default;color:var(--m-ink3);font-size:12.5px;padding-block:6px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--m-ink3);flex:none}
+.dot.r{background:var(--m-red)}.dot.g{background:var(--m-green)}.dot.b{background:var(--m-blue)}.dot.y{background:var(--m-yel)}
+.need{color:var(--m-red)}
+.ok{color:var(--m-green)}
+.m-steps{display:flex;margin:8px 0 18px;flex-wrap:wrap;row-gap:8px}
+.m-steps span{flex:1 1 90px;border-top:3px solid var(--m-l2);padding-top:6px;font-size:13px;color:var(--m-ink3)}
+.m-steps span.d{border-top-color:var(--m-btn);color:var(--m-ink2)}
+.m-steps span.c{border-top-color:var(--m-blue);color:var(--m-ink);font-weight:600}
+.m-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 24px;padding:14px 16px;background:var(--m-l1);margin-bottom:16px}
+.m-kv div{font-size:13px;color:var(--m-ink3)}
+.m-kv div b{display:block;font-weight:400;color:var(--m-ink);font-size:14px}
+.m-tabs{display:flex;border-bottom:1px solid var(--m-line);margin-bottom:16px;overflow-x:auto}
+.m-tabs button{all:unset;cursor:pointer;padding:10px 16px;color:var(--m-ink2);border-bottom:2px solid transparent;white-space:nowrap}
+.m-tabs button[aria-selected=true]{color:var(--m-ink);border-bottom-color:var(--m-btn);font-weight:600}
+.m-tabs button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.m-sec{border-bottom:1px solid var(--m-line);padding:12px 0}
+.m-sec h6{font-size:14px;font-weight:600;margin:0 0 4px;display:flex;gap:12px;align-items:baseline}
+.m-sec h6 span{font-weight:400;color:var(--m-ink3);font-size:13px}
+.m-sec p{color:var(--m-ink2);margin:0;max-width:80ch}
+.m-lane{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;padding:6px 0;align-items:center}
+.m-lane .bars{display:flex;gap:4px;flex-wrap:wrap}
+.m-lane .bars i{display:block;height:24px;flex:1 1 80px;background:var(--m-l2);font-style:normal;font-size:12px;padding:3px 8px;color:var(--m-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-lane .bars i.d{background:#0f3a2a;color:var(--m-green)}
+.m-lane .bars i.w{background:#0b2a66;color:var(--m-blue)}
+.m-tl{border-left:1px solid var(--m-l2);margin-left:4px;padding-left:16px}
+.m-tl div{position:relative;padding:6px 0;color:var(--m-ink2)}
+.m-tl div::before{content:"";position:absolute;left:-21px;top:13px;width:9px;height:9px;border-radius:50%;background:var(--m-ink3)}
+.m-tl div.r::before{background:var(--m-red)}.m-tl div.g::before{background:var(--m-green)}
+.m-tl time{color:var(--m-ink3);font-size:12.5px;margin-right:8px}
+.m-five{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--m-line);margin:8px 0 12px}
+.m-five div{background:var(--m-l1);padding:10px 12px;font-size:13px;color:var(--m-ink3)}
+.m-five b{display:block;color:var(--m-ink);font-weight:400;font-size:14px}
+.m-drawer{display:none}
+@media(max-width:760px){
+ .m-body{grid-template-columns:minmax(0,1fr)}
+ .m-side{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--m-line);padding:0}
+ .m-side button{border-left:0;border-bottom:3px solid transparent;padding:10px 12px;gap:6px;white-space:nowrap}
+ .m-side button[aria-current=page]{border-bottom-color:var(--m-btn)}
+ .m-side .gap{display:none}
+ .m-main{padding:16px}
+ .m-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .m-row.hd{display:none}
+ .m-top .ask{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band" id="top">
+<div class="wrap">
+<h1>Rebuild Code60 around one spec moving down one line</h1>
+<p class="lead">Every powerful feature Code60 has (specs, the Factory, workflows, GitHub, the Debugger, the Inbox) is a view of the same thing: a piece of long-horizon work going from idea to merged pull request. Today each feature shows that work on its own page with its own words. The rebuild makes the <b>spec</b> the one object, the <b>Factory</b> the one line it moves down, <b>GitHub</b> the record it leaves, and the <b>Inbox</b> the one place that asks you for anything. The sidebar goes from 42 rows to 7.</p>
+<div class="decide">
+<div><b>The noun is spec</b>The unit of work is a spec everywhere. Task keeps only its meaning of a plan step and a workflow step.</div>
+<div><b>Factory, Specs and Projects are core</b>They become part of the product, not plugins that Settings can switch off.</div>
+<div><b>Phase 1 is under way</b>Vocabulary and core status ship first, then the spec page. Both are useful under today's sidebar.</div>
+</div>
+
+<div class="mock" id="mock" aria-label="Interactive mockup of the proposed Code60 interface">
+ <div class="m-top"><b>Code60</b><span class="sp"></span><span class="ask">Ask Relay or this spec's assistant  ⌘K</span></div>
+ <div class="m-body">
+  <div class="m-side" id="mside"></div>
+  <div class="m-main" id="mmain"></div>
+ </div>
+</div>
+<p class="note">Interactive mockup with sample data. Open a row on the Factory line, switch tabs on a spec, or open Projects.</p>
+</div>
+</section>
+
+<nav class="toc band" style="padding-block:12px" aria-label="Sections">
+<div class="wrap scroll" style="display:flex;gap:20px">
+<a href="#diagnosis">Diagnosis</a><a href="#model">Core model</a><a href="#navigation">Navigation</a><a href="#map">Migration map</a><a href="#rules">Design rules</a><a href="#plan">Delivery plan</a><a href="#risks">Risks</a><a href="#decisions">Open decisions</a><a href="#measure">Acceptance</a>
+</div>
+</nav>
+
+<section class="band" id="diagnosis">
+<div class="wrap">
+<h2>The work is whole, the interface is not</h2>
+<p>Each feature is capable alone. The disjointedness comes from six patterns, all visible in the code today.</p>
+
+<h3>One piece of work, eight places</h3>
+<p>Follow one spec from idea to merge and you visit eight destinations across five sidebar groups. After the rebuild each becomes a tab or a row of the spec page.</p>
+<div class="surf">
+ <div class="h">Today</div><div class="h mid">What it shows of the spec</div><div class="h">After</div>
+ <div>Specs (Knowledge, also the Apps hub)</div><div class="mid">Intent, requirements, design, plan, approvals, assistant chat</div><div class="to">Spec tab</div>
+ <div>Projects</div><div class="mid">The same item as a task row with a status</div><div class="to">Factory line row</div>
+ <div>Factory › Specs tab</div><div class="mid">Its stage in the flowchart, note, pull request link</div><div class="to">Factory line row</div>
+ <div>Workflows › Execution history</div><div class="mid">Its run, lanes, workers, verifier (via Open Workflow, #718)</div><div class="to">Build tab</div>
+ <div>Chat</div><div class="mid">Worker transcripts of the build</div><div class="to">Build tab, per task</div>
+ <div>GitHub (Integrations)</div><div class="mid">Its pull request and checks, one repository at a time</div><div class="to">Pull request tab</div>
+ <div>Debugger (System)</div><div class="mid">Failure cases, escalation, retries</div><div class="to">Activity tab</div>
+ <div>Inbox</div><div class="mid">Approvals and failures that need you</div><div class="to">Inbox, linked to the spec</div>
+</div>
+
+<div class="two" style="margin-top:8px">
+<div>
+<h3>Navigation follows modules, not work</h3>
+<p>The sidebar has 6 primary rows and 36 more in 8 groups (<code>page-icons.ts</code>). The Factory sits under Automations beside Scheduled Jobs. Specs sits under Knowledge. GitHub sits under Integrations. Nothing in that structure says "this is a factory".</p>
+<h3>One word, three meanings</h3>
+<p>"Task" is a row on the Projects list (one per spec), a step in a spec's plan (up to 100, in stages and lanes) and a step in a workflow. Status words differ too: Projects says <i>Spec</i> where the Factory flowchart says <i>Drafting Spec</i>.</p>
+<h3>GitHub is a side page</h3>
+<p>The Factory pushes a branch and opens a pull request, but the pull request lives on a separate page that reads one project's repository at a time and lists only open pull requests. Issues are not an intake path, and the Factory's labels live on pull requests, not on the issues they close.</p>
+</div>
+<div>
+<h3>"What needs me" has six answers</h3>
+<p>Inbox, the header bell, the Factory's Needs attention stage, Debugger Problems, the Scheduler, Memory and Heartbeat dots in the header, and Mission Control each report a slice of what is waiting.</p>
+<h3>Project scope differs per page</h3>
+<p>Factory shows a card per project, GitHub one repository at a time, Specs and Projects a filter. You decided on December 10th that there is no active project. The interface still behaves as if there is one.</p>
+<h3>The core can be switched off</h3>
+<p>Factory, Specs and Tasks are plugins under Settings › Plugins. If the product is a factory, hiding the factory leaves a chat app with 40 pages of tools around it.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="model">
+<div class="wrap">
+<h2>Four objects, each mapped to GitHub</h2>
+<p>A <b>project</b> is a repository. A <b>spec</b> is one piece of long-horizon work in it. A spec's <b>plan</b> holds its tasks in stages and lanes. A <b>build</b> runs that plan and produces one pull request. Everything else (workflows, schedules, chats, repairs) either feeds the line or explains it.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Code60</th><th>GitHub</th><th>What changes</th></tr></thead>
+<tbody>
+<tr><td>Project</td><td>Repository</td><td>The project page is the repository: its specs, pull requests, issues, chats and Factory settings. Every project is listed with equal footing.</td></tr>
+<tr><td>Spec</td><td>Issue (optional)</td><td>An issue can become a draft spec with Make spec. The spec's stage is written back as a label on both the issue and the pull request.</td></tr>
+<tr><td>Build</td><td>Branch and pull request</td><td>One pull request per spec. A rebuild updates the same pull request instead of opening another.</td></tr>
+<tr><td>Verification</td><td>Checks and review</td><td>Reviewer findings, repairs and CI checks appear together on the spec's Pull request tab.</td></tr>
+<tr><td>Done</td><td>Merge and post-merge checks</td><td>Unchanged: the Factory follows the merge commit's checks to Done. Merged work stays visible, not only open pull requests.</td></tr>
+</tbody>
+</table>
+</div>
+<h3>The line</h3>
+<p>These stages always run in this order, so they are the one place numbering and a progress bar are honest.</p>
+<div class="life">
+<span>Draft<i>Intent, requirements, design, plan</i></span>
+<span>Ready<i>All four steps approved</i></span>
+<span>Queued<i>Waiting for the project's Factory</i></span>
+<span>Building<i>Plan runs in stages and lanes</i></span>
+<span>In review<i>Pull request, reviewer, repairs</i></span>
+<span>Deploying<i>Merged, post-merge checks</i></span>
+<span>Done<i>Checks passed on the merge</i></span>
+</div>
+<div class="off"><b>Needs attention</b> can follow Building, In review or Deploying. It always lands in the Inbox with the five Debugger answers: what was detected, who has it, whether they handled it, when they will, and retries used.</div>
+</div>
+</section>
+
+<section class="band" id="navigation">
+<div class="wrap">
+<h2>Seven destinations instead of 42</h2>
+<div class="two">
+<div>
+<div class="bar"><b>Today</b><span style="width:84%"></span><em>42 rows</em></div>
+<div class="bar"><b>Proposed</b><span class="n" style="width:14%"></span><em>7 rows</em></div>
+<div class="scroll" style="margin-top:16px">
+<table>
+<thead><tr><th>Destination</th><th>Answers</th></tr></thead>
+<tbody>
+<tr><td>Inbox</td><td>What needs me?</td></tr>
+<tr><td>Factory</td><td>Where is every spec, in every project? Also Templates and Schedules, which feed the line.</td></tr>
+<tr><td>Projects</td><td>What is in this repository: specs, pull requests, issues, chats, settings?</td></tr>
+<tr><td>Chats</td><td>Interactive work with Relay, assistants and project chats, at parity with a normal coding agent.</td></tr>
+<tr><td>Search</td><td>Where did I see that?</td></tr>
+<tr><td>System</td><td>Is Code60 healthy? Problems, health, maintenance, usage, data, live telemetry.</td></tr>
+<tr><td>Settings</td><td>How is it configured? Including GitHub, providers, MCP servers, prompts and developer tools.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div>
+<h3>Factory is the start page</h3>
+<p>Home becomes the Factory line. It lists every spec in every project as one scrolling list grouped by stage, not a kanban board, so there is one scroll and no column scrollbars. The stage row at the top filters the list and shows how deep each stage is, which is the count you need to decide whether to queue more.</p>
+<h3>The spec page is the hub</h3>
+<p>Every link to a piece of work (Inbox, Search, Relay, a GitHub notification, a Debugger case) opens the same page with four tabs: Spec, Build, Pull request, Activity.</p>
+<h3>Ask is a drawer, not a page</h3>
+<p>Relay and the spec assistant share one right-hand drawer opened from the header or with ⌘K. On a spec page it talks to that spec's assistant. Chats keeps full-page conversations for interactive work.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="map">
+<div class="wrap">
+<h2>Every current page has a new home</h2>
+<p>Nothing is deleted outright. Old page ids stay as redirects, because stored alerts target page ids (<code>contracts/alerts.ts</code>) and <code>contracts/versions.ts</code> lists page ids as saved data.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Today</th><th>Pages</th><th>New home</th></tr></thead>
+<tbody id="maprows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="rules">
+<div class="wrap">
+<h2>Rules the rebuild holds to</h2>
+<div class="two">
+<div>
+<h3>From the UX standards</h3>
+<p><b>One scroll per page.</b> The Factory line is a grouped list, the spec page a single column with tabs. Text expands in place with Show more.</p>
+<p><b>Carbon throughout</b> (UX-4.1.1): UI Shell, DataTable, ProgressIndicator for the line, Tabs, one primary button per header, the rest in Actions.</p>
+<p><b>No pills for metadata</b> (UX-4.1.4): stage, project, branch and checks sit in a labeled field strip, not a row of tags.</p>
+<p><b>No explanatory text</b> (UX-3.2.6): help lives in Help. Labels, status and errors stay.</p>
+</div>
+<div>
+<h3>From your earlier decisions</h3>
+<p><b>No active project.</b> The project is a column on every row and a field on every spec, never an implied selection.</p>
+<p><b>No approval ceremony.</b> The only human gates are the four spec steps you chose to approve and the Factory's merge setting. No new checklists or apply steps.</p>
+<p><b>Inbox is the one place that asks.</b> Every question, approval and failure lands there and links to the spec it belongs to.</p>
+<p><b>Debugger's five questions</b> appear on every failed spec's Activity tab, not only on the Debugger page.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="plan">
+<div class="wrap">
+<h2>Seven phases, each shippable alone</h2>
+<p>Each phase is a short run of small, single-purpose pull requests, so the app stays usable after every merge. The spec page comes before the new navigation because every other surface links to it.</p>
+<div id="phases"></div>
+</div>
+</section>
+
+<section class="band" id="risks">
+<div class="wrap">
+<h2>What could go wrong</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Risk</th><th>Why it is real</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Backend still assumes one project</td><td>The Factory works only while the project is open and its checkout is free, and GitHub reads one repository at a time.</td><td>Phase 4 starts with the backend: multi-repository GitHub reads and removing the selected-project fallback. The UI shows the real reason a Factory is idle.</td></tr>
+<tr><td>Broken saved links</td><td>Alerts, commands, workflow stages and plugins store page ids.</td><td>Keep every old id as a redirect; add a test that every id in the registry resolves.</td></tr>
+<tr><td>Chat users feel demoted</td><td>Project chats are meant to match a normal coding agent.</td><td>Chats stays a top-level destination. Only Relay's page becomes a drawer, and it is still one keystroke away.</td></tr>
+<tr><td>A long redesign stalls</td><td>Seven phases touch most of <code>src/renderer</code>.</td><td>Phases 2 and 3 deliver most of the value. Later phases can pause without leaving the app half-moved, because redirects keep old routes working.</td></tr>
+<tr><td>Docs and catalogs drift</td><td>Capabilities, KB pages and C4 views name today's access paths.</td><td>Every phase updates <code>src/contracts/knowledge.ts</code> and runs <code>npm run generate:capabilities</code> and <code>npm run kb:check</code>.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="decisions">
+<div class="wrap">
+<h2>Decided on December 13th, 2026</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Question</th><th>Decision</th><th>Not chosen</th></tr></thead>
+<tbody>
+<tr><td>Name of the unit of work</td><td>Spec. "Task" keeps its meaning of a plan step.</td><td>Task, with plan steps renamed to steps.</td></tr>
+<tr><td>Factory, Specs and Projects as plugins</td><td>Core. OpenSpec and the experiments stay plugins.</td><td>Keep the switch; with Factory off, the start page becomes Chats.</td></tr>
+<tr><td>Where the spec assistant lives</td><td>The shared Ask drawer, so the spec page has one scroll.</td><td>Keep today's left column on the spec page only.</td></tr>
+<tr><td>GitHub issue intake</td><td>Make spec on an issue first; label-driven automatic intake later.</td><td>Automatic draft spec for every issue with a chosen label from the start.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" id="measure">
+<div class="wrap">
+<h2>Four questions are the acceptance test</h2>
+<p>Like the Debugger's five questions, each gets a Playwright journey in phase 7. The rebuild is done when each one takes one click from any page.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Question</th><th>Today</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>What needs me?</td><td>Inbox, then the Factory's Needs attention, Debugger, and the header dots</td><td>Inbox</td></tr>
+<tr><td>Where is spec X?</td><td>Specs, Projects, or Factory › a project card › Specs tab</td><td>Factory line, or Search</td></tr>
+<tr><td>Why did it stop, and who has it?</td><td>Factory row note, then Debugger, Workflows player and GitHub checks</td><td>Spec › Activity</td></tr>
+<tr><td>What landed this week?</td><td>Factory › each project card › Done; GitHub lists open pull requests only</td><td>Factory line › Done</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<script>
+{
+const P = [
+ {n:"Contracts and vocabulary",w:"2 PRs",i:["One status vocabulary for specs in src/contracts (Draft to Done, plus Needs attention).","Redirect table for every retired page id, with a test that each id resolves.","Factory, Specs and Projects move from plugins to core, if you agree."]},
+ {n:"The spec page",w:"4 PRs",i:["New route per spec with the field strip, the line indicator and four tabs.","Spec tab reuses the Specs step editor; Build reuses the workflow player; Pull request reuses github-model; Activity reuses debugger-cases.","Specs page, Factory rows, Open Workflow and Inbox items link here. Today's pages keep working."]},
+ {n:"The Factory line",w:"4 PRs",i:["Cross-project grouped list with stage filters becomes the start page, replacing Home.","The Projects task list and Factory cards retire into it; each Factory's settings move to its project.","Scheduled Jobs and Workflows become the Factory's Schedules and Templates tabs."]},
+ {n:"Projects as repositories",w:"4 PRs",i:["Backend first: GitHub reads every project's repository at once, including merged pull requests.","Project page with Specs, Pull requests, Issues, Chats and Settings tabs.","Make spec on an issue; stage labels written to both issue and pull request."]},
+ {n:"Seven-row navigation",w:"3 PRs",i:["Sidebar becomes Inbox, Factory, Projects, Chats, Search, System, Settings.","System hub gathers Debugger, Health Check, Maintenance, Usage, Data Viewer, Services and Mission Control.","Settings absorbs Integrations, Prompts, Contributor Tools and Experiments; header dots fold into System."]},
+ {n:"Ask drawer",w:"2 PRs",i:["Relay and the spec assistant share one right-hand drawer with ⌘K.","The Assistants hub retires into Chats."]},
+ {n:"Clean up and prove it",w:"2 PRs",i:["Remove retired pages, keeping redirects.","Regenerate capabilities, KB and C4 views.","Playwright journeys for the four acceptance questions."]}
+];
+document.getElementById("phases").innerHTML = P.map((p,k)=>`<div class="ph"><b>${k+1}</b><div><h3>${p.n} <span class="note">about ${p.w}</span></h3><ul>${p.i.map(x=>`<li>${x}</li>`).join("")}</ul></div></div>`).join("");
+
+const M = [
+ ["Primary","Home","Factory (the start page)"],
+ ["Primary","Inbox","Inbox"],
+ ["Primary","Projects","Projects; its task list moves to the Factory line"],
+ ["Primary","Search","Search"],
+ ["Primary","Chat, Custom Assistants","Chats; Relay also in the Ask drawer"],
+ ["Automations","Factory","Factory"],
+ ["Automations","Scheduled Jobs","Factory › Schedules"],
+ ["Automations","Workflows","Factory › Templates; runs appear on the line"],
+ ["Integrations","GitHub","Project › Pull requests and Issues; sign-in in Settings › GitHub"],
+ ["Integrations","MCP Servers, Providers","Settings"],
+ ["Knowledge","Specs","The spec page"],
+ ["Knowledge","OpenSpec","Project › Specs, as a second source of specs"],
+ ["Knowledge","Codebase Index, Memory","System"],
+ ["Prompts","Commands, System Prompts","Settings › Prompts"],
+ ["System","Debugger","System › Problems, and each spec's Activity tab"],
+ ["System","Data Viewer, Health Check, Maintenance, Services, Usage","System"],
+ ["Settings","Ten sections","Settings, unchanged"],
+ ["Contributor Tools","Clone Code60, Memory Tester, Retrieval Tests","Settings › Developer"],
+ ["Experiments","Mission Control","System › Live"],
+ ["Experiments","Container Preview, Decision Model, Remote Access, TokenVision","Settings › Developer › Experiments"]
+];
+document.getElementById("maprows").innerHTML = M.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
+
+/* ---------- mockup ---------- */
+const STAGES = ["Needs attention","Draft","Ready","Queued","Building","In review","Deploying","Done"];
+const DOT = {"Needs attention":"r","Draft":"","Ready":"","Queued":"","Building":"b","In review":"b","Deploying":"y","Done":"g"};
+const S = [
+ {id:1,t:"Re-queue failed Factory tasks from the Debugger",p:"code60",st:"Needs attention",gh:"#742 › PR #761",nx:"Checks failed twice, 1 retry left",need:1},
+ {id:2,t:"Desktop alerts for blocked agents",p:"code60",st:"Draft",gh:"#733",nx:"Requirements waiting for your approval",need:1},
+ {id:3,t:"Spec templates for recurring work",p:"code60",st:"Draft",gh:"No issue",nx:"Assistant writing Design"},
+ {id:4,t:"Pricing page copy refresh",p:"website",st:"Ready",gh:"#58",nx:"Add to queue"},
+ {id:5,t:"Multi-repository GitHub reads",p:"code60",st:"Queued",gh:"#750",nx:"First in queue, pulls in 4 min"},
+ {id:6,t:"Eval runner retries on rate limit",p:"evals",st:"Queued",gh:"#19",nx:"First in queue, Factory off"},
+ {id:7,t:"Rate-limit the codebase indexer",p:"code60",st:"Building",gh:"branch factory/index-rate",nx:"Stage 2 of 3, lane B running"},
+ {id:8,t:"Merged pull requests on project pages",p:"code60",st:"In review",gh:"#748 › PR #763",nx:"Reviewer found 2 issues, repairing"},
+ {id:9,t:"Docs search ranking",p:"website",st:"Done",gh:"PR #61 merged",nx:"Thursday, 4:12 PM"},
+ {id:10,t:"Timers that wake project chats",p:"code60",st:"Done",gh:"PR #690 merged",nx:"Wednesday, 9:30 AM"}
+];
+const NAV = [["inbox","Inbox",2],["factory","Factory"],["projects","Projects"],["chats","Chats"],["search","Search"],["gap"],["system","System"],["settings","Settings"]];
+let st = {view:"factory",spec:1,tab:"Activity",filter:"All",ptab:"Issues"};
+const side = document.getElementById("mside"), main = document.getElementById("mmain");
+
+function nav(){
+ const cur = st.view==="spec" ? "factory" : st.view;
+ side.innerHTML = NAV.map(n=> n[0]==="gap" ? '<span class="gap"></span>' :
+  `<button data-nav="${n[0]}" ${cur===n[0]?'aria-current="page"':''}>${n[1]}${n[2]?`<small aria-label="${n[2]} waiting">${n[2]}</small>`:''}</button>`).join("");
+}
+function row(s){
+ return `<div class="m-row" tabindex="0" role="link" data-spec="${s.id}">
+  <span class="t">${s.t}</span><span class="s">${s.p}</span><span class="gh">${s.gh}</span>
+  <span class="${s.need?'need':'s'}">${s.nx}</span></div>`;
+}
+function factory(){
+ const count = k => S.filter(s=>s.st===k).length;
+ const shown = STAGES.filter(k=> st.filter==="All" || st.filter===k).filter(k=>count(k));
+ return `<div class="m-head"><h4>Factory</h4>
+  <select class="m-sel" id="mproj" aria-label="Project"><option>All projects</option><option>code60</option><option>website</option><option>evals</option></select>
+  <button class="m-btn">New spec</button></div>
+  <div class="m-filters" role="group" aria-label="Stage">
+   ${["All",...STAGES].map(k=>`<button data-filter="${k}" aria-pressed="${st.filter===k}">${k}${k==="All"||k==="Done"?"":`<b>${count(k)}</b>`}</button>`).join("")}
+  </div>
+  <div class="m-row hd"><span>Spec</span><span>Project</span><span>GitHub</span><span>Next</span></div>
+  ${shown.map(k=>`<div class="m-group"><h5><span class="dot ${DOT[k]}"></span>${k==="Done"?"Done this week":k}</h5>${S.filter(s=>s.st===k).map(row).join("")}</div>`).join("")}`;
+}
+const TABS = ["Spec","Build","Pull request","Activity"];
+function spec(){
+ const s = S.find(x=>x.id===st.spec);
+ const line = ["Draft","Ready","Queued","Building","In review","Deploying","Done"];
+ const at = s.st==="Needs attention" ? 4 : line.indexOf(s.st);
+ return `<div class="m-crumb"><a data-nav="factory">Factory</a> / ${s.p}</div>
+ <div class="m-head"><h4>${s.t}</h4><button class="m-btn g">Actions</button>${s.st==="Needs attention"?'<button class="m-btn">Retry build</button>':s.st==="Ready"?'<button class="m-btn">Add to queue</button>':''}</div>
+ <div class="m-steps" aria-label="Line">${line.map((l,k)=>`<span class="${k<at?'d':k===at?'c':''}">${l}${k===at&&s.st==="Needs attention"?' <span class="need">needs attention</span>':''}</span>`).join("")}</div>
+ <div class="m-kv">${s.id===1?`
+  <div>Project<b>code60</b></div><div>Issue<b>#742</b></div><div>Pull request<b>#761, open</b></div>
+  <div>Branch<b>factory/requeue-failed</b></div><div>Checks<b class="need">14 of 15 passed</b></div><div>Build<b>2 of 3 attempts</b></div>`:`
+  <div>Project<b>${s.p}</b></div><div>GitHub<b>${s.gh}</b></div><div>Stage<b>${s.st}</b></div><div>Next<b>${s.nx}</b></div>`}
+ </div>
+ <div class="m-tabs" role="tablist">${TABS.map(t=>`<button role="tab" data-tab="${t}" aria-selected="${st.tab===t}">${t}</button>`).join("")}</div>
+ ${({Spec:specTab,Build:buildTab,"Pull request":prTab,Activity:actTab})[st.tab]()}`;
+}
+function specTab(){
+ return [["Intent","Approved December 11th","Let Relay put a Factory task that stopped in Needs attention back in the queue, once per failure, behind the Retry failed work switch."],
+  ["Requirements","Approved December 11th","6 requirements. When a build fails and Retry failed work is on, the system shall re-queue the spec once."],
+  ["Design","Approved December 12th","Debugger catalog repair calls the same queue action as Write spec. Counted against builds per spec."],
+  ["Plan","Approved December 12th","9 tasks in 3 stages and 2 lanes."]]
+  .map(x=>`<div class="m-sec"><h6>${x[0]}<span class="ok">${x[1]}</span></h6><p>${x[2]}</p></div>`).join("");
+}
+function buildTab(){
+ const L=[["Stage 1",[["Repair catalog entry","d"],["Queue action guard","d"]]],["Stage 2",[["Retry switch wiring","d"],["SEC-2.3.2 amendment","d"],["Relay tool","d"]]],["Stage 3",[["Contract tests","w"],["Browser test","w"],["Capabilities catalog",""],["Docs",""]]]];
+ return `<p style="color:var(--m-ink2);margin:0 0 8px">Attempt 2, started 10:42 AM. Each task opens its worker's transcript.</p>`+
+  L.map(l=>`<div class="m-lane"><span style="color:var(--m-ink3)">${l[0]}</span><div class="bars">${l[1].map(b=>`<i class="${b[1]}">${b[0]}</i>`).join("")}</div></div>`).join("");
+}
+function prTab(){
+ return `<div class="m-sec"><h6>Checks<span class="need">1 failing</span></h6><p>browser-tests failed: Factory card does not show the re-queued state. 14 other checks passed.</p></div>
+ <div class="m-sec"><h6>Review<span class="ok">2 findings repaired</span></h6><p>Missing once-per-failure guard. Repaired in 3f2c1a9.<br>Catalog text used an internal name. Repaired in 3f2c1a9.</p></div>
+ <div class="m-sec"><h6>Merge<span>Waiting for checks</span></h6><p>Merging is on for this project. Changes to .github stay with a person.</p></div>`;
+}
+function actTab(){
+ return `<div class="m-five">
+  <div>Detected<b>Browser test failed twice</b></div><div>Escalated to<b>Factory repair, then you</b></div>
+  <div>Handled<b class="need">Not yet</b></div><div>Scheduled<b>Retry at 11:30 AM</b></div><div>Retries<b>2 used, 1 left</b></div></div>
+  <div class="m-tl">
+  <div class="r"><time>11:08 AM</time>Checks failed again on PR #761. Sent to your Inbox.</div>
+  <div><time>10:42 AM</time>Factory repair started build attempt 2.</div>
+  <div class="r"><time>10:31 AM</time>browser-tests failed on PR #761.</div>
+  <div class="g"><time>10:20 AM</time>Reviewer findings repaired and pushed.</div>
+  <div><time>9:58 AM</time>Pull request #761 opened. Labeled factory-review on #742 and #761.</div>
+  <div><time>9:14 AM</time>Build attempt 1 started.</div></div>`;
+}
+function projects(){
+ const I=[["#771","Show who approved each spec step","Make spec"],["#768","Inbox keyboard triage","Make spec"],["#742","Re-queue failed Factory tasks","Spec in Needs attention"],["#733","Desktop alerts for blocked agents","Spec in Draft"]];
+ return `<div class="m-crumb"><a data-nav="projects">Projects</a></div>
+ <div class="m-head"><h4>code60</h4><button class="m-btn g">Actions</button><button class="m-btn">New spec</button></div>
+ <div class="m-kv"><div>Repository<b>your-org/code60</b></div><div>Factory<b class="ok">On, next pull in 4 min</b></div><div>Merging<b>On, after checks</b></div><div>Default branch<b>main, up to date</b></div></div>
+ <div class="m-tabs" role="tablist">${["Specs","Pull requests","Issues","Chats","Settings"].map(t=>`<button role="tab" data-ptab="${t}" aria-selected="${st.ptab===t}">${t}</button>`).join("")}</div>
+ ${st.ptab==="Issues" ? `<div class="m-row hd"><span>Issue</span><span>Number</span><span>Spec</span><span></span></div>`+I.map(i=>`<div class="m-row" style="cursor:default"><span class="t">${i[1]}</span><span class="gh">${i[0]}</span><span class="s">${i[2].startsWith("Make")?'<span style="color:var(--m-blue)">Make spec</span>':i[2]}</span><span></span></div>`).join("")
+  : st.ptab==="Specs" ? S.filter(s=>s.p==="code60").map(row).join("")
+  : `<p style="color:var(--m-ink3)">Sample tab.</p>`}`;
+}
+function simple(title,lines){
+ return `<div class="m-head"><h4>${title}</h4></div>`+lines.map(l=>`<div class="m-row" ${l[2]?`data-spec="${l[2]}" tabindex="0" role="link"`:'style="cursor:default"'}><span class="t">${l[0]}</span><span class="s">${l[3]||""}</span><span class="gh"></span><span class="${l[2]?'need':'s'}">${l[1]}</span></div>`).join("");
+}
+function inbox(){
+ return simple("Inbox",[["Approve Requirements","Desktop alerts for blocked agents",2,"code60"],["Checks failed twice, 1 retry left","Re-queue failed Factory tasks from the Debugger",1,"code60"]]);
+}
+function sys(){
+ return `<div class="m-head"><h4>System</h4></div><div class="m-tabs" role="tablist">${["Problems","Health","Maintenance","Usage","Data","Live"].map((t,k)=>`<button role="tab" aria-selected="${k===0}">${t}</button>`).join("")}</div><p style="color:var(--m-ink3)">Debugger cases, with the five answers per case.</p>`;
+}
+function render(){
+ nav();
+ const v = st.view;
+ main.innerHTML = v==="factory"?factory():v==="spec"?spec():v==="projects"?projects():v==="inbox"?inbox():v==="system"?sys():
+  `<div class="m-head"><h4>${v[0].toUpperCase()+v.slice(1)}</h4></div><p style="color:var(--m-ink3)">Sample page.</p>`;
+}
+document.getElementById("mock").addEventListener("click",e=>{
+ const t = e.target.closest("[data-nav],[data-spec],[data-filter],[data-tab],[data-ptab]");
+ if(!t) return;
+ if(t.dataset.nav){st.view=t.dataset.nav;}
+ else if(t.dataset.spec){st.view="spec";st.spec=+t.dataset.spec;st.tab=st.spec===1?"Activity":"Spec";}
+ else if(t.dataset.filter){st.filter=t.dataset.filter;}
+ else if(t.dataset.tab){st.tab=t.dataset.tab;}
+ else if(t.dataset.ptab){st.ptab=t.dataset.ptab;}
+ render();
+});
+document.getElementById("mock").addEventListener("keydown",e=>{
+ if(e.key==="Enter" && e.target.dataset && e.target.dataset.spec){e.target.click();}
+});
+render();
+}
+</script>
+</body>
+</html>
