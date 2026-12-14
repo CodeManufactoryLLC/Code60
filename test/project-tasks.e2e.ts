@@ -6,7 +6,7 @@ import {
   createDatabase,
   expandNavigation,
   onboard,
-  openHome,
+  openApps,
   openNavigation,
   openProject,
 } from "./fixtures/browser-actions.js";
@@ -136,8 +136,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await taskMenu(page, "Write the docs", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
     await expect(projects.getByRole("row").filter({ hasText: "Write the docs" })).toHaveCount(0);
-    await openHome(page);
-    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await openApps(page);
     await page.getByRole("button", { name: "Open Specs", exact: true }).click();
     await expect(specsPage(page).getByRole("region", { name: "Write the docs" })).toHaveCount(0);
     await expect(specsPage(page).locator("#specs-picker")).toHaveCount(0);
@@ -174,8 +173,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       .poll(async () => (await page.evaluate(() => window.code60.snapshot())).plugins?.factory)
       .toBe(true);
     const openFactoryPage = async () => {
-      await openHome(page);
-      await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+      await openApps(page);
       await page.getByRole("button", { name: "Open Factory", exact: true }).click();
       return page.getByRole("main", { name: "Factory", exact: true });
     };
@@ -327,8 +325,7 @@ test("browser: OpenSpec lists every project's changes under its name", async ({ 
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "spec-one");
     await openProject(page, fixture.directory, "spec-two");
-    await openHome(page);
-    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await openApps(page);
     await page.getByRole("button", { name: "Open OpenSpec", exact: true }).click();
 
     const list = page.getByRole("navigation", { name: "Changes", exact: true });
@@ -378,8 +375,7 @@ test("browser: Worktrees lists every loaded project's worktrees in one table", a
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "tree-one");
     await openProject(page, fixture.directory, "tree-two");
-    await openHome(page);
-    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await openApps(page);
     await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
     await page.getByRole("button", { name: "Open Worktrees", exact: true }).click();
 
@@ -422,8 +418,7 @@ test("browser: Events and Messages filter every known project's history", async 
     await openProject(page, fixture.directory, "history-one");
     await openProject(page, fixture.directory, "history-two");
     for (const name of ["Events", "Messages"]) {
-      await openHome(page);
-      await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+      await openApps(page);
       await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
       await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
       const filter = page
@@ -463,8 +458,7 @@ test("browser: Polling lists every loaded project's own sources", async ({ brows
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "poll-one");
     await openProject(page, fixture.directory, "poll-two");
-    await openHome(page);
-    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await openApps(page);
     await page.getByRole("button", { name: "Open Data Viewer", exact: true }).click();
     await page.getByRole("button", { name: "Open Polling", exact: true }).click();
 
@@ -505,7 +499,7 @@ test("browser: Memory Tester extracts from any loaded project", async ({ browser
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "memory-one");
     await openProject(page, fixture.directory, "memory-two");
-    await expandNavigation(page, "Contributor Tools");
+    await expandNavigation(page, "Settings");
     await page.locator("#tab-episodic-memory").click();
     const picker = page.locator("#panel-episodic-memory").getByLabel("Project", { exact: true });
     await expect(picker.getByRole("option")).toHaveText(["memory-one", "memory-two"]);

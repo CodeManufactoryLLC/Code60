@@ -12,7 +12,7 @@ import { pageCommandId } from "./command-registry.js";
 import type { IconName } from "./icons.js";
 import type { NavigationIconName } from "./navigation-icons.js";
 import type { Command } from "./overlays.js";
-import { pageIcon, primaryItems } from "./page-icons.js";
+import { pageIcon, primaryRows } from "./page-icons.js";
 
 export { type ParentPageId, pages, parentPageIds };
 
@@ -113,6 +113,14 @@ export function pageAvailable(id: PageId, database: string | null) {
 export function startPage(database: string | null): "factory" | "home" {
   return database !== null && pageAvailable("factory", database) ? "factory" : "home";
 }
+/**
+ * The page an id opens. Home has no sidebar row, but saved destinations and alerts may still name
+ * it: it opens the Factory once a database is connected, and stays Home before that, since the
+ * Factory's Line needs a database. Other ids open themselves.
+ */
+export function openedPage(id: PageId, database: string | null): PageId {
+  return id === "home" ? startPage(database) : id;
+}
 export function resolvePage(id: PageId): RenderedPageId {
   if (id === "files") return "chat";
   return Object.hasOwn(pageTabs, id) ? pageTabs[id as TabPageId].page : (id as RenderedPageId);
@@ -122,11 +130,12 @@ export function pageCommands(
   database: string | null,
   navigate: (id: PageId) => void,
 ): Command[] {
-  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
-  // (UX-1.2.4).
+  // Primary pages and their child rows first in the sidebar's conceptual order, then the rest
+  // alphabetically (UX-1.2.4).
+  const primary: readonly string[] = primaryRows;
   const rank = (id: PageId) => {
-    const index = (primaryItems as readonly string[]).indexOf(id);
-    return index < 0 ? primaryItems.length : index;
+    const index = primary.indexOf(id);
+    return index < 0 ? primary.length : index;
   };
   const label = (id: PageId) => pageDefinitions[id].paletteLabel ?? pageDefinitions[id].label;
   return pages

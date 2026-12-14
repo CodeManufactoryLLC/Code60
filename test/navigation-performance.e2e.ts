@@ -55,13 +55,13 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
 
 /** Sidebar destinations in journey order. `again` re-clicks the page that is already open. */
 const journey = [
-  { step: "home", tab: "Home", panel: "panel-home" },
+  { step: "factory", tab: "Factory", panel: "panel-factory" },
   { step: "search", tab: "Search", panel: "panel-search" },
   { step: "search-again", tab: "Search", panel: "panel-search" },
   { step: "assistants", tab: "Assistants", panel: "panel-custom-agents" },
   { step: "usage", tab: "Usage", panel: "panel-usage", group: "System" },
-  { step: "chat", tab: "Chat", panel: "panel-chat" },
-  { step: "home-return", tab: "Home", panel: "panel-home" },
+  { step: "chat", tab: "Chats", panel: "panel-chat" },
+  { step: "factory-return", tab: "Factory", panel: "panel-factory" },
 ] as const;
 
 /**

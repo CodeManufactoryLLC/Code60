@@ -25,7 +25,7 @@ Remote Access lets a phone, tablet or second computer on the same private networ
 
 ## 1. Turn it on
 
-1. Open **Experiments → Remote Access (Beta)** from Code60's localhost browser and enable the switch. Before setting up a provider, close provider setup and choose **Remote Access (Beta)** on the start screen instead; no database is required.
+1. Open **Settings → Remote Access (Beta)** from Code60's localhost browser and enable the switch. Before setting up a provider, close provider setup and choose **Remote Access (Beta)** on the start screen instead; no database is required.
 2. The page shows the current LAN URL, for example `http://192.168.0.16:47994`, and a single-use six-digit pairing code valid for sixty seconds.
 3. Open that URL on the other device and enter the code. Codes appear as `123-456`; enter them with or without the hyphen.
 

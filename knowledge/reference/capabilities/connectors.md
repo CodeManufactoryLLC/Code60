@@ -28,7 +28,7 @@ Schema version: 1
 - ID: `mcp-servers`
 - Status: shipped
 - Purpose: Switch between the User and Project configuration tabs. Use Add server to open the guided form or Edit JSON to edit raw mcp.json in a modal with Save and Reset controls. Use each server row's Actions menu to edit, move, manage credentials or OAuth sign-in, enable or disable, test connection, or remove the server. Connections shows project approval and active session disconnect/reconnect controls. The MCP Servers actions menu groups reload, backup restoration, reset, interrupted transaction recovery, cleanup verification and the safe troubleshooting report.
-- Access: Integrations → MCP Servers
+- Access: Settings → MCP Servers
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Review forms and Edit JSON changes before Save or Reset. Confirm removal, moves, backup restoration and reset after scope/inheritance review. Review exact project configuration before approval; confirm stdio tests and reviewed Disconnect/Reconnect effects. Explicitly choose persistent or temporary storage; review issuer, scopes, resource and registration before sign-in; confirm forgetting credentials or sign-out. Review captured revisions and effects before confirming Complete/Roll back; confirm owned cleanup verification. Review the safe report before copying.
@@ -56,7 +56,7 @@ Schema version: 1
 - ID: `github`
 - Status: shipped
 - Purpose: Connect Code60 to GitHub by signing in or with a personal access token, then read the open pull requests, open issues and CI check summaries of one open project's github.com repository at a time, and comment on, merge or close them and rerun failed checks.
-- Access: Integrations → GitHub → Sign In with GitHub or Personal access token → Connect; Repository (when several repositories are open); a row's actions menu → Comment, Merge, Rerun Failed Checks or Close; Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks, code60_github_comment, code60_github_merge, code60_github_set_state, code60_github_rerun_failed
+- Access: Settings → GitHub → Sign In with GitHub or Personal access token → Connect; Repository (when several repositories are open); a row's actions menu → Comment, Merge, Rerun Failed Checks or Close; Actions → Replace Token; Actions → Disconnect; or set CODE60_GITHUB_TOKEN in the backend environment; project chat → code60_github_pull_requests, code60_github_issues, code60_github_checks, code60_github_comment, code60_github_merge, code60_github_set_state, code60_github_rerun_failed
 - Prerequisite: none
 - Agent access: existing-tools
 - Confirmation: Connecting and disconnecting are human-only; Disconnect asks for confirmation. Merge and Close ask in the page. An agent change asks in the chat unless GitHub auto-approval is on.

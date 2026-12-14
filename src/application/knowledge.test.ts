@@ -255,7 +255,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: verified ? "unknown" : "blocked",
             action: verified
-              ? expect.stringContaining("Integrations → Providers")
+              ? expect.stringContaining("Settings → Providers")
               : "Providers → Add Provider.",
           }),
         }),

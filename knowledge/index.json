@@ -491,7 +491,7 @@
       "updated": "2026-12-03",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 3120,
+      "bytes": 3116,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",
@@ -601,7 +601,7 @@
       "updated": "2026-12-01",
       "path": "knowledge/operations/runbooks/scheduler.md",
       "lines": 52,
-      "bytes": 3616,
+      "bytes": 3580,
       "code_refs": [
         "src/gateway/server.ts",
         "src/management/cli.ts",
@@ -628,7 +628,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/low-disk.md",
       "lines": 50,
-      "bytes": 3325,
+      "bytes": 3316,
       "code_refs": [
         "src/automation/executor.ts",
         "src/application/health-check.ts"
@@ -705,7 +705,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-storage.md",
       "lines": 57,
-      "bytes": 4303,
+      "bytes": 4295,
       "code_refs": [
         "src/application/mcp-configuration-store.ts",
         "src/application/mcp-management.ts",
@@ -734,7 +734,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/operations/runbooks/mcp-runtime-auth.md",
       "lines": 53,
-      "bytes": 4303,
+      "bytes": 4299,
       "code_refs": [
         "src/application/mcp-runtime.ts",
         "src/application/mcp-authentication.ts",
@@ -790,7 +790,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/operations/distribution/docker.md",
       "lines": 89,
-      "bytes": 8079,
+      "bytes": 8076,
       "code_refs": [
         "docker/Dockerfile",
         "docker/compose.yaml",
@@ -1027,7 +1027,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/operations/getting-started/first-provider-and-project.md",
       "lines": 92,
-      "bytes": 5949,
+      "bytes": 5945,
       "code_refs": [
         "src/renderer/providers-page.tsx",
         "src/application/provider-setup-policy.ts",
@@ -1055,7 +1055,7 @@
       "updated": "2026-12-09",
       "path": "knowledge/operations/getting-started/remote-access.md",
       "lines": 49,
-      "bytes": 2388,
+      "bytes": 2385,
       "code_refs": [
         "src/gateway/lan-publisher.ts",
         "src/gateway/pairing.ts"
@@ -1117,7 +1117,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 136,
-      "bytes": 10219,
+      "bytes": 10168,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1139,7 +1139,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10161,
+      "bytes": 10166,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1161,7 +1161,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 150,
-      "bytes": 9913,
+      "bytes": 9823,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1183,7 +1183,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/automation.md",
       "lines": 52,
-      "bytes": 5085,
+      "bytes": 5023,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1205,7 +1205,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 10231,
+      "bytes": 10223,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1228,7 +1228,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 95,
-      "bytes": 9747,
+      "bytes": 9726,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1251,7 +1251,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10236,
+      "bytes": 10082,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1274,7 +1274,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
       "lines": 150,
-      "bytes": 9872,
+      "bytes": 9760,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1296,7 +1296,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/overview-and-setup.md",
       "lines": 108,
-      "bytes": 7665,
+      "bytes": 7649,
       "code_refs": [
         "src/management/cli.ts",
         "src/gateway/server.ts",
@@ -1430,7 +1430,7 @@
       "updated": "2026-12-10",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 109,
-      "bytes": 9931,
+      "bytes": 9915,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
@@ -1463,7 +1463,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/context-and-history.md",
       "lines": 87,
-      "bytes": 8918,
+      "bytes": 8915,
       "code_refs": [
         "src/application/memory-limits.ts",
         "src/application/relay-service.ts",
@@ -1490,7 +1490,7 @@
       "updated": "2026-12-13",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
       "lines": 109,
-      "bytes": 8861,
+      "bytes": 8840,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/application/workflow-chat-tools.ts",
@@ -1518,7 +1518,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/accessibility-and-support.md",
       "lines": 86,
-      "bytes": 6644,
+      "bytes": 6640,
       "code_refs": [
         "src/renderer/app.tsx",
         "src/renderer/debugger.tsx",
@@ -1544,7 +1544,7 @@
       "updated": "2026-12-04",
       "path": "knowledge/reference/faq/provider-support.md",
       "lines": 69,
-      "bytes": 5162,
+      "bytes": 5150,
       "code_refs": [
         "src/application/provider-catalog.ts",
         "src/application/code60-provider.ts",
@@ -1570,7 +1570,7 @@
       "updated": "2026-12-05",
       "path": "knowledge/reference/faq/provider-authentication.md",
       "lines": 130,
-      "bytes": 9134,
+      "bytes": 9074,
       "code_refs": [
         "src/application/provider-catalog.ts",
         "src/application/code60-provider.ts",
@@ -1598,7 +1598,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/plugins.md",
       "lines": 66,
-      "bytes": 6218,
+      "bytes": 6208,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 8591,
+      "bytes": 8572,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1666,7 +1666,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
-      "bytes": 7257,
+      "bytes": 7228,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

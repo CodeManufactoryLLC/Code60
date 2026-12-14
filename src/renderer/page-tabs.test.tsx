@@ -71,54 +71,77 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("shows Home, Inbox, Projects, Search, Chat and Assistants above the eight navigation groups in order", () => {
+  it("shows seven rows: Inbox, Factory, Projects, Chats with Assistants, Search, System and Settings", () => {
     const html = navigation(null);
     const [primary = "", ...groups] = html.split('id="nav-group-');
     const items = (markup: string) =>
       [...markup.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
     expect(items(primary)).toEqual([
-      "home",
       "inbox",
+      "factory",
       "projects",
-      "search",
       "chat",
       "custom-agents",
+      "search",
     ]);
-    for (const id of ["home", "inbox", "projects", "search", "chat", "custom-agents"])
+    // Assistants is a child row of Chats, the only one.
+    expect([...primary.matchAll(/data-sidebar-item="([^"]+)" data-sidebar-child="true"/g)]).toEqual(
+      [expect.arrayContaining(["custom-agents"])],
+    );
+    for (const id of ["inbox", "factory", "projects", "chat", "custom-agents", "search"])
       expect(html).toContain(`id="tab-${id}"`);
-    for (const retired of ["Chat", "Develop", "Customize", "Personalize", "Manage"])
-      expect(html).not.toContain(`id="nav-group-${retired}"`);
-
-    expect(groups.map((group) => group.split('"')[0])).toEqual([
+    // Home, Workflows and Scheduled Jobs have no rows of their own.
+    for (const id of ["home", "workflows", "automations"])
+      expect(html).not.toContain(`id="tab-${id}"`);
+    for (const retired of [
       "Automations",
       "Integrations",
       "Knowledge",
       "Prompts",
-      "System",
-      "Settings",
       "Contributor-Tools",
       "Experiments",
-    ]);
+    ])
+      expect(html).not.toContain(`id="nav-group-${retired}"`);
+
+    expect(groups.map((group) => group.split('"')[0])).toEqual(["System", "Settings"]);
     expect(groups.map(items)).toEqual([
-      ["factory", "automations", "workflows"],
-      ["github", "mcp-servers", "providers"],
-      ["vector-search", "memory", "openspec", "specs"],
-      ["commands", "prompts"],
-      ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
+      [
+        "vector-search",
+        "tables",
+        "debugger",
+        "health-check",
+        "heartbeat",
+        "memory",
+        "openspec",
+        "system-manager",
+        "specs",
+        "usage",
+      ],
       [
         "about",
         "appearance",
         "auto-approve",
         "polling-settings",
+        "clone-code60",
+        "commands",
+        "container-preview",
+        "decision-model",
+        "github",
+        "mcp-servers",
+        "episodic-memory",
+        "mission-control",
         "notifications",
         "plugins",
+        "providers",
+        "web-server",
+        "rag",
         "rules",
+        "prompts",
         "table-defaults",
         "text",
+        "token-vision",
         "updates",
       ],
-      ["clone-code60", "episodic-memory", "rag"],
-      ["container-preview", "decision-model", "mission-control", "web-server", "token-vision"],
     ]);
     // Destinations inside a group are alphanumeric by their visible label (UX-1.2.3).
     for (const group of groups) {
@@ -127,12 +150,18 @@ describe("database connection navigation", () => {
       );
       expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
     }
-    for (const label of [
-      "Home",
-      "Search",
-      "Chat",
+    const primaryLabels = [...primary.matchAll(/class="page-tab-label">([^<]+)</g)].map(
+      (match) => match[1],
+    );
+    expect(primaryLabels).toEqual([
+      "Inbox",
+      "Factory",
+      "Projects",
+      "Chats",
       "Assistants",
-      "Workflows",
+      "Search",
+    ]);
+    for (const label of [
       "Codebase Index",
       "Memory",
       "System Prompts",
@@ -150,12 +179,39 @@ describe("database connection navigation", () => {
       "TokenVision",
     ])
       expect(html).toContain(`>${label}<`);
-    for (const retired of ["Custom Assistants", "Vector Search", "Heartbeat", "Polling"])
+    for (const retired of [
+      "Home",
+      "Chat",
+      "Custom Assistants",
+      "Vector Search",
+      "Heartbeat",
+      "Polling",
+    ])
       expect(html).not.toContain(`>${retired}<`);
     // Every destination has exactly one sidebar row.
     expect(html.match(/aria-controls="panel-mcp-servers"/g)).toHaveLength(1);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("selects the Factory row for its Templates and Schedules tabs", () => {
+    for (const requested of ["workflows", "automations"] as const) {
+      const html = renderToStaticMarkup(
+        <PageTabBar
+          theme="system"
+          onThemeChange={() => {}}
+          tabs={{ ...initialTabs, active: "factory", requested }}
+          settingsSection={null}
+          database="/db"
+          onSelect={() => {}}
+          onOpenChat={() => {}}
+          onSettingsSectionSelect={() => {}}
+          navigation={{ busy: false }}
+        />,
+      );
+      expect(html.match(/<button[^>]*id="tab-factory"[^>]*>/)?.[0]).toContain(
+        'aria-selected="true"',
+      );
+    }
   });
   it("lists every plugin's page and drops an optional plugin's page while it is switched off", () => {
     const rows = (html: string) =>
@@ -338,10 +394,10 @@ describe("database connection navigation", () => {
   });
   it("puts a Carbon icon left of each primary page and each group heading", () => {
     const html = navigation(null);
-    // Six primary pages plus eight group headings.
-    expect(html.match(/page-tab-icon/g)).toHaveLength(14);
+    // Five primary pages plus two group headings; the Assistants child row has none.
+    expect(html.match(/page-tab-icon/g)).toHaveLength(7);
     const [primary = ""] = html.split('id="nav-group-');
-    expect(primary.match(/page-tab-icon/g)).toHaveLength(6);
+    expect(primary.match(/page-tab-icon/g)).toHaveLength(5);
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
@@ -388,10 +444,8 @@ describe("database connection navigation", () => {
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
     }
     for (const id of [
-      "home",
       "chat",
       "tables",
-      "workflows",
       "vector-search",
       "settings-memory",
       "custom-agents",
@@ -416,7 +470,7 @@ describe("database connection navigation", () => {
   it.each([
     ["appearance", "Settings"],
     ["about", "Settings"],
-    ["memory", "Knowledge"],
+    ["memory", "System"],
     ["text", "Settings"],
     ["polling-settings", "Settings"],
     ["auto-approve", "Settings"],

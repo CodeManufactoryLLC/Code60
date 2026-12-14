@@ -1,44 +1,70 @@
 import type { IconName } from "./icons.js";
 import type { PageId, SettingsSectionId } from "./navigation.js";
 
-// Conceptual order (UX-1.2.3): Home first, then the Inbox of what waits on the user, then the
-// user's project work, then Search, then the conversational destinations.
-export const primaryItems = [
-  "home",
-  "inbox",
-  "projects",
-  "search",
-  "chat",
-  "custom-agents",
-] as const;
+// Conceptual order (UX-1.2.3): the Inbox of what waits on the user, the Factory that runs the
+// work, the projects it runs on, then the conversational and lookup destinations. Home leaves the
+// sidebar: its id still opens, and opens the Factory once a database is connected (`openedPage`).
+export const primaryItems = ["inbox", "factory", "projects", "chat", "search"] as const;
 
-// Groups run from everyday work to administration, with contributor and experimental
-// destinations last. Destinations inside a group are alphanumeric (UX-1.2.3).
+type PrimaryItem = (typeof primaryItems)[number];
+
+/** Rows indented under a primary row. Assistants stays under Chats until phase 6 retires it. */
+export const childRows = {
+  chat: ["custom-agents"],
+} as const satisfies Partial<Record<PrimaryItem, readonly PageId[]>>;
+export type ChildItem = (typeof childRows)[keyof typeof childRows][number];
+
+/** The child rows under a primary row. */
+export function childrenOf(item: PrimaryItem): readonly ChildItem[] {
+  return Object.hasOwn(childRows, item) ? childRows[item as keyof typeof childRows] : [];
+}
+
+/** The primary rows with their child rows, in sidebar order. */
+export const primaryRows: readonly (PrimaryItem | ChildItem)[] = primaryItems.flatMap((item) => [
+  item,
+  ...childrenOf(item),
+]);
+
+// System gathers the pages that show and maintain Code60 itself, with Knowledge; Settings gathers
+// configuration with Integrations, Prompts, Contributor Tools and Experiments. Carbon's side
+// navigation nests one level, so each is a flat list, alphanumeric by visible label (UX-1.2.3).
 export const sidebarGroups = {
-  Automations: ["factory", "automations", "workflows"],
-  Integrations: ["github", "mcp-servers", "providers"],
-  Knowledge: ["vector-search", "memory", "openspec", "specs"],
-  Prompts: ["commands", "prompts"],
-  System: ["tables", "debugger", "health-check", "heartbeat", "system-manager", "usage"],
+  System: [
+    "vector-search",
+    "tables",
+    "debugger",
+    "health-check",
+    "heartbeat",
+    "memory",
+    "openspec",
+    "system-manager",
+    "specs",
+    "usage",
+  ],
   Settings: [
     "about",
     "appearance",
     "auto-approve",
     "polling-settings",
-    "notifications",
-    "plugins",
-    "rules",
-    "table-defaults",
-    "text",
-    "updates",
-  ],
-  "Contributor Tools": ["clone-code60", "episodic-memory", "rag"],
-  Experiments: [
+    "clone-code60",
+    "commands",
     "container-preview",
     "decision-model",
+    "github",
+    "mcp-servers",
+    "episodic-memory",
     "mission-control",
+    "notifications",
+    "plugins",
+    "providers",
     "web-server",
+    "rag",
+    "rules",
+    "prompts",
+    "table-defaults",
+    "text",
     "token-vision",
+    "updates",
   ],
 } as const satisfies Record<string, readonly (PageId | SettingsSectionId)[]>;
 
@@ -46,24 +72,21 @@ export type NavigationGroup = keyof typeof sidebarGroups;
 
 /** The IBM Carbon icon left of each top-level row: the primary pages and the group headings. */
 export const topLevelIcons = {
-  home: "home",
   inbox: "email",
+  factory: "industry",
   projects: "folder",
-  search: "search",
   chat: "chat",
-  "custom-agents": "ai-agent",
-  Automations: "flow",
-  Integrations: "plug",
-  Knowledge: "book",
-  Prompts: "prompt-template",
+  search: "search",
   System: "chip",
   Settings: "settings",
-  "Contributor Tools": "development",
-  Experiments: "chemistry",
 } as const satisfies Record<(typeof primaryItems)[number] | NavigationGroup, IconName>;
 
 // Pages the sidebar reaches through a hub rather than a row of their own.
 const hubIcons: Partial<Record<PageId, IconName>> = {
+  home: "home",
+  "custom-agents": "ai-agent",
+  workflows: "flow",
+  automations: "flow",
   assistants: "ai-agent",
   apps: "grid",
   files: "folder",

@@ -36,7 +36,15 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { NavigationIcon } from "./navigation-icons.js";
 import { sidebarPageElementId } from "./navigation-tree.js";
-import { type NavigationGroup, primaryItems, sidebarGroups, topLevelIcons } from "./page-icons.js";
+import {
+  type ChildItem,
+  childrenOf,
+  type NavigationGroup,
+  primaryItems,
+  primaryRows,
+  sidebarGroups,
+  topLevelIcons,
+} from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
 
@@ -488,11 +496,18 @@ function HistoryControls({
 }
 
 // The sidebar names the concept; the page heading keeps the entity name.
-const sidebarLabels: { readonly [item: string]: string } = { "custom-agents": "Assistants" };
+const sidebarLabels: { readonly [item: string]: string } = {
+  chat: "Chats",
+  "custom-agents": "Assistants",
+};
 
+type PrimaryItem = (typeof primaryItems)[number];
 type GroupItem = (typeof sidebarGroups)[NavigationGroup][number];
-type SidebarItem = (typeof primaryItems)[number] | GroupItem;
+type SidebarItem = PrimaryItem | ChildItem | GroupItem;
 const groupNames = Object.keys(sidebarGroups) as NavigationGroup[];
+/** The primary row a child row sits under, for Left Arrow. */
+const parentRow = (item: SidebarItem): PrimaryItem | undefined =>
+  primaryItems.find((primary) => (childrenOf(primary) as readonly string[]).includes(item));
 
 function NavigationSection({
   title,
@@ -557,7 +572,8 @@ function PageTabList({
   database: string | null;
 }) {
   const shownId = shownPage(tabs);
-  const activeItem = tabs.active === "settings" ? settingsSection : shownId;
+  // A tab page, such as Workflows, selects the row of the page it is a tab of.
+  const activeItem = tabs.active === "settings" ? settingsSection : tabs.active;
   const destinationFor = (group: NavigationGroup) =>
     sidebarGroups[group].some((item) => item === activeItem)
       ? JSON.stringify([activeItem, shownId])
@@ -565,7 +581,7 @@ function PageTabList({
   // A switched-off plugin's page leaves the sidebar entirely (Settings → Plugins).
   const shown = (item: SidebarItem) => isSettingsSection(item) || !pageHidden(item);
   const visible = [
-    ...primaryItems,
+    ...primaryRows,
     ...groupNames.flatMap<GroupItem>((group) => [...sidebarGroups[group]]),
   ].filter((item) => isSettingsSection(item) || pageAvailable(item, database));
   function moveTo(item: SidebarItem | undefined) {
@@ -582,7 +598,13 @@ function PageTabList({
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
     if (event.key === "ArrowLeft") {
-      // Top-level rows have no group heading to return to.
+      // A child row returns to its primary row; other top-level rows have nothing to return to.
+      const parent = parentRow(id);
+      if (parent) {
+        event.preventDefault();
+        document.getElementById(sidebarPageElementId(parent))?.focus();
+        return;
+      }
       const toggle = event.currentTarget
         .closest("li[id^=nav-group-]")
         ?.querySelector<HTMLButtonElement>(":scope > button");
@@ -647,8 +669,12 @@ function PageTabList({
     <SideNavItems className="page-tabs">
       <li className="cds--side-nav__item product-nav-primary">
         <div role="tablist" aria-label="Primary" aria-orientation="vertical">
-          {primaryItems.filter(shown).map((item) => (
-            <div key={item} data-sidebar-item={item}>
+          {primaryRows.filter(shown).map((item) => (
+            <div
+              key={item}
+              data-sidebar-item={item}
+              data-sidebar-child={parentRow(item) !== undefined || undefined}
+            >
               {link(item)}
             </div>
           ))}

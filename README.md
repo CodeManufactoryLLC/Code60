@@ -131,14 +131,14 @@ In a project chat, type `/` or `$` to browse commands. Select a suggestion and a
 <details>
 <summary><b>Workflows</b></summary>
 
-**Automations → Workflows** creates ordered coding workflows manually or with **Create with prompt**, which uses the same composer to draft editable fields. Workflows run natively inside Code60 Gateway with any verified ACP provider in dedicated saved-file worktrees, and show implementation, verification, repair and decision status. See [Scheduled Jobs and Workflows](knowledge/reference/capabilities/automation.md) for prerequisites, approval defaults, pause and resume behavior and recovery.
+**Factory → Templates** creates ordered coding workflows manually or with **Create with prompt**, which uses the same composer to draft editable fields. Workflows run natively inside Code60 Gateway with any verified ACP provider in dedicated saved-file worktrees, and show implementation, verification, repair and decision status. See [Scheduled Jobs and Workflows](knowledge/reference/capabilities/automation.md) for prerequisites, approval defaults, pause and resume behavior and recovery.
 
 </details>
 
 <details>
 <summary><b>Scheduled Jobs</b></summary>
 
-**Automations → Scheduled Jobs** opens on Schedules. Scan schedule status, next run and live run status. Expand a row to read the saved prompt and settings. Use Run or Stop directly, or open the row menu to edit, pause, enable, inspect history or delete the job. New scheduled job opens a dedicated form.
+On **Factory → Schedules**, scan schedule status, next run and live run status. Expand a row to read the saved prompt and settings. Use Run or Stop directly, or open the row menu to edit, pause, enable, inspect history or delete the job. New scheduled job opens a dedicated form.
 
 Execution history shows all schedules by default; View history on a job applies an explicit filter. Search the loaded page, sort its columns, or select an execution for Transcript and Changes. Older and Latest page through retained records. Scheduled jobs run only while Code60 is running on an awake computer.
 
@@ -147,14 +147,14 @@ Execution history shows all schedules by default; View history on a job applies 
 <details>
 <summary><b>MCP servers</b></summary>
 
-Configure MCP servers under **Integrations → MCP Servers** with guided forms or validated JSON, scoped to User or an open project. The page includes activation, project approval, connection tests, secure credentials and OAuth, backup and reset, reviewed transaction recovery and safe troubleshooting reports. Configuration validity, authentication and observed connection health are reported separately. See [MCP configuration](MCP.md) and the [MCP recovery runbooks](knowledge/operations/runbooks/mcp-storage.md).
+Configure MCP servers under **Settings → MCP Servers** with guided forms or validated JSON, scoped to User or an open project. The page includes activation, project approval, connection tests, secure credentials and OAuth, backup and reset, reviewed transaction recovery and safe troubleshooting reports. Configuration validity, authentication and observed connection health are reported separately. See [MCP configuration](MCP.md) and the [MCP recovery runbooks](knowledge/operations/runbooks/mcp-storage.md).
 
 </details>
 
 <details>
 <summary><b>Remote Access (Beta)</b></summary>
 
-Use Code60 from a phone, tablet or second computer on a trusted private network. Turn it on under **Experiments → Remote Access (Beta)** from the localhost browser, then pair the other device with a single-use code. Traffic is plain HTTP, so use it only on a network you trust. See [Remote Access (Beta)](knowledge/operations/getting-started/remote-access.md).
+Use Code60 from a phone, tablet or second computer on a trusted private network. Turn it on under **Settings → Remote Access (Beta)** from the localhost browser, then pair the other device with a single-use code. Traffic is plain HTTP, so use it only on a network you trust. See [Remote Access (Beta)](knowledge/operations/getting-started/remote-access.md).
 
 </details>
 

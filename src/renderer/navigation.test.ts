@@ -139,18 +139,21 @@ describe("navigation registry", () => {
   it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
+    // Chat has its own commands, so Chats' row is not a page command here.
     expect(labels.slice(0, 5)).toEqual([
-      "Home",
       "Inbox",
+      "Factory",
       "Projects",
-      "Search",
       "Custom Assistants",
+      "Search",
     ]);
     const rest = labels.slice(5);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");
-    expect(icon("mcp-servers")).toBe("plug");
+    expect(icon("factory")).toBe("industry");
+    expect(icon("workflows")).toBe("flow");
+    expect(icon("mcp-servers")).toBe("settings");
     expect(icon("debugger")).toBe("chip");
     expect(icon("logs")).toBe("database");
     expect(icon("settings")).toBe("settings");

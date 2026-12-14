@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `data`
 - Status: shipped
 - Purpose: Inspect saved application data.
-- Access: System → Data Viewer (also Apps → Data Viewer)
+- Access: System → Data Viewer
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `search`
 - Status: shipped
 - Purpose: Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.
-- Access: Sidebar → Search (also Home → Search)
+- Access: Sidebar → Search
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.
@@ -54,11 +54,11 @@ Schema version: 1
 
 - ID: `codebase-search`
 - Status: shipped
-- Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under Knowledge → Codebase Index, and run hybrid semantic and lexical code search.
-- Access: Knowledge → Codebase Index (also Apps → Codebase Index); Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
+- Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under System → Codebase Index, and run hybrid semantic and lexical code search.
+- Access: System → Codebase Index; Relay, Custom Assistants, project chats, subagents, Workflow Engine, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
-- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Knowledge → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
+- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from System → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
 - Limits: No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, Workflow Engine, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
@@ -97,7 +97,7 @@ Schema version: 1
 - ID: `rag`
 - Status: experimental
 - Purpose: Manually index database-associated chat history.
-- Access: Contributor Tools → Retrieval Tests
+- Access: Settings → Retrieval Tests
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Choose Clear index to remove the derived index. Cancel keeps it.
@@ -111,7 +111,7 @@ Schema version: 1
 - ID: `episodic-memory`
 - Status: experimental
 - Purpose: Inspect experimental episodic extraction.
-- Access: Contributor Tools → Memory Tester
+- Access: Settings → Memory Tester
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Existing experiment controls.
@@ -139,7 +139,7 @@ Schema version: 1
 - ID: `mission-control`
 - Status: shipped
 - Purpose: Inspect live telemetry (estimated token spend, CPU, disk, running and working agents, open Debugger cases, ACP/turn event counts) in a VS Code-style workbench of tabbed panel groups: Trends, Workflows, Events, Terminal, Heartbeat, Snapshot JSON and Event log, which can be resized, split, re-docked by dragging tabs, added, closed and maximized, with a Chat History sidebar opening chats in a docked drawer.
-- Access: Experiments → Mission Control
+- Access: Settings → Mission Control
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.

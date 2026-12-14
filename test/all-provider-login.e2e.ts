@@ -115,7 +115,8 @@ for (const [id, name] of [
       await stopped(fixture.processLog, join(fixture.directory, "state/code60/relay/workspace"));
       await wizard.getByRole("button", { name: "Close provider setup", exact: true }).click();
       await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Relay", exact: true })).toBeVisible();
+      // Setup connects the default database, so the app opens on the Factory.
+      await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
       await fixture.restart();
       const reopened = await fixture.open();
       await expect(reopened.page.locator(".agent-setup-dialog")).toHaveCount(0);
@@ -210,7 +211,7 @@ test("browser: paired HTTP LAN browser installs and signs in without a secure-co
     await expect(wizard.locator("p[role=status]")).toHaveText("Kiro connected");
     await page.screenshot({ path: test.info().outputPath("lan-provider-connected.png") });
     await local.page.getByRole("button", { name: "Take control", exact: true }).click();
-    await expandNavigation(local.page, "Experiments");
+    await expandNavigation(local.page, "Settings");
     await local.page.locator("#tab-web-server").click();
     await expect(settings.getByRole("switch")).toBeEnabled();
     await settings.getByRole("switch").press("Space");

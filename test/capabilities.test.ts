@@ -25,7 +25,7 @@ describe("browser capability catalog", () => {
     expect(usage).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Apps → Usage"),
+      access: expect.stringContaining("System → Usage"),
     });
     expect(PAGE_CAPABILITIES.usage).toBe("usage");
     expect(pages.find((page) => page.id === "usage")?.database).toBe(false);
@@ -47,7 +47,7 @@ describe("browser capability catalog", () => {
     expect(health).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Apps → Health Check"),
+      access: expect.stringContaining("System → Health Check"),
     });
     expect(PAGE_CAPABILITIES["health-check"]).toBe("health-check");
     expect(pages.find((page) => page.id === "health-check")?.database).toBe(false);
@@ -110,7 +110,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Home, Search, Chat and Assistants are top-level navigation buttons.*Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments.*Skip to main content/,
+        /Inbox, Factory, Projects, Chats and Search are top-level navigation buttons, with Assistants under Chats.*System and Settings are expandable.*Skip to main content.*the Factory as the fallback/,
       ),
     });
     expect(
@@ -203,8 +203,7 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access:
-        "Factory → Schedules tab (also Automations → Scheduled Jobs and Apps → Scheduled Jobs, which open it)",
+      access: "Factory → Schedules tab (also Apps → Scheduled Jobs, which opens it)",
       prerequisite: "none",
       agentAccess: "human-only",
       confirmation: expect.stringContaining("Human installation and schedule consent."),
@@ -227,11 +226,11 @@ describe("browser capability catalog", () => {
       "relay animation",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.access).toContain(
-      "Sidebar → Chat",
+      "Sidebar → Chats",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")).toMatchObject({
       label: "Custom Assistants",
-      access: expect.stringContaining("Sidebar → Assistants → New Assistant"),
+      access: expect.stringContaining("Sidebar → Chats → Assistants → New Assistant"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -250,12 +249,12 @@ describe("browser capability catalog", () => {
   it("describes Apps-owned preferences and Updates with unchanged human-only access", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates")).toMatchObject({
       label: "Updates",
-      access: "Settings → Updates (also available from Apps → Updates)",
+      access: "Settings → Updates",
       prerequisite: "none",
       agentAccess: "human-only",
     });
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "memory")?.access).toContain(
-      "Apps → Memory",
+      "System → Memory",
     );
   });
   it("exposes theme and reading controls with local storage compatibility", () => {
@@ -323,7 +322,7 @@ describe("browser capability catalog", () => {
     expect(providers).toMatchObject({
       label: "Providers",
       access:
-        "Integrations → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
+        "Settings → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");
@@ -536,7 +535,7 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
   expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "web-server")).toMatchObject({
     agentAccess: "human-only",
     prerequisite: "none",
-    access: "Experiments → Remote Access (Beta)",
+    access: "Settings → Remote Access (Beta)",
     limitations: expect.stringContaining("LAN always requires pairing"),
     confirmation: expect.stringContaining("123-456"),
   });

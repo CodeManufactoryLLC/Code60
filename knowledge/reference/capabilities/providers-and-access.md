@@ -28,7 +28,7 @@ Schema version: 1
 - ID: `providers`
 - Status: shipped
 - Purpose: Verify and choose coding-agent providers, starting with the built-in Code60 Agent (the default) connected by an OpenRouter API key; inspect and clear saved per-connector orchestrator and worker model defaults.
-- Access: Integrations → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key
+- Access: Settings → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key
 - Prerequisite: none
 - Agent access: read
 - Confirmation: Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.
@@ -42,7 +42,7 @@ Schema version: 1
 - ID: `code-mode`
 - Status: shipped
 - Purpose: Let agents reach connector tools by writing a short script, so only its result returns to the model; turn it off per provider.
-- Access: Integrations → Providers → Code Mode beside a provider
+- Access: Settings → Providers → Code Mode beside a provider
 - Prerequisite: provider
 - Agent access: human-only
 - Confirmation: Approving a script approves every tool call in it. Only a person can change the switch.
@@ -56,7 +56,7 @@ Schema version: 1
 - ID: `decision-model`
 - Status: shipped
 - Purpose: Ask the offline Laya decision model a question about a text and read the probability of each permitted answer: one of a set of options, a level on a scale, or yes or no.
-- Access: Experiments → Decision Model
+- Access: Settings → Decision Model
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Decide to run one decision. Cancel stops the model process; the next decision loads the model again.
@@ -70,7 +70,7 @@ Schema version: 1
 - ID: `web-server`
 - Status: shipped
 - Purpose: Enable paired access to Code60 from another device on the same trusted LAN.
-- Access: Experiments → Remote Access (Beta)
+- Access: Settings → Remote Access (Beta)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.
@@ -84,7 +84,7 @@ Schema version: 1
 - ID: `container-preview`
 - Status: shipped
 - Purpose: Open a web server that an agent or you started inside the Code60 Docker container, such as a development server, in its own browser tab.
-- Access: Experiments → Container Preview
+- Access: Settings → Container Preview
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Click the address beside a listening port to open it in a new tab, or bookmark it. Only open servers that you or your agents started.
