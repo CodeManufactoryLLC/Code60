@@ -36,6 +36,17 @@
     overflow-y: auto;
   }
 
+  // The Factory page sits on faint grid paper, which scrolls with it.
+  .factory-page {
+    $grid-line: color-mix(in srgb, var(--cds-border-subtle-01) 55%, transparent);
+    background-color: var(--cds-background);
+    background-image:
+      linear-gradient(to right, $grid-line 1px, transparent 1px),
+      linear-gradient(to bottom, $grid-line 1px, transparent 1px);
+    background-size: space.$spacing-06 space.$spacing-06;
+    background-attachment: local;
+  }
+
   // The Factory's tabs belong to its header: they stay at the top of the page as the view scrolls,
   // over the flowchart's cards.
   .factory-tabs {
@@ -88,7 +99,7 @@
     grid-template-columns:
       minmax($line-card-min, 2fr) minmax($line-card-min, 1fr)
       minmax($line-card-min, 1fr);
-    gap: space.$spacing-07 space.$spacing-09;
+    gap: space.$spacing-09 space.$spacing-10;
     align-items: start;
   }
 
@@ -112,6 +123,11 @@
     z-index: 0;
     overflow: visible;
     pointer-events: none;
+
+    // Thicker than Carbon's hairline, so the flow reads at a glance.
+    .cds--cc--edge__inner {
+      stroke-width: 2px;
+    }
   }
 
   .factory-line-stage,
@@ -168,17 +184,29 @@
     list-style: none;
   }
 
-  // Each spec is a rounded card of its own inside its stage's card.
+  // Each spec is a rounded card of its own inside its stage's card: its title and Actions, then,
+  // while it builds or runs, its workflow's progress.
   .factory-line-spec {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
     border: 1px solid var(--cds-border-subtle-02);
     border-radius: 0.5rem;
     background: var(--cds-layer-02);
     // Never wider than its stage: a long title is cut short instead.
+    min-inline-size: 0;
+
+    .mission-control-workflow-stages {
+      margin-block-end: space.$spacing-02;
+    }
+  }
+
+  .factory-line-spec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03;
     min-inline-size: 0;
 
     .factory-line-open {
@@ -192,7 +220,7 @@
   }
 
   // Too narrow for three columns at their least, the cards stack in line order, without arrows.
-  @container (max-width: 54rem) {
+  @container (max-width: 56rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, 1fr);
     }

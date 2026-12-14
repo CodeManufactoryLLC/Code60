@@ -3,6 +3,7 @@ import {
   PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
   type ProjectTaskStatus,
+  type WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
 
@@ -15,6 +16,8 @@ export interface LineRow {
   updatedAt: string;
   /** The spec's task, which its Actions change. */
   task: ProjectTask;
+  /** The workflow building or running the spec, once read; its progress shows on the card. */
+  run?: WorkflowRecord | undefined;
 }
 
 /** One stage of the line and its specs. */

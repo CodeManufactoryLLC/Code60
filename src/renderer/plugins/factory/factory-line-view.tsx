@@ -7,7 +7,14 @@ import {
 } from "@carbon/charts-react";
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectTaskStatus } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, Icon, PageTitle, type Rectangle } from "../../kit.js";
+import {
+  Button as AppButton,
+  ErrorNotice,
+  Icon,
+  PageTitle,
+  type Rectangle,
+  WorkflowStagesBar,
+} from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 
@@ -59,26 +66,32 @@ export function FactoryLineStage({
             <ul className="factory-line-specs" aria-labelledby={heading}>
               {group.rows.map((row) => (
                 <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
-                  {/* A long title is cut short with an ellipsis; hovering shows all of it. */}
-                  <button
-                    type="button"
-                    className="factory-line-open"
-                    title={`${row.project}: ${row.title}`}
-                    onClick={() => onOpenSpec(row.projectId, row.specId)}
-                  >
-                    {`${row.project}: ${row.title}`}
-                  </button>
-                  {onActions && (
-                    <AppButton
-                      variant="quiet"
-                      className="small"
-                      aria-label={`Actions for ${row.title}`}
-                      onClick={(event) =>
-                        onActions(row, event.currentTarget.getBoundingClientRect())
-                      }
+                  <div className="factory-line-spec-head">
+                    {/* A long title is cut short with an ellipsis; hovering shows all of it. */}
+                    <button
+                      type="button"
+                      className="factory-line-open"
+                      title={`${row.project}: ${row.title}`}
+                      onClick={() => onOpenSpec(row.projectId, row.specId)}
                     >
-                      <Icon name="overflow-menu--horizontal" />
-                    </AppButton>
+                      {`${row.project}: ${row.title}`}
+                    </button>
+                    {onActions && (
+                      <AppButton
+                        variant="quiet"
+                        className="small"
+                        aria-label={`Actions for ${row.title}`}
+                        onClick={(event) =>
+                          onActions(row, event.currentTarget.getBoundingClientRect())
+                        }
+                      >
+                        <Icon name="overflow-menu--horizontal" />
+                      </AppButton>
+                    )}
+                  </div>
+                  {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
+                  {row.run && (
+                    <WorkflowStagesBar record={row.run} name={`${row.project}: ${row.title}`} />
                   )}
                 </li>
               ))}
@@ -153,7 +166,8 @@ export function FactoryLineFlow({
           viewBox={`0 0 ${drawn.width} ${drawn.height}`}
         >
           <defs>
-            <ArrowRightMarker id={marker} width={7} height={8} refX={7} />
+            {/* Carbon's arrowhead, drawn larger to match the thicker lines. */}
+            <ArrowRightMarker id={marker} d="M0 0v12l10-6z" width={10} height={12} refX={10} />
           </defs>
           {drawn.edges.map((edge) => (
             <Edge key={edge.key} path={edge.path} markerEnd={marker} />

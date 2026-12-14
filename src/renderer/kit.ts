@@ -16,6 +16,7 @@ export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
 export { Icon, type IconName } from "./icons.js";
+export { isWorkflowInProgress, WorkflowStagesBar } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";
 export { PageTitle, PageTitleTextContext } from "./page-title.js";
 export { RefreshAction } from "./refresh-action.js";

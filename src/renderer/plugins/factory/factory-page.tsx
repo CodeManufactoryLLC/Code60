@@ -8,6 +8,7 @@ import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
 import { factoryLine } from "./factory-line.js";
+import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 
@@ -41,6 +42,7 @@ export function FactoryPage({
   templates,
   schedules,
   connect,
+  runs,
 }: {
   api: FactoryApi;
   /** The Projects plugin, which the line's Actions and New spec change. */
@@ -60,6 +62,8 @@ export function FactoryPage({
   schedules: ReactNode;
   /** Shown in Line while no database is connected; it needs one. */
   connect?: ReactNode;
+  /** The workflows building and running the line's specs, whose progress the cards show. */
+  runs?: LineRuns | undefined;
 }) {
   const shown = view ?? "line";
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
@@ -86,10 +90,12 @@ export function FactoryPage({
       live = false;
     };
   }, [listKey]);
-  const line: LineRead =
-    allTasks.state === "ready"
-      ? { state: "ready", groups: factoryLine(allTasks.value, projects) }
-      : allTasks;
+  const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
+  // Building and running specs show their workflow's progress, read while the Line is shown.
+  const running = useLineRuns(runs, shown === "line" && lineHasRuns(groups), epoch);
+  const line: LineRead = groups
+    ? { state: "ready", groups: withRuns(groups, running) }
+    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
   const welcome = (
     <section className="welcome">
       <p>Open a project to set up its Factory.</p>

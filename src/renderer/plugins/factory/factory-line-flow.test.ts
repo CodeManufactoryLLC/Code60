@@ -57,7 +57,7 @@ describe("Factory line flowchart", () => {
       "factory-deploying>factory-attention:across",
       "ready>running:out",
       "running>done:back",
-      "running>factory-attention:left",
+      "running>factory-attention:out",
     ]);
   });
 
@@ -70,12 +70,10 @@ describe("Factory line flowchart", () => {
       "M400 30 L425 30 L425 100 L450 100",
     );
     expect(lineEdgePath("out", from, box(700, 100, 900, 300))).toBe("M400 30 L800 30 L800 100");
-    // From Running, leftward into the middle of Needs attention, turning in the gap between them.
-    expect(lineEdgePath("left", box(700, 0, 900, 60), box(450, 0, 650, 60))).toBe(
-      "M700 30 L650 30",
-    );
-    expect(lineEdgePath("left", box(700, 0, 900, 60), box(450, 100, 650, 300))).toBe(
-      "M700 30 L675 30 L675 200 L650 200",
+    // To a stage on its left, as from Running to Needs attention, it leaves the left side and
+    // turns down into the middle of that stage's top.
+    expect(lineEdgePath("out", box(700, 0, 900, 60), box(450, 100, 650, 300))).toBe(
+      "M700 30 L550 30 L550 100",
     );
     expect(lineEdgePath("back", box(700, 0, 900, 300), box(0, 600, 400, 660))).toBe(
       "M800 300 L800 630 L400 630",

@@ -34,6 +34,7 @@ vi.mock("react", async (original) => {
 
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
+import { WorkflowStagesBar } from "../src/renderer/mission-control-workflows.js";
 import { Modal } from "../src/renderer/modal.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import type { FactoryApi } from "../src/renderer/plugins/factory/factory-api.js";
@@ -732,6 +733,22 @@ describe("Factory line", () => {
     );
     expect(plainStage.some((node) => text(node) === "Actions")).toBe(false);
     expect(plainStage.some((node) => node.props["aria-label"] === "Add spec")).toBe(false);
+    harness().unmount();
+    // A building spec whose workflow was read shows its progress, as Mission Control does.
+    const building0 = building.rows[0];
+    if (!building0) throw new Error("Building has a spec.");
+    const run = { id: "wf", name: "Login" } as unknown as NonNullable<LineRow["run"]>;
+    const progress = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { ...building, rows: [{ ...building0, run }] },
+          onOpenSpec,
+        }),
+      ),
+    );
+    const bar = progress.find((node) => node.type === WorkflowStagesBar);
+    expect(bar?.props).toEqual({ record: run, name: "other: Login" });
+    expect(plainStage.some((node) => node.type === WorkflowStagesBar)).toBe(false);
     harness().unmount();
     // Draft's + button opens New spec, and is off while New spec is.
     const draftStage = elements(
