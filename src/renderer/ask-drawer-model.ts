@@ -85,3 +85,9 @@ export function askFocusLifecycle<T extends Focusable>(
     )?.focus();
   };
 }
+
+/** The browser's animation frames, as `askFocusLifecycle` takes them. */
+export const animationFrames = {
+  request: (callback: () => void) => requestAnimationFrame(callback),
+  cancel: (frame: number) => cancelAnimationFrame(frame),
+};

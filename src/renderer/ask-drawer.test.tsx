@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
-import { AskDrawer, askDrawerKeyDown } from "./ask-drawer.js";
+import {
+  AskDrawer,
+  askDrawerKeyDown,
+  closesDrawer,
+  drawerLifecycle,
+  openInChats,
+} from "./ask-drawer.js";
 import { ChatPage } from "./chat-page.js";
 import type { ShownState } from "./shown-view.js";
 
@@ -134,6 +140,12 @@ describe("askDrawerKeyDown", () => {
     expect(pressed.preventDefault).toHaveBeenCalled();
   });
 
+  it("is the drawer's keydown handler", () => {
+    const close = vi.fn();
+    closesDrawer(close)(event("Escape"));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("leaves other keys and a menu's Escape alone", () => {
     const close = vi.fn();
     const enter = event("Enter");
@@ -143,9 +155,58 @@ describe("askDrawerKeyDown", () => {
     expect(enter.preventDefault).not.toHaveBeenCalled();
   });
 
+  it("listens for Escape on the drawer itself, and stops once the drawer goes", () => {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const element = {
+      addEventListener: vi.fn((type: string, listener: (event: unknown) => void) =>
+        listeners.set(type, listener),
+      ),
+      removeEventListener: vi.fn(),
+      querySelector: () => null,
+      contains: () => false,
+      focus: vi.fn(),
+    };
+    const frames = { request: vi.fn(() => 1), cancel: vi.fn() };
+    const close = vi.fn();
+    const stop = drawerLifecycle(
+      element as unknown as HTMLElement,
+      close,
+      { activeElement: null, body: null } as unknown as Document,
+      frames,
+    );
+    listeners.get("keydown")?.(event("Escape"));
+    expect(close).toHaveBeenCalledOnce();
+    stop();
+    expect(element.removeEventListener).toHaveBeenCalledWith("keydown", listeners.get("keydown"));
+    expect(frames.cancel).toHaveBeenCalledWith(1);
+  });
+
   it("ignores an event with no target", () => {
     const close = vi.fn();
     askDrawerKeyDown({ ...event("Escape"), target: null }, close);
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe("openInChats", () => {
+  it("closes the drawer and opens Relay on the Chats page", async () => {
+    const close = vi.fn();
+    const notify = vi.fn();
+    const openRelay = vi.fn(async () => {});
+    openInChats(close, openRelay, notify)();
+    expect(close).toHaveBeenCalledOnce();
+    expect(openRelay).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("says when Relay could not open", async () => {
+    const notify = vi.fn();
+    openInChats(
+      () => {},
+      async () => Promise.reject(new Error()),
+      notify,
+    )();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Could not open Relay.", "error"));
   });
 });

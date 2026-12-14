@@ -28,7 +28,7 @@ import { useErrorToast, withNotification } from "./app-notifications.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
-import { AskDrawer } from "./ask-drawer.js";
+import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { builtinRelayId, conversationId } from "./chats.js";
@@ -774,12 +774,7 @@ export function App({
             onView={(view) => ask.setView(view)}
             assistantSlot={(element) => ask.setSlot(element)}
             onClose={() => ask.setOpen(false)}
-            onOpenInChats={() => {
-              ask.setOpen(false);
-              void openRelay().catch((cause: unknown) =>
-                notify(errorMessage(cause, "Could not open Relay."), "error"),
-              );
-            }}
+            onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
             onCopied={() => notify("Copied.")}
           />
         )}

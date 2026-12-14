@@ -2618,7 +2618,8 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
     await expect(ask).toBeVisible();
     await expect(askButton).toHaveAttribute("aria-expanded", "true");
-    await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toBeVisible();
+    await expect(ask.locator(".ask-drawer-heading")).toHaveText("Relay");
+    await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toHaveCount(1);
     await expect
       .poll(() =>
         page.evaluate(() =>

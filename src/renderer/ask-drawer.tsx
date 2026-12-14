@@ -4,6 +4,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import {
   ASK_DRAWER_ID,
+  animationFrames,
   askFocusLifecycle,
   askRelayChat,
   closesOnEscape,
@@ -13,6 +14,7 @@ import type { AskState, AskView } from "./ask-store.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationTitle } from "./chats.js";
+import { errorMessage } from "./error-message.js";
 import type { ShownState } from "./shown-view.js";
 
 export interface AskDrawerProps {
@@ -28,10 +30,7 @@ export interface AskDrawerProps {
   onCopied(): void;
 }
 
-/**
- * Escape closes the drawer. The drawer listens on its own element rather than through React, so
- * a page's assistant rendered into it through a portal closes it too.
- */
+/** Escape closes the drawer, unless a menu, list or dialog inside it takes it first. */
 export function askDrawerKeyDown(
   event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "isComposing" | "preventDefault"> & {
     target: EventTarget | null;
@@ -52,6 +51,46 @@ export function askDrawerKeyDown(
   onClose();
 }
 
+/** Open in Chats: closes the drawer and shows Relay on the Chats page. */
+export const openInChats =
+  (
+    close: () => void,
+    openRelay: () => Promise<void>,
+    notify: (text: string, tone: "error") => void,
+  ) =>
+  (): void => {
+    close();
+    void openRelay().catch((cause: unknown) =>
+      notify(errorMessage(cause, "Could not open Relay."), "error"),
+    );
+  };
+
+/** The drawer's keydown handler: Escape runs `onClose`. */
+export const closesDrawer =
+  (onClose: () => void) =>
+  (event: Parameters<typeof askDrawerKeyDown>[0]): void =>
+    askDrawerKeyDown(event, onClose);
+
+/**
+ * While the drawer shows: Escape closes it, and focus moves in and back out (`askFocusLifecycle`).
+ * The drawer listens on its own element rather than through React, so a page's assistant
+ * rendered into it through a portal closes it too.
+ */
+export function drawerLifecycle(
+  element: HTMLElement,
+  onClose: () => void,
+  page: Pick<Document, "activeElement" | "body"> = document,
+  frames = animationFrames,
+): () => void {
+  const keydown = closesDrawer(onClose);
+  element.addEventListener("keydown", keydown);
+  const restore = askFocusLifecycle(element, page, frames);
+  return () => {
+    element.removeEventListener("keydown", keydown);
+    restore();
+  };
+}
+
 /** The drawer's frame: a header with its actions, then one conversation filling the rest. */
 function AskDrawerFrame({
   title,
@@ -67,20 +106,10 @@ function AskDrawerFrame({
   const root = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  useLayoutEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const keydown = (event: KeyboardEvent) => askDrawerKeyDown(event, () => close.current());
-    element.addEventListener("keydown", keydown);
-    const restore = askFocusLifecycle(element, document, {
-      request: (callback) => requestAnimationFrame(callback),
-      cancel: (frame) => cancelAnimationFrame(frame),
-    });
-    return () => {
-      element.removeEventListener("keydown", keydown);
-      restore();
-    };
-  }, []);
+  useLayoutEffect(
+    () => (root.current ? drawerLifecycle(root.current, () => close.current()) : undefined),
+    [],
+  );
   return (
     <aside ref={root} id={ASK_DRAWER_ID} className="ask-drawer" aria-label="Ask" tabIndex={-1}>
       <div className="ask-drawer-header">
