@@ -1,27 +1,16 @@
-import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Spec, SpecSteps, SpecTask, WorkflowRecord } from "../../../bridge/index.js";
+import type { Spec, SpecSteps, WorkflowRecord } from "../../../bridge/index.js";
 import {
   coverageWarnings,
   followPlanRun,
-  movedStep,
-  openingStep,
   PLAN_RUN_POLL_MS,
   type PlanRunState,
   planGrid,
   planRunView,
   requirementRows,
-  stepNote,
-  trackerSteps,
 } from "./specs-model.js";
-import {
-  PlanGrid,
-  PlanRun,
-  planStatusNote,
-  type SpecTaskControls,
-  SpecView,
-} from "./specs-page.js";
+import { PlanGrid, SpecList, SpecView } from "./specs-page.js";
 
 const steps = (
   intent: SpecSteps["intent"]["status"],
@@ -107,33 +96,6 @@ const render = (value: Spec) =>
   );
 
 describe("Specs model", () => {
-  it("fills approved steps, half fills the current one and leaves later ones empty", () => {
-    expect(trackerSteps(steps("approved", "draft")).map((step) => step.state)).toEqual([
-      "approved",
-      "current",
-      "later",
-      "later",
-    ]);
-    expect(openingStep(steps("approved", "draft"))).toBe("requirements");
-    expect(openingStep(steps("approved", "approved", "approved", "approved"))).toBe("plan");
-  });
-
-  it("offers Approve only for a draft whose earlier steps are approved", () => {
-    expect(stepNote(steps("approved", "draft"), "requirements")).toEqual({ kind: "approve" });
-    expect(stepNote(steps("draft", "draft"), "requirements")).toEqual({
-      kind: "text",
-      text: "Approve the earlier steps first.",
-    });
-    expect(stepNote(steps("draft", "empty"), "requirements")).toEqual({
-      kind: "text",
-      text: "Approve the earlier steps first.",
-    });
-  });
-
-  it("offers Write for the next step once the step before it is approved", () => {
-    expect(stepNote(steps("approved", "empty"), "requirements")).toEqual({ kind: "write" });
-  });
-
   it("lays out letter lanes in letter order against stages", () => {
     const grid = planGrid(plan);
     expect(grid.lanes).toEqual(["Lane A", "Lane B", "Lane C"]);
@@ -150,60 +112,84 @@ describe("Specs model", () => {
     });
     expect(older.lanes).toEqual(["Lane A", "Platform", "Core"]);
   });
-
-  it("marks steps an earlier change left out of date", () => {
-    const value = {
-      ...steps("approved", "draft", "draft"),
-      design: { status: "draft", outdated: true },
-    } as const;
-    expect(trackerSteps(value).map((step) => step.outdated)).toEqual([false, false, true, false]);
-  });
-
-  it("moves between steps with arrow, Home and End keys", () => {
-    expect(movedStep("intent", "ArrowLeft")).toBe("plan");
-    expect(movedStep("plan", "ArrowRight")).toBe("intent");
-    expect(movedStep("design", "Home")).toBe("intent");
-    expect(movedStep("intent", "End")).toBe("plan");
-    expect(movedStep("intent", "Enter")).toBeUndefined();
-  });
 });
 
 describe("Spec view", () => {
-  it("puts a warning on each tab an earlier change left out of date", () => {
+  /** Each section's heading and what its heading row says, in document order. */
+  const sections = (html: string) =>
+    [...html.matchAll(/<h2 id="spec-section-(\w+)">(\w+)<\/h2>(.*?)<\/div>/g)].map(
+      ([, , label, rest]) =>
+        `${label}:${(rest ?? "").replace(/<[^>]+>/g, "").replace(/<!-- -->/g, "")}`,
+    );
+
+  it("shows the spec as one document, a section per step in reading order", () => {
+    const html = render(spec);
+    expect(sections(html)).toEqual([
+      "Intent:Approved",
+      "Requirements:Approved",
+      "Design:Approve",
+      "Plan:",
+    ]);
+    // Each written step shows its content; the unwritten plan only says so.
+    expect(html).toContain(
+      '<p class="specs-intent">Show me every run that needs me in one inbox.</p>',
+    );
+    expect(html).toContain('<td class="specs-id">REQ-1.1</td>');
+    expect(html).toContain("<h3>Attention store</h3>");
+    expect(html).toContain("Covers REQ-1.1");
+    expect(html).toContain("<p>Not written yet.</p>");
+    expect(html.match(/Not written yet/g)).toHaveLength(1);
+    // No steps tracker, no menus, and no sentence about earlier steps.
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain("More actions");
+    expect(html).not.toContain("earlier steps");
+    expect(html).not.toContain("—");
+  });
+
+  it("offers Approve only on the next written step, and marks outdated sections", () => {
     const html = render({
       ...spec,
       steps: {
-        ...spec.steps,
+        ...steps("approved", "draft", "draft", "draft"),
         design: { status: "draft", outdated: true },
-        plan: { status: "draft", outdated: true },
       },
+      plan,
     });
-    expect(html.match(/specs-tab-warning/g)).toHaveLength(2);
-    const design = html.slice(
-      html.indexOf('id="specs-tab-design"'),
-      html.indexOf('id="specs-tab-plan"'),
-    );
-    expect(design).toContain("specs-tab-warning");
-    expect(design).toContain("An earlier step changed after this one was written.");
+    expect(sections(html)).toEqual([
+      "Intent:Approved",
+      "Requirements:Approve",
+      "Design:Outdated",
+      "Plan:Not approved",
+    ]);
+    expect(html.match(/>Approve</g)).toHaveLength(1);
   });
 
-  it("opens on the step that needs review, with Approve and its design", () => {
-    const html = render(spec);
-    // The spec picker names the spec; the view repeats no title.
-    expect(html).not.toContain("Inbox and desktop alerts");
-    expect(html).not.toContain("steps approved");
-    // The tab names the step; the panel repeats no heading.
-    expect(html).not.toContain("<h3");
-    expect(html).not.toContain("specs-tab-warning");
-    expect(
-      [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"/g)].map((m) => m[1]),
-    ).toEqual(["false", "false", "true", "false"]);
-    expect(html).toContain("specs-tab specs-tab--approved");
-    expect(html).toContain("specs-tab specs-tab--current");
-    expect(html).toContain(">Approve<");
-    expect(html).toContain("<h4>Attention store</h4>");
-    expect(html).toContain("Covers REQ-1.1");
-    expect(html).not.toContain("—");
+  it("says why an approved plan cannot run, under the plan", () => {
+    const at = "2026-12-04T10:00:00.000Z";
+    const clash = {
+      stages: [
+        {
+          name: "Build",
+          tasks: [
+            { id: "T1", title: "One", lane: "Lane A", requirementIds: [], needs: [], details: "" },
+            { id: "T2", title: "Two", lane: "Lane A", requirementIds: [], needs: [], details: "" },
+          ],
+        },
+      ],
+    };
+    const html = render({
+      ...spec,
+      plan: clash,
+      steps: {
+        intent: { status: "approved", approvedAt: at },
+        requirements: { status: "approved", approvedAt: at },
+        design: { status: "approved", approvedAt: at },
+        plan: { status: "approved", approvedAt: at },
+      },
+    });
+    const plan = html.slice(html.indexOf('id="spec-section-plan"'));
+    expect(plan).toContain("T1 and T2 are both in Lane A");
+    expect(sections(html).at(-1)).toBe("Plan:Approved");
   });
 
   it("lists requirements with no visible header row", () => {
@@ -241,59 +227,10 @@ describe("Spec view", () => {
     expect(html).not.toContain("Needs T");
     expect(html).not.toContain("Can start at once");
   });
-
-  it("puts each written step's menu in its own tab", () => {
-    const view = (value: Spec) =>
-      renderToStaticMarkup(
-        <SpecView
-          spec={value}
-          busy={false}
-          openLink={async () => false}
-          onApprove={() => undefined}
-          request={{ status: "ready", send: () => undefined }}
-        />,
-      );
-    const menus = (html: string) =>
-      [...html.matchAll(/aria-label="More actions for (\w+)"/g)].map((match) => match[1]);
-    const done = view({
-      ...spec,
-      plan,
-      steps: steps("approved", "approved", "approved", "approved"),
-    });
-    expect(menus(done)).toEqual(["intent", "requirements", "design", "plan"]);
-    // Each menu follows its own tab, inside that step's cell.
-    expect(done.indexOf("More actions for plan")).toBeGreaterThan(
-      done.indexOf('id="specs-tab-plan"'),
-    );
-    expect(done).not.toContain("specs-panel-menu");
-    expect(done).not.toContain("specs-plan-menu");
-    // Steps the chat has not written have no menu.
-    expect(menus(view({ ...spec, steps: steps("approved", "draft") }))).toEqual([
-      "intent",
-      "requirements",
-    ]);
-  });
 });
 
 describe("Running a spec's plan", () => {
-  const at = "2026-12-04T10:00:00.000Z";
-  const approved: Spec = {
-    ...spec,
-    plan,
-    steps: {
-      intent: { status: "approved", approvedAt: at },
-      requirements: { status: "approved", approvedAt: at },
-      design: { status: "approved", approvedAt: at },
-      plan: { status: "approved", approvedAt: at },
-    },
-  };
   const workflowId = "33333333-3333-4333-8333-333333333333";
-  const linked: Spec = { ...approved, run: { workflowId, revision: 5, startedAt: at } };
-  const controls = {
-    open: () => undefined,
-    read: async () => ({}) as never,
-    start: () => undefined,
-  };
   /** A workflow record with the plan's tasks and the given states, in plan order. */
   const record = (status: string | undefined, states: string[] = []) =>
     ({
@@ -319,258 +256,6 @@ describe("Running a spec's plan", () => {
     expect(planRunView(record(undefined))).toMatchObject({ status: "Starting", ended: false });
     for (const status of ["completed", "failed", "cancelled"])
       expect(planRunView(record(status)).ended).toBe(true);
-  });
-
-  const task = (status: SpecTask["status"], factoryOn = true): SpecTask => ({
-    id: "44444444-4444-4444-8444-444444444444",
-    specId: approved.id,
-    status,
-    revision: 3,
-    factoryOn,
-  });
-  /** The Plan tab's controls for the spec's task, recording what each button asks for. */
-  const work = (entry: SpecTask | undefined) => {
-    const calls: string[] = [];
-    return {
-      calls,
-      controls: {
-        task: entry,
-        queue: (target: SpecTask) => calls.push(`queue ${target.status}`),
-        back: (target: SpecTask) => calls.push(`back ${target.status}`),
-        openFactory: () => calls.push("factory"),
-      },
-    };
-  };
-  const withWork = (
-    value: Spec,
-    controls: Partial<SpecTaskControls> | undefined,
-    options: { view?: PlanRunState; busy?: boolean; run?: typeof controls | false } = {},
-  ) =>
-    renderToStaticMarkup(
-      <PlanRun
-        spec={value}
-        busy={options.busy ?? false}
-        run={options.run === false ? undefined : runControls}
-        view={options.view}
-        work={controls as SpecTaskControls | undefined}
-      />,
-    );
-  const runControls = { ...controls };
-  type Button = ReactElement<{ children?: ReactNode; onClick?(): void; disabled?: boolean }>;
-  /** The buttons of PlanRun, which has no hooks, by their text. */
-  const buttons = (props: Parameters<typeof PlanRun>[0]) => {
-    const tree = PlanRun(props) as Button;
-    const all: Button[] = [];
-    const walk = (node: ReactNode) => {
-      if (Array.isArray(node)) node.forEach(walk);
-      else if (node && typeof node === "object" && "props" in node) {
-        const element = node as Button;
-        if (typeof element.props.children === "string" && "onClick" in element.props)
-          all.push(element);
-        walk(element.props.children);
-      }
-    };
-    walk(tree);
-    return new Map(all.map((button) => [button.props.children as string, button]));
-  };
-
-  it("offers Add To Factory Queue and Run Manually once every step is approved", () => {
-    const view = (value: Spec, controls?: SpecTaskControls) =>
-      renderToStaticMarkup(
-        <SpecView
-          spec={value}
-          busy={false}
-          openLink={async () => false}
-          onApprove={() => undefined}
-          run={runControls}
-          work={controls}
-        />,
-      );
-    const ready = work(task("ready")).controls;
-    const html = view(approved, ready);
-    expect(html).toContain(">Add To Factory Queue</button>");
-    expect(html).toContain(">Run Manually</button>");
-    expect(html.indexOf("Add To Factory Queue")).toBeLessThan(html.indexOf("Run Manually"));
-    expect(html).not.toContain("Run plan");
-    // A draft plan shows Approve, not the two choices.
-    const draft = { ...approved, steps: { ...approved.steps, plan: { status: "draft" as const } } };
-    expect(view(draft, ready)).not.toContain("Add To Factory Queue");
-    expect(view(draft, ready)).not.toContain("Run Manually");
-    // Without a Workflows page or a task behind it, the spec has no way to run.
-    expect(render(approved)).not.toContain("Run Manually");
-    expect(render(approved)).not.toContain("Add To Factory Queue");
-    // With the task alone the Plan tab still says where it stands.
-    const queuedOnly = renderToStaticMarkup(
-      <SpecView
-        spec={approved}
-        busy={false}
-        openLink={async () => false}
-        onApprove={() => undefined}
-        work={work(task("factory-queued")).controls}
-      />,
-    );
-    expect(queuedOnly).toContain("Queued.");
-    expect(queuedOnly).not.toContain("Run Manually");
-  });
-
-  it("says what each choice does, and why it cannot run", () => {
-    const ready = work(task("ready")).controls;
-    const html = withWork(approved, ready);
-    expect(html).toContain("Every step is approved.");
-    expect(html).toContain("Add To Factory Queue lets this project&#x27;s Factory build it");
-    expect(html).toContain("Run Manually opens a workflow");
-    expect(html).not.toContain("disabled");
-    expect(withWork(approved, ready, { busy: true }).match(/disabled=""/g)?.length).toBe(2);
-    const clash = structuredClone(approved);
-    for (const entry of clash.plan?.stages[0]?.tasks ?? []) entry.lane = "Lane A";
-    const blocked = withWork(clash, ready);
-    expect(blocked.match(/disabled=""/g)?.length).toBe(2);
-    expect(blocked).toContain("Lane A");
-    // Without a queue action, Add To Factory Queue stays, disabled, and sends no one to Settings.
-    const { queue: _queue, ...noFactory } = ready;
-    const off = withWork(approved, noFactory);
-    expect(off).not.toContain("Settings → Plugins");
-    expect(off).toMatch(/<button[^>]*disabled=""[^>]*>Add To Factory Queue/);
-    expect(off).not.toContain("Open Factory");
-    // Until the task is read, it cannot be queued but can still run.
-    const unread = withWork(approved, { ...ready, task: undefined });
-    expect(unread).toMatch(/<button[^>]*disabled=""[^>]*>Add To Factory Queue/);
-    expect(unread).toMatch(/<button(?![^>]*disabled)[^>]*>Run Manually/);
-  });
-
-  it("points to the Factory page when this project's Factory is off", () => {
-    const { calls, controls } = work(task("ready", false));
-    const html = withWork(approved, controls);
-    expect(html).toContain("This project&#x27;s Factory is off, so a queued spec waits");
-    expect(html).toContain(">Open Factory</button>");
-    const props = {
-      spec: approved,
-      busy: false,
-      run: runControls,
-      view: undefined,
-      work: controls,
-    };
-    buttons(props).get("Open Factory")?.props.onClick?.();
-    buttons(props).get("Add To Factory Queue")?.props.onClick?.();
-    expect(calls).toEqual(["factory", "queue ready"]);
-    expect(withWork(approved, work(task("ready")).controls)).not.toContain("Open Factory");
-  });
-
-  it("runs Run Manually through the workflow wizard", () => {
-    let started = 0;
-    const run = { ...runControls, start: () => started++ };
-    const props = {
-      spec: approved,
-      busy: false,
-      run,
-      view: undefined,
-      work: work(task("ready")).controls,
-    };
-    buttons(props).get("Run Manually")?.props.onClick?.();
-    expect(started).toBe(1);
-  });
-
-  it("shows where a queued, building or finished spec stands, with Back to Ready", () => {
-    const queued = work(task("factory-queued"));
-    const html = withWork(approved, queued.controls);
-    expect(html).toContain("Queued. The Factory builds the first spec in its queue");
-    expect(html).not.toContain("Add To Factory Queue");
-    // A queued task is not run by hand; it goes back to Ready first.
-    expect(html).not.toContain("Run Manually");
-    expect(html).toContain(">Back to Ready</button>");
-    buttons({
-      spec: approved,
-      busy: false,
-      run: runControls,
-      view: undefined,
-      work: queued.controls,
-    })
-      .get("Back to Ready")
-      ?.props.onClick?.();
-    expect(queued.calls).toEqual(["back factory-queued"]);
-    const waiting = withWork(approved, work(task("factory-queued", false)).controls);
-    expect(waiting).toContain("Queued. This project&#x27;s Factory is off");
-    // Once queued, Open Factory stays, whether or not the project's Factory is on.
-    expect(waiting).toContain(">Open Factory</button>");
-    expect(html).toContain(">Open Factory</button>");
-    expect(withWork(approved, work(task("factory-attention")).controls)).toContain(
-      ">Open Factory</button>",
-    );
-    // Not once the task has left the Factory.
-    expect(withWork(approved, work(task("done")).controls)).not.toContain("Open Factory");
-    expect(withWork(approved, work(task("running")).controls)).not.toContain("Open Factory");
-    expect(withWork(approved, work(task("factory-building")).controls)).toContain(
-      "The Factory is working on it: Building.",
-    );
-    const attention = withWork(approved, work(task("factory-attention")).controls);
-    expect(attention).toContain("Needs attention.");
-    // A task that needs attention or is done can be run by hand again.
-    expect(attention).toMatch(/cds--btn--primary[^>]*>Run Manually/);
-    expect(withWork(approved, work(task("done")).controls)).toContain("Done.");
-    expect(withWork(approved, work(task("done")).controls)).toContain("Run Manually");
-    expect(withWork(approved, work(task("running")).controls)).toContain("Running.");
-    // Back to Ready needs a move action.
-    const { back: _back, ...noTasks } = work(task("done")).controls;
-    expect(withWork(approved, noTasks)).not.toContain("Back to Ready");
-  });
-
-  it("words each status of the spec's task", () => {
-    expect(planStatusNote(undefined, true)).toBe(
-      "Every step is approved. Add To Factory Queue lets this project's Factory build it unattended. Run Manually opens a workflow with the plan's tasks that you review and start.",
-    );
-    expect(planStatusNote(task("ready", false), true)).toContain(
-      "This project's Factory is off, so a queued spec waits until you turn it on.",
-    );
-    expect(planStatusNote(task("ready", false), false)).not.toContain("Factory is off");
-    expect(planStatusNote(task("factory-review"), true)).toBe(
-      "The Factory is working on it: In review.",
-    );
-    expect(planStatusNote(task("factory-deploying"), true)).toBe(
-      "The Factory is working on it: Deploying.",
-    );
-    expect(planStatusNote(task("spec"), true)).toBe("Draft.");
-  });
-
-  it("shows how the saved workflow stands once the task has left Ready", () => {
-    const running = work(task("running")).controls;
-    const ready = { state: "ready" as const, value: planRunView(record("running")) };
-    const html = withWork(linked, running, { view: ready });
-    expect(html).toContain("Running. Workflow: Running.");
-    expect(html).toContain("Open workflow");
-    expect(html).not.toContain("The spec changed");
-    expect(withWork(linked, running, { view: { state: "loading" } })).not.toContain("Workflow:");
-    const failed = withWork(linked, work(task("factory-attention")).controls, {
-      view: { state: "ready", value: planRunView(record("failed")) },
-    });
-    expect(failed).toContain("Workflow: Failed.");
-    expect(failed).toContain("Run Manually");
-    const gone = withWork(linked, running, {
-      view: { state: "failed", error: "This workflow no longer exists" },
-    });
-    expect(gone).toContain("Could not read the workflow. This workflow no longer exists");
-    expect(withWork({ ...linked, revision: 6 }, running, { view: ready })).toContain(
-      "The spec changed after this workflow started",
-    );
-    // While the task is Ready again, the old workflow is not shown.
-    const again = withWork(linked, work(task("ready")).controls, { view: ready });
-    expect(again).not.toContain("Open workflow");
-    expect(again).not.toContain("Workflow:");
-    // With no task read (Tasks plugin off, or still loading), the started workflow still shows.
-    const unknown = withWork(linked, undefined, { view: ready });
-    expect(unknown).toContain("Workflow: Running.");
-    expect(unknown).toContain("Open workflow");
-    // Open workflow opens the saved one.
-    const opened: string[] = [];
-    buttons({
-      spec: linked,
-      busy: false,
-      run: { ...runControls, open: (id: string) => opened.push(id) },
-      view: ready,
-      work: running,
-    })
-      .get("Open workflow")
-      ?.props.onClick?.();
-    expect(opened).toEqual([workflowId]);
   });
 
   it("puts each task's state on its card", () => {
@@ -755,5 +440,36 @@ describe("Specs coverage", () => {
     expect(html).toContain("Approve");
     // A design that covers every active requirement has no warning.
     expect(render(spec)).not.toContain("specs-coverage");
+  });
+});
+
+describe("Spec list", () => {
+  it("lists every spec with its project, state and when it changed, and opens one", () => {
+    const opened: string[] = [];
+    const html = renderToStaticMarkup(
+      <SpecList
+        rows={[
+          {
+            id: spec.id,
+            title: spec.title,
+            project: "app",
+            state: "Design needs approval",
+            updatedAt: spec.updatedAt,
+          },
+        ]}
+        onOpen={(id) => opened.push(id)}
+      />,
+    );
+    for (const header of ["Title", "Project", "State", "Updated"])
+      expect(html).toContain(`>${header}<`);
+    expect(html).toContain('class="specs-list-open">Inbox and desktop alerts</button>');
+    expect(html).toContain(">Design needs approval<");
+    expect(html).not.toContain("New");
+  });
+
+  it("says only that there are no specs", () => {
+    expect(renderToStaticMarkup(<SpecList rows={[]} onOpen={() => undefined} />)).toBe(
+      '<p class="empty" role="status">No specs.</p>',
+    );
   });
 });

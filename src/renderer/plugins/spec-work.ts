@@ -14,12 +14,11 @@ import type { TaskSpecs } from "./tasks/spec-actions.js";
 export type OpenSpec = (project: string, specId: string) => void;
 
 /**
- * What an open spec can do with its status and its project's Factory. Projects, Specs and Factory
- * are always on, so every action is there. `openFactory` shows the Factory page.
+ * What an open spec can do with its status and its project's Factory, and every spec's status for
+ * the list. Projects, Specs and Factory are always on, so every action is there.
  */
 export function specWork(
   client: Pick<ApplicationClient, "pluginCall" | "workflow">,
-  openFactory: () => void,
 ): Required<SpecWork> {
   const factory = factoryApi(client);
   const tasks = projectTasksApi(client);
@@ -27,7 +26,7 @@ export function specWork(
     queue: (request) => factory.queue(request),
     move: (request) => tasks.moveProjectTask(request),
     factory: (request) => factory.get(request),
-    openFactory,
+    statuses: (request) => factory.allTasks(request),
   };
 }
 

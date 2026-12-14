@@ -31,6 +31,8 @@ export function PageTitle({
   primaryAction,
   actionBarItems,
   actionsTrigger,
+  breadcrumb,
+  state,
 }: {
   page: PageTitleId;
   as?: "h1" | "h2";
@@ -43,6 +45,10 @@ export function PageTitle({
   primaryAction?: PrimaryPageAction | undefined;
   actionBarItems?: ReactNode | undefined;
   actionsTrigger?: RefObject<HTMLButtonElement | null> | undefined;
+  /** Where the page sits, above its title, such as a Carbon `Breadcrumb`. */
+  breadcrumb?: ReactNode | undefined;
+  /** What the page shows stands as, in plain words beside its title. */
+  state?: string | undefined;
 }) {
   const navigation = useContext(PageTitleNavigationContext);
   const label =
@@ -82,6 +88,8 @@ export function PageTitle({
         primaryAction={primaryAction}
         actionBarItems={actionBarItems}
         triggerRef={actionsTrigger}
+        breadcrumb={breadcrumb}
+        state={state}
         portal={navigation?.header}
         pending={navigation?.selectionPending}
       />

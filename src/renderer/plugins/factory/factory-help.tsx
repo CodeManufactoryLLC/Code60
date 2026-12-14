@@ -13,9 +13,9 @@ const ALWAYS_HELD_LIST = `${ALWAYS_HELD.slice(0, -1).join(", ")} or ${ALWAYS_HEL
 
 /** The stages of a spec, in order. Every spec follows this sequence. */
 export const FACTORY_STAGES: readonly string[] = [
-  "Write a spec on the Specs page, or choose New spec on the Projects page. The spec starts in Draft.",
+  "Choose New spec on the Factory line or the Projects page. The spec starts in Draft.",
   "Write the spec with the spec assistant and approve each step. When you approve the last step, the spec moves to Ready.",
-  "On the spec's Plan tab, choose Add To Factory Queue, or choose it in the spec's Actions menu on Projects. The spec moves to the end of Queued. If the spec changes later, it moves back to Draft, to be approved and queued again.",
+  "On the spec's page, choose Add to Factory queue, or choose Add To Factory Queue in the spec's Actions menu on Projects. The spec moves to the end of Queued. If the spec changes later, it moves back to Draft, to be approved and queued again.",
   "On its schedule, the Factory builds the first spec in Queued, one spec at a time. The spec waits in Building. The build runs in a worktree, a separate copy of the project's files on this computer.",
   "When the build finishes, the Factory pushes the spec's branch to GitHub with your Git sign-in. It opens a pull request, and the spec moves to In review.",
   `A reviewer agent compares the change with the spec. If the reviewer asks for changes, the Factory posts the review on the pull request, repairs the code and pushes the repair. The reviewer then reads the change again, up to the "Reviews per spec" limit.`,

@@ -634,6 +634,7 @@ describe("one project at a time", () => {
       ],
     } as unknown as Snapshot;
     let shown = true;
+    let focus: { project: string } | undefined;
     let tree: Node[] = [];
     const render = () => {
       tree = elements(
@@ -642,6 +643,7 @@ describe("one project at a time", () => {
             api: client as unknown as ProjectTasksApi,
             snapshot,
             active: shown,
+            focus,
             specs: { open },
             ...(options.factory ? { factory: { api: factoryApi, onOpenWorkflow } } : {}),
             ...(options.github ? { github: github as unknown as ProjectGithubApi } : {}),
@@ -695,6 +697,11 @@ describe("one project at a time", () => {
       tabNames,
       choose,
       selected,
+      /** Another page asks for `project`, as a spec's breadcrumb does. */
+      ask: async (project: string) => {
+        focus = { project };
+        return load();
+      },
       /** Puts another page in front, or the Projects page back in front. */
       show: async (front: boolean) => {
         shown = front;
@@ -740,6 +747,17 @@ describe("one project at a time", () => {
     });
     // The new spec, the one task the save added, opens in its project.
     expect(page.open).toHaveBeenCalledWith({ project: app, specId: theirs.specId });
+  });
+
+  it("shows the project another page asks for, on its Specs tab", async () => {
+    const page = setup({ chats: true });
+    await page.load();
+    await page.choose("Chats");
+    expect(page.selected()).toBe("Chats");
+    await page.ask(app);
+    expect(page.picker().project).toMatchObject({ id: app });
+    expect(page.selected()).toBe("Specs");
+    expect(page.list().tasks).toEqual([mine]);
   });
 
   it("names why a project's tasks could not be read", async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { OrchestrationChat, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
+import type { OrchestrationChat, OrchestrationChatAction } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { AskAssistant } from "./ask-assistant.js";
 import type { AskStore } from "./ask-store.js";
@@ -43,16 +43,6 @@ export function specChatFor(
   return snapshot?.chats.find(matches);
 }
 
-/** The current chat's spec when it is a spec chat of the project: its id, or "new" before it has one. */
-export function currentSpecChat(
-  snapshot: Pick<ShownSnapshot, "chat"> | undefined,
-  projectId: string,
-): string | null {
-  const chat = snapshot?.chat;
-  if (!isSpecChat(chat, projectId)) return null;
-  return chat?.spec?.id ?? "new";
-}
-
 /**
  * A spec chat takes a request while it is current and no turn is in progress, by the composer's
  * own rule (`ready` in chat-page.tsx): a chat whose session ended, for example when the backend
@@ -84,7 +74,6 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   const { api, navigation } = context;
   const snapshot = context.state?.snapshot;
   return {
-    current: (projectId) => currentSpecChat(snapshot, projectId),
     bar: (projectId, specId) => (
       <SpecAssistant
         key={`${projectId}:${specId ?? "new"}`}
@@ -187,11 +176,6 @@ function SpecChatBar({
   if (!chat)
     return (
       <section className="specs-chat-start">
-        <p>
-          {specId
-            ? "This spec has no assistant chat yet. Start one to write and change its steps."
-            : "Start a spec chat, then tell it what you want to build."}
-        </p>
         <AppButton
           variant="primary"
           disabled={navigation.pending}
