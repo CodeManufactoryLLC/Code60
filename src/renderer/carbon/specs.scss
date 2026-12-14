@@ -52,6 +52,40 @@ $chat-width: min(30rem, 45vw);
     margin-block-end: space.$spacing-05;
   }
 
+  .factory-line {
+    display: grid;
+    gap: space.$spacing-07;
+    padding-block-start: space.$spacing-05;
+
+    .cds--dropdown__wrapper {
+      max-inline-size: 16rem;
+    }
+  }
+
+  .factory-line-stage h2 {
+    @include type.type-style("heading-compact-02");
+    margin-block-end: space.$spacing-03;
+  }
+
+  .factory-line-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cds-link-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 2px;
+    }
+  }
+
   .factory-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));

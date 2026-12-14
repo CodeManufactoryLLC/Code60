@@ -157,6 +157,13 @@ test("browser: Factory shows a card for each Factory and creates one with New Fa
     await page.getByRole("button", { name: "Open Factory", exact: true }).click();
 
     const main = page.getByRole("main", { name: "Factory", exact: true });
+    // The page opens on the line of every project's specs; the Factories are a tab away.
+    await expect(main.getByRole("tab", { name: "Line", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(main.getByText("No specs yet.", { exact: true })).toBeVisible();
+    await main.getByRole("tab", { name: "Factories", exact: true }).click();
     await expect(main.getByText("No Factories yet.", { exact: true })).toBeVisible();
 
     // New Factory walks Project, Build, Review and Merge, then turns the Factory on.
