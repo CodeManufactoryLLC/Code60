@@ -697,18 +697,16 @@ describe("Spec view", () => {
             busy: false,
             openLink: async () => true,
             onApprove: () => undefined,
-            primary: "requirements",
-            changes: { status, send: onAskForChanges, open },
+            changes: { status, send: onAskForChanges, open, generate: () => {} },
           }),
         ),
       );
-    // The header approves requirements, so the step does not offer Approve.
-    expect(view().filter((node) => text(node) === "Approve")).toHaveLength(0);
-    const asks = () =>
-      view().filter((node) => text(node) === "Ask for changes" && "onClick" in node.props);
+    // The step offers Edit beside Approve.
+    expect(view().filter((node) => text(node) === "Approve")).toHaveLength(1);
+    const asks = () => view().filter((node) => text(node) === "Edit" && "onClick" in node.props);
     expect(asks()).toHaveLength(1);
     // Back to the intent, which takes changes too.
-    invoke(view().find((node) => text(node) === "Back")?.props.onClick);
+    invoke(view().find((node) => text(node) === "Back" && "onClick" in node.props)?.props.onClick);
     invoke(asks()[0]?.props.onClick);
     const area = view().find((node) => node.props.labelText === "Changes to intent");
     expect(area).toBeDefined();
@@ -720,81 +718,116 @@ describe("Spec view", () => {
     expect(onAskForChanges).toHaveBeenCalledWith("intent", "Name the alerts.");
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
     // Cancel closes the form without sending.
-    invoke(view().find((node) => text(node) === "Ask for changes")?.props.onClick);
+    invoke(view().find((node) => text(node) === "Edit")?.props.onClick);
     invoke(view().find((node) => text(node) === "Cancel")?.props.onClick);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
     expect(onAskForChanges).toHaveBeenCalledTimes(1);
     // A busy assistant cannot take changes yet.
     status = "busy";
-    expect(view().find((node) => text(node) === "Ask for changes")?.props.disabled).toBe(true);
-    // With no assistant yet, Ask for changes opens one rather than the form.
+    expect(view().find((node) => text(node) === "Edit")?.props.disabled).toBe(true);
+    // With no assistant yet, Edit opens one rather than the form.
     status = "none";
-    invoke(view().find((node) => text(node) === "Ask for changes")?.props.onClick);
+    invoke(view().find((node) => text(node) === "Edit")?.props.onClick);
     expect(open).toHaveBeenCalledTimes(1);
     expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
   });
 });
 
 describe("Spec form", () => {
-  const form = (value: Spec) => {
+  const form = (initial: Spec, props: Partial<Parameters<typeof SpecView>[0]> = {}) => {
+    let value = initial;
+    const onApprove = vi.fn();
     const view = () =>
       elements(
         harness().render(() =>
-          SpecView({ spec: value, busy: false, openLink: async () => true, onApprove: () => {} }),
+          SpecView({ spec: value, busy: false, openLink: async () => true, onApprove, ...props }),
         ),
       );
     const progress = () => view().find((node) => node.type === ProgressIndicator)?.props;
-    const nav = (label: string) =>
+    const button = (label: string) =>
       view().find((node) => text(node) === label && "onClick" in node.props);
     const heading = () => text(view().find((node) => node.type === "h2"));
-    return { view, progress, nav, heading };
+    const change = (next: Spec) => {
+      value = next;
+    };
+    return { view, progress, button, heading, change, onApprove };
   };
 
   it("opens on the step to finish, goes back to any step and forward only to that step", () => {
     const shown = form(first);
-    // Intent is approved, so the form opens on Requirements.
+    // Intent is approved, so the form opens on Requirements, written and waiting for approval.
     expect(shown.heading()).toBe("Requirements");
     expect(shown.progress()?.currentIndex).toBe(1);
-    expect(shown.nav("Next")?.props.disabled).toBe(true);
+    expect(shown.button("Approve")).toBeDefined();
+    expect(shown.button("Next")).toBeUndefined();
     // Design and Plan wait for Requirements: the indicator ignores them.
     invoke(shown.progress()?.onChange, 3);
     expect(shown.heading()).toBe("Requirements");
-    invoke(shown.nav("Back")?.props.onClick);
+    invoke(shown.button("Back")?.props.onClick);
     expect(shown.heading()).toBe("Intent");
-    expect(shown.nav("Back")?.props.disabled).toBe(true);
-    invoke(shown.nav("Next")?.props.onClick);
+    expect(shown.button("Back")?.props.disabled).toBe(true);
+    // An approved step offers Next in place of Approve, and no state text.
+    expect(shown.button("Approve")).toBeUndefined();
+    expect(shown.view().some((node) => text(node) === "Approved")).toBe(false);
+    invoke(shown.button("Next")?.props.onClick);
     expect(shown.heading()).toBe("Requirements");
     invoke(shown.progress()?.onChange, 0);
     expect(shown.heading()).toBe("Intent");
   });
 
-  it("goes anywhere once every step is approved, with no Next on the plan", () => {
-    const shown = form(runnable);
-    expect(shown.heading()).toBe("Plan");
-    expect(shown.nav("Next")).toBeUndefined();
-    invoke(shown.progress()?.onChange, 1);
-    expect(shown.heading()).toBe("Requirements");
-    invoke(shown.nav("Next")?.props.onClick);
-    expect(shown.heading()).toBe("Design");
-  });
-
-  it("shows the step to finish again once the spec changes", () => {
-    let value = first;
-    const view = () =>
-      elements(
-        harness().render(() =>
-          SpecView({ spec: value, busy: false, openLink: async () => true, onApprove: () => {} }),
-        ),
-      );
-    invoke(view().find((node) => text(node) === "Back")?.props.onClick);
-    expect(text(view().find((node) => node.type === "h2"))).toBe("Intent");
-    // Requirements approved: the form moves on to Design.
-    value = {
+  it("approves in place: Approve turns into Next, which moves on", () => {
+    const shown = form(first);
+    invoke(shown.button("Approve")?.props.onClick);
+    expect(shown.onApprove).toHaveBeenCalledWith("requirements");
+    shown.change({
       ...first,
       revision: first.revision + 1,
       steps: { ...first.steps, requirements: { status: "approved", approvedAt: at } },
+    });
+    // The form stays on Requirements until the person goes on.
+    expect(shown.heading()).toBe("Requirements");
+    expect(shown.button("Approve")).toBeUndefined();
+    invoke(shown.button("Next")?.props.onClick);
+    expect(shown.heading()).toBe("Design");
+  });
+
+  it("goes anywhere once every step is approved, with no Next on the plan", () => {
+    const shown = form(runnable);
+    expect(shown.heading()).toBe("Plan");
+    expect(shown.button("Next")).toBeUndefined();
+    invoke(shown.progress()?.onChange, 1);
+    expect(shown.heading()).toBe("Requirements");
+    invoke(shown.button("Next")?.props.onClick);
+    expect(shown.heading()).toBe("Design");
+  });
+
+  it("offers Generate in place of an unwritten step, through the spec's assistant", () => {
+    const written: Spec = {
+      ...first,
+      steps: { ...first.steps, requirements: { status: "approved", approvedAt: at } },
     };
-    expect(text(view().find((node) => node.type === "h2"))).toBe("Design");
+    // With no assistant, Generate says why it is off.
+    const alone = form(written);
+    expect(alone.heading()).toBe("Design");
+    expect(alone.view().some((node) => text(node) === "Not written yet.")).toBe(false);
+    expect(alone.button("Generate")?.props).toMatchObject({
+      disabled: true,
+      title: "Open the project to generate",
+    });
+    harness().unmount();
+    const generate = vi.fn();
+    let status: "none" | "ready" | "busy" = "ready";
+    const shown = form(written, {
+      get changes() {
+        return { status, send: () => {}, open: () => {}, generate };
+      },
+    });
+    expect(shown.button("Generate")?.props.disabled).toBe(false);
+    invoke(shown.button("Generate")?.props.onClick);
+    expect(generate).toHaveBeenCalledWith("design");
+    // While the assistant works, Generate waits.
+    status = "busy";
+    expect(shown.button("Generate")?.props.disabled).toBe(true);
   });
 });
 
@@ -880,6 +913,39 @@ describe("Specs page with the spec assistant", () => {
     expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
   });
 
+  it("generates a step through the spec's chat, starting it first when there is none", async () => {
+    const chat = chatPort();
+    const page = setup({ chat });
+    await openFromList(page);
+    const changes = () => page.find(SpecView)?.changes as Parameters<typeof SpecView>[0]["changes"];
+    invoke(changes()?.generate, "requirements");
+    await settle();
+    expect(chat.send).toHaveBeenLastCalledWith(
+      projectId,
+      first.id,
+      renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
+    );
+    // No chat yet: Generate starts one, waits, and asks once it is ready.
+    chat.send.mockClear();
+    chat.state.status = "none";
+    await page.load();
+    invoke(changes()?.generate, "requirements");
+    await settle();
+    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
+    expect(chat.send).not.toHaveBeenCalled();
+    page.render();
+    expect(changes()?.status).toBe("busy");
+    chat.state.status = "ready";
+    page.render();
+    await settle();
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    expect(chat.send).toHaveBeenCalledWith(
+      projectId,
+      first.id,
+      renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
+    );
+  });
+
   it("opens the assistant from the menu while a step waits for approval", async () => {
     const chat = chatPort();
     const page = setup({ chat });
@@ -891,11 +957,10 @@ describe("Specs page with the spec assistant", () => {
     expect(chat.send).not.toHaveBeenCalled();
   });
 
-  it("leaves the next step's Approve to the header, and asks for changes to a written step", async () => {
+  it("asks for changes to a written step", async () => {
     const chat = chatPort();
     const page = setup({ chat });
     await openFromList(page);
-    expect(page.find(SpecView)?.primary).toBe("requirements");
     const changes = () => page.find(SpecView)?.changes as Parameters<typeof SpecView>[0]["changes"];
     invoke(changes()?.send, "intent", "Name the alerts.");
     await settle();
@@ -908,7 +973,7 @@ describe("Specs page with the spec assistant", () => {
       ),
     );
     expect(changes()?.status).toBe("ready");
-    // With no chat yet, Ask for changes opens one.
+    // With no chat yet, Edit opens one.
     chat.state.status = "none";
     await page.load();
     invoke(changes()?.open);

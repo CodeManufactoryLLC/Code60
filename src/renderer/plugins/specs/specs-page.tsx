@@ -2,6 +2,7 @@ import {
   Breadcrumb,
   BreadcrumbItem,
   Button,
+  ButtonSet,
   Link,
   OverflowMenu,
   OverflowMenuItem,
@@ -20,6 +21,7 @@ import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
   type AllSpecs,
+  canApproveSpecStep,
   currentSpecStep,
   type Factory,
   type FactoryIdentity,
@@ -71,7 +73,6 @@ import {
 import {
   type SpecAction,
   type SpecListRow,
-  sectionState,
   specActions,
   specListRows,
   specState,
@@ -278,6 +279,24 @@ export function SpecsPage({
   const [busy, setBusy] = useState(false);
   // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
   const chatProject = chat ? loadedProjectId(loadedProjects(snapshot), project?.id) : undefined;
+  // A step Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
+  const [pendingWrite, setPendingWrite] = useState<{ specId: string; step: SpecStep }>();
+  const pendingStatus =
+    pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
+  useEffect(() => {
+    if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
+    const { specId, step } = pendingWrite;
+    setPendingWrite(undefined);
+    const title = all.find((entry) => entry.id === specId)?.title ?? "";
+    void act("Could not send the request to the chat.", () =>
+      chat.send(
+        chatProject,
+        specId,
+        renderSpecWriteStep({ specId, title, step: SPEC_STEP_LABELS[step].toLowerCase() }),
+      ),
+    );
+  }, [pendingWrite, pendingStatus]);
 
   // The open spec's work: its status, its Factory item, the tabs it shows and the build it follows.
   const spec = detail.state === "ready" && detail.value.id === selected?.id ? detail.value : null;
@@ -384,6 +403,30 @@ export function SpecsPage({
         ),
       );
     } else void act("Could not open the assistant.", () => chat.start(chatProject, spec.id));
+  };
+  /**
+   * Asks the spec's assistant to write one step from the spec so far. With no chat yet, it starts
+   * one and asks once that chat is ready.
+   */
+  const generate = (step: SpecStep) => {
+    if (!chat || !chatProject || !spec) return;
+    if (chatStatus === "ready")
+      void act("Could not send the request to the chat.", () =>
+        chat.send(
+          chatProject,
+          spec.id,
+          renderSpecWriteStep({
+            specId: spec.id,
+            title: spec.title,
+            step: SPEC_STEP_LABELS[step].toLowerCase(),
+          }),
+        ),
+      );
+    else if (chatStatus === "none")
+      void act("Could not open the assistant.", async () => {
+        await chat.start(chatProject, spec.id);
+        setPendingWrite({ specId: spec.id, step });
+      });
   };
   /** Asks the spec's assistant to change one written step, as the person describes. */
   const askForChanges = (step: SpecStep, text: string) =>
@@ -587,12 +630,12 @@ export function SpecsPage({
                     openLink={api.openWebLink}
                     readRun={workflows ? api.readWorkflow : undefined}
                     onApprove={approve}
-                    primary={primary === "approve" ? next : undefined}
                     changes={
                       chat && chatProject
                         ? {
-                            status: chatStatus,
+                            status: pendingWrite ? "busy" : chatStatus,
                             send: askForChanges,
+                            generate,
                             open: () =>
                               void act("Could not open the assistant.", () =>
                                 chat.start(chatProject, spec.id),
@@ -686,7 +729,6 @@ export function SpecView({
   openLink,
   onApprove,
   readRun,
-  primary,
   changes: assistant,
 }: {
   spec: Spec;
@@ -697,34 +739,34 @@ export function SpecView({
   onApprove(step: SpecStep): void;
   /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
   readRun?: SpecsApi["readWorkflow"] | undefined;
-  /** The step the header's primary action approves, so its section does not offer it twice. */
-  primary?: SpecStep | undefined;
   /**
-   * The spec's assistant, which takes a person's changes to a written step. With no chat yet,
-   * Ask for changes opens one in the Ask drawer, where the person says what to change.
+   * The spec's assistant, which writes a step on Generate and takes a person's changes to a
+   * written step on Edit. With no chat yet, Edit opens one in the Ask drawer, where the person says
+   * what to change; Generate starts one and asks it.
    */
   changes?:
     | {
         status: "none" | "ready" | "busy";
         send(step: SpecStep, text: string): void;
         open(): void;
+        generate(step: SpecStep): void;
       }
     | undefined;
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
-  // The step a person chose holds until the spec changes; then the form shows the step to finish.
-  const [choice, setChoice] = useState<{ step: SpecStep; revision: number }>();
+  // The step a person chose or approved stays shown; until they choose, the form shows the step
+  // to finish.
+  const [choice, setChoice] = useState<SpecStep>();
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
   const approved = SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
   const problem = approved ? specPlanRunProblems(spec)[0] : undefined;
   const reach = specStepReach(spec.steps);
-  const chosen = choice?.revision === spec.revision ? choice.step : undefined;
-  const shownIndex = Math.min(SPEC_STEPS.indexOf(chosen ?? SPEC_STEPS[reach] ?? "plan"), reach);
+  const shownIndex = Math.min(SPEC_STEPS.indexOf(choice ?? SPEC_STEPS[reach] ?? "plan"), reach);
   const show = (index: number) => {
     const step = SPEC_STEPS[index];
     if (!step || index > reach) return;
     setChanges(null);
-    setChoice({ step, revision: spec.revision });
+    setChoice(step);
   };
   return (
     <article className="spec-document">
@@ -761,35 +803,70 @@ export function SpecView({
       </ProgressIndicator>
       {SPEC_STEPS.filter((_, index) => index === shownIndex).map((step) => {
         const label = SPEC_STEP_LABELS[step];
-        const state = sectionState(spec.steps, step, primary);
-        const written = spec.steps[step].status !== "empty";
+        const stepState = spec.steps[step];
+        const written = stepState.status !== "empty";
+        const index = SPEC_STEPS.indexOf(step);
         const warnings = written
           ? [...coverageWarnings(spec, step), ...(step === "plan" && problem ? [problem] : [])]
           : [];
+        const assistantBusy = !assistant || assistant.status === "busy";
         return (
           <section key={step} className="spec-section" aria-labelledby={`spec-section-${step}`}>
             <div className="spec-section-head">
               <h2 id={`spec-section-${step}`}>{label}</h2>
-              {state.text && <p className="spec-section-state">{state.text}</p>}
-              {state.approve && (
-                <Button kind="tertiary" size="md" disabled={busy} onClick={() => onApprove(step)}>
-                  Approve
+              {stepState.outdated && <p className="spec-section-state">Outdated</p>}
+              {!written && (
+                <Button
+                  kind="primary"
+                  size="md"
+                  disabled={busy || assistantBusy}
+                  // Disabled, the hover text says why.
+                  title={!assistant ? "Open the project to generate" : undefined}
+                  onClick={() => assistant?.generate(step)}
+                >
+                  Generate
                 </Button>
               )}
-              {written && assistant && changes?.step !== step && (
-                <Button
-                  kind="ghost"
-                  size="md"
-                  disabled={busy || assistant.status === "busy"}
-                  onClick={() =>
-                    assistant.status === "none" ? assistant.open() : setChanges({ step, text: "" })
-                  }
-                >
-                  Ask for changes
-                </Button>
+              {written && changes?.step !== step && (
+                <ButtonSet className="spec-section-actions">
+                  {assistant && (
+                    <Button
+                      kind="secondary"
+                      size="md"
+                      disabled={busy || assistant.status === "busy"}
+                      onClick={() =>
+                        assistant.status === "none"
+                          ? assistant.open()
+                          : setChanges({ step, text: "" })
+                      }
+                    >
+                      Edit
+                    </Button>
+                  )}
+                  {canApproveSpecStep(spec.steps, step) ? (
+                    <Button
+                      kind="primary"
+                      size="md"
+                      disabled={busy}
+                      onClick={() => {
+                        // The form stays on the step, whose Approve turns into Next.
+                        setChoice(step);
+                        onApprove(step);
+                      }}
+                    >
+                      Approve
+                    </Button>
+                  ) : (
+                    stepState.status === "approved" &&
+                    index < SPEC_STEPS.length - 1 && (
+                      <Button kind="primary" size="md" onClick={() => show(index + 1)}>
+                        Next
+                      </Button>
+                    )
+                  )}
+                </ButtonSet>
               )}
             </div>
-            {!written && <p>Not written yet.</p>}
             {changes?.step === step && assistant && (
               <div className="spec-section-changes">
                 <Textarea
@@ -844,16 +921,6 @@ export function SpecView({
         >
           Back
         </Button>
-        {shownIndex < SPEC_STEPS.length - 1 && (
-          <Button
-            kind="secondary"
-            size="md"
-            disabled={shownIndex + 1 > reach}
-            onClick={() => show(shownIndex + 1)}
-          >
-            Next
-          </Button>
-        )}
       </div>
     </article>
   );

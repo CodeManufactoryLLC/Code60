@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ProjectSpecSummary, SpecSteps } from "../../../bridge/index.js";
 import {
   type SpecActionInput,
-  sectionState,
   specActions,
   specListRows,
   specState,
@@ -46,40 +45,6 @@ describe("specState", () => {
     expect(specState(approved, "factory-attention")).toBe("Needs attention");
     expect(specState(approved, "running")).toBe("Running");
     expect(specState(approved, "done")).toBe("Done");
-  });
-});
-
-describe("sectionState", () => {
-  it("offers Approve on the next written step, and says how the others stand", () => {
-    const shown = steps("approved", "draft", "draft");
-    expect(sectionState(shown, "intent")).toEqual({ text: "Approved", approve: false });
-    expect(sectionState(shown, "requirements")).toEqual({ text: undefined, approve: true });
-    expect(sectionState(shown, "design")).toEqual({ text: "Not approved", approve: false });
-    // An unwritten step's body says so; its heading row stays empty.
-    expect(sectionState(shown, "plan")).toEqual({ text: undefined, approve: false });
-  });
-
-  it("marks a step an earlier change left out of date", () => {
-    const stale: SpecSteps = {
-      ...steps("approved", "draft", "draft"),
-      design: { status: "draft", outdated: true },
-    };
-    expect(sectionState(stale, "design")).toEqual({ text: "Outdated", approve: false });
-    const next: SpecSteps = { ...stale, requirements: { status: "draft", outdated: true } };
-    expect(sectionState(next, "requirements")).toEqual({ text: "Outdated", approve: true });
-  });
-
-  it("leaves the step the header approves to the header", () => {
-    const shown = steps("approved", "draft", "draft");
-    expect(sectionState(shown, "requirements", "requirements")).toEqual({
-      text: undefined,
-      approve: false,
-    });
-    // Another step is unaffected.
-    expect(sectionState(shown, "intent", "requirements")).toEqual({
-      text: "Approved",
-      approve: false,
-    });
   });
 });
 

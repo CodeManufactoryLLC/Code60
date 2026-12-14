@@ -30,34 +30,6 @@ export function specState(steps: SpecSteps, status: Status | undefined): string 
   return steps[next].status === "empty" ? `${label} not written` : `${label} needs approval`;
 }
 
-/** How one section of the spec document stands, on its heading row. */
-export interface SectionState {
-  /**
-   * The state in words; absent for a section the person can approve now, and for an unwritten one,
-   * whose body says "Not written yet." instead.
-   */
-  text: string | undefined;
-  /** The section is the next step, written and waiting for the person's approval. */
-  approve: boolean;
-}
-
-export function sectionState(
-  steps: SpecSteps,
-  step: SpecStep,
-  /** The step the header's primary action approves; its section says so instead of repeating it. */
-  primary?: SpecStep,
-): SectionState {
-  const state = steps[step];
-  const approve = canApproveSpecStep(steps, step);
-  // The header already names this step and offers Approve; the section repeats neither.
-  if (approve && step === primary) return { text: undefined, approve: false };
-  if (state.outdated) return { text: "Outdated", approve };
-  if (approve) return { text: undefined, approve };
-  if (state.status === "approved") return { text: "Approved", approve };
-  if (state.status === "empty") return { text: undefined, approve };
-  return { text: "Not approved", approve };
-}
-
 /** What a person can do with an open spec from its header. */
 export type SpecAction =
   | "write"

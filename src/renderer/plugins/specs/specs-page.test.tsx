@@ -153,11 +153,13 @@ describe("Spec view", () => {
     expect(html).not.toContain("specs-intent");
     expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
     expect(html).toContain(">Back</button>");
-    expect(html).toContain(">Next</button>");
-    // An unwritten step only says so.
+    // Approve sits in a button set; Next replaces it once the step is approved.
+    expect(html).toContain('<div class="spec-section-actions cds--btn-set">');
+    expect(html).not.toContain(">Next</button>");
+    // An unwritten step offers Generate instead of saying so.
     const fresh = render({ ...spec, steps: steps("approved", "approved", "approved") });
-    expect(sections(fresh)).toEqual(["Plan:"]);
-    expect(fresh).toContain("<p>Not written yet.</p>");
+    expect(sections(fresh)).toEqual(["Plan:Generate"]);
+    expect(fresh).not.toContain("Not written yet");
     // No tabs, no menus, and no sentence about earlier steps.
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain("More actions");
@@ -242,7 +244,8 @@ describe("Spec view", () => {
     });
     const plan = html.slice(html.indexOf('id="spec-section-plan"'));
     expect(plan).toContain("T1 and T2 are both in Lane A");
-    expect(sections(html).at(-1)).toBe("Plan:Approved");
+    // An approved step says nothing more: the indicator marks it, and the plan has no Next.
+    expect(sections(html).at(-1)).toBe("Plan:");
   });
 
   it("lists requirements with no visible header row", () => {

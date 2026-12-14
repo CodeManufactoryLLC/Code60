@@ -786,6 +786,16 @@
     }
   }
 
+  // Edit and Approve (or Next) as one Carbon button set at the end of the heading row.
+  .spec-section-actions {
+    flex: 0 0 auto;
+    inline-size: auto;
+
+    .cds--btn {
+      min-inline-size: 8rem;
+    }
+  }
+
   .spec-section-state {
     @include type.type-style('body-01');
     margin: 0;
