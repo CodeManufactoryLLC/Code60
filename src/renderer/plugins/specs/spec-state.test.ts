@@ -68,6 +68,19 @@ describe("sectionState", () => {
     const next: SpecSteps = { ...stale, requirements: { status: "draft", outdated: true } };
     expect(sectionState(next, "requirements")).toEqual({ text: "Outdated", approve: true });
   });
+
+  it("leaves the step the header approves to the header", () => {
+    const shown = steps("approved", "draft", "draft");
+    expect(sectionState(shown, "requirements", "requirements")).toEqual({
+      text: undefined,
+      approve: false,
+    });
+    // Another step is unaffected.
+    expect(sectionState(shown, "intent", "requirements")).toEqual({
+      text: "Approved",
+      approve: false,
+    });
+  });
 });
 
 describe("specActions", () => {

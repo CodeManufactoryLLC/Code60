@@ -779,6 +779,19 @@
     color: var(--cds-text-primary);
   }
 
+  // The changes a person asks for, under the section's heading, with its own Cancel and Send.
+  .spec-section-changes {
+    display: grid;
+    gap: space.$spacing-04;
+    max-width: 48rem;
+  }
+
+  .spec-section-changes-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: space.$spacing-03;
+  }
+
   .spec-pull-request,
   .spec-activity,
   .spec-build {

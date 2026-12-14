@@ -41,9 +41,16 @@ export interface SectionState {
   approve: boolean;
 }
 
-export function sectionState(steps: SpecSteps, step: SpecStep): SectionState {
+export function sectionState(
+  steps: SpecSteps,
+  step: SpecStep,
+  /** The step the header's primary action approves; its section says so instead of repeating it. */
+  primary?: SpecStep,
+): SectionState {
   const state = steps[step];
   const approve = canApproveSpecStep(steps, step);
+  // The header already names this step and offers Approve; the section repeats neither.
+  if (approve && step === primary) return { text: undefined, approve: false };
   if (state.outdated) return { text: "Outdated", approve };
   if (approve) return { text: undefined, approve };
   if (state.status === "approved") return { text: "Approved", approve };

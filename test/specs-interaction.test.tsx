@@ -4,6 +4,7 @@ import {
   type AllSpecs,
   FACTORY_DEFAULT_SETTINGS,
   renderSpecResync,
+  renderSpecReviseStep,
   renderSpecWriteStep,
   type Spec,
   type SpecTask,
@@ -683,6 +684,44 @@ describe("Spec view", () => {
     invoke(approve[0]?.props.onClick);
     expect(onApprove).toHaveBeenCalledWith("requirements");
   });
+
+  it("collects a written step's changes and sends them", () => {
+    const onAskForChanges = vi.fn();
+    const view = () =>
+      elements(
+        harness().render(() =>
+          SpecView({
+            spec: first,
+            busy: false,
+            openLink: async () => true,
+            onApprove: () => undefined,
+            primary: "requirements",
+            onAskForChanges,
+          }),
+        ),
+      );
+    // The header approves requirements, so no section offers Approve.
+    expect(view().filter((node) => text(node) === "Approve")).toHaveLength(0);
+    const asks = view().filter(
+      (node) => text(node) === "Ask for changes" && "onClick" in node.props,
+    );
+    expect(asks).toHaveLength(2);
+    invoke(asks[0]?.props.onClick);
+    const area = view().find((node) => node.props.labelText === "Changes to intent");
+    expect(area).toBeDefined();
+    const send = () => view().find((node) => text(node) === "Send to assistant");
+    expect(send()?.props.disabled).toBe(true);
+    invoke(area?.props.onChange, { target: { value: "Name the alerts." } });
+    expect(send()?.props.disabled).toBe(false);
+    invoke(send()?.props.onClick);
+    expect(onAskForChanges).toHaveBeenCalledWith("intent", "Name the alerts.");
+    expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
+    // Cancel closes the form without sending.
+    invoke(view().find((node) => text(node) === "Ask for changes")?.props.onClick);
+    invoke(view().find((node) => text(node) === "Cancel")?.props.onClick);
+    expect(view().find((node) => node.props.labelText === "Changes to intent")).toBeUndefined();
+    expect(onAskForChanges).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Specs api", () => {
@@ -776,6 +815,27 @@ describe("Specs page with the spec assistant", () => {
     await settle();
     expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
     expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it("leaves the next step's Approve to the header, and asks for changes to a written step", async () => {
+    const chat = chatPort();
+    const page = setup({ chat });
+    await openFromList(page);
+    expect(page.find(SpecView)?.primary).toBe("requirements");
+    invoke(page.find(SpecView)?.onAskForChanges, "intent", "Name the alerts.");
+    await settle();
+    expect(chat.send).toHaveBeenCalledWith(
+      projectId,
+      first.id,
+      renderSpecReviseStep(
+        { specId: first.id, title: first.title, step: "intent" },
+        "Name the alerts.",
+      ),
+    );
+    // A busy chat cannot take changes.
+    chat.state.status = "busy";
+    await page.load();
+    expect(page.find(SpecView)?.onAskForChanges).toBeUndefined();
   });
 
   it("resyncs every out-of-date step through the spec's chat", async () => {

@@ -22,6 +22,7 @@ export {
   parseSpecToolArgs,
   renderSpecAssistant,
   renderSpecResync,
+  renderSpecReviseStep,
   renderSpecWriteStep,
   SPEC_LANES,
   SPEC_LIMITS,

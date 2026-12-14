@@ -28,6 +28,7 @@ import {
   type QueueFactoryTask,
   recentProjects,
   renderSpecResync,
+  renderSpecReviseStep,
   renderSpecWriteStep,
   type Snapshot,
   SPEC_STEP_LABELS,
@@ -48,6 +49,7 @@ import {
   formatDateTime,
   Icon,
   PageTitle,
+  Textarea,
 } from "../../kit.js";
 import {
   loadedProjectId,
@@ -381,6 +383,19 @@ export function SpecsPage({
       );
     } else void act("Could not open the assistant.", () => chat.start(chatProject, spec.id));
   };
+  /** Asks the spec's assistant to change one written step, as the person describes. */
+  const askForChanges = (step: SpecStep, text: string) =>
+    void act("Could not send the request to the chat.", async () => {
+      if (!chat || !chatProject || !spec) return;
+      await chat.send(
+        chatProject,
+        spec.id,
+        renderSpecReviseStep(
+          { specId: spec.id, title: spec.title, step: SPEC_STEP_LABELS[step].toLowerCase() },
+          text,
+        ),
+      );
+    });
   /** What each header action does, and whether it can now. */
   const perform: Record<
     SpecAction,
@@ -570,6 +585,12 @@ export function SpecsPage({
                     openLink={api.openWebLink}
                     readRun={workflows ? api.readWorkflow : undefined}
                     onApprove={approve}
+                    primary={primary === "approve" ? next : undefined}
+                    onAskForChanges={
+                      chat && chatProject && chatStatus === "ready"
+                        ? (step, text) => askForChanges(step, text)
+                        : undefined
+                    }
                   />
                 ),
               }}
@@ -654,6 +675,8 @@ export function SpecView({
   openLink,
   onApprove,
   readRun,
+  primary,
+  onAskForChanges,
 }: {
   spec: Spec;
   busy: boolean;
@@ -663,7 +686,12 @@ export function SpecView({
   onApprove(step: SpecStep): void;
   /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
   readRun?: SpecsApi["readWorkflow"] | undefined;
+  /** The step the header's primary action approves, so its section does not offer it twice. */
+  primary?: SpecStep | undefined;
+  /** Sends a person's requested changes to one written step to the spec's assistant. */
+  onAskForChanges?: ((step: SpecStep, text: string) => void) | undefined;
 }) {
+  const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
   const approved = SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
   const problem = approved ? specPlanRunProblems(spec)[0] : undefined;
@@ -671,7 +699,7 @@ export function SpecView({
     <article className="spec-document">
       {SPEC_STEPS.map((step) => {
         const label = SPEC_STEP_LABELS[step];
-        const state = sectionState(spec.steps, step);
+        const state = sectionState(spec.steps, step, primary);
         const written = spec.steps[step].status !== "empty";
         const warnings = written
           ? [...coverageWarnings(spec, step), ...(step === "plan" && problem ? [problem] : [])]
@@ -686,8 +714,44 @@ export function SpecView({
                   Approve
                 </Button>
               )}
+              {written && onAskForChanges && changes?.step !== step && (
+                <Button
+                  kind="ghost"
+                  size="md"
+                  disabled={busy}
+                  onClick={() => setChanges({ step, text: "" })}
+                >
+                  Ask for changes
+                </Button>
+              )}
             </div>
             {!written && <p>Not written yet.</p>}
+            {changes?.step === step && onAskForChanges && (
+              <div className="spec-section-changes">
+                <Textarea
+                  labelText={`Changes to ${label.toLowerCase()}`}
+                  rows={3}
+                  value={changes.text}
+                  onChange={(event) => setChanges({ step, text: event.target.value })}
+                />
+                <div className="spec-section-changes-actions">
+                  <Button kind="secondary" size="md" onClick={() => setChanges(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    kind="primary"
+                    size="md"
+                    disabled={busy || !changes.text.trim()}
+                    onClick={() => {
+                      onAskForChanges(step, changes.text);
+                      setChanges(null);
+                    }}
+                  >
+                    Send to assistant
+                  </Button>
+                </div>
+              </div>
+            )}
             {warnings.length > 0 && (
               <div className="specs-coverage" role="status">
                 {warnings.map((warning) => (
