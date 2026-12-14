@@ -60,6 +60,11 @@ describe("alert contracts", () => {
       alertTargetSchema.safeParse({ kind: "workflow", id: validId }, { jitless: true }).success,
     ).toBe(true);
     expect(alertTargetSchema.safeParse({ kind: "relay" }, { jitless: true }).success).toBe(true);
+    const spec = { kind: "spec", projectId: validId, specId: validId };
+    expect(alertTargetSchema.safeParse(spec, { jitless: true }).success).toBe(true);
+    expect(
+      alertTargetSchema.safeParse({ ...spec, specId: "not-a-spec" }, { jitless: true }).success,
+    ).toBe(false);
 
     expect(
       alertTargetSchema.safeParse({ kind: "page", id: "nonexistent" }, { jitless: true }).success,
@@ -99,6 +104,17 @@ describe("alert contracts", () => {
         { jitless: true },
       ).success,
     ).toBe(true);
+    // Format 1 files, written before the spec target, still load; unknown formats do not.
+    for (const [format, loads] of [
+      [1, true],
+      [3, false],
+    ] as const)
+      expect(
+        alertStateFileSchema.safeParse(
+          { format, dismissedKeys: [], alerts: [record] },
+          { jitless: true },
+        ).success,
+      ).toBe(loads);
     expect(
       alertRecordSchema.safeParse({ ...record, source: "Bad Source!" }, { jitless: true }).success,
     ).toBe(false);

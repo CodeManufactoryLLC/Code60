@@ -54,6 +54,8 @@ export interface AppPagesProps {
   openReview(id: string): void;
   openRelay(): Promise<void>;
   requestedWorkflow: import("./workflow-template-form.js").WorkflowPageRequest | null;
+  /** The spec an alert asked the Specs page to show; a new object for each request. */
+  requestedSpec?: { project: string; specId: string } | undefined;
   onOpenWorkflow(workflowId: string): void;
   /** Opens the workflow wizard with tasks written elsewhere; `created` hears what was started. */
   onDraftWorkflow(

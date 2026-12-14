@@ -1,12 +1,19 @@
-import { IconButton, Tag, Tile } from "@carbon/react";
+import { IconButton, Tab, TabList, TabPanel, TabPanels, Tabs, Tag, Tile } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
-import type { AllFactories, FactorySettings, Snapshot } from "../../../bridge/index.js";
+import type {
+  AllFactories,
+  AllProjectTasks,
+  FactorySettings,
+  Snapshot,
+} from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS, loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice, errorMessage, Icon, PageTitle } from "../../kit.js";
 import { pluginProjectIdentity, pluginProjects } from "../projects.js";
 import type { FactoryApi } from "./factory-api.js";
 import { FactoryDetail, type FactoryDetailTab, type FactoryTasksRead } from "./factory-detail.js";
 import { FactoryHelp } from "./factory-help.js";
+import { factoryLine, type LineFilter } from "./factory-line.js";
+import { FactoryLine, type LineRead } from "./factory-line-view.js";
 import { type FactoryCard, factoryCandidates, factoryCards } from "./factory-model.js";
 import type { FactoryRead } from "./factory-settings.js";
 import { FactoryWizard } from "./factory-wizard.js";
@@ -93,10 +100,19 @@ interface Detail {
   error?: string;
 }
 
+type TasksOverview =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: AllProjectTasks };
+
+/** The page's two views: the line of every project's specs, and the Factories themselves. */
+const FACTORY_VIEWS = ["line", "factories"] as const;
+type FactoryView = (typeof FACTORY_VIEWS)[number];
+
 /**
- * Factory: a card for every project's Factory, New Factory to set one up for another
- * project, and Help last. A card opens that Factory's detail page; its gear opens the page's
- * Settings tab.
+ * Factory: the line, every project's specs grouped by stage, then Factories, a card for every
+ * project's Factory, New Factory to set one up for another project, and Help last. A card opens
+ * that Factory's detail page; its gear opens the page's Settings tab.
  */
 export function FactoryPage({
   api,
@@ -118,6 +134,9 @@ export function FactoryPage({
   active?: boolean;
 }) {
   const [overview, setOverview] = useState<Overview>({ state: "loading" });
+  const [view, setView] = useState<FactoryView>("line");
+  const [lineFilter, setLineFilter] = useState<LineFilter>("all");
+  const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const [dialog, setDialog] = useState<Dialog>();
   const [detail, setDetail] = useState<Detail>();
   const [factoryRead, setFactoryRead] = useState<FactoryRead>({ state: "loading" });
@@ -149,11 +168,24 @@ export function FactoryPage({
           error: `Could not read every project's Factory. ${errorMessage(cause, "Try again.")}`,
         }),
     );
+    api.allTasks({ databaseEpoch: epoch }).then(
+      (value) => live && setAllTasks({ state: "ready", value }),
+      (cause: unknown) =>
+        live &&
+        setAllTasks({
+          state: "failed",
+          error: `Could not read every project's specs. ${errorMessage(cause, "Try again.")}`,
+        }),
+    );
     return () => {
       live = false;
     };
   }, [listKey]);
   const all = overview.state === "ready" ? overview.value : undefined;
+  const line: LineRead =
+    allTasks.state === "ready"
+      ? { state: "ready", groups: factoryLine(allTasks.value, projects, lineFilter) }
+      : allTasks;
   const cards = factoryCards(projects, all);
   const identity = (id: string) =>
     pluginProjectIdentity(
@@ -339,33 +371,56 @@ export function FactoryPage({
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
-        <div className="factory-toolbar">
-          <AppButton
-            variant="primary"
-            disabled={overview.state !== "ready"}
-            onClick={() => setDialog({ kind: "new" })}
-          >
-            New Factory
-          </AppButton>
-        </div>
-        {overview.state === "failed" && <ErrorNotice message={overview.error} />}
-        {overview.state === "loading" && <p className="empty">Reading every project's Factory…</p>}
-        {overview.state === "ready" && cards.length === 0 && (
-          <p className="empty">No Factories yet.</p>
-        )}
-        {cards.length > 0 && (
-          <ul className="factory-grid" aria-label="Factories">
-            {cards.map((card) => (
-              <FactoryCardView
-                key={card.id}
-                card={card}
-                onOpen={open}
-                onSettings={(target) => open(target, "settings")}
+        <Tabs
+          selectedIndex={FACTORY_VIEWS.indexOf(view)}
+          onChange={({ selectedIndex }) => setView(FACTORY_VIEWS[selectedIndex] ?? "line")}
+        >
+          <TabList aria-label="Factory views">
+            <Tab>Line</Tab>
+            <Tab>Factories</Tab>
+          </TabList>
+          <TabPanels>
+            <TabPanel>
+              <FactoryLine
+                read={line}
+                filter={lineFilter}
+                onFilter={setLineFilter}
+                onOpenSpec={(projectId, specId) => onOpenSpec?.(projectId, specId)}
               />
-            ))}
-          </ul>
-        )}
-        <FactoryHelp />
+            </TabPanel>
+            <TabPanel>
+              <div className="factory-toolbar">
+                <AppButton
+                  variant="primary"
+                  disabled={overview.state !== "ready"}
+                  onClick={() => setDialog({ kind: "new" })}
+                >
+                  New Factory
+                </AppButton>
+              </div>
+              {overview.state === "failed" && <ErrorNotice message={overview.error} />}
+              {overview.state === "loading" && (
+                <p className="empty">Reading every project's Factory…</p>
+              )}
+              {overview.state === "ready" && cards.length === 0 && (
+                <p className="empty">No Factories yet.</p>
+              )}
+              {cards.length > 0 && (
+                <ul className="factory-grid" aria-label="Factories">
+                  {cards.map((card) => (
+                    <FactoryCardView
+                      key={card.id}
+                      card={card}
+                      onOpen={open}
+                      onSettings={(target) => open(target, "settings")}
+                    />
+                  ))}
+                </ul>
+              )}
+              <FactoryHelp />
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
       </div>
       {dialog?.kind === "new" && (
         <FactoryWizard

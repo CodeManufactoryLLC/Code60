@@ -27,6 +27,7 @@ import {
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
+  factoryAlertReader,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
@@ -805,6 +806,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   let appAlertSyncInFlight = false;
   let finishedTurns = NO_FINISHED_TURNS;
+  const readFactoryAlerts = factoryAlertReader(application.plugins);
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (lifecycle.stopping) return;
@@ -820,6 +822,8 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
+          const factoryAlerts = readFactoryAlerts(current.databaseEpoch);
+          if (factoryAlerts) await alerts.syncSource(ALERT_PREFIXES.factory, factoryAlerts);
           const finished = collectFinishedAlerts(finishedTurns, current);
           finishedTurns = finished.state;
           await alerts.syncSource(

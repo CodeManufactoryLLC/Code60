@@ -113,6 +113,7 @@ export function AppPages(props: AppPagesProps) {
     accept,
     onChatHistoryOpenChange,
     requestedWorkflow,
+    requestedSpec,
     onOpenWorkflow,
     onDraftWorkflow,
   } = props;
@@ -200,6 +201,9 @@ export function AppPages(props: AppPagesProps) {
     setSpecFocus({ project, specId });
     setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
   };
+  useEffect(() => {
+    if (requestedSpec) setSpecFocus(requestedSpec);
+  }, [requestedSpec]);
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {

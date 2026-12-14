@@ -1,6 +1,8 @@
 import type {
   AllFactories,
   AllFactoriesRequest,
+  AllProjectTasks,
+  AllProjectTasksRequest,
   ApplicationClient,
   Factory,
   FactoryIdentity,
@@ -22,6 +24,8 @@ export interface FactoryApi {
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
   tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
+  /** Every known project's specs, for the line. */
+  allTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
   /** Reads one workflow run without changing it; `null` when no run has that id. */
   readWorkflow(id: string): Promise<WorkflowRead | null>;
 }
@@ -45,6 +49,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
       queue: (request) => client.pluginCall("factory", "queue", request),
       tasks: (request) => client.pluginCall("tasks", "list", request),
+      allTasks: (request) => client.pluginCall("tasks", "listAll", request),
       readWorkflow: async (id) => {
         try {
           return (await client.workflow({ action: "read", id })) as WorkflowRead;

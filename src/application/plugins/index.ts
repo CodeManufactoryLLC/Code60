@@ -14,7 +14,7 @@ import {
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
-import { HostFactory } from "./factory/host.js";
+import { type FactoryAttention, HostFactory } from "./factory/host.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { HostOpenSpec } from "./openspec/host.js";
 import { PAIRING_MIGRATIONS, TaskSpecPairs } from "./pairs.js";
@@ -26,6 +26,7 @@ import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
+export type { FactoryAttention } from "./factory/host.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export type { SpecToolScope } from "./specs/host.js";
 export { specStore } from "./specs/store.js";
@@ -213,6 +214,11 @@ export class HostPlugins {
     const builds = this.#builds;
     if (builds)
       await this.#tasks.followRuns((workflowId) => builds.state(workflowId), databaseEpoch);
+  }
+
+  /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
+  factoryAttention(): FactoryAttention[] {
+    return this.#factory.needingAttention();
   }
 
   /** One counter per plugin that has written since the application started. */

@@ -33,6 +33,13 @@ import type { FactoryBuildState, FactoryBuilds } from "./builds.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
 /** How the Factory tells the Projects page that it changed its tasks. */
+/** A spec the Factory stopped on, for the Inbox. */
+export interface FactoryAttention {
+  projectId: string;
+  specId: string;
+  title: string;
+}
+
 export interface FactoryNotices {
   tasks(): void;
 }
@@ -135,6 +142,21 @@ export class HostFactory {
         ];
       });
     return { factories: factories.slice(0, ALL_FACTORIES_LIMIT) };
+  }
+
+  /**
+   * Every spec in Needs attention, in each known project by stored ID, in queue order. Its note
+   * stays on the spec page: an error there may name a path, which alerts never store.
+   * Throws when no database is open.
+   */
+  needingAttention(): FactoryAttention[] {
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return this.tasks()
+      .tasksWithStatus("factory-attention")
+      .flatMap(({ project, task }) => {
+        const projectId = known.get(project);
+        return projectId ? [{ projectId, specId: task.specId, title: task.name }] : [];
+      });
   }
 
   setEnabled(request: SetFactoryEnabled): Promise<Factory> {

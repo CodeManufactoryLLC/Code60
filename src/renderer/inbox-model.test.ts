@@ -220,6 +220,11 @@ describe("project grouping", () => {
     ).toBeUndefined();
     expect(alertProject(alert({}), snapshot)).toBeUndefined();
     expect(alertProject(alert({}), undefined)).toBeUndefined();
+    // A Factory alert names its spec's project, while that project is open.
+    const spec = (projectId: string) =>
+      alert({ target: { kind: "spec", projectId, specId: "spec-1" } });
+    expect(alertProject(spec("p-alpha"), snapshot)).toBe("p-alpha");
+    expect(alertProject(spec("p-closed"), snapshot)).toBeUndefined();
   });
 
   it("builds sections in order, groups by project newest first, and puts Other last", () => {

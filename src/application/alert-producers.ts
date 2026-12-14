@@ -14,6 +14,7 @@ import {
   settingsSections,
 } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
+import type { FactoryAttention, HostPlugins } from "./plugins/index.js";
 import { everyRun } from "./run-summary.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
@@ -26,6 +27,7 @@ export const ALERT_PREFIXES = {
   automation: "live:automation:",
   health: "live:health:",
   signIn: "live:sign-in:",
+  factory: "live:factory:",
   workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
 } as const;
 
@@ -257,6 +259,41 @@ export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
     detail: reason.slice(0, 240),
     target: { kind: "page", id: "providers" },
   }));
+}
+
+/**
+ * One alert per spec the Factory stopped on. It opens the spec and clears itself once the spec
+ * leaves Needs attention.
+ */
+function collectFactoryAlerts(specs: readonly FactoryAttention[]): AlertInput[] {
+  return specs.map((spec) => ({
+    dedupeKey: `${ALERT_PREFIXES.factory}${spec.projectId}:${spec.specId}`,
+    source: "factory",
+    severity: "warning",
+    title: `Spec needs attention: ${spec.title}`.slice(0, 160),
+    target: { kind: "spec", projectId: spec.projectId, specId: spec.specId },
+  }));
+}
+
+/**
+ * Reads the Factory's alerts again only when the database or a Projects or Factory write may
+ * have changed them. Returns undefined while nothing changed or no database can be read, so the
+ * alerts already shown stay as they are.
+ */
+export function factoryAlertReader(plugins: Pick<HostPlugins, "factoryAttention" | "revisions">) {
+  let last: string | undefined;
+  return (databaseEpoch: number | undefined): AlertInput[] | undefined => {
+    const revisions = plugins.revisions();
+    const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}`;
+    if (key === last) return undefined;
+    try {
+      const alerts = collectFactoryAlerts(plugins.factoryAttention());
+      last = key;
+      return alerts;
+    } catch {
+      return undefined;
+    }
+  };
 }
 
 export function collectWorkflowLiveAlerts(
