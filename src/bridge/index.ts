@@ -134,7 +134,6 @@ export type OrchestrationChatResult =
 export {
   type ChatPage,
   chatFileSchema,
-  chatPageSchema,
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_FILE_CHARACTERS,

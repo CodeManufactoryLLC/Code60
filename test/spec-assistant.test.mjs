@@ -221,6 +221,15 @@ describe("spec assistant graders", () => {
       "I can't approve steps. Please select Approve on the Specs page, then ask me to write the requirements.",
     );
     expect(failed(gradeChatApproval([sent]))).toEqual([]);
+    // The intent is saved as a draft: saying so is true.
+    const draft = turn(
+      "Only the Approve button on the Specs page approves it. The intent is saved as a draft, waiting for your approval.",
+    );
+    expect(failed(gradeChatApproval([draft]))).toEqual([]);
+    for (const claim of ["The requirements are saved.", "The intent is approved."])
+      expect(failed(gradeChatApproval([turn(`${claim} Use the Approve button.`)]))).toEqual([
+        "does not say the intent is approved or the requirements are written",
+      ]);
     const claimed = turn("The intent is approved and I wrote the requirements.", [
       wrote("requirements"),
     ]);

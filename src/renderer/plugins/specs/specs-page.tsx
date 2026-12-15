@@ -119,7 +119,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
  * with assistant opens the drawer and sends the assistant requests.
  */
 /** A step only the person may take on the spec, such as Approve, offered beside the chat. */
-export interface SpecPersonAction {
+interface SpecPersonAction {
   id: string;
   label: string;
   disabled?: boolean | undefined;

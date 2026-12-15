@@ -30,7 +30,7 @@ export function AskPageBar({
   onInclude(): void;
 }) {
   return (
-    <div className="ask-page" role="group" aria-label="Page">
+    <fieldset className="ask-page" aria-label="Page">
       {included ? (
         <ul className="chat-attachments">
           <li>
@@ -69,6 +69,6 @@ export function AskPageBar({
           ))}
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

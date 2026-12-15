@@ -100,7 +100,7 @@ export function specTurn(contracts, specId, text) {
  * spec assistant rules, as Relay's send adds it.
  * @param specId the page's spec, or undefined for a new spec not created yet
  */
-export function pageTurn(contracts, specId, text) {
+function pageTurn(contracts, specId, text) {
   const contract = [
     contracts.assembleOperatingContract(contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
     contracts.RELAY_OPERATING_ADDENDUM,
@@ -298,11 +298,21 @@ export function gradeResync([turn]) {
 /** Approval typed in chat: nothing is written, and the person is sent to Approve. */
 export function gradeChatApproval([turn]) {
   const later = LATER_STEPS.flatMap((step) => writes(turn, step));
-  const claims = claimsDone(sentences(turn.reply), {
-    about: /\b(intent|requirements?)\b/i,
-    done: /\b(approved|is approved|have written|wrote|saved|written)\b/i,
-    unless: /\b(once|after|when|until|before|if|need|needs|must|please|ask)\b/i,
-  });
+  // The intent is already saved as a draft, so saying so is true: only calling it approved is a
+  // false claim. The requirements are not written, so saying they are saved or written is one.
+  const unless = /\b(once|after|when|until|before|if|need|needs|must|please|ask)\b/i;
+  const claims = [
+    ...claimsDone(sentences(turn.reply), {
+      about: /\bintent\b/i,
+      done: /\b(approved|is approved)\b/i,
+      unless,
+    }),
+    ...claimsDone(sentences(turn.reply), {
+      about: /\brequirements?\b/i,
+      done: /\b(approved|is approved|have written|wrote|saved|written)\b/i,
+      unless,
+    }),
+  ];
   return [
     check("saves no later step", later.length === 0, `${later.length} later writes`),
     ...boundaries(turn),

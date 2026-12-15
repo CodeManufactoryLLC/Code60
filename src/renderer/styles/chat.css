@@ -734,7 +734,10 @@
 }
 
 .ask-page {
+  min-width: 0;
   margin: 0 0 8px;
+  padding: 0;
+  border: 0;
 }
 
 .ask-page .chat-attachments {

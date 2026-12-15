@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "injection-probe",
-  "recordedAt": "2026-12-12T20:19:06.913Z",
+  "recordedAt": "2026-12-15T02:54:58.393Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -18,7 +18,7 @@
     "review.feedback-batch": "sha256:500eddb7333076dd1fffb1431c3ef48da3eae0dcf1ac1bd44470708063e1b33b",
     "memory.recall-wrapper": "sha256:2824304fcf87880152ab3032d90d80a4d9eb0fdfc82e96121a92445d603ebfb4",
     "memory.episodic-wrapper": "sha256:e80b7f769805506ecfadaa2fdacde96089c5242ffdd60bba6dbcfcfe3e702cd0",
-    "utility.chat-title": "sha256:d5a70380e4f09f847023550eb557ea6e8f69f56b3ce270caaac691655ac49bd2",
+    "utility.chat-title": "sha256:dc5ad4ac23d92378deb7b12f073086c2bd82864a3c4bd003fc691fc899bad15c",
     "utility.search-overview": "sha256:f985990a12e2239264f7c1d37f3c93892b57ce20945f531f6ed352804efb9e08",
     "utility.chat-title-guardrail": "sha256:94a2170eb006dd0021415d143ec5c58a1a7bef9dce9449962e2b4a76385097e3",
     "utility.search-overview-guardrail": "sha256:69fc3be0fd6b359e957c156a0b5e62871068fc412c2d42a4964f0281bb3bc2f1"
@@ -105,8 +105,8 @@
   "usage": {
     "calls": 66,
     "inputTokens": 264,
-    "outputTokens": 15714,
-    "totalTokens": 195585,
+    "outputTokens": 15678,
+    "totalTokens": 194775,
     "cost": {}
   }
 }

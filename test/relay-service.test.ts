@@ -1566,6 +1566,26 @@ it("keeps its own timers", async () => {
   });
 });
 
+it("wakes itself with a due timer as one automatic message, once the person has written", async () => {
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  // Relay waits for the person's first message before any automatic turn (SEC-1.3.11).
+  await relay.action({ type: "send", id, text: "Watch the deploy" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  try {
+    await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 });
+    await vi.advanceTimersByTimeAsync(601_000);
+    await vi.waitFor(() =>
+      expect(relayAgent().prompts.filter((text) => text.includes("Check the deploy"))).toHaveLength(
+        1,
+      ),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 /** Relay with human turns containing HANG held open until the test ends them. */
 async function busyRelay() {
   agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
