@@ -401,6 +401,7 @@ export async function prepareRuns(
       worktreeRoot: repo === null ? workspace.dir : worktreeRoot(config, repo, request.env),
       ...(plan.kind === "worktree" ? {} : { directory: workspace.dir }),
       turnTimeoutMs,
+      autoContinue: config.autoContinue,
       maxParallel,
       policy: config.permissions,
       overrides: request.orchestrationAutoApproval

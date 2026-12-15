@@ -83,3 +83,19 @@ describe("agent launch commands", () => {
     expect(agents.droid?.command).toEqual(LEGACY_ADAPTER_COMMANDS.codex);
   });
 });
+
+describe("autoContinue", () => {
+  it("defaults to 3 automatic continues", () => {
+    expect(parseConfig({}).autoContinue).toBe(3);
+  });
+
+  it.each([0, 20])("accepts %i", (autoContinue) => {
+    expect(parseConfig({ autoContinue }).autoContinue).toBe(autoContinue);
+  });
+
+  it.each([-1, 21, 2.5, "3"])("rejects %s with a clear message", (autoContinue) => {
+    expect(() => parseConfig({ autoContinue })).toThrow(
+      "config: autoContinue must be a whole number from 0 to 20 (0 turns automatic continue off)",
+    );
+  });
+});

@@ -138,6 +138,14 @@ const workflowTasksSchema = z
     "Workflow tasks exceed the scheduled job size limit",
   );
 
+/** Automatic continues after turns that stop at a limit; overrides the config. 0 is off. */
+const autoContinueSchema = z
+  .number({ error: "autoContinue must be a whole number from 0 to 20" })
+  .int("autoContinue must be a whole number from 0 to 20")
+  .min(0, "autoContinue must be a whole number from 0 to 20")
+  .max(20, "autoContinue must be a whole number from 0 to 20")
+  .optional();
+
 const promptActionCommon = {
   type: z.literal("prompt"),
   prompt: bounded("prompt", 1, 32_000),
@@ -146,6 +154,7 @@ const promptActionCommon = {
   /** Tool-call kinds allowed without asking. Every other kind is denied. */
   allow: allowSchema,
   turnTimeout: timeoutSchema,
+  autoContinue: autoContinueSchema,
 };
 
 const workflowActionCommon = {
@@ -185,6 +194,7 @@ const automationActionSchema = z.discriminatedUnion("type", [
     baseBranch: branchNameSchema,
     allow: allowSchema,
     turnTimeout: z.string().max(32),
+    autoContinue: autoContinueSchema,
   }),
   z.strictObject({
     type: z.literal("workflow"),
