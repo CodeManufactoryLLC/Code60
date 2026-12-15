@@ -545,10 +545,17 @@ class ChildRun {
 
   save(): void {
     const { ports, record } = this;
-    void ports
+    // A failed write is reported here, so `written` never rejects.
+    this.written = ports
       .pending(ports.store.save(structuredClone(record)))
       .catch((error) => ports.warn(`could not save run ${record.id}: ${diagnostic(error)}`));
   }
+
+  /**
+   * Settles once the record as it was last saved is on disk; the store writes one run's records
+   * in the order they were asked for, so the earlier ones are written by then too.
+   */
+  written: Promise<void> = Promise.resolve();
 }
 
 /**
@@ -1836,6 +1843,8 @@ export class WorkflowEngine {
     } else await closeSession(managed.session, 1_500);
     managed.child.set(end, reason);
     if (end !== "paused") this.children.delete(managed.child.record.id);
+    // A pause or a stop is over only when the session's record says so on disk.
+    await managed.child.written;
   }
 
   /** Stops the sessions of every task of the workflow. */
@@ -1997,10 +2006,13 @@ export class WorkflowEngine {
       ...(proposal === undefined ? {} : { proposal }),
     });
     const ended = { reason, next: r.status, retriesUsed: slot.generation, autoContinuesUsed };
+    // The failed sessions' end is claimed before anything waits, so nothing else ends them as
+    // something other than failed meanwhile.
+    const stopped = this.afterRestart(r, slot);
     if (next === "asked" && slot.question) {
       this.note(r, "attempt_ended", ended);
-      await this.save(r, "needs_input", slot.question);
-    } else await this.save(r, "attempt_ended", ended);
+      await Promise.all([this.save(r, "needs_input", slot.question), stopped]);
+    } else await Promise.all([this.save(r, "attempt_ended", ended), stopped]);
   }
 
   private ask(
@@ -2587,8 +2599,10 @@ export class WorkflowEngine {
           // With a coordinator the workflow ends here, after the check of its last stage.
           if (r.plan.coordinator && r.slots.every((slot) => slot.state === "accepted")) {
             this.apply(r, { type: "completed" });
-            await this.save(r, "workflow_completed", {});
-            await this.dispose(r, "finished");
+            // The sessions' end is claimed with the step that completes the workflow, before
+            // anything waits, so a close that sees it completed finds them ending as finished.
+            const ended = this.dispose(r, "finished");
+            await Promise.all([this.save(r, "workflow_completed", {}), ended]);
             await this.serial(r, () => this.removeIdleLanes(r));
           }
           break;
@@ -2605,13 +2619,17 @@ export class WorkflowEngine {
     if (failed && !this.halted(r) && readySlots(r).length === 0) {
       if (r.slots.some((slot) => slot.question)) return;
       this.apply(r, { type: "failed", reason: failed.failure ?? "A task failed." });
-      await this.save(r, "attempt_ended", {
-        reason: r.failure,
-        next: r.status,
-        retriesUsed: failed.generation,
-        autoContinuesUsed: failed.autoContinues,
-      });
-      await this.dispose(r, "failed");
+      // Claimed before anything waits, as for a workflow that completes.
+      const ended = this.dispose(r, "failed");
+      await Promise.all([
+        this.save(r, "attempt_ended", {
+          reason: r.failure,
+          next: r.status,
+          retriesUsed: failed.generation,
+          autoContinuesUsed: failed.autoContinues,
+        }),
+        ended,
+      ]);
     }
   }
 
@@ -3321,7 +3339,6 @@ export class WorkflowEngine {
             ? reason
             : `${reason}\nThe coordinator advises: ${granted.text}`,
         );
-        await this.afterRestart(r, slot);
         return;
       }
       proposal = granted.text;
@@ -3337,7 +3354,6 @@ export class WorkflowEngine {
       proposal = reply?.text;
     }
     await this.endAttempt(r, slot, reason, proposal);
-    await this.afterRestart(r, slot);
     if (proposal !== undefined) {
       this.apply(r, {
         type: "proposal_noted",

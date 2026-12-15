@@ -1215,8 +1215,7 @@ describe("WorkflowEngine", () => {
       expect((await engine.pause(run.runId)).status).toBe("paused");
       const parent = readRecord(run.runId);
       expect(parent.pause.turnCutShort).toBe(true);
-      // The child's record is saved after the run's own, so wait for it.
-      await until(() => expect(readRecord(parent.children[0]).status).toBe("paused"));
+      expect(readRecord(parent.children[0]).status).toBe("paused");
 
       engine.resume(run.runId);
       await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
@@ -1970,16 +1969,6 @@ describe("WorkflowEngine", () => {
           const tasks = [...twoLanes, task("T3", 2, "Lane A", ["T1", "T2"])];
           const run = await engine.start(staged("coordinated", tasks));
           await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
-          // The coordinator's session ends after the run is saved as completed; closing before
-          // that would end it as cancelled.
-          await until(() =>
-            expect(
-              readRecord(run.runId)
-                .children.map((id: string) => readRecord(id))
-                .filter((child: { role: string }) => child.role === "coordinator")
-                .map((child: { status: string }) => child.status),
-            ).toEqual(["finished"]),
-          );
           await engine.close();
 
           expect(points).toEqual(["stage_start", "stage_barrier", "stage_start", "stage_barrier"]);
@@ -2982,6 +2971,33 @@ describe("WorkflowEngine", () => {
         text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
       });
     const hangForever = () => new Promise<never>(() => {});
+    /** A clock that stands still until `advance` moves it, and then runs the timers that came due. */
+    const manualClock = () => {
+      let time = Date.UTC(2026, 0, 1);
+      let timers: { id: number; at: number; run: () => void }[] = [];
+      let ids = 0;
+      return {
+        now: () => new Date(time),
+        setTimeout: (run: () => void, ms: number) => {
+          timers.push({ id: ++ids, at: time + ms, run });
+          return ids;
+        },
+        clearTimeout: (id: unknown) => {
+          timers = timers.filter((timer) => timer.id !== id);
+        },
+        advance: (ms: number) => {
+          const target = time + ms;
+          for (;;) {
+            const due = timers.filter((timer) => timer.at <= target).sort((a, b) => a.at - b.at)[0];
+            if (!due) break;
+            timers = timers.filter((timer) => timer !== due);
+            time = due.at;
+            due.run();
+          }
+          time = target;
+        },
+      };
+    };
 
     it("cancels a turn that exceeds its limit and retries in a fresh session", async () => {
       let workerTurns = 0;
@@ -3044,13 +3060,22 @@ describe("WorkflowEngine", () => {
     });
 
     it("pauses and asks for more time when its active running time reaches the limit", async () => {
+      // Time moves only when the test moves it, so the work itself never runs into the limit.
+      const clock = manualClock();
       let hang = true;
+      let hanging = 0;
       const { agents, started } = createStubAgents(async ({ prompt, emit }) => {
         if (!prompt.startsWith("Implement")) return accept(emit);
-        if (hang) await hangForever();
+        if (hang) {
+          hanging++;
+          await hangForever();
+        }
         emit({ type: "message", text: JSON.stringify({ kind: "result", summary: "in time" }) });
       });
-      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { minuteMs });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        minuteMs,
+        clock,
+      });
       const run = await engine.start({
         repository: repo,
         provider: "claude",
@@ -3074,18 +3099,21 @@ describe("WorkflowEngine", () => {
         );
         return engine?.status(run.runId).decision?.id ?? "";
       };
+      await until(() => expect(hanging).toBe(1));
+      clock.advance(2 * minuteMs);
       const first = await asked(2);
       expect(started.every((session) => session.stopped)).toBe(true);
       expect(engine.status(run.runId).limits).toEqual([
         { kind: "time", used: 2, allowed: 2, added: 0 },
       ]);
       // Time spent waiting for the answer counts toward no limit.
-      const waitingSince = Date.now();
-      await until(() => expect(Date.now() - waitingSince).toBeGreaterThan(3 * minuteMs));
+      clock.advance(3 * minuteMs);
       expect(engine.status(run.runId).decision?.id).toBe(first);
 
       // An answer allows as much time again; the task still hangs, so the limit is reached again.
       expect(engine.answer(run.runId, first, "Keep going.").status).toBe("running");
+      await until(() => expect(hanging).toBe(2));
+      clock.advance(2 * minuteMs);
       const second = await asked(4);
       expect(second).not.toBe(first);
       expect(engine.status(run.runId).limits).toEqual([
