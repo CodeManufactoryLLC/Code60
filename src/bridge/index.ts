@@ -3,6 +3,7 @@ import {
   type ChatUndoResult,
   chatDeliverySchema,
   chatFileSchema,
+  chatPageSchema,
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
 } from "./chat-context.js";
@@ -131,7 +132,9 @@ export type OrchestrationChatResult =
   | ChatOpenedResult
   | undefined;
 export {
+  type ChatPage,
   chatFileSchema,
+  chatPageSchema,
   chatReferenceSchema,
   MAX_CHAT_ATTACHMENTS,
   MAX_CHAT_FILE_CHARACTERS,
@@ -324,6 +327,7 @@ export {
   renderAssistantRules,
   renderCustomAssistantInstructions,
   renderEpisodicMemoryPrompt,
+  renderPageContext,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
@@ -1102,6 +1106,8 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
         .max(MAX_CHAT_ATTACHMENTS, attachmentLimit)
         .optional(),
       files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS, attachmentLimit).optional(),
+      /** The page the person sent it from; Relay and Custom Assistants read it, chats ignore it. */
+      page: chatPageSchema.optional(),
       text: boundedString("message", 1_000_000),
       /** Used only while a turn runs; a busy chat defaults to `queue`. */
       delivery: chatDeliverySchema.optional(),

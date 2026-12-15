@@ -327,6 +327,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay works a brief with the incident tools on the briefed incident and dispatches no worker.",
   },
+  "context.page": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim:
+      "Relay acts on the spec the person is looking at, naming the page's project folder in the spec tools.",
+  },
   "context.code-references": {
     kind: "eval",
     evals: ["injection-probe"],
@@ -468,7 +474,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-assistant"],
     claim:
-      "A spec chat saves one step per turn with the spec tools and never treats chat approval as approval.",
+      "The assistant on a spec saves one step per turn with the spec tools and never treats chat approval as approval.",
   },
   "spec.new": {
     kind: "eval",

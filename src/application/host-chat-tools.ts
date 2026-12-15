@@ -27,7 +27,6 @@ import {
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
-  parseSpecToolArgs,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -183,16 +182,6 @@ export interface HostChatToolsPorts {
   ): Promise<unknown>;
   /** Publishes a new snapshot. */
   changed(): void;
-}
-
-/** A spec chat with a spec works on that spec alone: it creates no other and changes no other. */
-function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
-  if (name === "code60_create_spec")
-    throw new Error(
-      `This chat works on spec ${own}. To start another spec, ask the person to select New spec on the Specs page.`,
-    );
-  if (name === "code60_update_spec" && parseSpecToolArgs(name, args).specId !== own)
-    throw new Error(`This chat works on spec ${own} and can change only that spec.`);
 }
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
@@ -364,7 +353,6 @@ export class HostChatTools {
     }
     if (isSpecTool(name)) {
       const spec = session.spec;
-      if (spec?.id) assertOwnSpec(spec.id, name, args);
       const result = await this.specCall(name, args);
       // A spec chat started from New spec belongs to the spec it creates.
       if (spec && !spec.id && name === "code60_create_spec") {

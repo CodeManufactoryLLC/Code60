@@ -18,7 +18,10 @@ export interface MessageQueueState {
   interrupting: boolean;
 }
 
-export type QueuedContent = Pick<QueuedMessage, "text" | "command" | "references" | "files">;
+export type QueuedContent = Pick<
+  QueuedMessage,
+  "text" | "command" | "references" | "files" | "page"
+>;
 
 /**
  * How long Send now waits for a cancelled turn to return to idle. It covers the run's own cancel
@@ -143,6 +146,7 @@ export function contentOf(message: QueuedContent): QueuedContent {
     ...(message.command === undefined ? {} : { command: message.command }),
     ...(message.references?.length ? { references: message.references } : {}),
     ...(message.files?.length ? { files: message.files } : {}),
+    ...(message.page ? { page: message.page } : {}),
   };
 }
 

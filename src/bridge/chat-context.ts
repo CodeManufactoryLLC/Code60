@@ -48,6 +48,36 @@ export const chatFileSchema = z.strictObject({
 });
 export type ChatFile = z.infer<typeof chatFileSchema>;
 
+const pageFolder = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: A folder is one line of text.
+    (folder) => !/[\u0000-\u001f\u007f]/.test(folder),
+    "A project folder is one line of text",
+  );
+
+/**
+ * The page the person was looking at when they sent a message from the Ask drawer, so the one
+ * assistant knows what "this" means. Code60 renders it with a catalogued template
+ * (`context.page`); it names a project folder and an id, never text a person or agent wrote.
+ */
+export const chatPageSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("project"), project: pageFolder }),
+  z.strictObject({
+    kind: z.literal("spec"),
+    project: pageFolder,
+    specId: z.string().uuid().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("workflow"),
+    project: pageFolder,
+    workflowId: z.string().uuid(),
+  }),
+]);
+export type ChatPage = z.infer<typeof chatPageSchema>;
+
 /**
  * How a message sent while a turn runs is delivered: `queue` waits for the turn to end, and
  * `interrupt` cancels the turn first. Ignored while the chat is idle; a busy chat defaults to

@@ -45,6 +45,7 @@ import {
   RELAY_HISTORY_PAGE_SIZE,
   RELAY_OPERATING_ADDENDUM,
   renderCustomAssistantInstructions,
+  renderPageContext,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
   renderTimerWake,
@@ -1555,7 +1556,11 @@ export class RelayService {
         throw new Error("The reference belongs to another conversation");
       return store;
     });
-    const attachments = references + attachedChatFiles(message.files);
+    // The page the person sent it from tells the one assistant what "this" means.
+    const attachments =
+      references +
+      attachedChatFiles(message.files) +
+      (message.page ? renderPageContext(message.page) : "");
     const shownText = displayedChatText(message.text, message.files, message.references?.length);
     if (this.tasks.size >= 1024)
       throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
