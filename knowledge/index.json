@@ -1251,7 +1251,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10082,
+      "bytes": 10202,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 10116,
+      "bytes": 10172,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

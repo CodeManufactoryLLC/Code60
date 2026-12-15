@@ -14,12 +14,12 @@ z.config({ jitless: true });
 
 /**
  * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
- * Check, Heartbeat, and failures of runs, scheduled jobs and workflows) or by a person. Each open
- * case climbs a fixed ladder: the Supervisor repairs
- * it from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
+ * Check, Heartbeat, failures of runs, scheduled jobs and workflows, and Factory specs in Needs
+ * attention) or by a person. Each open case climbs a fixed ladder: the Supervisor repairs it
+ * from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 4;
+export const DEBUG_STATE_FORMAT = 5;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -58,6 +58,7 @@ const DEBUG_SUBJECT_KINDS = [
   "worktree",
   "workflow",
   "job",
+  "spec",
 ] as const;
 export type DebugSubjectKind = (typeof DEBUG_SUBJECT_KINDS)[number];
 
@@ -76,6 +77,7 @@ export const DEBUG_SUBJECT_LABELS: Readonly<Record<DebugSubjectKind, string>> = 
   worktree: "Worktree",
   workflow: "Workflow",
   job: "Scheduled job",
+  spec: "Factory spec",
 };
 
 /** How a problem is expected to go away: Code60 handles it, or a person follows a next step. */
@@ -324,11 +326,16 @@ const debugSubjectSchema = z.strictObject({
 });
 export type DebugSubject = z.infer<typeof debugSubjectSchema>;
 
-const debugDeepLinkSchema = z.strictObject({
-  kind: z.enum(["page", "settings", "relay"]),
-  id: z.string().min(1).max(64),
-  label: z.string().min(1).max(80),
-});
+const linkLabel = z.string().min(1).max(80);
+const debugDeepLinkSchema = z.union([
+  z.strictObject({
+    kind: z.enum(["page", "settings", "relay"]),
+    id: z.string().min(1).max(64),
+    label: linkLabel,
+  }),
+  /** A spec on the Specs page, in its project named by stored ID. */
+  z.strictObject({ kind: z.literal("spec"), id: z.uuid(), projectId: z.uuid(), label: linkLabel }),
+]);
 export type DebugDeepLink = z.infer<typeof debugDeepLinkSchema>;
 
 /**
@@ -345,6 +352,8 @@ export const DEBUG_EVENT_CODES = [
   "job_blocked",
   "workflow_failed",
   "workflow_sign_in",
+  /** A Factory spec in Needs attention; settles when the spec leaves that column. */
+  "factory_attention",
 ] as const;
 export type DebugEventCode = (typeof DEBUG_EVENT_CODES)[number];
 
@@ -481,8 +490,8 @@ export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
 /**
  * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
  * everything they had, and the Supervisor gives each open one an owner on its first pass.
- * Format 2 lacked only the daily limit as a reason a case reached a person, and format 3 only
- * the repair that runs a job again, so both read as they are.
+ * Format 2 lacked only the daily limit as a reason a case reached a person, format 3 only the
+ * repair that runs a job again, and format 4 only Factory spec cases, so each reads as it is.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
@@ -494,7 +503,7 @@ export function parseDebugState(raw: unknown): DebugPersistedState {
       relayBriefs: [],
     });
   }
-  if (format === 2 || format === 3)
+  if (format === 2 || format === 3 || format === 4)
     return debugPersistedStateSchema.parse({ ...(raw as object), format: DEBUG_STATE_FORMAT });
   return debugPersistedStateSchema.parse(raw);
 }

@@ -11,6 +11,8 @@ import {
   CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
+  collectFactoryAlerts,
+  collectFactoryIncidents,
   collectFailedPlanAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
@@ -27,7 +29,7 @@ import {
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
-  factoryAlertReader,
+  factoryAttentionReader,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
@@ -704,6 +706,17 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (origin === INCIDENT_ORIGINS.scheduler) return (await schedulerIncidents())?.report;
     if (origin === INCIDENT_ORIGINS.runs)
       return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
+    if (origin === INCIDENT_ORIGINS.factory) {
+      try {
+        return collectFactoryIncidents(
+          application.plugins.factoryAttention(),
+          new Date().toISOString(),
+        );
+      } catch {
+        // No database can be read: the cases stay as they are.
+        return undefined;
+      }
+    }
     for (const recordId of workflows.workflowIds()) {
       if (INCIDENT_ORIGINS.workflow(recordId) !== origin) continue;
       const snapshot = workflows.workflowSnapshot(recordId);
@@ -807,7 +820,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   let appAlertSyncInFlight = false;
   let finishedTurns = NO_FINISHED_TURNS;
-  const readFactoryAlerts = factoryAlertReader(application.plugins);
+  const readFactoryAttention = factoryAttentionReader(application.plugins);
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (lifecycle.stopping) return;
@@ -823,8 +836,15 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
-          const factoryAlerts = readFactoryAlerts(current.databaseEpoch);
-          if (factoryAlerts) await alerts.syncSource(ALERT_PREFIXES.factory, factoryAlerts);
+          const stopped = readFactoryAttention(current.databaseEpoch);
+          if (stopped) {
+            await alerts.syncSource(ALERT_PREFIXES.factory, collectFactoryAlerts(stopped));
+            // Not awaited, like the run incidents below.
+            const report = collectFactoryIncidents(stopped, new Date().toISOString());
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
+              .catch(devTelemetry().swallowed("gateway.factory_incidents"));
+          }
           const finished = collectFinishedAlerts(finishedTurns, current);
           finishedTurns = finished.state;
           await alerts.syncSource(
