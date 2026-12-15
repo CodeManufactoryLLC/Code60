@@ -898,22 +898,34 @@ describe("leftover commands", () => {
     return { store, git: new FakeGit(), clock: new FakeClock(), processes: new FakeProcesses() };
   }
 
-  it("marks a run interrupted only when its owner is gone, and reports a live agent", async () => {
+  it("marks a run interrupted only when its owner is gone, and stops its verified agent", async () => {
     const d = await deps(base({ status: "running" }));
     d.processes.alive.add(7);
     expect((await listRuns(d))[0]?.record.status).toBe("running");
 
+    // The owner crashed and left its agent running: the next start stops it.
     d.processes.alive.clear();
     d.processes.groups.add(900);
     d.processes.commandLines.set(900, "node agent --acp");
     const [listed] = await listRuns(d);
-    expect(listed).toMatchObject({ agentAlive: true, agentCommandLine: "node agent --acp" });
+    expect(listed).toMatchObject({ agentAlive: false });
     expect(listed?.record).toMatchObject({
       status: "interrupted",
       reason: "the owning process (PID 7) is gone",
     });
+    expect(d.processes.signals).toEqual([{ pgid: 900, signal: "SIGTERM" }]);
     expect(d.store.records.get("r1")?.status).toBe("interrupted");
     expect(d.store.statuses("r1")).toEqual(["interrupted"]);
+  });
+
+  it("reports, and never stops, a live agent an interrupted run cannot be tied to", async () => {
+    const d = await deps(base({ status: "running" }));
+    d.processes.groups.add(900);
+    d.processes.commandLines.set(900, "vim notes.txt");
+    const [listed] = await listRuns(d);
+    expect(listed).toMatchObject({ agentAlive: true, agentCommandLine: "vim notes.txt" });
+    expect(listed?.record.status).toBe("interrupted");
+    expect(d.processes.signals).toEqual([]);
   });
 
   it("never marks a final run interrupted", async () => {

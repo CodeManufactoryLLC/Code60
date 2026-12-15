@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { rename } from "node:fs/promises";
-import type { HostPlatform, PosixOs, StoppableProcess } from "./host.js";
+import type { GroupMember, HostPlatform, PosixOs, StoppableProcess } from "./host.js";
 import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 import { posixOpenNoFollow } from "./open-no-follow.js";
 import {
@@ -21,7 +21,11 @@ export type PosixHostSpec = Pick<
   | "openCommand"
   | "autostartEntry"
   | "guardsUserFolders"
-> & { os: PosixOs };
+> & {
+  os: PosixOs;
+  /** The working directories of live processes, for those the system reports one for. */
+  workingDirectories(pids: readonly number[]): Promise<Map<number, string>>;
+};
 
 /** An agent's process group: never init's (1), the caller's own, or a non-integer value. */
 function isAgentGroup(group: number): boolean {
@@ -40,8 +44,61 @@ function probe(target: number): boolean {
 
 const currentUser = () => process.getuid?.();
 
+/**
+ * Runs a system tool and resolves with what it printed, or undefined when it printed nothing.
+ * Output is kept even when the tool exits nonzero: `lsof` does when one of the processes it was
+ * asked about is gone, and still describes the rest.
+ */
+export function toolOutput(file: string, args: readonly string[]): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      file,
+      [...args],
+      {
+        timeout: 5_000,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        // Fixed formats, whatever language the user reads.
+        env: { ...process.env, LC_ALL: "C" },
+      },
+      (_error, stdout) => resolve(stdout === "" ? undefined : stdout),
+    );
+  });
+}
+
+/** Seconds in a `ps` elapsed time, `[[dd-]hh:]mm:ss`, or undefined when it is not one. */
+export function elapsedSeconds(text: string): number | undefined {
+  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(text);
+  if (match === null) return undefined;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
+/** The processes `ps` lists in `group`, each with when it started, to within a second. */
+async function listGroup(group: number): Promise<GroupMember[]> {
+  // Every process, then filtered here: `ps -g` selects by group on Linux but not on macOS.
+  const table = await toolOutput("ps", ["-A", "-o", "pid=,pgid=,etime="]);
+  if (table === undefined) return [];
+  const now = Date.now();
+  const members: GroupMember[] = [];
+  for (const line of table.split("\n")) {
+    const [pid, pgid, elapsed] = line.trim().split(/\s+/);
+    if (Number(pgid) !== group) continue;
+    const id = Number(pid);
+    if (!Number.isSafeInteger(id) || id <= 0) continue;
+    const seconds = elapsedSeconds(elapsed ?? "");
+    members.push(
+      seconds === undefined ? { pid: id } : { pid: id, startedAt: now - seconds * 1000 },
+    );
+  }
+  return members;
+}
+
 /** Shared implementation for macOS and Linux: POSIX signals, process groups, modes and user IDs. */
-export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
+export function posixHost(
+  { workingDirectories, ...spec }: PosixHostSpec,
+  arch: string,
+): HostPlatform {
   return {
     ...spec,
     arch,
@@ -104,6 +161,16 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
             resolve(error !== null || line === "" ? undefined : line);
           },
         );
+      });
+    },
+    async processGroupMembers(group) {
+      if (!isAgentGroup(group)) return [];
+      const members = await listGroup(group);
+      if (members.length === 0) return [];
+      const directories = await workingDirectories(members.map((member) => member.pid));
+      return members.map((member) => {
+        const workingDirectory = directories.get(member.pid);
+        return workingDirectory === undefined ? member : { ...member, workingDirectory };
       });
     },
     onTerminationRequest(listener, options = {}) {

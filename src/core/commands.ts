@@ -60,6 +60,9 @@ export async function markInterrupted(
       reason,
     });
     changed += 1;
+    // The owner died without stopping its agent, which nothing else can talk to now. Stop it
+    // here, on the next start, when it is proven to be this run's; otherwise Heartbeat reports it.
+    await stopLeftoverAgent(deps, record, Date.parse(at)).catch(() => undefined);
   }
   return changed;
 }
@@ -153,7 +156,7 @@ export interface StopResult {
 const STOP_GRACE_MS = 5_000;
 const POLL_MS = 50;
 
-/** Kills the leftover agent of an ended run, after confirming the PID was not reused. */
+/** Kills the leftover agent of an ended run, after confirming the group is still the run's. */
 export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult> {
   const record = await readRun(deps, id);
   if (ACTIVE_STATUSES.has(record.status)) {
@@ -161,6 +164,35 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
       `run ${id} is ${record.status} and owned by a live process (PID ${record.ownerPid}); stop it from there`,
     );
   }
+  return stopLeftoverAgent(deps, record, await endedAt(deps.store, record));
+}
+
+/** When an ended run ended: its end time, or else when it was last given an ended status. */
+async function endedAt(store: RecordStore, record: RunRecord): Promise<number | undefined> {
+  if (record.endedAt !== undefined) return Date.parse(record.endedAt);
+  // An interrupted run keeps no end time; the status event that interrupted it has one.
+  const events = await store.readEvents(record.id).catch(() => []);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.type === "status" && !ACTIVE_STATUSES.has(event.status)) return Date.parse(event.at);
+  }
+  return undefined;
+}
+
+/**
+ * Stops the agent group an ended run left behind, once it is proven to be the run's. The proof is
+ * the leader's live command line matching the one recorded at start, or, when the leader is gone
+ * or never had its command line recorded, a process of the group that works in the run's
+ * worktree and started while the run was live. A process ID is never reused while a group of that
+ * ID exists, so such a process ties the whole group to the run. Without either proof the group is
+ * left alone: it may be someone else's that reuses the identifier.
+ */
+async function stopLeftoverAgent(
+  deps: Pick<CommandDeps, "clock" | "processes">,
+  record: RunRecord,
+  ended: number | undefined,
+): Promise<StopResult> {
+  const { id } = record;
   if (record.agentIdentity || record.ownerIdentity)
     throw new RefusedError(
       "Historical native process identities cannot authorize process termination",
@@ -170,15 +202,23 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
     return { stopped: false, message: `no agent process is running for run ${id}` };
   }
   const live = await deps.processes.commandLine(pid);
-  if (
-    live === undefined ||
-    record.agentCommandLine === undefined ||
-    live !== record.agentCommandLine
-  ) {
-    throw new RefusedError(
-      `cannot confirm that process ${pid} is the agent started for run ${id}; not stopping it` +
-        `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? "(process group leader is gone)"}`,
-    );
+  const sameLeader = live !== undefined && live === record.agentCommandLine;
+  if (!sameLeader) {
+    const started = Date.parse(record.startedAt);
+    const member = Number.isNaN(started)
+      ? undefined
+      : await deps.processes.claimingMember(pid, {
+          directory: record.worktree,
+          startedFrom: started,
+          ...(ended === undefined || Number.isNaN(ended) ? {} : { startedUntil: ended }),
+        });
+    if (member === undefined) {
+      throw new RefusedError(
+        `cannot confirm that process ${pid} is the agent started for run ${id}; not stopping it` +
+          `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? "(process group leader is gone)"}` +
+          `\n  no process in the group works in ${record.worktree} and started while the run was live`,
+      );
+    }
   }
   deps.processes.stopGroup(pid, false);
   for (

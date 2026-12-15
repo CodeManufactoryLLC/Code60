@@ -1,4 +1,10 @@
-import { type AdapterOs, type HostPlatform, hostAdapterFor, runningAdapter } from "./host.js";
+import {
+  type AdapterOs,
+  type GroupMember,
+  type HostPlatform,
+  hostAdapterFor,
+  runningAdapter,
+} from "./host.js";
 import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
 
 export interface FakeHostOptions {
@@ -16,6 +22,11 @@ export interface FakeHostOptions {
   publishers?: Record<string, string>;
   /** Groups that ignore a polite stop request and only end when forced. */
   stubbornGroups?: Iterable<number>;
+  /**
+   * The processes reported in each live group. A live group not named here reports its leader
+   * alone, when the leader is alive, with no start time or working directory.
+   */
+  groupMembers?: Record<number, readonly GroupMember[]>;
 }
 
 interface FakeHostStop {
@@ -94,6 +105,13 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     },
     commandLine: async (pid) =>
       processes.has(pid) ? (options.commandLines?.[pid] ?? `process ${pid}`) : undefined,
+    async processGroupMembers(group) {
+      // Windows has no process groups, and the fake answers as its adapter does.
+      if (real.os === "win32" || !agentGroup(group) || !groups.has(group)) return [];
+      const named = options.groupMembers?.[group];
+      if (named !== undefined) return [...named];
+      return processes.has(group) ? [{ pid: group }] : [];
+    },
     processCreated: async (pid) => (processes.has(pid) ? `created-${pid}` : null),
     onTerminationRequest(listener, { hangup = false } = {}) {
       const entry = { listener, hangup };
