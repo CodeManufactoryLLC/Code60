@@ -18,6 +18,8 @@ import {
   scopeLabel,
   widgetKeys,
 } from "./command-registry.js";
+import { KeyDispatcher } from "./key-dispatch.js";
+import { buildKeymap } from "./keymap.js";
 import { pageCommands } from "./navigation.js";
 
 describe("command registry", () => {
@@ -104,5 +106,50 @@ describe("command registry", () => {
       "Mod+/",
       "?",
     ]);
+  });
+});
+
+describe("Ask takes Mod+K from the command palette", () => {
+  const dispatch = (user: Parameters<typeof parseUserKeymap>[0], key: string, shift = false) => {
+    const keymap = buildKeymap(commandDefinitions, parseUserKeymap(user), "mac", false);
+    const press = { key, code: "", metaKey: true, ctrlKey: false, altKey: false, shiftKey: shift };
+    return new KeyDispatcher("mac").handle(
+      { ...press, repeat: false, isComposing: false },
+      { scopes: ["global"], focus: null, modal: false },
+      keymap.bindings,
+    );
+  };
+
+  it("moves a keymap that kept the palette's default keys to Mod+Shift+P", () => {
+    // A saved keymap lists only changed commands, so one that never changed the palette follows.
+    for (const user of [
+      emptyUserKeymap,
+      { version: 1, bindings: [{ command: "page.search", keys: ["G X"] }] },
+    ]) {
+      expect(dispatch(user, "k")).toEqual({ type: "run", command: "ask.toggle" });
+      expect(dispatch(user, "p", true)).toEqual({ type: "run", command: "palette.open" });
+    }
+  });
+
+  it("keeps a person's own palette keys and their own Mod+K binding", () => {
+    const custom = { version: 1, bindings: [{ command: "palette.open", keys: ["Mod+P"] }] };
+    expect(dispatch(custom, "p")).toEqual({ type: "run", command: "palette.open" });
+    expect(dispatch(custom, "k")).toEqual({ type: "run", command: "ask.toggle" });
+    const kept = { version: 1, bindings: [{ command: "palette.open", keys: ["Mod+K"] }] };
+    expect(dispatch(kept, "k")).toEqual({ type: "run", command: "palette.open" });
+    const mine = {
+      version: 1,
+      bindings: [
+        { command: "page.search", keys: ["Mod+K"] },
+        { command: "palette.open", keys: [] },
+      ],
+    };
+    expect(dispatch(mine, "k")).toEqual({ type: "run", command: "page.search" });
+    // The clash still shows on the Keyboard Shortcuts page, where it can be resolved.
+    expect(
+      resolveKeymap(commandDefinitions, parseUserKeymap(mine)).conflicts.map(({ bindings }) =>
+        bindings.map((binding) => binding.command),
+      ),
+    ).toContainEqual(["ask.toggle", "page.search"]);
   });
 });

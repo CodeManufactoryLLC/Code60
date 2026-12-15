@@ -1,36 +1,29 @@
 import { z } from "zod";
 import type { PluginManifest } from "./plugin.js";
-import { PROJECT_TASK_LIMIT } from "./tasks.js";
+import {
+  PROJECT_TASK_LIMIT,
+  PROJECT_TASK_STATUS_LIST,
+  type ProjectTaskStatus,
+  type ProjectTaskStatusEntry,
+} from "./tasks.js";
 
 z.config({ jitless: true });
 
 /**
- * The Factory (KB-ARCH-019): one per project, off until a person turns it on. It adds these
- * columns to the project's board and is the only thing that moves a task into one of them.
+ * The Factory: one per project, off until a person turns it on. These task statuses
+ * are its own: a person puts a task in Queued with Add To Factory Queue, and only the Factory moves
+ * it on from there. Needs attention also holds a manual run that did not complete.
  */
-export const FACTORY_COLUMNS = [
-  { id: "factory-spec", name: "Spec" },
-  { id: "factory-queued", name: "Queued" },
-  { id: "factory-building", name: "Building" },
-  { id: "factory-review", name: "In review" },
-  { id: "factory-deploying", name: "Deploying" },
-  { id: "factory-attention", name: "Needs attention" },
-] as const;
-export type FactoryColumnId = (typeof FACTORY_COLUMNS)[number]["id"];
-export const FACTORY_COLUMN_IDS: readonly FactoryColumnId[] = FACTORY_COLUMNS.map(
-  (column) => column.id,
+export type FactoryStatusId = Extract<ProjectTaskStatus, `factory-${string}`>;
+export const isFactoryStatus = (id: string): id is FactoryStatusId =>
+  id.startsWith("factory-") && PROJECT_TASK_STATUS_LIST.some((entry) => entry.id === id);
+export const FACTORY_STATUSES = PROJECT_TASK_STATUS_LIST.filter(
+  (entry): entry is Extract<ProjectTaskStatusEntry, { id: FactoryStatusId }> =>
+    isFactoryStatus(entry.id),
 );
-export const isFactoryColumn = (id: string): id is FactoryColumnId =>
-  (FACTORY_COLUMN_IDS as readonly string[]).includes(id);
-
-/** Columns where a task waits on its spec; a spec change moves a task only between these. */
-export const FACTORY_SPEC_COLUMNS: readonly FactoryColumnId[] = ["factory-spec", "factory-queued"];
-
-/** Factory columns where Write spec works: it also queues a task in Needs attention again. */
-export const FACTORY_RESTART_COLUMNS: readonly FactoryColumnId[] = [
-  ...FACTORY_SPEC_COLUMNS,
-  "factory-attention",
-];
+export const FACTORY_STATUS_IDS: readonly FactoryStatusId[] = FACTORY_STATUSES.map(
+  (entry) => entry.id,
+);
 
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
@@ -58,6 +51,31 @@ export const FACTORY_LIMITS = {
 /** Branches the Factory builds on: `code60/factory-<task id>`. Nothing else may use the prefix. */
 export const FACTORY_BRANCH_PREFIX = "code60/factory-";
 
+/**
+ * The one label for each stage that the Factory puts on a spec's linked issue and on its own pull
+ * request (SEC-4.5.16). It changes only labels in this fixed set, and never one outside it.
+ */
+export const FACTORY_STAGE_LABELS = {
+  "factory-queued": "code60:queued",
+  "factory-building": "code60:building",
+  "factory-review": "code60:in-review",
+  "factory-deploying": "code60:deploying",
+  "factory-attention": "code60:needs-attention",
+  done: "code60:done",
+} as const satisfies Partial<Record<ProjectTaskStatus, `code60:${string}`>>;
+export type FactoryStageLabel = (typeof FACTORY_STAGE_LABELS)[keyof typeof FACTORY_STAGE_LABELS];
+export const FACTORY_STAGE_LABEL_SET = Object.values(FACTORY_STAGE_LABELS) as [
+  FactoryStageLabel,
+  ...FactoryStageLabel[],
+];
+/** The stage label of a status, or null for a status with none (Draft, Ready, Running). */
+export const factoryStageLabel = (status: string): FactoryStageLabel | null =>
+  (FACTORY_STAGE_LABELS as Record<string, FactoryStageLabel>)[status] ?? null;
+/** Minutes to wait after each failed try at the labels of one stage; then it waits for the next stage. */
+export const FACTORY_LABEL_BACKOFF_MINUTES = [2, 10, 60] as const;
+/** Specs whose labels the Factory changes in one step of one project. */
+export const FACTORY_LABELS_PER_STEP = 3;
+
 /** What a person lets the Factory do. Only the Factory page saves these (SEC-2.3.1). */
 export const factorySettingsSchema = z.strictObject({
   /** The local branch each build starts from. */
@@ -83,6 +101,12 @@ export const factorySettingsSchema = z.strictObject({
   requireChecks: z.boolean(),
   /** Paths only a person may merge, as patterns separated by commas, added to the fixed ones (SEC-4.5.13). */
   protectedPaths: z.string().trim().max(FACTORY_LIMITS.protectedPaths),
+  /**
+   * Leave a pull request that changes a protected path for a person to merge (SEC-4.5.13).
+   * Off unless a person turns it on: the Factory then merges such a pull request like any other
+   * the reviewer approved.
+   */
+  holdProtectedPaths: z.boolean().default(false),
 });
 export type FactorySettings = z.infer<typeof factorySettingsSchema>;
 export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
@@ -98,6 +122,7 @@ export const FACTORY_DEFAULT_SETTINGS: FactorySettings = {
   mergeMethod: "squash",
   requireChecks: true,
   protectedPaths: "",
+  holdProtectedPaths: false,
 };
 
 /** Paths the Factory never merges a change to on its own; no setting removes them (SEC-4.5.13). */
@@ -176,10 +201,9 @@ export function parseFactoryReview(reply: string): FactoryReview {
   return review.findings.length ? { ...review, decision: "changes" } : review;
 }
 
-/** A task and the spec written for it, with the build the Factory last started for it. */
 /** One change the Factory sent outside Code60 for a task, and what came of it (SEC-2.3.8). */
 const factorySentSchema = z.strictObject({
-  kind: z.enum(["push", "pull-request", "comment", "merge"]),
+  kind: z.enum(["push", "pull-request", "comment", "merge", "label"]),
   /** The commit sent; absent when a push failed before the commit was known. */
   commit: z
     .string()
@@ -188,10 +212,13 @@ const factorySentSchema = z.strictObject({
   /** `unknown`: no answer came back, so it may or may not have happened. */
   outcome: z.enum(["done", "failed", "unknown"]),
   at: z.string().max(40),
-  /** The pull request that was opened. */
+  /** The pull request that was opened, or the issue or pull request that was labelled. */
   number: counter.min(1).optional(),
+  /** The stage label that was set; absent when the stage labels were removed. */
+  label: z.enum(FACTORY_STAGE_LABEL_SET).optional(),
 });
 
+/** A task the Factory queued, with the build it last started for it. */
 export const factoryItemSchema = z.strictObject({
   taskId: z.string().uuid(),
   specId: z.string().uuid(),
@@ -218,6 +245,18 @@ export const factoryItemSchema = z.strictObject({
   repository: z.string().max(150).optional(),
   /** What the Factory does next for a task in In review; absent when it does nothing more. */
   stage: z.enum(["review", "repair", "merge", "deploy"]).optional(),
+  /**
+   * Where the Factory's work on a task in Needs attention stopped, so that a person can let it go
+   * on from there instead of building again. Absent when there is nothing to go on with.
+   */
+  stoppedAt: z.enum(["build", "review", "repair", "merge", "deploy"]).optional(),
+  /**
+   * The task's workflow waits with a question about a step that stopped after the build; the
+   * Factory takes that step again once the person answers it there.
+   */
+  asked: z.boolean().optional(),
+  /** Reviews a person allowed on top of the saved limit, by continuing a task that reached it. */
+  extraReviews: counter.optional(),
   /** True from just before the merge is asked for until GitHub's answer is saved. */
   merging: z.boolean().optional(),
   /** The Factory asked GitHub to merge, or to queue, this pull request. It never asks twice. */
@@ -244,6 +283,19 @@ export const factoryItemSchema = z.strictObject({
   commenting: z.boolean().optional(),
   /** True while a repair workflow runs. */
   repairing: z.boolean().optional(),
+  /**
+   * The stage labels on the spec's issue and pull request (SEC-4.5.16): what they last matched, as
+   * the label, the issue and the pull request in one key, and the key that failed, how many
+   * tries failed and when the next may start.
+   */
+  labels: z
+    .strictObject({
+      applied: z.string().max(100).optional(),
+      failed: z
+        .strictObject({ key: z.string().max(100), tries: counter, after: z.string().max(40) })
+        .optional(),
+    })
+    .optional(),
   /** What the Factory sent outside Code60 for the task, oldest first. */
   sent: z.array(factorySentSchema).max(FACTORY_LIMITS.sent).optional(),
   /** Why the task is where it is, in words for the person. */
@@ -253,6 +305,9 @@ export const factoryItemSchema = z.strictObject({
 });
 export type FactoryItem = z.infer<typeof factoryItemSchema>;
 
+/** How often the Factory checks every open project's queue, in milliseconds. */
+export const FACTORY_CHECK_MS = 30_000;
+
 /** One project's Factory. `revision` is 0 until the Factory is first saved. */
 export const factorySchema = z.strictObject({
   enabled: z.boolean(),
@@ -260,15 +315,38 @@ export const factorySchema = z.strictObject({
   settings: factorySettingsSchema,
   /** When the Factory last started a build. */
   lastStartedAt: z.string().max(40).optional(),
+  /** When the Factory last checked its queues, since Code60 started; not saved. */
+  checkedAt: z.string().max(40).optional(),
+  /** True while a person's Pull now waits for the next check; not saved. */
+  pullAsked: z.literal(true).optional(),
   items: z.array(factoryItemSchema).max(PROJECT_TASK_LIMIT),
 });
 export type Factory = z.infer<typeof factorySchema>;
 
+/** Saved Factories the Factory page lists at most, one per known project. */
+export const ALL_FACTORIES_LIMIT = 10_000;
+
+/** One project's Factory in the list of every project's Factory. */
+const factoryOverviewSchema = z.strictObject({
+  projectId: z.string().uuid(),
+  enabled: z.boolean(),
+  lastStartedAt: z.string().max(40).optional(),
+  /** Tasks in each Factory status, in `FACTORY_STATUSES` order; only while the Factory is on. */
+  counts: z.array(counter).length(FACTORY_STATUSES.length).optional(),
+});
+
+/** Every known project whose Factory was saved. A project that is not listed has its Factory off. */
+export const allFactoriesSchema = z.strictObject({
+  factories: z.array(factoryOverviewSchema).max(ALL_FACTORIES_LIMIT),
+});
+export type AllFactories = z.infer<typeof allFactoriesSchema>;
+
 export const FACTORY_PLUGIN = {
   id: "factory",
   label: "Factory",
-  // Off until the whole loop works (KB-ARCH-019); each project's Factory is off as well.
-  defaultEnabled: false,
+  // Always on: each project's Factory stays off until a person turns it on (SEC-2.3.1).
+  defaultEnabled: true,
+  switchable: false,
   page: {
     id: "factory",
     initialOrder: 40,
@@ -276,20 +354,21 @@ export const FACTORY_PLUGIN = {
     group: "apps",
     parent: "apps",
     order: 8,
-    database: true,
+    // Its Templates and Schedules tabs work without a database; Line asks for one.
+    database: false,
     icon: "app-factory",
   },
   capability: {
     id: "factory",
     label: "Factory",
     purpose:
-      "Build a project's approved specs unattended. It adds six board columns. Write spec on a task creates its spec; approving the last step queues the task. On its schedule it builds the first queued task, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. Failures go to Needs attention.",
+      "Build a project's approved specs unattended. When every step of a spec is approved, Add To Factory Queue on the Specs page or the Projects list queues it last. On its schedule the Factory builds the first queued spec, one at a time, pushes it, opens a pull request and has a reviewer read it and repairs its findings. With merging on, it merges an approved pull request once its checks pass and follows the merge commit's checks to Done. It labels the spec's GitHub issue and pull request with the stage (code60:queued, code60:building, code60:in-review, code60:deploying, code60:needs-attention, code60:done). Repairs are more tasks of the build's workflow. When a later step stops, that workflow retries it (up to three times) or asks you there; the rest goes to Needs attention, each an Inbox alert that opens the spec, where Continue retries the step without rebuilding. A build or repair that cannot go on (retries, minutes, provider, a stage check) waits with a question: the spec keeps its stage, an Inbox alert opens the workflow and your answer lets it go on; waiting counts toward no limit.",
     access:
-      "Settings → Plugins → Factory to show the page; Sidebar → Apps → Factory; choose the project, then Turn on, Turn off or Save settings; Sidebar → Projects → a task's More actions → Write spec",
+      "Always on; Sidebar → Factory, or the Code60 wordmark in the header once a database is connected, opens on Line: a flowchart of Carbon diagram cards, one per stage (Draft down to Done, Needs attention beside Building, In review and Deploying, Running beside the queue), each listing every project's specs newest first as rounded cards titled with their project, each title opening the spec, each card's Actions as on the Projects list, and New spec in the page header or Draft's + button (asks for the project, then opens the new spec); Queued's card counts down to the soonest next pull, or shows Waiting while a spec builds, Closed while the project is not open, or Off while its Factory is off; Building's Pull now button asks for confirmation, then has each Factory with a queued spec pull at its next check without waiting out its minutes between builds (off while nothing queued can start, its hover text saying why); Templates and Schedules tabs are the Workflows and Scheduled Jobs pages, which need no database; Sidebar → Projects → a project → Settings shows that project's Factory, or New Factory (Project, Build, Review, Merge) when it has none, which turns it on; there a timer counts down to its next pull from the queue (the first of its checks, every 30 seconds, after its minutes between builds), or says why it pulls nothing (off, project closed, build or review still running); its switch and settings with Save come next; Stages lists each stage (Draft for specs being written or approved but not queued, then Queued, Building, In review, Deploying, Needs attention, Done) as a flowchart of cards (down arrows through the pipeline, arrows across to Needs attention from Building, In review and Deploying) with each spec as a collapsed row showing its title, which opens to show its note and pull request, Open spec (the spec on the Specs page, with its build, pull request and activity) and Open Workflow; a Ready spec's page on Specs → Add to Factory queue; a Ready spec's Actions on the Line or the Projects list → Add To Factory Queue; Back to Ready takes a spec out of the queue or stops its build",
     prerequisite: "database",
     agentAccess: "human-only",
     limitations:
-      "One Factory per project, off by default. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person. Nobody answers a build: permissions are denied unless a setting allows all, and a question stops it. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. While on, a person cannot rename, delete or fill its columns; moving a task out stops its work. A changed spec needs approval again. No agent can turn it on, change its settings, queue a task or approve a spec step.",
+      "One Factory per project, each off until a person turns it on. It works only while Code60 runs with the project open and the checkout is free. It pushes only its own branch, with your Git sign-in. It changes only its own code60: stage labels; a label it cannot set is tried up to four times and never stops a build. Merging is off by default, never bypasses branch protection, and leaves changes to .github, CODEOWNERS, SECURITY.md, CONSTITUTION.md or saved paths to a person only where a setting says so. Permissions a build asks for are denied unless a setting allows all. At most 1,440 minutes between builds, 10,080 per build, 10 builds per spec. A spec can be queued while the project's Factory is off; it waits until the Factory is on. Only the Factory moves a spec out of Queued, except Back to Ready, which also stops a build. A spec written again after it was queued goes back to Draft, to be approved and queued again. No agent can turn it on, change its settings, queue a spec, continue one or approve a spec step.",
     confirmation: "None.",
     status: "experimental",
   },

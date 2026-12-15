@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { OrchestrationChat, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
+import type { OrchestrationChat, OrchestrationChatAction } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { AskAssistant } from "./ask-assistant.js";
+import type { AskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationTitle, isSelectedConversation } from "./chats.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import type { SpecChat } from "./plugins/index.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 export type SpecChatContext = Pick<
   AppPagesProps,
@@ -14,7 +17,12 @@ export type SpecChatContext = Pick<
 > & {
   openReview(id: string): void;
   onOpenFullChat(): void;
+  /** The Ask drawer, where the spec assistant shows. */
+  ask?: Pick<AskStore, "showAssistant"> | undefined;
 };
+
+/** The spec assistant's name in the Ask drawer. */
+const SPEC_ASSISTANT = "Spec assistant";
 
 /** A spec chat of the open project `projectId`, unarchived. */
 const isSpecChat = (chat: OrchestrationChat | undefined, projectId: string) =>
@@ -25,7 +33,7 @@ const isSpecChat = (chat: OrchestrationChat | undefined, projectId: string) =>
  * listed. For `specId` undefined, a chat started from New spec that has not created its spec yet.
  */
 export function specChatFor(
-  snapshot: Pick<Snapshot, "chat" | "chats"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat" | "chats"> | undefined,
   projectId: string,
   specId: string | undefined,
 ): OrchestrationChat | undefined {
@@ -35,16 +43,6 @@ export function specChatFor(
   return snapshot?.chats.find(matches);
 }
 
-/** The current chat's spec when it is a spec chat of the project: its id, or "new" before it has one. */
-export function currentSpecChat(
-  snapshot: Pick<Snapshot, "chat"> | undefined,
-  projectId: string,
-): string | null {
-  const chat = snapshot?.chat;
-  if (!isSpecChat(chat, projectId)) return null;
-  return chat?.spec?.id ?? "new";
-}
-
 /**
  * A spec chat takes a request while it is current and no turn is in progress, by the composer's
  * own rule (`ready` in chat-page.tsx): a chat whose session ended, for example when the backend
@@ -52,7 +50,7 @@ export function currentSpecChat(
  */
 export function specChatReady(
   chat: OrchestrationChat | undefined,
-  snapshot: Pick<Snapshot, "chat"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat"> | undefined,
 ): boolean {
   const run = chat?.run;
   return (
@@ -76,9 +74,8 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   const { api, navigation } = context;
   const snapshot = context.state?.snapshot;
   return {
-    current: (projectId) => currentSpecChat(snapshot, projectId),
     bar: (projectId, specId) => (
-      <SpecChatBar
+      <SpecAssistant
         key={`${projectId}:${specId ?? "new"}`}
         context={context}
         projectId={projectId}
@@ -92,21 +89,29 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
     },
     async start(projectId, specId) {
       // A New spec chat that has not written yet is reused, so New spec never piles them up.
-      if (specChatFor(snapshot, projectId, specId)) return;
-      if (!(await navigation.chatAction(newSpecChat(projectId, specId), { stayOnPage: true })))
+      if (
+        !specChatFor(snapshot, projectId, specId) &&
+        !(await navigation.chatAction(newSpecChat(projectId, specId), { stayOnPage: true }))
+      )
         throw new Error("Code60 could not start the chat.");
+      context.ask?.showAssistant();
     },
     async send(projectId, specId, text) {
       const chat = specChatFor(snapshot, projectId, specId);
       if (!chat?.run || !specChatReady(chat, snapshot))
         throw new Error("The spec chat is busy. Try again when it has finished.");
       await api.orchestrationChatAction({ type: "send", id: chat.run.id, text });
+      // The reply shows in the drawer, as it did beside the spec.
+      context.ask?.showAssistant();
     },
   };
 }
 
-/** The chat bar beside a spec: its chat, or a way to start one. */
-function SpecChatBar({
+/**
+ * The open spec's assistant: its chat follows the spec while the Specs page shows, so the page's
+ * step requests reach it, and the chat itself shows in the Ask drawer.
+ */
+function SpecAssistant({
   context,
   projectId,
   specId,
@@ -117,7 +122,7 @@ function SpecChatBar({
   specId: string | undefined;
   active: boolean;
 }) {
-  const { api, state, project, navigation, splash, notify } = context;
+  const { state, navigation } = context;
   const snapshot = state?.snapshot;
   const chat = specChatFor(snapshot, projectId, specId);
   const selected = !!chat && isSelectedConversation(chat, snapshot?.chat);
@@ -131,19 +136,46 @@ function SpecChatBar({
     if (!active || selected || !chatId || asked.current === chatId) return;
     asked.current = chatId;
     void navigation
-      .chatAction({ type: "select", id: chatId }, { stayOnPage: true })
+      .chatAction({ type: "show", id: chatId }, { stayOnPage: true })
       .then((opened) => setFailed(!opened));
   }, [active, selected, chatId, navigation]);
+
+  return (
+    <AskAssistant label={SPEC_ASSISTANT} active={active}>
+      <SpecChatBar
+        context={context}
+        projectId={projectId}
+        specId={specId}
+        active={active}
+        failed={failed}
+      />
+    </AskAssistant>
+  );
+}
+
+/** The spec assistant in the Ask drawer: the spec's chat, or a way to start one. */
+function SpecChatBar({
+  context,
+  projectId,
+  specId,
+  active,
+  failed,
+}: {
+  context: SpecChatContext;
+  projectId: string;
+  specId: string | undefined;
+  active: boolean;
+  failed: boolean;
+}) {
+  const { state, navigation } = context;
+  const snapshot = state?.snapshot;
+  const chat = specChatFor(snapshot, projectId, specId);
+  const selected = !!chat && isSelectedConversation(chat, snapshot?.chat);
 
   if (!snapshot) return null;
   if (!chat)
     return (
       <section className="specs-chat-start">
-        <p>
-          {specId
-            ? "This spec has no assistant chat yet. Start one to write and change its steps."
-            : "Start a spec chat, then tell it what you want to build."}
-        </p>
         <AppButton
           variant="primary"
           disabled={navigation.pending}
@@ -161,19 +193,37 @@ function SpecChatBar({
         <p>{failed ? "Could not open the spec's chat." : "Opening the spec's chat…"}</p>
       </section>
     );
+  return assistantChat(context, chat, active);
+}
+
+/** What an assistant's chat in the Ask drawer needs from the app. */
+export type AssistantChatContext = Pick<
+  SpecChatContext,
+  "api" | "state" | "project" | "navigation" | "splash" | "notify" | "openReview" | "onOpenFullChat"
+>;
+
+/** An assistant's chat as the Ask drawer shows it: the selected chat `chat`, compact. */
+export function assistantChat(
+  context: AssistantChatContext,
+  chat: OrchestrationChat,
+  active: boolean,
+) {
+  const { api, state, project, navigation, splash, notify } = context;
+  const snapshot = state?.snapshot;
+  if (!snapshot) return null;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
   return (
     <>
       <ContentHeaderSlot />
       <ChatPage
-        key={`spec:${chatDraftKey(chat)}`}
+        key={`assistant:${chatDraftKey(chat)}`}
         api={api}
         chat={{ ...chat, title: conversationTitle(snapshot.chats, chat) }}
         hidden={false}
         selectionPending={selectionPending}
         compact
         events={state?.chatEventsByRun[chatEventKey(chat)] ?? []}
-        request={chat.projectId === snapshot.projectInstanceId ? project.chatRequest : undefined}
+        request={chat.projectId === snapshot.projectId ? project.chatRequest : undefined}
         database={project.scope.database}
         commands={snapshot.commands ?? []}
         runs={snapshot.runs}

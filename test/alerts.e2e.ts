@@ -142,7 +142,7 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
 
     await expect(reloadedPopover).toHaveCount(0);
     await expect(reloadedBell.locator(".alert-bell-badge")).toHaveCount(0);
-    await expect(local.page.locator("#panel-automations")).toBeVisible();
+    await expect(local.page.locator("#panel-factory")).toBeVisible();
 
     // Mark an item unread via its three-dot menu, then use Mark all read and Clear read.
     await reloadedBell.click();

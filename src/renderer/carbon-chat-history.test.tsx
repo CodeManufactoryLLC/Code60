@@ -1,11 +1,60 @@
-import { describe, expect, it } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 import type {
   CustomAgentSummary,
   DesktopRun,
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
+import CarbonChatHistory, { type CarbonChatHistoryProps } from "./carbon-chat-history.js";
 import { buildChatHistorySections, filterChatHistoryItems } from "./chat-history-model.js";
+import type { NavigationActions } from "./navigation-actions.js";
+
+// Carbon's history web components need a DOM, which renderer unit tests do not have. Plain
+// stand-ins keep each item's props in the tree; the browser journey covers the real elements.
+const historyStub = vi.hoisted(() => {
+  const named = (name: string) =>
+    Object.assign((props: { children?: unknown }) => props.children ?? null, {
+      displayName: name,
+    });
+  return {
+    HistoryContent: named("HistoryContent"),
+    HistoryHeader: named("HistoryHeader"),
+    HistoryPanel: named("HistoryPanel"),
+    HistoryPanelItem: named("HistoryPanelItem"),
+    HistoryPanelItems: named("HistoryPanelItems"),
+    HistoryPanelMenu: named("HistoryPanelMenu"),
+    HistorySearchItem: named("HistorySearchItem"),
+    HistoryShell: named("HistoryShell"),
+    HistoryToolbar: named("HistoryToolbar"),
+  };
+});
+vi.mock("@carbon/ai-chat-components/es/react/history/index.js", () => historyStub);
+
+// Calls the component as a function with stand-in hooks so a search can be typed into the
+// toolbar and the next render read back, without a DOM.
+const hookState = vi.hoisted(() => ({ slots: [] as unknown[], index: 0 }));
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useState: (initial: unknown) => {
+    const index = hookState.index++;
+    if (!(index in hookState.slots)) hookState.slots[index] = initial;
+    return [
+      hookState.slots[index],
+      (value: unknown) => {
+        hookState.slots[index] = value;
+      },
+    ];
+  },
+  useMemo: (compute: () => unknown) => {
+    hookState.index++;
+    return compute();
+  },
+  useContext: () => ({ register: () => () => {} }),
+  useEffect: () => {},
+  useLayoutEffect: () => {},
+  useRef: (current: unknown) => ({ current }),
+}));
 
 const projectA: OpenProject = {
   id: "proj-a",
@@ -70,7 +119,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: "chat-1",
       chatOpen: true,
@@ -122,7 +171,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: undefined,
       chatOpen: false,
@@ -154,7 +203,7 @@ describe("chat history model", () => {
         buildChatHistorySections({
           chats: withStatus(status),
           runs,
-          openProjects: [projectA, projectB],
+          loadedProjects: [projectA, projectB],
           customAgents,
           selectedId: undefined,
           chatOpen: false,
@@ -184,7 +233,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA, projectB],
+      loadedProjects: [projectA, projectB],
       customAgents,
       selectedId: "relay-1",
       chatOpen: true,
@@ -211,7 +260,7 @@ describe("chat history model", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
-      openProjects: [projectA],
+      loadedProjects: [projectA],
       customAgents,
       selectedId: "relay-1",
       chatOpen: true,
@@ -222,5 +271,211 @@ describe("chat history model", () => {
     expect(sections[0]?.items.every((item) => !item.disabled)).toBe(true);
     expect(sections[1]?.items.every((item) => !item.disabled)).toBe(true);
     expect(sections[2]?.items.every((item) => item.disabled && !item.canManage)).toBe(true);
+  });
+});
+
+describe("chat history assistants", () => {
+  const build = (manageAssistants: boolean, agents = customAgents) =>
+    buildChatHistorySections({
+      chats,
+      runs,
+      loadedProjects: [],
+      customAgents: agents,
+      selectedId: undefined,
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+      manageAssistants,
+    });
+
+  it("names each assistant's row with its assistant, but not its workers", () => {
+    const section = build(false).find((entry) => entry.kind === "custom-agents");
+    expect(section?.items.map((item) => [item.id, item.assistant])).toEqual([
+      ["custom-agent:agent-2", { id: "agent-2", revision: 1, archived: false }],
+      ["custom-run-1", { id: "agent-1", revision: 1, archived: false }],
+    ]);
+  });
+
+  it("lists archived assistants to restore only where assistants are managed", () => {
+    expect(build(false).map((section) => section.kind)).not.toContain("archived-assistants");
+    const archived = build(true).find((section) => section.kind === "archived-assistants");
+    expect(archived?.title).toBe("Archived Assistants");
+    expect(archived?.items.map((item) => [item.id, item.label, item.assistant?.archived])).toEqual([
+      ["custom-agent:agent-archived", "Retired", true],
+    ]);
+  });
+
+  it("keeps the assistants group, for New Assistant, while there are none", () => {
+    expect(build(false, []).map((section) => section.kind)).not.toContain("custom-agents");
+    const section = build(true, []).find((entry) => entry.kind === "custom-agents");
+    expect(section).toMatchObject({ title: "Custom Assistants", items: [] });
+  });
+});
+
+function elements(node: ReactNode, out: ReactElement<Record<string, unknown>>[] = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) elements(child, out);
+  } else if (isValidElement<Record<string, unknown>>(node)) {
+    out.push(node);
+    elements(node.props.children as ReactNode, out);
+  }
+  return out;
+}
+
+function historyItems(tree: ReactNode, component: "HistoryPanelItem" | "HistorySearchItem") {
+  const stub = historyStub[component];
+  return new Map(
+    elements(tree)
+      .filter((element) => element.type === stub)
+      .map((element) => {
+        const id = String(element.props["data-conversation-id"] ?? element.props.id);
+        return [id, element.props] as const;
+      }),
+  );
+}
+
+describe("Carbon chat history provider marks", () => {
+  // Give Relay a run so its orchestrator row has a provider to show.
+  const relayRun = { id: "relay-1", agent: "claude", status: "idle", turns: 1, pending: [] };
+  const sections = buildChatHistorySections({
+    chats: chats.map((chat, index) =>
+      index === 0 ? ({ ...chat, run: relayRun } as unknown as OrchestrationChat) : chat,
+    ),
+    runs,
+    loadedProjects: [projectA],
+    customAgents,
+    selectedId: "relay-1",
+    chatOpen: true,
+    database: "default",
+    pending: false,
+  });
+  const props: CarbonChatHistoryProps = {
+    sections,
+    collapsedGroups: new Set(),
+    loadedProjects: [projectA],
+    database: "default",
+    navigation: { pending: false, error: "" } as unknown as NavigationActions,
+    onClose: () => {},
+    onOpenProject: () => {},
+    onConnectDatabase: () => {},
+  };
+  const render = () => {
+    hookState.index = 0;
+    return CarbonChatHistory(props) as ReactNode;
+  };
+
+  it("paints the provider mark on orchestrator rows only in the history list", () => {
+    hookState.slots = [];
+    const items = historyItems(render(), "HistoryPanelItem");
+
+    expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("custom-run-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
+    for (const worker of ["relay-worker", "worker-1"]) {
+      expect(items.get(worker)).toBeDefined();
+      expect(items.get(worker)).not.toHaveProperty("data-agent");
+      expect(items.get(worker)).not.toHaveProperty("style");
+      // The working ring still spins in the worker's empty gutter.
+      expect(items.get(worker)?.["data-working"]).toBe("");
+    }
+  });
+
+  it("paints the provider mark on orchestrator rows only in search results", () => {
+    hookState.slots = [];
+    const toolbar = elements(render()).find(
+      (element) => element.type === historyStub.HistoryToolbar,
+    );
+    const onSearchInput = toolbar?.props.onSearchInput as (event: Event) => void;
+    onSearchInput(new CustomEvent("input", { detail: { value: "r" } }));
+    const items = historyItems(render(), "HistorySearchItem");
+
+    expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
+    expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
+    for (const worker of ["relay-worker", "worker-1"]) {
+      expect(items.get(worker)).toBeDefined();
+      expect(items.get(worker)).not.toHaveProperty("data-agent");
+      expect(items.get(worker)).not.toHaveProperty("style");
+      expect(items.get(worker)?.["data-working"]).toBe("");
+    }
+  });
+});
+
+describe("Carbon chat history assistants", () => {
+  const sections = buildChatHistorySections({
+    chats,
+    runs,
+    loadedProjects: [],
+    customAgents,
+    selectedId: undefined,
+    chatOpen: false,
+    database: "default",
+    pending: false,
+    manageAssistants: true,
+  });
+  const assistants = { pending: false, create: vi.fn(), run: vi.fn() };
+  const render = (manage: boolean) => {
+    hookState.index = 0;
+    hookState.slots = [];
+    return CarbonChatHistory({
+      sections,
+      collapsedGroups: new Set(),
+      loadedProjects: [],
+      database: "default",
+      navigation: { pending: false, error: "", open: vi.fn() } as unknown as NavigationActions,
+      onClose: () => {},
+      onOpenProject: () => {},
+      onConnectDatabase: () => {},
+      ...(manage ? { assistants } : {}),
+    }) as ReactNode;
+  };
+
+  it("puts New Assistant on the Custom Assistants group's header", () => {
+    const tree = elements(render(true));
+    const group = tree.find((element) => element.props["data-history-assistants-group"] === "");
+    const button = elements(group?.props.children as ReactNode).find(
+      (element) => element.props.onCreate,
+    );
+    expect(button?.props).toMatchObject({ id: "chat-history-new-assistant", disabled: false });
+    (button?.props.onCreate as (() => void) | undefined)?.();
+    expect(assistants.create).toHaveBeenCalledOnce();
+    expect(
+      tree.find((element) => element.props["data-history-group"] === "Archived Assistants"),
+    ).toBeDefined();
+  });
+
+  it("edits and archives an assistant, and restores an archived one, from its row", () => {
+    const items = historyItems(render(true), "HistoryPanelItem");
+    const reviewer = items.get("custom-run-1");
+    expect(
+      (reviewer?.actions as { text: string }[] | undefined)?.map((action) => action.text),
+    ).toEqual(["Edit", "Archive"]);
+    (reviewer?.onMenuAction as ((event: Event) => void) | undefined)?.(
+      new CustomEvent("action", { detail: { action: "Edit" } }),
+    );
+    expect(assistants.run).toHaveBeenLastCalledWith("Edit", {
+      id: "agent-1",
+      revision: 1,
+      archived: false,
+    });
+    const retired = items.get("custom-agent:agent-archived");
+    expect(
+      (retired?.actions as { text: string }[] | undefined)?.map((action) => action.text),
+    ).toEqual(["Restore"]);
+    (retired?.onSelected as (() => void) | undefined)?.();
+    expect(assistants.run).toHaveBeenLastCalledWith("Restore", {
+      id: "agent-archived",
+      revision: 1,
+      archived: true,
+    });
+  });
+
+  it("only opens assistants where they are not managed", () => {
+    const tree = render(false);
+    const items = historyItems(tree, "HistoryPanelItem");
+    expect(items.get("custom-run-1")?.actions).toEqual([]);
+    expect(
+      elements(tree).some((element) => element.props["data-history-assistants-group"] === ""),
+    ).toBe(false);
   });
 });

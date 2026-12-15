@@ -9,21 +9,15 @@ import {
   coverageWarnings,
   editContextDraft,
   followPlanRun,
-  movedStep,
   newContextDraft,
   noteCount,
-  openingStep,
   PLAN_RUN_POLL_MS,
   type PlanRunState,
   planGrid,
   planRunView,
   requirementRows,
-  specStepsKey,
-  stepNote,
-  stepsChangedSinceRun,
-  trackerSteps,
 } from "./specs-model.js";
-import { PlanGrid, PlanRun, resyncRequest, SpecView, specContextControls } from "./specs-page.js";
+import { PlanGrid, resyncRequest, SpecList, SpecView, specContextControls } from "./specs-page.js";
 
 /** The sentence a step request adds when the spec has context. */
 const SPEC_CONTEXT_NOTE = "The spec has context attached; read it in code60_read_spec's reply.";
@@ -137,33 +131,6 @@ const render = (value: Spec) =>
   );
 
 describe("Specs model", () => {
-  it("fills approved steps, half fills the current one and leaves later ones empty", () => {
-    expect(trackerSteps(steps("approved", "draft")).map((step) => step.state)).toEqual([
-      "approved",
-      "current",
-      "later",
-      "later",
-    ]);
-    expect(openingStep(steps("approved", "draft"))).toBe("requirements");
-    expect(openingStep(steps("approved", "approved", "approved", "approved"))).toBe("plan");
-  });
-
-  it("offers Approve only for a draft whose earlier steps are approved", () => {
-    expect(stepNote(steps("approved", "draft"), "requirements")).toEqual({ kind: "approve" });
-    expect(stepNote(steps("draft", "draft"), "requirements")).toEqual({
-      kind: "text",
-      text: "Approve the earlier steps first.",
-    });
-    expect(stepNote(steps("draft", "empty"), "requirements")).toEqual({
-      kind: "text",
-      text: "Approve the earlier steps first.",
-    });
-  });
-
-  it("offers Write for the next step once the step before it is approved", () => {
-    expect(stepNote(steps("approved", "empty"), "requirements")).toEqual({ kind: "write" });
-  });
-
   it("lays out letter lanes in letter order against stages", () => {
     const grid = planGrid(plan);
     expect(grid.lanes).toEqual(["Lane A", "Lane B", "Lane C"]);
@@ -180,60 +147,140 @@ describe("Specs model", () => {
     });
     expect(older.lanes).toEqual(["Lane A", "Platform", "Core"]);
   });
-
-  it("marks steps an earlier change left out of date", () => {
-    const value = {
-      ...steps("approved", "draft", "draft"),
-      design: { status: "draft", outdated: true },
-    } as const;
-    expect(trackerSteps(value).map((step) => step.outdated)).toEqual([false, false, true, false]);
-  });
-
-  it("moves between steps with arrow, Home and End keys", () => {
-    expect(movedStep("intent", "ArrowLeft")).toBe("plan");
-    expect(movedStep("plan", "ArrowRight")).toBe("intent");
-    expect(movedStep("design", "Home")).toBe("intent");
-    expect(movedStep("intent", "End")).toBe("plan");
-    expect(movedStep("intent", "Enter")).toBeUndefined();
-  });
 });
 
 describe("Spec view", () => {
-  it("puts a warning on each tab an earlier change left out of date", () => {
+  /** Each section's heading and what its heading row says, in document order. */
+  const sections = (html: string) =>
+    [...html.matchAll(/<h2 id="spec-section-(\w+)">(\w+)<\/h2>(.*?)<\/div>/g)].map(
+      ([, , label, rest]) =>
+        // The row's text is what sits between its tags, read rather than stripped out.
+        `${label}:${[...(rest ?? "").matchAll(/>([^<]*)</g)].map(([, text]) => text).join("")}`,
+    );
+
+  /** The progress indicator's steps: each label with Carbon's state class. */
+  const progress = (html: string) =>
+    [
+      ...html.matchAll(
+        /<li class="cds--progress-step ([^"]*)">.*?cds--progress-label"[^>]*>(\w+)</g,
+      ),
+    ].map(
+      ([, classes, label]) =>
+        `${label}:${(classes ?? "")
+          .split(" ")
+          .map((name) => name.replace("cds--progress-step--", ""))
+          .join(" ")}`,
+    );
+
+  it("shows the spec as a multistep form, open on the step to finish", () => {
+    const html = render(spec);
+    // Intent and requirements are approved; design waits for approval, and the plan for design.
+    expect(progress(html)).toEqual([
+      "Intent:complete",
+      "Requirements:complete",
+      "Design:current",
+      "Plan:incomplete disabled",
+    ]);
+    expect(sections(html)).toEqual(["Design:Approve"]);
+    expect(html).toContain("<h3>Attention store</h3>");
+    expect(html).toContain("Covers REQ-1.1");
+    // Only the step shown: no other step's content.
+    expect(html).not.toContain("specs-intent");
+    expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
+    expect(html).toContain(">Back</button>");
+    // Approve sits in a button set; Next replaces it once the step is approved.
+    expect(html).toContain('<div class="spec-section-actions cds--btn-set">');
+    expect(html).not.toContain(">Next</button>");
+    // An unwritten step offers Generate instead of saying so.
+    const fresh = render({ ...spec, steps: steps("approved", "approved", "approved") });
+    expect(sections(fresh)).toEqual(["Plan:Generate"]);
+    expect(fresh).not.toContain("Not written yet");
+    // No tabs, no menus, and no sentence about earlier steps.
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain("More actions");
+    expect(html).not.toContain("earlier steps");
+    expect(html).not.toContain("—");
+  });
+
+  it("renders the intent and each requirement's text as Markdown", () => {
+    const html = render({
+      ...spec,
+      steps: steps("draft", "empty"),
+      intent:
+        "## Problem\n\nA few **lifecycle** features are unused:\n\n- `session/close`\n- extra roots",
+    });
+    expect(html).toContain('<div class="specs-intent"><div class="chat-markdown"><h2>Problem</h2>');
+    const intent = html.slice(html.indexOf('class="specs-intent"'), html.indexOf("</section>"));
+    expect(intent).toContain("<h2>Problem</h2>");
+    expect(intent).toContain("<strong>lifecycle</strong>");
+    expect(intent).toContain("<li><code>session/close</code></li>");
+    expect(intent).not.toContain("##");
+    expect(intent).not.toContain("**");
+    // Requirement text is Markdown too.
+    expect(render({ ...spec, steps: steps("approved", "draft") })).toMatch(
+      /class="specs-requirement-text"><div class="chat-markdown"><p>/,
+    );
+  });
+
+  it("offers Approve only on the next written step, and marks outdated sections", () => {
     const html = render({
       ...spec,
       steps: {
-        ...spec.steps,
+        ...steps("approved", "draft", "draft", "draft"),
         design: { status: "draft", outdated: true },
-        plan: { status: "draft", outdated: true },
       },
+      plan,
     });
-    expect(html.match(/specs-tab-warning/g)).toHaveLength(2);
-    const design = html.slice(
-      html.indexOf('id="specs-tab-design"'),
-      html.indexOf('id="specs-tab-plan"'),
-    );
-    expect(design).toContain("specs-tab-warning");
-    expect(design).toContain("An earlier step changed after this one was written.");
+    // The form is on requirements, the next step; the outdated design is marked in the progress.
+    expect(sections(html)).toEqual(["Requirements:Approve"]);
+    expect(html.match(/>Approve</g)).toHaveLength(1);
+    expect(progress(html)).toEqual([
+      "Intent:complete",
+      "Requirements:current",
+      "Design:incomplete disabled",
+      "Plan:incomplete disabled",
+    ]);
+    expect(html).toContain("cds--progress__warning");
+    expect(html).toContain("<title>Outdated</title>");
+    // Shown, an outdated step says so on its heading row.
+    const outdated = render({
+      ...spec,
+      steps: {
+        ...steps("approved", "approved", "approved", "draft"),
+        design: { status: "approved", outdated: true },
+      },
+      plan,
+    });
+    expect(outdated).toContain("cds--progress__warning");
   });
 
-  it("opens on the step that needs review, with Approve and its design", () => {
-    const html = render(spec);
-    // The spec picker names the spec; the view repeats no title.
-    expect(html).not.toContain("Inbox and desktop alerts");
-    expect(html).not.toContain("steps approved");
-    // The tab names the step; the panel repeats no heading.
-    expect(html).not.toContain("<h3");
-    expect(html).not.toContain("specs-tab-warning");
-    expect(
-      [...html.matchAll(/role="tab"[^>]*aria-selected="(true|false)"/g)].map((m) => m[1]),
-    ).toEqual(["false", "false", "true", "false"]);
-    expect(html).toContain("specs-tab specs-tab--approved");
-    expect(html).toContain("specs-tab specs-tab--current");
-    expect(html).toContain(">Approve<");
-    expect(html).toContain("<h4>Attention store</h4>");
-    expect(html).toContain("Covers REQ-1.1");
-    expect(html).not.toContain("—");
+  it("says why an approved plan cannot run, under the plan", () => {
+    const at = "2026-12-04T10:00:00.000Z";
+    const clash = {
+      stages: [
+        {
+          name: "Build",
+          tasks: [
+            { id: "T1", title: "One", lane: "Lane A", requirementIds: [], needs: [], details: "" },
+            { id: "T2", title: "Two", lane: "Lane A", requirementIds: [], needs: [], details: "" },
+          ],
+        },
+      ],
+    };
+    const html = render({
+      ...spec,
+      plan: clash,
+      steps: {
+        intent: { status: "approved", approvedAt: at },
+        requirements: { status: "approved", approvedAt: at },
+        design: { status: "approved", approvedAt: at },
+        plan: { status: "approved", approvedAt: at },
+      },
+    });
+    const plan = html.slice(html.indexOf('id="spec-section-plan"'));
+    expect(plan).toContain("T1 and T2 are both in Lane A");
+    // An approved step says nothing more: the indicator marks it, and the plan has no Next.
+    expect(sections(html).at(-1)).toBe("Plan:");
   });
 
   it("lists requirements with no visible header row", () => {
@@ -271,59 +318,10 @@ describe("Spec view", () => {
     expect(html).not.toContain("Needs T");
     expect(html).not.toContain("Can start at once");
   });
-
-  it("puts each written step's menu in its own tab", () => {
-    const view = (value: Spec) =>
-      renderToStaticMarkup(
-        <SpecView
-          spec={value}
-          busy={false}
-          openLink={async () => false}
-          onApprove={() => undefined}
-          request={{ status: "ready", send: () => undefined }}
-        />,
-      );
-    const menus = (html: string) =>
-      [...html.matchAll(/aria-label="More actions for (\w+)"/g)].map((match) => match[1]);
-    const done = view({
-      ...spec,
-      plan,
-      steps: steps("approved", "approved", "approved", "approved"),
-    });
-    expect(menus(done)).toEqual(["intent", "requirements", "design", "plan"]);
-    // Each menu follows its own tab, inside that step's cell.
-    expect(done.indexOf("More actions for plan")).toBeGreaterThan(
-      done.indexOf('id="specs-tab-plan"'),
-    );
-    expect(done).not.toContain("specs-panel-menu");
-    expect(done).not.toContain("specs-plan-menu");
-    // Steps the chat has not written have no menu.
-    expect(menus(view({ ...spec, steps: steps("approved", "draft") }))).toEqual([
-      "intent",
-      "requirements",
-    ]);
-  });
 });
 
 describe("Running a spec's plan", () => {
-  const at = "2026-12-04T10:00:00.000Z";
-  const approved: Spec = {
-    ...spec,
-    plan,
-    steps: {
-      intent: { status: "approved", approvedAt: at },
-      requirements: { status: "approved", approvedAt: at },
-      design: { status: "approved", approvedAt: at },
-      plan: { status: "approved", approvedAt: at },
-    },
-  };
   const workflowId = "33333333-3333-4333-8333-333333333333";
-  const linked: Spec = { ...approved, run: { workflowId, revision: 5, startedAt: at } };
-  const controls = {
-    open: () => undefined,
-    read: async () => ({}) as never,
-    start: () => undefined,
-  };
   /** A workflow record with the plan's tasks and the given states, in plan order. */
   const record = (status: string | undefined, states: string[] = []) =>
     ({
@@ -335,8 +333,6 @@ describe("Running a spec's plan", () => {
         ? { snapshot: { status, tasks: states.map((state, index) => ({ index, state })) } }
         : {}),
     }) as unknown as WorkflowRecord;
-  const line = (value: Spec, view?: PlanRunState, busy = false) =>
-    renderToStaticMarkup(<PlanRun spec={value} busy={busy} run={controls} view={view} />);
 
   it("reads each plan task's state from the workflow by task id", () => {
     const view = planRunView(record("running", ["accepted", "verifying", "pending"]));
@@ -351,69 +347,6 @@ describe("Running a spec's plan", () => {
     expect(planRunView(record(undefined))).toMatchObject({ status: "Starting", ended: false });
     for (const status of ["completed", "failed", "cancelled"])
       expect(planRunView(record(status)).ended).toBe(true);
-  });
-
-  it("offers Run plan once every step is approved, and says why it cannot run", () => {
-    const view = (value: Spec) =>
-      renderToStaticMarkup(
-        <SpecView
-          spec={value}
-          busy={false}
-          openLink={async () => false}
-          onApprove={() => undefined}
-          run={controls}
-        />,
-      );
-    expect(view(approved)).toContain("Run plan</button>");
-    // A draft plan shows Approve, not Run plan.
-    expect(
-      view({ ...approved, steps: { ...approved.steps, plan: { status: "draft" } } }),
-    ).not.toContain("Run plan");
-    // Without a Workflows page behind it, the spec has no way to run.
-    expect(render(approved)).not.toContain("Run plan");
-
-    expect(line(approved)).not.toContain("disabled");
-    expect(line(approved, undefined, true)).toContain("disabled");
-    const clash = structuredClone(approved);
-    for (const task of clash.plan?.stages[0]?.tasks ?? []) task.lane = "Lane A";
-    const blocked = line(clash);
-    expect(blocked).toContain("disabled");
-    expect(blocked).toContain("Lane A");
-  });
-
-  it("shows how the saved workflow stands and when the plan can run again", () => {
-    const running = line(linked, { state: "ready", value: planRunView(record("running")) });
-    expect(running).toContain("Workflow: Running.");
-    expect(running).toContain("Open workflow");
-    expect(running).not.toContain("Run plan again");
-    expect(running).not.toContain("The spec changed");
-
-    expect(line(linked, { state: "loading" })).toContain("Reading the workflow");
-    expect(line(linked, { state: "loading" })).not.toContain("Run plan again");
-    const failed = line(linked, { state: "ready", value: planRunView(record("failed")) });
-    expect(failed).toContain("Workflow: Failed.");
-    expect(failed).toContain("Run plan again");
-    const gone = line(linked, { state: "failed", error: "This workflow no longer exists" });
-    expect(gone).toContain("Could not read the workflow. This workflow no longer exists");
-    expect(gone).toContain("Run plan again");
-
-    const running6 = { state: "ready", value: planRunView(record("running")) } as const;
-    // Adding context bumps the revision but leaves the steps alone, so the run still matches.
-    const withContext: Spec = { ...linked, revision: 6, context: [note] };
-    expect(stepsChangedSinceRun(withContext)).toBe(false);
-    expect(line(withContext, running6)).not.toContain("The spec changed");
-    // A step written again, or approved again after the run started, does count.
-    const later = "2026-12-04T12:00:00.000Z";
-    const reapproved: Spec = {
-      ...linked,
-      revision: 8,
-      steps: { ...linked.steps, design: { status: "approved", approvedAt: later } },
-    };
-    expect(line(reapproved, running6)).toContain("The spec changed after this workflow started");
-    expect(
-      stepsChangedSinceRun({ ...linked, steps: { ...linked.steps, plan: { status: "draft" } } }),
-    ).toBe(true);
-    expect(stepsChangedSinceRun(approved)).toBe(false);
   });
 
   it("puts each task's state on its card", () => {
@@ -601,6 +534,37 @@ describe("Specs coverage", () => {
   });
 });
 
+describe("Spec list", () => {
+  it("lists every spec with its project, state and when it changed, and opens one", () => {
+    const opened: string[] = [];
+    const html = renderToStaticMarkup(
+      <SpecList
+        rows={[
+          {
+            id: spec.id,
+            title: spec.title,
+            project: "app",
+            state: "Design needs approval",
+            updatedAt: spec.updatedAt,
+          },
+        ]}
+        onOpen={(id) => opened.push(id)}
+      />,
+    );
+    for (const header of ["Title", "Project", "State", "Updated"])
+      expect(html).toContain(`>${header}<`);
+    expect(html).toContain('class="specs-list-open">Inbox and desktop alerts</button>');
+    expect(html).toContain(">Design needs approval<");
+    expect(html).not.toContain("New");
+  });
+
+  it("says only that there are no specs", () => {
+    expect(renderToStaticMarkup(<SpecList rows={[]} onOpen={() => undefined} />)).toBe(
+      '<p class="empty" role="status">No specs.</p>',
+    );
+  });
+});
+
 describe("Spec context", () => {
   const controls = {
     add: async () => undefined,
@@ -717,7 +681,7 @@ describe("Spec context", () => {
     expect(editContextDraft(file)).toBeUndefined();
   });
 
-  it("shows the count beside the tracker and the empty state", () => {
+  it("shows the count above the steps and the empty state", () => {
     const html = renderToStaticMarkup(
       <SpecView
         spec={spec}
@@ -788,12 +752,6 @@ describe("Spec context", () => {
       ["refresh", { ...(base as object), itemId: file.id }],
       ["remove", { ...(base as object), itemId: link.id }],
     ]);
-  });
-
-  it("keeps the steps key when only context changes", () => {
-    const changed: Spec = { ...spec, revision: 9, context: [note] };
-    expect(specStepsKey(changed)).toBe(specStepsKey(spec));
-    expect(specStepsKey({ ...spec, intent: "Other" })).not.toBe(specStepsKey(spec));
   });
 
   it("tells the chat about context in Resync only when the spec has some", () => {

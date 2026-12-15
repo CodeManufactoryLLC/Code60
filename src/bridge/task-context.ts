@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runIdSchema } from "../contracts/index.js";
+import { MAX_QUEUED_MESSAGES, queuedMessageSchema } from "./chat-queue.js";
 
 // Chats saved while Code60 had tactics carry a tactic on the chat and on each task. Both are read
 // and ignored, so those chats still open; nothing writes them any more.
@@ -28,9 +29,9 @@ export const taskContextSchema = z.strictObject({
 });
 export type TaskContext = z.infer<typeof taskContextSchema>;
 
-/** The private checkout one conversation integrates its workers into. */
+/** A separate checkout earlier builds merged one conversation's workers into. */
 const chatIntegrationSchema = z.strictObject({
-  /** Also the task identity of this conversation's applications to the project folder. */
+  /** Also the task identity of the journals that land its changes in the project folder. */
   id: z.string().uuid(),
   path: z.string().min(1).max(32_768),
   branch: z.string().min(1).max(256),
@@ -52,9 +53,16 @@ export const savedChatSchema = z.strictObject({
   taskId: z.string().uuid().optional(),
   /** Workers this chat dispatched and later gave up. Presentation only; absent in older records. */
   retiredWorkers: z.array(runIdSchema).max(10_000).optional(),
-  /** Absent in chats saved before conversations had their own working tree. */
+  /**
+   * A separate working tree that earlier builds merged the chat's workers into. Read only to land
+   * its changes in the project once; never written for new chats.
+   */
   integration: chatIntegrationSchema.optional(),
   /** A spec chat on the Specs page, with the spec it created once it has one. */
   spec: z.strictObject({ id: z.string().uuid().optional() }).optional(),
+  /** A workflow's assistant chat, shown beside that workflow in the Ask drawer. */
+  workflow: z.strictObject({ id: z.string().uuid() }).optional(),
+  /** Messages still queued when the chat was saved; they come back held. Absent in older records. */
+  queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
 });
 export type SavedChat = z.infer<typeof savedChatSchema>;

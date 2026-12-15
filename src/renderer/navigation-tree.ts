@@ -1,6 +1,7 @@
 import type { DesktopRun, OpenProject, OrchestrationChat } from "../bridge/index.js";
 import { conversationId, conversations } from "./chats.js";
 import {
+  isSettingsSection,
   type PageId,
   type ParentPageId,
   pageAvailable,
@@ -9,12 +10,10 @@ import {
   pages,
   parentPageIds,
   type SettingsSectionId,
-  settingsIcons,
   settingsLabels,
-  settingsParents,
-  settingsSectionIds,
 } from "./navigation.js";
 import type { NavigationIconName } from "./navigation-icons.js";
+import { hubOf, hubPages } from "./page-icons.js";
 
 export type NavigationTarget =
   | { kind: "custom-agent"; id: string }
@@ -46,30 +45,60 @@ export function navigationParent(id: PageId): ParentPageId | undefined {
   }
 }
 
+/**
+ * The sidebar row selected while a page or settings section shows: the hub page itself, the hub
+ * that lists it, or the first such hub above it (a Data Viewer table selects System), else its own
+ * row.
+ */
+export function sidebarRowOf(id: PageId | SettingsSectionId): string {
+  if (isSettingsSection(id)) return hubOf(id) ?? id;
+  for (let page: PageId | undefined = id; page; page = navigationParent(page)) {
+    const hub = Object.hasOwn(hubPages, page) ? page : hubOf(page);
+    if (hub) return hub;
+  }
+  return id;
+}
+
+/** The pages under a parent page, alphanumeric by label: the Data Viewer lists its tables. */
 export function staticChildren(parent: ParentPageId, database: string | null): NavigationNode[] {
-  const nodes: NavigationNode[] = pages
+  return pages
     .filter(
       ({ id }) =>
         !pageDefinitions[id].internal && !pageHidden(id) && navigationParent(id) === parent,
     )
-    .map(({ id }) => ({
-      id,
-      label: pageDefinitions[id].label,
-      icon: pageDefinitions[id].icon,
-      available: pageAvailable(id, database),
-      ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
-      target: { kind: "page", id },
-    }));
-  for (const id of settingsSectionIds)
-    if (settingsParents[id] === parent)
-      nodes.push({
+    .map(
+      ({ id }): NavigationNode => ({
         id,
-        label: settingsLabels[id],
-        icon: settingsIcons[id],
-        available: true,
-        target: { kind: "settings", id },
-      });
-  return nodes.sort((a, b) => a.label.localeCompare(b.label));
+        label: pageDefinitions[id].label,
+        icon: pageDefinitions[id].icon,
+        available: pageAvailable(id, database),
+        ...(!pageAvailable(id, database) ? { reason: "Connect to a database first" } : {}),
+        target: { kind: "page", id },
+      }),
+    )
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * The destinations a hub page lists (`hubPages`), alphanumeric by label (UX-1.2.3). A switched-off
+ * plugin's page leaves the list, as it leaves the sidebar.
+ */
+export function hubChildren(hub: keyof typeof hubPages, database: string | null): NavigationNode[] {
+  return hubPages[hub]
+    .filter((id) => isSettingsSection(id) || !pageHidden(id))
+    .map((id): NavigationNode => {
+      if (isSettingsSection(id))
+        return { id, label: settingsLabels[id], available: true, target: { kind: "settings", id } };
+      const available = pageAvailable(id, database);
+      return {
+        id,
+        label: pageDefinitions[id].label,
+        available,
+        ...(available ? {} : { reason: "Connect to a database first" }),
+        target: { kind: "page", id },
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export function projectConversations(
@@ -99,10 +128,14 @@ export function conversationProject(
 }
 
 export function isNavigationHome(id: PageId) {
-  return id === "home" || id === "providers" || parentPageIds.some((parent) => parent === id);
+  return (
+    id === "home" ||
+    id === "providers" ||
+    Object.hasOwn(hubPages, id) ||
+    parentPageIds.some((parent) => parent === id)
+  );
 }
 
 export function sidebarPageElementId(id: PageId) {
-  if (id === "advanced" || id === "experiments") return `${id}-toggle`;
   return `tab-${id}`;
 }

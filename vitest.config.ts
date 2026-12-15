@@ -12,10 +12,18 @@ const mode = quarantineMode();
 const quarantined = quarantinedFiles(loadQuarantine());
 const include = ["src/**/*.{test,spec}.{ts,tsx,js,mjs}", "test/**/*.{test,spec}.{ts,tsx,js,mjs}"];
 
+// Renderer modules read the page's Code60 version from this, as vite.config.ts sets it for builds.
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as {
+  version: string;
+};
+
 const windows = process.platform === "win32";
 const WINDOWS_TEST_BUDGET_MS = 60_000;
 
 export default defineConfig({
+  define: { __CODE60_VERSION__: JSON.stringify(version) },
   oxc: { include: /\.[cm]?[jt]sx?$/ },
   test: {
     // Private storage costs a helper process per check on Windows, so the same tests take seconds

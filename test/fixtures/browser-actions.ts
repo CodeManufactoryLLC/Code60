@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { loadedProjects } from "../../src/bridge/index.js";
 
 /**
  * The folder chooser is a tree that opens at a remembered or default location inside the workspace
@@ -37,34 +38,76 @@ export async function openNavigation(page: Page) {
   return nav;
 }
 
-export async function expandNavigation(
-  page: Page,
-  group:
-    | "Automations"
-    | "Integrations"
-    | "Knowledge"
-    | "Prompts"
-    | "System"
-    | "Settings"
-    | "Contributor Tools"
-    | "Experiments",
-) {
+/**
+ * Opens Home through the Code60 wordmark. Home has no sidebar row, and once a database is
+ * connected it opens the Factory instead.
+ */
+export async function openHome(page: Page) {
+  await page.getByRole("link", { name: "Code60", exact: true }).click();
+}
+
+/** Opens a page from Commands, which lists every page, including those without a sidebar row. */
+export async function openPageFromCommands(page: Page, label: string) {
+  // An open overlay navigation would cover the page that opens.
+  const toggle = page.locator("#navigation-menu-button");
+  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
+}
+
+/** Opens the Factory from its sidebar row, on one of its tabs. */
+export async function openFactoryTab(page: Page, tab: "Line" | "Templates" | "Schedules") {
   const nav = await openNavigation(page);
-  const menu = nav.getByRole("button", { name: group, exact: true });
-  if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: "Factory", exact: true })
+    .click();
+  await page
+    .getByRole("main", { name: "Factory", exact: true })
+    .getByRole("tab", { name: tab, exact: true })
+    .click();
+}
+
+/** Opens the System or Settings page, on its list of destinations, from its sidebar row. */
+async function openHub(page: Page, hub: "System" | "Settings") {
+  const nav = await openNavigation(page);
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: hub, exact: true })
+    .click();
+  const list = page.locator(hub === "System" ? "#panel-system" : "#panel-settings");
+  await expect(list.locator(".navigation-list")).toBeVisible();
+  return list;
+}
+
+/** Opens the System page from its sidebar row. */
+export async function openSystem(page: Page) {
+  await openHub(page, "System");
+}
+
+/** Opens a destination the System page lists, such as Usage. */
+export async function openSystemPage(page: Page, label: string) {
+  const list = await openHub(page, "System");
+  await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
+}
+
+/** Opens the Settings page on its list of destinations from its sidebar row. */
+export async function openSettings(page: Page) {
+  await openHub(page, "Settings");
+}
+
+/** Opens a destination the Settings page lists, such as GitHub or Appearance. */
+export async function openSettingsPage(page: Page, label: string) {
+  const list = await openHub(page, "Settings");
+  await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
 export async function openMcpServers(page: Page) {
-  await expandNavigation(page, "Integrations");
-  await page
-    .getByRole("tablist", { name: "Integrations", exact: true })
-    .getByRole("tab", { name: "MCP Servers", exact: true })
-    .click();
+  await openSettingsPage(page, "MCP Servers");
 }
 
 export async function openChat(page: Page) {
   const nav = await openNavigation(page);
-  await nav.getByRole("tab", { name: "Chat", exact: true }).click();
+  await nav.getByRole("tab", { name: "Chats", exact: true }).click();
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
 }
 
@@ -96,12 +139,12 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(database);
-  // Recent projects live in Commands, like File > Open Recent.
+  // Stored projects live in Commands.
   const repo = join(directory, "project with spaces");
-  await runCommand(page, "project with spaces", /^Open recent: project with spaces/);
+  await runCommand(page, "project with spaces", /^Open project: project with spaces/);
   await expect
-    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).directory)
-    .toBe(repo);
+    .poll(async () => loadedProjects(await page.evaluate(() => window.code60.snapshot())))
+    .toContainEqual(expect.objectContaining({ path: repo }));
   await openChat(page);
   await expect(
     page
@@ -141,7 +184,7 @@ export async function openProject(page: Page, directory: string, name: string) {
   }
   const snapshot = await page.evaluate(() => window.code60.snapshot());
   await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
-  if ((snapshot.openProjects?.length ?? 0) > 0) {
+  if (loadedProjects(snapshot).length > 0) {
     const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
     await expect(newChat).toBeVisible();
     await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
@@ -155,9 +198,9 @@ export async function openProject(page: Page, directory: string, name: string) {
   await expect
     .poll(async () => {
       const current = await page.evaluate(() => window.code60.snapshot());
-      if (current.directory !== target) return false;
+      const projectId = loadedProjects(current).find((project) => project.path === target)?.id;
+      if (!projectId) return false;
       if (!current.agentSetup?.primary) return true;
-      const projectId = current.projectInstanceId;
       return Boolean(
         projectId &&
           current.chats.some(

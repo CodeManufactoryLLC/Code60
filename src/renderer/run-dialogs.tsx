@@ -8,6 +8,7 @@ import { agentCount, providers } from "./configurations.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { type PluginProject, ProjectPicker, selectedPluginProject } from "./plugins/index.js";
 
 const kinds = [
   "read",
@@ -23,11 +24,18 @@ const kinds = [
 ];
 export function NewSession(props: {
   snapshot: Snapshot;
+  /** Every known project; the session starts in the one chosen here. */
+  projects: readonly PluginProject[];
+  /** The stored ID of the project chosen at first. */
+  initialProject?: string | undefined;
   busy: boolean;
   error: string;
   onClose(): void;
-  onStart(request: StartRequest): Promise<void>;
+  /** The request names the chosen project by its stored ID. */
+  onStart(request: StartRequest & { projectId: string }): Promise<void>;
 }) {
+  const [chosenProject, setChosenProject] = useState(props.initialProject);
+  const project = selectedPluginProject(props.projects, chosenProject);
   const [choosing, setChoosing] = useState(true);
   const [configurationId, setConfigurationId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, StartRequest>>({});
@@ -42,9 +50,14 @@ export function NewSession(props: {
           setDrafts((current) => ({ ...current, [key]: draft }));
           setChoosing(true);
         }}
-        onStart={(request) =>
-          props.onStart({ ...request, ...(configurationId ? { configurationId } : {}) })
-        }
+        onStart={async (request) => {
+          if (!project) return;
+          await props.onStart({
+            ...request,
+            ...(configurationId ? { configurationId } : {}),
+            projectId: project.id,
+          });
+        }}
       />
     );
   return (
@@ -76,6 +89,13 @@ export function NewSession(props: {
       busy={props.busy}
       onClose={props.onClose}
     >
+      <ProjectPicker
+        projects={props.projects}
+        project={project}
+        inline={false}
+        className="new-session-project"
+        onChoose={setChosenProject}
+      />
       {props.snapshot.configurations.length === 0 && <p>No saved run configurations.</p>}
       <ul className="project-list" aria-label="Available run configurations">
         {props.snapshot.configurations.map((entry) => (

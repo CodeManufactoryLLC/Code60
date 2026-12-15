@@ -10,6 +10,7 @@ import {
   ErrorNotice,
   Modal,
 } from "../../kit.js";
+import { type PluginProject, ProjectPicker } from "../projects.js";
 
 /** Why the command actions are unavailable, or a version note; null when all is well. */
 export function cliNote(cli: OpenSpecCli | undefined): string | null {
@@ -35,12 +36,18 @@ export function changeNameProblem(name: string, taken: readonly string[]): strin
 /** New change: a name and an optional one-line description, created with `openspec new change`. */
 export function NewChangeDialog({
   taken,
+  project,
   busy,
   error,
   onCreate,
   onClose,
 }: {
+  /** Names of the target project's changes. */
   taken: readonly string[];
+  /** While the page lists several projects: which of them gets the change. */
+  project?:
+    | { projects: readonly PluginProject[]; value: PluginProject; onChoose(id: string): void }
+    | undefined;
   busy: boolean;
   error: string;
   onCreate(request: { name: string; description?: string }): void;
@@ -81,6 +88,14 @@ export function NewChangeDialog({
       }
     >
       {error && <ErrorNotice message={error} />}
+      {project && (
+        <ProjectPicker
+          projects={project.projects}
+          project={project.value}
+          inline={false}
+          onChoose={project.onChoose}
+        />
+      )}
       <CarbonTextInput
         labelText="Name"
         helperText="Lowercase words joined by dashes, like add-sign-in"

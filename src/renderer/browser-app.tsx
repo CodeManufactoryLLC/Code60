@@ -2,8 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import {
   type BrowserSession,
   confirmationPresentation,
-  connectionStatusSchema,
-  GATEWAY_VERSION,
   type GatewayFrame,
   type Interaction,
   type InteractionAnswer,
@@ -13,12 +11,14 @@ import { useAppPreferences } from "./app-preferences.js";
 import {
   browserRequest,
   connectBrowser,
+  connectionPolicy,
   createBrowserClient,
   normalizePairingInput,
   operationRequest,
+  otherBuild,
   pairBrowser,
+  resumableSession,
   saveBrowserSession,
-  savedBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -206,11 +206,10 @@ export function BrowserApp() {
     setBusy(true);
     setError("");
     try {
-      const policy = connectionStatusSchema.parse(await browserRequest("/api/connection", null));
+      const policy = await connectionPolicy();
       setRequirePairing(policy.requirePairing);
       if (policy.devTelemetry) rendererTelemetry.enable();
-      let next = savedBrowserSession();
-      if (next?.version !== GATEWAY_VERSION) next = null;
+      let next = resumableSession();
       if (next) {
         try {
           next = await browserRequest<BrowserSession>("/api/session", next);
@@ -232,7 +231,9 @@ export function BrowserApp() {
   }, [bootstrap]);
   useEffect(() => {
     if (!session?.controlling) return;
-    if (session.version !== GATEWAY_VERSION) {
+    const mismatch = otherBuild(session.version);
+    if (mismatch) {
+      setError(mismatch);
       establish(null);
       return;
     }

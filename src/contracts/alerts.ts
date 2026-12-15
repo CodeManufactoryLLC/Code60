@@ -4,7 +4,8 @@ import { pages, settingsSections } from "./navigation.js";
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
 
-export const ALERT_SCHEMA_VERSION = 1;
+/** Format 2 added the spec target, which format 1 readers reject; format 1 files still load. */
+export const ALERT_SCHEMA_VERSION = 2;
 export const ALERT_LIMITS = {
   maxItems: 200,
   maxDismissedKeys: 400,
@@ -48,6 +49,8 @@ export const alertTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("custom-agent"), id: opaqueTargetIdSchema }),
   z.strictObject({ kind: z.literal("workflow"), id: z.uuid() }),
   z.strictObject({ kind: z.literal("relay") }),
+  /** A spec on the Specs page, in its project named by stored ID. */
+  z.strictObject({ kind: z.literal("spec"), projectId: z.uuid(), specId: z.uuid() }),
 ]);
 export type AlertTarget = z.infer<typeof alertTargetSchema>;
 
@@ -203,7 +206,7 @@ export const alertRequestSchema = z.discriminatedUnion("action", [
 export type AlertRequest = z.infer<typeof alertRequestSchema>;
 
 export const alertStateFileSchema = z.strictObject({
-  format: z.literal(ALERT_SCHEMA_VERSION),
+  format: z.union([z.literal(1), z.literal(ALERT_SCHEMA_VERSION)]),
   seededSchedulerHistory: z.boolean().optional(),
   notifications: notificationSettingsSchema.optional(),
   dismissedKeys: z.array(dedupeKeySchema).max(ALERT_LIMITS.maxDismissedKeys),

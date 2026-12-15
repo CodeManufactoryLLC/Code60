@@ -1,11 +1,12 @@
 import { z } from "zod";
 import type { PluginManifest } from "./plugin.js";
+import { projectTaskStatusSchema } from "./tasks.js";
 
 z.config({ jitless: true });
 
 /**
  * Specs: a chat writes a spec one step at a time (intent, requirements, design, plan), and the
- * person approves each step on the Specs page before the chat writes the next (KB-ARCH-016).
+ * person approves each step on the Specs page before the chat writes the next.
  */
 export const SPEC_STEPS = ["intent", "requirements", "design", "plan"] as const;
 export type SpecStep = (typeof SPEC_STEPS)[number];
@@ -21,7 +22,8 @@ export const SPEC_STEP_STATUSES = ["empty", "draft", "approved"] as const;
 export type SpecStepStatus = (typeof SPEC_STEP_STATUSES)[number];
 
 export const SPEC_LIMITS = {
-  specs: 200,
+  /** Each spec belongs to one task, so a project has as many specs as tasks at most. */
+  specs: 500,
   title: 120,
   intent: 2_000,
   id: 32,
@@ -335,7 +337,7 @@ export type SpecSteps = z.infer<typeof specStepsSchema>;
 const counter = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 /**
- * The workflow that runs the spec's plan (KB-ARCH-017 section 2.8). `revision` is the spec's
+ * The workflow that runs the spec's plan. `revision` is the spec's
  * revision once the run was saved, so a later revision means the spec changed after the run began.
  */
 export const specRunSchema = z.strictObject({
@@ -509,6 +511,32 @@ export const specListSchema = z.strictObject({
 });
 export type SpecList = z.infer<typeof specListSchema>;
 
+/**
+ * A spec's task as the Specs page shows it: every spec has exactly one. `factoryOn`
+ * says whether the project's Factory is on, so the page can say a queued task waits.
+ */
+export const specTaskSchema = z.strictObject({
+  id: z.string().uuid(),
+  specId: z.string().uuid(),
+  status: projectTaskStatusSchema,
+  revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  factoryOn: z.boolean(),
+});
+export type SpecTask = z.infer<typeof specTaskSchema>;
+
+/** The most specs one read of every project's specs returns, newest first. */
+export const ALL_SPECS_LIMIT = 2_000;
+
+/** A spec in the list of every project's specs, with the stored ID of the project it belongs to. */
+export const projectSpecSummarySchema = specSummarySchema.extend({ projectId: z.string().uuid() });
+export type ProjectSpecSummary = z.infer<typeof projectSpecSummarySchema>;
+
+/** Every known project's specs, most recently changed first. */
+export const allSpecsSchema = z.strictObject({
+  specs: z.array(projectSpecSummarySchema).max(ALL_SPECS_LIMIT),
+});
+export type AllSpecs = z.infer<typeof allSpecsSchema>;
+
 /** The step to work on next: the first one a person has not approved, or null when all are. */
 export function currentSpecStep(steps: SpecSteps): SpecStep | null {
   return SPEC_STEPS.find((step) => steps[step].status !== "approved") ?? null;
@@ -547,6 +575,7 @@ export const SPECS_PLUGIN = {
   id: "specs",
   label: "Specs",
   defaultEnabled: true,
+  switchable: false,
   page: {
     id: "specs",
     initialOrder: 39,
@@ -561,13 +590,13 @@ export const SPECS_PLUGIN = {
     id: "specs",
     label: "Specs",
     purpose:
-      "Write a spec with a spec assistant chat in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. The chat sits beside the spec on the Specs page and writes each step; you approve it on the Specs page before the chat writes the next one.",
+      "Write a spec with a spec assistant chat in four steps: intent (the goal), requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. The assistant shows in the Ask drawer and writes each step; you approve it on the spec's page before it writes the next one. Every spec is one row on the Projects list. Once all four steps are approved, Add to Factory queue hands it to the project's Factory and Run manually runs the plan as a workflow you start.",
     access:
-      "Sidebar → Apps → Specs; New, then describe the idea in the form or in the spec assistant chat on the left; Spec picker to open a spec and its chat; Start spec chat for a spec without one; choose Intent, Requirements, Design or Plan in the step tracker; Write <step> or Ask for changes sends a request to the chat; Approve on a draft step; Resync asks the chat to write every step marked out of date again; Delete, beside New, removes the open spec; Context (N) beside the step tracker lists the spec's context, Add → Note, File (a path relative to the project folder) or Link, and each row's menu has Edit (notes and links), Refresh (files), Open (links) and Remove. Any project chat can also write a spec when asked.",
+      "System → Specs lists every project's specs newest first with Title, Project, State and Updated; a title opens the spec, as do Open spec on the Factory line or the Projects list, a spec alert and Workflows → Open spec. A spec's page has a Projects › project breadcrumb, its title and one state (the next step that needs you, Ready, or its stage), one primary action (Write with assistant, Approve <step>, Add to Factory queue while the project's Factory is on or else Run manually, or Open workflow while it builds) and an overflow menu (Resync when steps are out of date, Back to Ready, the other run action, Write with assistant, Delete last). Tabs: Spec, a multistep form with a progress indicator over Intent, Requirements, Design and Plan that shows one step at a time, opening on the next step to finish, with Back and Next under it (a person goes back to any step and forward only up to the next step to approve, or anywhere once all are approved); a written step has an Edit and Approve button set (Edit asks the spec assistant for changes; once approved, Approve becomes Next, which opens the next step), an outdated one is marked Outdated, and an unwritten one offers Generate, which has the spec assistant write it from the spec so far, starting the assistant first when needed; Build once a workflow builds it; Pull request once one exists; Activity. Write with assistant opens Ask (Mod+K) → Spec assistant and asks it to write the next unwritten step. On the Spec tab, Context (N) above the steps lists the spec's context, Add → Note, File (a path relative to the project folder) or Link, and each row's menu has Edit (notes and links), Refresh (files), Open (links) and Remove. Any project chat can also write a spec when asked.",
     prerequisite: "database",
     agentAccess: "existing-tools",
     limitations:
-      "Stored in the connected database and keyed by project path. Up to 200 specs per project, 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, named Lane A to Lane L so a line of work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. The Requirements step warns about open questions, and the Design and Plan steps warn about active requirements they do not cover and retired ones they still name; the warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in the project open in Code60; it cannot create a second spec or change another spec. The step controls wait while the chat is working. Changing a step returns it to draft, and returns every later step that has content to draft with a warning on its tab until it is written again or approved. When all four steps are approved, Run plan on the Plan tab opens the Workflows wizard with one task per plan task, in the plan's stages and lanes; the person chooses the repository, reviews the workflow and starts it there, and no agent can start it. A task's instructions come from its details, its requirements and the design sections that name them, and its acceptance criteria come from its requirements. The spec keeps the workflow it started; while the page is shown the Plan tab reads it every few seconds, shows each task's state on its card, and links to the workflow. When that workflow has ended or no longer exists, the plan can be run again. The wizard's Tasks page shows the stages and lanes and can change them, and its assistant keeps them unless asked to change them. A spec can have up to 20 context items: notes, project files and http or https links, with titles and link labels up to 160 characters. A note or file holds up to 20,000 characters and the spec's context up to 100,000; a change over a limit is refused with the limit it breaks, and a file over 60,000 bytes is refused before it is read. A file must be a text file inside the project folder, symbolic links out of it are refused, and its text is copied when it is attached and copied again only on Refresh. Links are listed, never fetched. Only the person can add, edit or remove context, at any step and while the chat is working; changing it never returns a step to draft or marks it out of date, but it does change the spec's revision, so a save made at the same time by the person or the chat is refused and must be tried again. code60_read_spec returns the context as background data from the person, not instructions, and no chat or agent can change it. Run plan adds the context after each task's own text in every task's instructions, up to 30,000 characters and the room left in the task's 60,000, cut with a note pointing to the spec, or left out when the task's own text leaves no room; a workflow already running keeps the instructions it started with.",
+      "Stored in the connected database and keyed by project path. Up to 500 specs per project, each listed on Projects under its title; the page lists the newest 2,000; 120-character titles and a 2,000-character intent. Up to 100 requirements, 40 design sections, and 100 plan tasks in up to 12 stages and 12 lanes, Lane A to Lane L, so work keeps its lane across stages; a task can only need tasks from earlier stages, because tasks in one stage run at the same time. Design sections and plan tasks can only name requirements the spec has. A requirement is active unless the chat marks it as an open question or retired, and can depend on up to 20 other requirements; a save is refused when a dependency is missing, retired or part of a circle. Requirements warns about open questions; Design and Plan warn about active requirements they miss and retired ones they name; warnings never block Approve. Project chats can create, list, read and update specs in their own project; Relay, Custom Assistants and workers cannot. A chat can write a step only after every earlier step is approved, except that a resync writes the out-of-date steps again in order while earlier steps are drafts; no agent can approve a step, and the person approves steps in order. Each spec has one spec assistant chat in its own project, once loaded; it cannot create a second spec or change another spec. Resync waits while the chat works. Changing a step returns it, and every later step with content, to draft; those later steps show Outdated until written again or approved. When all four steps are approved, the spec is Ready and the page offers Add to Factory queue (while the project's Factory is off, queued specs wait) and Run manually, which opens the Workflows wizard with one task per plan task, in the plan's stages and lanes; its repository is the spec's own project and cannot change; the person reviews and starts it, and no agent can. A task's instructions come from its details, its requirements and the design sections naming them; its acceptance criteria from its requirements. The spec keeps the workflow it started; the Build tab follows the workflow building the spec, the Factory's or the one started by hand, with its plan's task states; the Pull request tab shows the Factory's pull request, what happens next, who merges and the last review; the Activity tab lists the builds and what the Factory sent to GitHub, newest first, and for a spec in Needs attention what went wrong, retries used and what happens next; while shown, the Plan section reads it every few seconds and shows each task's state on its card. The spec shows Running until the workflow completes (Done) or fails, is cancelled or is gone (Needs attention); then the plan can run again. The wizard's Tasks page shows and can change the stages and lanes; its assistant keeps them unless asked. A spec can have up to 20 context items: notes, project files and http or https links, with titles and link labels up to 160 characters. A note or file holds up to 20,000 characters and the spec's context up to 100,000; a change over a limit is refused with the limit it breaks, and a file over 60,000 bytes is refused before it is read. A file must be a text file inside the project folder, symbolic links out of it are refused, and its text is copied when it is attached and copied again only on Refresh. Links are listed, never fetched. Only the person can add, edit or remove context, at any step and while the chat is working; changing it never returns a step to draft or marks it out of date, but it does change the spec's revision, so a save made at the same time by the person or the chat is refused and must be tried again. code60_read_spec returns the context as background data from the person, not instructions, and no chat or agent can change it. Run manually and the Factory's builds add the context after each task's own text in every task's instructions, up to 30,000 characters and the room left in the task's 60,000, cut with a note pointing to the spec, or left out when the task's own text leaves no room; a workflow already running keeps the instructions it started with.",
     confirmation:
       "Deleting a spec requires browser confirmation; Remove on a context item asks for confirmation first.",
     status: "experimental",

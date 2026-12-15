@@ -12,6 +12,7 @@ import {
   specPlanWorkflow,
   specSchema,
 } from "../../../bridge/index.js";
+import { factoryStore } from "../factory/store.js";
 import {
   HostPlugins,
   migratePlugins,
@@ -20,8 +21,9 @@ import {
   readProjectText,
   sqliteStore,
 } from "../index.js";
-import { HostSpecs, newSpec } from "./host.js";
-import { specStore } from "./store.js";
+import type { TaskSpecPairs } from "../pairs.js";
+import { HostSpecs } from "./host.js";
+import { newSpec, specStore } from "./store.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 
@@ -46,6 +48,7 @@ function host(
   let clock = 0;
   const plugins = new HostPlugins({
     project: () => project,
+    knownProjects: () => [{ id: identity.projectId, path: project }],
     assertDatabase: () => undefined,
     write: (_epoch, operation) => operation(),
     storage: () => store,
@@ -93,6 +96,46 @@ const task = (id: string, lane: string, needs: string[] = []) => ({
 });
 
 describe("Specs", () => {
+  it("finds the spec a workflow builds: the Factory's build, or a run a person started", async () => {
+    const { plugins, store, tool } = host();
+    const built = (await tool("code60_create_spec", { title: "Built", intent: "One." })).spec;
+    const run = (await tool("code60_create_spec", { title: "Run", intent: "Two." })).spec;
+    const ofWorkflow = (workflowId: string) =>
+      plugins.invoke("specs", "ofWorkflow", { databaseEpoch: 1, workflowId });
+    const [first, repair, manual] = [randomUUID(), randomUUID(), randomUUID()];
+    factoryStore(store).saveItem(
+      "/repo",
+      { taskId: randomUUID(), specId: built.id, workflowId: repair, buildWorkflowId: first },
+      "2026-12-06T00:00:00.000Z",
+    );
+    const saved = specStore(store).get("/repo", run.id);
+    specStore(store).save("/repo", {
+      ...saved,
+      revision: saved.revision + 1,
+      run: { workflowId: manual, revision: saved.revision + 1, startedAt: saved.updatedAt },
+    });
+    const at = { projectId: identity.projectId };
+    expect(await ofWorkflow(first)).toEqual({ ...at, specId: built.id });
+    expect(await ofWorkflow(repair)).toEqual({ ...at, specId: built.id });
+    expect(await ofWorkflow(manual)).toEqual({ ...at, specId: run.id });
+    expect(await ofWorkflow(randomUUID())).toBeNull();
+    await expect(ofWorkflow("not a workflow")).rejects.toThrow();
+  });
+
+  it("names no spec for a workflow in a project the database no longer knows", async () => {
+    const { plugins, store, tool } = host({ knownProjects: () => [] });
+    const spec = (await tool("code60_create_spec", { title: "Gone", intent: "Old." })).spec;
+    const workflowId = randomUUID();
+    factoryStore(store).saveItem(
+      "/repo",
+      { taskId: randomUUID(), specId: spec.id, workflowId },
+      "2026-12-06T00:00:00.000Z",
+    );
+    expect(
+      await plugins.invoke("specs", "ofWorkflow", { databaseEpoch: 1, workflowId }),
+    ).toBeNull();
+  });
+
   it("walks a chat-written spec through every step with a person approving each one", async () => {
     const { plugins, tool, approve } = host();
     const created = await tool("code60_create_spec", {
@@ -181,7 +224,13 @@ describe("Specs", () => {
       });
       spec = await approve(written.spec, step);
     }
-    expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain("Run plan");
+    const next = (await tool("code60_read_spec", { specId: spec.id })).next;
+    expect(next).toContain("Add To Factory Queue");
+    expect(next).toContain("Run Manually");
+    expect(next).toContain("Do not do the plan's tasks yourself");
+    const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: spec.id });
+    // Every step approved: the spec's task is Ready, to queue or to run.
+    expect(await taskOf()).toMatchObject({ specId: spec.id, status: "ready", factoryOn: false });
     await expect(link({ ...spec, revision: spec.revision - 1 })).rejects.toThrow(
       "This spec changed after the plan was sent to a workflow",
     );
@@ -195,7 +244,9 @@ describe("Specs", () => {
       revision: linked.revision,
       startedAt: linked.updatedAt,
     });
-    expect(changed).toHaveBeenCalledTimes(1);
+    // Once for the spec and once for its task, which is now Running.
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await taskOf()).toMatchObject({ status: "running" });
     expect(specStore(store).get("/repo", spec.id).run).toEqual(linked.run);
     expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
       "started a workflow that runs the plan",
@@ -209,6 +260,65 @@ describe("Specs", () => {
     });
     expect(rewritten.spec.run).toEqual(linked.run);
     expect(rewritten.spec.revision).toBeGreaterThan(linked.run?.revision ?? 0);
+    // The run already started, so its task keeps Running until the workflow ends.
+    expect(await taskOf()).toMatchObject({ status: "running" });
+  });
+
+  it("gives every spec a task that follows its approval", async () => {
+    const { plugins, store, tool, approve } = host({}, { factory: true });
+    const created = await tool("code60_create_spec", {
+      title: "Inbox alerts",
+      intent: "Show every run that needs me in one inbox.",
+    });
+    const tasks = async () => (await plugins.invoke("tasks", "list", identity)).tasks;
+    // The chat's new spec is on the task list at once, named after the spec.
+    expect(await tasks()).toMatchObject([
+      { name: "Inbox alerts", specId: created.spec.id, status: "spec", position: 0 },
+    ]);
+    const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: created.spec.id });
+    expect(await taskOf()).toMatchObject({ status: "spec", factoryOn: false });
+
+    let spec = await approve(created.spec, "intent");
+    for (const [step, content] of [
+      ["requirements", { requirements }],
+      ["design", { design }],
+    ] as const) {
+      const written = await tool("code60_update_spec", {
+        specId: spec.id,
+        revision: spec.revision,
+        ...content,
+      });
+      spec = await approve(written.spec, step);
+    }
+    // A step still waits, so the task stays in Spec.
+    expect((await taskOf()).status).toBe("spec");
+    const withPlan = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: spec.revision,
+      plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] },
+    });
+    spec = await approve(withPlan.spec, "plan");
+    expect(await taskOf()).toMatchObject({ status: "ready" });
+
+    // The chat writes a step again: the task goes back to Spec for a person to approve.
+    const rewritten = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: spec.revision,
+      design: { ...design, summary: "A store in core keeps the list, newest first." },
+    });
+    expect(rewritten.spec.steps.design.status).toBe("draft");
+    expect(await taskOf()).toMatchObject({ status: "spec" });
+
+    // A spec saved without a task, as a damaged database might hold, has nothing to show.
+    const orphan = randomUUID();
+    store.run(
+      "INSERT INTO code60_specs SELECT ?, project_path, 'Orphan', content, revision, created_at, updated_at FROM code60_specs WHERE id = ?",
+      orphan,
+      created.spec.id,
+    );
+    await expect(plugins.invoke("specs", "task", { ...identity, id: orphan })).rejects.toThrow(
+      "This spec has no task",
+    );
   });
 
   it("reopens later approved steps when the chat rewrites an earlier one", async () => {
@@ -505,7 +615,7 @@ describe("Specs", () => {
     );
   });
 
-  it("deletes only after confirmation", async () => {
+  it("deletes a spec and its task only after confirmation", async () => {
     let answer = false;
     const messages: string[] = [];
     const { plugins, tool } = host({
@@ -523,10 +633,11 @@ describe("Specs", () => {
       deleted: true,
     });
     expect(messages).toEqual([
-      'Delete the spec "Alerts"? This cannot be undone.',
-      'Delete the spec "Alerts"? This cannot be undone.',
+      'Delete the spec "Alerts" and its task? This cannot be undone.',
+      'Delete the spec "Alerts" and its task? This cannot be undone.',
     ]);
     expect(await plugins.invoke("specs", "list", identity)).toEqual({ specs: [] });
+    expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [] });
   });
 
   it("keeps each project's specs apart and skips a damaged row in the list", async () => {
@@ -544,9 +655,46 @@ describe("Specs", () => {
     expect(specs.map((spec) => spec.title)).toEqual(["Alerts"]);
   });
 
-  it("refuses chat tools while Specs is turned off", async () => {
+  it("lists every known project's specs newest first, naming each project by stored ID", async () => {
+    const other = randomUUID();
+    const assertDatabase = vi.fn();
+    const { plugins, store, tool } = host({
+      assertDatabase,
+      knownProjects: () => [
+        { id: identity.projectId, path: "/repo" },
+        { id: other, path: "/other" },
+      ],
+    });
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    const copy = (id: string, path: string, title: string, updatedAt: string) =>
+      store.run(
+        "INSERT INTO code60_specs SELECT ?, ?, ?, content, revision, created_at, ? FROM code60_specs WHERE id = ?",
+        id,
+        path,
+        title,
+        updatedAt,
+        created.spec.id,
+      );
+    const newer = randomUUID();
+    copy(newer, "/other", "Billing", "9999-01-01T00:00:00.000Z");
+    // A project the database no longer knows, and a damaged row, are left out.
+    copy(randomUUID(), "/forgotten", "Gone", "9999-01-02T00:00:00.000Z");
+    store.run(
+      "INSERT INTO code60_specs VALUES (?, '/repo', 'Broken', 'not json', 1, 'a', '9999-01-03')",
+      randomUUID(),
+    );
+    const { specs } = await plugins.invoke("specs", "listAll", { databaseEpoch: 1 });
+    expect(specs.map(({ id, title, projectId }) => ({ id, title, projectId }))).toEqual([
+      { id: newer, title: "Billing", projectId: other },
+      { id: created.spec.id, title: "Alerts", projectId: identity.projectId },
+    ]);
+    expect(assertDatabase).toHaveBeenCalledWith(1);
+    await expect(plugins.invoke("specs", "listAll", identity)).rejects.toThrow();
+  });
+
+  it("answers chat tools even when Specs was switched off before it became part of the core", async () => {
     const { tool } = host({}, { specs: false });
-    await expect(tool("code60_list_specs", {})).rejects.toThrow("Specs is turned off");
+    await expect(tool("code60_list_specs", {})).resolves.toBeDefined();
   });
 });
 
@@ -722,12 +870,13 @@ describe("Spec context", () => {
     );
   });
 
-  it("tells the spec hooks about each saved context change", async () => {
+  it("tells the spec's task about each saved context change", async () => {
     const store = memoryStore();
-    const hooks = { changed: vi.fn(), deleted: vi.fn() };
+    const pairs = { specSaved: vi.fn() };
     const specs = new HostSpecs(
       {
         project: () => root,
+        knownProjects: () => [{ id: identity.projectId, path: root }],
         assertDatabase: () => undefined,
         write: (_epoch, operation) => operation(),
         storage: () => store,
@@ -736,7 +885,7 @@ describe("Spec context", () => {
         changed: () => undefined,
         readProjectText,
       },
-      hooks,
+      pairs as unknown as TaskSpecPairs,
     );
     const spec = newSpec("Inbox", "One inbox.", "2026-12-12T00:00:00.000Z");
     specStore(store).create(root, spec);
@@ -746,7 +895,7 @@ describe("Spec context", () => {
       revision: spec.revision,
       item: { kind: "note", title: "A", text: "a" },
     });
-    expect(hooks.changed).toHaveBeenCalledWith(root, added);
+    expect(pairs.specSaved).toHaveBeenCalledWith(root, added, "2026-12-13T00:00:00.000Z");
   });
 
   it("refuses a stale revision", async () => {

@@ -101,9 +101,13 @@ export class KeyDispatcher {
         return context.focus === "list" && binding.scope.startsWith("item:");
       return !(context.focus === "widget" && binding.yieldToWidgets);
     });
+    // In one scope a person's own binding beats a default, so a default added later (Ask took
+    // Mod+K from the palette) never takes keys someone already gave to another command.
+    const order = (binding: DispatchBinding) =>
+      rank(binding) * 2 + (binding.source === "user" ? 0 : 1);
     const best = (candidates: DispatchBinding[]) =>
       candidates.reduce<DispatchBinding | undefined>(
-        (chosen, binding) => (!chosen || rank(binding) < rank(chosen) ? binding : chosen),
+        (chosen, binding) => (!chosen || order(binding) < order(chosen) ? binding : chosen),
         undefined,
       );
 
@@ -124,7 +128,7 @@ export class KeyDispatcher {
       if (completed) return this.run(completed, event);
       if (pressed.key === "Escape" && !commandChord(pressed)) return { type: "cancelled" };
       // Any other key ends the sequence and is then read as a fresh press, so G then Mod+K still
-      // opens the palette. The G itself is not replayed.
+      // opens Ask. The G itself is not replayed.
     }
 
     const single = best(

@@ -18,6 +18,7 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 export function AgentSetupWizard({
   windowControls,
@@ -36,6 +37,7 @@ export function AgentSetupWizard({
   onClose(): void;
 }) {
   const codeForm = useId();
+  const sharingNotice = useId();
   const started = useRef(false);
   const closing = useRef(false);
   const attemptInFlight = useRef(false);
@@ -528,7 +530,11 @@ export function AgentSetupWizard({
               </ClickableTile>
             );
             return (
-              <fieldset className="agent-choices" disabled={!session || saving}>
+              <fieldset
+                className="agent-choices"
+                disabled={!session || saving}
+                aria-describedby={sharingNotice}
+              >
                 <legend className="sr-only">{heading}</legend>
                 {groups.map((group) =>
                   group.title ? (
@@ -547,6 +553,12 @@ export function AgentSetupWizard({
               </fieldset>
             );
           })()}
+        {choosing && (
+          <SharingNotice id={sharingNotice}>
+            Your prompts, code and files go to the provider you choose. Disconnect it any time in
+            Settings → Providers.
+          </SharingNotice>
+        )}
         {!choosing && candidate && (
           <div className="agent-connection">
             {(success || (!starting && session?.detected)) && (

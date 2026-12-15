@@ -64,6 +64,7 @@ const tableTitles: Record<TableId, string> = {
   worktrees: "Worktrees",
   polling: "Polling",
   projects: "Projects",
+  factory: "Factory",
 };
 export function TableHeading({
   tableId,
@@ -95,6 +96,8 @@ export interface TableOptions {
   pageActions?: readonly PageAction[] | undefined;
   pagePrimaryAction?: PrimaryPageAction | undefined;
   pageActionBar?: ReactNode | undefined;
+  /** False when the page draws its own title above the table, such as above its tabs. */
+  heading?: boolean | undefined;
   workspace?: string | undefined;
   lines: TableLines;
   density: RowDensity;
@@ -168,6 +171,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   pageActions,
   pagePrimaryAction,
   pageActionBar,
+  heading = true,
   title,
   description,
   emptyMessage,
@@ -375,15 +379,19 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
       title={title}
       description={description}
     >
-      <div className="table-controls">
-        <TableHeading
-          tableId={tableId}
-          actions={pageActions}
-          primaryAction={pagePrimaryAction}
-          actionBarItems={pageActionBar}
-        />
-        {scope && <div className="table-scope">{scope}</div>}
-      </div>
+      {(heading || scope) && (
+        <div className="table-controls">
+          {heading && (
+            <TableHeading
+              tableId={tableId}
+              actions={pageActions}
+              primaryAction={pagePrimaryAction}
+              actionBarItems={pageActionBar}
+            />
+          )}
+          {scope && <div className="table-scope">{scope}</div>}
+        </div>
+      )}
       {showToolbar && (
         <TableToolbar aria-label={`${tableTitles[tableId]} controls`}>
           <TableToolbarContent>

@@ -1,20 +1,31 @@
 /**
- * The shared renderer pieces plugin views may use (KB-ARCH-016). `test/boundaries.test.ts`
+ * The shared renderer pieces plugin views may use. `test/boundaries.test.ts`
  * lets `renderer/plugins` reach the rest of the renderer only through this file.
  */
+export {
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeTitle,
+  Edge,
+} from "@carbon/charts-react";
 export { AnchoredMenu } from "./anchored-menu.js";
 export { Button } from "./carbon/button.js";
 export { DropdownMenu } from "./carbon/dropdown-menu.js";
 export { Select, TextInput } from "./carbon/fields.js";
+export { Switch } from "./carbon/switch.js";
 export { Textarea } from "./carbon/textarea.js";
 export { ChatMarkdown } from "./chat-markdown.js";
 export { DataTable, orderedRows, type TableOptions } from "./data-table.js";
 export { formatDateTime } from "./date-format.js";
 export { errorMessage } from "./error-message.js";
 export { ErrorNotice } from "./error-notice.js";
-export { Icon } from "./icons.js";
+export { githubProblemText } from "./github-model.js";
+export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
+export { Icon, type IconName } from "./icons.js";
+export { isWorkflowInProgress, WorkflowStagesBar } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";
-export { PageTitle } from "./page-title.js";
+export { PageTitle, PageTitleTextContext } from "./page-title.js";
 export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";

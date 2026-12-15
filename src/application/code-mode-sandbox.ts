@@ -24,7 +24,7 @@ interface CodeSandboxRequest {
 }
 
 /**
- * Runs one model-written script (`KB-ARCH-018`). Every run gets a new VM with no filesystem,
+ * Runs one model-written script. Every run gets a new VM with no filesystem,
  * network, process, module or timer access; the offered tools are its only capability, and
  * nothing a script stores survives the run. `run` never rejects for anything a script does.
  */

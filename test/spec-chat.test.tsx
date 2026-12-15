@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OrchestrationChat, Snapshot } from "../src/bridge/index.js";
+import type { OrchestrationChat } from "../src/bridge/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -14,8 +14,8 @@ vi.mock("react", async (original) => {
 });
 
 import { ChatPage } from "../src/renderer/chat-page.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import {
-  currentSpecChat,
   newSpecChat,
   type SpecChatContext,
   specChat,
@@ -84,13 +84,6 @@ describe("finding a spec's chat", () => {
     expect(specChatFor(undefined, projectId, specId)).toBeUndefined();
   });
 
-  it("names the current chat's spec, or new before it has one", () => {
-    expect(currentSpecChat({ chat: bound }, projectId)).toBe(specId);
-    expect(currentSpecChat({ chat: unbound }, projectId)).toBe("new");
-    expect(currentSpecChat({ chat: plain }, projectId)).toBeNull();
-    expect(currentSpecChat({ chat: bound }, "elsewhere")).toBeNull();
-  });
-
   it("takes requests in the current chat when no turn is in progress", () => {
     const ready = (fields: Partial<OrchestrationChat>, run: object = {}) => {
       const value = chat(
@@ -126,7 +119,7 @@ describe("finding a spec's chat", () => {
   });
 });
 
-function context(snapshot: Partial<Snapshot>, opened = true) {
+function context(snapshot: Partial<ShownSnapshot>, opened = true) {
   const api = { orchestrationChatAction: vi.fn(async () => undefined) };
   const navigation = {
     pending: false,
@@ -153,7 +146,6 @@ describe("the Specs page's chat port", () => {
     const port = specChat(value, true);
     expect(port.status(projectId, specId)).toBe("ready");
     expect(port.status(projectId, undefined)).toBe("none");
-    expect(port.current(projectId)).toBe(specId);
     const other = specChat(context({ chat: plain, chats: [bound] }).value, true);
     expect(other.status(projectId, specId)).toBe("busy");
   });
@@ -192,23 +184,26 @@ describe("the chat bar", () => {
   const bar = (value: SpecChatContext, id: string | undefined, active = true) => {
     const element = specChat(value, active).bar(projectId, id) as unknown as Node;
     const component = element.type as (props: unknown) => unknown;
-    return elements(harness().render(() => component(element.props)));
+    // The assistant renders into the Ask drawer through a portal; render what it puts there.
+    return elements(
+      harness().render(() => {
+        const offered = component(element.props) as Node;
+        const shown = offered.props.children as Node;
+        return (shown.type as (props: unknown) => unknown)(shown.props);
+      }),
+    );
   };
 
-  it("offers to start a chat for a spec without one", () => {
+  it("offers to start a chat for a spec without one, with no sentence about it", () => {
     const { value, navigation } = context({ chat: plain, chats: [] });
     const tree = bar(value, specId);
-    expect(text(tree.find((node) => node.type === "p"))).toBe(
-      "This spec has no assistant chat yet. Start one to write and change its steps.",
-    );
+    expect(tree.some((node) => node.type === "p")).toBe(false);
     const start = tree.find((node) => text(node) === "Start spec chat" && "onClick" in node.props);
     handler(start?.props, "onClick")();
     expect(navigation.chatAction).toHaveBeenCalledWith(newSpecChat(projectId, specId), {
       stayOnPage: true,
     });
-    expect(text(bar(value, undefined).find((node) => node.type === "p"))).toBe(
-      "Start a spec chat, then tell it what you want to build.",
-    );
+    expect(bar(value, undefined).some((node) => node.type === "p")).toBe(false);
   });
 
   it("opens the spec's chat once while the page is shown", async () => {
@@ -216,7 +211,7 @@ describe("the chat bar", () => {
     let tree = bar(value, specId);
     expect(text(tree.find((node) => node.type === "p"))).toBe("Opening the spec's chat…");
     expect(navigation.chatAction).toHaveBeenCalledWith(
-      { type: "select", id: "run-bound" },
+      { type: "show", id: "run-bound" },
       { stayOnPage: true },
     );
     await settle();
@@ -232,7 +227,7 @@ describe("the chat bar", () => {
   });
 
   it("shows the spec's chat once it is current", () => {
-    const { value } = context({ chat: bound, chats: [bound], projectInstanceId: projectId });
+    const { value } = context({ chat: bound, chats: [bound], projectId: projectId });
     const page = bar(value, specId).find((node) => node.type === ChatPage)?.props;
     expect(page).toMatchObject({ compact: true, database: "db", active: true });
     handler(page, "onCopied")();

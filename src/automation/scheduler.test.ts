@@ -645,6 +645,30 @@ describe("durable automation scheduler", () => {
     await standalone.scheduler.stop();
   });
 
+  it("marks a pause it set for low disk space, and never a person's pause", async () => {
+    const s = setup();
+    const automation = (await s.scheduler.request({ action: "create", draft })) as Automation;
+    const lowDisk = async () => {
+      vi.mocked(s.executor.execute).mockRejectedValueOnce(new ExecutionRefused("low_disk"));
+      await s.scheduler.request({ action: "runNow", id: automation.id });
+      await flush();
+    };
+    await lowDisk();
+    expect(s.scheduler.status()).toMatchObject({ pausedAll: true, pausedFor: "low_disk" });
+    // Resuming ends it, and a person's own pause is never marked, even after a low disk run.
+    await s.scheduler.request({ action: "resumeAll" });
+    expect(s.scheduler.status().pausedFor).toBeUndefined();
+    await s.scheduler.request({ action: "pauseAll", cancelActive: false });
+    await lowDisk();
+    expect(s.scheduler.status()).toMatchObject({ pausedAll: true });
+    expect(s.scheduler.status().pausedFor).toBeUndefined();
+    // A person pausing over the scheduler's pause takes it over.
+    await s.scheduler.request({ action: "resumeAll" });
+    await lowDisk();
+    await s.scheduler.request({ action: "pauseAll", cancelActive: false });
+    expect(s.scheduler.status().pausedFor).toBeUndefined();
+  });
+
   it("does not brick state.block on prelaunch refusals, pre-spawn cancels, or pre-spawn preparation errors", async () => {
     const s = setup();
     const automation = (await s.scheduler.request({ action: "create", draft })) as Automation;

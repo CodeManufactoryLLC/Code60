@@ -12,6 +12,7 @@ import { Select, TextInput } from "./carbon/fields.js";
 import { Textarea } from "./carbon/textarea.js";
 import { ErrorNotice } from "./error-notice.js";
 import { ModalActions } from "./modal.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 type Binding = {
   key: string;
@@ -269,6 +270,10 @@ export function McpForm({
       <fieldset disabled={busy}>
         {!originalId && (
           <>
+            <SharingNotice>
+              Your agents can send this server your prompts, code and files when they use its tools.
+              Remove it any time with Remove server.
+            </SharingNotice>
             <Select
               labelText="Starting definition"
               aria-label="Starting definition"

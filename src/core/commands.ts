@@ -28,7 +28,7 @@ export interface ListedRun {
 
 /**
  * Marks active runs whose owning process is gone as `interrupted`, or as `paused` when the owner
- * died while pausing them (KB-ARCH-013 section 2.8). Returns how many changed.
+ * died while pausing them. Returns how many changed.
  */
 export async function markInterrupted(
   deps: Pick<CommandDeps, "store" | "clock" | "processes">,

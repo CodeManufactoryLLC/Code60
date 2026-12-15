@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatMessage } from "./chat-message.js";
@@ -7,6 +7,7 @@ import { ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
 import { Icon } from "./icons.js";
+import { useOpenWorkflow } from "./open-page.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
@@ -85,6 +86,10 @@ export function ChatTranscript({
   plain = false,
 }: ChatTranscriptProps) {
   const scroll = useStickToBottom(active, scrollKey);
+  // Callers pass a new function on every render; one stable function lets unchanged rows be skipped.
+  const copied = useRef(onCopied);
+  copied.current = onCopied;
+  const notifyCopied = useCallback(() => copied.current?.(), []);
   const list = useRef<HTMLDivElement | null>(null);
   // Hidden conversations stay mounted for their drafts; their rows wait for a first visit.
   const [visited, setVisited] = useState(active);
@@ -185,7 +190,7 @@ export function ChatTranscript({
               prompt={item.pending ? undefined : promptContent?.(item.block.text)}
               openLink={openLink}
               visible={active}
-              onCopied={onCopied}
+              onCopied={notifyCopied}
               copyable={!item.pending && !plain}
               actions={item.pending ? undefined : promptActions?.(item)}
             />
@@ -201,7 +206,7 @@ export function ChatTranscript({
             tabIndex={matched(item.index) ? -1 : undefined}
             openLink={openLink}
             visible={active}
-            onCopied={onCopied}
+            onCopied={notifyCopied}
             copyable={!plain}
           />
         );
@@ -222,6 +227,14 @@ export function ChatTranscript({
             tone="error"
             label="Error"
             text={<pre>{item.block.text}</pre>}
+            eventIndex={item.index}
+            className={matched(item.index) ? "search-match" : ""}
+            tabIndex={matched(item.index) ? -1 : undefined}
+          />
+        ) : item.block.kind === "workflow" ? (
+          <WorkflowNotice
+            name={item.block.text}
+            target={item.block.workflow}
             eventIndex={item.index}
             className={matched(item.index) ? "search-match" : ""}
             tabIndex={matched(item.index) ? -1 : undefined}
@@ -329,5 +342,46 @@ export function ChatTranscript({
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * The Workflow or draft a chat's Workflow tool acted on, with a way to open it on the Workflows
+ * page (REQ-7.2). Failed calls write no note, so nothing shows for them.
+ */
+export function WorkflowNotice({
+  name,
+  target,
+  eventIndex,
+  className,
+  tabIndex,
+}: {
+  name: string;
+  target: { workflowId?: string; draftId?: string } | undefined;
+  eventIndex?: number;
+  className?: string;
+  tabIndex?: number | undefined;
+}) {
+  const openWorkflow = useOpenWorkflow();
+  const destination = target?.workflowId
+    ? { workflowId: target.workflowId }
+    : target?.draftId
+      ? { draftId: target.draftId }
+      : undefined;
+  return (
+    <ChatNotice
+      tone="info"
+      label={target?.draftId ? "Workflow draft" : "Workflow"}
+      text={`${target?.draftId ? "Workflow draft" : "Workflow"}: ${name}`}
+      eventIndex={eventIndex}
+      className={className ?? ""}
+      tabIndex={tabIndex}
+    >
+      {openWorkflow && destination && (
+        <Button type="button" onClick={() => openWorkflow(destination)}>
+          Open in Workflows
+        </Button>
+      )}
+    </ChatNotice>
   );
 }

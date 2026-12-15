@@ -9,7 +9,7 @@ import {
 /**
  * Every command a key can be bound to: its stable id, the title the palette and the Keyboard
  * Shortcuts page show, and its default keys. Palette commands use the same ids, so a binding runs
- * exactly what choosing the command runs (ad-hoc-plans/keyboard-shortcut-system-plan.md).
+ * exactly what choosing the command runs.
  */
 export interface CommandDefinition extends DefaultBinding {
   title: string;
@@ -54,6 +54,15 @@ const general: CommandDefinition[] = [
   {
     command: "palette.open",
     title: "Open command palette",
+    group: "General",
+    scope: "global",
+    // Mod+K was the palette's until Ask took it. Keymaps store only changed commands, so a
+    // keymap that kept the old default follows this one.
+    keys: ["Mod+Shift+P"],
+  },
+  {
+    command: "ask.toggle",
+    title: "Toggle Ask",
     group: "General",
     scope: "global",
     keys: ["Mod+K"],
@@ -300,7 +309,11 @@ export function desktopOnly(keys: string): boolean {
  * complete but not rebindable (plan principle 7).
  */
 export const widgetKeys: readonly { keys: string; action: string }[] = [
-  { keys: "Enter", action: "Send a message, or open the focused row" },
+  { keys: "Enter", action: "Send a message (queue it while a turn runs), or open the focused row" },
+  {
+    keys: "Cmd+Enter or Ctrl+Enter",
+    action: "While a turn runs, stop it and send the message now",
+  },
   { keys: "Shift+Enter", action: "Start a new line in the message box" },
   { keys: "Escape", action: "Close a dialog, menu or pending shortcut" },
   { keys: "Arrow keys", action: "Move through lists, menus and tabs" },

@@ -30,6 +30,7 @@ function context(overrides: Partial<ShortcutCommandContext> = {}): ShortcutComma
     focusComposer: vi.fn(),
     stopTurn: vi.fn(() => false),
     showShortcuts: vi.fn(),
+    toggleAsk: vi.fn(),
     notify: vi.fn(),
     ...overrides,
   };
@@ -69,6 +70,7 @@ describe("shortcut commands", () => {
     for (const command of shortcutCommands(moving)) command.run();
     expect(moving.notify).not.toHaveBeenCalled();
     expect(moving.showShortcuts).toHaveBeenCalled();
+    expect(moving.toggleAsk).toHaveBeenCalled();
   });
 
   it("labels commands from the keymap and drops stale labels", () => {
@@ -79,7 +81,7 @@ describe("shortcut commands", () => {
       ],
       keymap,
     );
-    expect(labelled[0]?.keys).toBe("⌘K");
+    expect(labelled[0]?.keys).toBe("⇧⌘P");
     expect(labelled[1]).not.toHaveProperty("keys");
   });
 

@@ -872,7 +872,7 @@ export class Run {
   }
 
   /**
-   * Pauses this run (KB-ARCH-013 section 2.8). `turnEnd` lets the current turn finish first;
+   * Pauses this run. `turnEnd` lets the current turn finish first;
    * `now` cancels it. An idle run pauses at once either way. Resolves when the run is paused, or
    * has ended instead. Headless runs are one turn and can only stop.
    */
@@ -1424,7 +1424,7 @@ export class Run {
           } catch {
             return await this.notSent(
               statusSaved,
-              "Memory preparation failed. This message was not sent. Open Apps → Memory, resolve the warning and try again. Unsent request:",
+              "Memory preparation failed. This message was not sent. Open System → Memory, resolve the warning and try again. Unsent request:",
               text,
             );
           }
@@ -1582,6 +1582,11 @@ export class Run {
    */
   askUser(request: PermissionRequest, signal: AbortSignal): Promise<PermissionAnswer> {
     return this.gate.ask(request, signal);
+  }
+
+  /** Records a note Code60 writes itself, such as the Workflow a chat tool acted on. */
+  note(note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void {
+    this.emit({ type: "note", ...note });
   }
 
   private permissionSettled(): void {

@@ -62,6 +62,7 @@ export function WorkflowSetupPage({
   formId,
   repositoryLabel,
   repositoryBusy = false,
+  repositoryLocked = false,
   providers,
   selectedProvider,
   title,
@@ -71,6 +72,8 @@ export function WorkflowSetupPage({
   formId: string;
   repositoryLabel: string | undefined;
   repositoryBusy?: boolean;
+  /** The repository is a spec's project and cannot be changed here. */
+  repositoryLocked?: boolean;
   providers: readonly WorkflowProviderOption[];
   selectedProvider: string;
   title: string;
@@ -81,7 +84,14 @@ export function WorkflowSetupPage({
   return (
     <>
       <div className="workflow-actions">
-        {repositoryLabel ? (
+        {repositoryLocked ? (
+          <span className="workflow-repository-selected">
+            <Icon name="source-control" />
+            <span className="workflow-repository-name">
+              {repositoryLabel ?? "The spec's project"}
+            </span>
+          </span>
+        ) : repositoryLabel ? (
           <span className="workflow-repository-selected">
             <Icon name="source-control" />
             <span className="workflow-repository-name">{repositoryLabel}</span>
@@ -419,6 +429,8 @@ export function WorkflowStartSummary({
         ))}
         <dt>Automatic permission approvals</dt>
         <dd>{draft.autoApprove ? "Enabled" : "Disabled"}</dd>
+        <dt>When a limit is reached</dt>
+        <dd>{draft.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
         <dt>Repairs / retries</dt>
         <dd>
           {draft.repairs} / {draft.retries}
@@ -645,6 +657,13 @@ export function WorkflowAdvancedSettings({
           labelText={<>Automatically approve harness permissions</>}
           checked={draft.autoApprove}
           onChange={actions.setAutoApprove}
+        />
+      </div>
+      <div className="workflow-check">
+        <CarbonCheckbox
+          labelText={<>Ask me before raising a limit (retries, running time)</>}
+          checked={draft.askAtLimits === true}
+          onChange={actions.setAskAtLimits}
         />
       </div>
     </Modal>

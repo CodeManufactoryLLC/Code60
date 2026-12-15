@@ -10,7 +10,7 @@ const task = (id: string, stage: number, lane: string, needs: string[] = []) => 
   needs,
 });
 
-describe("workflow stages (KB-ARCH-017 section 2.1)", () => {
+describe("workflow stages", () => {
   it("offers a person the lanes of a spec's plan", () => {
     expect(WORKFLOW_LANES).toEqual(SPEC_LANES);
   });

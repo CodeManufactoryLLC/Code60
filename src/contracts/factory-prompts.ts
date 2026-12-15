@@ -1,5 +1,5 @@
 /**
- * Built-in text for the Project Factory (KB-ARCH-019, KB-GOV-005): the prompt of the reviewer that
+ * Built-in text for the Project Factory (KB-GOV-005): the prompt of the reviewer that
  * reads each Factory pull request, and the task a review's findings become. Each is a
  * `PROMPT_CATALOG` entry with coverage in `prompt-evals.ts`.
  *

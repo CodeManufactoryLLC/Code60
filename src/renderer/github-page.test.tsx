@@ -25,6 +25,7 @@ import {
   githubPullRequestColumns,
   sortGithubRows,
 } from "./github-page.js";
+import { PRIVACY_POLICY_URL } from "./sharing-notice.js";
 
 const connected: GithubConnectionState = {
   status: "connected",
@@ -675,6 +676,31 @@ it("reports a change's outcome above the lists once no dialog is open", () => {
   expect(unknown).toContain("cds--inline-notification--warning");
 });
 
+it("links to installing the Code60 app when GitHub refused a change because it is missing", () => {
+  const refused = {
+    kind: "error",
+    text: "Could not comment on issue #5: The Code60 GitHub App is not installed on this repository",
+    install: true,
+  } as const;
+  const signedIn = { ...connected, app: { slug: "code60" } };
+  const page = shown({ connection: signedIn, writeNotice: refused }, null, true);
+  expect(page).toMatch(
+    new RegExp(
+      `<a href="${githubAppInstallUrl("code60")}"[^>]*>Install the Code60 app on this repository</a>`,
+    ),
+  );
+  plain(page);
+  // Without the app in this build there is nothing to link to; other refusals never link.
+  expect(shown({ writeNotice: refused }, null, true)).not.toContain("Install the Code60 app");
+  expect(
+    shown(
+      { connection: signedIn, writeNotice: { kind: "error", text: "Could not reach GitHub" } },
+      null,
+      true,
+    ),
+  ).not.toContain("Install the Code60 app");
+});
+
 it("shows the token's type and expiry, warns a week ahead, and steers to fine-grained tokens", () => {
   const now = Date.parse("2026-12-05T12:00:00Z");
   const page = (token: NonNullable<GithubConnectionState["token"]>, status = connected.status) =>
@@ -785,4 +811,16 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
   const rejected = signInPage({ ...connected, account: null, problem: "unauthorized", app });
   expect(rejected).toContain(">Sign In Again<");
   plain(offer + waiting + denied + signedIn + rejected);
+});
+
+it("tells the user what GitHub receives before they connect, and how to disconnect", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  const notice = html.match(/<p class="sharing-notice">([\s\S]*?)<\/p>/)?.[1] ?? "";
+  expect(notice).toContain("reads your pull requests, issues and checks from GitHub");
+  expect(notice).toContain("sends it the comments and changes you make");
+  expect(notice).toContain("Disconnect any time from Actions on this page.");
+  expect(notice).toContain(`href="${PRIVACY_POLICY_URL}"`);
+  plain(notice);
+  // Once connected, the page has Disconnect under Actions instead.
+  expect(shown()).not.toContain("sharing-notice");
 });

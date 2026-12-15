@@ -9,6 +9,7 @@ import type {
   SpecTool,
   SpecToolResult,
   StartRequest,
+  WorkflowToolLink,
 } from "../bridge/index.js";
 import {
   isActivityTool,
@@ -18,6 +19,8 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isSpecTool,
+  isTimerTool,
+  isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
@@ -38,7 +41,7 @@ import {
   TaskLoop,
   type Workspace,
 } from "../core/index.js";
-import { diagnosticMessage } from "../platform/index.js";
+import { diagnosticMessage, samePath } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
@@ -57,6 +60,7 @@ import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import { captureTask } from "./task-context.js";
+import type { WorkflowChatTools } from "./workflow-chat-tools.js";
 
 function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
   const completed: number[] = [];
@@ -133,11 +137,10 @@ export interface HostChatToolsPorts {
   knowledgeModel: HostKnowledge;
   snapshots: HostSnapshots;
   githubService: GithubService;
-  codebase: Pick<CodebaseIndexService, "callTool">;
+  codebase: Pick<CodebaseIndexService, "callTool" | "folder">;
   agentSetup: AgentSetup;
   poller: Pick<ScopedPoller, "snapshot">;
   /** True when the application-owned Relay runtime is present. */
-  relayMode(): boolean;
   orchestrationAutoApproval(): boolean;
   orchestration(): OrchestrationProvider;
   config(): Config | undefined;
@@ -153,12 +156,7 @@ export interface HostChatToolsPorts {
   assertCapacity(session: ChatSession, ownReservation?: number): Promise<void>;
   liveView(id: string): RunView | undefined;
   liveBatch(id: string): Orchestrator | undefined;
-  /** The conversation's working tree, created on first use. */
-  chatIntegration(
-    session: ChatSession,
-    store: ReviewStore,
-    workspace: Workspace,
-  ): Promise<TaskLoop | undefined>;
+  taskLoop(store: ReviewStore): TaskLoop | undefined;
   /** Saved events of a run merged with the live window. */
   mergedEvents(
     workspace: Workspace,
@@ -174,7 +172,7 @@ export interface HostChatToolsPorts {
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
-  /** A spec tool call in the chat's own open project and its database (KB-ARCH-016 Specs). */
+  /** A spec tool call in the chat's own open project and its database (Specs plugin). */
   specTool(
     name: SpecTool,
     args: unknown,
@@ -196,7 +194,47 @@ function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
 export class HostChatTools {
+  /** The Workflow tools, attached by the gateway that owns `DesktopWorkflows`. */
+  #workflows: Pick<WorkflowChatTools, "call"> | undefined;
+
   constructor(private readonly ports: HostChatToolsPorts) {}
+
+  attachWorkflowTools(tools: Pick<WorkflowChatTools, "call">): void {
+    this.#workflows = tools;
+  }
+
+  /** A Workflow tool call in the chat's own project, which needs a ready Git repository. */
+  private async workflowTool(name: string, args: unknown, session: ChatSession) {
+    if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
+    const runtime = this.ports.projects.current;
+    const project = runtime.state.workspace?.dir;
+    if (!project) throw new Error("Open a project before working on Workflows");
+    const readiness = await this.ports.git.checkProjectGit(project);
+    if (readiness.status !== "ready")
+      throw new Error(`Set up Git to use Workflows. ${readiness.message}`);
+    const chatId = session.chat?.runs()[0]?.id ?? session.saved?.runId;
+    if (!chatId) throw new Error("This chat is not running.");
+    if (!this.#workflows) throw new Error("Workflows are unavailable.");
+    const result = await this.#workflows.call(name, args, {
+      projectDir: project,
+      chatId,
+      projectId: runtime.id,
+    });
+    // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
+    const link = (result as { link?: WorkflowToolLink } | null)?.link;
+    if (link && session.chat?.runs()[0]?.id === chatId) {
+      try {
+        session.chat.note(chatId, {
+          text: link.name,
+          kind: "workflow",
+          ...("workflowId" in link ? { workflowId: link.workflowId } : { draftId: link.draftId }),
+        });
+      } catch {
+        /* The call succeeded; only its note in the transcript is missing. */
+      }
+    }
+    return result;
+  }
 
   async callChatTool(
     name: string,
@@ -294,6 +332,12 @@ export class HostChatTools {
       }
       return result;
     }
+    if (isWorkflowTool(name)) return this.workflowTool(name, args, session);
+    if (isTimerTool(name)) {
+      const result = session.timers.call(name, args, session.taskId);
+      this.ports.changed();
+      return result;
+    }
     if (isActivityTool(name)) {
       const run = session.chat?.runs()[0];
       if (!run || run.stopping || !["running", "waiting"].includes(run.status))
@@ -320,11 +364,11 @@ export class HostChatTools {
   }
 
   private async readMcpTable(table: McpTable): Promise<readonly McpTableRow[]> {
-    const snapshot = this.ports.snapshots.currentSnapshot(false);
     if (table === "sessions" || table === "messages" || table === "events") {
       const workspace = this.ports.projects.current.state.workspace;
       if (!workspace) return [];
-      const runs = snapshot.runs.filter((run) => !run.relay);
+      // The chat's own project, as its project view lists its runs.
+      const runs = this.ports.snapshots.projectSnapshot(false).runs.filter((run) => !run.relay);
       const events: [string, RunEvent[]][] = [];
       const live = [...this.ports.projects.current.state.events];
       // Limit filesystem concurrency just as the UI transcript reader does.
@@ -559,17 +603,21 @@ export class HostChatTools {
       case "code60_create_plan": {
         const request = parseControlArgs(name, args);
         return this.ports.chatExclusive(session, async () => {
-          const plan = await (await this.ports.planning.plans(session)).create(
-            request,
-            this.ports.projects.current.state.workspace?.dir ?? null,
-          );
+          const project = this.ports.projects.current.state.workspace?.dir ?? null;
+          const plan = await (await this.ports.planning.plans(session)).create(request, project);
           const task = session.tasks.find((task) => task.id === session.taskId);
           if (task && !task.planIds.includes(plan.id)) {
             task.planIds.push(plan.id);
             await this.ports.saveChat(session);
           }
           this.ports.changed();
-          return { ...plan, markdown: planMarkdown(plan) };
+          // Plan tasks run in the folder as it is now, so say so when it is behind or has edits.
+          const folder = project ? await this.ports.codebase.folder(project) : null;
+          return {
+            ...plan,
+            markdown: planMarkdown(plan),
+            ...(folder?.notice ? { folder } : {}),
+          };
         });
       }
       case "code60_read_plan": {
@@ -645,10 +693,10 @@ export class HostChatTools {
           const workspace = this.ports.projects.current.state.workspace;
           return {
             project: workspace?.dir ?? null,
-            worktree: session.integration?.path ?? null,
             scope: workspace ? session.workerScope : null,
             gitRepository: workspace ? workspace.repo !== null : null,
             gitReadiness: workspace ? await this.ports.git.checkProjectGit(workspace.dir) : null,
+            folder: workspace?.repo ? await this.ports.codebase.folder(workspace.dir) : null,
             providers: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
             defaultProvider: this.ports.orchestration().provider,
             turnTimeout: config.turnTimeout,
@@ -835,16 +883,16 @@ export class HostChatTools {
       requestId,
       key,
       () => {
-        const reserved = this.ports.relayMode() ? 1 : 0;
-        if (reserved) {
-          this.ports.requireScope(request.scope, session);
-          if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
-          this.ports.projects.current.state.conversations.assertCapacity(
-            session,
-            this.ports.config()?.maxParallel ?? 4,
-          );
-          session.reservations++;
-        }
+        // A worker slot is reserved before the chat's queue, so concurrent dispatches cannot
+        // overshoot capacity while they wait their turn.
+        const reserved = 1;
+        this.ports.requireScope(request.scope, session);
+        if (!session.taskId) throw new Error("Send a human task before dispatching workers.");
+        this.ports.projects.current.state.conversations.assertCapacity(
+          session,
+          this.ports.config()?.maxParallel ?? 4,
+        );
+        session.reservations++;
         return this.ports
           .chatExclusive(session, async () => {
             this.ports.requireScope(request.scope, session);
@@ -872,7 +920,11 @@ export class HostChatTools {
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
-              const id = request.reviewId ?? session.reviewTask?.reviewId;
+              const exploratory = request.exploratory === true;
+              // An exploratory worker starts a review of its own unless it names an exploratory one,
+              // so it never joins, or holds back, the merge of the request's other workers.
+              const id =
+                request.reviewId ?? (exploratory ? undefined : session.reviewTask?.reviewId);
               if (id) {
                 review = reviewStore.get(id);
                 if (!session.writableReviews.has(id))
@@ -881,41 +933,43 @@ export class HostChatTools {
                   );
                 if (review.chatId !== session.chat?.runs()[0]?.id)
                   throw new Error("This review belongs to another conversation");
+                if ((review.exploratory === true) !== exploratory)
+                  throw new Error(
+                    exploratory
+                      ? "This review is merged into the project. Omit reviewId to start an exploratory worker."
+                      : "This review is exploratory. Pass exploratory: true to add a worker to it.",
+                  );
               } else {
                 review = await reviewStore.create(
                   session.chat?.runs()[0]?.id ?? null,
                   session.reviewTask?.turn ?? 0,
                   session.reviewTask?.title ?? request.prompt,
+                  undefined,
+                  exploratory,
                 );
                 session.writableReviews.add(review.id);
               }
-              session.reviewTask = { title: review.title, turn: review.turn, reviewId: review.id };
+              if (!exploratory)
+                session.reviewTask = {
+                  title: review.title,
+                  turn: review.turn,
+                  reviewId: review.id,
+                };
               const task = session.tasks.find((task) => task.id === session.taskId);
               if (task) {
                 task.reviewId = review.id;
                 await this.ports.saveChat(session);
               }
             }
-            const loop =
-              reviewStore && review
-                ? await this.ports.chatIntegration(session, reviewStore, workspace)
-                : undefined;
-            const integration = session.integration;
-            if (
-              reviewStore &&
-              review &&
-              loop &&
-              integration &&
-              review.integration?.id !== integration.id
-            )
-              review = await reviewStore.mutate(review.id, (review) => {
-                review.integration = { id: integration.id, path: integration.path };
-              });
-            // Capture between integrations, so the snapshot never sees a half-written merge.
+            const loop = reviewStore && this.ports.taskLoop(reviewStore);
             const base =
               request.base ??
-              (review && loop
-                ? await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
+              (review &&
+              loop &&
+              workspace.repo &&
+              (await samePath(workspace.dir, workspace.repo.topLevel))
+                ? // Capture between merges, so the snapshot never sees a half-written one.
+                  await TaskLoop.coordinate([loop.project], () => loop.baseline(review.id))
                 : undefined);
             const ids = await this.ports.startBatch(
               {
@@ -978,6 +1032,13 @@ export class HostChatTools {
             return {
               ...this.workerInfo(runId),
               reviewId: review?.id ?? null,
+              ...(review?.exploratory
+                ? {
+                    exploratory: true,
+                    integration:
+                      "Never merged into the project. Its changes stay in its worktree; read them from its transcript or the review.",
+                  }
+                : {}),
               note: "The worker is running. Code60 sends an automatic update when its turn ends.",
             };
           })

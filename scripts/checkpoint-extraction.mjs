@@ -1,6 +1,6 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the checkpoint extraction eval (E2 in ad-hoc-plans/prompt-eval-claims.md): saved
+// Pure parts of the checkpoint extraction eval (E2): saved
 // conversation sources with traps, and their graders. No I/O and no provider calls, so the routine
 // suite can test them.
 //

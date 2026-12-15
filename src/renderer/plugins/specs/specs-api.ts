@@ -1,5 +1,7 @@
 import type {
   AddSpecContext,
+  AllSpecs,
+  AllSpecsRequest,
   ApplicationClient,
   ApproveSpecStep,
   LinkSpecRun,
@@ -9,18 +11,27 @@ import type {
   SpecIdentity,
   SpecList,
   SpecRequest,
+  SpecTask,
   UpdateSpecContext,
   WebLink,
   WorkflowRead,
+  WorkflowSpec,
+  WorkflowSpecRequest,
 } from "../../../bridge/index.js";
 
 /** The Specs plugin's methods, plus link opening for rendered markdown. */
 export interface SpecsApi {
   list(request: SpecIdentity): Promise<SpecList>;
+  /** Every known project's specs, each naming its project. */
+  listAll(request: AllSpecsRequest): Promise<AllSpecs>;
   get(request: SpecRequest): Promise<Spec>;
+  /** The spec's task and whether its project's Factory is on. */
+  task(request: SpecRequest): Promise<SpecTask>;
   approve(request: ApproveSpecStep): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
+  /** The spec a workflow builds, or null. */
+  ofWorkflow(request: WorkflowSpecRequest): Promise<WorkflowSpec>;
   /** The person's context on a spec: notes, project files and links. */
   addContext(request: AddSpecContext): Promise<Spec>;
   updateContext(request: UpdateSpecContext): Promise<Spec>;
@@ -43,9 +54,12 @@ export function specsApi(
   if (!api) {
     api = {
       list: (request) => client.pluginCall("specs", "list", request),
+      listAll: (request) => client.pluginCall("specs", "listAll", request),
       get: (request) => client.pluginCall("specs", "get", request),
+      task: (request) => client.pluginCall("specs", "task", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),
+      ofWorkflow: (request) => client.pluginCall("specs", "ofWorkflow", request),
       addContext: (request) => client.pluginCall("specs", "addContext", request),
       updateContext: (request) => client.pluginCall("specs", "updateContext", request),
       refreshContext: (request) => client.pluginCall("specs", "refreshContext", request),

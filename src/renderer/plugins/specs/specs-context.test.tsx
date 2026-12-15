@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Spec, SpecContextItem } from "../../../bridge/index.js";
 import { DropdownMenu, Modal } from "../../kit.js";
 import { ContextDialog, type SpecContextControls, SpecContextPanel } from "./specs-context.js";
-import { SpecView } from "./specs-page.js";
+import { reviseStepRequest, SpecView, writeStepRequest } from "./specs-page.js";
 
 type Slot = { value?: unknown; dependencies?: DependencyList | undefined };
 type Hooks = { slots: Slot[]; index: number; dirty: boolean };
@@ -257,6 +257,7 @@ describe("Step requests", () => {
   };
   const NOTE = "The spec has context attached; read it in code60_read_spec's reply.";
   const view = (value: Spec) => {
+    const generate = vi.fn();
     const send = vi.fn();
     const controls = { add: vi.fn(), update: vi.fn(), refresh: vi.fn(), remove: vi.fn() };
     const mounted = mount(SpecView, {
@@ -264,48 +265,52 @@ describe("Step requests", () => {
       busy: false,
       openLink: async () => false,
       onApprove: () => undefined,
-      request: { status: "ready" as const, send },
+      changes: { status: "ready" as const, send, generate, open: vi.fn() },
       context: controls,
     });
-    return { mounted, send };
+    return { mounted, generate, send };
   };
 
-  it("adds the context sentence to Write and Ask for changes only when there is context", () => {
-    const bare = view(spec);
-    (button(bare.mounted.tree(), "Write requirements").props.onClick as () => void)();
-    expect(bare.send.mock.calls[0]?.[0]).not.toContain(NOTE);
+  it("adds the context sentence to Generate and Edit requests only when there is context", () => {
+    expect(writeStepRequest(spec, "requirements")).not.toContain(NOTE);
+    expect(reviseStepRequest(spec, "intent", "Shorter")).not.toContain(NOTE);
+    const withContext: Spec = { ...spec, context: [note] };
+    expect(writeStepRequest(withContext, "requirements")).toContain(NOTE);
+    const revise = reviseStepRequest(withContext, "intent", "Shorter");
+    expect(revise).toContain("Shorter");
+    expect(revise).toContain(NOTE);
 
-    const withContext = view({ ...spec, context: [note] });
-    (button(withContext.mounted.tree(), "Write requirements").props.onClick as () => void)();
-    expect(withContext.send.mock.calls[0]?.[0]).toContain(NOTE);
-
-    choose(withContext.mounted.tree(), "More actions for intent", "Ask for changes");
+    // The form hands Generate and Edit to the page, which builds the requests above.
+    const shown = view(withContext);
+    (button(shown.mounted.tree(), "Generate").props.onClick as () => void)();
+    expect(shown.generate).toHaveBeenCalledWith("requirements");
+    const indicator = find(
+      shown.mounted.tree(),
+      (element) => element.props.className === "spec-steps",
+    );
+    (indicator.props.onChange as (index: number) => void)(0);
+    (button(shown.mounted.tree(), "Edit").props.onClick as () => void)();
     const field = find(
-      withContext.mounted.tree(),
+      shown.mounted.tree(),
       (element) => element.props.labelText === "Changes to intent",
     );
     (field.props.onChange as (event: unknown) => void)({ target: { value: "Shorter" } });
-    (button(withContext.mounted.tree(), "Send to chat").props.onClick as () => void)();
-    expect(withContext.send.mock.calls[1]?.[0]).toContain("Shorter");
-    expect(withContext.send.mock.calls[1]?.[0]).toContain(NOTE);
+    (button(shown.mounted.tree(), "Send to assistant").props.onClick as () => void)();
+    expect(shown.send).toHaveBeenCalledWith("intent", "Shorter");
   });
 
   it("opens the Context panel at any step and keeps the step in view when context changes", () => {
     const { mounted } = view(spec);
     (button(mounted.tree(), "Context (0)").props.onClick as () => void)();
     expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
-    const intentTab = find(mounted.tree(), (element) => element.props.id === "specs-tab-intent");
-    (intentTab.props.onClick as () => void)();
-    const selected = () =>
-      find(mounted.tree(), (element) => element.props["aria-selected"] === true).props.id;
-    expect(selected()).toBe("specs-tab-intent");
+    const indicator = () =>
+      find(mounted.tree(), (element) => element.props.className === "spec-steps");
+    expect(indicator().props.currentIndex).toBe(1);
+    (indicator().props.onChange as (index: number) => void)(0);
+    expect(indicator().props.currentIndex).toBe(0);
     mounted.render({ spec: { ...spec, revision: 4, context: [note] } });
-    expect(selected()).toBe("specs-tab-intent");
+    expect(indicator().props.currentIndex).toBe(0);
     expect(text(mounted.tree())).toContain("Context (1)");
-    // A step change moves the view to the step that now waits.
-    mounted.render({
-      spec: { ...spec, revision: 5, steps: { ...spec.steps, requirements: { status: "draft" } } },
-    });
-    expect(selected()).toBe("specs-tab-requirements");
+    expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
   });
 });

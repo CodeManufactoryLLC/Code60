@@ -22,7 +22,7 @@ export type PromptEvalTier = "single" | "conversation" | "session";
 export interface PromptEvalDefinition {
   /** Results folder and record file name, as passed to `openLive` / `runCheckedEval`. */
   name: string;
-  /** Row in ad-hoc-plans/prompt-eval-claims.md. */
+  /** Short eval ID (E1, E2, ...) that the eval scripts cite. */
   claimsId: string;
   /** The npm script that runs it live. */
   script: string;
@@ -348,6 +348,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["handoff"],
     claim: "Inspects prior evidence and does not repeat completed work.",
   },
+  "task.timer-wake": {
+    kind: "render",
+    test: "src/application/chat-timers.test.ts",
+    marker: "task.timer-wake",
+    claim: "Recorded facts about the chat's own timers and its own note; no behavior of its own.",
+  },
   "worker.updates.project": {
     kind: "eval",
     evals: ["worker-results"],
@@ -450,6 +456,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["workflow-coordinator"],
     claim:
       "A worker resolves the conflict or repairs the failed stage check it is told about, and a verifier checks a conflict the coordinator resolved.",
+  },
+  "contract.workflow-assistant": {
+    kind: "eval",
+    evals: ["workflow-coordinator"],
+    claim:
+      "A workflow's assistant reads the workflow before it answers, answers a waiting question when the person tells it to, and changes nothing when asked only where the workflow stands.",
   },
   "command.create-command": gap("Needs the E6 $create-command case."),
   "contract.spec-assistant": {

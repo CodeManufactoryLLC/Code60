@@ -1,15 +1,20 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { openedChat, projectShownKey } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
+import type { ShownChat } from "./shown-view.js";
 
 type ConnectionProps = Pick<
   AppPagesProps,
   "api" | "state" | "busy" | "attempt" | "notify" | "accept" | "setError" | "orchestratorConfigured"
 > & {
   enterApp(): void;
+  /** Shows a chat in this window; undefined follows the chat the backend reports. */
+  showChat?(shown: ShownChat): void;
 };
 
 /**
@@ -27,6 +32,7 @@ export function useProjectConnection({
   setError,
   orchestratorConfigured,
   enterApp,
+  showChat,
 }: ConnectionProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -70,45 +76,45 @@ export function useProjectConnection({
     );
   };
 
-  const projectOpened = async (current: () => boolean, path?: string) => {
+  /** Shows the project an open just made, by the ID the open resolved to. */
+  const projectOpened = async (current: () => boolean, projectId: string | null) => {
+    if (!projectId) return;
     const latest = await api.snapshot();
-    if (!current() || latest.database !== database || (path && latest.directory !== path)) return;
+    if (!current() || latest.database !== database) return;
     const live = observed.current?.snapshot;
-    if (
-      live &&
-      live.revision > latest.revision &&
-      (live.database !== latest.database || live.directory !== latest.directory)
-    )
-      return;
-    if (!latest.directory) {
+    if (live && live.revision > latest.revision && live.database !== latest.database) return;
+    const opened = loadedProjects(latest)?.find((project) => project.id === projectId);
+    if (!opened) {
+      // Closed again before this read.
       accept(latest);
       return;
     }
     enterApp();
-    const projectId = latest.projectInstanceId;
-    const hasProjectChat =
-      projectId !== null &&
-      projectId !== undefined &&
-      latest.chats.some(
-        (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
-      );
-    if (projectId && !hasProjectChat && orchestratorConfigured) {
+    const hasProjectChat = latest.chats.some(
+      (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
+    );
+    if (!hasProjectChat && orchestratorConfigured) {
       try {
-        await api.orchestrationChatAction({ type: "new", projectId });
-        if (current()) accept(await api.snapshot());
+        const created = openedChat(await api.orchestrationChatAction({ type: "new", projectId }));
+        if (current()) {
+          accept(await api.snapshot());
+          showChat?.(created);
+        }
       } catch {
         // Keep the opened project active even if creating its first chat fails, and say so.
         if (current()) accept(latest);
         notify(
-          `Opened ${pathLabel(latest.directory)}, but could not start its first chat. Use New Session on the project home.`,
+          `Opened ${pathLabel(opened.path)}, but could not start its first chat. Use New Session on the project home.`,
           "error",
         );
         return;
       }
     } else {
       accept(latest);
+      // The opened project's chat opened most recently, else the project itself.
+      showChat?.(projectShownKey(latest.chats, projectId));
     }
-    notify(`Opened ${pathLabel(latest.directory)}.`);
+    notify(`Opened ${pathLabel(opened.path)}.`);
   };
 
   const projectCurrent = (target?: string) => {
@@ -135,7 +141,8 @@ export function useProjectConnection({
     const current = projectCurrent();
     void attempt(
       reported(async () => {
-        if ((await api.chooseFolder()) && current()) await projectOpened(current);
+        const projectId = await api.chooseFolder();
+        if (current()) await projectOpened(current, projectId);
       }),
       current,
     );
@@ -148,8 +155,8 @@ export function useProjectConnection({
     const current = projectCurrent(path);
     void attempt(
       reported(async () => {
-        await api.openProject(path);
-        if (current()) await projectOpened(current, path);
+        const projectId = await api.openProject(path);
+        if (current()) await projectOpened(current, projectId);
       }),
       current,
     );
@@ -160,7 +167,7 @@ export function useProjectConnection({
     void attempt(
       reported(async () => {
         await api.removeProject(path);
-        notify(`Removed ${pathLabel(path)} from recent projects.`);
+        notify(`Forgot ${pathLabel(path)}.`);
       }),
       databaseCurrent(),
     );
@@ -170,7 +177,7 @@ export function useProjectConnection({
     if (busy || !database) return;
     void attempt(
       reported(async () => {
-        if (await api.clearProjects()) notify("Cleared recent projects.");
+        if (await api.clearProjects()) notify("Forgot all projects.");
       }),
       databaseCurrent(),
     );

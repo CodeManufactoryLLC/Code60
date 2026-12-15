@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { startGateway } from "./server.js";
 
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
+
 const owned: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of owned.splice(0).reverse()) await close();
@@ -68,7 +71,7 @@ async function fixture(container: boolean) {
     await fetch(`${base}/api/connect`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ version: 1 }),
+      body: JSON.stringify({ version: __CODE60_VERSION__ }),
     })
   ).json();
   const auth = {

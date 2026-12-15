@@ -24,12 +24,10 @@ describe("Search help and memory evidence", () => {
     ]);
     await globalEvidence(memories)("gateway", new AbortController().signal, add, issue);
     const help = add.mock.calls.map(([source]) => source).filter((s) => s.kind === "help");
-    expect(help).toHaveLength(
-      APPLICATION_CAPABILITIES.filter((c) => c.status !== "placeholder").length,
-    );
+    expect(help).toHaveLength(APPLICATION_CAPABILITIES.length);
     expect(help.find((s) => s.id === "help:search")).toMatchObject({
       title: "Search",
-      label: "Sidebar → Search (also Home → Search)",
+      label: "Sidebar → Search",
       text: expect.stringContaining("Where: Sidebar → Search"),
     });
     const saved = add.mock.calls.map(([source]) => source).filter((s) => s.kind === "memory");

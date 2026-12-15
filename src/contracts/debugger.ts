@@ -5,6 +5,7 @@ import {
   HEARTBEAT_FINDING_CODES,
   type HeartbeatActionId,
   type HeartbeatArea,
+  type HeartbeatFindingCode,
   type HeartbeatPolicy,
 } from "./heartbeat.js";
 
@@ -14,11 +15,11 @@ z.config({ jitless: true });
 /**
  * Incidents: one case per problem on one subject, opened by Code60's own detectors (Health
  * Check, Heartbeat, and failures of runs, scheduled jobs and workflows) or by a person. Each open
- * case climbs a fixed ladder (ad-hoc-plans/autonomy-supervisor-design.md): the Supervisor repairs
+ * case climbs a fixed ladder: the Supervisor repairs
  * it from the catalog within a budget, then briefs Relay, and only then asks a person. A case is
  * resolved when a later check passes, when a repair fixes it, or when a person closes it.
  */
-export const DEBUG_STATE_FORMAT = 2;
+export const DEBUG_STATE_FORMAT = 4;
 export const DEBUG_LIMITS = {
   openCases: 100,
   history: 100,
@@ -159,7 +160,7 @@ export const DEBUG_HEARTBEAT_SUBJECTS: Readonly<Record<HeartbeatArea, DebugSubje
  * Autonomy domains: one switch per kind of automatic repair. Each maps to the Heartbeat policy
  * flags that already govern that behavior, so the Debugger and Heartbeat share one setting.
  */
-const DEBUG_AUTONOMY_DOMAINS = ["runs", "sidecars", "disk", "worktrees"] as const;
+const DEBUG_AUTONOMY_DOMAINS = ["runs", "sidecars", "disk", "worktrees", "retries"] as const;
 export type DebugAutonomyDomain = (typeof DEBUG_AUTONOMY_DOMAINS)[number];
 
 type AutonomyFlag =
@@ -167,7 +168,8 @@ type AutonomyFlag =
   | "autoClearVerifiedLeftoverBlock"
   | "autoHealSidecars"
   | "lowDiskGuard"
-  | "autoPruneCleanWorktrees";
+  | "autoPruneCleanWorktrees"
+  | "autoRetryFailedWork";
 
 export const DEBUG_AUTONOMY: Readonly<
   Record<
@@ -194,6 +196,12 @@ export const DEBUG_AUTONOMY: Readonly<
     label: "Remove clean worktrees",
     description: "Remove worktrees with no changes once they reach the minimum age.",
     flags: ["autoPruneCleanWorktrees"],
+  },
+  retries: {
+    label: "Retry failed work",
+    description:
+      "Let Relay run a failed scheduled job again, once for each failure. This uses your provider budget, so it starts off.",
+    flags: ["autoRetryFailedWork"],
   },
 };
 
@@ -223,20 +231,30 @@ const DEBUG_REPAIR_IDS = [
   "guard-low-disk",
   "clean-temporary-files",
   "prune-clean-worktrees",
+  "rerun-job",
 ] as const;
 export type DebugRepairId = (typeof DEBUG_REPAIR_IDS)[number];
 
 interface DebugRepairDefinition {
   label: string;
-  /** The one Heartbeat action the repair runs, in maintain mode. */
-  actionId: HeartbeatActionId;
+  /**
+   * The one Heartbeat action the repair runs, in maintain mode. A repair without one starts the
+   * failed work again through the part of Code60 that owns it.
+   */
+  actionId?: HeartbeatActionId;
   /** The autonomy domain that must be on; none when the action only reconciles or cleans. */
   domain?: DebugAutonomyDomain;
+  /**
+   * `relay`: the repair spends provider budget, so the Supervisor never starts it. Relay runs it
+   * at its step, or a person does, and only once for a case.
+   */
+  rung?: "relay";
 }
 
 /**
  * Grade A repairs (design section 4): each loses nothing and is what Maintenance already does on
- * its schedule, run now for one case and followed by a check.
+ * its schedule, run now for one case and followed by a check. The one exception is `rerun-job`,
+ * which starts work again and so waits for Relay and for its own switch.
  */
 export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition>> = {
   "reconcile-dead-runs": {
@@ -263,15 +281,29 @@ export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition
     actionId: "clean-worktree-prune",
     domain: "worktrees",
   },
+  "rerun-job": { label: "Run the job again", domain: "retries", rung: "relay" },
 };
+
+/** Failures of a job that started and then went wrong. A job that could not start has none. */
+const RERUN_EVENTS: ReadonlySet<DebugEventCode> = new Set([
+  "job_failed",
+  "job_timed_out",
+  "job_interrupted",
+]);
 
 /**
  * Health Check rows with a repair. Low disk space has none: the low disk guard pauses new
- * scheduled work but frees no space, so a person follows the runbook instead.
+ * scheduled work but frees no space, so a person follows the runbook instead. Memory has one only
+ * while its sidecar does not answer, which is the one state a restart can change.
  */
-const HEALTH_REPAIRS: Partial<Record<HealthCheckId, DebugRepairId>> = {
-  "relay-health": "heal-relay-and-sidecars",
-};
+function healthRepair(
+  checkId: HealthCheckId,
+  status: "warning" | "error" | "unavailable",
+): DebugRepairId | undefined {
+  if (checkId === "relay-health") return "heal-relay-and-sidecars";
+  if (checkId === "memory-health" && status === "unavailable") return "heal-relay-and-sidecars";
+  return undefined;
+}
 
 const HEARTBEAT_REPAIRS: Partial<Record<HeartbeatActionId, DebugRepairId>> = {
   "dead-owner-reconcile": "reconcile-dead-runs",
@@ -281,6 +313,15 @@ const HEARTBEAT_REPAIRS: Partial<Record<HeartbeatActionId, DebugRepairId>> = {
   "temp-and-git-hygiene": "clean-temporary-files",
   "clean-worktree-prune": "prune-clean-worktrees",
 };
+
+/**
+ * Findings that running their action again cannot change: the guard frees no disk space, and a
+ * capped restart stays capped. They skip the repair rung.
+ */
+const UNREPAIRABLE_FINDINGS: ReadonlySet<HeartbeatFindingCode> = new Set([
+  "low_disk_warning",
+  "sidecar_restart_capped",
+]);
 
 const token = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/, "Invalid debug target");
 const isoInstant = z.iso.datetime();
@@ -325,8 +366,8 @@ export type DebugOwner = (typeof DEBUG_OWNERS)[number];
 
 /**
  * Why a case reached a person. Every case a person owns names one, which is how "people last"
- * is checked: a floor item, Relay asking, Relay out of budget, or Relay switched off or
- * unreachable.
+ * is checked: a floor item, Relay asking, Relay out of budget for the case or for the day, or
+ * Relay switched off or unreachable.
  */
 export const DEBUG_PERSON_REASONS = [
   "floor",
@@ -334,6 +375,7 @@ export const DEBUG_PERSON_REASONS = [
   "relay_budget",
   "relay_off",
   "relay_unavailable",
+  "relay_daily_budget",
 ] as const;
 export type DebugPersonReason = (typeof DEBUG_PERSON_REASONS)[number];
 
@@ -343,6 +385,7 @@ export const DEBUG_PERSON_REASON_LABELS: Readonly<Record<DebugPersonReason, stri
   relay_budget: "Relay could not fix this",
   relay_off: "Relay escalation is off",
   relay_unavailable: "Relay could not be reached",
+  relay_daily_budget: "Relay reached its daily limit",
 };
 
 /** The one thing that happens next on an open case, and by when. */
@@ -381,8 +424,11 @@ const debugRepairAttemptSchema = z.strictObject({
   trigger: z.enum(["automatic", "relay", "person"]),
   startedAt: isoInstant,
   endedAt: isoInstant,
-  /** `refused`: policy switched the action off. `failed`: the repair itself errored. */
-  outcome: z.enum(["resolved", "unresolved", "refused", "failed"]),
+  /**
+   * `refused`: policy switched the action off. `failed`: the repair itself errored. `started`:
+   * the work is running again, and the case clears if it succeeds.
+   */
+  outcome: z.enum(["resolved", "unresolved", "refused", "failed", "started"]),
   summary,
 });
 export type DebugRepairAttempt = z.infer<typeof debugRepairAttemptSchema>;
@@ -442,28 +488,36 @@ export const debugPersistedStateSchema = z.strictObject({
 export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
 
 /**
- * Reads a saved state of this or the previous format. Format 1 had no ladder: its cases keep
+ * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
  * everything they had, and the Supervisor gives each open one an owner on its first pass.
+ * Format 2 lacked only the daily limit as a reason a case reached a person, and format 3 only
+ * the repair that runs a job again, so both read as they are.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
-  if (raw && typeof raw === "object" && (raw as { format?: unknown }).format === 1) {
+  const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
+  if (format === 1) {
     return debugPersistedStateSchema.parse({
-      ...raw,
+      ...(raw as object),
       format: DEBUG_STATE_FORMAT,
       relayEscalation: true,
       relayBriefs: [],
     });
   }
+  if (format === 2 || format === 3)
+    return debugPersistedStateSchema.parse({ ...(raw as object), format: DEBUG_STATE_FORMAT });
   return debugPersistedStateSchema.parse(raw);
 }
 
 /** The repair that fits a case's latest symptom, if any. */
 export function debugRepairFor(item: Pick<DebugCase, "symptoms">): DebugRepairId | undefined {
   const latest = item.symptoms[0];
-  if (!latest || latest.source === "event") return undefined;
-  return latest.source === "health-check"
-    ? HEALTH_REPAIRS[latest.checkId]
-    : HEARTBEAT_REPAIRS[latest.actionId];
+  if (!latest) return undefined;
+  if (latest.source === "event") return RERUN_EVENTS.has(latest.code) ? "rerun-job" : undefined;
+  if (latest.source === "health-check") return healthRepair(latest.checkId, latest.status);
+  if (UNREPAIRABLE_FINDINGS.has(latest.code)) return undefined;
+  // A stop that was tried and refused (reported as an error) is refused again on every retry.
+  if (latest.code === "orphan_agent_unverified" && latest.severity === "error") return undefined;
+  return HEARTBEAT_REPAIRS[latest.actionId];
 }
 
 export type DebugRepairAvailability =
@@ -484,11 +538,20 @@ export function debugRepairAvailability(
   if (item.state !== "open")
     return { available: false, repairId, reason: "This case is already resolved." };
   const domain = DEBUG_REPAIRS[repairId].domain;
-  if (domain && autonomy && !autonomy[domain]) {
+  // A repair that spends provider budget needs its switch read as on: unknown counts as off.
+  const off = autonomy ? !autonomy[domain ?? "runs"] : DEBUG_REPAIRS[repairId].rung === "relay";
+  if (domain && off) {
     return {
       available: false,
       repairId,
       reason: `Turn on ${DEBUG_AUTONOMY[domain].label} to let Code60 repair this.`,
+    };
+  }
+  if (DEBUG_REPAIRS[repairId].rung === "relay" && item.attempts?.length) {
+    return {
+      available: false,
+      repairId,
+      reason: "Code60 already tried this once for this failure.",
     };
   }
   const windowStart = now.getTime() - DEBUG_LIMITS.repairBudgetMinutes * 60_000;

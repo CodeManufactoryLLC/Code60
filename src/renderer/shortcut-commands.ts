@@ -20,6 +20,8 @@ export interface ShortcutCommandContext {
   /** Stops the turn in the open chat; false when no turn is running there. */
   stopTurn(): boolean;
   showShortcuts(): void;
+  /** Opens or closes the Ask drawer. */
+  toggleAsk(): void;
   notify(text: string): void;
 }
 
@@ -29,6 +31,13 @@ export interface ShortcutCommandContext {
  */
 export function shortcutCommands(context: ShortcutCommandContext): Command[] {
   return [
+    {
+      id: "ask.toggle",
+      label: "Toggle Ask",
+      group: "General",
+      icon: "chat",
+      run: context.toggleAsk,
+    },
     {
       id: "shortcuts.show",
       label: "Show keyboard shortcuts",

@@ -161,11 +161,24 @@ function healthCheckFixHint(check: HealthCheckItem): string {
   }
 }
 
+/** A policy saved before the retry switch existed reads with that switch off. */
+const withRetrySwitch = (policy: unknown): unknown =>
+  policy && typeof policy === "object" && !Array.isArray(policy)
+    ? { autoRetryFailedWork: false, ...policy }
+    : policy;
+
 function migrateLegacyState(raw: unknown, now: Date): HeartbeatPersistedState | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const candidate = raw as Record<string, unknown>;
+  // Format 2 lacked only the retry switch: everything else, run history included, is kept.
+  if (candidate.format === 2)
+    return heartbeatPersistedStateSchema.parse({
+      ...candidate,
+      format: HEARTBEAT_STATE_FORMAT,
+      policy: withRetrySwitch(candidate.policy),
+    });
   if (candidate.format !== 1) return null;
-  const parsedPolicy = heartbeatPolicySchema.safeParse(candidate.policy);
+  const parsedPolicy = heartbeatPolicySchema.safeParse(withRetrySwitch(candidate.policy));
   const anchor =
     typeof candidate.anchor === "string" && !Number.isNaN(Date.parse(candidate.anchor))
       ? candidate.anchor
@@ -653,6 +666,10 @@ export class HeartbeatService {
           // so a later pause by the user must not be undone automatically.
           if (this.state.lowDiskPausedByHeartbeat && sched !== null && !sched.pausedAll)
             this.state.lowDiskPausedByHeartbeat = false;
+          // The scheduler pauses itself when a job runs out of disk space. Heartbeat takes that
+          // pause over, so it ends the same way as its own once space is back.
+          if (mode === "maintain" && sched?.pausedAll && sched.pausedFor === "low_disk")
+            this.state.lowDiskPausedByHeartbeat = true;
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {

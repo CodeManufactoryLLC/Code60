@@ -221,6 +221,8 @@ export interface WorkflowWizardHost {
   setRepository(repository: WorkflowRepository): void;
   setAdvanced(open: boolean): void;
   onCreated(record: WorkflowRecord): void;
+  /** The saved draft the wizard was opened from; the backend deletes it once the Workflow exists. */
+  draftId?: string | undefined;
   /** Present when the wizard runs a template: fill it into the draft, then show the tasks. */
   fillTemplate?(replace: boolean): void;
 }
@@ -281,6 +283,7 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
           formId,
           revision: host.revision.current,
           approvalId: approval.approvalId,
+          ...(host.draftId ? { draftId: host.draftId } : {}),
         })) as WorkflowRecord;
         if (host.alive.current) host.onCreated(record);
       }),
@@ -313,6 +316,10 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
       host.change({ ...draft, workflowTimeoutMinutes: Number(event.target.value) }),
     setAutoApprove: (event: CheckEvent) =>
       host.change({ ...draft, autoApprove: event.target.checked }),
+    setAskAtLimits: (event: CheckEvent) => {
+      const { askAtLimits: _was, ...rest } = draft;
+      host.change(event.target.checked ? { ...rest, askAtLimits: true } : rest);
+    },
     setVerifier: (event: ValueEvent) =>
       host.change(withWorkflowRole(draft, "verifier", event.target.value)),
     setCoordinator: (event: ValueEvent) =>

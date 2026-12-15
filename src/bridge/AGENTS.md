@@ -86,10 +86,10 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   run lists hold only changed records (`runDelta`). appSummary and detail reads
   carry the base those patches build on. A patch that does not fit the receiver's
   base, or is too large to send, requires a full read. A stream that does not ask
-  keeps complete frames. The selected project's history is `runs` and is not
-  repeated in its workerSummaries.
+  keeps complete frames. Each project's own history is `runs` in its detail
+  frame and is not repeated in its workerSummaries; no project is selected.
 - Production updates and appSummary reads carry summaryOnly and omit all
-  transcripts/history/file/worktree/review detail, including the selected view.
+  transcripts/history/file/worktree/review detail of every project.
   Explicit snapshot reads retain compatibility. Run summaries include constant-size
   reply counts, not prompt bodies; details carry full requested view data.
   Open-project workerSummaries carry the same compact run metadata for inactive

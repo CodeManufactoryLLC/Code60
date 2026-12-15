@@ -2,7 +2,13 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { listTreeFiles, parseLsTreeOutput, readBlobs, syncMainBranch } from "./codebase.js";
+import {
+  folderState,
+  listTreeFiles,
+  parseLsTreeOutput,
+  readBlobs,
+  syncMainBranch,
+} from "./codebase.js";
 import { runGit } from "./exec.js";
 
 const dirs: string[] = [];
@@ -185,5 +191,71 @@ describe("git codebase sync and tree reader", () => {
       const ignored = await syncMainBranch(clone, { fetch: false, preferredBranch: unsafe });
       expect(ignored.ref).toBe("HEAD");
     }
+  });
+
+  it("reads a folder's commit, distance from the remote and uncommitted files without touching it", async () => {
+    const bare = await makeTempDir("code60-git-folder-origin-");
+    const seed = await makeTempDir("code60-git-folder-seed-");
+    const clone = await makeTempDir("code60-git-folder-clone-");
+    await git(["init", "--bare", "-b", "main"], bare);
+    await git(["init", "-b", "main"], seed);
+    await git(["remote", "add", "origin", bare], seed);
+    await writeFile(join(seed, "a.ts"), "export const a = 1;\n");
+    await git(["add", "a.ts"], seed);
+    await git(["commit", "-m", "v1"], seed);
+    await git(["push", "-u", "origin", "main"], seed);
+    await git(["clone", bare, clone], seed);
+
+    const clean = await folderState(clone);
+    expect(clean.branch).toBe("main");
+    expect(clean.commit).toBe((await git(["rev-parse", "HEAD"], clone)).trim());
+    expect(clean.upstream).toMatchObject({ name: "origin/main", behind: 0, ahead: 0 });
+    expect(clean.uncommittedFiles).toBe(0);
+
+    // Two commits land on the remote, one local commit and three uncommitted entries in the folder.
+    for (const name of ["b.ts", "c.ts"]) {
+      await writeFile(join(seed, name), "export {};\n");
+      await git(["add", name], seed);
+      await git(["commit", "-m", name], seed);
+    }
+    await git(["push", "origin", "main"], seed);
+    await writeFile(join(clone, "local.ts"), "export {};\n");
+    await git(["add", "local.ts"], clone);
+    await git(["commit", "-m", "local"], clone);
+    await writeFile(join(clone, "a.ts"), "export const a = 2;\n");
+    await writeFile(join(clone, "staged.ts"), "export {};\n");
+    await git(["add", "staged.ts"], clone);
+    await writeFile(join(clone, "untracked.ts"), "export {};\n");
+
+    // Without a fetch the folder does not know about the remote commits yet.
+    expect((await folderState(clone)).upstream).toMatchObject({ behind: 0, ahead: 1 });
+    await syncMainBranch(clone);
+    const indexBefore = await readFile(join(clone, ".git", "index"));
+    const state = await folderState(clone);
+    expect(state.upstream).toMatchObject({ name: "origin/main", behind: 2, ahead: 1 });
+    expect(state.uncommittedFiles).toBe(3);
+    expect(state.commit).toBe((await git(["rev-parse", "HEAD"], clone)).trim());
+    expect((await readFile(join(clone, ".git", "index"))).equals(indexBefore)).toBe(true);
+    expect(await readFile(join(clone, "a.ts"), "utf8")).toBe("export const a = 2;\n");
+  });
+
+  it("reports no upstream for a folder without a remote and its detached HEAD by name", async () => {
+    const repo = await makeTempDir("code60-git-folder-local-");
+    await git(["init", "-b", "main"], repo);
+    await writeFile(join(repo, "a.ts"), "export {};\n");
+    await git(["add", "a.ts"], repo);
+    await git(["commit", "-m", "v1"], repo);
+    await git(["checkout", "--detach", "--quiet"], repo);
+    const state = await folderState(repo);
+    expect(state.branch).toBe("HEAD");
+    expect(state.upstream).toBeNull();
+    expect(state.uncommittedFiles).toBe(0);
+
+    const empty = await makeTempDir("code60-git-folder-empty-");
+    await git(["init", "-b", "main"], empty);
+    await expect(folderState(empty)).rejects.toThrow("no commits yet");
+    await expect(folderState(await makeTempDir("code60-git-folder-none-"))).rejects.toThrow(
+      "not a Git repository",
+    );
   });
 });

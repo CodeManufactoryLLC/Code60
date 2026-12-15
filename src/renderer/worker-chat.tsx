@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   type ApplicationClient,
   asSentence,
+  type ChatDelivery,
   type DesktopRun,
   isSignInRequired,
 } from "../bridge/index.js";
@@ -20,6 +21,7 @@ import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { useOpenPage } from "./open-page.js";
 import { usePendingPrompt } from "./pending-prompt.js";
+import { QueuedMessages } from "./queued-messages.js";
 import { continueBlocker } from "./recovery.js";
 import { SessionInfo } from "./session-info.js";
 import { statusSpec } from "./session-presentation.js";
@@ -73,6 +75,7 @@ export function WorkerChat({
   const openPage = useOpenPage();
   const [visible, setVisible] = useState(300);
   const [follow, setFollow] = useState(0);
+  const [editNotice, setNotice] = useState("");
   // What this view asked for, so the status names it instead of guessing from "busy".
   const [requested, setRequest] = useState<"continue" | "reply" | "cancel" | null>(null);
   const echo = usePendingPrompt(events, id);
@@ -90,8 +93,11 @@ export function WorkerChat({
   const inactive = ended && run.record.discardedAt !== undefined;
   const editable = run.view?.status === "idle" && !run.view.stopping && !run.view.modeChanging;
   const resumable = ended && blocker === undefined;
-  const sendable = !blocker && (editable || resumable);
   const working = ["running", "waiting"].includes(status);
+  // While a turn runs the field stays editable: a reply waits in the queue or interrupts the turn.
+  const turnRunning = working && !!run.view && !run.view.stopping && !blocker && !inactive;
+  const sendable = !blocker && (editable || resumable || turnRunning);
+  const queued = run.queued ?? [];
   const blocks = useMemo(() => transcript(events), [events]);
   const presentation = run.view ? sessionStatus(run.view) : statusSpec[status];
   const runPending = run.view?.pending ?? [];
@@ -100,7 +106,7 @@ export function WorkerChat({
   const failure = ["failed", "timed_out", "interrupted"].includes(status)
     ? asSentence(chatFailureReason(status, run.record.reason) ?? "")
     : "";
-  const actionError = error || draftState.storageError;
+  const actionError = error || editNotice || draftState.storageError;
   const target = request?.id === id ? request : undefined;
 
   const blockCount = blocks.length;
@@ -113,16 +119,24 @@ export function WorkerChat({
     if (active && !loading && targetBlock >= 0 && blockCount - targetBlock > visible)
       setVisible(blockCount - targetBlock);
   }, [active, loading, targetBlock, blockCount, visible]);
-  async function send(text: string) {
+  async function send(text: string, delivery?: ChatDelivery) {
     if (!sendable || busy || !text.trim()) return false;
     const sent = draftState.sent();
     if (sent.text.trim() === text) text = sent.text;
-    echo.begin(text);
-    setFollow((count) => count + 1);
-    setRequest(resumable ? "continue" : "reply");
-    const accepted = await act({ type: resumable ? "continue" : "reply", id, text });
+    // A queued reply is not a prompt yet: it shows in the queue tray, never as a sent bubble.
+    const queueing = turnRunning && delivery !== "interrupt";
+    if (!queueing) {
+      echo.begin(text);
+      setFollow((count) => count + 1);
+      setRequest(resumable ? "continue" : "reply");
+    }
+    const accepted = await act(
+      resumable
+        ? { type: "continue", id, text }
+        : { type: "reply", id, text, ...(turnRunning ? { delivery: delivery ?? "queue" } : {}) },
+    );
     setRequest(null);
-    echo.settle(accepted);
+    if (!queueing) echo.settle(accepted);
     if (accepted) draftState.clear(sent);
     return accepted;
   }
@@ -282,6 +296,7 @@ export function WorkerChat({
           onSend={send}
           canSend={sendable && !busy}
           disabled={!sendable || busy}
+          busy={turnRunning}
           hideInput={inactive}
           stop={
             working && run.view && !run.view.stopping && !busy
@@ -299,6 +314,28 @@ export function WorkerChat({
               <p role="status">Agent is inactive. Its worktree was deleted.</p>
             ) : blocker ? (
               <p role="status">{blocker}</p>
+            ) : queued.length ? (
+              <QueuedMessages
+                items={queued}
+                held={!!run.queueHeld}
+                disabled={busy}
+                draftDirty={!!draft.trim()}
+                onEdit={(item) => {
+                  const sent = draftState.sent();
+                  void act({ type: "edit-queued", id, itemId: item.id }, (result) => {
+                    if (typeof result !== "object" || Array.isArray(result)) return;
+                    if (result.type !== "queue-edited") return;
+                    if (!draftState.restore(sent, result.item.text))
+                      setNotice(
+                        `A newer draft was kept. The queued reply you took out was: ${result.item.text}`,
+                      );
+                  });
+                }}
+                onRemove={(item) => void act({ type: "remove-queued", id, itemId: item.id })}
+                onSendNow={(item) => void act({ type: "send-queued-now", id, itemId: item.id })}
+                onClear={() => void act({ type: "clear-queue", id })}
+                onResume={() => void act({ type: "resume-queue", id })}
+              />
             ) : undefined
           }
         />

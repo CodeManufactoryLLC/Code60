@@ -18,7 +18,7 @@ import {
 z.config({ jitless: true });
 
 /**
- * The tools a project chat uses to write specs in its own project (KB-ARCH-016 Specs plugin).
+ * The tools a project chat uses to write specs in its own project (Specs plugin).
  * The project is never an argument: Code60 uses the chat's project. No tool can approve a step;
  * only a person can, on the Specs page. Relay, Custom Assistants and workers get none of them.
  */

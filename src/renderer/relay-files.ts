@@ -13,8 +13,9 @@ import { startDetailStream } from "./detail-stream.js";
 import { errorMessage } from "./error-message.js";
 import { FileBrowserState } from "./file-browser-state.js";
 import type { FileBrowser } from "./files.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
-export function relayFileRoots(snapshot: Snapshot | undefined) {
+export function relayFileRoots(snapshot: ShownSnapshot | undefined) {
   const relay =
     snapshot?.chat.kind === "relay"
       ? snapshot.chat
@@ -39,7 +40,7 @@ export function relayFileRoots(snapshot: Snapshot | undefined) {
 }
 
 export function relayFileScope(
-  snapshot: Snapshot | undefined,
+  snapshot: ShownSnapshot | undefined,
   root: string,
 ): DetailScope | undefined {
   const relay =
@@ -65,7 +66,7 @@ export function relayFileScope(
 /** Opening Files explicitly chooses a Relay root; project navigation never supplies it. */
 export function useRelayFiles(
   api: ApplicationClient,
-  snapshot: Snapshot | undefined,
+  snapshot: ShownSnapshot | undefined,
   root: string,
   enabled: boolean,
   active: boolean,

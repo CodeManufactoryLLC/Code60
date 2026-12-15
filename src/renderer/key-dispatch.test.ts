@@ -163,6 +163,26 @@ describe("KeyDispatcher", () => {
     ).toEqual({ type: "run", command: "turn.stop" });
   });
 
+  it("lets a person's own binding beat a default on the same keys in one scope", () => {
+    const { instance } = dispatcher();
+    const ask = binding("ask.toggle", "Mod+K");
+    const mine = binding("page.search", "Mod+K", "global", { source: "user" });
+    const command = { metaKey: true };
+    expect(instance.handle(key("k", command), idle, [ask, mine])).toEqual({
+      type: "run",
+      command: "page.search",
+    });
+    expect(instance.handle(key("k", command), idle, [mine, ask])).toEqual({
+      type: "run",
+      command: "page.search",
+    });
+    // A more specific scope still wins over a person's global binding.
+    const item = binding("conversation.archive", "Mod+K", "item:conversation");
+    expect(
+      instance.handle(key("k", command), { ...idle, scopes: ["item:conversation"] }, [mine, item]),
+    ).toEqual({ type: "run", command: "conversation.archive" });
+  });
+
   it("lets a single key hide the sequences it begins in the same scope", () => {
     const { instance } = dispatcher();
     const hidden = [...bindings, binding("future.g", "G")];

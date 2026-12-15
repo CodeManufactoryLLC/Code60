@@ -42,7 +42,7 @@ Enforced automatically by `npm run kb:check` (`KB_LIMITS` in `scripts/kb.mjs`):
 | Folder | Domain code | Scope |
 | --- | --- | --- |
 | `governance/` | `GOV` | Normative policies, RFC 2119 standards, contributor/release/branch rules |
-| `architecture/` | `ARCH` | System architecture, module boundaries, architectural decision records (ADRs) |
+| `architecture/` | `ARCH` | System architecture and module boundaries |
 | `subsystems/` | `SUB` | Canonical specifications per runtime subsystem (gateway, MCP, workflows, UI, etc.) |
 | `operations/` | `OPS` | Operational runbooks, installation, distribution, updates, and safe recovery |
 | `reference/` | `REF` | Machine-synced or generated technical references (CLI, config, limits, capabilities) |

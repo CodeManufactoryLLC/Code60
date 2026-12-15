@@ -2,8 +2,16 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import type { GithubConnectionState, GithubOverview, GithubRepositories } from "../bridge/index.js";
+import type {
+  GithubConnectionState,
+  GithubOverview,
+  GithubProjects,
+  GithubRepositories,
+} from "../bridge/index.js";
 import { startGateway } from "./server.js";
+
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
 
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
 
@@ -44,7 +52,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = (await (await post("/api/connect", { version: 1 })).json()) as {
+  const session = (await (await post("/api/connect", { version: __CODE60_VERSION__ })).json()) as {
     token: string;
     generation: number;
   };
@@ -100,13 +108,22 @@ it("serves the GitHub operations to the controlling page and validates their inp
     // No project is open, so the local listing is empty; it needs no token.
     const repositories = await call("github-repositories");
     expect(repositories.status).toBe(200);
-    expect((await repositories.json()) as GithubRepositories).toEqual({
+    const listed = (await repositories.json()) as GithubRepositories;
+    expect(listed).toEqual({
       databaseEpoch: expect.any(Number),
       repositories: [],
       otherProjects: 0,
     });
 
     const projectId = crypto.randomUUID();
+    // A known project named by stored ID: none is known here, so nothing is read for it.
+    const { databaseEpoch } = listed;
+    const projects = await call("github-projects", { projectIds: [projectId], databaseEpoch });
+    expect(projects.status).toBe(200);
+    expect(((await projects.json()) as GithubProjects).projects).toEqual([
+      expect.objectContaining({ projectId, repository: null, mergedPullRequests: [] }),
+    ]);
+
     for (const [operation, value] of [
       ["github-connection", { action: "read-token" }],
       ["github-connection", { action: "connect", token: "has space" }],
@@ -121,6 +138,12 @@ it("serves the GitHub operations to the controlling page and validates their inp
       ["github-overview", { projectId, databaseEpoch: 0, repository: "other/repo" }],
       // Well formed, but it names no open project.
       ["github-overview", { projectId, databaseEpoch: 0 }],
+      // One issue, by number, of an open project named by opaque identity.
+      ["github-issue", { projectId, databaseEpoch: 0 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 0 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 1, repository: "other/repo" }],
+      ["github-issue", { projectId: "not-a-uuid", databaseEpoch: 0, number: 1 }],
+      ["github-issue", { projectId, databaseEpoch: 0, number: 1 }],
       // SEC-4.5.4: only the fixed changes, to an open project named by opaque identity.
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "delete-repo" } }],
       ["github-write", { projectId, databaseEpoch: 0, write: { action: "merge", number: 1 } }],
@@ -166,6 +189,22 @@ it("serves the GitHub operations to the controlling page and validates their inp
           write: { action: "comment", target: "issue", number: 1, body: "hi" },
         },
       ],
+      // SEC-4.5.15: known projects only by stored ID, at most 32, each once.
+      ["github-projects", undefined],
+      ["github-projects", { projectIds: [], databaseEpoch: 0 }],
+      ["github-projects", { projectIds: [projectId] }],
+      ["github-projects", { projectIds: [projectId, projectId], databaseEpoch: 0 }],
+      ["github-projects", { projectIds: ["/etc"], databaseEpoch: 0 }],
+      ["github-projects", { projectIds: [projectId], databaseEpoch: 0, project: "/etc" }],
+      [
+        "github-projects",
+        {
+          projectIds: Array.from({ length: 33 }, () => crypto.randomUUID()),
+          databaseEpoch: 0,
+        },
+      ],
+      // Well formed, but for a database that is no longer current.
+      ["github-projects", { projectIds: [projectId], databaseEpoch: 1_000 }],
       ["github-repositories", {}],
       ["github-repositories", { projectId, databaseEpoch: 0 }],
     ] as const)

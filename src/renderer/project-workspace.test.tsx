@@ -5,7 +5,7 @@ import { useFiles } from "./files.js";
 import { ProjectScope, useProjectScope } from "./project-scope.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { sessionPanelId } from "./session-panel.js";
-import type { DesktopState } from "./snapshot-state.js";
+import type { ShownSnapshot, ShownState } from "./shown-view.js";
 import { initialTabs, type PageId } from "./tabs.js";
 import { useTranscripts } from "./transcripts.js";
 
@@ -24,12 +24,20 @@ const snapshot = {
   database: "/db",
   directory: "/project",
   databaseEpoch: 1,
-  projectInstanceId: "project",
-  openProjects: [{ id: "project", path: "/project", workerIds: ["worker"] }],
+  projectId: "project",
+  knownProjects: [
+    {
+      id: "project",
+      instanceId: "project",
+      unsaved: true,
+      path: "/project",
+      loaded: { workerIds: ["worker"] },
+    },
+  ],
   chat: { kind: "project", projectId: "project", plans: [] },
   runs: [{ record: { id: "worker", status: "finished" } }],
   liveIds: [],
-} as unknown as Snapshot;
+} as unknown as ShownSnapshot;
 let scope: ProjectScope;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,7 +58,7 @@ beforeEach(() => {
 function Probe({ active, pending, splash }: { active: PageId; pending: boolean; splash: boolean }) {
   const workspace = useProjectWorkspace({
     api,
-    state: { snapshot, events: {}, projectGeneration: 1 } as DesktopState,
+    state: { snapshot, events: {}, projectGeneration: 1 } as unknown as ShownState,
     tabs: { ...initialTabs, active },
     splash,
     navigationPending: pending,
@@ -77,28 +85,38 @@ it.each<[PageId, boolean, boolean, boolean, boolean]>([
   (active, pending, splash, transcriptsActive, filesActive) => {
     renderToStaticMarkup(<Probe active={active} pending={pending} splash={splash} />);
     expect(vi.mocked(useFiles).mock.lastCall?.[2]).toBe(filesActive);
+    // The shown project's and Relay's transcripts; other projects' only for Events and Messages.
     expect(
       vi
         .mocked(useTranscripts)
-        .mock.calls.slice(-2)
+        .mock.calls.slice(-3)
         .map((args) => args[2]),
-    ).toEqual([transcriptsActive, transcriptsActive]);
+    ).toEqual([transcriptsActive, transcriptsActive, false]);
     expect(vi.mocked(useFiles).mock.lastCall?.[4]).toBe(
       scope.panel(sessionPanelId("worker", undefined)).files,
     );
-    expect(vi.mocked(useTranscripts).mock.calls.at(-2)?.[6]).toBe(scope.transcripts(api));
+    expect(vi.mocked(useTranscripts).mock.calls.at(-3)?.[6]).toBe(scope.transcripts(api));
     expect(scope.snapshot().workerSelection?.id).toBe("worker");
     expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().entries).toHaveLength(1);
   },
 );
 
+it("reads every other loaded project's transcripts on Events, Messages and Memory Tester", () => {
+  for (const active of ["events", "messages", "episodic-memory"] as const) {
+    renderToStaticMarkup(<Probe active={active} pending={false} splash={false} />);
+    expect(vi.mocked(useTranscripts).mock.lastCall?.[2]).toBe(true);
+  }
+});
+
 function ReviewProbe({
   api,
   capture,
   archived = false,
+  onShowChat,
 }: {
   api: ApplicationClient;
   archived?: boolean;
+  onShowChat?(key: string | undefined): void;
   capture(workspace: ReturnType<typeof useProjectWorkspace>): void;
 }) {
   capture(
@@ -107,7 +125,10 @@ function ReviewProbe({
       state: {
         snapshot: {
           ...snapshot,
-          chats: [{ archived, run: { id: "chat-a" } }, { run: { id: "chat-b" } }],
+          chats: [
+            { kind: "project", projectId: "project", archived, run: { id: "chat-a" } },
+            { kind: "project", projectId: "project", run: { id: "chat-b" } },
+          ],
           chat: { ...snapshot.chat, run: { id: "chat-b" } },
           reviews: [
             { id: "review", chatId: "chat-a", title: "Task", revisions: [{ id: "revision" }] },
@@ -115,7 +136,7 @@ function ReviewProbe({
         },
         events: {},
         projectGeneration: 1,
-      } as unknown as DesktopState,
+      } as unknown as unknown as ShownState,
       tabs: { ...initialTabs, active: "chat" },
       splash: false,
       navigationPending: false,
@@ -124,13 +145,15 @@ function ReviewProbe({
       notify: vi.fn(),
       setBusy: vi.fn(),
       onWorkerSelection: vi.fn(),
+      ...(onShowChat ? { onShowChat } : {}),
     }),
   );
   return null;
 }
 
-it("opens a review in its owning chat without changing the selected worker's tabs", () => {
+it("opens a review in its owning chat without changing the selected worker's tabs", async () => {
   const api = { orchestrationChatAction: vi.fn(async () => {}) } as unknown as ApplicationClient;
+  const onShowChat = vi.fn();
   const destination = scope.panel(sessionPanelId(undefined, "chat-a"));
   const worker = scope.panel(sessionPanelId("worker", undefined));
   const before = worker.snapshot();
@@ -138,6 +161,7 @@ it("opens a review in its owning chat without changing the selected worker's tab
   renderToStaticMarkup(
     <ReviewProbe
       api={api}
+      onShowChat={onShowChat}
       capture={(value) => {
         workspace = value;
       }}
@@ -150,7 +174,13 @@ it("opens a review in its owning chat without changing the selected worker's tab
   });
   expect(worker.snapshot()).toBe(before);
   expect(scope.panel(sessionPanelId(undefined, "chat-b")).snapshot().entries).toEqual([]);
-  expect(api.orchestrationChatAction).toHaveBeenCalledWith({ type: "select", id: "chat-a" });
+  // The window shows the review's chat; the backend's selection stays put.
+  expect(api.orchestrationChatAction).toHaveBeenCalledExactlyOnceWith({
+    type: "open",
+    projectId: "project",
+    id: "chat-a",
+  });
+  await vi.waitFor(() => expect(onShowChat).toHaveBeenCalledExactlyOnceWith("project:chat-a"));
 });
 
 it("opens archived-owner evidence in the reachable selected panel without selecting or unarchiving its owner", () => {
@@ -199,4 +229,125 @@ it("discards delayed Browse Files when a different worker is selected in the sam
   release(snapshot);
   await browsing;
   expect(panel.snapshot()).toBe(before);
+});
+
+function WorkerProbe({
+  api,
+  chats,
+  onShowChat,
+  capture,
+}: {
+  api: ApplicationClient;
+  chats: unknown[];
+  onShowChat(key: string | undefined): void;
+  capture(workspace: ReturnType<typeof useProjectWorkspace>): void;
+}) {
+  capture(
+    useProjectWorkspace({
+      api,
+      state: {
+        snapshot: {
+          ...snapshot,
+          knownProjects: [
+            ...(snapshot.knownProjects ?? []),
+            {
+              id: "other",
+              instanceId: "other",
+              unsaved: true,
+              path: "/other",
+              openedAt: "",
+              loaded: { active: false, chatIds: [], workerIds: ["far"] },
+            },
+          ],
+          chats,
+        },
+        events: {},
+        projectGeneration: 1,
+      } as unknown as unknown as ShownState,
+      tabs: { ...initialTabs, active: "chat" },
+      splash: false,
+      navigationPending: false,
+      setTabs: vi.fn(),
+      setError: vi.fn(),
+      notify: vi.fn(),
+      setBusy: vi.fn(),
+      onWorkerSelection: vi.fn(),
+      onShowChat,
+    }),
+  );
+  return null;
+}
+
+it("opens another project's worker by showing the chat that started it, without selecting that project", async () => {
+  const api = {
+    orchestrationChatAction: vi.fn(async () => undefined),
+    projectAction: vi.fn(async () => undefined),
+  } as unknown as ApplicationClient;
+  const onShowChat = vi.fn();
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <WorkerProbe
+      api={api}
+      chats={[
+        { kind: "project", projectId: "other", run: { id: "first", pending: [] } },
+        {
+          kind: "project",
+          projectId: "other",
+          run: { id: "owner", pending: [] },
+          workers: ["far"],
+        },
+      ]}
+      onShowChat={onShowChat}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  await expect(workspace?.selectWorker("far")).resolves.toBe(true);
+  expect(api.orchestrationChatAction).toHaveBeenCalledWith({
+    type: "open",
+    projectId: "other",
+    id: "owner",
+  });
+  expect(onShowChat).toHaveBeenCalledWith("other:owner");
+  // Showing the project alone opens its first chat.
+  await workspace?.showProject("other");
+  expect(api.orchestrationChatAction).toHaveBeenLastCalledWith({
+    type: "open",
+    projectId: "other",
+    id: "first",
+  });
+  expect(onShowChat).toHaveBeenLastCalledWith("other:first");
+  expect(api.projectAction).not.toHaveBeenCalled();
+});
+
+it("shows a project with no chat to show beside Relay's chat, without selecting it", async () => {
+  const api = {
+    orchestrationChatAction: vi.fn(async () => undefined),
+    projectAction: vi.fn(async () => undefined),
+  } as unknown as ApplicationClient;
+  const onShowChat = vi.fn();
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <WorkerProbe
+      api={api}
+      chats={[
+        { kind: "project", projectId: "other", archived: true, run: { id: "old", pending: [] } },
+      ]}
+      onShowChat={onShowChat}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  await expect(workspace?.selectWorker("far")).resolves.toBe(true);
+  expect(api.projectAction).not.toHaveBeenCalled();
+  expect(api.orchestrationChatAction).not.toHaveBeenCalled();
+  expect(onShowChat).toHaveBeenCalledWith("project:other");
+  // A project this window cannot reach is refused, and the window stays where it is.
+  onShowChat.mockClear();
+  await expect(workspace?.showProject("missing")).rejects.toThrow(
+    "Open this project before using it",
+  );
+  expect(onShowChat).not.toHaveBeenCalled();
 });

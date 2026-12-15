@@ -1,12 +1,11 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { expandNavigation, openChat, openMcpServers } from "./fixtures/browser-actions.js";
+import { openChat, openMcpServers, openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard } from "./fixtures/browser-app.js";
 
 async function serverPage(page: Page) {
-  await expandNavigation(page, "Experiments");
-  await page.locator("#tab-web-server").click();
+  await openSettingsPage(page, "Remote Access (Beta)");
   await expect(
     page.getByRole("heading", { name: "Remote Access (Beta)", exact: true }),
   ).toBeVisible();
@@ -170,7 +169,9 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     );
     await composer.press("Enter");
     await expect(chat).toContainText("LAN request accepted");
-    const directory = (await page.evaluate(() => window.code60.snapshot())).chat.directory;
+    const directory = (await page.evaluate(() => window.code60.snapshot())).chats.find(
+      (entry) => entry.kind === "relay" && !entry.customAgentId,
+    )?.directory;
     if (!directory) throw new Error("Missing owned conversation directory");
     const launches = await readdir(fixture.processLog);
     await chat.getByRole("button", { name: "Copy message", exact: true }).last().click();

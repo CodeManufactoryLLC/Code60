@@ -7,6 +7,7 @@ import type { RecallSource } from "./memory-recall.js";
 import { RelayChanges } from "./relay-changes.js";
 import { useRelayFiles } from "./relay-files.js";
 import type { ReviewPreview } from "./review-actions.js";
+import type { ShownSnapshot } from "./shown-view.js";
 import type { TerminalSource } from "./terminal-source.js";
 
 /** Application-owned files and plans never borrow a project's file context or database. */
@@ -33,7 +34,7 @@ export function RelayPlansPanel({
   active: boolean;
   open: boolean;
   onOpen(value: boolean): void;
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   recallSource?: RecallSource | undefined;
   terminalSource?: TerminalSource | undefined;
   planRequest?: { conversationId: string; serial: number } | undefined;

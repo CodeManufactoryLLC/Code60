@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { durationText, messageAgeText } from "./chat-presentation.js";
@@ -17,11 +17,16 @@ function MessageTime({ at, visible }: { at: string | undefined; visible: boolean
   const timestamp = at === undefined ? NaN : Date.parse(at);
   const valid = Number.isFinite(timestamp);
   const now = useTicker(visible && valid);
+  // Formatting builds Intl formatters, which is too slow to repeat for every message on each render.
+  const title = useMemo(
+    () => (valid ? formatDateTime(timestamp) : "Message time unavailable"),
+    [valid, timestamp],
+  );
   return (
     <time
       className="message-sent-time"
       dateTime={valid ? new Date(timestamp).toISOString() : undefined}
-      title={valid ? formatDateTime(timestamp) : "Message time unavailable"}
+      title={title}
       aria-live="off"
     >
       {messageAgeText(timestamp, now)}
@@ -45,7 +50,6 @@ export function MessageCopy({
   actions?: ReactNode;
 }) {
   const [state, setState] = useState<"idle" | "copying" | "failed">("idle");
-  const [press, setPress] = useState(0);
   const mounted = useRef(true);
   const inFlight = useRef(false);
   useEffect(() => {
@@ -58,7 +62,6 @@ export function MessageCopy({
   async function copy() {
     if (inFlight.current) return;
     inFlight.current = true;
-    setPress((current) => current + 1);
     setState("copying");
     try {
       const source = readSource ? await readSource() : text;
@@ -86,7 +89,7 @@ export function MessageCopy({
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => void copy()}
       >
-        <span className="message-copy-glyph" key={press} data-clicked={press > 0 || undefined}>
+        <span className="message-copy-glyph">
           <Icon name="copy" />
         </span>
       </AppButton>

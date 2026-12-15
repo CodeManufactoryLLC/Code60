@@ -20,7 +20,7 @@ import {
   reconcileSelection,
 } from "./inbox-model.js";
 
-type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "openProjects">;
+type InboxSnapshot = Pick<Snapshot, "chats" | "runs" | "knownProjects">;
 
 let counter = 0;
 function alert(overrides: Partial<AlertRecord>): AlertRecord {
@@ -73,15 +73,29 @@ const snapshot: InboxSnapshot = {
     }),
   ],
   runs: [worker("worker-1", "worker-view", [permission("worker-view#3", "worker-view")])],
-  openProjects: [
-    { id: "p-alpha", path: "/work/alpha", active: true, chatIds: ["chat-run"], workerIds: [] },
+  knownProjects: [
+    {
+      id: "p-alpha",
+      instanceId: "p-alpha",
+      unsaved: true,
+      path: "/work/alpha",
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: { active: true, chatIds: ["chat-run"], workerIds: [] },
+    },
     {
       id: "p-beta",
+      instanceId: "p-beta",
+      unsaved: true,
       path: "/work/beta/",
-      active: false,
-      chatIds: [],
-      workerIds: ["worker-1"],
-      workerSummaries: [worker("worker-2", "beta-view", [permission("beta-view#1", "beta-view")])],
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: {
+        active: false,
+        chatIds: [],
+        workerIds: ["worker-1"],
+        workerSummaries: [
+          worker("worker-2", "beta-view", [permission("beta-view#1", "beta-view")]),
+        ],
+      },
     },
   ],
 };
@@ -173,6 +187,20 @@ describe("approval lookup", () => {
       "deny",
     );
     expect(api.action).toHaveBeenCalledWith({ type: "permission", id: "w#2", answer: "deny" });
+    // A worker approval in a known project names it, so the backend never guesses.
+    const project = "4f8c1b2e-0d3a-4c5b-9e6f-7a8b9c0d1e2f";
+    await answerInboxApproval(
+      api,
+      { route: "worker", runId: "w", permission: permission("w#3", "w") },
+      "allow",
+      project,
+    );
+    expect(api.action).toHaveBeenLastCalledWith({
+      type: "permission",
+      id: "w#3",
+      answer: "allow",
+      projectId: project,
+    });
   });
 });
 
@@ -192,6 +220,11 @@ describe("project grouping", () => {
     ).toBeUndefined();
     expect(alertProject(alert({}), snapshot)).toBeUndefined();
     expect(alertProject(alert({}), undefined)).toBeUndefined();
+    // A Factory alert names its spec's project, while that project is open.
+    const spec = (projectId: string) =>
+      alert({ target: { kind: "spec", projectId, specId: "spec-1" } });
+    expect(alertProject(spec("p-alpha"), snapshot)).toBe("p-alpha");
+    expect(alertProject(spec("p-closed"), snapshot)).toBeUndefined();
   });
 
   it("builds sections in order, groups by project newest first, and puts Other last", () => {

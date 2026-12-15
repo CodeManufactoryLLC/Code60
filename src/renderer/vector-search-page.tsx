@@ -587,6 +587,16 @@ export function VectorSearchPage({
                     </span>
                     {searchResult.fetchWarning && <span> ({searchResult.fetchWarning})</span>}
                   </div>
+                  {searchResult.folder?.notice && (
+                    <InlineNotification
+                      className="vector-search-banner"
+                      kind="info"
+                      lowContrast
+                      hideCloseButton
+                      title="Search covers the folder as it is"
+                      subtitle={searchResult.folder.notice}
+                    />
+                  )}
                   {searchResult.hits.length === 0 ? (
                     <p className="vector-search-empty">No matching code chunks.</p>
                   ) : (

@@ -25,7 +25,7 @@ describe("browser capability catalog", () => {
     expect(usage).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Apps → Usage"),
+      access: expect.stringContaining("System → Usage"),
     });
     expect(PAGE_CAPABILITIES.usage).toBe("usage");
     expect(pages.find((page) => page.id === "usage")?.database).toBe(false);
@@ -47,7 +47,7 @@ describe("browser capability catalog", () => {
     expect(health).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Apps → Health Check"),
+      access: expect.stringContaining("System → Health Check"),
     });
     expect(PAGE_CAPABILITIES["health-check"]).toBe("health-check");
     expect(pages.find((page) => page.id === "health-check")?.database).toBe(false);
@@ -75,7 +75,7 @@ describe("browser capability catalog", () => {
     expect(pages.find((page) => page.id === "mcp-servers")?.database).toBe(false);
     expect(mcp?.purpose).toContain("User and Project configuration tabs");
     expect(mcp?.purpose).toContain("Edit JSON");
-    expect(mcp?.limitations).toContain("open project and captured runtime/database identity");
+    expect(mcp?.limitations).toContain("requires a project and captured runtime/database identity");
     expect(mcp?.limitations).toContain("valid unpinned backup");
     expect(mcp?.limitations).toContain("Pending recovery blocks affected writes");
     expect(mcp?.limitations).toContain("User and this project");
@@ -110,12 +110,12 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
       access: expect.stringContaining("Header menu button → navigation sidebar"),
       limitations: expect.stringMatching(
-        /Home, Search, Chat and Assistants are top-level navigation buttons.*Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments.*Skip to main content/,
+        /Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*the Factory as the fallback/,
       ),
     });
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("Commands and Workspace");
+    ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace");
     expect(
       APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
     ).toContain("overlay at every window width");
@@ -203,7 +203,7 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
     ).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Automations → Scheduled Jobs (also Apps → Scheduled Jobs)",
+      access: "Factory → Schedules tab (also Commands → Scheduled Jobs, which opens it)",
       prerequisite: "none",
       agentAccess: "human-only",
       confirmation: expect.stringContaining("Human installation and schedule consent."),
@@ -226,19 +226,19 @@ describe("browser capability catalog", () => {
       "relay animation",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.access).toContain(
-      "Sidebar → Chat",
+      "Sidebar → Chats",
     );
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")).toMatchObject({
       label: "Custom Assistants",
-      access: expect.stringContaining("Sidebar → Assistants → New Assistant"),
+      access: expect.stringContaining("Sidebar → Chats → Custom Assistants → New Assistant"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
   });
-  it("describes per-card custom assistant management", () => {
+  it("describes custom assistant management in the Chats history", () => {
     const access = APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")?.access;
-    expect(access).toContain("assistant row → More actions → Edit or Archive");
-    expect(access).toContain("title actions → Archived → row → More actions → Restore");
+    expect(access).toContain("assistant row → Actions → Edit or Archive");
+    expect(access).toContain("Archived Assistants → row → Restore");
   });
   it("describes human-only browser appearance without native window effects", () => {
     const settings = APPLICATION_CAPABILITIES.find((cap) => cap.id === "settings");
@@ -249,12 +249,12 @@ describe("browser capability catalog", () => {
   it("describes Apps-owned preferences and Updates with unchanged human-only access", () => {
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "updates")).toMatchObject({
       label: "Updates",
-      access: "Settings → Updates (also available from Apps → Updates)",
+      access: "Settings → Updates",
       prerequisite: "none",
       agentAccess: "human-only",
     });
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "memory")?.access).toContain(
-      "Apps → Memory",
+      "System → Memory",
     );
   });
   it("exposes theme and reading controls with local storage compatibility", () => {
@@ -287,7 +287,7 @@ describe("browser capability catalog", () => {
   it("keeps navigation disclosures human-only and independent from execution", () => {
     const settings = APPLICATION_CAPABILITIES.find((capability) => capability.id === "settings");
     expect(settings).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
-    expect(settings?.limitations).toContain("Navigation groups expand or collapse independently");
+    expect(settings?.limitations).not.toContain("Navigation groups");
     expect(settings?.limitations).toContain(
       "Project and conversation disclosures retain their own state",
     );
@@ -322,7 +322,7 @@ describe("browser capability catalog", () => {
     expect(providers).toMatchObject({
       label: "Providers",
       access:
-        "Integrations → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Integrations → Providers → Code60 Agent → OpenRouter API key",
+        "Settings → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("stopped interactive agent work");
@@ -361,12 +361,12 @@ describe("browser capability catalog", () => {
       "clear saved",
     );
   });
-  it("describes the database-independent Assistants navigation home", () => {
-    const assistants = APPLICATION_CAPABILITIES.find((c) => c.id === "assistants");
-    expect(assistants?.purpose).toContain("Relay or Custom Assistants");
-    expect(assistants?.prerequisite).toBe("none");
-    expect(assistants?.limitations).toContain("does not connect a provider or start work");
-    expect(PAGE_CAPABILITIES.assistants).toBe("assistants");
+  it("maps the retired pages to the capabilities of the pages that took them over", () => {
+    for (const id of ["assistants", "contributor-tools"])
+      expect(APPLICATION_CAPABILITIES.find((c) => c.id === id)).toBeUndefined();
+    expect(PAGE_CAPABILITIES.assistants).toBe("custom-agents");
+    for (const id of ["apps", "advanced", "experiments", "contributor-tools"] as const)
+      expect(PAGE_CAPABILITIES[id]).toBe("settings");
   });
   it("has unique, fully classified descriptors", () => {
     expect(ids.size).toBe(APPLICATION_CAPABILITIES.length);
@@ -433,16 +433,18 @@ describe("browser capability catalog", () => {
     expect(projects).toMatchObject({
       prerequisite: "database",
       access: expect.stringContaining(
-        "Chat History → New chat (Open Project Folder, New Session, Close Project, Remove Project)",
+        "Chat History → New chat (Open Project Folder, New Session, Stop project work, Forget)",
       ),
       confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(
         "Archiving the last displayed project chat returns to Relay without creating a replacement",
       ),
     });
-    expect(projects?.limitations).toContain("invokes Stop Folder");
+    expect(projects?.limitations).toContain(
+      "Stop project work stops project work and Relay workers",
+    );
     expect(projects?.limitations).toContain("keeps the project open");
-    expect(projects?.confirmation).toContain("Stop folder confirmation");
+    expect(projects?.confirmation).toContain("Stop project work confirmation");
     expect(projects?.limitations).toContain(
       "listed in Carbon's Chat History panel beside the navigation sidebar",
     );
@@ -533,7 +535,7 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
   expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "web-server")).toMatchObject({
     agentAccess: "human-only",
     prerequisite: "none",
-    access: "Experiments → Remote Access (Beta)",
+    access: "Settings → Remote Access (Beta)",
     limitations: expect.stringContaining("LAN always requires pairing"),
     confirmation: expect.stringContaining("123-456"),
   });

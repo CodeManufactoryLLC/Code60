@@ -7,6 +7,7 @@ Start here to locate canonical Code60 documentation without reading full specifi
 - [CONSTITUTION.md](../CONSTITUTION.md) — Highest source of authority for agents in this repository (RFC 2119 mandate).
 - [AGENTS.md](../AGENTS.md) — Progressive-disclosure navigation guide for coding agents.
 - [SECURITY.md](../SECURITY.md) — Security policy (`SEC-*` stipulations).
+- [PRIVACY.md](../PRIVACY.md): Privacy policy, in plain language, for Code60 users.
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — System architecture overview.
 
 ## Indexed Documents
@@ -14,9 +15,9 @@ Start here to locate canonical Code60 documentation without reading full specifi
 <!-- BEGIN:KB_INDEX -->
 | Code | Domain Index | Docs | Scope |
 | --- | --- | ---: | --- |
-| `GOV` | [Governance](governance/INDEX.md) | 5 | Normative policies, RFC 2119 standards, contributor/release/branch rules |
-| `ARCH` | [Architecture](architecture/INDEX.md) | 19 | System architecture, module boundaries, and architectural decision records |
+| `GOV` | [Governance](governance/INDEX.md) | 6 | Normative policies, RFC 2119 standards, contributor/release/branch rules |
+| `ARCH` | [Architecture](architecture/INDEX.md) | 7 | System architecture and module boundaries |
 | `SUB` | [Subsystems](subsystems/INDEX.md) | 0 | Canonical specifications per runtime subsystem |
-| `OPS` | [Operations](operations/INDEX.md) | 17 | Operational runbooks, installation, distribution, updates, and recovery |
-| `REF` | [Reference](reference/INDEX.md) | 21 | Machine-synced or generated technical references |
+| `OPS` | [Operations](operations/INDEX.md) | 18 | Operational runbooks, installation, distribution, updates, and recovery |
+| `REF` | [Reference](reference/INDEX.md) | 23 | Machine-synced or generated technical references |
 <!-- END:KB_INDEX -->

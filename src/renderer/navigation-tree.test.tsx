@@ -1,13 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, OpenProject, OrchestrationChat } from "../bridge/index.js";
+import { showPlugins } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import {
   conversationProject,
+  hubChildren,
   isNavigationHome,
   navigationParent,
   projectConversations,
   sidebarPageElementId,
+  sidebarRowOf,
   staticChildren,
 } from "./navigation-tree.js";
 
@@ -51,28 +54,6 @@ describe("navigation tree", () => {
     ).toBeUndefined();
   });
   it("resolves only immediate children in alphabetical order with real destinations", () => {
-    expect(staticChildren("apps", null).map(({ id }) => id)).toEqual([
-      "appearance",
-      "polling-settings",
-      "vector-search",
-      "commands",
-      "tables",
-      "debugger",
-      "factory",
-      "github",
-      "health-check",
-      "heartbeat",
-      "mcp-servers",
-      "memory",
-      "openspec",
-      "automations",
-      "system-manager",
-      "specs",
-      "prompts",
-      "updates",
-      "usage",
-      "workflows",
-    ]);
     expect(staticChildren("tables", null).map(({ id }) => id)).toEqual([
       "configurations",
       "events",
@@ -83,27 +64,13 @@ describe("navigation tree", () => {
       "sessions",
       "worktrees",
     ]);
-    expect(staticChildren("advanced", null).map(({ id }) => id)).toEqual([
-      "clone-code60",
-      "container-preview",
-      "contributor-tools",
-      "decision-model",
-      "experiments",
-      "mission-control",
-      "web-server",
-      "token-vision",
-    ]);
     expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
       "episodic-memory",
       "rag",
     ]);
-    expect(staticChildren("apps", null).find(({ id }) => id === "appearance")?.target).toEqual({
-      kind: "settings",
-      id: "appearance",
-    });
-    expect(staticChildren("apps", null).find(({ id }) => id === "tables")?.target).toEqual({
+    expect(staticChildren("tables", null).find(({ id }) => id === "logs")?.target).toEqual({
       kind: "page",
-      id: "tables",
+      id: "logs",
     });
   });
   it("keeps parent homes and independent leaves available, gating only dependent leaves", () => {
@@ -113,6 +80,8 @@ describe("navigation tree", () => {
         .map(({ id }) => id),
     ).toEqual(["logs", "memories"]);
     expect(staticChildren("advanced", null).every(({ available }) => available)).toBe(true);
+    // The retired hubs are no one's children.
+    expect(staticChildren("advanced", null).map(({ id }) => id)).not.toContain("experiments");
     expect(
       staticChildren("experiments", null).every(
         ({ available, reason }) => !available && reason === "Connect to a database first",
@@ -128,13 +97,59 @@ describe("navigation tree", () => {
       "home",
       "apps",
       "settings",
+      "system",
     ] as const)
       expect(isNavigationHome(id)).toBe(true);
     expect(isNavigationHome("chat")).toBe(false);
   });
+  it("lists System's destinations alphabetically, gating only database pages", () => {
+    const labels = [
+      "Codebase Index",
+      "Data Viewer",
+      "Debugger",
+      "Health Check",
+      "Maintenance",
+      "Memory",
+      "OpenSpec",
+      "Services",
+      "Specs",
+      "Usage",
+    ];
+    expect(hubChildren("system", "/db").map(({ label }) => label)).toEqual(labels);
+    expect(hubChildren("system", "/db").every(({ available }) => available)).toBe(true);
+    const offline = hubChildren("system", null);
+    expect(offline.filter(({ available }) => !available).map(({ id }) => id)).toEqual([
+      "openspec",
+      "specs",
+    ]);
+    expect(offline.find(({ id }) => id === "specs")?.reason).toBe("Connect to a database first");
+    expect(offline.find(({ id }) => id === "memory")?.target).toEqual({
+      kind: "settings",
+      id: "memory",
+    });
+    expect(offline.find(({ id }) => id === "usage")?.target).toEqual({ kind: "page", id: "usage" });
+    try {
+      showPlugins({ openspec: false });
+      expect(hubChildren("system", "/db").map(({ id }) => id)).not.toContain("openspec");
+    } finally {
+      showPlugins(undefined);
+    }
+  });
+  it("selects the row of the hub that lists a page, its parent, or the page itself", () => {
+    expect(sidebarRowOf("system")).toBe("system");
+    expect(sidebarRowOf("usage")).toBe("system");
+    expect(sidebarRowOf("memory")).toBe("system");
+    expect(sidebarRowOf("sessions")).toBe("system");
+    expect(sidebarRowOf("appearance")).toBe("settings");
+    expect(sidebarRowOf("github")).toBe("settings");
+    expect(sidebarRowOf("rag")).toBe("settings");
+    expect(sidebarRowOf("settings")).toBe("settings");
+    expect(sidebarRowOf("factory")).toBe("factory");
+    expect(sidebarRowOf("custom-agents")).toBe("custom-agents");
+  });
   it("locates sidebar destinations", () => {
     expect(sidebarPageElementId("chat")).toBe("tab-chat");
-    expect(sidebarPageElementId("advanced")).toBe("advanced-toggle");
+    expect(sidebarPageElementId("system")).toBe("tab-system");
     expect(sidebarPageElementId("logs")).toBe("tab-logs");
   });
   it("retains direct project conversations and owned workers", () => {

@@ -8,6 +8,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import type { ToastMessage, ToastTone } from "./overlays.js";
 import type { useProjectScope } from "./project-scope.js";
 import type { SessionPanel } from "./session-panel.js";
+import type { ShownState } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 import type { Transcripts } from "./transcripts.js";
@@ -16,7 +17,7 @@ import type { useUpdates } from "./updates.js";
 export interface AppPagesProps {
   providerManagement: import("./provider-management.js").ProviderManagement;
   api: ApplicationClient;
-  state: DesktopState | undefined;
+  state: ShownState | undefined;
   project: ReturnType<typeof useProjectScope> & {
     filePanel: SessionPanel;
     fileTabs: FileTabs;
@@ -48,14 +49,19 @@ export interface AppPagesProps {
   attempt(operation: () => Promise<unknown>, current?: () => boolean): Promise<boolean>;
   notify(text: string, tone?: ToastTone, action?: ToastMessage["action"]): void;
   openChat(id: string, compose?: boolean, eventIndex?: number): void;
+  /** Shows a project's chat in this window: the one that is or started `runId`, if any. */
+  showProject(projectId: string, runId?: string, current?: () => boolean): Promise<void>;
   openReview(id: string): void;
   openRelay(): Promise<void>;
   requestedWorkflow: import("./workflow-template-form.js").WorkflowPageRequest | null;
+  /** The spec an alert asked the Specs page to show; a new object for each request. */
+  requestedSpec?: { project: string; specId: string } | undefined;
   onOpenWorkflow(workflowId: string): void;
   /** Opens the workflow wizard with tasks written elsewhere; `created` hears what was started. */
   onDraftWorkflow(
     draft: import("./workflow-template-form.js").WorkflowDraftRequest["draft"],
     created: import("./workflow-template-form.js").WorkflowDraftRequest["created"],
+    project: import("./workflow-template-form.js").WorkflowDraftRequest["project"],
   ): void;
   chatHistoryOpen: boolean;
   onChatHistoryOpenChange(open: boolean): void;

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { type BrowserSession, GATEWAY_LIMITS, GATEWAY_VERSION } from "../bridge/index.js";
+import { type BrowserSession, GATEWAY_LIMITS } from "../bridge/index.js";
+import { CODE60_VERSION } from "../core/index.js";
 
 const EXPIRED_PROOF_TTL_MS = 15 * 60_000;
 const MAX_EXPIRED_PROOFS = 64;
@@ -121,7 +122,7 @@ export class Sessions {
       token,
       controlling: this.controller === token,
       generation: this.generation,
-      version: GATEWAY_VERSION,
+      version: CODE60_VERSION,
     };
   }
   assertController(token: string, generation: unknown, scope = "local") {

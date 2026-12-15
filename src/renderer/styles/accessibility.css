@@ -23,13 +23,6 @@
     --workspace-background: Canvas;
   }
 
-  button.primary:active:not(:disabled),
-  button.destructive:active:not(:disabled),
-  button.splash-enter:active:not(:disabled) {
-    translate: none;
-    box-shadow: none;
-  }
-
   .sidebar-navigation-card,
   .sidebar-section::before,
   .file-panel-toolbar {
@@ -293,19 +286,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .message-copy,
-  .message-copy-glyph {
-    transition: none;
-  }
-  .message-copy-glyph[data-clicked] {
-    animation: none;
-  }
-  .message-copy button:active .message-copy-glyph {
-    transform: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .app-workspace,
   .chat-workspace-body .file-panel {
@@ -423,12 +403,6 @@
 @media (forced-colors: active) {
   .sidebar .navigation-icon:not(.sidebar-card-header .navigation-icon) {
     opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .neo-button:not([data-variant="quiet"]):active:enabled {
-    translate: none;
   }
 }
 
