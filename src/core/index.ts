@@ -111,6 +111,8 @@ export interface CoreDeps {
   processes: Processes;
   /** PID recorded as each run's owner. */
   ownerPid: number;
+  /** Runs a workflow task's check commands after its verifier accepts; the host's shell when absent. */
+  workflowChecks?: import("./workflow-engine.js").WorkflowCheckRunner;
 }
 
 export function defaultDeps(

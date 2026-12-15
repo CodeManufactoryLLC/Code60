@@ -275,6 +275,10 @@ export class FakeProcesses implements Processes {
   async commandLine(pid: number) {
     return this.commandLines.get(pid);
   }
+  /** No group can be tied to a run by its working directory here. */
+  async claimingMember() {
+    return undefined;
+  }
   stopGroup(pgid: number, force: boolean) {
     const signal: NodeJS.Signals = force ? "SIGKILL" : "SIGTERM";
     this.signals.push({ pgid, signal });

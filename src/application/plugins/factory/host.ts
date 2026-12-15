@@ -1137,6 +1137,7 @@ export class HostFactory {
           tasks,
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
+          ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
         });
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {

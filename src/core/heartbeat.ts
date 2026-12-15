@@ -148,8 +148,9 @@ export interface OrphanCleanupResult {
 
 /**
  * Finds ended runs whose recorded agent process is still alive.
- * In `maintain` mode with `autoStopVerifiedOrphans`, invokes `stopRun` which verifies
- * exact command-line / native ownership before signalling and refuses unverified PIDs.
+ * In `maintain` mode with `autoStopVerifiedOrphans`, invokes `stopRun`, which signals a group only
+ * once its leader's exact command line, or a member working in the run's worktree that started
+ * while the run was live, ties it to the run, and refuses unverified groups.
  */
 export async function checkAndCleanOrphans(
   deps: CoreDeps,
