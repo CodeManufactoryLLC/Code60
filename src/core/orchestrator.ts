@@ -79,6 +79,8 @@ export interface OrchestratorOptions {
   /** Parent directory of the run worktrees. */
   worktreeRoot: string;
   turnTimeoutMs: number;
+  /** Headless automatic continues after turns that stop at a limit; config `autoContinue`. */
+  autoContinue?: number;
   maxParallel: number;
   policy: PermissionPolicy;
   overrides?: PolicyOverrides;
@@ -253,6 +255,7 @@ export async function createOrchestrator(
     ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
     ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
     turnTimeoutMs: options.turnTimeoutMs,
+    ...(options.autoContinue === undefined ? {} : { autoContinueLimit: options.autoContinue }),
     cancelGraceMs: options.cancelGraceMs ?? CANCEL_GRACE_MS,
     killGraceMs: options.killGraceMs ?? KILL_GRACE_MS,
     policies: [
@@ -409,6 +412,7 @@ export async function createOrchestrator(
             branch: r.branch,
             worktree: r.worktree,
             changedFiles,
+            ...(r.autoContinues === undefined ? {} : { autoContinues: r.autoContinues }),
           };
         }),
       );

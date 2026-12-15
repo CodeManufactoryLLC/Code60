@@ -388,6 +388,7 @@ export function AppPages(props: AppPagesProps) {
         onNavigate={(link) => {
           if (link.kind === "relay")
             void props.openRelay().catch(() => void navigation.open({ kind: "page", id: "chat" }));
+          else if (link.kind === "spec") openSpec(link.projectId, link.id);
           else if (link.kind === "settings" && isSettingsSection(link.id))
             void navigation.open({ kind: "settings", id: link.id });
           else if (link.kind === "page")

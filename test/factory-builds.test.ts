@@ -51,7 +51,16 @@ async function setup(defaultProvider: string | null = "claude") {
     });
     return "end_turn";
   });
-  const deps: CoreDeps = { ...defaultDeps(), agents };
+  /** Check commands the engine ran itself, with the folder each ran in. */
+  const checkCalls: { command: string; cwd: string }[] = [];
+  const deps: CoreDeps = {
+    ...defaultDeps(),
+    agents,
+    workflowChecks: async (command, { cwd }) => {
+      checkCalls.push({ command, cwd });
+      return { exitCode: 0, durationMs: 3, timedOut: false, cancelled: false, output: "" };
+    },
+  };
   const workflows = new DesktopWorkflows(
     env,
     deps,
@@ -95,6 +104,7 @@ async function setup(defaultProvider: string | null = "claude") {
     builds,
     input,
     git,
+    checkCalls,
     hold: () => {
       hang = true;
     },
@@ -102,6 +112,28 @@ async function setup(defaultProvider: string | null = "claude") {
 }
 
 describe("Factory builds as workflows", () => {
+  it("has the engine run only the check command saved in the Factory's settings", async () => {
+    const { workflows, builds, input, checkCalls } = await setup();
+    const plain = input();
+    expect(await builds.start(plain)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(plain.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    // Without a saved check command the engine runs nothing.
+    expect(checkCalls).toEqual([]);
+
+    const checked = { ...input(), checkCommand: "npm run check" };
+    expect(await builds.start(checked)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(checked.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const record = await workflows.readScheduledState(checked.workflowId);
+    expect(checkCalls).toEqual([{ command: "npm run check", cwd: record?.worktree }]);
+    expect(record?.snapshot?.accepted[0]?.verdict.ran).toEqual([
+      { command: "npm run check", exitCode: 0, durationMs: 3 },
+    ]);
+  });
+
   it("runs a build on the Factory's branch and reports how it ended", async () => {
     const { workflows, builds, input, git } = await setup();
     const build = input();

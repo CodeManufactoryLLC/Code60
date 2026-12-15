@@ -85,34 +85,20 @@ describe("AskDrawer", () => {
     expect(html).toBe(chats);
   });
 
-  it("shows the page that goes with each message, and the steps only the person may take", () => {
-    const approve = vi.fn();
+  it("shows the page that goes with each message as a removable tag, and no page buttons", () => {
     const html = drawer([project, relay], {
       page: {
         label: "Spec: JSON output",
         page: { kind: "spec", project: "/repo", specId: "00000000-0000-4000-8000-000000000002" },
-        actions: [
-          { id: "specs-approve", label: "Approve requirements", run: approve },
-          {
-            id: "specs-queue",
-            label: "Add to Factory queue",
-            disabled: true,
-            reason: "Not yet",
-            run: () => {},
-          },
-        ],
       },
     });
     expect(html).toContain('aria-label="Page"');
     expect(html).toContain("Spec: JSON output");
     expect(html).toContain('aria-label="Remove Spec: JSON output"');
-    expect(html).toContain("Approve requirements");
-    const queue = html.slice(html.lastIndexOf("<button", html.indexOf(">Add to Factory queue<")));
-    expect(queue).toMatch(/^<button[^>]*title="Not yet"/);
-    expect(queue.slice(0, queue.indexOf(">"))).toContain('disabled=""');
+    // The page's own steps, such as Approve, stay on the page beside the drawer.
+    expect(html).not.toContain("Approve");
     // No switcher: the drawer has one assistant.
     expect(html).not.toContain('aria-label="Ask view"');
-    expect(approve).not.toHaveBeenCalled();
   });
 
   it("still opens before Relay is listed", () => {

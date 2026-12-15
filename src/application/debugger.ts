@@ -72,10 +72,11 @@ export interface DebuggerPorts {
   /** Runs the named Heartbeat actions in maintain mode, for a repair. */
   runHeartbeatActions?(actionIds: readonly HeartbeatActionId[]): Promise<HeartbeatSnapshot>;
   /**
-   * Starts failed work again for a repair that has no Heartbeat action (today: one scheduled
-   * job). Rejects when the work could not be started.
+   * Starts failed work again for a repair that has no Heartbeat action: one scheduled job, or one
+   * Factory spec queued again. Resolves with the reason when the owner of the work refused it
+   * (nothing changed), and rejects when the work could not be started.
    */
-  runDirectRepair?(repairId: DebugRepairId, subject: DebugSubject): Promise<void>;
+  runDirectRepair?(repairId: DebugRepairId, subject: DebugSubject): Promise<string | undefined>;
   /** The live Heartbeat policy, which holds the autonomy switches. */
   heartbeatPolicy?(): HeartbeatPolicy;
   updateHeartbeatPolicy?(policy: HeartbeatPolicy): Promise<HeartbeatSnapshot>;
@@ -377,9 +378,15 @@ export class DebuggerService {
         };
       await this.repair(item.id, "relay");
       const tried = this.state.cases.find((entry) => entry.id === item.id);
-      if (tried?.state === "open" && tried.attempts?.[0]?.outcome === "started") {
+      const last = tried?.attempts?.[0];
+      if (tried?.state === "open" && last?.outcome === "started") {
         await this.climb();
         return { outcome: "retry_started", ...brief(item.id) };
+      }
+      // The owner of the work refused it: nothing changed, and Relay is told why.
+      if (tried?.state === "open" && last?.outcome === "refused") {
+        await this.climb();
+        return { outcome: "repair_unavailable", detail: last.summary, ...brief(item.id) };
       }
     } else {
       await this.recheckCase(item.id);
@@ -508,7 +515,12 @@ export class DebuggerService {
     const heartbeat = this.ports.runHeartbeatActions;
     const direct = this.ports.runDirectRepair;
     if (!actionId)
-      return direct ? (subject) => direct(repairId, subject).then(() => "started") : null;
+      return direct
+        ? (subject) =>
+            direct(repairId, subject).then((refused) =>
+              refused ? `skipped:${refused}` : "started",
+            )
+        : null;
     if (!heartbeat) return null;
     return async () => {
       const snapshot = await heartbeat([actionId]);

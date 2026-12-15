@@ -175,8 +175,8 @@ describe("orchestration chat contract", () => {
     expect(tray).toContain('aria-label="Send queued message 2 now"');
     expect(tray.indexOf("QUEUED_FAILED_TEXT")).toBeLessThan(tray.indexOf("QUEUED_HELD_TEXT"));
     // Queued text appears in the tray only, never in the transcript.
-    expect(html.split("QUEUED_HELD_TEXT")).toHaveLength(2);
-    expect(html.split("QUEUED_FAILED_TEXT")).toHaveLength(2);
+    expect(html.split(">QUEUED_HELD_TEXT<")).toHaveLength(2);
+    expect(html.split(">QUEUED_FAILED_TEXT<")).toHaveLength(2);
     expect(input(html)).toMatchObject({ disabled: false, canSend: true, canStop: true });
     expect(composer).toContain('aria-label="Queue"');
     expect(composer).toContain('aria-label="Send now"');
@@ -862,5 +862,46 @@ describe("orchestration chat contract", () => {
         ),
       ).not.toContain("chat-changes-tag");
     });
+  });
+});
+
+describe("limit stops", () => {
+  const limitText = "Turn 1 stopped at the output token limit. The session is still open.";
+  const turn = (outcome?: string) => [
+    event({ type: "prompt", turn: 1, text: "Write it all" }),
+    event({ type: "message", text: "Partial answer" }),
+    event({
+      type: "turnEnd",
+      turn: 1,
+      stopReason: "max_tokens",
+      ...(outcome ? { outcome } : {}),
+    }),
+  ];
+
+  it("shows the limit as neutral information with Continue, never as a failure", () => {
+    const html = render("idle", [], [], turn("limited"));
+    const notice = html.slice(
+      html.lastIndexOf('<div class="chat-notice"', html.indexOf(limitText)),
+      html.indexOf(limitText),
+    );
+    expect(html).toContain(limitText);
+    expect(notice).toContain('data-tone="info"');
+    expect(notice).not.toContain('role="alert"');
+    expect(html).toContain(">Continue</button>");
+    expect(html).toContain("(Stopped at a limit)");
+    expect(html).not.toContain('data-tone="error"');
+  });
+
+  it("withholds Continue while the run is not idle", () => {
+    expect(render("running", [], [], turn("limited"))).not.toContain(limitText);
+  });
+
+  it("renders a legacy limit turn as it did before", () => {
+    for (const legacy of [turn(), turn("failed")]) {
+      const html = render("idle", [], [], legacy);
+      expect(html).not.toContain("stopped at the");
+      expect(html).not.toContain(">Continue</button>");
+      expect(html).toContain("(failed)");
+    }
   });
 });

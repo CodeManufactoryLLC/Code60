@@ -125,14 +125,14 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     ).toBeVisible();
 
     // The one assistant, Relay, is in the Ask drawer, not a column of the page, and there is no
-    // assistant to switch to. The spec goes with each message as a chip the person can remove.
+    // assistant to switch to. The spec goes with each message as a tag the person can remove.
     // Opening it with the keyboard sends nothing.
     await expect(specsPage(page).locator(".specs-chat")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
     await expect(ask.getByRole("tablist", { name: "Ask view", exact: true })).toHaveCount(0);
     await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
-    const shown = ask.getByRole("group", { name: "Page", exact: true });
+    const shown = ask.getByRole("list", { name: "Page", exact: true });
     await expect(shown).toContainText("Spec: Write docs");
     await shown.getByRole("button", { name: "Remove Spec: Write docs", exact: true }).click();
     await shown.getByRole("button", { name: "Add Spec: Write docs", exact: true }).click();

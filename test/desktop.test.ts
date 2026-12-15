@@ -30,6 +30,7 @@ import {
   DEFAULT_PROMPT_TEMPLATES,
   type DetailFrame,
   type DetailRequest,
+  GATEWAY_LIMITS,
   loadedProjects,
   type ModelDefaultsRecord,
   type OrchestrationChat,
@@ -1518,6 +1519,36 @@ describe("retained project runtimes", {
     expect(JSON.stringify(controller.readDetails(details))).not.toContain(
       "Unauthorized replacement",
     );
+  });
+
+  it("reads a project's details within the response cap, sending only live runs' events (#615)", async () => {
+    await prepareRelay();
+    const a = await project("large-history");
+    const [worker] = await controller.runs.start({ ...request, ...shown() });
+    await vi.waitFor(() => expect(shownRuns()[0]?.view?.status).toBe("idle"));
+    const details: DetailRequest = {
+      subscriptionId: randomUUID(),
+      scope: {
+        kind: "project",
+        projectId: a.id,
+        databaseEpoch: controller.snapshot().databaseEpoch as number,
+      },
+    };
+    controller.subscribeDetails(details, () => {});
+    // A project keeps every event since it loaded; finished runs soon pass the response cap.
+    const text = "x".repeat(1024 * 1024);
+    const state = controller["projectHost"].byId(a.id).state;
+    for (let index = 0; index < 20; index++)
+      state.events.push({
+        revision: 1,
+        event: { type: "message", runId: "20261121-022026-e2cc96", at: "", text },
+      });
+    const frame = controller.readDetails(details);
+    expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThan(GATEWAY_LIMITS.responseBytes);
+    if (frame.closed || frame.payload.kind !== "project") throw new Error("Not a project frame");
+    expect(frame.payload.liveIds).toEqual([worker]);
+    expect(frame.payload.events.length).toBeGreaterThan(0);
+    expect(frame.payload.events.every((entry) => entry.event.runId === worker)).toBe(true);
   });
 
   it("keeps project and conversation detail subscriptions bound across navigation and rejects reopened owners", async () => {
@@ -3911,7 +3942,13 @@ describe("desktop orchestration", () => {
     await vi.waitFor(() => expect(controller.active).toBe(false));
     await controller.polling.poll(["history", "config", "configurations"], shown());
     expect(shownRuns().every((run) => run.record.status === "finished")).toBe(true);
-    expect(shownEvents()).toEqual(expect.arrayContaining(events));
+    // A finished run's events are read from its saved log, not sent with the live view (#615).
+    expect(shownEvents()).toEqual([]);
+    expect(await controller.runs.action({ type: "events", id: first })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "message", text: "earlier transcript" }),
+      ]),
+    );
   });
 
   it("keeps parallel limits per batch, including queued sessions", async () => {

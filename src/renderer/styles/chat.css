@@ -24,16 +24,6 @@
   text-decoration: underline;
 }
 
-.chat-attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-
-.chat-attachments li,
 .revision-actions {
   display: flex;
   flex-wrap: wrap;
@@ -43,13 +33,6 @@
 
 .chat-attachment-notice {
   margin: 0 0 8px;
-  overflow-wrap: anywhere;
-}
-
-.chat-attachments li {
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--control-border);
   overflow-wrap: anywhere;
 }
 
@@ -722,23 +705,4 @@
   padding: 0;
   margin: 0;
   gap: 0;
-}
-
-.ask-page,
-.ask-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.ask-page {
-  min-width: 0;
-  margin: 0 0 8px;
-  padding: 0;
-  border: 0;
-}
-
-.ask-page .chat-attachments {
-  margin: 0;
 }

@@ -61,6 +61,13 @@ import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 import { RunTelemetry } from "./run-telemetry.js";
 import { ScriptCalls } from "./script-calls.js";
 import type { SessionResourceFactory } from "./session-resources.js";
+import {
+  classifyStop,
+  isLimitStop,
+  limitName,
+  renderContinue,
+  type TurnOutcome,
+} from "./stop-reasons.js";
 import type {
   FinalRunStatus,
   Mode,
@@ -107,6 +114,11 @@ export interface RunSettings {
   /** Additional context sent with each user turn, but not recorded as user-authored text. */
   promptContext?: () => string;
   turnTimeoutMs: number;
+  /**
+   * Headless only: how many automatic continue prompts the run may send after turns that stop at
+   * a limit (`max_tokens`, `max_turn_requests`). 0 turns automatic continue off. Default 3.
+   */
+  autoContinueLimit?: number;
   /** How long a cancelled turn may take to end before the agent is killed. */
   cancelGraceMs: number;
   /** Time between SIGTERM and SIGKILL when stopping the agent. */
@@ -147,20 +159,33 @@ type CancelCause = "user" | "timeout" | "shutdown" | "pause";
 /** How many changed files a resumed agent is told about by name. */
 const RESUME_FILES_LIMIT = 50;
 
+/** Automatic continues a headless run may use when its settings name none (config default). */
+const DEFAULT_AUTO_CONTINUE_LIMIT = 3;
+
 interface Outcome {
+  status: TurnOutcome;
+  reason?: string;
+}
+
+interface FinalOutcome {
   status: FinalRunStatus;
   reason?: string;
 }
 
-function outcomeOf(reason: StopReason): Outcome {
-  switch (reason) {
-    case "end_turn":
-      return { status: "finished" };
-    case "cancelled":
-      return { status: "cancelled", reason: "the turn was cancelled" };
-    default:
-      return { status: "failed", reason: `the turn stopped: ${reason}` };
-  }
+function outcomeOf(reason: StopReason, turn: number): Outcome {
+  return classifyStop(reason, turn);
+}
+
+/**
+ * A run never ends as `limited`: a last turn that stopped at a limit ended normally, so the run
+ * finishes with a reason that names the limit (REQ-2.5). No outcome means the run finished.
+ */
+function finalOutcome(outcome: Outcome | undefined, stopReason?: StopReason): FinalOutcome {
+  if (outcome === undefined) return { status: "finished" };
+  if (outcome.status !== "limited") return { ...outcome, status: outcome.status };
+  const limit =
+    stopReason !== undefined && isLimitStop(stopReason) ? limitName(stopReason) : "turn limit";
+  return { status: "finished", reason: `last turn stopped at the ${limit}` };
 }
 
 function message(error: unknown): string {
@@ -394,6 +419,7 @@ export class Run {
       worktree: r.worktree,
       ...(r.lastStopReason === undefined ? {} : { lastStopReason: r.lastStopReason }),
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
+      ...(r.autoContinues === undefined ? {} : { autoContinues: r.autoContinues }),
       ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
       modeChanging: this.modeChanging || this.switching || this.suspending,
       ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
@@ -471,7 +497,7 @@ export class Run {
         `${previousOutcome}${previousReason ? ` Recorded reason: ${previousReason}.` : ""} The ACP session was restored; review the worktree before replying.`,
       );
       if (this.shutdownRequested && !this.ending) {
-        void this.end(this.lastOutcome ?? { status: "finished" });
+        void this.end(this.finalLastOutcome());
       } else if (this.sessionExited && !this.ending) {
         void this.end({ status: "failed", reason: "the agent exited while idle" });
       }
@@ -578,7 +604,7 @@ export class Run {
     } catch {
       if (!previousStopped) this.session ??= previous;
       if (this.shutdownRequested || this.ending) {
-        await this.end(this.lastOutcome ?? { status: "finished" });
+        await this.end(this.finalLastOutcome());
         throw new RefusedError("Session reconnect cancelled during shutdown");
       }
       this.session ??= previous;
@@ -672,7 +698,7 @@ export class Run {
         });
       }
       if (this.shutdownRequested && !this.ending) {
-        void this.end(this.lastOutcome ?? { status: "finished" });
+        void this.end(this.finalLastOutcome());
       } else if (this.sessionExited && !this.ending) {
         void this.end({ status: "failed", reason: "the agent exited while idle" });
       }
@@ -681,8 +707,7 @@ export class Run {
       if (wasEnded) this.recovering = false;
       this.deps.onChange();
       if (this.shutdownRequested && !this.ending) {
-        if (ACTIVE_STATUSES.has(this.status))
-          void this.end(this.lastOutcome ?? { status: "finished" });
+        if (ACTIVE_STATUSES.has(this.status)) void this.end(this.finalLastOutcome());
         else {
           this.ending = true;
           this.resolveFinished();
@@ -783,6 +808,11 @@ export class Run {
     return dispatched;
   }
 
+  /** The run's final outcome from its last turn; a limited last turn finishes the run. */
+  private finalLastOutcome(): FinalOutcome {
+    return finalOutcome(this.lastOutcome, this.record.lastStopReason);
+  }
+
   /** Ends an idle run. Its final status comes from the last turn. */
   finish(): void {
     if (
@@ -794,7 +824,7 @@ export class Run {
     ) {
       throw new Error(`run ${this.id} is ${this.status}; you can finish only an idle run`);
     }
-    void this.end(this.lastOutcome ?? { status: "finished" });
+    void this.end(this.finalLastOutcome());
   }
 
   /** Cancels the current turn. Returns false when no turn is in progress. */
@@ -851,12 +881,12 @@ export class Run {
         void this.end({ status: "cancelled", reason: "cancelled before it started" });
         break;
       case "idle":
-        if (!this.ending) void this.end(this.lastOutcome ?? { status: "finished" });
+        if (!this.ending) void this.end(this.finalLastOutcome());
         break;
       case "running":
       case "waiting":
         if (this.status === "waiting" && this.waitingFromIdle)
-          void this.end(this.lastOutcome ?? { status: "finished" });
+          void this.end(this.finalLastOutcome());
         else if (!this.cancelTurn("shutdown")) this.startAbort.abort();
         break;
       default:
@@ -1072,7 +1102,7 @@ export class Run {
       });
       await this.setStatus("idle", "Resumed after a pause.");
       if (this.shutdownRequested && !this.ending) {
-        void this.end(this.lastOutcome ?? { status: "finished" });
+        void this.end(this.finalLastOutcome());
       } else if (this.sessionExited && !this.ending) {
         void this.end({ status: "failed", reason: "the agent exited while idle" });
       }
@@ -1552,22 +1582,50 @@ export class Run {
     const outcome =
       cause !== undefined && (cause === "timeout" || stopReason === "cancelled")
         ? causeOutcome(cause)
-        : outcomeOf(stopReason);
+        : outcomeOf(stopReason, turn);
     this.log(
       "turn.end",
-      outcome.status === "finished" ? "succeeded" : outcome.status,
+      // A limited turn ended normally; the run may still continue it.
+      outcome.status === "finished" || outcome.status === "limited" ? "succeeded" : outcome.status,
       clock.now().getTime() - this.turnStarted,
     );
     this.emit({ type: "turnEnd", turn, stopReason, completedAt, outcome: outcome.status });
-    if (settings.mode === "headless" || this.shutdownRequested) return this.end(outcome);
+    if (this.shutdownRequested) return this.end(finalOutcome(outcome, stopReason));
+    if (settings.mode === "headless") {
+      if (outcome.status !== "limited" || !isLimitStop(stopReason)) return this.end(outcome);
+      // A pause requested meanwhile wins over continuing; the limited turn ended normally.
+      if (this.record.pausing !== undefined) return this.enterPaused(false, { turn, completedAt });
+      const used = this.record.autoContinues ?? 0;
+      const limit = settings.autoContinueLimit ?? DEFAULT_AUTO_CONTINUE_LIMIT;
+      if (used >= limit)
+        return this.end(
+          { status: "failed", reason: `${outcome.reason} after ${used} automatic continue(s)` },
+          { turn, completedAt },
+        );
+      this.record.autoContinues = used + 1;
+      await this.save();
+      this.emit({
+        type: "note",
+        text: `Automatic continue ${used + 1} of ${limit}: ${outcome.reason}`,
+      });
+      return this.runTurn(
+        renderContinue(stopReason, settings.prompts),
+        false,
+        false,
+        undefined,
+        "automatic",
+      );
+    }
 
     this.lastOutcome = outcome;
-    if (this.record.pausing !== undefined) return this.enterPaused(outcome.status !== "finished");
+    // A limited turn ended normally, so a pause after it did not cut the turn short.
+    if (this.record.pausing !== undefined)
+      return this.enterPaused(outcome.status !== "finished" && outcome.status !== "limited");
     const note = cause === "timeout" ? " (turn timed out)" : "";
     await this.setStatus("idle", `turn ${turn} ended: ${stopReason}${note}`);
     if (this.sessionExited && !this.ending) {
       return this.end(
-        outcome.status === "finished"
+        outcome.status === "finished" || outcome.status === "limited"
           ? { status: "failed", reason: "the agent exited while idle" }
           : outcome,
       );
@@ -1623,10 +1681,11 @@ export class Run {
   }
 
   private async end(
-    outcome: Outcome,
+    turnOutcome: Outcome,
     timing?: { turn: number; completedAt: string },
   ): Promise<void> {
     if (this.ending) return this.finished;
+    let outcome = finalOutcome(turnOutcome, this.record.lastStopReason);
     this.ending = true;
     const { clock } = this.deps;
     this.endTurnClock();

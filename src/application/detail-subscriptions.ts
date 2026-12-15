@@ -1,5 +1,42 @@
-import type { DetailFrame, DetailPayload, DetailRequest } from "../bridge/index.js";
-import { detailScopeKey } from "../bridge/index.js";
+import type { DetailFrame, DetailPayload, DetailRequest, SequencedEvent } from "../bridge/index.js";
+import { detailScopeKey, GATEWAY_LIMITS } from "../bridge/index.js";
+
+/**
+ * Most bytes of events one full detail read sends. Half the gateway's response cap leaves the
+ * other half for the payload's runs, files, worktrees and reviews. A single agent run can log
+ * tens of megabytes of raw protocol records and tool output, and a read past the cap fails as
+ * "Response is too large." on every new subscription (#615).
+ */
+export const DETAIL_READ_EVENT_BYTES = GATEWAY_LIMITS.responseBytes / 2;
+
+/** The newest events whose JSON fits in `budget` bytes, oldest first. */
+export function newestEvents(
+  events: readonly SequencedEvent[],
+  budget = DETAIL_READ_EVENT_BYTES,
+): SequencedEvent[] {
+  let used = 0;
+  let from = events.length;
+  while (from > 0) {
+    // Each entry also costs a comma in the array.
+    const size = Buffer.byteLength(JSON.stringify(events[from - 1])) + 1;
+    if (used + size > budget) break;
+    used += size;
+    from--;
+  }
+  return events.slice(from);
+}
+
+/** A full read's payload with its events cut to the newest that fit one response. */
+function bounded(payload: DetailPayload): DetailPayload {
+  if (payload.kind === "conversation") {
+    const events = newestEvents(payload.chat.events);
+    return events.length === payload.chat.events.length
+      ? payload
+      : { ...payload, chat: { ...payload.chat, events } };
+  }
+  const events = newestEvents(payload.events);
+  return events.length === payload.events.length ? payload : { ...payload, events };
+}
 
 interface Subscription {
   request: DetailRequest;
@@ -57,7 +94,7 @@ export class DetailSubscriptions {
     if (!entry || detailScopeKey(entry.request.scope) !== detailScopeKey(request.scope))
       throw new Error("This detail subscription is no longer available");
     entry.valid();
-    const payload = entry.read(true);
+    const payload = bounded(entry.read(true));
     entry.valid();
     return { ...entry.request, revision, previousRevision: null, closed: false, payload };
   }

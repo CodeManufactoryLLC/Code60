@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { QueuedMessage } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 
 export interface QueuedMessagesProps {
@@ -48,76 +49,90 @@ export function QueuedMessages({
     { kind: "clear" } | { kind: "edit"; item: QueuedMessage } | null
   >(null);
   if (!items.length) return null;
-  const count = items.length === 1 ? "1 queued message" : `${items.length} queued messages`;
+  const many = items.length > 1;
+  const count = many ? `${items.length} queued messages` : "1 queued message";
+  // Resume queue beside the count says what held means.
+  const summary = held ? `${count}, held.` : `${count}.`;
   return (
     <section className="queued-messages" aria-label="Queued messages">
-      <div className="queued-messages-header">
-        <p role="status">
-          {held ? `${count}, held. They send after you resume the queue.` : `${count}.`}
+      {many || held ? (
+        <div className="queued-messages-header">
+          <p role="status">{summary}</p>
+          {held && (
+            <Button
+              variant="quiet"
+              type="button"
+              className="small"
+              disabled={disabled}
+              onClick={onResume}
+            >
+              Resume queue
+            </Button>
+          )}
+          {many && (
+            <Button
+              variant="quiet"
+              type="button"
+              className="small"
+              disabled={disabled}
+              onClick={() => setConfirm({ kind: "clear" })}
+            >
+              Clear all
+            </Button>
+          )}
+        </div>
+      ) : (
+        <p role="status" className="sr-only">
+          {summary}
         </p>
-        {held && (
-          <Button
-            variant="quiet"
-            type="button"
-            className="small"
-            disabled={disabled}
-            onClick={onResume}
-          >
-            Resume queue
-          </Button>
-        )}
-        <Button
-          variant="quiet"
-          type="button"
-          className="small"
-          disabled={disabled}
-          onClick={() => (items.length > 1 ? setConfirm({ kind: "clear" }) : onClear())}
-        >
-          Clear all
-        </Button>
-      </div>
+      )}
       <ol>
         {items.map((item, index) => {
           const name = `queued message ${index + 1}`;
           return (
             <li key={item.id} className="queued-message" data-state={item.state}>
+              <Icon name="time" className="queued-message-icon" />
               {item.command && <span className="status-label">${item.command}</span>}
-              <span className="queued-message-text">{item.text}</span>
+              <span className="queued-message-text" title={item.text}>
+                {item.text}
+              </span>
               {queuedDetails(item).map((detail) => (
                 <span className="status-label" key={detail}>
                   {detail}
                 </span>
               ))}
-              <Button
-                variant="quiet"
-                type="button"
-                className="small"
-                disabled={disabled}
-                aria-label={`Edit ${name}`}
-                onClick={() => (draftDirty ? setConfirm({ kind: "edit", item }) : onEdit(item))}
-              >
-                Edit
-              </Button>
-              <Button
-                variant="quiet"
-                type="button"
-                className="small"
-                disabled={disabled}
-                aria-label={`Remove ${name}`}
-                onClick={() => onRemove(item)}
-              >
-                Remove
-              </Button>
-              <Button
-                variant="quiet"
-                type="button"
-                className="small"
-                disabled={disabled}
-                aria-label={`Send ${name} now`}
-                onClick={() => onSendNow(item)}
-              >
-                Send now
-              </Button>
+              <span className="queued-message-actions">
+                <Button
+                  type="button"
+                  className="icon-button"
+                  disabled={disabled}
+                  aria-label={`Send ${name} now`}
+                  data-tooltip="Send now, stopping the current reply"
+                  onClick={() => onSendNow(item)}
+                >
+                  <Icon name="arrow--up" />
+                </Button>
+                <Button
+                  type="button"
+                  className="icon-button"
+                  disabled={disabled}
+                  aria-label={`Edit ${name}`}
+                  data-tooltip="Edit"
+                  onClick={() => (draftDirty ? setConfirm({ kind: "edit", item }) : onEdit(item))}
+                >
+                  <Icon name="edit" />
+                </Button>
+                <Button
+                  type="button"
+                  className="icon-button"
+                  disabled={disabled}
+                  aria-label={`Remove ${name}`}
+                  data-tooltip="Remove"
+                  onClick={() => onRemove(item)}
+                >
+                  <Icon name="close" />
+                </Button>
+              </span>
               {item.state === "failed" && (
                 <p className="queued-message-error" role="alert">
                   Not sent{item.error ? `: ${item.error}` : "."}

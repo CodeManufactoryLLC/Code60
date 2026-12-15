@@ -571,6 +571,8 @@ describe("Factory tick", () => {
       branch: `code60/factory-${first.id}`,
       autoApprove: true,
       maxMinutes: 90,
+      // The engine runs the saved command itself, apart from any check in the plan.
+      checkCommand: "npm run check",
     });
     // Every task carries the project's check command.
     expect(started[0]?.tasks.map((task) => task.checks)).toEqual([["npm run check"]]);

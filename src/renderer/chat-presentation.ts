@@ -1,4 +1,10 @@
-import type { ActivitySnapshot, ActivityState, DesktopRun } from "../bridge/index.js";
+import {
+  type ActivitySnapshot,
+  type ActivityState,
+  DEFAULT_PROMPT_TEMPLATES,
+  type DesktopRun,
+  renderPrompt,
+} from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import { statusSpec } from "./session-presentation.js";
 
@@ -170,7 +176,9 @@ export function turnTimings(
 
 export function timingText(timing: TurnTiming, now: number): string {
   const end = timing.active ? now : timing.end;
-  const outcome = timing.outcome ? ` (${timing.outcome.replaceAll("_", " ")})` : "";
+  const outcome = timing.outcome
+    ? ` (${timing.outcome === "limited" ? statusSpec.limited.label : timing.outcome.replaceAll("_", " ")})`
+    : "";
   if (
     !Number.isFinite(timing.start) ||
     end === undefined ||
@@ -179,6 +187,49 @@ export function timingText(timing: TurnTiming, now: number): string {
   )
     return `Incomplete${outcome}`;
   return `${timing.active ? "Working" : "Worked"} for ${durationText(end - timing.start)}${outcome}`;
+}
+
+/** Limit names as the core writes them; the renderer does not import core runtime code. */
+const LIMIT_NAMES = {
+  max_tokens: "output token limit",
+  max_turn_requests: "turn request limit",
+} as const;
+type LimitStopReason = keyof typeof LIMIT_NAMES;
+
+export interface LimitStop {
+  turn: number;
+  stopReason: LimitStopReason;
+  /** Readable limit name, such as "output token limit". */
+  limit: string;
+}
+
+/**
+ * The limit stop the chat should offer to continue: the last `turnEnd` stopped at a limit and
+ * no prompt has started a later turn. Legacy records (no `outcome`, or `failed` for
+ * `max_tokens`) never match, so they read as they always have.
+ */
+export function limitStop(events: readonly RunEvent[]): LimitStop | undefined {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index];
+    if (event?.type === "prompt") return undefined;
+    if (event?.type !== "turnEnd") continue;
+    if (event.outcome !== "limited" || !(event.stopReason in LIMIT_NAMES)) return undefined;
+    const stopReason = event.stopReason as LimitStopReason;
+    return { turn: event.turn, stopReason, limit: LIMIT_NAMES[stopReason] };
+  }
+  return undefined;
+}
+
+export function limitNoticeText(stop: LimitStop): string {
+  return `Turn ${stop.turn} stopped at the ${stop.limit}. The session is still open.`;
+}
+
+/** The prompt Continue sends: the user's `task.continue-after-limit` template, else the default. */
+export function continueAfterLimitText(
+  stop: LimitStop,
+  template: string = DEFAULT_PROMPT_TEMPLATES["task.continue-after-limit"],
+): string {
+  return renderPrompt("task.continue-after-limit", template, { limit: stop.limit });
 }
 
 function activityLabel(state: ActivityState): string {

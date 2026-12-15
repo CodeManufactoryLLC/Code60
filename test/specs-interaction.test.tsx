@@ -405,19 +405,12 @@ describe("Specs page", () => {
     expect(page.title()?.state).toBe("Requirements needs approval");
   });
 
-  it("approves the next step beside the chat at the revision the person saw", async () => {
+  it("approves a step at the revision the person saw, and offers nothing beside the chat", async () => {
     const chat = chatPort();
     const page = setup({ chat });
     await openFromList(page);
-    const [, , view] = chat.bar.mock.lastCall as unknown as [
-      string,
-      string,
-      { actions: { id: string; label: string; run(): void }[] },
-    ];
-    expect(view.actions.map(({ id, label }) => ({ id, label }))).toEqual([
-      { id: "specs-approve", label: "Approve Requirements" },
-    ]);
-    view.actions[0]?.run();
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
+    invoke(page.find(SpecView)?.onApprove, "requirements");
     await settle();
     expect(page.api.approve).toHaveBeenCalledWith({
       ...identity,
@@ -425,10 +418,6 @@ describe("Specs page", () => {
       revision: 4,
       step: "requirements",
     });
-    // Approve on the section does the same.
-    invoke(page.find(SpecView)?.onApprove, "requirements");
-    await settle();
-    expect(page.api.approve).toHaveBeenCalledTimes(2);
   });
 
   it("names the step when approval fails", async () => {
@@ -448,24 +437,21 @@ describe("Specs page", () => {
     });
   });
 
-  it("offers Continue beside the chat for a spec in Needs attention", async () => {
-    const chat = chatPort();
+  it("offers Continue on the page for a spec in Needs attention, and only then", async () => {
     const resume = vi.fn(async () => ({}));
     const page = setup({
       api: { task: vi.fn(taskIn("factory-attention", true)) },
-      chat,
       work: { resume },
     });
-    await openFromList(page);
-    const [, , view] = chat.bar.mock.lastCall as unknown as [
-      string,
-      string,
-      { actions: { id: string; label: string; run(): void }[] },
-    ];
-    expect(view.actions.map(({ label }) => label)).toEqual(["Continue"]);
-    view.actions[0]?.run();
+    const tree = await openFromList(page);
+    const button = tree.find((node) => text(node) === "Continue" && "onClick" in node.props);
+    invoke(button?.props.onClick);
     await settle();
     expect(resume).toHaveBeenCalledWith({ ...identity, taskId, revision: 1 });
+
+    const drafting = setup({ work: { resume } });
+    const shown = await openFromList(drafting);
+    expect(shown.some((node) => text(node) === "Continue" && "onClick" in node.props)).toBe(false);
   });
 
   it("offers no actions in the spec's header", async () => {
@@ -785,11 +771,8 @@ describe("Specs page with the spec assistant", () => {
     // The list has no spec, so no assistant.
     expect(chat.bar).not.toHaveBeenCalled();
     const tree = await openFromList(page);
-    // The spec goes to the one assistant by its project folder, with the person's own steps.
-    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, {
-      title: first.title,
-      actions: [expect.objectContaining({ id: "specs-approve", label: "Approve Requirements" })],
-    });
+    // The spec goes to the one assistant by its project folder.
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
     // The assistant shows in the Ask drawer, so the page keeps one column and one scroll.
     expect(tree.some((node) => String(node.props.className ?? "").includes("specs-chat"))).toBe(
       false,
@@ -810,7 +793,7 @@ describe("Specs page with the spec assistant", () => {
       chat,
     });
     await openFromList(page);
-    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title, actions: [] });
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
   });
 
   it("generates a step through the spec's chat, starting it first when there is none", async () => {

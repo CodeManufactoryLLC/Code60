@@ -93,6 +93,57 @@ describe("Debugger state format", () => {
     expect(state).toMatchObject({ format: DEBUG_STATE_FORMAT, revision: 2 });
   });
 
+  it("reads format 4 as it is, and keeps a Factory spec case with its link", () => {
+    const projectId = "01900000-0000-4000-8000-000000000001";
+    const specId = "01900000-0000-4000-8000-000000000002";
+    const at = "2026-12-14T10:00:00.000Z";
+    const spec = {
+      id: "01900000-0000-4000-8000-000000000003",
+      signature: "0123456789abcdef",
+      subject: { kind: "spec", id: specId },
+      title: "Spec needs attention: Inbox alerts",
+      trigger: "detector",
+      state: "open",
+      remedy: "guided",
+      link: { kind: "spec", id: specId, projectId, label: "Open spec" },
+      symptoms: [
+        {
+          source: "event",
+          origin: "factory",
+          code: "factory_attention",
+          summary: "The Factory stopped on this spec and moved it to Needs attention.",
+          observedAt: at,
+        },
+      ],
+      openedAt: at,
+      updatedAt: at,
+    };
+    const base = { revision: 3, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
+    expect(parseDebugState({ ...base, format: 4, cases: [] })).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 3,
+    });
+    expect(
+      parseDebugState({ ...base, format: DEBUG_STATE_FORMAT, cases: [spec] }).cases[0],
+    ).toEqual(spec);
+    // A spec link names its project; a page link cannot carry one.
+    const { projectId: _project, ...unnamed } = spec.link;
+    expect(() =>
+      parseDebugState({
+        ...base,
+        format: DEBUG_STATE_FORMAT,
+        cases: [{ ...spec, link: unnamed }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseDebugState({
+        ...base,
+        format: DEBUG_STATE_FORMAT,
+        cases: [{ ...spec, link: { ...spec.link, kind: "page" } }],
+      }),
+    ).toThrow();
+  });
+
   it("rejects an unknown format", () => {
     expect(() => parseDebugState({ format: 99, revision: 0, cases: [] })).toThrow();
   });

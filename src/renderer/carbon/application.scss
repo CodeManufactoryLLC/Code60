@@ -98,6 +98,16 @@
       letter-spacing: normal;
       text-transform: none;
     }
+
+    // The app's base `button` rule sets a 36px minimum height and 7px block padding. A tag's
+    // close button and a clickable tag must keep the tag's own height, or they grow to 32-36px.
+    .cds--tag__close-icon {
+      min-block-size: 0;
+    }
+
+    .cds--tag--operational {
+      padding-block: 0;
+    }
     @include meta.load-css('@carbon/react/scss/layout');
     @include meta.load-css('@carbon/react/scss/utilities/visually-hidden');
     @include meta.load-css('@carbon/react/scss/components/accordion');

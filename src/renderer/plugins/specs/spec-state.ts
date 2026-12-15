@@ -28,16 +28,6 @@ export function specState(steps: SpecSteps, status: Status | undefined): string 
   return steps[next].status === "empty" ? `${label} not written` : `${label} needs approval`;
 }
 
-/**
- * The step a person may approve beside the spec's chat: the next step, while the spec is a draft
- * and that step is written. Approve is the one action the spec offers there.
- */
-export function approvableStep(steps: SpecSteps, status: Status | undefined): SpecStep | undefined {
-  if (!drafting(status)) return undefined;
-  const next = currentSpecStep(steps);
-  return next && canApproveSpecStep(steps, next) ? next : undefined;
-}
-
 /** Each spec's task status by spec id, from every project's tasks. */
 export function specStatuses(all: AllProjectTasks | undefined): ReadonlyMap<string, Status> {
   return new Map(

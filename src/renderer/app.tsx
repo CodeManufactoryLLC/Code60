@@ -24,7 +24,7 @@ import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
-import { useErrorToast, withNotification } from "./app-notifications.js";
+import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
@@ -113,7 +113,9 @@ export function App({
 }) {
   usePressFeedback();
   const [error, setError] = useState("");
-  const { state: appState, accept } = useDesktopSnapshot(transport, setError);
+  // Live views fail again on every resubscription; the same failure is toasted once (#615).
+  const backgroundFailure = useBackgroundFailure(setError);
+  const { state: appState, accept } = useDesktopSnapshot(transport, backgroundFailure);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
   const [ownTabs, setTabs] = useState(initialTabs);
   // Home opens the Factory once a database is connected (`openedPage`).
@@ -129,7 +131,7 @@ export function App({
     useScopedDetails(
       transport,
       appState,
-      setError,
+      backgroundFailure,
       detailWorkerId,
       !isNavigationHome(tabs.active) && !projectNavigationPending.current,
       shownChatKey,

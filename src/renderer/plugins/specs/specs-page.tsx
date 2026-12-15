@@ -59,13 +59,7 @@ import {
   shownSpecTab,
   shownSpecTabs,
 } from "./spec-overview-model.js";
-import {
-  approvableStep,
-  type SpecListRow,
-  specListRows,
-  specState,
-  specStatuses,
-} from "./spec-state.js";
+import { type SpecListRow, specListRows, specState, specStatuses } from "./spec-state.js";
 import type { SpecsApi } from "./specs-api.js";
 import {
   coverageWarnings,
@@ -103,25 +97,11 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 
 /**
  * What the Specs page asks of the one assistant, for a project named by its folder. The bar
- * offers the open spec, and the steps only the person may take on it, to the Ask drawer; Write
- * opens the drawer and sends the assistant requests.
+ * offers the open spec to the Ask drawer; Write opens the drawer and sends the assistant requests.
  */
-/** A step only the person may take on the spec, such as Approve, offered beside the chat. */
-interface SpecPersonAction {
-  id: string;
-  label: string;
-  disabled?: boolean | undefined;
-  reason?: string | undefined;
-  run(): void;
-}
-
 export interface SpecChat {
   /** Offers the spec to the Ask drawer; nothing renders where it is placed. */
-  bar(
-    project: string,
-    specId: string | undefined,
-    view: { title: string | undefined; actions: readonly SpecPersonAction[] },
-  ): ReactNode;
+  bar(project: string, specId: string | undefined, view: { title: string | undefined }): ReactNode;
   /** Whether the assistant can take a request now: not connected, busy, or ready. */
   status(project: string, specId: string | undefined): SpecChatStatus;
   /** Shows the assistant in the Ask drawer. */
@@ -388,35 +368,15 @@ export function SpecsPage({
         ),
       );
     });
-  // Beside the chat the spec offers only what the person alone may do: Approve the next step, as
-  // on each step, and Continue for a spec in Needs attention.
-  const approvable = spec ? approvableStep(spec.steps, specTask?.status) : undefined;
+  // Continue for a spec in Needs attention: the one run action the spec page still offers.
   const resume = work?.resume;
-  const personActions = [
-    ...(approvable
-      ? [
-          {
-            id: "specs-approve",
-            label: `Approve ${SPEC_STEP_LABELS[approvable]}`,
-            disabled: busy,
-            run: () => approve(approvable),
-          },
-        ]
-      : []),
-    ...(specTask?.status === "factory-attention" && resume && identity
-      ? [
-          {
-            id: "specs-continue",
-            label: "Continue",
-            disabled: busy,
-            run: () =>
-              void act("Could not continue the spec.", async () => {
-                await resume({ ...identity, taskId: specTask.id, revision: specTask.revision });
-              }),
-          },
-        ]
-      : []),
-  ];
+  const continueSpec =
+    specTask?.status === "factory-attention" && resume && identity
+      ? () =>
+          void act("Could not continue the spec.", async () => {
+            await resume({ ...identity, taskId: specTask.id, revision: specTask.revision });
+          })
+      : undefined;
   const name = projectLabel(project.path);
   const follow = (event: MouseEvent, target?: string) => {
     event.preventDefault();
@@ -426,12 +386,7 @@ export function SpecsPage({
   return (
     <main className="specs-page specs-page--scroll" aria-label="Specs">
       {/* The assistant shows in the Ask drawer; nothing of it renders here. */}
-      {chat &&
-        chatProject &&
-        chat.bar(chatProject, selected.id, {
-          title: selected.title,
-          actions: personActions,
-        })}
+      {chat && chatProject && chat.bar(chatProject, selected.id, { title: selected.title })}
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle
@@ -457,6 +412,11 @@ export function SpecsPage({
           </PageTitle>
         </header>
         {actionError && <ErrorNotice message={actionError} />}
+        {continueSpec && (
+          <Button kind="primary" size="md" disabled={busy} onClick={continueSpec}>
+            Continue
+          </Button>
+        )}
         <section className="specs-details" aria-label={selected.title}>
           {detail.state === "failed" && <ErrorNotice message={detail.error} />}
           {factory.state === "failed" && <ErrorNotice message={factory.error} />}

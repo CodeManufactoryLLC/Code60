@@ -2,6 +2,7 @@ import { Time } from "@carbon/icons-react";
 import { type TimerSummary, timerInterval } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { formatDateTime } from "./date-format.js";
+import { Icon } from "./icons.js";
 
 /** When a timer next wakes its chat, and how it repeats after that. */
 export function timerWhen(
@@ -41,14 +42,14 @@ export function ChatTimerList({ timers, disabled, onCancel }: ChatTimerListProps
           <span className="chat-timer-meta">
             <span className="chat-timer-when">{timerWhen(timer)}</span>
             <Button
-              variant="quiet"
               type="button"
-              className="small"
+              className="icon-button"
               disabled={disabled}
               aria-label={`Cancel timer ${timer.timerId}`}
+              data-tooltip="Cancel timer"
               onClick={() => onCancel(timer)}
             >
-              Cancel
+              <Icon name="close" />
             </Button>
           </span>
         </li>

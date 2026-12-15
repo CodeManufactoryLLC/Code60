@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectSpecSummary, SpecSteps } from "../../../bridge/index.js";
-import { approvableStep, specListRows, specState, specStatuses } from "./spec-state.js";
+import { specListRows, specState, specStatuses } from "./spec-state.js";
 
 type Status = SpecSteps["intent"]["status"];
 const steps = (
@@ -39,19 +39,6 @@ describe("specState", () => {
     expect(specState(approved, "factory-attention")).toBe("Needs attention");
     expect(specState(approved, "running")).toBe("Running");
     expect(specState(approved, "done")).toBe("Done");
-  });
-});
-
-describe("approvableStep", () => {
-  it("offers the next written step while the spec is a draft", () => {
-    expect(approvableStep(steps("draft"), "spec")).toBe("intent");
-    expect(approvableStep(steps("approved", "draft"), undefined)).toBe("requirements");
-  });
-
-  it("offers nothing for an unwritten step, a finished draft or a spec past drafting", () => {
-    expect(approvableStep(steps("approved", "empty"), "spec")).toBeUndefined();
-    expect(approvableStep(approved, "ready")).toBeUndefined();
-    expect(approvableStep(steps("draft"), "factory-building")).toBeUndefined();
   });
 });
 
