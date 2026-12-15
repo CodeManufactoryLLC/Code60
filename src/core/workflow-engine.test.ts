@@ -2235,6 +2235,95 @@ describe("WorkflowEngine", () => {
     const workflowEvents = async (id: string, kind: string) =>
       ((await engine?.events(id, 0)) ?? []).filter((event) => event.kind === kind);
 
+    const childTurnEnds = (id: string) => {
+      const parent = JSON.parse(readFileSync(join(stateDir, "runs", id, "run.json"), "utf8"));
+      return readLedger(parent.children[0])
+        .filter((event: { type: string }) => event.type === "turnEnd")
+        .map((event: { stopReason: string; outcome?: string }) => [
+          event.stopReason,
+          event.outcome,
+        ]);
+    };
+
+    // REQ-5.1: every ACP stop reason, returned by the agent itself on a worker turn.
+    it.each([
+      ["end_turn", "finished", "completed", []],
+      ["max_tokens", "limited", "completed", []],
+      ["max_turn_requests", "limited", "completed", []],
+      ["refusal", "failed", "failed", ["Agent stopped: refusal"]],
+      ["cancelled", "cancelled", "failed", ["Agent stopped: cancelled"]],
+    ] as const)(
+      "records a worker turn that stops with %s as %s and ends the workflow %s",
+      async (stopReason, outcome, final, attempts) => {
+        let workerTurns = 0;
+        const { agents } = createStubAgents(async ({ prompt, emit }) => {
+          if (prompt.startsWith("Independently verify")) return verdict(emit);
+          workerTurns++;
+          if (workerTurns === 1) {
+            if (stopReason === "end_turn") return result(emit, "first");
+            return stopReason;
+          }
+          return result(emit, "continued");
+        });
+        engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+        const run = await engine.start(plan(`stop-${stopReason}`, { retries: 0 }));
+        await until(() => expect(engine?.status(run.runId).status).toBe(final));
+        expect(engine.status(run.runId).attempts).toEqual(attempts);
+        await engine.close();
+        expect(childTurnEnds(run.runId)[0]).toEqual([stopReason, outcome]);
+        expect(workerTurns).toBe(outcome === "limited" ? 2 : 1);
+      },
+    );
+
+    it("reads a workflow saved before automatic continue existed (REQ-4.3)", async () => {
+      let refused = false;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Independently verify")) return verdict(emit);
+        if (!refused) {
+          refused = true;
+          return "refusal" as const;
+        }
+        return result(emit, "second try");
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("legacy-continue", { retries: 1 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const before = engine.status(run.runId);
+      const beforeEvents = await engine.events(run.runId, 0);
+      await engine.close();
+
+      // Rewrite the saved files the way a build without this change wrote them: no plan
+      // budget, no per-slot count, no autoContinuesUsed on attempt_ended.
+      const strip = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(strip);
+        if (value === null || typeof value !== "object") return value;
+        return Object.fromEntries(
+          Object.entries(value)
+            .filter(([key]) => key !== "autoContinues" && key !== "autoContinuesUsed")
+            .map(([key, item]) => [key, strip(item)]),
+        );
+      };
+      const dir = join(stateDir, "runs", run.runId);
+      const record = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+      expect(record.workflow.plan.autoContinues).toBe(3);
+      writeFileSync(join(dir, "run.json"), JSON.stringify(strip(record)));
+      const ledger = readLedger(run.runId);
+      expect(ledger.some((event) => event.detail?.autoContinuesUsed !== undefined)).toBe(true);
+      writeFileSync(
+        join(dir, "events.jsonl"),
+        ledger.map((event) => `${JSON.stringify(strip(event))}\n`).join(""),
+      );
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      expect(engine.status(run.runId)).toEqual(before);
+      expect(await engine.events(run.runId, 0)).toEqual(strip(beforeEvents));
+      expect(
+        (await workflowEvents(run.runId, "attempt_ended")).map((event) => event.detail),
+      ).toEqual([expect.not.objectContaining({ autoContinuesUsed: expect.anything() })]);
+      expect(childTurnEnds(run.runId)[0]).toEqual(["refusal", "failed"]);
+    });
+
     it("continues a limited worker turn on the same session and reads the combined output", async () => {
       const sessions: string[] = [];
       const { agents, started } = createStubAgents(async ({ sessionId, prompt, emit }) => {
