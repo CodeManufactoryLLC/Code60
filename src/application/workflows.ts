@@ -207,7 +207,11 @@ export class DesktopWorkflows {
     env: Readonly<NodeJS.ProcessEnv>,
     private readonly deps: CoreDeps,
     private readonly pick: () => Promise<string | null>,
-    private readonly generate: (input: string, signal: AbortSignal) => Promise<WorkflowDraftReply>,
+    private readonly generate: (
+      input: string,
+      signal: AbortSignal,
+      repository?: string,
+    ) => Promise<WorkflowDraftReply>,
     private readonly providers: WorkflowProviderPorts,
     private readonly codebaseTools?: {
       sessionResources(repository: string): SessionResourceFactory | undefined;
@@ -1696,6 +1700,7 @@ export class DesktopWorkflows {
           repository: context,
         }),
         abort.signal,
+        choice?.path,
       );
       abort.signal.throwIfAborted();
       if (choice) {

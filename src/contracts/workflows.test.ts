@@ -82,3 +82,12 @@ describe("workflow stages", () => {
     expect(draft([{ ...fields, lane: "Lane A" }]).success).toBe(false);
   });
 });
+
+describe("workflow draft reply", () => {
+  it("reads a null draft as a question with no draft", () => {
+    const reply = workflowDraftReplySchema.parse({ message: "Which files?", draft: null });
+    expect(reply).toEqual({ message: "Which files?" });
+    expect("draft" in reply && reply.draft !== undefined).toBe(false);
+    expect(workflowDraftReplySchema.safeParse({ message: "m", draft: "none" }).success).toBe(false);
+  });
+});

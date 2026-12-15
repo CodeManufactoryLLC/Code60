@@ -86,7 +86,11 @@ export const workflowDraftDefinitionSchema = workflowDraftSchema.omit({
 });
 export const workflowDraftReplySchema = z.strictObject({
   message: z.string().trim().min(1).max(16_000),
-  draft: workflowFieldsSchema.optional(),
+  // A model that asks a question sometimes writes "draft": null for the draft it omits.
+  draft: workflowFieldsSchema
+    .nullish()
+    .transform((draft) => draft ?? undefined)
+    .optional(),
 });
 export const workflowVerdictSchema = z.object({
   decision: z.enum(["accept", "reject"]),

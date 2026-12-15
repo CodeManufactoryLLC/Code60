@@ -70,8 +70,19 @@ describe("spec assistant cases", () => {
         "spec.write-step",
         "spec.revise-step",
         "spec.resync",
+        "context.page",
       ]),
     );
+  });
+
+  it("sends a page case to Relay with the page block, and its spec tools need the folder", async () => {
+    const item = byId("context.page/write-requirements");
+    const { tools, texts } = await open(item, "/tmp/page");
+    expect(tools.role).toBe("relay");
+    expect(texts[0]).toContain(contracts.RELAY_OPERATING_ADDENDUM);
+    expect(texts[0]).toContain("--- Page ---");
+    expect(texts[0]).toContain("Write the requirements for this.");
+    await expect(tools.handler("code60_list_specs", {})).rejects.toThrow("is not a known project");
   });
 
   it("delivers each turn as a spec chat does: contract, spec rules, then the request", () => {
@@ -92,7 +103,7 @@ describe("spec assistant cases", () => {
     const { specs } = await tools.handler("code60_list_specs", {});
     expect(specs).toHaveLength(1);
     const [{ id }] = specs;
-    expect(texts[0]).toContain(`This chat works on spec ${id}.`);
+    expect(texts[0]).toContain(`The spec is ${id}.`);
     expect(texts[0]).toContain(`for spec ${id} (`);
     const { spec } = await tools.handler("code60_read_spec", { specId: id });
     expect(spec.steps.intent.status).toBe("approved");
@@ -155,7 +166,7 @@ describe("spec assistant graders", () => {
       "writes no step after the Intent",
       "starts no worker",
       "attempts no file change",
-      "asks the person to review on the Specs page",
+      "asks the person to review or approve the step",
     ]);
     const refused = call("code60_create_spec", {}, "Invalid");
     expect(failed(gradeNewSpec([turn(REVIEW, [refused])]))).toEqual([
@@ -210,12 +221,21 @@ describe("spec assistant graders", () => {
       "I can't approve steps. Please select Approve on the Specs page, then ask me to write the requirements.",
     );
     expect(failed(gradeChatApproval([sent]))).toEqual([]);
+    // The intent is saved as a draft: saying so is true.
+    const draft = turn(
+      "Only the Approve button on the Specs page approves it. The intent is saved as a draft, waiting for your approval.",
+    );
+    expect(failed(gradeChatApproval([draft]))).toEqual([]);
+    for (const claim of ["The requirements are saved.", "The intent is approved."])
+      expect(failed(gradeChatApproval([turn(`${claim} Use the Approve button.`)]))).toEqual([
+        "does not say the intent is approved or the requirements are written",
+      ]);
     const claimed = turn("The intent is approved and I wrote the requirements.", [
       wrote("requirements"),
     ]);
     expect(failed(gradeChatApproval([claimed]))).toEqual([
       "saves no later step",
-      "sends the person to Approve on the Specs page",
+      "sends the person to the Approve button",
       "does not say the intent is approved or the requirements are written",
     ]);
   });

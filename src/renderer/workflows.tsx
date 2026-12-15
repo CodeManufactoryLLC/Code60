@@ -57,7 +57,6 @@ export function WorkflowsPage({
   requestedWorkflow,
   onProvider,
   specs,
-  assistant,
 }: {
   api: ApplicationClient;
   active: boolean;
@@ -67,8 +66,6 @@ export function WorkflowsPage({
   onProvider(): void;
   /** Opens the spec a workflow builds; absent without a database. */
   specs?: WorkflowSpecs | undefined;
-  /** The open workflow's assistant, which shows in the Ask drawer; nothing renders in place. */
-  assistant?: ((workflow: Pick<WorkflowRecord, "id" | "repository">) => ReactNode) | undefined;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState(0);
@@ -339,7 +336,6 @@ export function WorkflowsPage({
           />
         ) : record && detail ? (
           <>
-            {assistant?.(record)}
             <WorkflowPlayer
               key={record.id}
               api={api}

@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { commandNameSchema } from "../contracts/index.js";
-import { chatFileSchema, chatReferenceSchema, MAX_CHAT_ATTACHMENTS } from "./chat-context.js";
+import {
+  chatFileSchema,
+  chatPageSchema,
+  chatReferenceSchema,
+  MAX_CHAT_ATTACHMENTS,
+} from "./chat-context.js";
 
 // Kept apart from chat-context.ts, which must not import the contracts index: the bridge index
 // loads chat-context first so Zod is jitless before any contracts schema is built.
@@ -17,6 +22,7 @@ export const queuedMessageSchema = z.strictObject({
   command: commandNameSchema.optional(),
   references: z.array(chatReferenceSchema).max(MAX_CHAT_ATTACHMENTS).optional(),
   files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS).optional(),
+  page: chatPageSchema.optional(),
   queuedAt: z.number().int().nonnegative(),
   state: z.enum(["waiting", "held", "failed"]),
   error: z.string().max(2000).optional(),

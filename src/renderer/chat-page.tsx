@@ -11,6 +11,8 @@ import {
   type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
+import { AskPageBar, sentPage } from "./ask-page-bar.js";
+import type { AskPage } from "./ask-store.js";
 import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
 import type { ChangedFilesStore } from "./changed-files.js";
@@ -94,6 +96,7 @@ export function ChatPage({
   selectionPending = false,
   compact = false,
   changes,
+  page,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
@@ -113,6 +116,8 @@ export function ChatPage({
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
   request?: OpenChat | undefined;
+  /** In the Ask drawer: the page the person is looking at, sent with each Relay message. */
+  page?: AskPage | undefined;
   /** The project chat's Changes tab store; its totals show above the composer. */
   /** The shown conversation's changes tag: its own reviews, read through the Changes tab's store. */
   changes?:
@@ -147,6 +152,9 @@ export function ChatPage({
   const [planAccepting, setPlanAccepting] = useState(false);
   const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
+  // The page the person removed from this chat's messages, until they open another page.
+  const [removedPage, setRemovedPage] = useState<string>();
+  const shownPage = relay ? sentPage(page, removedPage) : undefined;
   const lastFocusedKey = useRef("");
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const shown = active && !hidden;
@@ -341,6 +349,7 @@ export function ChatPage({
       id: run.id,
       text,
       ...attachmentFields(sent.attachments),
+      ...(shownPage ? { page: shownPage.page } : {}),
       ...(command ? { command: command.name } : {}),
       ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
@@ -443,12 +452,22 @@ export function ChatPage({
   );
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
+    (relay && page) ||
     queued.length ||
     timers.length ||
     queuedSend ||
     draftState.attachments.length > 0 ||
     fileNotices.length > 0 ? (
       <>
+        {relay && page && (
+          <AskPageBar
+            page={page}
+            included={!!shownPage}
+            disabled={busy}
+            onRemove={() => setRemovedPage(JSON.stringify(page.page))}
+            onInclude={() => setRemovedPage(undefined)}
+          />
+        )}
         {run && (
           <QueuedMessages
             items={queued}

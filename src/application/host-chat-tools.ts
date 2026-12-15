@@ -12,19 +12,21 @@ import type {
   WorkflowToolLink,
 } from "../bridge/index.js";
 import {
+  type IncidentTool,
   isActivityTool,
   isCodebaseSearchTool,
   isGithubTool,
   isGithubWriteTool,
+  isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
+  isProjectTool,
   isSpecTool,
   isTimerTool,
   isWorkflowTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseGithubWriteTool,
-  parseSpecToolArgs,
   planMarkdown,
   type Review,
 } from "../bridge/index.js";
@@ -182,16 +184,6 @@ export interface HostChatToolsPorts {
   changed(): void;
 }
 
-/** A spec chat with a spec works on that spec alone: it creates no other and changes no other. */
-function assertOwnSpec(own: string, name: SpecTool, args: unknown): void {
-  if (name === "code60_create_spec")
-    throw new Error(
-      `This chat works on spec ${own}. To start another spec, ask the person to select New spec on the Specs page.`,
-    );
-  if (name === "code60_update_spec" && parseSpecToolArgs(name, args).specId !== own)
-    throw new Error(`This chat works on spec ${own} and can change only that spec.`);
-}
-
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
 export class HostChatTools {
   /** The Workflow tools, attached by the gateway that owns `DesktopWorkflows`. */
@@ -203,8 +195,20 @@ export class HostChatTools {
     this.#workflows = tools;
   }
 
-  /** A Workflow tool call in the chat's own project, which needs a ready Git repository. */
-  private async workflowTool(name: string, args: unknown, session: ChatSession) {
+  /** The Supervisor's incident tools, attached by the gateway that owns the Debugger. */
+  #incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
+
+  attachIncidents(tools: { call(name: IncidentTool, args: unknown): Promise<unknown> }): void {
+    this.#incidents = tools;
+  }
+
+  /** A Workflow tool call in the scoped project, which needs a ready Git repository. */
+  private async workflowTool(
+    name: string,
+    args: unknown,
+    chat: Orchestrator | undefined,
+    chatId: string | undefined,
+  ) {
     if (!isWorkflowTool(name)) throw new Error(`Unknown Workflow tool ${name}`);
     const runtime = this.ports.projects.current;
     const project = runtime.state.workspace?.dir;
@@ -212,7 +216,6 @@ export class HostChatTools {
     const readiness = await this.ports.git.checkProjectGit(project);
     if (readiness.status !== "ready")
       throw new Error(`Set up Git to use Workflows. ${readiness.message}`);
-    const chatId = session.chat?.runs()[0]?.id ?? session.saved?.runId;
     if (!chatId) throw new Error("This chat is not running.");
     if (!this.#workflows) throw new Error("Workflows are unavailable.");
     const result = await this.#workflows.call(name, args, {
@@ -222,9 +225,9 @@ export class HostChatTools {
     });
     // The chat shows which Workflow the call acted on, with a way to open it (REQ-7.2).
     const link = (result as { link?: WorkflowToolLink } | null)?.link;
-    if (link && session.chat?.runs()[0]?.id === chatId) {
+    if (link && chat?.runs()[0]?.id === chatId) {
       try {
-        session.chat.note(chatId, {
+        chat.note(chatId, {
           text: link.name,
           kind: "workflow",
           ...("workflowId" in link ? { workflowId: link.workflowId } : { draftId: link.draftId }),
@@ -234,6 +237,62 @@ export class HostChatTools {
       }
     }
     return result;
+  }
+
+  /** A GitHub tool in the scoped project; a change waits for the person's answer in `chat`. */
+  private githubTool(
+    name: string,
+    args: unknown,
+    chat: Orchestrator | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
+    const project = this.ports.projects.current.state.workspace?.dir ?? null;
+    if (isGithubTool(name)) return this.ports.githubService.tool(name, args, project, signal);
+    if (!isGithubWriteTool(name)) throw new Error(`Unknown GitHub tool ${name}`);
+    const write = parseGithubWriteTool(name, args);
+    return this.ports.githubService.agentWrite(project, write, async (title) => {
+      // Settings → Auto-Approve has a separate switch for these; `allowAll` never covers them.
+      if (this.ports.orchestration().githubAutoApproval === true) return true;
+      const run = chat?.runs()[0];
+      if (!chat || !run || run.stopping || !["running", "waiting"].includes(run.status))
+        return false;
+      // Code60 asks, not the agent: the same pending approval the chat shows for providers.
+      const answer = await chat.askUser(
+        run.id,
+        { toolCallId: `code60-github-${randomUUID()}`, title, kind: "other" },
+        signal ?? new AbortController().signal,
+      );
+      return answer === "allow";
+    });
+  }
+
+  /** A spec tool in the scoped project. */
+  private specCall(name: SpecTool, args: unknown): Promise<unknown> {
+    const project = this.ports.projects.current.state.workspace?.dir;
+    if (!project) throw new Error("Open a project before working on a spec");
+    // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
+    // already queue through the database write, so holding the chat queue here would deadlock.
+    return this.ports.specTool(name, args, { project, epoch: this.ports.projects.databaseEpoch });
+  }
+
+  /**
+   * A project tool that Relay or a Custom Assistant called, run in the project scope the
+   * gateway resolved from the call's `project` folder. It runs the same checks as a project
+   * chat's own call; `chat` is the caller's conversation, which asks the person to allow a
+   * GitHub change and is credited with Workflow actions.
+   */
+  async callProjectTool(
+    name: string,
+    args: unknown,
+    chat: Orchestrator | undefined,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    if (!isProjectTool(name)) throw new Error(`${name} is not a project tool`);
+    if (isSpecTool(name)) return this.specCall(name, args);
+    if (isWorkflowTool(name)) return this.workflowTool(name, args, chat, chat?.runs()[0]?.id);
+    if (isGithubTool(name) || isGithubWriteTool(name))
+      return this.githubTool(name, args, chat, signal);
+    return readMcpTool(name, args, (table) => this.readMcpTable(table));
   }
 
   async callChatTool(
@@ -286,44 +345,15 @@ export class HostChatTools {
         args,
         this.ports.knowledgeModel.knowledgeCaller(session),
       );
-    if (isGithubWriteTool(name)) {
-      const write = parseGithubWriteTool(name, args);
-      const chat = session.chat;
-      return this.ports.githubService.agentWrite(
-        this.ports.projects.current.state.workspace?.dir ?? null,
-        write,
-        async (title) => {
-          // Settings → Auto-Approve has a separate switch for these; `allowAll` never covers them.
-          if (this.ports.orchestration().githubAutoApproval === true) return true;
-          const run = chat?.runs()[0];
-          if (!chat || !run || run.stopping || !["running", "waiting"].includes(run.status))
-            return false;
-          // Code60 asks, not the agent: the same pending approval the chat shows for providers.
-          const answer = await chat.askUser(
-            run.id,
-            { toolCallId: `code60-github-${randomUUID()}`, title, kind: "other" },
-            signal ?? new AbortController().signal,
-          );
-          return answer === "allow";
-        },
-      );
+    if (isGithubTool(name) || isGithubWriteTool(name))
+      return this.githubTool(name, args, session.chat, signal);
+    if (isIncidentTool(name)) {
+      if (!this.#incidents) throw new Error("Incident tools are unavailable");
+      return this.#incidents.call(name, args);
     }
-    if (isGithubTool(name))
-      return this.ports.githubService.tool(
-        name,
-        args,
-        this.ports.projects.current.state.workspace?.dir ?? null,
-        signal,
-      );
     if (isSpecTool(name)) {
-      const project = this.ports.projects.current.state.workspace?.dir;
-      if (!project) throw new Error("Open a project before working on a spec");
-      // Relay mode refuses a write without the epoch, so pass the open database's. Spec writes
-      // already queue through the database write, so holding the chat queue here would deadlock.
-      const scope = { project, epoch: this.ports.projects.databaseEpoch };
       const spec = session.spec;
-      if (spec?.id) assertOwnSpec(spec.id, name, args);
-      const result = await this.ports.specTool(name, args, scope);
+      const result = await this.specCall(name, args);
       // A spec chat started from New spec belongs to the spec it creates.
       if (spec && !spec.id && name === "code60_create_spec") {
         spec.id = (result as SpecToolResult).spec.id;
@@ -332,7 +362,13 @@ export class HostChatTools {
       }
       return result;
     }
-    if (isWorkflowTool(name)) return this.workflowTool(name, args, session);
+    if (isWorkflowTool(name))
+      return this.workflowTool(
+        name,
+        args,
+        session.chat,
+        session.chat?.runs()[0]?.id ?? session.saved?.runId,
+      );
     if (isTimerTool(name)) {
       const result = session.timers.call(name, args, session.taskId);
       this.ports.changed();

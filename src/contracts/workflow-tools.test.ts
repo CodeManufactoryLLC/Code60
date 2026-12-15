@@ -33,13 +33,16 @@ const id = "11111111-1111-4111-8111-111111111111";
 const names = (tools: readonly { name: string }[]) => tools.map((tool) => tool.name);
 
 describe("Workflow tools", () => {
-  it("go to project chats only", () => {
+  it("go to every orchestrator, and Relay's name the project", () => {
     expect(names(MCP_WORKFLOW_TOOL_DEFINITIONS)).toEqual([...WORKFLOW_TOOLS]);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "workflow")).toHaveLength(9);
     const project = names(mcpToolsForRole("project"));
     for (const name of WORKFLOW_TOOLS) expect(project).toContain(name);
-    for (const role of ["relay", "assistant"] as const)
-      expect(names(mcpToolsForRole(role)).filter(isWorkflowTool)).toEqual([]);
+    for (const role of ["relay", "assistant"] as const) {
+      const tools = mcpToolsForRole(role).filter((tool) => isWorkflowTool(tool.name));
+      expect(names(tools)).toEqual([...WORKFLOW_TOOLS]);
+      for (const tool of tools) expect(tool.inputSchema.required).toContain("project");
+    }
     // Workers and the agents inside a Workflow get the bound codebase search tools only.
     expect(names(codebaseSearchToolsForRole("bound")).filter(isWorkflowTool)).toEqual([]);
     expect(names(codebaseSearchToolsForRole("relay")).filter(isWorkflowTool)).toEqual([]);

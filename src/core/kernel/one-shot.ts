@@ -1,4 +1,4 @@
-import type { AgentSpec, Agents, StopReason } from "../../agents/index.js";
+import type { AgentSpec, Agents, PermissionRequest, StopReason } from "../../agents/index.js";
 import {
   findPromptCatalogEntry,
   type InternalPromptId,
@@ -23,6 +23,11 @@ export interface OneShotOptions extends TurnOptions {
   outputLimit: number;
   /** Called when a reply chunk would exceed `outputLimit`; the caller aborts `signal`. */
   onOverflow(): void;
+  /**
+   * The only tool calls the turn may make, such as a read-only search its session was given;
+   * every other permission request is denied. Absent: every request is denied.
+   */
+  allow?: ((request: PermissionRequest) => boolean) | undefined;
 }
 
 export interface OneShotResult {
@@ -31,7 +36,7 @@ export interface OneShotResult {
 }
 
 /**
- * One isolated agent turn: start, deny every permission, send one
+ * One isolated agent turn: start, deny every permission but those `allow` names, send one
  * prompt, collect a bounded reply, then always stop the agent. No run record, workspace or
  * conversation state. Callers own deadlines and error wording through `signal` and the options.
  */
@@ -52,7 +57,8 @@ export async function oneShot(
   let output: OutputCollector | undefined;
   try {
     signal.throwIfAborted();
-    bindPermissions(session, denyAll);
+    const allow = options.allow;
+    bindPermissions(session, allow ? (request) => (allow(request) ? "allow" : "deny") : denyAll);
     output = collectOutput(session, options.outputLimit, options.onOverflow);
     const stopReason = await promptTurn(session, prompt, signal, options);
     signal.throwIfAborted();
