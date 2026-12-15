@@ -22,7 +22,8 @@ export interface PageDefinition {
   parent?: ParentPageId;
   /**
    * No command of its own: Chat has its own commands, and a retired page (Apps, Advanced,
-   * Experiments, Contributor Tools, Assistants) only opens the page that took it over.
+   * Experiments, Contributor Tools, Assistants, Workflows, Scheduled Jobs) only opens the page that
+   * took it over.
    */
   internal?: boolean;
 }
@@ -139,19 +140,21 @@ export const pages = [
     id: "automations",
     initialOrder: 16,
     label: "Scheduled Jobs",
-    group: "apps",
+    group: "legacy",
     order: -1,
     database: false,
     icon: "app-robotic-arm",
+    internal: true,
   },
   {
     id: "workflows",
     initialOrder: 27,
     label: "Workflows",
-    group: "apps",
+    group: "legacy",
     order: 3,
     database: false,
     icon: "app-steering-wheel",
+    internal: true,
   },
   {
     id: "system-manager",

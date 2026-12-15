@@ -1,8 +1,7 @@
-import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { AllProjectTasks, Factory, Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage, PageTitle, PageTitleTextContext } from "../../kit.js";
+import { Button as AppButton, errorMessage, PageTitle } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
@@ -19,19 +18,9 @@ type TasksOverview =
   | { state: "failed"; error: string }
   | { state: "ready"; value: AllProjectTasks };
 
-/** The page's tabs: the line of every project's specs, then the templates and schedules that feed it. */
-const FACTORY_VIEWS = ["line", "templates", "schedules"] as const;
-export type FactoryView = (typeof FACTORY_VIEWS)[number];
-const FACTORY_VIEW_LABELS: Record<FactoryView, string> = {
-  line: "Line",
-  templates: "Templates",
-  schedules: "Schedules",
-};
-
 /**
  * Factory: the line, every stage with every project's specs, each spec's Actions, and New spec in
- * the page's header; then Templates and Schedules, which keep Factory as the title. Each
- * project's Factory opens from its project on the Projects page.
+ * the page's header. Each project's Factory opens from its project on the Projects page.
  */
 export function FactoryPage({
   api,
@@ -39,10 +28,6 @@ export function FactoryPage({
   specs = {},
   snapshot,
   onOpenProject,
-  view,
-  onView,
-  templates,
-  schedules,
   connect,
   runs,
 }: {
@@ -54,20 +39,11 @@ export function FactoryPage({
   /** The app snapshot. */
   snapshot: Snapshot;
   onOpenProject(): void;
-  /** Templates or Schedules when another page asked for one; otherwise the Line. */
-  view?: FactoryView | undefined;
-  /** Called with each tab chosen, so the app can follow Templates and Schedules. */
-  onView(view: FactoryView): void;
-  /** The Workflows page, shown as the Templates tab. */
-  templates: ReactNode;
-  /** The Scheduled Jobs page, shown as the Schedules tab. */
-  schedules: ReactNode;
   /** Shown in Line while no database is connected; it needs one. */
   connect?: ReactNode;
   /** The workflows building and running the line's specs, whose progress the cards show. */
   runs?: LineRuns | undefined;
 }) {
-  const shown = view ?? "line";
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
@@ -94,7 +70,7 @@ export function FactoryPage({
   }, [listKey]);
   const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
   // Building and running specs show their workflow's progress, read while the Line is shown.
-  const running = useLineRuns(runs, shown === "line" && lineHasRuns(groups), epoch);
+  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
   const line: LineRead = groups
     ? { state: "ready", groups: withRuns(groups, running) }
     : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
@@ -145,54 +121,27 @@ export function FactoryPage({
       </AppButton>
     </section>
   );
-  // The line needs a database and a project; Templates and Schedules need neither.
+  // The line needs a database and a project.
   const needs = connect ?? (projects.length === 0 ? welcome : undefined);
-  const panels: Record<FactoryView, ReactNode> = {
-    line: needs ? (
-      <>
-        <PageTitle page="factory" />
-        {needs}
-      </>
-    ) : (
-      <FactoryLineWork
-        api={tasks}
-        specs={specs}
-        projects={projects}
-        databaseEpoch={epoch}
-        all={allTasks.state === "ready" ? allTasks.value : undefined}
-        read={line}
-        asides={asides}
-      />
-    ),
-    // Templates and Schedules are pages of their own; held here, Factory stays the title.
-    templates: (
-      <PageTitleTextContext.Provider value="Factory">{templates}</PageTitleTextContext.Provider>
-    ),
-    schedules: (
-      <PageTitleTextContext.Provider value="Factory">{schedules}</PageTitleTextContext.Provider>
-    ),
-  };
   return (
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
-        <Tabs
-          selectedIndex={FACTORY_VIEWS.indexOf(shown)}
-          onChange={({ selectedIndex }) => onView(FACTORY_VIEWS[selectedIndex] ?? "line")}
-        >
-          {/* The tabs stay under the page header while the view scrolls. */}
-          <TabList aria-label="Factory views" className="factory-tabs">
-            {FACTORY_VIEWS.map((id) => (
-              <Tab key={id}>{FACTORY_VIEW_LABELS[id]}</Tab>
-            ))}
-          </TabList>
-          <TabPanels>
-            {FACTORY_VIEWS.map((id) => (
-              <TabPanel key={id} className={`factory-view factory-view--${id}`}>
-                {panels[id]}
-              </TabPanel>
-            ))}
-          </TabPanels>
-        </Tabs>
+        {needs ? (
+          <>
+            <PageTitle page="factory" />
+            {needs}
+          </>
+        ) : (
+          <FactoryLineWork
+            api={tasks}
+            specs={specs}
+            projects={projects}
+            databaseEpoch={epoch}
+            all={allTasks.state === "ready" ? allTasks.value : undefined}
+            read={line}
+            asides={asides}
+          />
+        )}
       </div>
     </main>
   );

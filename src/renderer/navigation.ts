@@ -24,35 +24,12 @@ void (pages satisfies readonly PageDefinition[]);
 void (settingsSections satisfies readonly { icon: NavigationIconName }[]);
 export type PageId = (typeof pages)[number]["id"];
 /**
- * Pages shown as a tab of another page. Their ids stay valid, because alerts, commands and saved
- * destinations name them: opening one opens its page on that tab.
- */
-const pageTabs = {
-  workflows: { page: "factory", tab: "templates" },
-  automations: { page: "factory", tab: "schedules" },
-} as const;
-type TabPageId = keyof typeof pageTabs;
-type PageTab = (typeof pageTabs)[TabPageId]["tab"];
-
-/** The tab a tab page shows on its page, or undefined for any other page. */
-export function tabOfPage(id: PageId | undefined): PageTab | undefined {
-  return id !== undefined && Object.hasOwn(pageTabs, id)
-    ? pageTabs[id as TabPageId].tab
-    : undefined;
-}
-
-/** The tab page a page's tab stands for, or undefined when the tab is the page's own. */
-export function pageOfTab(page: PageId, tab: string): PageId | undefined {
-  return (Object.keys(pageTabs) as TabPageId[]).find(
-    (id) => pageTabs[id].page === page && pageTabs[id].tab === tab,
-  );
-}
-/**
  * Pages another page took over. Their ids still open, on the page that took them over, which
  * reads the asked id from `PageTabs.requested`: Files opens Chats with the File Explorer, and
  * Custom Assistants and the Assistants page open Chats on its assistants. The Apps, Advanced,
  * Experiments and Contributor Tools pages listed destinations the Settings page lists now, so
- * they open Settings on that list.
+ * they open Settings on that list. Workflows and Scheduled Jobs were where a person made and ran
+ * workflows by hand; the Factory and agents start them now, so both open the Factory.
  */
 const retiredPages = {
   files: "chat",
@@ -62,16 +39,18 @@ const retiredPages = {
   advanced: "settings",
   experiments: "settings",
   "contributor-tools": "settings",
+  workflows: "factory",
+  automations: "factory",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
-export type RenderedPageId = Exclude<PageId, RetiredPageId | TabPageId>;
+export type RenderedPageId = Exclude<PageId, RetiredPageId>;
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,
   PageDefinition
 >;
 export const renderedPages = pages.filter(
-  (page) => !isRetired(page.id) && !Object.hasOwn(pageTabs, page.id),
+  (page) => !isRetired(page.id),
 ) as readonly (PageDefinition & { id: RenderedPageId })[];
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 export const settingsSectionIds = settingsSections.map((section) => section.id);
@@ -118,8 +97,7 @@ export function openedPage(id: PageId, database: string | null): PageId {
   return id === "home" ? startPage(database) : id;
 }
 export function resolvePage(id: PageId): RenderedPageId {
-  if (isRetired(id)) return retiredPages[id];
-  return Object.hasOwn(pageTabs, id) ? pageTabs[id as TabPageId].page : (id as RenderedPageId);
+  return isRetired(id) ? retiredPages[id] : (id as RenderedPageId);
 }
 export function pageCommands(
   active: PageId,

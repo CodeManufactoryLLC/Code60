@@ -41,7 +41,7 @@ import {
   workflowTaskPlace,
 } from "./workflow-task-list.js";
 
-export const statusLabel = (value: string) =>
+const statusLabel = (value: string) =>
   ({
     message: "Waiting",
     task_accepted: "Task accepted",

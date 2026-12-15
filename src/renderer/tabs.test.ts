@@ -58,7 +58,7 @@ describe("page tabs", () => {
     expect(updateTabs(settings, { type: "close", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "select", id: "chat" })).toEqual(initialTabs);
   });
-  it("opens Workflows and Scheduled Jobs as Factory tabs, remembering which was asked for", () => {
+  it("opens the retired Workflows and Scheduled Jobs pages on the Factory", () => {
     for (const [id, type] of [
       ["workflows", "open"],
       ["automations", "select"],
@@ -68,13 +68,11 @@ describe("page tabs", () => {
     }
     const factory = updateTabs(initialTabs, { type: "open", id: "factory" });
     expect(factory).toEqual({ open: initialTabs.open, active: "factory" });
-    // The sidebar and history follow the tab page shown, and a Factory tab click changes it.
     expect(shownPage(factory)).toBe("factory");
-    const templates = withRequested(factory, "workflows");
-    expect(shownPage(templates)).toBe("workflows");
-    expect(withRequested(templates, undefined)).toEqual(factory);
+    const asked = withRequested(factory, "workflows");
+    expect(withRequested(asked, undefined)).toEqual(factory);
     // Another page in front shows itself, whatever was asked for before.
-    expect(shownPage({ ...templates, active: "chat" })).toBe("chat");
+    expect(shownPage({ ...asked, active: "chat" })).toBe("chat");
   });
   it("routes legacy Files actions to Chat without recreating a Files page", () => {
     const settings = updateTabs(initialTabs, { type: "select", id: "settings" });

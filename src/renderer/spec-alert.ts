@@ -1,10 +1,14 @@
 import type { AlertTarget } from "../bridge/index.js";
 import { pageAvailable } from "./navigation.js";
 
-/** The spec the Specs page should open on: its project's stored ID and the spec's id. */
+/**
+ * The spec the Specs page should open on: its project's stored ID and the spec's id, on its
+ * Workflow tab when a workflow link asked for it.
+ */
 export interface SpecRequest {
   project: string;
   specId: string;
+  tab?: "workflow" | undefined;
 }
 
 /** What opening a spec alert does in the app. */

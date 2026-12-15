@@ -47,19 +47,6 @@
     background-attachment: local;
   }
 
-  // The Factory's tabs belong to its header: they stay at the top of the page as the view scrolls,
-  // over the flowchart's cards.
-  .factory-tabs {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 2;
-    inline-size: 100%;
-    // A strip of page under the tabs hides what scrolls past, without moving the view down.
-    padding-block-end: space.$spacing-05;
-    margin-block-end: calc(-1 * #{space.$spacing-05});
-    background: var(--cds-background);
-  }
-
   // The list of every spec when none is chosen: a title opens its spec.
   .specs-list {
     padding-block-start: space.$spacing-05;
@@ -593,23 +580,8 @@
     }
   }
 
-  .specs-panel-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: space.$spacing-03;
-    margin-inline-start: auto;
-  }
-
   .specs-details {
     min-width: 0;
-  }
-
-  .specs-panel-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: space.$spacing-05;
   }
 
   .specs-intent {
@@ -919,7 +891,7 @@
 
   .spec-pull-request,
   .spec-activity,
-  .spec-build {
+  .spec-workflow {
     display: grid;
     gap: space.$spacing-04;
     max-width: 48rem;
@@ -934,8 +906,13 @@
     }
   }
 
-  .spec-build {
+  .spec-workflow {
     max-width: none;
+
+    > .spec-workflow-facts {
+      @include type.type-style('body-compact-01');
+      color: var(--cds-text-secondary);
+    }
   }
 
   .spec-findings {

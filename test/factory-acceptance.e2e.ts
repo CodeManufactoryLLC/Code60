@@ -10,7 +10,7 @@ import {
   createDatabase,
   onboard,
   openChat,
-  openFactoryTab,
+  openFactory,
   openProject,
   openSettingsPage,
   openSystemPage,
@@ -30,12 +30,12 @@ const LANDED_LONG_AGO = "Archive old orders";
 const NOTE = "The build failed its checks twice: npm test exits 1 in export.test.ts.";
 const DAY = 24 * 60 * 60 * 1000;
 
-/** The pages each journey starts from: a chat, a System page, a Settings page and a Factory tab. */
+/** The pages each journey starts from: a chat, a System page, a Settings page and the Factory. */
 const STARTS: readonly { name: string; open(page: Page): Promise<void> }[] = [
   { name: "Chats", open: openChat },
   { name: "System → Usage", open: (page) => openSystemPage(page, "Usage") },
   { name: "Settings → Appearance", open: (page) => openSettingsPage(page, "Appearance") },
-  { name: "Factory → Schedules", open: (page) => openFactoryTab(page, "Schedules") },
+  { name: "Factory", open: openFactory },
 ];
 
 /** Counts a person's clicks, so each journey states how many its answer takes. */
@@ -93,7 +93,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
   await createDatabase(page, fixture.directory);
   await openProject(page, fixture.directory, PROJECT);
   for (const title of [STOPPED, DRAFT, LANDED, LANDED_LONG_AGO]) {
-    await openFactoryTab(page, "Line");
+    await openFactory(page);
     await page
       .locator("#panel-factory")
       .getByRole("button", { name: "New spec", exact: true })
@@ -238,7 +238,7 @@ test.describe("Factory acceptance: four questions", () => {
       };
 
       // From the line itself, one click: the spec's title.
-      await openFactoryTab(page, "Line");
+      await openFactory(page);
       const fromLine = new Clicks();
       await fromLine.click(
         stage(page, "Needs attention").getByRole("button", {

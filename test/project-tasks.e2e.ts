@@ -229,12 +229,8 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       return page.getByRole("main", { name: "Factory", exact: true });
     };
     let main = await openFactoryPage();
-    // The page opens on the line of every project's specs; it has no Factories tab.
-    await expect(main.getByRole("tab", { name: "Line", exact: true })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(main.getByRole("tab")).toHaveText(["Line", "Templates", "Schedules"]);
+    // The page is the line of every project's specs, with no tabs.
+    await expect(main.getByRole("tab")).toHaveCount(0);
     // The line lists every stage, with or without specs, and has no stage filter.
     const stages = main.getByRole("heading", { level: 2 });
     await expect(stages).toHaveText([
@@ -250,15 +246,10 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
-    // The page's title stays Factory on every tab, and New spec sits in its header.
+    // The page is titled Factory, and New spec sits in its header.
     const panel = page.locator("#panel-factory");
-    const title = panel.getByRole("heading", { level: 1 });
-    await expect(title).toHaveText("Factory");
+    await expect(panel.getByRole("heading", { level: 1 })).toHaveText("Factory");
     await expect(panel.getByRole("button", { name: "New spec", exact: true })).toBeVisible();
-    for (const name of ["Templates", "Schedules", "Line"]) {
-      await main.getByRole("tab", { name, exact: true }).click();
-      await expect(title).toHaveText("Factory");
-    }
 
     // Projects shows one project at a time, with no All projects choice.
     await projectsTab(page);
