@@ -94,11 +94,15 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
-    // The spec's one state sits beside its title, and its one primary action approves the intent.
+    // The spec's one state sits beside its title, and its header offers no actions: Approve on
+    // the step approves the intent, and the step's Next then opens Requirements.
     await expect(page.getByText("Intent needs approval", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Approve Intent", exact: true }).click();
+    await specsPage(page).getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText("Requirements not written", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Write", exact: true })).toBeVisible();
+    await expect(specsPage(page).getByRole("button", { name: "Write", exact: true })).toHaveCount(
+      0,
+    );
+    await specsPage(page).getByRole("button", { name: "Next", exact: true }).click();
     // The spec is a multistep form: it moved on to Requirements, and Plan waits for the steps
     // before it. Back returns to the approved intent, and Next comes back.
     const steps = specsPage(page).getByRole("list").filter({ hasText: "Intent" }).first();

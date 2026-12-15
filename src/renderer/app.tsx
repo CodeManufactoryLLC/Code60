@@ -92,7 +92,12 @@ import {
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
-import { openSpecAlert, type SpecRequest, specAlertActions } from "./spec-alert.js";
+import {
+  openSpecAlert,
+  openWorkflowSpec,
+  type SpecRequest,
+  specAlertActions,
+} from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
@@ -504,26 +509,16 @@ export function App({
     if (!(await navigation.open({ kind: "conversation", id })))
       throw new Error("Could not open Relay. Try again shortly.");
   };
+  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   // A workflow is shown on the Workflow tab of the spec it builds.
-  const openWorkflow = (workflowId: string) => {
-    const epoch = snapshot?.databaseEpoch;
-    if (database === null || epoch === undefined) {
-      notify("Connect to a database first.", "error");
-      return;
-    }
-    workflowSpec(api, epoch, workflowId).then(
-      (spec) => {
-        if (!spec) {
-          notify("This workflow builds no spec. Ask the chat that started it.", "error");
-          return;
-        }
-        setRequestedSpec({ project: spec.projectId, specId: spec.specId, tab: "workflow" });
-        void navigation.open({ kind: "page", id: "specs" });
-      },
-      (cause: unknown) =>
-        notify(errorMessage(cause, "Could not find the workflow's spec."), "error"),
+  const openWorkflow = (workflowId: string) =>
+    void openWorkflowSpec(
+      workflowId,
+      database,
+      snapshot?.databaseEpoch,
+      (epoch, id) => workflowSpec(api, epoch, id),
+      specAlerts,
     );
-  };
   const openWorkflowTarget = (target: WorkflowTarget) => openWorkflow(target.workflowId);
   const openConversation = (id: string) => {
     setChatHistoryOpen(true);
@@ -554,7 +549,6 @@ export function App({
   const latestOpenPage = useRef(openPageNow);
   latestOpenPage.current = openPageNow;
   const openPage = useCallback((page: RenderedPageId) => latestOpenPage.current(page), []);
-  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;

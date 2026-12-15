@@ -200,9 +200,8 @@ test.describe("Factory acceptance: four questions", () => {
           await startOn(page, start);
           const clicks = new Clicks();
           await sidebarRow(page, clicks, "Factory");
-          await expect(
-            factoryPage(page).getByRole("tab", { name: "Line", exact: true }),
-          ).toHaveAttribute("aria-selected", "true");
+          // Factory has no tabs: it opens straight on its line.
+          await expect(factoryPage(page).getByRole("tab")).toHaveCount(0);
           await expect(specRow(stage(page, "Needs attention"), STOPPED)).toContainText(PROJECT);
           await expect(specRow(stage(page, "Draft"), DRAFT)).toContainText(PROJECT);
           expect(clicks.count).toBe(2);
