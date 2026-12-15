@@ -265,7 +265,7 @@ const COORDINATOR_TURN_MINUTES = 10;
 const UNATTENDED_QUESTIONS = 3;
 /** Longest one check command may run when the engine runs it itself, in the plan's minutes. */
 const CHECK_COMMAND_MINUTES = 30;
-/** Runs one check command of a task in its working folder; tests pass a fake. */
+/** Runs one trusted check command in a task's working folder; tests pass a fake. */
 export type WorkflowCheckRunner = (
   command: string,
   options: { cwd: string; timeoutMs: number; signal: AbortSignal },
@@ -348,6 +348,8 @@ const sharedShape = {
     .optional(),
   /** Minutes of active running time the person allowed beyond the plan's workflow time limit. */
   extraMinutes: z.number().int().min(0).optional(),
+  /** Check commands a person saved, which the engine runs itself; never taken from the plan. */
+  trustedChecks: z.array(text).max(30).optional(),
   /**
    * Why the engine paused the workflow for the person, and its question: the workflow reached
    * its time limit, or a provider could not be used.
@@ -478,6 +480,12 @@ interface StoredRun {
   checked?: number[];
   barrier?: { stage: number; repairs: number; question?: Question };
   extraMinutes?: number;
+  /**
+   * Check commands a person saved (the Factory's check command), given by the backend when the
+   * run started. The engine runs these itself after a verifier accepts; nothing in the plan, which
+   * agents may write or extend, ever adds to them or is run.
+   */
+  trustedChecks?: string[];
   hold?: { kind: "time" | "provider" | "delivery"; question: Question };
   delivery?: { stage: string; note: string; at: string }[];
   deliveryTries?: Record<string, number>;
@@ -524,7 +532,10 @@ export interface WorkflowEngineOptions {
   allowPermission?: (request: PermissionRequest) => boolean;
   /** Receives problems that must not go unnoticed, such as a failed import or save. */
   warn?: (message: string) => void;
-  /** Runs a task's check commands after its verifier accepts; the host's shell when absent. */
+  /**
+   * Runs a run's trusted check commands (`start`'s `trustedChecks`) after a verifier accepts; the
+   * host's shell when absent.
+   */
   runCheck?: WorkflowCheckRunner;
 }
 
@@ -1503,13 +1514,22 @@ export class WorkflowEngine {
   /**
    * Starts a workflow. `origin` is where it came from when that was not the Workflows page; the
    * first event records it, so the activity says a chat started it (REQ-6.3).
+   *
+   * `trustedChecks` are check commands a person saved, which only the backend may pass (the
+   * Factory's saved check command). The engine runs them itself after each accepting verdict. A
+   * plan's own `checks` can come from an agent, so they are only ever checked against the
+   * verifier's report and never run.
    */
   async start(
     input: WorkflowEnginePlanInput,
-    options: { origin?: WorkflowOrigin } = {},
+    options: { origin?: WorkflowOrigin; trustedChecks?: readonly string[] } = {},
   ): Promise<WorkflowSnapshot> {
     if (this.closing) throw new Error("Workflow engine is stopping.");
     const plan = planSchema.parse(input, { jitless: true });
+    const trustedChecks = z
+      .array(text)
+      .max(30)
+      .parse([...(options.trustedChecks ?? [])], { jitless: true });
     await this.ready;
     if (this.closing) throw new Error("Workflow engine is stopping.");
     const root = resolveWorkflowRepository(plan.repository);
@@ -1526,7 +1546,7 @@ export class WorkflowEngine {
     }
     const inFlight = this.starting.get(plan.idempotencyKey);
     if (inFlight) return inFlight;
-    const work = this.begin(normalizedPlan, options.origin).finally(() => {
+    const work = this.begin(normalizedPlan, options.origin, trustedChecks).finally(() => {
       this.starting.delete(plan.idempotencyKey);
     });
     this.starting.set(plan.idempotencyKey, work);
@@ -1535,7 +1555,8 @@ export class WorkflowEngine {
 
   private async begin(
     plan: WorkflowEnginePlan,
-    origin?: WorkflowOrigin,
+    origin: WorkflowOrigin | undefined,
+    trustedChecks: string[],
   ): Promise<WorkflowSnapshot> {
     const root = plan.repository;
     const canonicalState = realpathSync(this.stateDir);
@@ -1553,7 +1574,7 @@ export class WorkflowEngine {
     }
     if (plan.workspace === "direct") this.claims.add(root);
     try {
-      return await this.create(plan, origin);
+      return await this.create(plan, origin, trustedChecks);
     } finally {
       this.claims.delete(root);
     }
@@ -1561,7 +1582,8 @@ export class WorkflowEngine {
 
   private async create(
     plan: WorkflowEnginePlan,
-    origin?: WorkflowOrigin,
+    origin: WorkflowOrigin | undefined,
+    trustedChecks: string[],
   ): Promise<WorkflowSnapshot> {
     const root = plan.repository;
 
@@ -1617,6 +1639,7 @@ export class WorkflowEngine {
       startedAt: this.now(),
       turns: 0,
       children: [],
+      ...(trustedChecks.length ? { trustedChecks } : {}),
     };
     this.runs.set(id, r);
     this.keys.set(plan.idempotencyKey, id);
@@ -1625,6 +1648,7 @@ export class WorkflowEngine {
       ...(plan.agents ? { agents: plan.agents } : {}),
       workspace: plan.workspace,
       ...(origin?.kind === "chat" ? { origin } : {}),
+      ...(trustedChecks.length ? { trustedChecks } : {}),
     });
     if (!saved) {
       // Nothing durable exists, so the same key may start it again.
@@ -3012,16 +3036,18 @@ export class WorkflowEngine {
           reason = `Missing passing verifier evidence for ${missing.join(", ")}. ${reason}`;
         }
         // The verifier's report is what an agent says. Before work it accepted counts as
-        // accepted, the engine runs the task's check commands itself, and every one must pass.
+        // accepted, the engine runs the check commands a person saved itself, and every one must
+        // pass. The plan's own checks may come from an agent, so they are never run.
         let ran: CheckRun[] | undefined;
+        const trusted = r.trustedChecks;
         if (
           decision === "accept" &&
-          task.checks?.length &&
+          trusted?.length &&
           candidate.revision === revision &&
           !slot.messages.length &&
           !messages.length
         ) {
-          const checked = await this.runChecks(slot, task.checks, cwd);
+          const checked = await this.runChecks(slot, trusted, cwd);
           if (this.halted(r)) return;
           ran = checked.ran;
           if (checked.failure !== undefined) {
@@ -3141,7 +3167,7 @@ export class WorkflowEngine {
   }
 
   /**
-   * Runs a task's check commands one after another in its working folder, each under its own
+   * Runs the run's trusted check commands one after another in a task's working folder, each under its own
    * time limit, until one does not exit with 0. Returns what each run took and, for a failure, the
    * reason the worker is given, with the end of the command's output marked as untrusted data.
    * Stopping the task's sessions stops a running command.
