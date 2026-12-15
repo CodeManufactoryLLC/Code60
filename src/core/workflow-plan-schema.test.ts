@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planSchema } from "./workflow-engine.js";
+import { planSchema } from "./workflow-state.js";
 
 /** A plan as saved before `autoContinues` existed. */
 const legacyPlan = {
