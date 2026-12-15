@@ -2006,10 +2006,13 @@ export class WorkflowEngine {
       ...(proposal === undefined ? {} : { proposal }),
     });
     const ended = { reason, next: r.status, retriesUsed: slot.generation, autoContinuesUsed };
+    // The failed sessions' end is claimed before anything waits, so nothing else ends them as
+    // something other than failed meanwhile.
+    const stopped = this.afterRestart(r, slot);
     if (next === "asked" && slot.question) {
       this.note(r, "attempt_ended", ended);
-      await this.save(r, "needs_input", slot.question);
-    } else await this.save(r, "attempt_ended", ended);
+      await Promise.all([this.save(r, "needs_input", slot.question), stopped]);
+    } else await Promise.all([this.save(r, "attempt_ended", ended), stopped]);
   }
 
   private ask(
@@ -2596,8 +2599,10 @@ export class WorkflowEngine {
           // With a coordinator the workflow ends here, after the check of its last stage.
           if (r.plan.coordinator && r.slots.every((slot) => slot.state === "accepted")) {
             this.apply(r, { type: "completed" });
-            await this.save(r, "workflow_completed", {});
-            await this.dispose(r, "finished");
+            // The sessions' end is claimed with the step that completes the workflow, before
+            // anything waits, so a close that sees it completed finds them ending as finished.
+            const ended = this.dispose(r, "finished");
+            await Promise.all([this.save(r, "workflow_completed", {}), ended]);
             await this.serial(r, () => this.removeIdleLanes(r));
           }
           break;
@@ -2614,13 +2619,17 @@ export class WorkflowEngine {
     if (failed && !this.halted(r) && readySlots(r).length === 0) {
       if (r.slots.some((slot) => slot.question)) return;
       this.apply(r, { type: "failed", reason: failed.failure ?? "A task failed." });
-      await this.save(r, "attempt_ended", {
-        reason: r.failure,
-        next: r.status,
-        retriesUsed: failed.generation,
-        autoContinuesUsed: failed.autoContinues,
-      });
-      await this.dispose(r, "failed");
+      // Claimed before anything waits, as for a workflow that completes.
+      const ended = this.dispose(r, "failed");
+      await Promise.all([
+        this.save(r, "attempt_ended", {
+          reason: r.failure,
+          next: r.status,
+          retriesUsed: failed.generation,
+          autoContinuesUsed: failed.autoContinues,
+        }),
+        ended,
+      ]);
     }
   }
 
@@ -3330,7 +3339,6 @@ export class WorkflowEngine {
             ? reason
             : `${reason}\nThe coordinator advises: ${granted.text}`,
         );
-        await this.afterRestart(r, slot);
         return;
       }
       proposal = granted.text;
@@ -3346,7 +3354,6 @@ export class WorkflowEngine {
       proposal = reply?.text;
     }
     await this.endAttempt(r, slot, reason, proposal);
-    await this.afterRestart(r, slot);
     if (proposal !== undefined) {
       this.apply(r, {
         type: "proposal_noted",
