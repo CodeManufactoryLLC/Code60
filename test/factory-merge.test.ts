@@ -7,10 +7,10 @@ import {
   GITHUB_OVERVIEW_QUERY,
   octokitGithub,
 } from "../src/application/github-octokit.js";
-import { fakeGithub, json, readOnlyRequest } from "./support/fake-github.js";
+import { fakeGithub, json, readOnlyRequest, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-const TOKEN = syntheticSecret("github", "pat", "client", "fixture");
+const TOKEN = syntheticSecret("github", "sign-in", "client", "fixture");
 const HEAD = "a".repeat(40);
 const MERGED = "b".repeat(40);
 const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
@@ -61,7 +61,7 @@ function github(overrides: Record<string, unknown> = {}) {
     return json({ errors: [{ message: "A document Code60 does not send" }] });
   };
   const service = new GithubService({
-    environmentToken: { token: TOKEN },
+    credentials: signedInKeychain(TOKEN).port,
     fetch: fake.network,
     originUrl: async () => "https://github.com/acme/widgets",
     now: () => 1_800_000_000_000,

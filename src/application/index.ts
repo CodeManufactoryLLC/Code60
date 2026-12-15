@@ -2,6 +2,7 @@ export {
   ALERT_PREFIXES,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
+  collectFactoryAlerts,
   collectFailedPlanAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
@@ -11,6 +12,7 @@ export {
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
+  factoryAttentionReader,
   NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
@@ -23,11 +25,12 @@ export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
 export { DebuggerService } from "./debugger.js";
 export { adoptDesktopPath } from "./environment.js";
-export { takeGithubEnvironmentToken } from "./github.js";
+export { dropRetiredGithubToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export { HelperDirectory } from "./helper-directory.js";
 export {
+  collectFactoryIncidents,
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
@@ -45,6 +48,7 @@ export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";
 export { providerAgents } from "./provider-runtime.js";
+export { WorkflowChatTools } from "./workflow-chat-tools.js";
 export {
   DesktopWorkflows,
   WorkflowCheckoutBusyError,

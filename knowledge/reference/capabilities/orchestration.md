@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Assistants, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. Project Tasks is under Plugins (KB-REF-020).
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, auto-approval, activity display, and file attachments. The Projects page of specs is under Plugins (KB-REF-020).
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -26,8 +26,8 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line. Stop targets the current turn. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones.
-- Access: Sidebar → Chat (also available from Home and Chat History)
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, shown as a tag above the message field that you can remove; the steps only you may take (Approve, Add to Factory queue, a permission request's choices) stay on the page itself.
+- Access: Sidebar → Chats, or header → Ask (Mod+K)
 - Prerequisite: provider
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
@@ -36,31 +36,17 @@ Schema version: 1
 - Settings sections: none
 - Tools: none
 
-## Assistants
-
-- ID: `assistants`
-- Status: shipped
-- Purpose: Open Relay or Custom Assistants from two destination rows on the Assistants page.
-- Access: Commands → Assistants
-- Prerequisite: none
-- Agent access: human-only
-- Confirmation: Existing permissions apply.
-- Limits: Available without a database. Opening this page does not connect a provider or start work. The heading navigates independently of the disclosure chevron; Relay availability follows the existing application conversation.
-- Pages: `assistants`
-- Settings sections: none
-- Tools: none
-
 ## Custom Assistants
 
 - ID: `custom-agents`
 - Status: shipped
-- Purpose: Create application-wide assistants with special instructions and one persistent Relay-style conversation each.
-- Access: Home → Custom Assistants or Sidebar → Assistants → New Assistant; assistant row → More actions → Edit or Archive; title actions → Archived → row → More actions → Restore; Chat History
+- Purpose: Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each.
+- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.
 - Limits: Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. No management MCP tools.
-- Pages: `custom-agents`
+- Pages: `custom-agents`, `assistants`
 - Settings sections: none
 - Tools: none
 
@@ -69,11 +55,11 @@ Schema version: 1
 - ID: `projects`
 - Status: shipped
 - Purpose: Retain independent project workspaces and conversations. New Session starts a project-bound chat.
-- Access: Chat History → Projects → Add Project, Chat History → New chat (Open Project Folder, New Session, Close Project, Remove Project), Home → Open Project, Commands → Open project, or Commands → Open recent
+- Access: Chat History → Projects → Add Project, Chat History → New chat (Open Project Folder, New Session, Stop project work, Forget), Commands → Open project, or Commands → Open project: a stored project
 - Prerequisite: database
 - Agent access: read
-- Confirmation: Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Repository choosers (Workflows, Scheduled Jobs and Codebase Index) use the same tree but choose only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Close Project requires the existing Stop folder confirmation; cancelling leaves work running. Remove Project asks for its own Remove project confirmation naming the folder; cancelling keeps the project open and listed.
-- Limits: Opening or selecting a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts and selects its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Close Project invokes Stop Folder: it stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Remove Project closes the project (stopping its project-owned work and closing its terminals) and removes it from recent projects; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Recent projects appear in Commands, newest first, as Open recent and Remove from recent, with Clear recent projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.
+- Confirmation: Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Repository choosers (Workflows, Scheduled Jobs and Codebase Index) use the same tree but choose only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Stop project work requires the Stop project work confirmation; cancelling leaves work running. Forget asks for its own Forget project confirmation naming the folder; cancelling keeps the project open and listed.
+- Limits: Opening a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Stop project work stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Forget stops the project's project-owned work, closes its terminals and removes the project from Code60; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Stored projects appear in Commands, most recently opened first, as Open project and Forget project, with Forget all projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.
 - Pages: `chat`
 - Settings sections: none
 - Tools: none
@@ -82,12 +68,12 @@ Schema version: 1
 
 - ID: `workers`
 - Status: shipped
-- Purpose: Delegate and follow up with owned coding agents.
-- Access: Chat and existing worker tools
+- Purpose: Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.
+- Access: Chat, existing worker tools, and System → Data Viewer → Sessions
 - Prerequisite: capacity
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Project workers require Git isolation with an initial commit; project orchestrators can inspect and initialize Git through code60_setup_git. Idle workers consume capacity. Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes are captured in its own review but never integrated into the target automatically, and it never holds back other workers' integration. Exploratory is refused in direct mode and is not offered to project chats.
+- Limits: Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Project orchestrators use it for work that must not change the project. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_get_context`, `code60_setup_git`, `code60_dispatch_agent`, `code60_list_agents`, `code60_read_agent`, `code60_send_agent`, `code60_cancel_agent`, `code60_finish_agent`, `code60_stop_agent`, `code60_resume_agent`

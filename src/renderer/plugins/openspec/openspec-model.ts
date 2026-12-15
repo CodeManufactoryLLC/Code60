@@ -83,6 +83,12 @@ export function openSpecItems(overview: OpenSpecOverview, view: OpenSpecView): O
   return overview.archived.map((change) => archivedItem(change.name));
 }
 
+/** A list item and the project whose folder it is in. */
+export interface ProjectOpenSpecItem extends OpenSpecItem {
+  /** The project's stored ID. */
+  projectId: string;
+}
+
 /** The chosen item while it is listed, otherwise the first. */
 export function selectedItem(
   items: readonly OpenSpecItem[],

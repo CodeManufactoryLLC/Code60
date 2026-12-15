@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   branchNameSchema,
   isStagedWorkflow,
   parseWorkflowRequest,
+  type WorkflowActor,
   type WorkflowDraft,
+  type WorkflowDraftDefinition,
+  type WorkflowDraftRecord,
   type WorkflowDraftReply,
   type WorkflowList,
   type WorkflowOrigin,
@@ -16,6 +19,7 @@ import {
   type WorkflowRequest,
   type WorkflowRoleSettings,
   type WorkflowSnapshot,
+  workflowActions,
   workflowDiffSchema,
   workflowDraftReplySchema,
   workflowDraftSchema,
@@ -42,6 +46,7 @@ import {
 } from "../platform/index.js";
 import { isBuiltinCodebaseSearchPermission } from "../search/index.js";
 import { workflowContext, workflowDirectoryIdentity } from "./workflow-context.js";
+import { WorkflowDraftRevisionError, WorkflowDraftStore } from "./workflow-drafts.js";
 import { WorkflowTemplateStore } from "./workflow-templates.js";
 
 const maximum = 16 * 1024 * 1024;
@@ -52,7 +57,7 @@ const recordSchema = z.strictObject({
   name: z.string().max(160),
   repository: z.string().max(32_768),
   worktree: z.string().max(32_768),
-  // A workflow's own branch, or the branch of the task a Factory builds (KB-ARCH-019).
+  // A workflow's own branch, or the branch of the task a Factory builds.
   branch: z.string().regex(/^code60\/(workflow|factory)-[a-f0-9-]{36}$/),
   baseBranch: branchNameSchema.optional(),
   baseline: z.string().regex(/^[a-f0-9]{40,64}$/),
@@ -98,12 +103,47 @@ type Approval = {
   recordId?: string;
 };
 
+/** The project a `projectRepository` request names: a known project's stored ID. */
+export type WorkflowProjectRequest = Omit<
+  Extract<WorkflowRequest, { action: "projectRepository" }>,
+  "action" | "formId"
+>;
+
 export class WorkflowCheckoutBusyError extends Error {
   constructor() {
     super("A workflow is already active or uncertain for this checkout");
     this.name = "WorkflowCheckoutBusyError";
   }
 }
+
+/** A chat's change to a draft: create one without `draftId`, or replace one at its revision. */
+export interface WorkflowDraftSave {
+  draftId?: string;
+  revision?: number;
+  definition: WorkflowDraftDefinition;
+  baseBranch?: string;
+}
+
+/** What a chat may do to a started Workflow, as the player's controls do. */
+export type WorkflowControlRequest =
+  | { action: "pause"; at?: "now" | "turnEnd" }
+  | { action: "resume" }
+  | { action: "stop" }
+  | { action: "steer"; message: string; task?: number }
+  | { action: "answer"; questionId: string; answer: string };
+
+/** Free disk space a workflow needs before it starts: its worktree, then its agents' work. */
+export const WORKFLOW_FREE_BYTES = 2n * 1024n * 1024n * 1024n;
+
+/** Free bytes on the disk that holds `path`; undefined when the disk cannot say. */
+const freeDiskBytes = (path: string): Promise<bigint | undefined> =>
+  statfs(path, { bigint: true }).then(
+    (disk) => disk.bavail * disk.bsize,
+    () => undefined,
+  );
+
+/** Refused because the Workflow or draft is in another project; nothing was changed. */
+const OTHER_PROJECT = "This Workflow belongs to another project.";
 
 export interface ScheduledWorkflowStartInput {
   workflowId: string;
@@ -119,17 +159,29 @@ export interface ScheduledWorkflowStartInput {
   repairs: number;
   retries: number;
   autoApprove: boolean;
+  /** Ask the person at every reached limit instead of letting the run decide. */
+  askAtLimits?: boolean;
+  /** Minutes one agent turn may run; absent for no limit. */
+  turnTimeoutMinutes?: number;
   /** Who verifies and coordinates, and how many tasks run at once, as saved with the job. */
   roles?: WorkflowRoleSettings;
   /** The template the scheduled job's tasks were filled in from, as saved with the job. */
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
+  /**
+   * Check commands a person saved (the Factory's check command), which the engine runs itself
+   * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
+   * engine keeps it in its run record.
+   */
+  trustedChecks?: readonly string[];
 }
 
 /** Human-approved ordered workflows running natively in-process through Code60's ACP agents. */
 export class DesktopWorkflows {
   readonly root: string;
   private engine: WorkflowEngine | undefined;
+  /** Trusted check commands of starts not yet confirmed by the engine, by workflow ID. */
+  private readonly trustedChecks = new Map<string, readonly string[]>();
   private unwatchEngine: (() => void) | undefined;
   private readonly workflowObservers = new Map<string, Set<(snapshot: WorkflowSnapshot) => void>>();
   private readonly globalObservers = new Set<
@@ -138,6 +190,8 @@ export class DesktopWorkflows {
   private choices = new Map<string, Choice>();
   private approvals = new Map<string, Approval>();
   private forms = new Map<string, number>();
+  /** Forms whose repository is a project's, fixed for the life of the form (a spec's plan). */
+  private pinnedForms = new Set<string>();
   private drafts = new Map<
     string,
     { requestId: string; abort: AbortController; done: Promise<unknown> }
@@ -155,12 +209,17 @@ export class DesktopWorkflows {
   private startup = new AbortController();
   private provider = "";
   private readonly templates: WorkflowTemplateStore;
+  private readonly draftStore: WorkflowDraftStore;
 
   constructor(
     env: Readonly<NodeJS.ProcessEnv>,
     private readonly deps: CoreDeps,
     private readonly pick: () => Promise<string | null>,
-    private readonly generate: (input: string, signal: AbortSignal) => Promise<WorkflowDraftReply>,
+    private readonly generate: (
+      input: string,
+      signal: AbortSignal,
+      repository?: string,
+    ) => Promise<WorkflowDraftReply>,
     private readonly providers: WorkflowProviderPorts,
     private readonly codebaseTools?: {
       sessionResources(repository: string): SessionResourceFactory | undefined;
@@ -168,9 +227,28 @@ export class DesktopWorkflows {
     },
     /** Asks the person to confirm deleting the named template. */
     private readonly confirmTemplateDelete?: (name: string) => Promise<boolean>,
+    /** The canonical folder of the project a request names, checked by the application host. */
+    private readonly projectFolder?: (project: WorkflowProjectRequest) => string,
+    /** Asks the person to confirm deleting the named draft. */
+    private readonly confirmDraftDelete?: (name: string) => Promise<boolean>,
+    /** Free bytes on the disk that holds a folder; undefined when unknown. */
+    private readonly freeBytes: (path: string) => Promise<bigint | undefined> = freeDiskBytes,
   ) {
     this.root = code60Paths(env).workflows;
     this.templates = new WorkflowTemplateStore(join(this.root, "templates.json"));
+    this.draftStore = new WorkflowDraftStore(join(this.root, "drafts.json"));
+  }
+
+  /**
+   * Checked before a workflow gets a record or a worktree: a start the disk cannot hold is
+   * refused while nothing is lost. A disk that cannot say how full it is does not block a start.
+   */
+  private async preflight(repository: string): Promise<void> {
+    const free = await this.freeBytes(repository);
+    if (free !== undefined && free < WORKFLOW_FREE_BYTES)
+      throw new Error(
+        "Less than 2 GB of disk space is free where this workflow would work. Free some space, then start it again.",
+      );
   }
 
   /** Worktrees currently owned by workflow records so maintenance never prunes them. */
@@ -198,6 +276,7 @@ export class DesktopWorkflows {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
           git: this.deps.git,
+          ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
         },
@@ -297,6 +376,11 @@ export class DesktopWorkflows {
       if (this.closed) return;
       await this.load(true);
       await this.syncActiveFromEngine();
+      // A start the last process left unconfirmed is sent again under its own key, so the
+      // engine answers with the same run when it did start. A refusal leaves it for Recover.
+      for (const record of this.entries)
+        if (!record.snapshot && ["starting", "uncertain"].includes(record.state))
+          await this.submit(record).catch(() => {});
     });
   }
 
@@ -322,6 +406,20 @@ export class DesktopWorkflows {
 
   workflowName(recordId: string): string | undefined {
     return this.entries.find((entry) => entry.id === recordId)?.name;
+  }
+
+  workflowIds(): string[] {
+    return this.entries.map((entry) => entry.id);
+  }
+
+  /** What started a workflow (a schedule, the Factory, a chat), when that was recorded. */
+  workflowOrigin(recordId: string): WorkflowOrigin | undefined {
+    return this.entries.find((entry) => entry.id === recordId)?.origin;
+  }
+
+  /** The last snapshot saved for a workflow, or undefined when it has none or is gone. */
+  workflowSnapshot(recordId: string): WorkflowSnapshot | undefined {
+    return this.entries.find((entry) => entry.id === recordId)?.snapshot;
   }
 
   async hasActiveWorkflowForRepository(repositoryPath: string): Promise<boolean> {
@@ -354,6 +452,7 @@ export class DesktopWorkflows {
         this.entries.some((record) => record.repositoryIdentity === repoIdentity && !ended(record))
       )
         throw new WorkflowCheckoutBusyError();
+      await this.preflight(path);
       const baseline = await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`);
       this.providers.resolve(input.provider, path);
       const staged = isStagedWorkflow(input.tasks);
@@ -368,6 +467,8 @@ export class DesktopWorkflows {
         repairs: input.repairs,
         retries: input.retries,
         autoApprove: input.autoApprove,
+        ...(input.askAtLimits ? { askAtLimits: true } : {}),
+        ...(input.turnTimeoutMinutes ? { turnTimeoutMinutes: input.turnTimeoutMinutes } : {}),
         ...(input.workflowTimeoutMinutes
           ? { workflowTimeoutMinutes: input.workflowTimeoutMinutes }
           : {}),
@@ -414,9 +515,15 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
-      const submitted = await this.submit(record);
-      if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
-      return submitted;
+      if (input.trustedChecks?.length) this.trustedChecks.set(record.id, [...input.trustedChecks]);
+      try {
+        const submitted = await this.submit(record);
+        if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
+        return submitted;
+      } finally {
+        // Once the engine holds the run, its record keeps the list.
+        this.trustedChecks.delete(record.id);
+      }
     });
   }
 
@@ -468,7 +575,102 @@ export class DesktopWorkflows {
   }
 
   /**
-   * Factory (KB-ARCH-019): commits what an ended workflow left in its worktree, without hooks or
+   * Factory: gives a completed build more tasks, worked on in the same run and worktree: the
+   * repair of what a review found. Refused while another workflow uses the checkout.
+   */
+  async extendScheduled(
+    workflowId: string,
+    tasks: WorkflowDraft["tasks"],
+  ): Promise<WorkflowRecord> {
+    return this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot || record.snapshot.status !== "completed")
+        throw new Error("The workflow has not completed");
+      if (
+        this.entries.some(
+          (other) =>
+            other !== record &&
+            other.repositoryIdentity === record.repositoryIdentity &&
+            !ended(other),
+        )
+      )
+        throw new WorkflowCheckoutBusyError();
+      await this.target(record);
+      const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
+      // The record lists the tasks as the run now holds them, each where the run placed it.
+      record.definition.tasks = [
+        ...record.definition.tasks,
+        ...tasks.map((task, index) => {
+          const placed = next.tasks.at(index - tasks.length);
+          return {
+            ...task,
+            ...(placed?.stage === undefined ? {} : { stage: placed.stage }),
+            ...(placed?.id === undefined ? {} : { id: placed.id }),
+            ...(placed?.lane === undefined ? {} : { lane: placed.lane }),
+          };
+        }),
+      ];
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+      return structuredClone(record);
+    });
+  }
+
+  /** Factory: records a step taken with a build's finished work on its workflow. */
+  async reportScheduled(workflowId: string, stage: string, note: string): Promise<void> {
+    await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).deliveryReport(record.snapshot.runId, stage, note);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+  }
+
+  /**
+   * Factory: a step taken with a completed build's work stopped. The run decides whether it is
+   * taken again (`continue`) or waits with a question for the person (`asked`); `unavailable`
+   * when there is no completed run to decide.
+   */
+  async stoppedScheduled(
+    workflowId: string,
+    stage: string,
+    reason: string,
+  ): Promise<"continue" | "asked" | "unavailable"> {
+    const runId = await this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      const status = record?.snapshot?.status;
+      // A run that already waits with this question is asked again, and says so.
+      return record?.snapshot && (status === "completed" || status === "paused")
+        ? record.snapshot.runId
+        : undefined;
+    });
+    if (runId === undefined) return "unavailable";
+    let decided: "continue" | "asked";
+    try {
+      // Outside the queue: the run may ask its coordinator, which takes a turn of a model.
+      decided = await (await this.loadedEngine()).deliveryStopped(runId, stage, reason);
+    } catch {
+      return "unavailable";
+    }
+    await this.queueAction(async () => {
+      const record = this.entries.find((entry) => entry.id === workflowId);
+      if (!record?.snapshot) return;
+      const next = (await this.loadedEngine()).status(runId);
+      this.snapshot(record, next);
+      await this.save();
+      this.notifyWorkflowObservers(record.id, next);
+    });
+    return decided;
+  }
+
+  /**
+   * Factory: commits what an ended workflow left in its worktree, without hooks or
    * signing, and returns the tip of its branch. A plain workflow does not commit by itself.
    */
   async commitScheduled(workflowId: string, message: string): Promise<string> {
@@ -674,6 +876,17 @@ export class DesktopWorkflows {
       throw new Error("Workflow repository changed");
   }
 
+  /** Verify that a folder is a Git repository root with a commit, then offer it to the form. */
+  private async offerFolder(formId: string, folder: string, notRoot: string) {
+    const path = await realpath(folder);
+    const repo = await this.deps.git.repoInfo(path);
+    if (repo.topLevel !== path) throw new Error(notRoot);
+    await this.deps.git.resolveCommit(path, "HEAD");
+    const identity = await workflowDirectoryIdentity(path);
+    const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
+    return this.offer(formId, path, identity, gitIdentity);
+  }
+
   /** Offer a verified repository to one form as an opaque, expiring choice. */
   private offer(formId: string, path: string, identity: string, gitIdentity: string) {
     this.drafts.get(formId)?.abort.abort();
@@ -806,27 +1019,34 @@ export class DesktopWorkflows {
     const staged = isStagedWorkflow(record.definition.tasks);
     const roles = workflowRolePlan(staged, providerId, record.definition);
     try {
-      const result = await this.ensureEngine().start({
-        repository: record.worktree,
-        provider: providerId,
-        tasks: record.definition.tasks,
-        confirmed: true,
-        idempotencyKey: record.key,
-        repairs: record.definition.repairs,
-        retries: record.definition.retries,
-        autoApprove: record.definition.autoApprove,
-        // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
-        ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
-        turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
-        workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
-        // A plan with stages merges its lanes into the workflow's own branch (KB-ARCH-017).
-        // A coordinating agent takes part in it, in that branch's checkout (section 2.6),
-        // unless the person turned it off.
-        ...(staged ? { integrationBranch: record.branch } : {}),
-        ...(roles.coordinator ? { coordinator: true } : {}),
-        ...(roles.agents ? { agents: roles.agents } : {}),
-        ...(roles.maxParallel === undefined ? {} : { maxParallel: roles.maxParallel }),
-      });
+      const result = await this.ensureEngine().start(
+        {
+          repository: record.worktree,
+          provider: providerId,
+          tasks: record.definition.tasks,
+          confirmed: true,
+          idempotencyKey: record.key,
+          repairs: record.definition.repairs,
+          retries: record.definition.retries,
+          autoApprove: record.definition.autoApprove,
+          ...(record.definition.askAtLimits ? { askAtLimits: true } : {}),
+          // No person watches a Factory build: an ask it may not allow is denied (SEC-2.3.3).
+          ...(record.origin?.kind === "factory" ? { unattended: true } : {}),
+          turnTimeoutMinutes: record.definition.turnTimeoutMinutes ?? 0,
+          workflowTimeoutMinutes: record.definition.workflowTimeoutMinutes ?? 0,
+          // A plan with stages merges its lanes into the workflow's own branch.
+          // A coordinating agent takes part in it, in that branch's checkout (section 2.6),
+          // unless the person turned it off.
+          ...(staged ? { integrationBranch: record.branch } : {}),
+          ...(roles.coordinator ? { coordinator: true } : {}),
+          ...(roles.agents ? { agents: roles.agents } : {}),
+          ...(roles.maxParallel === undefined ? {} : { maxParallel: roles.maxParallel }),
+        },
+        {
+          ...(record.origin ? { origin: record.origin } : {}),
+          trustedChecks: this.trustedChecks.get(record.id) ?? [],
+        },
+      );
       this.snapshot(record, result);
       await this.save();
       return structuredClone(record);
@@ -844,6 +1064,332 @@ export class DesktopWorkflows {
     }
   }
 
+  /**
+   * The checks the New workflow wizard's review runs (size, providers and the roles a plan has),
+   * returning the definition with its provider and roles settled. Chat drafts use it too, so the
+   * rules and limits stay identical (REQ-3.1).
+   */
+  private prepareDefinition<T extends WorkflowDraftDefinition>(draft: T, path: string): T {
+    if (JSON.stringify(draft).length > 1_000_000)
+      throw new Error("Workflow definition exceeds its limit");
+    const providerId = draft.provider ?? this.providers.list().defaultProvider;
+    if (!providerId) throw new Error("Connect a verified provider first");
+    this.providers.resolve(providerId, path);
+    // Keep only the role settings that apply to this plan, and check every provider they name.
+    const { agents: _agents, coordinator: _coordinator, maxParallel: _limit, ...rest } = draft;
+    const staged = isStagedWorkflow(draft.tasks);
+    const roles = workflowRoleSettings(staged, providerId, draft);
+    for (const role of workflowRoleProviders(workflowRolePlan(staged, providerId, roles)))
+      this.providers.resolve(role, path);
+    return { ...rest, provider: providerId, ...roles } as T;
+  }
+
+  /** Drops a draft once a Workflow started from it exists; its loss never fails the start. */
+  private async removeStartedDraft(draftId: string, identity: string): Promise<void> {
+    try {
+      await this.draftStore.load();
+      const draft = this.draftStore.get(draftId);
+      if (draft && draft.repositoryIdentity === identity)
+        await this.draftStore.remove(draftId, draft.revision);
+    } catch {
+      /* The Workflow started; a draft left behind can be deleted on the page. */
+    }
+  }
+
+  /** The canonical folder and identity of a project folder, as Workflow records name it. */
+  async projectIdentity(projectDir: string): Promise<{ path: string; identity: string }> {
+    const path = await realpath(projectDir);
+    return { path, identity: await workflowDirectoryIdentity(path) };
+  }
+
+  /** A chat's view of one project: its Workflows oldest first and its drafts newest first. */
+  async projectWorkflows(
+    identity: string,
+  ): Promise<{ entries: WorkflowRecord[]; drafts: WorkflowDraftRecord[] }> {
+    if (this.closed) throw new Error("Workflows is closing");
+    return this.queueAction(async () => {
+      await this.load();
+      await this.syncActiveFromEngine();
+      await this.draftStore.load();
+      return {
+        entries: structuredClone(
+          this.entries.filter((record) => record.repositoryIdentity === identity),
+        ),
+        drafts: this.draftStore.list().filter((draft) => draft.repositoryIdentity === identity),
+      };
+    });
+  }
+
+  /** One Workflow of the project, with its latest state; refuses another project's. */
+  async projectWorkflow(identity: string, id: string): Promise<WorkflowRecord> {
+    const record = await this.readScheduledState(id);
+    if (!record) throw new Error(await this.unknownId(id));
+    if (record.repositoryIdentity !== identity) throw new Error(OTHER_PROJECT);
+    return record;
+  }
+
+  /** One draft of the project; refuses another project's. */
+  async projectDraft(identity: string, draftId: string): Promise<WorkflowDraftRecord> {
+    if (this.closed) throw new Error("Workflows is closing");
+    return this.queueAction(async () => {
+      await this.load();
+      return this.ownDraft(identity, draftId);
+    });
+  }
+
+  /** A page of a project Workflow's activity after `after`, shortened as the player shows it. */
+  async projectEvents(identity: string, id: string, after: number) {
+    if (this.closed) throw new Error("Workflows is closing");
+    return this.queueAction(async () => {
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === id);
+      if (!record) throw new Error(await this.unknownId(id));
+      if (record.repositoryIdentity !== identity) throw new Error(OTHER_PROJECT);
+      if (!record.snapshot) return { events: [] };
+      await this.target(record);
+      return this.eventPage(record.snapshot.runId, after);
+    });
+  }
+
+  /** Up to 100 events after `after`, each detail over 32 KiB cut to an excerpt. */
+  private async eventPage(runId: string, after: number) {
+    const page = workflowEventsSchema.parse({
+      events: await (await this.loadedEngine()).events(runId, after),
+    });
+    let sequence = after;
+    for (const event of page.events) {
+      if (event.sequence <= sequence) throw new Error("Invalid workflow event ordering");
+      sequence = event.sequence;
+      const detail = JSON.stringify(event.detail);
+      if (detail.length > 32_768)
+        event.detail = { excerpt: detail.slice(0, 32_000), incomplete: true };
+    }
+    return page;
+  }
+
+  /** Why an id names nothing the chat can change: a started Workflow, or nothing at all. */
+  private async unknownId(id: string): Promise<string> {
+    await this.draftStore.load().catch(() => {});
+    return this.draftStore.get(id)
+      ? "That id is a draft. Read it with draftId."
+      : "Unknown Workflow or draft";
+  }
+
+  private ownDraft(identity: string, draftId: string): WorkflowDraftRecord {
+    if (this.entries.some((record) => record.id === draftId))
+      throw new Error("That Workflow has started. Read it with workflowId.");
+    const draft = this.draftStore.get(draftId);
+    if (!draft) throw new Error("Unknown Workflow draft");
+    if (draft.repositoryIdentity !== identity) throw new Error(OTHER_PROJECT);
+    return draft;
+  }
+
+  /**
+   * A chat creates a draft in its project, or replaces one at its current revision, after the
+   * wizard's own checks (REQ-3.1 to REQ-3.5). The base branch is the project folder's branch
+   * unless the chat names one.
+   */
+  async saveDraft(
+    projectDir: string,
+    input: WorkflowDraftSave,
+    actor: WorkflowActor,
+  ): Promise<WorkflowDraftRecord> {
+    if (this.closed) throw new Error("Workflows is closing");
+    return this.queueAction(async () => {
+      if (this.closed) throw new Error("Workflows is closing");
+      await this.load();
+      await this.draftStore.load();
+      const { path, identity } = await this.projectIdentity(projectDir);
+      if (input.draftId && this.entries.some((record) => record.id === input.draftId))
+        throw new Error("Started Workflows can't be edited; steer it instead.");
+      if (input.draftId) this.ownDraft(identity, input.draftId);
+      const repo = await this.deps.git.repoInfo(path);
+      if (repo.topLevel !== path)
+        throw new Error("The project folder is not the root of a Git repository");
+      const definition = this.prepareDefinition(input.definition, path);
+      if (input.baseBranch)
+        await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`).catch(() => {
+          throw new Error(`The branch ${input.baseBranch} does not exist in this project.`);
+        });
+      if (input.draftId)
+        return this.draftStore.replace(
+          input.draftId,
+          input.revision ?? 0,
+          { definition, ...(input.baseBranch ? { baseBranch: input.baseBranch } : {}) },
+          actor,
+        );
+      const baseBranch = input.baseBranch ?? (await this.currentBranch(path));
+      return this.draftStore.create(
+        { repository: path, repositoryIdentity: identity, definition, baseBranch },
+        actor,
+      );
+    });
+  }
+
+  /** The branch a project folder has checked out, which a chat's Workflow starts from (REQ-3.3). */
+  private async currentBranch(path: string): Promise<string> {
+    const worktrees = await this.deps.git.listWorktrees(path, { sizes: false });
+    const branch = worktrees.find((worktree) => worktree.path === path)?.branch;
+    if (!branch)
+      throw new Error("The project folder is not on a branch. Name the base branch to start from.");
+    return branch.replace(/^refs\/heads\//, "");
+  }
+
+  /** A chat deletes an unstarted draft; a started Workflow is never deleted (REQ-5.1, REQ-5.2). */
+  async deleteDraft(projectDir: string, draftId: string, revision: number): Promise<void> {
+    if (this.closed) throw new Error("Workflows is closing");
+    await this.queueAction(async () => {
+      await this.load();
+      await this.draftStore.load();
+      if (this.entries.some((record) => record.id === draftId))
+        throw new Error("Started Workflows can't be deleted.");
+      const { identity } = await this.projectIdentity(projectDir);
+      this.ownDraft(identity, draftId);
+      await this.draftStore.remove(draftId, revision);
+    });
+  }
+
+  /**
+   * A chat starts a draft at its current revision: the wizard's checks run again, then the
+   * Workflow starts through the same path Scheduled Jobs use, so one active Workflow per checkout
+   * still holds (REQ-4.1, REQ-4.3). The draft is removed only once the Workflow started.
+   */
+  async startDraft(
+    projectDir: string,
+    draftId: string,
+    revision: number,
+    origin: Extract<WorkflowOrigin, { kind: "chat" }>,
+  ): Promise<WorkflowRecord> {
+    if (this.closed) throw new Error("Workflows is closing");
+    const draft = await this.queueAction(async () => {
+      await this.load();
+      await this.draftStore.load();
+      if (this.entries.some((record) => record.id === draftId))
+        throw new Error("That Workflow has already started.");
+      const { identity } = await this.projectIdentity(projectDir);
+      const own = this.ownDraft(identity, draftId);
+      if (own.revision !== revision) throw new WorkflowDraftRevisionError(own.revision);
+      return own;
+    });
+    // Providers may have changed since the draft was saved.
+    const definition = this.prepareDefinition(draft.definition, draft.repository);
+    if (!definition.provider) throw new Error("Connect a verified provider first");
+    const { agents, coordinator, maxParallel } = definition;
+    const record = await this.startScheduled({
+      workflowId: randomUUID(),
+      name: definition.name,
+      repository: draft.repository,
+      baseBranch: draft.baseBranch ?? (await this.currentBranch(draft.repository)),
+      provider: definition.provider,
+      tasks: definition.tasks,
+      repairs: definition.repairs,
+      retries: definition.retries,
+      autoApprove: definition.autoApprove,
+      ...(definition.askAtLimits ? { askAtLimits: true } : {}),
+      ...(definition.turnTimeoutMinutes
+        ? { turnTimeoutMinutes: definition.turnTimeoutMinutes }
+        : {}),
+      ...(definition.workflowTimeoutMinutes
+        ? { workflowTimeoutMinutes: definition.workflowTimeoutMinutes }
+        : {}),
+      roles: {
+        ...(agents ? { agents } : {}),
+        ...(coordinator === undefined ? {} : { coordinator }),
+        ...(maxParallel === undefined ? {} : { maxParallel }),
+      },
+      origin,
+    });
+    await this.queueAction(async () => {
+      await this.draftStore.load();
+      const current = this.draftStore.get(draftId);
+      if (current) await this.draftStore.remove(draftId, current.revision);
+    }).catch(() => {
+      /* The Workflow started; a draft left behind can be deleted on the page. */
+    });
+    return record;
+  }
+
+  /**
+   * A chat pauses, resumes, stops, steers or answers a project Workflow, as the player's controls
+   * do but without the page's view generation, so a page refresh cannot fail it. An action the
+   * Workflow's state does not allow is refused before the engine is asked (REQ-4.4, REQ-4.6).
+   */
+  async control(
+    identity: string,
+    id: string,
+    request: WorkflowControlRequest,
+    actor: WorkflowActor,
+  ): Promise<WorkflowRecord> {
+    if (this.closed) throw new Error("Workflows is closing");
+    return this.queueAction(async () => {
+      if (this.closed) throw new Error("Workflows is closing");
+      await this.load();
+      const record = this.entries.find((entry) => entry.id === id);
+      if (!record) throw new Error(await this.unknownId(id));
+      if (record.repositoryIdentity !== identity) throw new Error(OTHER_PROJECT);
+      if (record.snapshot && !ended(record)) {
+        try {
+          await this.target(record);
+          this.snapshot(record, (await this.loadedEngine()).status(record.snapshot.runId));
+        } catch {
+          /* Decide on the last saved state; the engine call below reports a real problem. */
+        }
+      }
+      const status = record.stopPending
+        ? "stopping"
+        : (record.snapshot?.status ?? record.state).replaceAll("_", " ");
+      if (request.action === "answer") {
+        const decision = record.snapshot?.decisions?.find((item) => item.id === request.questionId);
+        // An older record does not say which kind a question is; treat it as a permission.
+        if (decision && decision.kind !== "question")
+          throw new Error("Permission requests are answered by the person on the Workflows page.");
+        if (!decision && !ended(record)) throw new Error("This question is no longer open.");
+      }
+      const allowed = workflowActions(record);
+      if (!allowed.includes(request.action))
+        throw new Error(`Can't ${request.action}: the Workflow is ${status}.`);
+      if (!record.snapshot) throw new Error("Recover the workflow start first");
+      await this.target(record);
+      const engine = await this.loadedEngine();
+      const runId = record.snapshot.runId;
+      if (request.action === "stop" && !record.stopPending) {
+        record.stopPending = true;
+        await this.save();
+      }
+      let next: unknown;
+      switch (request.action) {
+        case "pause":
+          if (request.at === "turnEnd") {
+            // The pause lands when the running turn ends; the queue does not wait for it.
+            void engine.pause(runId, { at: "turnEnd", actor }).catch(() => {});
+            next = engine.status(runId);
+          } else next = await engine.pause(runId, { at: "now", actor });
+          break;
+        case "resume":
+          next = engine.resume(runId, actor);
+          break;
+        case "stop":
+          next = await engine.cancel(runId, actor);
+          break;
+        case "steer":
+          next = engine.message(runId, request.message, request.task, actor);
+          break;
+        case "answer":
+          next = engine.answer(runId, request.questionId, request.answer, actor);
+          break;
+      }
+      this.snapshot(record, next);
+      if (
+        request.action === "stop" &&
+        ["cancelled", "completed", "failed"].includes(record.snapshot.status)
+      )
+        delete record.stopPending;
+      await this.save();
+      this.notifyWorkflowObservers(record.id, record.snapshot);
+      return structuredClone(record);
+    });
+  }
+
   async request(value: unknown): Promise<unknown> {
     const request = parseWorkflowRequest(value);
     if (this.closed) throw new Error("Workflows is closing");
@@ -851,6 +1397,7 @@ export class DesktopWorkflows {
       const draft = this.drafts.get(request.formId);
       draft?.abort.abort();
       this.forms.delete(request.formId);
+      this.pinnedForms.delete(request.formId);
       for (const [key, choice] of this.choices)
         if (choice.formId === request.formId) this.choices.delete(key);
       for (const [key, approval] of this.approvals)
@@ -886,8 +1433,14 @@ export class DesktopWorkflows {
       await this.load();
       await this.syncActiveFromEngine();
       const { providers, defaultProvider } = this.providers.list();
+      // A damaged drafts file must not hide the Workflows that ran.
+      const drafts = await this.draftStore
+        .load()
+        .then(() => this.draftStore.list())
+        .catch(() => []);
       const response: WorkflowList = {
         entries: structuredClone(this.entries),
+        drafts,
         providers,
         defaultProvider,
       };
@@ -917,16 +1470,26 @@ export class DesktopWorkflows {
     )
       return this.templateAction(request, generation);
     if (request.action === "pickRepository") {
+      if (this.pinnedForms.has(request.formId))
+        throw new Error("This workflow runs in its spec's project");
       const selected = await this.pick();
       if (generation !== this.generation) throw new Error("Workflow view changed");
       if (!selected) return null;
-      const path = await realpath(selected);
-      const repo = await this.deps.git.repoInfo(path);
-      if (repo.topLevel !== path) throw new Error("Choose the repository root");
-      await this.deps.git.resolveCommit(path, "HEAD");
-      const identity = await workflowDirectoryIdentity(path);
-      const gitIdentity = await workflowDirectoryIdentity(repo.commonDir);
-      return this.offer(request.formId, path, identity, gitIdentity);
+      return this.offerFolder(request.formId, selected, "Choose the repository root");
+    }
+    if (request.action === "projectRepository") {
+      const { action: _action, formId, ...project } = request;
+      if (!this.projectFolder) throw new Error("Projects are unavailable");
+      const folder = this.projectFolder(project);
+      // Pin before the checks so a failed offer still refuses the chooser for this form.
+      this.pinnedForms.add(formId);
+      const choice = await this.offerFolder(
+        formId,
+        folder,
+        "The project folder is not the root of a Git repository",
+      );
+      if (generation !== this.generation) throw new Error("Workflow view changed");
+      return choice;
     }
     if (request.action === "review") {
       this.form(request.formId, request.revision);
@@ -934,21 +1497,7 @@ export class DesktopWorkflows {
         throw new Error("Workflow definition exceeds its limit");
       const choice = this.choice(request.draft.repositoryToken, request.formId);
       await this.identity(choice);
-      const providerId = request.draft.provider ?? this.providers.list().defaultProvider;
-      if (!providerId) throw new Error("Connect a verified provider first");
-      this.providers.resolve(providerId, choice.path);
-      // Keep only the role settings that apply to this plan, and check every provider they name.
-      const {
-        agents: _agents,
-        coordinator: _coordinator,
-        maxParallel: _limit,
-        ...rest
-      } = request.draft;
-      const staged = isStagedWorkflow(request.draft.tasks);
-      const roles = workflowRoleSettings(staged, providerId, request.draft);
-      for (const role of workflowRoleProviders(workflowRolePlan(staged, providerId, roles)))
-        this.providers.resolve(role, choice.path);
-      const normalizedDraft: WorkflowDraft = { ...rest, provider: providerId, ...roles };
+      const normalizedDraft: WorkflowDraft = this.prepareDefinition(request.draft, choice.path);
       if (normalizedDraft.template) {
         // Provenance is evidence: an unreadable template store only marks it unverified.
         const claimed = normalizedDraft.template;
@@ -991,6 +1540,7 @@ export class DesktopWorkflows {
         )
       )
         throw new Error("A workflow is already active or uncertain for this checkout");
+      await this.preflight(approval.choice.path);
       const id = randomUUID();
       const { repositoryToken: _token, ...definition } = approval.draft;
       const record: WorkflowRecord = {
@@ -1036,6 +1586,7 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
+      if (request.draftId) await this.removeStartedDraft(request.draftId, approval.choice.identity);
       const submitted = await this.submit(record);
       if (definition.template) {
         // Remembering where the template ran is a convenience; it never fails a started run.
@@ -1052,6 +1603,32 @@ export class DesktopWorkflows {
           .catch(() => {});
       }
       return submitted;
+    }
+    if (request.action === "draftRepository") {
+      await this.draftStore.load();
+      const draft = this.draftStore.get(request.draftId);
+      if (!draft) throw new Error("This draft was started or deleted");
+      this.pinnedForms.add(request.formId);
+      const offered = await this.offerFolder(
+        request.formId,
+        draft.repository,
+        "The draft's project folder is no longer the root of a Git repository",
+      );
+      if (generation !== this.generation) throw new Error("Workflow view changed");
+      if (this.choices.get(offered.token)?.identity !== draft.repositoryIdentity)
+        throw new Error("The draft's project folder changed");
+      return offered;
+    }
+    if (request.action === "deleteDraft") {
+      await this.draftStore.load();
+      const draft = this.draftStore.get(request.draftId);
+      if (!draft) throw new Error("This draft was started or deleted");
+      if (!this.confirmDraftDelete) throw new Error("Confirmation is unavailable");
+      const confirmed = await this.confirmDraftDelete(draft.definition.name);
+      if (generation !== this.generation || this.closed) throw new Error("Workflow view changed");
+      if (!confirmed) return false;
+      await this.draftStore.remove(request.draftId, request.revision);
+      return true;
     }
 
     const record = this.record(request.id);
@@ -1084,20 +1661,7 @@ export class DesktopWorkflows {
     await this.target(record);
     const engine = await this.loadedEngine();
     const runId = record.snapshot.runId;
-    if (request.action === "events") {
-      const page = workflowEventsSchema.parse({
-        events: await engine.events(runId, request.after),
-      });
-      let sequence = request.after;
-      for (const event of page.events) {
-        if (event.sequence <= sequence) throw new Error("Invalid workflow event ordering");
-        sequence = event.sequence;
-        const detail = JSON.stringify(event.detail);
-        if (detail.length > 32_768)
-          event.detail = { excerpt: detail.slice(0, 32_000), incomplete: true };
-      }
-      return page;
-    }
+    if (request.action === "events") return this.eventPage(runId, request.after);
     if (request.action === "diff") {
       const page = workflowDiffSchema.parse(engine.diff(runId, request.offset));
       if (
@@ -1116,7 +1680,7 @@ export class DesktopWorkflows {
     let nextSnapshot: unknown;
     switch (request.action) {
       case "pause":
-        nextSnapshot = await engine.pause(runId);
+        nextSnapshot = await engine.pause(runId, request.at ? { at: request.at } : {});
         break;
       case "resume":
         nextSnapshot = engine.resume(runId);
@@ -1164,6 +1728,7 @@ export class DesktopWorkflows {
           repository: context,
         }),
         abort.signal,
+        choice?.path,
       );
       abort.signal.throwIfAborted();
       if (choice) {

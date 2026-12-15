@@ -1,6 +1,6 @@
 import { pluginPages } from "./plugins/index.js";
 
-export type Group =
+type Group =
   | "chat"
   | "primary"
   | "apps"
@@ -20,6 +20,11 @@ export interface PageDefinition {
   paletteLabel?: string;
   commandIcon?: string;
   parent?: ParentPageId;
+  /**
+   * No command of its own: Chat has its own commands, and a retired page (Apps, Advanced,
+   * Experiments, Contributor Tools, Assistants, Workflows, Scheduled Jobs) only opens the page that
+   * took it over.
+   */
   internal?: boolean;
 }
 export const parentPageIds = [
@@ -50,6 +55,7 @@ export const pages = [
     initialOrder: 24,
     database: false,
     icon: "app-assistants",
+    internal: true,
   },
   {
     id: "custom-agents",
@@ -99,6 +105,7 @@ export const pages = [
     initialOrder: 21,
     database: false,
     icon: "app-analyze",
+    internal: true,
   },
   {
     id: "experiments",
@@ -109,6 +116,7 @@ export const pages = [
     initialOrder: 22,
     database: false,
     icon: "app-chemical",
+    internal: true,
   },
   {
     id: "home",
@@ -132,19 +140,21 @@ export const pages = [
     id: "automations",
     initialOrder: 16,
     label: "Scheduled Jobs",
-    group: "apps",
+    group: "legacy",
     order: -1,
     database: false,
     icon: "app-robotic-arm",
+    internal: true,
   },
   {
     id: "workflows",
     initialOrder: 27,
     label: "Workflows",
-    group: "apps",
+    group: "legacy",
     order: 3,
     database: false,
     icon: "app-steering-wheel",
+    internal: true,
   },
   {
     id: "system-manager",
@@ -208,6 +218,16 @@ export const pages = [
     order: 1,
     database: false,
     icon: "app-apps",
+    internal: true,
+  },
+  {
+    id: "system",
+    initialOrder: 41,
+    label: "System",
+    group: "primary",
+    order: 4,
+    database: false,
+    icon: "app-system-manager",
   },
   {
     id: "chat",
@@ -299,6 +319,7 @@ export const pages = [
     order: 1,
     database: false,
     icon: "app-under-construction",
+    internal: true,
   },
   {
     id: "files",
@@ -423,26 +444,16 @@ export const pages = [
 ] as const satisfies readonly PageDefinition[];
 
 export const settingsSections = [
-  { id: "about", label: "About", icon: "app-info", parent: "settings" },
-  { id: "appearance", label: "Appearance", icon: "app-color-palette", parent: "apps" },
-  { id: "auto-approve", label: "Auto-Approve", icon: "app-security", parent: "settings" },
-  {
-    id: "keyboard-shortcuts",
-    label: "Keyboard Shortcuts",
-    icon: "app-keyboard",
-    parent: "settings",
-  },
-  { id: "memory", label: "Memory", icon: "app-bookshelf", parent: "apps" },
-  { id: "notifications", label: "Notifications", icon: "app-notification", parent: "settings" },
-  { id: "plugins", label: "Plugins", icon: "app-plugins", parent: "settings" },
-  { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate", parent: "apps" },
-  { id: "rules", label: "Rules", icon: "app-rules", parent: "settings" },
-  { id: "table-defaults", label: "Table Defaults", icon: "app-table", parent: "settings" },
-  { id: "text", label: "Text", icon: "app-text-size", parent: "settings" },
-  { id: "updates", label: "Updates", icon: "app-cloud-computing", parent: "apps" },
-] as const satisfies readonly {
-  id: string;
-  label: string;
-  icon: string;
-  parent: "apps" | "settings";
-}[];
+  { id: "about", label: "About", icon: "app-info" },
+  { id: "appearance", label: "Appearance", icon: "app-color-palette" },
+  { id: "auto-approve", label: "Auto-Approve", icon: "app-security" },
+  { id: "keyboard-shortcuts", label: "Keyboard Shortcuts", icon: "app-keyboard" },
+  { id: "memory", label: "Memory", icon: "app-bookshelf" },
+  { id: "notifications", label: "Notifications", icon: "app-notification" },
+  { id: "plugins", label: "Plugins", icon: "app-plugins" },
+  { id: "polling-settings", label: "Auto-Refresh", icon: "app-heart-rate" },
+  { id: "rules", label: "Rules", icon: "app-rules" },
+  { id: "table-defaults", label: "Table Defaults", icon: "app-table" },
+  { id: "text", label: "Text", icon: "app-text-size" },
+  { id: "updates", label: "Updates", icon: "app-cloud-computing" },
+] as const satisfies readonly { id: string; label: string; icon: string }[];

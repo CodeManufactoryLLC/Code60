@@ -9,7 +9,7 @@ export type PermissionDecider = (
 ) => PermissionAnswer | Promise<PermissionAnswer>;
 
 /**
- * K3 is the only code that answers ACP permission requests (KB-ARCH-013 section 2.4); nothing
+ * K3 is the only code that answers ACP permission requests; nothing
  * outside `src/agents` and `src/commuter` calls `session.onPermission` except this function.
  * The answer is only ever allow or deny, so no caller can name an always-allow option
  * (`SEC-2.2.1`); the ACP client picks the matching once-only option, or answers cancelled when
@@ -61,7 +61,7 @@ export interface PermissionGateOptions {
   changed(): void;
 }
 
-/** K3: decides, holds and withdraws permission asks (KB-ARCH-013 section 2.4). */
+/** K3: decides, holds and withdraws permission asks. */
 export interface PermissionGate {
   /** Makes this gate the session's permission answerer. */
   bind(session: AgentSession): void;

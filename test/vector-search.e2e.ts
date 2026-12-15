@@ -4,12 +4,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { BUNDLED_EMBEDDING_MODEL } from "../src/application/embedding-model-info.js";
-import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
+import { openSystem, pickerLabel } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
 
-test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
+test("browser: System → Codebase Index lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
   browser,
 }) => {
   test.skip(
@@ -40,16 +40,22 @@ test("browser: Knowledge → Codebase Index lists indexed repos, sizes, expandab
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    // Open Knowledge -> Codebase Index without needing a database.
-    await expandNavigation(local.page, "Knowledge");
-    const knowledgeNav = local.page.getByRole("tablist", { name: "Knowledge", exact: true });
-    await expect(knowledgeNav.getByRole("tab")).toHaveText([
+    // Open System, Codebase Index without needing a database.
+    await openSystem(local.page);
+    const systemPage = local.page.locator("#panel-system");
+    await expect(systemPage.locator(".navigation-destination")).toHaveText([
       "Codebase Index",
+      "Data Viewer",
+      "Debugger",
+      "Health Check",
+      "Maintenance",
       "Memory",
       "OpenSpec",
+      "Services",
       "Specs",
+      "Usage",
     ]);
-    await local.page.locator("#tab-vector-search").click();
+    await systemPage.getByRole("button", { name: "Open Codebase Index", exact: true }).click();
 
     const section = local.page.locator("section.vector-search-page");
     await expect(section).toBeVisible();

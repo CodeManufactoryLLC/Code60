@@ -38,10 +38,10 @@ it("has no Help section", () => {
 });
 
 it("explains the empty, loading, unavailable and error states", () => {
-  expect(view({ kind: "ready", ports: [] })).toContain("No web servers are listening");
+  expect(view({ kind: "ready", ports: [] })).toContain("No ports listening");
   expect(view({ kind: "loading" })).toContain("Loading");
   const unavailable = view({ kind: "unavailable" });
-  expect(unavailable).toContain("Not available");
+  expect(unavailable).toContain("Unavailable");
   expect(unavailable).not.toContain("Refresh");
   const failed = view({ kind: "error", message: "Could not read container ports. Retry." });
   expect(failed).toContain('role="alert"');

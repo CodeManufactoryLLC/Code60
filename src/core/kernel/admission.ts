@@ -1,5 +1,5 @@
 /**
- * K6: admission (KB-ARCH-013 section 2.2). At most `limit` admitted entries run at the same
+ * K6: admission. At most `limit` admitted entries run at the same
  * time; the others wait in the order they were added.
  */
 interface AdmissionEntry {

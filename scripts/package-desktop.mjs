@@ -1,5 +1,5 @@
-// Builds the unsigned desktop package for the operating system and architecture this runs on
-// (KB-ARCH-011). It never cross-builds, signs with a real identity, or publishes.
+// Builds the unsigned desktop package for the operating system and architecture this runs on.
+// It never cross-builds, signs with a real identity, or publishes.
 //
 // Layout inside the package's resources directory:
 //   app.asar   the bundled shell (one file) and its manifest
@@ -64,7 +64,7 @@ export function nodeArchive(target) {
 }
 
 /**
- * Hardening applied to every package (KB-ARCH-008 section 2.6). The Node.js command-line inspect
+ * Hardening applied to every package. The Node.js command-line inspect
  * fuse stays off, so a packaged app cannot be driven through a debugger port.
  */
 export const ELECTRON_FUSES = Object.freeze({

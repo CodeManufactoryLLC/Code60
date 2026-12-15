@@ -23,7 +23,7 @@ import {
 import { liveOptions, openLive, runPool, selectCases } from "./eval-live.mjs";
 import { sumUsage, usageLine } from "./eval-support.mjs";
 
-// Opt-in live measurement (phase 6 of ad-hoc-plans/code-mode-plan.md): does one provider do the
+// Opt-in live measurement: does one provider do the
 // same connector tasks as well, and for as few tokens, with Code Mode as with direct connectors?
 // Each task runs in two arms that differ only in how the connectors reach the model. The tasks
 // come in two sets: `smoke`, the four requests of the Code Mode eval, and `scenarios`, tasks of

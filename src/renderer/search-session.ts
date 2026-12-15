@@ -56,9 +56,8 @@ export interface SearchSessionPorts {
   openSettings?: ((section: SettingsSectionId) => void) | undefined;
 }
 
-export const noProviderOverview = "Connect a provider on the Providers page to get an overview.";
-export const archivedNotice =
-  "This conversation is archived. Its saved text is shown here, read-only.";
+export const noProviderOverview = "No provider connected.";
+export const archivedNotice = "Archived (read-only)";
 export const initialSearchState: SearchState = {
   view: { scope: "all", sort: "relevance" },
   submitted: null,

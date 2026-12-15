@@ -3,10 +3,9 @@
 .app
   :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(
     .icon-button,
-    .plan-task input,
-    .carbon-scheduled-jobs *
+    .plan-task input
   ),
-.app [aria-disabled="true"]:not(.icon-button, .plan-task input, .carbon-scheduled-jobs *) {
+.app [aria-disabled="true"]:not(.icon-button, .plan-task input) {
   background-color: var(--disabled-fill);
   background-image: none;
   color: var(--muted);

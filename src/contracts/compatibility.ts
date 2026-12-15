@@ -18,6 +18,12 @@ export const ACP_PROTOCOL_VERSIONS: readonly number[] = [1];
 /** GitHub REST API version the GitHub integration requests in `X-GitHub-Api-Version`. */
 export const GITHUB_REST_API_VERSION = "2022-11-28";
 
+/** Exact releases of the bundled MCP servers, run with `npx`. `mcp.default.json` repeats them. */
+export const BUNDLED_MCP_PACKAGES = {
+  playwright: "@playwright/mcp@0.0.84",
+  context7: "@upstash/context7-mcp@4.5.1",
+} as const;
+
 /** Exact ACP adapter releases launched by the standard Claude and Codex commands. */
 export const ACP_ADAPTER_PINS = {
   claude: { package: "@agentclientprotocol/claude-agent-acp", version: "0.110.1" },
@@ -58,7 +64,7 @@ export function migrateLegacyAdapterCommand(
 export const OPENSPEC_TESTED_VERSION = "1.14.2";
 
 /**
- * Where Code Mode stands for one provider (`KB-ARCH-018`).
+ * Where Code Mode stands for one provider.
  * - `on`: the provider passed the Code Mode smoke run (`npm run test:code-mode:live -- --provider
  *   <id>`), so its chats and workers receive the script server in place of their connectors.
  * - `own`: the harness already puts every server behind a Code Mode of its own, so it keeps

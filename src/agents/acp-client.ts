@@ -1,5 +1,6 @@
 import {
   type AgentApp,
+  type ContentBlock,
   client,
   type McpServer,
   methods,
@@ -11,13 +12,18 @@ import {
 } from "@agentclientprotocol/sdk";
 import {
   ACP_PROTOCOL_VERSIONS,
+  AGENT_NOTICE_LIMITS,
   CODE_MODE_EXECUTE_TOOL,
   CODE_MODE_LIMITS,
+  type CompactionStatus,
   codeModeScriptKey,
+  compactionStatusSchema,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
   type ModeChange,
+  type NoticeSeverity,
+  noticeSeveritySchema,
   type SessionState,
   signInRequiredMessage,
   supportsModeChange,
@@ -39,6 +45,8 @@ import {
 import { SessionUsageCollector } from "./usage-collector.js";
 
 const AUTH_REQUIRED = -32000;
+/** JSON-RPC "resource not found"; on restore it means the agent no longer has the session. */
+const RESOURCE_NOT_FOUND = -32002;
 /** Still unstable in ACP, so the stable SDK entry point types neither the method nor its capability. */
 const AUTH_STATUS = "auth/status";
 
@@ -49,6 +57,8 @@ function advertisesAuthStatus(capabilities: unknown): boolean {
 
 export interface AcpSession {
   readonly restoreSupported: boolean;
+  /** Whether the agent advertises ACP `sessionCapabilities.close`. */
+  readonly closeSupported: boolean;
   readonly sessionId: string;
   readonly sessionState: SessionState;
   setMode(change: ModeChange): Promise<void>;
@@ -56,6 +66,12 @@ export interface AcpSession {
   prompt(text: string): Promise<StopReason>;
   cancel(): Promise<void>;
   close(): void;
+  /**
+   * Best-effort ACP `session/close`, bounded by `timeoutMs`. Skipped when the agent does not
+   * advertise close, a turn or mode change is running, `timeoutMs <= 0`, or the transport has
+   * ended. Never throws.
+   */
+  shutdown(timeoutMs: number): Promise<void>;
   onUpdate(listener: (update: AgentUpdate) => void): () => void;
   onPermission(handler: PermissionHandler): void;
 }
@@ -203,6 +219,58 @@ function scriptCallMark(call: KnownToolCall): { codeMode?: { key?: string } } {
   return { codeMode: call.script === undefined ? {} : { key: codeModeScriptKey(call.script) } };
 }
 
+/** What is known of one context compaction, merged from its patches and summary chunks. */
+export interface KnownCompaction {
+  status: CompactionStatus;
+  summary: string;
+  error?: string | undefined;
+}
+
+/** Keeps at most `limit` characters, without leaving half of a surrogate pair at the end. */
+function clip(text: string, limit: number): string {
+  return text.length <= limit ? text : text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/** The plain text of content blocks; other kinds of content are not shown. */
+function plainText(blocks: readonly ContentBlock[]): string {
+  return blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
+}
+
+function compactionUpdate(compactionId: string, known: KnownCompaction): AgentUpdate {
+  return {
+    type: "compaction",
+    compactionId,
+    status: known.status,
+    ...(known.summary.trim() ? { summary: known.summary } : {}),
+    ...(known.error?.trim() ? { error: known.error } : {}),
+  };
+}
+
+/**
+ * Translates a notice. Its text is untrusted agent output: it is kept apart from the agent's
+ * messages, clipped, and only ever shown as text.
+ */
+function mapNotice(update: {
+  severity?: unknown;
+  title?: unknown;
+  description?: unknown;
+}): AgentUpdate | undefined {
+  const title = typeof update.title === "string" ? update.title.trim() : "";
+  if (!title) return undefined;
+  const parsed = noticeSeveritySchema.safeParse(update.severity);
+  const severity: NoticeSeverity = parsed.success ? parsed.data : "info";
+  const description =
+    typeof update.description === "string" && update.description.trim()
+      ? clip(update.description, AGENT_NOTICE_LIMITS.description)
+      : undefined;
+  return {
+    type: "notice",
+    severity,
+    title: clip(title, AGENT_NOTICE_LIMITS.title),
+    ...(description === undefined ? {} : { description }),
+  };
+}
+
 /** Upper bound on one raw update's stored JSON text, in UTF-8 bytes. */
 export const RAW_UPDATE_LIMIT = 256 * 1024;
 
@@ -226,8 +294,48 @@ export function rawUpdate(update: SessionUpdate): RawAcpUpdate {
 export function mapUpdate(
   update: SessionUpdate,
   toolCalls: Map<string, KnownToolCall>,
+  compactions: Map<string, KnownCompaction> = new Map(),
 ): AgentUpdate | undefined {
   switch (update.sessionUpdate) {
+    case "notice":
+      return mapNotice(update);
+    case "compaction_update": {
+      // `summary` and `error` are patches: omitted keeps the stored value, null clears it.
+      const known = compactions.get(update.compactionId) ?? {
+        status: "in_progress",
+        summary: "",
+      };
+      const status = compactionStatusSchema.safeParse(update.status);
+      const next: KnownCompaction = {
+        ...known,
+        status: status.success ? status.data : "in_progress",
+      };
+      if (update.summary !== undefined)
+        next.summary = clip(plainText(update.summary ?? []), AGENT_NOTICE_LIMITS.summary);
+      if (update.error !== undefined) {
+        if (typeof update.error === "string" && update.error.trim())
+          next.error = clip(update.error, AGENT_NOTICE_LIMITS.description);
+        else delete next.error;
+      }
+      compactions.set(update.compactionId, next);
+      return compactionUpdate(update.compactionId, next);
+    }
+    case "compaction_summary_chunk": {
+      const text = plainText([update.content]);
+      const known = compactions.get(update.compactionId);
+      if (known) {
+        // The summary is shown with the compaction's next status, not once per chunk.
+        known.summary = clip(known.summary + text, AGENT_NOTICE_LIMITS.summary);
+        return undefined;
+      }
+      // A first-seen ID starts an in-progress compaction.
+      const created: KnownCompaction = {
+        status: "in_progress",
+        summary: clip(text, AGENT_NOTICE_LIMITS.summary),
+      };
+      compactions.set(update.compactionId, created);
+      return compactionUpdate(update.compactionId, created);
+    }
     case "agent_message_chunk":
     case "agent_thought_chunk": {
       if (update.content.type !== "text") return undefined;
@@ -337,6 +445,7 @@ async function connectSession(
 ): Promise<AcpSession> {
   const listeners = new Set<(update: AgentUpdate) => void>();
   const toolCalls = new Map<string, KnownToolCall>();
+  const compactions = new Map<string, KnownCompaction>();
   const pendingPermissions = new Set<AbortController>();
   let permissionHandler: PermissionHandler | undefined;
   let sessionId: string | undefined;
@@ -409,7 +518,7 @@ async function connectSession(
       if (params.sessionId !== sessionId) return;
       trackState(params.update);
       // Tool-call state must track replayed history even when the replay itself is suppressed.
-      const update = mapUpdate(params.update, toolCalls);
+      const update = mapUpdate(params.update, toolCalls, compactions);
       if (suppressUpdates) {
         if (params.update.sessionUpdate === "usage_update") {
           usageCollector?.observeUpdate(params.update, 0);
@@ -543,7 +652,10 @@ async function connectSession(
     );
   });
   // Callers only see this through races below; keep it from surfacing as unhandled.
-  terminated.catch(() => {});
+  let transportEnded = false;
+  terminated.catch(() => {
+    transportEnded = true;
+  });
 
   const call = async <T>(promise: Promise<T>): Promise<T> => {
     try {
@@ -569,6 +681,15 @@ async function connectSession(
   };
 
   let restoreSupported = false;
+  let closeSupported = false;
+  // Only the fixed error code is read; the provider's message can hold private paths.
+  const restoreGone = (error: unknown): never => {
+    if (error instanceof RequestError && error.code === RESOURCE_NOT_FOUND)
+      throw new AcpRestoreUnavailableError(
+        `agent '${options.agentName}' no longer has this session`,
+      );
+    throw error;
+  };
   try {
     const init = await call(
       request(methods.agent.initialize, {
@@ -576,6 +697,9 @@ async function connectSession(
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
+          // Notices and compactions arrive as their own updates, so an agent never has to write
+          // them into its reply text.
+          session: { notices: {}, compaction: {} },
           ...(options.agentName === "droid" ? { elicitation: { url: {} } } : {}),
         },
         ...(options.clientVersion === undefined
@@ -590,6 +714,8 @@ async function connectSession(
       );
     }
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
+    // `{}` advertises support; null or omitted does not.
+    closeSupported = init.agentCapabilities?.sessionCapabilities?.close != null;
     for (const server of options.mcpServers ?? []) {
       if (
         (server.type === "http" || server.type === "sse") &&
@@ -638,7 +764,7 @@ async function connectSession(
             sessionId: restoreId,
             cwd: options.cwd,
             mcpServers: acpMcpServers(options.mcpServers),
-          }),
+          }).catch(restoreGone),
         );
         state.setup(response);
       } else {
@@ -651,7 +777,7 @@ async function connectSession(
               sessionId: restoreId,
               cwd: options.cwd,
               mcpServers: acpMcpServers(options.mcpServers),
-            }),
+            }).catch(restoreGone),
           );
           state.setup(response);
         } finally {
@@ -668,6 +794,7 @@ async function connectSession(
   return {
     sessionId: id,
     restoreSupported,
+    closeSupported,
     get sessionState() {
       return state.state;
     },
@@ -781,6 +908,30 @@ async function connectSession(
     close() {
       modeRequest?.abort();
       connection.close();
+    },
+    async shutdown(timeoutMs) {
+      if (!closeSupported || busy || modeRequest || !(timeoutMs > 0) || transportEnded) return;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve();
+        }, timeoutMs);
+      });
+      try {
+        const closing = request(
+          methods.agent.session.close,
+          { sessionId: id },
+          { cancellationSignal: controller.signal, stopWaitingOnCancel: true },
+        );
+        closing.catch(() => {});
+        await Promise.race([closing, timeout, terminated]);
+      } catch {
+        // Close is best effort; the caller stops the process regardless.
+      } finally {
+        clearTimeout(timer);
+      }
     },
     onUpdate(listener) {
       listeners.add(listener);

@@ -238,12 +238,6 @@
   rotate: 0deg;
 }
 
-.sidebar-card-toggle:active .sidebar-card-chevron,
-.chat-sidebar-action:active:not(:disabled) .sidebar-card-action {
-  translate: 1px 1px;
-  box-shadow: 1px 1px 0 #000000;
-}
-
 .sidebar .sidebar-home-pages {
   --nav-indent: 0px;
 }
@@ -485,13 +479,6 @@
 
 .actions-menu .chat-menu-label {
   grid-column: 1 / -1;
-}
-
-.contributor-tools {
-  display: flex;
-  flex-direction: column;
-  gap: var(--page-header-gap);
-  padding: 0 16px 20px;
 }
 
 .sidebar-settings-heading {

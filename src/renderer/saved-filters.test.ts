@@ -84,11 +84,11 @@ describe("named filters", () => {
     expect(parseFilterLibrary(raw).library.definitions).toEqual([{ ...filter, version: 9 }]);
   });
   it("keeps corrupt data out of evaluation and rejects ambiguous duplicate IDs", () => {
-    expect(parseFilterLibrary("{").error).toContain("kept");
+    expect(parseFilterLibrary("{").error).toBe("Saved filters could not be read.");
     expect(
       parseFilterLibrary(JSON.stringify({ version: 1, active: "a", definitions: [filter, filter] }))
         .error,
-    ).toContain("kept");
+    ).toBe("Saved filters could not be read.");
     expect(filterProblem({ ...filter, conditions: [] }, fields)).toContain("at least one");
   });
 });

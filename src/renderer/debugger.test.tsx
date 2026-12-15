@@ -5,7 +5,6 @@ import {
   DebuggerView,
   type DebuggerViewProps,
   debugEscalateAvailability,
-  debugMetricTiles,
   describeDebugAttempt,
   describeDebugSymptom,
   formatDebugMinutes,
@@ -113,7 +112,7 @@ const relayCase: DebugCase = {
     },
   ],
 };
-const allOn = { runs: true, sidecars: true, disk: true, worktrees: true };
+const allOn = { runs: true, sidecars: true, disk: true, worktrees: true, retries: true };
 
 const noop = () => {};
 const view = (overrides: Partial<DebuggerViewProps> = {}) =>
@@ -146,26 +145,6 @@ describe("Debugger formatting", () => {
     expect(formatDebugMinutes(125)).toBe("2 h 5 min");
     expect(formatDebugMinutes(1440)).toBe("1 d");
     expect(formatDebugMinutes(1440 * 3 + 240)).toBe("3 d 4 h");
-  });
-
-  it("lists the measures in reading order with their windows", () => {
-    expect(
-      debugMetricTiles(snapshot.metrics).map(({ label, value }) => `${label}=${value}`),
-    ).toEqual([
-      "Open problems=1",
-      "Waiting on you=1",
-      "Fixed automatically, last 7 days=1",
-      "Fixed by Relay, last 7 days=0",
-      "Cleared on recheck, last 7 days=0",
-      "Closed by a person, last 7 days=0",
-      "Fixed without you=100%",
-      "Median time to resolve=2 h 5 min",
-    ]);
-    expect(
-      debugMetricTiles({ ...snapshot.metrics, autonomousRate: null }).find(
-        (tile) => tile.id === "rate",
-      )?.value,
-    ).toBe("None yet");
   });
 
   it("describes repair attempts by who started them and how they ended", () => {
@@ -244,10 +223,9 @@ describe("DebuggerView", () => {
     expect(html.indexOf("Providers signed in: Claude")).toBeLessThan(
       html.indexOf("Relay reconnected"),
     );
-    expect(html).toContain("All (2)");
     expect(html).toContain("Waiting on you (1)");
-    expect(html).toContain("In progress (0)");
-    expect(html).toContain("Resolved (1)");
+    expect(html).not.toContain("All (");
+    expect(html).not.toContain("Resolved (");
     // 1. Detected.
     expect(html).toContain("Agent provider. Detected by Health Check, ");
     // 2. Escalated to.
@@ -295,35 +273,28 @@ describe("DebuggerView", () => {
     expect(html).toContain("Handed to Relay (brief 2 of 2).");
     expect(html).toContain("2 of 2 Relay briefs used, 0 left");
     expect(html).toContain("Hand unrepaired problems to Relay");
-    expect(html).toContain("Relay is ready.");
-
-    const busy = view({
-      snapshot: { ...snapshot, open: [asked], autonomy: allOn, relayReady: false },
-    });
-    expect(busy).toContain("Relay is busy, stopped or not connected right now.");
+    expect(html).not.toContain("Relay is ready.");
   });
 
   it("expands the case a Debug action focused, with its fix, runbook and timeline", () => {
     const html = view({ focusCaseId: openCase.id });
     expect(html).toContain("debugger-focus-row");
     expect(html).toContain("Sign in to Claude again from Providers.");
-    expect(html).toContain(
-      "MCP Connection, Authentication, and Troubleshooting Recovery (KB-OPS-006)",
-    );
+    expect(html).toContain("Runbook: MCP Connection, Authentication, and Troubleshooting Recovery");
+    expect(html).not.toContain("KB-OPS-006");
     expect(html).toContain('aria-label="What happened"');
     expect(html).toContain("Detected by Health Check.");
     expect(html).toContain("Health Check: Action needed. Sign-in expired.");
   });
 
-  it("explains automatic cases instead of asking a person to act", () => {
+  it("asks a person to do nothing for automatic cases", () => {
     const automatic = { ...openCase, remedy: "automatic" as const, trigger: "person" as const };
     const html = view({
       snapshot: { ...snapshot, open: [automatic], history: [] },
       focusCaseId: automatic.id,
     });
-    expect(html).toContain("Code60 repairs this automatically during Maintenance.");
+    expect(html).not.toContain("Code60 repairs this automatically during Maintenance.");
     expect(html).toContain("Detected by You, from Health Check");
-    expect(html).toContain("Resolved (0)");
   });
 
   it("shows repair budgets, attempts, and why a repair cannot run", () => {
@@ -347,9 +318,8 @@ describe("DebuggerView", () => {
     expect(ready).toContain("Not yet, the last repair did not fix it");
     expect(ready).toContain("Repair attempt 2 of 3");
     expect(ready).toContain("1 of 3 repairs used this hour, 2 left");
-    expect(ready).toContain(
-      "Repair: Recover Relay and sidecars. Repair now runs it and checks again.",
-    );
+    expect(ready).toContain("Repair: Recover Relay and sidecars.");
+    expect(ready).not.toContain("Repair now runs it");
     expect(ready).toContain(
       "Repair started by Code60: Did not fix it. Recover Relay and sidecars: the problem is still there.",
     );
@@ -360,7 +330,7 @@ describe("DebuggerView", () => {
       snapshot: { ...snapshot, open: [tried], autonomy: { ...allOn, sidecars: false } },
       focusCaseId: tried.id,
     });
-    expect(off).toContain("Turn on Restart sidecars to let Code60 repair this.");
+    expect(off).toContain("Turn on Restart stuck helpers to let Code60 repair this.");
     expect(off).toContain("Repairs switched off, 1 repair tried");
 
     const running = view({
@@ -368,14 +338,11 @@ describe("DebuggerView", () => {
     });
     expect(running).toContain("Code60 is running a repair now");
     expect(running).toContain("Repair running now");
-    expect(running).toContain("In progress (1)");
   });
 
   it("shows empty, loading, failure and storage states", () => {
     const quiet = { ...snapshot, open: [], history: [], storageWarning: "Disk is read-only." };
-    expect(view({ snapshot: quiet })).toContain(
-      "Nothing needs attention. Diagnose everything checks again now.",
-    );
+    expect(view({ snapshot: quiet })).toContain("No problems.");
     expect(view({ snapshot: quiet })).not.toContain("Show problems");
     expect(view({ snapshot: quiet })).toContain("Could not save Debugger cases.");
     expect(view({ snapshot: null, loading: true })).toContain("Loading problems…");

@@ -1,106 +1,84 @@
 import { describe, expect, it, vi } from "vitest";
 import { pageCommandId } from "./command-registry.js";
 import {
-  groups,
   pageAvailable,
   pageCommands,
   pageDefinitions,
-  pageGroup,
   pageHidden,
   pages,
-  pagesInGroup,
   renderedPages,
   resolvePage,
   settingsIcons,
-  settingsParents,
-  settingsSectionIds,
   showPlugins,
+  startPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
+const retired = ["assistants", "apps", "advanced", "experiments", "contributor-tools"] as const;
+const tables = staticChildren("tables", null).map(({ id }) => id as keyof typeof pageDefinitions);
+
 describe("navigation registry", () => {
-  it("uses the supplied artwork for Memory, Providers and Experiments", () => {
+  it("uses the supplied artwork for Memory, Providers and the experiments", () => {
     expect(settingsIcons.memory).toBe("app-bookshelf");
     expect(pageDefinitions.providers.icon).toBe("app-helmet");
-    expect(groups.experiments.icon).toBe("app-chemical");
     expect(pageDefinitions["episodic-memory"].icon).toBe("brain");
     expect(pageDefinitions.rag.icon).toBe("flask");
   });
-  it("uses the supplied artwork for Search, tables, Table defaults and Contributor Tools", () => {
+  it("uses the supplied artwork for Search, tables and Table defaults", () => {
     expect(pageDefinitions.search.icon).toBe("app-search");
-    for (const id of pagesInGroup("tables")) expect(pageDefinitions[id].icon).toBe("app-table");
+    expect(tables.length).toBeGreaterThan(0);
+    for (const id of tables) expect(pageDefinitions[id].icon).toBe("app-table");
     expect(settingsIcons["table-defaults"]).toBe("app-table");
-    expect(pageDefinitions["contributor-tools"].icon).toBe("app-under-construction");
   });
-  it("alphabetizes Settings destinations, including the Advanced group", () => {
-    expect(staticChildren("settings", "/db").map(({ target }) => target.id)).toEqual([
-      "about",
-      "advanced",
-      "auto-approve",
-      "keyboard-shortcuts",
-      "notifications",
-      "plugins",
-      "rules",
-      "table-defaults",
-      "text",
-    ]);
+  it("lists no retired page under a parent page, and no Settings section at all", () => {
+    expect(staticChildren("settings", "/db")).toEqual([]);
+    const listed = (["apps", "settings", "advanced", "experiments", "assistants"] as const).flatMap(
+      (parent) => staticChildren(parent, "/db").map(({ id }) => id),
+    );
+    // Clone Code60, Remote Access and the experiments keep their pages under the retired hubs.
+    expect(listed).toContain("episodic-memory");
+    for (const id of retired) expect(listed).not.toContain(id);
   });
   it("defines every static destination once and routes aliases to rendered pages", () => {
     expect(new Set(pages.map((page) => page.id)).size).toBe(pages.length);
     expect(renderedPages.map((page) => page.id)).toEqual(
-      pages.filter((page) => page.id !== "files").map((page) => page.id),
+      pages
+        .filter(
+          (page) =>
+            !["files", "custom-agents", "workflows", "automations", ...retired].includes(page.id),
+        )
+        .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
-    for (const section of settingsSectionIds)
-      expect(pageGroup(section)).toBe(settingsParents[section]);
-    expect(pageGroup("episodic-memory")).toBe("advanced");
-    expect(pageGroup("rag")).toBe("advanced");
-    expect(pagesInGroup("experiments")).toEqual(["episodic-memory", "rag"]);
+    // Custom Assistants are managed in the Chats history.
+    expect(resolvePage("custom-agents")).toBe("chat");
+    // Workflows and Scheduled Jobs are gone: the Factory and agents start workflows now.
+    expect(resolvePage("workflows")).toBe("factory");
+    expect(resolvePage("automations")).toBe("factory");
+    expect(resolvePage("specs")).toBe("specs");
+    // The retired hubs open Settings, and Assistants opens Chats, at its assistants.
+    expect(retired.map(resolvePage)).toEqual([
+      "chat",
+      "settings",
+      "settings",
+      "settings",
+      "settings",
+    ]);
   });
-  it("keeps tables alphabetical and primary navigation in its documented order", () => {
-    const labels = pagesInGroup("tables").map((id) => pageDefinitions[id].label);
+  it("keeps tables alphabetical and the pages' documented labels", () => {
+    const labels = tables.map((id) => pageDefinitions[id].label);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
-    expect(pagesInGroup("apps")).toEqual([
-      "automations",
-      "commands",
-      "prompts",
-      "system-manager",
-      "health-check",
-      "heartbeat",
-      "debugger",
-      "workflows",
-      "usage",
-      "mcp-servers",
-      "vector-search",
-      "github",
-      "openspec",
-      "specs",
-      "factory",
-    ]);
-    expect(pagesInGroup("primary")).toEqual([
-      "home",
-      "inbox",
-      "assistants",
-      "custom-agents",
-      "providers",
-      "apps",
-      "search",
-      "projects",
-    ]);
-    expect(pageGroup("automations")).toBe("apps");
     expect(pageDefinitions.automations.label).toBe("Scheduled Jobs");
-    expect(pageGroup("system-manager")).toBe("apps");
     expect(pageDefinitions["system-manager"].label).toBe("Services");
-    expect(pageGroup("health-check")).toBe("apps");
     expect(pageDefinitions["health-check"].label).toBe("Health Check");
   });
   it("uses the same availability for palette and sidebar, including database-free Logs", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
       const commands = pageCommands("chat", database, navigate);
-      expect(commands.find((command) => command.id === "page.automations")?.label).toBe(
-        "Scheduled Jobs",
-      );
+      // Workflows and Scheduled Jobs are retired: no command opens them.
+      expect(commands.find((command) => command.id === "page.automations")).toBeUndefined();
+      expect(commands.find((command) => command.id === "page.workflows")).toBeUndefined();
       for (const command of commands) {
         const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
@@ -109,6 +87,9 @@ describe("navigation registry", () => {
         else expect(navigate).toHaveBeenCalledWith(id);
       }
     }
+    // The wordmark opens the Factory line once a database can show it, Home before that.
+    expect(startPage(null)).toBe("home");
+    expect(startPage("/data/projects.sqlite")).toBe("factory");
     expect(pageAvailable("logs", null)).toBe(true);
     expect(pageAvailable("automations", null)).toBe(true);
     expect(pageAvailable("system-manager", null)).toBe(true);
@@ -117,25 +98,33 @@ describe("navigation registry", () => {
     expect(pageAvailable("vector-search", null)).toBe(true);
     expect(pageAvailable("memories", null)).toBe(true);
     expect(pageAvailable("settings", null)).toBe(true);
-    expect(pageAvailable("apps", null)).toBe(true);
     expect(pageAvailable("sessions", null)).toBe(false);
   });
   it("lists palette pages conceptually first, then alphabetically, each with its sidebar icon", () => {
     const commands = pageCommands("home", null, () => {});
     const labels = commands.map((command) => command.label);
-    expect(labels.slice(0, 5)).toEqual([
-      "Home",
+    // Chat has its own commands, so Chats' row is not a page command here.
+    expect(labels.slice(0, 6)).toEqual([
       "Inbox",
+      "Factory",
       "Projects",
       "Search",
-      "Custom Assistants",
+      "System",
+      "Settings",
     ]);
-    const rest = labels.slice(5);
+    // Custom Assistants has no row, but its command still opens Chats at its assistants.
+    expect(labels).toContain("Custom Assistants");
+    // The retired pages have no commands: each only opens the page that took it over.
+    for (const id of retired)
+      expect(commands.map((command) => command.id)).not.toContain(pageCommandId(id));
+    const rest = labels.slice(6);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");
-    expect(icon("mcp-servers")).toBe("plug");
+    expect(icon("factory")).toBe("industry");
+    expect(icon("mcp-servers")).toBe("settings");
     expect(icon("debugger")).toBe("chip");
+    expect(icon("system")).toBe("chip");
     expect(icon("logs")).toBe("database");
     expect(icon("settings")).toBe("settings");
     expect(commands.filter((command) => command.icon === "document")).toEqual([]);
@@ -146,17 +135,21 @@ describe("switched-off plugins", () => {
   it("hides a switched-off plugin's page from navigation and Commands until it is switched on", () => {
     const ids = () => pageCommands("chat", "/db", () => {}).map(({ id }) => id);
     try {
-      showPlugins({ tasks: false });
-      expect(pageHidden("projects")).toBe(true);
-      expect(pageAvailable("projects", "/db")).toBe(false);
-      expect(ids()).not.toContain("page.projects");
-      showPlugins({ tasks: true });
-      expect(pageAvailable("projects", "/db")).toBe(true);
-      expect(ids()).toContain("page.projects");
-      showPlugins({ tasks: false });
+      showPlugins({ openspec: false });
+      expect(pageHidden("openspec")).toBe(true);
+      expect(pageAvailable("openspec", "/db")).toBe(false);
+      expect(ids()).not.toContain("page.openspec");
+      showPlugins({ openspec: true });
+      expect(pageAvailable("openspec", "/db")).toBe(true);
+      expect(ids()).toContain("page.openspec");
+      // Projects, Specs and Factory are part of the core: a stale "off" never hides them.
+      showPlugins({ tasks: false, specs: false, factory: false });
+      for (const id of ["projects", "specs", "factory"] as const)
+        expect(pageHidden(id)).toBe(false);
+      showPlugins({ openspec: false });
       // A snapshot without switches (an older backend) shows every plugin again.
       showPlugins(undefined);
-      expect(pageHidden("projects")).toBe(false);
+      expect(pageHidden("openspec")).toBe(false);
     } finally {
       showPlugins(undefined);
     }

@@ -15,7 +15,7 @@ export function approvalText(request: Pick<PendingPermission, "kind" | "title" |
   return request.script === undefined
     ? { heading: `Approval needed / ${request.kind}`, body: request.title }
     : {
-        heading: "Approval needed / script and every tool call it makes",
+        heading: "Approval needed / script",
         body: request.script,
       };
 }

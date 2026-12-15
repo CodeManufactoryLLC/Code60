@@ -174,20 +174,35 @@ async function run(task, trial) {
   try {
     await controller.restore();
     await controller.connect(join(directory, "evaluation.sqlite"), true);
-    await controller.open(project);
-    await until(() => controller.snapshot().chat.run?.status === "idle");
-    const id = controller.snapshot().chat.run.id;
+    // The backend keeps no selected project or chat: name the project, start its chat, and read
+    // both by ID from then on, as a window does.
+    const projectId = await controller.open(project);
+    const opened = await controller.chats.orchestrationChatAction({ type: "new", projectId });
+    if (opened?.type !== "chat-opened") throw new Error("The project chat did not start");
+    const id = opened.id;
+    const chat = () => {
+      const found = controller.snapshot().chats.find((entry) => entry.run?.id === id);
+      if (!found) throw new Error("The project chat is no longer listed");
+      return found;
+    };
+    const runs = () =>
+      // biome-ignore lint/complexity/useLiteralKeys: reads the project's detail as a subscribed window does, without starting its polling
+      controller["snapshots"]
+        .detailSource(
+          { kind: "project", projectId, databaseEpoch: controller.snapshot().databaseEpoch },
+          "full-sessions-eval",
+        )
+        .read(true).runs;
+    await until(() => chat().run?.status === "idle");
     began = Date.now();
     await controller.chats.orchestrationChatAction({ type: "send", id, text: task.prompt });
     let stable;
     await until(() => {
-      const state = controller.snapshot();
+      const state = chat();
       const quiet =
-        state.chat.run?.status === "idle" &&
-        !state.chat.updates.pending &&
-        !state.runs.some(
-          ({ view }) => view && ["queued", "running", "waiting"].includes(view.status),
-        );
+        state.run?.status === "idle" &&
+        !state.updates.pending &&
+        !runs().some(({ view }) => view && ["queued", "running", "waiting"].includes(view.status));
       if (!quiet) stable = undefined;
       else stable ??= Date.now();
       return stable && Date.now() - stable >= 1500;
@@ -195,7 +210,7 @@ async function run(task, trial) {
       timedOut = true;
     });
     const elapsedMs = Date.now() - began;
-    const state = controller.snapshot();
+    const state = { chat: chat(), runs: runs() };
     const messages = state.chat.events
       .filter(({ event }) => event.type === "message")
       .map(({ event }) => event.text)

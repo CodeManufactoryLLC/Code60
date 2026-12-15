@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, bug reports, security disclosures, and feature requests.
-updated: 2026-12-05
+updated: 2026-12-14
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-14`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -30,10 +30,10 @@ tags:
 
 Code60 includes broad keyboard, screen-reader, contrast, and motion accessibility support, though formal accessibility certification remains future work on the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 
-- **Keyboard and focus:** Code60 uses IBM Carbon Design System components and includes a **Skip to main content** link. Menus, tables, trees, dialogs, and the command palette (`Cmd+K` or `Ctrl+K`) support full keyboard navigation. Closing overlays restores focus to the trigger control.
+- **Keyboard and focus:** Code60 uses IBM Carbon Design System components and includes a **Skip to main content** link. Menus, tables, trees, dialogs, the command palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and the Ask drawer (`Cmd+K` or `Ctrl+K`) support full keyboard navigation. Closing overlays restores focus to the trigger control.
 - **Custom shortcuts:** **Settings → Keyboard Shortcuts** changes, removes, or resets any app shortcut and imports or exports them as JSON. `Mod+/` or `?` lists every shortcut, and `Mod` means `Cmd` on macOS and `Ctrl` elsewhere.
 - **Screen readers and status cues:** Controls include accessible labels, Accessible Rich Internet Applications (ARIA) states, and polite or alert status announcements. Status indicators include text labels alongside color.
-- **Themes, text, and system preferences:** **Personalize** settings offer **Light**, **Dark**, and **System** themes, a customizable accent color, adjustable interface text size, and optional signal colors. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
+- **Themes, text, and system preferences:** **Settings → Appearance** offers **Light**, **Dark**, and **System** themes, a customizable accent color, and optional signal colors. **Settings → Text** adjusts the interface text size. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
 - **Current compliance status:** Code60 makes no formal Web Content Accessibility Guidelines (WCAG) compliance claim today. Full accessibility readiness sits under the `v0.12.0` milestone in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 
 ## Architecture and Development
@@ -68,7 +68,7 @@ Search existing issues first, then open the **Bug report** form on [GitHub Issue
 
 - **Details to include:** Include the Code60 version or commit SHA, operating system, architecture, actual versus target behavior, and minimal reproduction steps.
 - **Privacy checks:** Remove credentials, private prompts, repository content, and personal data from logs and screenshots before posting. Never attach whole run directories, raw transcripts, or private MCP journals and backups.
-- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Integrations → MCP Servers**.
+- **MCP reports:** For MCP problems, review and copy the opt-in safe troubleshooting report under **Settings → MCP Servers**.
 
 ### How do I report a security vulnerability?
 

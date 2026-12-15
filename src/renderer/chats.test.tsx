@@ -190,10 +190,10 @@ describe("embedded worker chat", () => {
     expect(html.indexOf("Worker project readiness")).toBeGreaterThan(
       html.indexOf('class="chat-transcript"'),
     );
-    expect(html.indexOf("This agent works directly in your folder.")).toBeGreaterThan(
+    expect(html.indexOf("Edits files in place")).toBeGreaterThan(
       html.indexOf("Worker project readiness"),
     );
-    expect(html.indexOf("This agent works directly in your folder.")).toBeLessThan(
+    expect(html.indexOf("Edits files in place")).toBeLessThan(
       html.indexOf('class="chat-composer"'),
     );
     expect(html).not.toMatch(/class="(error|warning)-banner/);
@@ -208,7 +208,7 @@ describe("embedded worker chat", () => {
       cwd: "/work/a",
       workspaceMode: "worktree" as const,
     };
-    const note = "Exploratory worker: its changes stay in its worktree and are never merged";
+    const note = 'data-tooltip="Exploratory"';
     expect(render({ ...run("one"), relay: { ...relay, exploratory: true } })).toContain(note);
     expect(render({ ...run("one"), relay })).not.toContain(note);
   });
@@ -231,7 +231,7 @@ describe("embedded worker chat", () => {
     expect(html).toMatch(/data-tone="error"[^>]*role="alert"/);
     expect(html).toContain("Could not read history");
     expect(html).toContain(">Retry reads</button>");
-    expect(html).not.toContain("Orchestrator worker");
+    expect(html).not.toContain("chat-worker-label");
   });
   it.each([true, false])(
     "renders Markdown replies for live and historical workers (%s)",
@@ -282,7 +282,7 @@ describe("embedded worker chat", () => {
     const html = render(run("one"));
     expect(html).toContain('class="orchestration-chat-page worker-chat-page');
     expect(html).toContain('class="sr-only">fake / one</h2>');
-    expect(html).toContain("Orchestrator worker");
+    expect(html).toContain("chat-worker-label");
     expect(html).toContain('aria-label="Current provider: fake"');
     expect(html).not.toContain("Code60 auto-approval");
     expect(html).toContain('aria-label="Chat composer"');
@@ -331,7 +331,7 @@ describe("embedded worker chat", () => {
     const worker = run("one", "finished");
     worker.record.discardedAt = "2026-01-01";
     const html = render(worker);
-    expect(html).toContain("Its worktree was deleted.");
+    expect(html).toContain("Worktree deleted");
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain('aria-label="Send"');
   });

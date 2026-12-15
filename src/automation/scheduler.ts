@@ -91,6 +91,8 @@ export class Scheduler {
   private readonly active = new Map<string, Active>();
   private stopped = false;
   private failed = false;
+  /** True while the pause in force is the scheduler's own, set for low disk space. */
+  private pausedForLowDisk = false;
   private lastTick: number;
   private readonly listeners = new Set<(revision: number) => void>();
   private readonly startedAt: string;
@@ -186,6 +188,9 @@ export class Scheduler {
       startedAt: this.startedAt,
       revision: this.store.state.revision,
       pausedAll: this.store.state.pausedAll,
+      ...(this.store.state.pausedAll && this.pausedForLowDisk
+        ? { pausedFor: "low_disk" as const }
+        : {}),
       block: this.failed
         ? { reason: "persistence_failed", executionId: null, runId: null }
         : this.store.state.block,
@@ -520,8 +525,11 @@ export class Scheduler {
         entry.reason = outcome.reason;
         if (outcome.artifact) entry.artifact = outcome.artifact(entry.artifact);
         entry.endedAt = this.now().toISOString();
-        if (outcome.reason === "low_disk" || outcome.reason === "persistence_failed")
+        if (outcome.reason === "low_disk" || outcome.reason === "persistence_failed") {
+          // A pause a person already set stays theirs.
+          if (!state.pausedAll) this.pausedForLowDisk = outcome.reason === "low_disk";
           state.pausedAll = true;
+        }
         // Unknown leftover ownership blocks every later launch, regardless of outcome.
         if (!outcome.neverStarted && (await handler.inspect(entry)) !== "gone") {
           state.block = {
@@ -672,11 +680,13 @@ export class Scheduler {
           }
           return null;
         case "pauseAll":
+          this.pausedForLowDisk = false;
           state.pausedAll = true;
           if (request.cancelActive) this.abortAll("user");
           await this.save(state);
           return null;
         case "resumeAll":
+          this.pausedForLowDisk = false;
           state.pausedAll = false;
           for (const automation of state.automations)
             automation.nextRunAt =

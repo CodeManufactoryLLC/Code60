@@ -132,7 +132,8 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
     const reloadedBell = local.page.locator(".product-utilities .alert-bell-trigger");
     await expect(reloadedBell.locator(".alert-bell-badge")).toHaveText("1", { timeout: 15_000 });
 
-    // Click an alert link: marks read, closes popover, and navigates to Scheduled Jobs.
+    // Click an alert link: marks read, closes popover, and navigates to the Scheduled Jobs page,
+    // which is retired and opens the Factory.
     await reloadedBell.click();
     const reloadedPopover = local.page.getByRole("dialog", { name: "Alerts" });
     await expect(reloadedPopover).toBeVisible();
@@ -142,7 +143,7 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
 
     await expect(reloadedPopover).toHaveCount(0);
     await expect(reloadedBell.locator(".alert-bell-badge")).toHaveCount(0);
-    await expect(local.page.locator("#panel-automations")).toBeVisible();
+    await expect(local.page.locator("#panel-factory")).toBeVisible();
 
     // Mark an item unread via its three-dot menu, then use Mark all read and Clear read.
     await reloadedBell.click();

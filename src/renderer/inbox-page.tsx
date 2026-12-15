@@ -9,7 +9,6 @@ import {
   answerWithStatus,
   applyInboxEffect,
   buildInbox,
-  INBOX_SHORTCUTS,
   type InboxEffect,
   type InboxItem,
   type InboxSection,
@@ -49,7 +48,7 @@ export type InboxAlerts = Pick<
 
 export interface InboxPageProps {
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">;
-  snapshot: Pick<Snapshot, "chats" | "runs" | "openProjects"> | undefined;
+  snapshot: Pick<Snapshot, "chats" | "runs" | "knownProjects"> | undefined;
   alerts: InboxAlerts;
   active: boolean;
   onOpenAlert(alert: AlertRecord): void;
@@ -165,13 +164,6 @@ export function InboxPage({
           },
         ]}
       />
-      <p className="inbox-shortcuts">
-        {INBOX_SHORTCUTS.map((shortcut) => (
-          <span key={shortcut.keys} className="inbox-shortcut">
-            <kbd>{shortcut.keys}</kbd> {shortcut.label}
-          </span>
-        ))}
-      </p>
       {alerts.error && <ErrorNotice message={alerts.error} />}
       {answerError && <ErrorNotice title="Approval not answered" message={answerError} />}
       <div ref={listRef}>

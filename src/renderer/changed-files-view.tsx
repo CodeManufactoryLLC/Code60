@@ -1,22 +1,13 @@
 import { Accordion, AccordionItem } from "@carbon/react";
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import type { ApplicationClient, ReviewSummary } from "../bridge/index.js";
 import {
   type ChangedFileRow,
   type ChangedFilesStore,
   changedFileLabel,
-  changedFileRows,
-  changeSources,
   type FileChange,
   pathParts,
+  useChangedFileRows,
 } from "./changed-files.js";
 import { ErrorNotice } from "./error-notice.js";
 import { useReviewFile } from "./review-content.js";
@@ -40,9 +31,9 @@ function ChangedFileHeading({ row }: { row: ChangedFileRow }) {
             <span className="changed-file-removed">−{row.deletions}</span>
           </>
         )}
-        {row.uncounted > 0 && (
+        {row.uncounted > 0 && counted && (
           <span className="changed-file-uncounted" title="Line counts unavailable">
-            {counted ? "+?" : "No line counts"}
+            +?
           </span>
         )}
       </span>
@@ -72,7 +63,6 @@ export function ChangedFileList({
     <section className="changed-files" aria-label="Changed files">
       {errors.length > 0 && (
         <ErrorNotice
-          title="Some changes could not be read."
           message={[...new Set(errors)].join(" ")}
           action={{ label: "Retry", onClick: onRetry }}
         />
@@ -191,32 +181,13 @@ export function ChangedFiles({
   project: string;
   active: boolean;
 }) {
-  const sources = useMemo(() => changeSources(reviews), [reviews]);
-  const identity = sources.map((source) => source.key).join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Source keys are the identity; summaries change on every capture.
-  useEffect(() => {
-    if (active) store.sync(project, sources);
-  }, [store, project, identity, active]);
-  const state = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  const rows = useMemo(
-    () =>
-      changedFileRows(
-        sources.flatMap((source) => {
-          const entry = state.entries.get(source.key);
-          return entry && "review" in entry
-            ? [{ review: entry.review, revisionId: source.revisionId }]
-            : [];
-        }),
-      ),
-    [sources, state.entries],
-  );
-  const entries = sources.map((source) => state.entries.get(source.key));
+  const { rows, open, loading, errors } = useChangedFileRows(store, reviews, project, active);
   return (
     <ChangedFileList
       rows={rows}
-      open={state.open}
-      loading={entries.some((entry) => !entry || "pending" in entry)}
-      errors={entries.flatMap((entry) => (entry && "error" in entry ? [entry.error] : []))}
+      open={open}
+      loading={loading}
+      errors={errors}
       onToggle={(path, open) => store.toggle(path, open)}
       onRetry={() => store.retry()}
       renderChange={(change, shared) => (

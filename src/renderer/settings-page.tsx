@@ -129,7 +129,7 @@ export function SettingsPage({
                   disabled={accentColor === defaultAccentColor}
                   onClick={() => onAccentColor(defaultAccentColor)}
                 >
-                  Reset to verdigris
+                  Reset
                 </Button>
               </div>
             </div>

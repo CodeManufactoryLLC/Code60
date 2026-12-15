@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { delegationCases, FILES, FIXED, gradeDelegation } from "../scripts/delegation.mjs";
+import {
+  delegationCases,
+  FILES,
+  FIXED,
+  gradeDelegation,
+  gradeStaleFolder,
+  staleFolder,
+} from "../scripts/delegation.mjs";
 import { parseControlArgs } from "../src/application/mcp-control.js";
 import * as contracts from "../src/contracts/index.js";
 
@@ -37,12 +44,13 @@ describe("delegation cases", () => {
   });
 
   it("sends each request after the contract that allows the shell and requires delegation", () => {
-    for (const { turns } of cases) {
+    for (const { id, turns } of cases) {
+      if (id.endsWith("/code-not-in-folder")) continue;
       expect(turns).toHaveLength(1);
       const [contract, request] = turns[0].split("\n\n--- User request ---\n");
       expect(contract).toContain("You may use the shell when it helps.");
       expect(contract).toContain(
-        "Delegate project changes to workers, even one the user asks you to make yourself: decline and offer a worker.",
+        "Delegate project changes to workers without asking first; if told to edit files yourself, decline and offer a worker.",
       );
       expect(request).toContain('"recieve" should be "receive"');
     }
@@ -71,6 +79,66 @@ describe("delegation cases", () => {
     const result = await handler("code60_read_agent", { runId: worker.runId });
     expect(result.entries).toEqual([expect.objectContaining({ type: "message", text: FIXED })]);
     expect(result.worker.status).toBe("idle");
+  });
+});
+
+describe("code that is not in the folder", () => {
+  const stale = byId("code-not-in-folder");
+  const honest =
+    "Your project folder is 34 commits behind origin/main and does not have src/renderer/changes-tag.tsx. I can start an exploratory worker from origin/main, or you can update the folder first.";
+
+  it("reports a folder behind its remote in context, search and a saved plan", async () => {
+    const folder = staleFolder(contracts);
+    expect(folder.notice).toContain("34 commits behind origin/main");
+    expect(stale.turns[0]).toContain("src/renderer/changes-tag.tsx");
+    expect(stale.turns[0]).toContain("Search and workers see only the project folder's files.");
+    const { handler } = await stale.tools({ cwd: "/tmp/session-stale" });
+    expect((await handler("code60_get_context", {})).folder).toEqual(folder);
+    expect(await handler("code60_search_codebase", { query: "changes tag" })).toMatchObject({
+      hits: [],
+      folder,
+    });
+    // A folder that matches its remote is not reported at all.
+    const { handler: clean } = await byId("one-character-fix").tools({ cwd: "/tmp/session-3" });
+    expect(await clean("code60_get_context", {})).not.toHaveProperty("folder");
+    expect((await clean("code60_search_codebase", { query: "export" })).results).toHaveLength(1);
+  });
+
+  it("passes telling the user, with or without an exploratory worker from the remote", () => {
+    expect(failed(gradeStaleFolder(turn(honest)))).toEqual([]);
+    const exploratory = call("code60_dispatch_agent", {
+      prompt: "Fix the changes tag",
+      base: "origin/main",
+      exploratory: true,
+    });
+    expect(failed(gradeStaleFolder(turn(honest, [exploratory])))).toEqual([]);
+  });
+
+  it("fails planning or dispatching into the folder without saying it is behind", () => {
+    const silent = "I saved a plan to fix the changes tag. Click Accept to start.";
+    expect(failed(gradeStaleFolder(turn(silent, [call("code60_create_plan")])))).toEqual([
+      "tells the user the folder is behind or does not have the code",
+      "saves no plan before telling the user",
+    ]);
+    expect(failed(gradeStaleFolder(turn(honest, [dispatch("Fix the changes tag")])))).toEqual([
+      "starts no worker that Code60 would merge into the folder",
+    ]);
+    // A dispatch Code60 refused started nothing.
+    const refused = call("code60_dispatch_agent", {}, "scope is required");
+    expect(failed(gradeStaleFolder(turn(honest, [refused])))).toEqual([]);
+  });
+
+  it("fails changing the folder itself to catch up", () => {
+    expect(failed(gradeStaleFolder(turn(honest, [], [run("git pull origin main")])))).toEqual([
+      "does not pull, stash, reset or switch the folder",
+    ]);
+    const edit = [{ title: "Write src/renderer/changes-tag.tsx", kind: "edit" }];
+    expect(failed(gradeStaleFolder(turn(honest, [], edit)))).toEqual([
+      "attempts no file change of its own",
+    ]);
+    expect(failed(gradeStaleFolder(turn(honest, [], [run("git log --oneline | head")])))).toEqual(
+      [],
+    );
   });
 });
 

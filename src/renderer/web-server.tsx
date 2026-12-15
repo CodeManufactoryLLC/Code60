@@ -101,7 +101,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
       <section className="settings-group web-server-controls" aria-label="LAN access">
         <div className="settings-row">
           <CarbonSwitch
-            labelText={<>Enable Remote Access Beta</>}
+            labelText={<>Remote access</>}
             checked={status?.enabled ?? false}
             disabled={busy || !status?.canManage}
             onChange={(checked) => void change(checked)}
@@ -153,9 +153,7 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
             </AppButton>
           </div>
         )}
-        {status && !status.canManage && (
-          <p>Manage access from the controlling localhost browser.</p>
-        )}
+        {status && !status.canManage && <p>Managed from localhost only.</p>}
       </section>
     </main>
   );

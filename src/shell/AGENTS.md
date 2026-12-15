@@ -1,6 +1,6 @@
 # Shell
 
-The Electron desktop shell (`KB-ARCH-008`, `SEC-1.6.*`): a window, a tray and a supervisor around
+The Electron desktop shell (`SEC-1.6.*`): a window, a tray and a supervisor around
 the unchanged backend. It is the only module that may import `electron`, and it may depend only on
 `platform`.
 

@@ -8,8 +8,8 @@ type ToolCallUpdate = Extract<AgentUpdate, { type: "toolCall" }>;
 const REMEMBERED = 64;
 
 /**
- * Ties each tool call a Code Mode script makes to the `code60_execute` call that ran the script
- * (`KB-ARCH-018`). The script server knows the script but not the provider's tool call ID, and
+ * Ties each tool call a Code Mode script makes to the `code60_execute` call that ran the script.
+ * The script server knows the script but not the provider's tool call ID, and
  * the provider's update knows the ID. Both carry a key derived from the script, so a script is
  * matched to the oldest open call with its key that no other script has taken. A provider that
  * does not send the script leaves its call without a key; such a call is matched only when it is

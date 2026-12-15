@@ -36,7 +36,7 @@ export const DOMAINS = [
     id: "architecture",
     code: "ARCH",
     path: "knowledge/architecture",
-    description: "System architecture, module boundaries, and architectural decision records",
+    description: "System architecture and module boundaries",
   },
   {
     id: "subsystems",
@@ -59,7 +59,7 @@ export const DOMAINS = [
 ];
 
 const DOMAIN_BY_ID = new Map(DOMAINS.map((domain) => [domain.id, domain]));
-const ALLOWED_KINDS = new Set(["normative", "adr", "subsystem", "runbook", "reference"]);
+const ALLOWED_KINDS = new Set(["normative", "subsystem", "runbook", "reference"]);
 const ALLOWED_STATUSES = new Set(["active", "draft", "deprecated", "superseded"]);
 const ALLOWED_FRONTMATTER_KEYS = new Set([
   "id",

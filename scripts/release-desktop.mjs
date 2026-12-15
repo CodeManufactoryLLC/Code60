@@ -1,4 +1,4 @@
-// Release signing for the Windows desktop package (KB-ARCH-010, layer L3; KB-ARCH-011).
+// Release signing for the Windows desktop package (layer L3).
 //
 // Nothing is compiled here. The input is the unpacked package tree the package job built and
 // tested, with the manifest it recorded. This script checks the tree against that manifest and

@@ -454,3 +454,62 @@ it("rejects changed directory identities and malformed or relative targets", asy
     expect(b.target.cwd).toBe(join(root, "b"));
   }
 });
+it("keeps stopped workers listed until the next dispatch, then frees their entries", async () => {
+  const stopped = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);
+  await vi.waitFor(() => expect(stopped.orchestrator.runs()[0]?.status).toBe("idle"));
+  await host.stopAll();
+  await stopped.orchestrator.done;
+  // Still inspectable after Stop all.
+  expect(host.list()).toEqual([stopped]);
+  const next = { ...owner, taskId: randomUUID() };
+  const later = await host.dispatch(next, request(join(root, "b"), "two"), DEFAULT_CONFIG);
+  expect(host.list()).toEqual([later]);
+  // The request ID and the unused target were freed with the worker.
+  const again = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);
+  expect(again).not.toBe(stopped);
+  expect(again.target.id).not.toBe(stopped.target.id);
+  expect((await host.target(join(root, "b"))).id).toBe(later.target.id);
+});
+it("frees frozen baselines and folder pauses of tasks a stop ended", async () => {
+  git.repoInfo = async (cwd?: string) => ({ topLevel: cwd ?? root, commonDir: join(root, ".git") });
+  git.resolveCommit = async (_cwd, base) => (base === "HEAD" ? "a".repeat(40) : base);
+  const snapshot = vi.fn(async () => "b".repeat(40));
+  Object.assign(git, { tasks: { snapshot } });
+  const isolated = (id: string) => ({
+    ...request(join(root, "a"), id),
+    workspaceMode: "worktree" as const,
+  });
+  await host.dispatch(owner, isolated("first"), DEFAULT_CONFIG);
+  await host.stopFolder(join(root, "a"), [owner]);
+  await expect(host.dispatch(owner, isolated("paused"), DEFAULT_CONFIG)).rejects.toThrow("paused");
+  await host.stopAll();
+  await host.dispatch(owner, isolated("second"), DEFAULT_CONFIG);
+  expect(snapshot).toHaveBeenCalledTimes(2);
+});
+it("does not run out of targets across stops", async () => {
+  for (let index = 0; index < 256; index++) {
+    await mkdir(join(root, `folder-${index}`));
+    await host.target(join(root, `folder-${index}`));
+  }
+  await expect(host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG)).rejects.toThrow(
+    "target limit",
+  );
+  await host.stopAll();
+  await expect(
+    host.dispatch({ ...owner, taskId: randomUUID() }, request(join(root, "a")), DEFAULT_CONFIG),
+  ).resolves.toMatchObject({ target: { cwd: join(root, "a") } });
+});
+it("keeps a worker that a stop could not end, with its request ID and target", async () => {
+  const stuck = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);
+  await vi.waitFor(() => expect(stuck.orchestrator.runs()[0]?.status).toBe("idle"));
+  vi.spyOn(stuck.orchestrator, "shutdown").mockRejectedValueOnce(new Error("busy"));
+  await expect(host.stopAll()).rejects.toThrow("could not be stopped");
+  const later = await host.dispatch(
+    { ...owner, taskId: randomUUID() },
+    request(join(root, "b"), "two"),
+    DEFAULT_CONFIG,
+  );
+  expect(host.list()).toEqual([stuck, later]);
+  expect(await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG)).toBe(stuck);
+  expect((await host.target(join(root, "a"))).id).toBe(stuck.target.id);
+});

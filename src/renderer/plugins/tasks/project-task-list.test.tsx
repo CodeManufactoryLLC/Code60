@@ -1,21 +1,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PROJECT_TASK_COLUMNS,
   PROJECT_TASK_LIMIT,
+  PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
 } from "../../../bridge/index.js";
 import { defaultTextStyles, orderedRows, parseView } from "../../kit.js";
-import { ProjectTaskList, projectTaskRow } from "./project-task-list.js";
-import { columnTasks, tasksByStatus } from "./project-tasks-model.js";
-
-const columns = DEFAULT_PROJECT_TASK_COLUMNS;
+import { ProjectTaskList, projectTaskColumns, projectTaskRows } from "./project-task-list.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const task = (n: number, status: ProjectTask["status"], position: number): ProjectTask => ({
   id: uuid(n),
+  specId: uuid(100 + n),
   name: `Task ${n}`,
-  description: "",
   status,
   tags: n === 1 ? ["UI", "bug"] : [],
   position,
@@ -25,34 +22,47 @@ const task = (n: number, status: ProjectTask["status"], position: number): Proje
 });
 
 describe("Project task list", () => {
-  it("orders rows by column, then by position in the column, by default", () => {
-    // Saved positions may have gaps from before renumbering; the rank in the column is used.
+  it("orders rows by status, then by position in the status, by default", () => {
+    // Saved positions may have gaps from before renumbering; the rank in the status is used.
     const tasks = [
       task(1, "done", 0),
-      task(2, "backlog", 700),
+      task(2, "spec", 700),
       task(3, "ready", 0),
-      task(4, "backlog", 3),
-      task(5, "in-progress", 0),
+      task(4, "spec", 3),
+      task(5, "factory-building", 0),
+      task(6, "running", 0),
     ];
-    const grouped = tasksByStatus(tasks, columns);
-    const rows = columns.flatMap((column, index) =>
-      columnTasks(grouped, column.id).map((entry, rank) =>
-        projectTaskRow(entry, { name: column.name, index }, rank),
-      ),
-    );
+    const rows = projectTaskRows(tasks);
     const sorted = orderedRows(rows, { key: "order", desc: false }, () => true);
     expect(sorted.map((row) => row.name)).toEqual([
       "Task 4",
       "Task 2",
       "Task 3",
       "Task 5",
+      "Task 6",
       "Task 1",
     ]);
-    expect(Math.max(...rows.map((row) => row.order))).toBeLessThan(4 * (PROJECT_TASK_LIMIT + 1));
+    expect(Math.max(...rows.map((row) => row.order))).toBeLessThan(
+      PROJECT_TASK_STATUS_LIST.length * (PROJECT_TASK_LIMIT + 1),
+    );
     expect(rows.find((row) => row.id === uuid(1))).toMatchObject({
       status: "Done",
       tags: "UI, bug",
     });
+    expect(rows.find((row) => row.id === uuid(1))).not.toHaveProperty("description");
+    expect(rows.find((row) => row.id === uuid(2))).toMatchObject({ status: "Draft" });
+    expect(rows.find((row) => row.id === uuid(3))).toMatchObject({ status: "Ready" });
+    expect(rows.find((row) => row.id === uuid(5))).toMatchObject({ status: "Building" });
+    expect(rows.find((row) => row.id === uuid(6))).toMatchObject({ status: "Running" });
+  });
+
+  it("has no Description or Project column", () => {
+    expect(projectTaskColumns.map((column) => column.title)).toEqual([
+      "Name",
+      "Status",
+      "Tags",
+      "Updated",
+    ]);
   });
 
   it("is not overridden by a saved table view, which keeps no sort", () => {
@@ -69,8 +79,7 @@ describe("Project task list", () => {
       <ProjectTaskList
         tableId="projects"
         workspace="/code/app"
-        columns={[{ id: "backlog", name: "Todo" }, ...columns.slice(1)]}
-        tasks={[task(1, "ready", 0), task(2, "backlog", 0)]}
+        tasks={[task(1, "factory-queued", 0), task(2, "spec", 0)]}
         lines={{ horizontal: true, vertical: false, heading: true }}
         density="medium"
         fit={false}
@@ -85,11 +94,38 @@ describe("Project task list", () => {
     );
     for (const n of [1, 2])
       expect(html).toMatch(new RegExp(`<tr[^>]*data-row-id="${uuid(n)}"[^>]*tabindex="0"`));
-    expect(html).toContain(">Todo<");
+    expect(html).toContain(">Queued<");
+    expect(html).toContain(">Draft<");
+    expect(html).not.toContain(">Description<");
     expect(html).toContain(">UI, bug<");
-    // Board order by default: the first column's task row comes first.
+    // Status order by default: the Spec task's row comes first.
     expect(html.indexOf(`data-row-id="${uuid(2)}"`)).toBeLessThan(
       html.indexOf(`data-row-id="${uuid(1)}"`),
     );
+  });
+
+  it("says the tasks are loading until they are read, then that there are none", () => {
+    const empty = (loading: boolean) =>
+      renderToStaticMarkup(
+        <ProjectTaskList
+          tableId="projects"
+          workspace="/code/app"
+          tasks={[]}
+          loading={loading}
+          lines={{ horizontal: true, vertical: false, heading: true }}
+          density="medium"
+          fit={false}
+          textStyles={defaultTextStyles}
+          selected={undefined}
+          onSelect={() => {}}
+          onActivate={() => {}}
+          onAdd={() => {}}
+          addDisabled={false}
+          onActions={() => {}}
+        />,
+      );
+    expect(empty(true)).toContain("Loading specs…");
+    expect(empty(true)).not.toContain("No specs yet.");
+    expect(empty(false)).toContain("No specs yet.");
   });
 });

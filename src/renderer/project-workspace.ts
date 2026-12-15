@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
 import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
@@ -10,7 +12,12 @@ import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
 import { updateTabs } from "./tabs.js";
-import { transcriptReads, useTranscripts } from "./transcripts.js";
+import {
+  everyProjectHistory,
+  otherProjectHistory,
+  transcriptReads,
+  useTranscripts,
+} from "./transcripts.js";
 
 const message = errorMessage;
 type WorkspaceProps = Pick<
@@ -21,6 +28,8 @@ type WorkspaceProps = Pick<
   onWorkerSelection(id: string | undefined): void;
   navigationPending: boolean;
   onChatNavigation?: ChatNavigation;
+  /** Shows a chat in this window, as `chatEventKey` names it; none follows the backend's. */
+  onShowChat?(key: string | undefined): void;
 };
 export function useProjectWorkspace({
   api,
@@ -34,6 +43,7 @@ export function useProjectWorkspace({
   onWorkerSelection,
   navigationPending,
   onChatNavigation,
+  onShowChat,
 }: WorkspaceProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -49,10 +59,10 @@ export function useProjectWorkspace({
       database,
       directory,
       state?.projectGeneration ?? 0,
-      snapshot?.openProjects
+      snapshot?.knownProjects
         ? {
-            id: snapshot.projectInstanceId ?? null,
-            openIds: snapshot.openProjects.map((project) => project.id),
+            id: snapshot.projectId ?? null,
+            openIds: loadedProjects(snapshot).map((project) => project.id),
             databaseEpoch: snapshot.databaseEpoch ?? 0,
           }
         : undefined,
@@ -81,6 +91,27 @@ export function useProjectWorkspace({
         ? workerSelection.id
         : undefined;
   useEffect(() => onWorkerSelection(workerId), [onWorkerSelection, workerId]);
+  /**
+   * Shows a project in this window: the chat that is or started `runId`, else its first chat,
+   * opened as Chats opens one, else the project beside Relay's chat. The backend's selection
+   * stays put.
+   */
+  const showProject = async (
+    projectId: string,
+    runId?: string,
+    current: () => boolean = () => true,
+  ): Promise<void> => {
+    const chat = snapshot ? projectChat(snapshot.chats, projectId, runId) : undefined;
+    const chatId = chat && conversationId(chat);
+    if (chat && chatId) {
+      await api.orchestrationChatAction({ type: "open", projectId, id: chatId });
+      if (current()) onShowChat?.(chatEventKey(chat));
+      return;
+    }
+    if (!loadedProjects(snapshot ?? {})?.some((project) => project.id === projectId))
+      throw new Error("Open this project before using it");
+    if (current()) onShowChat?.(projectViewKey(projectId));
+  };
   const selectWorker = (
     id: string | undefined,
     projectId?: string | null,
@@ -91,7 +122,7 @@ export function useProjectWorkspace({
     if (id === undefined && projectId !== undefined) {
       setRelayWorkerSelection(undefined);
       if (projectId === null) setWorkerSelection(undefined);
-      const owner = snapshot?.openProjects?.find((owner) => owner.id === projectId);
+      const owner = loadedProjects(snapshot ?? {})?.find((owner) => owner.id === projectId);
       if (owner)
         project.retainedScopes
           .find((retained) => retained.project === owner.path)
@@ -99,14 +130,13 @@ export function useProjectWorkspace({
       return;
     }
     const owner = id
-      ? (snapshot?.openProjects?.find(
-          (owner) => owner.id === snapshot.projectInstanceId && owner.workerIds.includes(id),
-        ) ?? snapshot?.openProjects?.find((owner) => owner.workerIds.includes(id)))
+      ? (loadedProjects(snapshot ?? {}).find(
+          (owner) => owner.id === snapshot?.projectId && owner.workerIds.includes(id),
+        ) ?? loadedProjects(snapshot ?? {}).find((owner) => owner.workerIds.includes(id)))
       : undefined;
-    if (owner && owner.id !== snapshot?.projectInstanceId) {
+    if (owner && owner.id !== snapshot?.projectId) {
       const current = scope.capture();
-      return api
-        .projectAction({ type: "select", projectId: owner.id })
+      return showProject(owner.id, id, () => current() && navigationCurrent())
         .then(() => {
           if (!current() || !navigationCurrent()) return false;
           setRequestedProjectWorker(id);
@@ -137,14 +167,14 @@ export function useProjectWorkspace({
       setRequestedProjectWorker(undefined);
       return;
     }
-    const owner = snapshot.openProjects?.find((owner) =>
+    const owner = loadedProjects(snapshot)?.find((owner) =>
       owner.workerIds.includes(requestedProjectWorker),
     );
     if (!owner) {
       setRequestedProjectWorker(undefined);
       return;
     }
-    if (owner.id !== snapshot.projectInstanceId) return;
+    if (owner.id !== snapshot.projectId) return;
     setRelayWorkerSelection(undefined);
     setWorkerSelection({ workspace: workerScope, id: requestedProjectWorker });
     setSelected(requestedProjectWorker);
@@ -224,7 +254,7 @@ export function useProjectWorkspace({
       : snapshot?.runs.filter((run) => !run.relay),
     snapshot?.liveIds.filter((id) => !relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => !relayIds.has(id))),
-    snapshot?.openProjects ? scope.transcripts(api) : undefined,
+    loadedProjects(snapshot ?? {}) ? scope.transcripts(api) : undefined,
   );
   const relayTranscripts = useTranscripts(
     api,
@@ -236,16 +266,36 @@ export function useProjectWorkspace({
     snapshot?.liveIds.filter((id) => relayIds.has(id)),
     Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayIds.has(id))),
   );
+  // Events and Messages list every loaded project's history, not only the shown project's.
+  const others = otherProjectHistory(state, snapshot?.projectId);
+  const otherTranscripts = useTranscripts(
+    api,
+    JSON.stringify(["other-projects", scope.database]),
+    transcriptsActive && everyProjectHistory(tabs.active),
+    others.runs,
+    others.liveIds,
+    others.events,
+  );
   const transcripts = {
     ...projectTranscripts,
-    events: { ...projectTranscripts.events, ...relayTranscripts.events },
-    errors: { ...projectTranscripts.errors, ...relayTranscripts.errors },
-    pending: projectTranscripts.pending + relayTranscripts.pending,
+    events: {
+      ...otherTranscripts.events,
+      ...projectTranscripts.events,
+      ...relayTranscripts.events,
+    },
+    errors: {
+      ...otherTranscripts.errors,
+      ...projectTranscripts.errors,
+      ...relayTranscripts.errors,
+    },
+    pending: projectTranscripts.pending + relayTranscripts.pending + otherTranscripts.pending,
     read: async () => ({
+      ...(await otherTranscripts.read()),
       ...(await projectTranscripts.read()),
       ...(await relayTranscripts.read()),
     }),
     retry: () => {
+      otherTranscripts.retry();
       projectTranscripts.retry();
       relayTranscripts.retry();
     },
@@ -321,11 +371,15 @@ export function useProjectWorkspace({
   const openReview = (id: string) => {
     const review = snapshot?.reviews?.find((review) => review.id === id);
     const chatId = review?.chatId;
-    const owner = snapshot?.chats.find((chat) => chat.run?.id === chatId);
-    // Archived history stays read-only in a reachable panel. Do not bypass the
-    // controller's selection guard or create a replacement for the last chat.
-    const switchChat = chatId && owner && (!owner.archived || Boolean(owner.run?.pending?.length));
-    const navigation = switchChat ? onChatNavigation?.({ type: "select", id: chatId }) : undefined;
+    // The review's chat is in the shown project, the one whose reviews these are.
+    const owner = snapshot?.chats.find(
+      (chat) =>
+        chat.kind !== "relay" && chat.projectId === snapshot.projectId && chat.run?.id === chatId,
+    );
+    // Archived history stays read-only in a reachable panel, as Chats leaves it.
+    const switchChat =
+      chatId && owner?.projectId && (!owner.archived || Boolean(owner.run?.pending?.length));
+    const navigation = switchChat ? onChatNavigation?.({ type: "show", id: chatId }) : undefined;
     selectWorker(undefined);
     const revision = review?.revisions.at(-1);
     const destinationChat = switchChat ? owner : snapshot?.chat;
@@ -346,26 +400,39 @@ export function useProjectWorkspace({
     setExplorerOpen(true);
     setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     const current = scope.capture();
-    if (switchChat)
-      void api.orchestrationChatAction({ type: "select", id: chatId }).then(
-        () => navigation?.[0](true),
-        (cause) => {
-          navigation?.[0](false);
-          if (current()) setError(message(cause));
-        },
-      );
+    // The chat opens in this window; the backend's selection stays put.
+    if (switchChat && owner?.projectId) {
+      const shown = chatEventKey(owner);
+      void api
+        .orchestrationChatAction({ type: "open", projectId: owner.projectId, id: chatId })
+        .then(
+          () => {
+            if (current()) onShowChat?.(shown);
+            navigation?.[0](true);
+          },
+          (cause) => {
+            navigation?.[0](false);
+            if (current()) setError(message(cause));
+          },
+        );
+    }
   };
   const reviewRun = async (runId: string) => {
     if (!directory) return;
     const current = scope.capture();
+    // A new review reports to the project chat on show, named here; the backend never picks one.
+    const chat = snapshot?.chat;
+    const chatId =
+      chat?.kind === "project" && chat.projectId === snapshot?.projectId ? chat.run?.id : undefined;
     try {
       const id = await api.reviewAction({
         type: "open-run",
         project: directory,
         runId,
-        ...(snapshot?.projectInstanceId
+        ...(chatId ? { chatId } : {}),
+        ...(snapshot?.projectId
           ? {
-              projectId: snapshot.projectInstanceId,
+              projectId: snapshot.projectId,
               databaseEpoch: snapshot.databaseEpoch,
             }
           : {}),
@@ -388,6 +455,7 @@ export function useProjectWorkspace({
     fileBrowser,
     transcripts,
     selectWorker,
+    showProject,
     openChat,
     fileAction,
     browseFiles,

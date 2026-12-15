@@ -1,6 +1,6 @@
 import { check, fill, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the utility output eval (E3 in ad-hoc-plans/prompt-eval-claims.md): the cases and
+// Pure parts of the utility output eval (E3): the cases and
 // their graders. No I/O and no provider calls, so the routine suite can test them.
 //
 // Each case sends one background prompt exactly as Code60 builds it and grades the reply with

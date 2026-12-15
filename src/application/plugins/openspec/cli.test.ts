@@ -11,6 +11,7 @@ const root = { path: "/project", source: "nearest" };
 function host(run: CommandRunner, overrides: Partial<PluginHostPorts> = {}) {
   const ports: PluginHostPorts = {
     project: vi.fn(() => "/project"),
+    knownProjects: () => [],
     assertDatabase: vi.fn(),
     write: (_epoch, operation) => operation(),
     storage: () => {
@@ -18,6 +19,7 @@ function host(run: CommandRunner, overrides: Partial<PluginHostPorts> = {}) {
     },
     confirm: vi.fn(async () => true),
     now: () => "2026-12-05T00:00:00.000Z",
+    readProjectText: () => Promise.reject(new Error("Not used here")),
     changed: vi.fn(),
     ...overrides,
   };

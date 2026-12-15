@@ -160,7 +160,6 @@ export interface HealthEnvironmentContext {
   timeZone: string;
   localTimeIso: string;
   code60Version: string;
-  gatewayVersion: number;
   nodeVersion: string;
   installMode: "managed" | "source";
   acpProtocol: string;
@@ -236,7 +235,6 @@ export function formatHealthReport(
   options: {
     includeHostContext?: boolean;
     clientVersion?: string;
-    clientGatewayVersion?: number;
     clientOnline?: boolean;
   } = {},
 ): string {
@@ -248,12 +246,8 @@ export function formatHealthReport(
     `Mode: ${includeHost ? "Full (includes host & network context)" : "Redacted (host & network identifiers omitted)"}`,
     "",
     "## Environment",
-    `- Code60 Backend: ${env.code60Version} (Gateway v${env.gatewayVersion}, ${env.installMode})`,
-    ...(options.clientVersion
-      ? [
-          `- Code60 Client: ${options.clientVersion} (Gateway v${options.clientGatewayVersion ?? env.gatewayVersion})`,
-        ]
-      : []),
+    `- Code60 Backend: ${env.code60Version} (${env.installMode})`,
+    ...(options.clientVersion ? [`- Code60 Client: ${options.clientVersion}`] : []),
     `- OS: ${env.osName} (${env.platform}/${env.arch}, kernel ${env.osRelease})`,
     `- CPU: ${env.cpuCores} cores (${env.cpuModel})`,
     `- Memory: ${formatHealthBytes(env.freeMemoryBytes)} free / ${formatHealthBytes(env.totalMemoryBytes)} total`,

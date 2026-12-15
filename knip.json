@@ -13,7 +13,6 @@
     "test/fixtures/fake-docker.mjs",
     "test/fixtures/renderer-replay.tsx",
     "test/fixtures/system-manager.tsx",
-    "test/fixtures/automation-transcript.tsx",
     "test/fixtures/navigation-icons.tsx",
     "src/gateway/main.ts",
     "src/shell/main.ts",
@@ -37,6 +36,7 @@
     "test/fixtures/credential-helper.mjs",
     "scripts/distribution/probe-native.mjs",
     "test/fixtures/carbon-tables.tsx",
+    "test/fixtures/monaco-diff.tsx",
     "test/support/windows-waits.ts"
   ],
   "project": [
@@ -46,5 +46,5 @@
     "test/**/*.{ts,tsx,mjs}",
     "*config*.ts"
   ],
-  "ignoreBinaries": ["mkfifo", "gdbus", "gnome-keyring-daemon", "ffmpeg"]
+  "ignoreBinaries": ["mkfifo", "gdbus", "gnome-keyring-daemon"]
 }

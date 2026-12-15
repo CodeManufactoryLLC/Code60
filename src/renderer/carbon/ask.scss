@@ -1,0 +1,99 @@
+@use '@carbon/react/scss/type';
+@use '@carbon/react/scss/spacing' as space;
+
+// Ask: a side sheet beside the page. The page keeps its own scroll; in the drawer only the
+// transcript scrolls.
+@layer carbon-app {
+  .app[data-product-screen] .app-workspace[data-ask-open] {
+    display: flex;
+
+    > .product-page-grid {
+      flex: 1 1 0;
+      min-inline-size: 0;
+      margin: 0;
+    }
+  }
+
+  .ask-drawer {
+    flex: 0 0 26rem;
+    inline-size: 26rem;
+    max-inline-size: 45vw;
+    block-size: 100%;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--cds-layer-01);
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
+    --cds-chat-prompt-background: var(--cds-field-01);
+
+    &:focus {
+      outline: none;
+    }
+
+    > .orchestration-chat-page,
+    > .ask-drawer-assistant,
+    > .ask-drawer-assistant > .orchestration-chat-page {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+
+    // A page's assistant, such as the spec assistant: its chat's title, then the chat.
+    > .ask-drawer-assistant {
+      display: flex;
+      flex-direction: column;
+
+      .content-page-heading {
+        padding: space.$spacing-03 space.$spacing-05 space.$spacing-02;
+        border-block-end: 1px solid var(--cds-border-subtle-01);
+      }
+
+      .content-page-title {
+        @include type.type-style('heading-compact-01');
+        min-inline-size: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+    }
+
+    @media (width <= 42rem) {
+      position: fixed;
+      z-index: 7000;
+      inset: 3rem 0 0;
+      inline-size: auto;
+      max-inline-size: none;
+      border-inline-start: 0;
+    }
+  }
+
+  .ask-drawer-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: space.$spacing-02;
+    min-block-size: 3rem;
+    padding-inline: space.$spacing-05 space.$spacing-02;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .ask-drawer-title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+
+    // The choice of assistant keeps to its content rather than the header's width.
+    > .cds--content-switcher {
+      inline-size: auto;
+      max-inline-size: 100%;
+    }
+  }
+
+  .ask-drawer-heading {
+    @include type.type-style('heading-compact-01');
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

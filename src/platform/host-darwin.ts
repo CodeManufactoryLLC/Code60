@@ -1,5 +1,29 @@
 import type { HostPlatform } from "./host.js";
-import { posixHost } from "./host-posix.js";
+import { posixHost, toolOutput } from "./host-posix.js";
+
+/**
+ * Working directories from `lsof`, whose field output names each process (`p<pid>`) and then
+ * each file asked for (`n<path>`); here the only file is the working directory.
+ */
+async function lsofWorkingDirectories(pids: readonly number[]): Promise<Map<number, string>> {
+  const found = new Map<number, string>();
+  if (pids.length === 0) return found;
+  const output = await toolOutput("/usr/sbin/lsof", [
+    "-a",
+    "-d",
+    "cwd",
+    "-Fn",
+    "-p",
+    pids.join(","),
+  ]);
+  let pid: number | undefined;
+  for (const line of (output ?? "").split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid !== undefined && pids.includes(pid))
+      found.set(pid, line.slice(1));
+  }
+  return found;
+}
 
 /** macOS: case-insensitive default filesystem, zsh as the account shell, Homebrew tool paths. */
 export function darwinHost(arch: string): HostPlatform {
@@ -25,6 +49,7 @@ export function darwinHost(arch: string): HostPlatform {
       // macOS registers login items through its own service; there is no file to write.
       autostartEntry: () => null,
       guardsUserFolders: true,
+      workingDirectories: lsofWorkingDirectories,
     },
     arch,
   );

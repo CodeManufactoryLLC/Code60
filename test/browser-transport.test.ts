@@ -42,7 +42,7 @@ function transport() {
   });
   vi.stubGlobal("fetch", fetch);
   const client = createBrowserClient(
-    { token: "a".repeat(64), generation: 7, version: 1, controlling: true },
+    { token: "a".repeat(64), generation: 7, version: "1.0.0", controlling: true },
     () => {},
     async () => false,
   );
@@ -152,7 +152,7 @@ function refusedStream(session: () => Response) {
     }),
   );
   const client = createBrowserClient(
-    { token: "a".repeat(64), generation: 7, version: 1, controlling: true },
+    { token: "a".repeat(64), generation: 7, version: "1.0.0", controlling: true },
     (frame) => frames.push(frame.event),
     async () => false,
   );

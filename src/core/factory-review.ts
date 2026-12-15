@@ -13,7 +13,7 @@ const REVIEW_TIMEOUT_MS = 600_000;
 const REPLY_LIMIT = 60_000;
 
 /**
- * One review of a Factory change (KB-ARCH-019): an isolated turn with no tools, no permissions
+ * One review of a Factory change: an isolated turn with no tools, no permissions
  * and no project directory, whose only output is a verdict. A reply Code60 cannot read is an
  * error, never an approval (SEC-2.3.6).
  */

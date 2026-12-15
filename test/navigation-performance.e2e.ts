@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { expandNavigation, openNavigation } from "./fixtures/browser-actions.js";
+import { loadedProjects } from "../src/bridge/index.js";
+import { openNavigation, openSystem } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./support/budgets.js";
@@ -52,15 +53,17 @@ interface StepReport extends StepMetrics {
  */
 type Baseline = Record<string, StepMetrics & { commits: number }>;
 
-/** Sidebar destinations in journey order. `again` re-clicks the page that is already open. */
+/**
+ * Sidebar destinations in journey order. `again` re-clicks the page that is already open; `hub`
+ * opens a page from the System page that lists it.
+ */
 const journey = [
-  { step: "home", tab: "Home", panel: "panel-home" },
+  { step: "factory", tab: "Factory", panel: "panel-factory" },
   { step: "search", tab: "Search", panel: "panel-search" },
   { step: "search-again", tab: "Search", panel: "panel-search" },
-  { step: "assistants", tab: "Assistants", panel: "panel-custom-agents" },
-  { step: "usage", tab: "Usage", panel: "panel-usage", group: "System" },
-  { step: "chat", tab: "Chat", panel: "panel-chat" },
-  { step: "home-return", tab: "Home", panel: "panel-home" },
+  { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
+  { step: "chat", tab: "Chats", panel: "panel-chat" },
+  { step: "factory-return", tab: "Factory", panel: "panel-factory" },
 ] as const;
 
 /**
@@ -357,9 +360,9 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     await expect
       .poll(
         async () =>
-          (await page.evaluate(() => window.code60.snapshot())).runs.filter((run) =>
-            run.record.id.startsWith("seed-"),
-          ).length,
+          loadedProjects(await page.evaluate(() => window.code60.snapshot()))
+            .flatMap((project) => project.workerSummaries ?? [])
+            .filter((run) => run.record.id.startsWith("seed-")).length,
         { timeout: NAVIGATION_SETTLE_BUDGET_MS },
       )
       .toBe(SEEDED_RUNS);
@@ -370,10 +373,15 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     const reports: StepReport[] = [];
     for (const destination of journey) {
       // The overlay navigation closes after each destination, so reopen it outside the timed span.
-      if ("group" in destination) await expandNavigation(page, destination.group);
+      if ("hub" in destination) await openSystem(page);
       else await openNavigation(page);
       await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
-      const tab = navigation.getByRole("tab", { name: destination.tab, exact: true });
+      const tab =
+        "hub" in destination
+          ? page
+              .locator("#panel-system")
+              .getByRole("button", { name: `Open ${destination.tab}`, exact: true })
+          : navigation.getByRole("tab", { name: destination.tab, exact: true });
       await begin(page, (await tab.getAttribute("id")) ?? "");
       await tab.click();
       await expect(page.locator(`#${destination.panel}`)).toBeVisible();

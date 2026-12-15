@@ -17,7 +17,10 @@ export async function browserApp(
   providerDownload?: typeof import("../../src/application/index.js").ProviderDownload,
   extraEnvironment: NodeJS.ProcessEnv = {},
   /** Replaced external boundaries only, such as the GitHub network. */
-  gatewayOptions: Pick<Parameters<typeof startGateway>[0] & object, "githubFetch"> = {},
+  gatewayOptions: Pick<
+    Parameters<typeof startGateway>[0] & object,
+    "githubFetch" | "credentials"
+  > = {},
 ) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-browser-")));
   const config = join(directory, "config/code60");

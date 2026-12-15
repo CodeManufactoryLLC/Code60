@@ -148,9 +148,7 @@ export function MissionControlChatDrawer({
           selectionPending={selectionPending}
           compact
           events={activeChat ? (state?.chatEventsByRun[chatEventKey(activeChat)] ?? []) : []}
-          request={
-            activeChat?.projectId === snapshot?.projectInstanceId ? project.chatRequest : undefined
-          }
+          request={activeChat?.projectId === snapshot?.projectId ? project.chatRequest : undefined}
           database={activeChat?.kind === "relay" ? null : database}
           commands={activeChat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
           runs={snapshot?.runs ?? []}

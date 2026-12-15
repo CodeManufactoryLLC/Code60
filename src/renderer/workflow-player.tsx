@@ -1,5 +1,13 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -7,7 +15,9 @@ import {
   type WorkflowEvent,
   type WorkflowRecord,
   type WorkflowRequest,
+  workflowActions,
 } from "../bridge/index.js";
+import { useAskPage, useAskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -16,26 +26,29 @@ import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
-import { useOpenPage } from "./open-page.js";
+import { useOpenChat, useOpenPage } from "./open-page.js";
 import {
   type emptyWorkflowClock,
   workflowActivityRows,
   workflowTime,
 } from "./workflow-activity.js";
 import {
+  workflowDeliveryRows,
+  workflowLimitRows,
   workflowOpenDecisions,
+  workflowQuestionLines,
   workflowTaskIsCurrent,
   workflowTaskPlace,
 } from "./workflow-task-list.js";
 
-export const statusLabel = (value: string) =>
+const statusLabel = (value: string) =>
   ({
-    message: "Guidance queued",
+    message: "Waiting",
     task_accepted: "Task accepted",
     pause_requested: "Pause requested",
     preparing: "Preparing worktree",
     preparation_failed: "Preparation failed",
-    uncertain: "Start unconfirmed",
+    uncertain: "Starting",
     needs_input: "Needs input",
   })[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
@@ -62,6 +75,24 @@ function eventDescription(event: WorkflowEvent) {
     if (typeof detail[field] === "string") return detail[field];
   }
   return Object.keys(detail).length ? JSON.stringify(detail, null, 2) : "";
+}
+
+/** The chat behind an event a chat's Workflow tool caused (REQ-6.3), with a link to it. */
+function ChatActor({ event }: { event: WorkflowEvent }) {
+  const openChat = useOpenChat();
+  const actor = event.detail.actor ?? event.detail.origin;
+  const chatId =
+    actor && typeof actor === "object" && (actor as { kind?: unknown }).kind === "chat"
+      ? (actor as { chatId?: unknown }).chatId
+      : undefined;
+  if (typeof chatId !== "string") return null;
+  return openChat ? (
+    <AppButton variant="quiet" type="button" onClick={() => openChat(chatId)}>
+      From chat
+    </AppButton>
+  ) : (
+    <span>From chat</span>
+  );
 }
 
 function ActivityStream({ events, trimmed }: Activity) {
@@ -135,6 +166,7 @@ function ActivityStream({ events, trimmed }: Activity) {
                     : `${toolUpdates} tool updates`
                   : statusLabel(event.kind)}
               </strong>
+              {!toolUpdates && <ChatActor event={event} />}
               {!toolUpdates && Object.keys(event.detail).length > 0 && (
                 <pre>{eventDescription(event)}</pre>
               )}
@@ -142,7 +174,7 @@ function ActivityStream({ events, trimmed }: Activity) {
           ))}
         </ol>
         {!events.length && <p>No recorded activity</p>}
-        {trimmed && <p>Older events are outside the display limit.</p>}
+        {trimmed && <p>Showing recent events</p>}
       </div>
     </section>
   );
@@ -320,10 +352,7 @@ function AcceptedDiff({
         decoder.current = new TextDecoder("utf-8", { fatal: true });
         throw new Error("Accepted revision changed. Read the diff again.");
       }
-      if (diff.length + page.content.length * 0.75 > 2_000_000)
-        throw new Error(
-          "Diff display limit reached. Inspect the retained worktree for the full patch.",
-        );
+      if (diff.length + page.content.length * 0.75 > 2_000_000) throw new Error("Diff truncated");
       const chunk = decoder.current.decode(
         Uint8Array.from(atob(page.content), (c) => c.charCodeAt(0)),
         { stream: page.nextOffset !== null },
@@ -380,15 +409,27 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
+  // The one assistant shows in the Ask drawer, told which workflow the person is looking at.
+  const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const [replies, setReplies] = useState<Record<string, string>>({});
   const snapshot = record.snapshot;
   const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
+  useAskPage(
+    {
+      label: `Workflow: ${record.definition.name}`,
+      page: { kind: "workflow", project: record.repository, workflowId: record.id },
+    },
+    active,
+  );
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
+  // The chat tools allow the same actions (workflowActions), so both always agree.
+  const allowed = connected && !busy ? workflowActions(record) : [];
   const controllable = connected && !terminal && !!snapshot && !busy && !record.stopPending;
-  const canStop = connected && !!snapshot && !busy && (!terminal || !!record.stopPending);
+  const canStop = allowed.includes("stop");
+  const openChat = useOpenChat();
   const command = (action: "pause" | "resume" | "cancel" | "recover") =>
     act({ action, id: record.id });
   useEffect(() => {
@@ -408,7 +449,7 @@ export function WorkflowPlayer({
       {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
       {!snapshot && ["starting", "uncertain"].includes(record.state) && (
         <AppButton type="button" disabled={!!busy} onClick={() => void command("recover")}>
-          Recover same start request
+          Retry start
         </AppButton>
       )}
       <section className="workflow-player">
@@ -427,19 +468,41 @@ export function WorkflowPlayer({
             ]}
           />
         )}
+        {record.origin?.kind === "chat" && (
+          <EntityMetadataCard
+            compact
+            label="Execution origin"
+            className="workflow-scheduled-origin"
+            fields={[
+              { label: "Origin", value: "Chat" },
+              record.baseBranch
+                ? { label: "Base branch", value: record.baseBranch, mono: true }
+                : false,
+            ]}
+          />
+        )}
+        {record.origin?.kind === "chat" && openChat && (
+          <AppButton
+            variant="quiet"
+            type="button"
+            onClick={() => record.origin?.kind === "chat" && openChat(record.origin.chatId)}
+          >
+            Open the chat that started it
+          </AppButton>
+        )}
         <div className="workflow-player-panels">
           <div className="workflow-player-left">
             <div className="workflow-transport-row">
               <Transport
                 icon="play"
                 label="Resume workflow"
-                disabled={!controllable || status !== "paused"}
+                disabled={!allowed.includes("resume")}
                 onClick={() => void command("resume")}
               />
               <Transport
                 icon="pause"
                 label="Pause workflow"
-                disabled={!controllable || (status !== "running" && status !== "needs_input")}
+                disabled={!allowed.includes("pause")}
                 onClick={() => void command("pause")}
               />
               <Transport
@@ -451,7 +514,7 @@ export function WorkflowPlayer({
               <Transport
                 icon="steer"
                 label="Steer"
-                disabled={!controllable || status === "pausing"}
+                disabled={!allowed.includes("steer")}
                 onClick={() => setModal({ kind: "steer" })}
               />
             </div>
@@ -469,7 +532,7 @@ export function WorkflowPlayer({
             {busy === "cancel"
               ? "Stopping workflow…"
               : record.stopPending
-                ? "Stop acknowledgement pending. Use Stop workflow to retry."
+                ? "Stopping…"
                 : busy === "pause"
                   ? "Pausing…"
                   : statusLabel(status ?? record.state)}
@@ -521,7 +584,13 @@ export function WorkflowPlayer({
             }}
           >
             <label htmlFor={decision.id}>
-              {decision.task ? `${decision.task}: ${decision.text}` : decision.text}
+              {workflowQuestionLines(decision).map((line, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
+                <Fragment key={index}>
+                  {index > 0 && <br />}
+                  {line}
+                </Fragment>
+              ))}
             </label>
             {decision.options ? (
               <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
@@ -543,6 +612,16 @@ export function WorkflowPlayer({
             <AppButton type="submit" disabled={!controllable || !answer.trim()}>
               Send answer
             </AppButton>
+            {isSignInRequired(decision.text) && openPage && (
+              <AppButton variant="quiet" type="button" onClick={() => openPage("providers")}>
+                Open Providers
+              </AppButton>
+            )}
+            {ask && (
+              <AppButton variant="quiet" type="button" onClick={() => ask.setOpen(true)}>
+                Ask about this
+              </AppButton>
+            )}
           </form>
         );
       })}
@@ -583,6 +662,17 @@ export function WorkflowPlayer({
           <dd>{record.worktree}</dd>
           <dt>Permission approvals</dt>
           <dd>{record.definition.autoApprove ? "Automatic" : "Ask"}</dd>
+          <dt>When a limit is reached</dt>
+          <dd>{record.definition.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
+          {[
+            ...workflowLimitRows(snapshot, record.definition.tasks),
+            ...workflowDeliveryRows(snapshot),
+          ].map((row) => (
+            <div key={row.label} className="workflow-review-value">
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
         </dl>
       </details>
       <AcceptedDiff api={api} record={record} connected={connected} />
@@ -639,10 +729,7 @@ export function WorkflowPlayer({
             </>
           }
         >
-          <p>
-            Warning: this workflow cannot be resumed if stopped. Any existing changes will remain
-            in-place. &apos;Pause&apos; instead if you wish to resume at a later time.
-          </p>
+          <p>It cannot be resumed.</p>
         </WorkflowDialog>
       )}
       {active && modal?.kind === "steer" && (

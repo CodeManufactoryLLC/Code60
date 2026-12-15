@@ -15,7 +15,7 @@
   Desktop continuity remains available with long-term Memory Off; summarizing
   current context never implicitly authorizes durable learning or saved recall.
 - RAG and codebase search live in `src/search`, usage accounting in `src/usage`
-  and the Debugger's pure logic in `src/debugger` (`KB-ARCH-013`, Phase 8). Core
+  and the Debugger's pure logic in `src/debugger`. Core
   never imports them; callers inject what core needs, such as the workflow
   engine's `allowPermission`. Read-only snapshots must not reconcile run state;
   strict listings must surface corrupt history instead of skipping it.
@@ -36,11 +36,10 @@
   minimum age, keeping `run.json` and `events.jsonl`). Desktop task snapshots may use internal refs.
   Authorized desktop requests automatically integrate isolated working-file edits
   through guarded journals; message Undo requires human confirmation. A project
-  chat integrates into its own `code60/chat-*` working tree, created by
-  `createIntegrationWorktree` from a private snapshot of the project's saved
-  files, never into the project folder; only a human Apply writes that tree's
-  changes to the project, through the same journals. A staged workflow
-  (`KB-ARCH-017`, approved exception) may commit to, merge between and remove
+  chat integrates straight into the project folder through those journals;
+  concurrent chats' merges take turns per checkout and are three-way, so a
+  conflict writes nothing and goes back to the worker. A staged workflow
+  (approved exception) may commit to, merge between and remove
   only its own `code60/workflow-*` integration and lane branches and their
   worktrees under its state folder: it commits a lane when a verifier accepts
   the task, merges that lane into the workflow's integration branch, and
@@ -52,8 +51,10 @@
   desktop owns their bounded private storage and manual-edit warning.
 - Mark a run `interrupted` only when its owning process is gone. Never guess a different outcome.
 - Write `run.json` atomically and append to `events.jsonl`. Create both with mode `0600`.
-- The kernel (`src/core/kernel/`, `KB-ARCH-013`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
-- A workflow is a parent run record and each worker or verifier session is a child run linked to it (`RUN_RECORD_FORMAT` 2, `KB-ARCH-013` section 2.3). `WorkflowEngine` runs on kernel sessions, turns, the permission gate, active time, the workspace, pause and resume, and the ledger; plans, verifiers, retries and repair stay in the engine. Only parent and child records are written as format 2; every other record stays format 1. `workflows.sqlite` is imported once at startup and renamed only after every workflow in it was imported; on any failure it stays in place and the failure is reported.
+- The kernel (`src/core/kernel/`) measures active time and enforces per-turn deadlines. Whole-run budgets, retries, repair, durable queues and automatic recovery belong to layers above it, except the approved Core Heartbeat bounded reconciliation and hygiene rules.
+- A workflow is a parent run record and each worker or verifier session is a child run linked to it (`RUN_RECORD_FORMAT` 2). `WorkflowEngine` runs on kernel sessions, turns, the permission gate, active time, the workspace, pause and resume, and the ledger; plans, verifiers, retries and repair stay in the engine. Only parent and child records are written as format 2; every other record stays format 1. `workflows.sqlite` is imported once at startup and renamed only after every workflow in it was imported; on any failure it stays in place and the failure is reported.
+- Workflow and task state changes only in `transition()` (`workflow-machine.ts`: pure, tested without agents or Git). `workflow-state.ts` holds the saved shape and its queries, and `workflow-engine.ts` carries out what the machine decides. The lifecycle fields are `readonly` outside the machine: add an event, never assign them. On the path that drives a task, await `save` (`note` is for synchronous callers and callbacks), and stop work through the run's permit (`permit`, `step`) instead of another status check. A catch that reports nothing states why in a comment.
+- The workflow engine is feature-frozen from 2026-12-15 until its owner lifts the freeze: fixes, tests and moving code out of `workflow-engine.ts` only. Raise anything else with the owner first.
 - Kernel files import only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of core imports the kernel only through `kernel/index.js`. `test/boundaries.test.ts` enforces this.
 - Desktop may read saved orchestration history without starting agents, then
   explicitly restore or hand off an ended chat with trusted operating/task

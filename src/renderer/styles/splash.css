@@ -77,17 +77,6 @@
   visibility: hidden;
 }
 
-.splash-subtitle {
-  --letter-spacing: normal;
-  margin: 0;
-  color: var(--splash-logo-text);
-  font-family: var(--font);
-  font-size: 18px;
-  font-weight: 400;
-  text-align: center;
-  text-transform: none;
-}
-
 .splash-enter {
   min-width: 120px;
   margin-top: 24px;

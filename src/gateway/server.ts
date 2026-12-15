@@ -11,6 +11,8 @@ import {
   CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
+  collectFactoryAlerts,
+  collectFactoryIncidents,
   collectFailedPlanAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
@@ -27,6 +29,8 @@ import {
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
+  dropRetiredGithubToken,
+  factoryAttentionReader,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
@@ -41,19 +45,21 @@ import {
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
-  takeGithubEnvironmentToken,
+  WorkflowChatTools,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
 import {
   attentionSummary,
+  BACKEND_PROTOCOL_VERSION,
+  buildMismatchMessage,
   chooserRequestSchema,
   connectionRequestSchema,
   FINISHED_ALERT_PREFIX,
   GATEWAY_LIMITS,
-  GATEWAY_VERSION,
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  loadedProjects,
   type MissionControlEventSink,
   OPERATIONS,
   type OperationHandlers,
@@ -71,6 +77,7 @@ import {
 import { CODE60_VERSION, type CoreDeps, defaultDeps, stateHome } from "../core/index.js";
 import {
   type BackendConnection,
+  type CredentialStorePort,
   code60Paths,
   currentProcessLockOwner,
   devTelemetry,
@@ -139,6 +146,8 @@ export interface GatewayOptions {
   providerFetch?: typeof fetch;
   /** Network boundary of the GitHub integration; tests replace the guarded fetch. */
   githubFetch?: typeof fetch;
+  /** Test seam: the OS credential store, so a test never reads or writes the real keychain. */
+  credentials?: CredentialStorePort;
   providerDownload?: typeof import("../application/index.js").ProviderDownload;
   /** Trusted host composition only; browser/CLI requests cannot select a PATH. */
   refreshPath?: (signal: AbortSignal) => Promise<void>;
@@ -247,9 +256,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
-  // Likewise an operator-supplied GitHub token: held only by the GitHub integration, which sends
-  // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
-  const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
+  // A GitHub token an old container still sets is unused; it leaves too, so nothing inherits it.
+  dropRetiredGithubToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
   // `env` is a copy of the host environment. After the host refreshes its PATH, rebuild this copy's
   // PATH from it too, so provider detection and agent launches search the same directories.
@@ -400,7 +408,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => {},
     );
   };
-  const credentials = nativeCredentialStore(env);
+  const credentials = options.credentials ?? nativeCredentialStore(env);
   const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
   const application = new ApplicationHost(
     options.deps ??
@@ -422,7 +430,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,
-      githubEnvironmentToken,
       ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
       mcpRuntime: {
         connect: connectMcpUpstream,
@@ -436,7 +443,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       ...(options.providerDownload ? { providerDownload: options.providerDownload } : {}),
       ...(options.providerFetch ? { providerFetch: options.providerFetch } : {}),
       ...(refreshPath ? { refreshPath } : {}),
-      relay: true,
       memory: true,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(code60Paths(env).desktopPreferences),
@@ -444,9 +450,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   );
   readOpenProjectPaths = () => {
-    const snap = application.snapshot(true, true);
-    if (snap.openProjects) return snap.openProjects.map((entry) => entry.path);
-    return snap.directory ? [snap.directory] : [];
+    return loadedProjects(application.snapshot(true, true)).map((entry) => entry.path);
   };
   readAutoApproveEnabled = () => application.snapshot(true, true).orchestration.allowAll;
   // Scheduled Jobs and Workflows read the rules the application host keeps (Settings → Rules).
@@ -461,7 +465,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       globalRules,
     },
     () => interactions.pick("repository"),
-    (input, signal) => application.draftWorkflow(input, signal),
+    (input, signal, repository) => application.draftWorkflow(input, signal, repository),
     {
       list: () => application.workflowProviders(),
       resolve: (providerId, cwd) => application.resolveWorkflowProvider(providerId, cwd),
@@ -471,7 +475,10 @@ export async function startGateway(options: GatewayOptions = {}) {
       trackRepository: (repository) => application.codebase.trackRepository(repository),
     },
     (name) => interactions.confirm("delete-workflow-template", name),
+    (project) => application.plugins.projectFolder(project),
+    (name) => interactions.confirm("delete-workflow-draft", name),
   );
+  application.chatTools.attachWorkflowTools(new WorkflowChatTools(workflows));
   const factoryReviewer = createFactoryReviewer(
     workflowAgents,
     (provider, cwd) => application.resolveWorkflowProvider(provider, cwd),
@@ -486,6 +493,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       review: factoryReviewer.review,
       factoryPull: (...input) => application.githubPage.factoryPull(...input),
       factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
+      factoryStageLabel: (...input) => application.githubPage.factoryStageLabel(...input),
       factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
     }),
   );
@@ -551,7 +559,6 @@ export async function startGateway(options: GatewayOptions = {}) {
     env,
     gateway: () => ({
       appVersion: CODE60_VERSION,
-      gatewayVersion: GATEWAY_VERSION,
       pid: process.pid,
       origin: origin || null,
       webServerEnabled: webServer?.status().enabled ?? settings?.webServerEnabled ?? false,
@@ -560,6 +567,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       installMode: options.developmentAssets ? "source" : "managed",
     }),
     appSnapshot: () => application.snapshot(false, true),
+    workload: () => application.snapshots.workload(),
     schedulerStatus: async () => {
       let recentLowDiskCount = 0;
       let recentFailedCount = 0;
@@ -671,10 +679,69 @@ export async function startGateway(options: GatewayOptions = {}) {
       ready: () => application.escalation.ready(),
       brief: (text) => application.escalation.brief(text),
     },
+    readEvents: (origin) => readIncidents(origin),
+    runDirectRepair: async (repairId, subject) => {
+      // The spec comes only from the case: Relay names a case, never a spec or a column.
+      if (repairId === "requeue-spec" && subject.kind === "spec" && subject.id) {
+        if (lifecycle.stopping) throw new Error("Code60 is stopping.");
+        return application.plugins.factoryRequeue(
+          subject.id,
+          application.snapshot(true, true).databaseEpoch,
+        );
+      }
+      if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
+        throw new Error("Code60 cannot start this work again.");
+      if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");
+      await scheduler.request({ action: "runNow", id: subject.id });
+      return undefined;
+    },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
   const supervisorStartedAt = new Date().toISOString();
-  let lastFailedRunsKey = "[]";
+  let lastFailedRunsKey = "";
+  /** The scheduler's failures as it reports them now, or undefined while it cannot be asked. */
+  const schedulerIncidents = async () => {
+    if (!scheduler || lifecycle.stopping) return undefined;
+    // The Supervisor judges each job by its latest run, so it reads further back than alerts.
+    const history = await scheduler.request({ action: "history", limit: 200 });
+    const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+    const listed = await scheduler.request({ action: "list" });
+    const jobs = Array.isArray(listed)
+      ? new Set((listed as { id: string }[]).map((job) => job.id))
+      : undefined;
+    return { entries, report: collectSchedulerIncidents(entries, jobs) };
+  };
+  /** One reporter's current failures, for a case that is checked again. */
+  const readIncidents = async (origin: string) => {
+    if (origin === INCIDENT_ORIGINS.scheduler) return (await schedulerIncidents())?.report;
+    if (origin === INCIDENT_ORIGINS.runs)
+      return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
+    if (origin === INCIDENT_ORIGINS.factory) {
+      try {
+        return collectFactoryIncidents(
+          application.plugins.factoryAttention(),
+          new Date().toISOString(),
+        );
+      } catch {
+        // No database can be read: the cases stay as they are.
+        return undefined;
+      }
+    }
+    for (const recordId of workflows.workflowIds()) {
+      if (INCIDENT_ORIGINS.workflow(recordId) !== origin) continue;
+      const snapshot = workflows.workflowSnapshot(recordId);
+      if (!snapshot) return undefined;
+      const name = workflows.workflowName(recordId) ?? "Workflow";
+      return collectWorkflowIncidents(
+        recordId,
+        name,
+        snapshot,
+        new Date().toISOString(),
+        workflows.workflowOrigin(recordId),
+      );
+    }
+    return undefined;
+  };
   const missionControl = new MissionControlService({
     readDiskUsedPercent: () => readDiskUsedPercent(stateHome(env)),
     runningAgents: () =>
@@ -769,6 +836,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   let appAlertSyncInFlight = false;
   let finishedTurns = NO_FINISHED_TURNS;
+  const readFactoryAttention = factoryAttentionReader(application.plugins);
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (lifecycle.stopping) return;
@@ -784,6 +852,15 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
+          const stopped = readFactoryAttention(current.databaseEpoch);
+          if (stopped) {
+            await alerts.syncSource(ALERT_PREFIXES.factory, collectFactoryAlerts(stopped));
+            // Not awaited, like the run incidents below.
+            const report = collectFactoryIncidents(stopped, new Date().toISOString());
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
+              .catch(devTelemetry().swallowed("gateway.factory_incidents"));
+          }
           const finished = collectFinishedAlerts(finishedTurns, current);
           finishedTurns = finished.state;
           await alerts.syncSource(
@@ -799,7 +876,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           const failedRunsKey = JSON.stringify(failedRuns);
           if (failedRunsKey !== lastFailedRunsKey) {
             lastFailedRunsKey = failedRunsKey;
-            void debuggerService.observeEvents(INCIDENT_ORIGINS.runs, failedRuns).catch(() => {});
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.runs, failedRuns.events, failedRuns.settled)
+              .catch(devTelemetry().swallowed("gateway.run_incidents"));
           }
         }
       } finally {
@@ -824,13 +903,12 @@ export async function startGateway(options: GatewayOptions = {}) {
             ALERT_PREFIXES.automation,
             collectSchedulerLiveAlerts(schedulerError),
           );
-          if (!scheduler || lifecycle.stopping) continue;
-          // The Supervisor judges each job by its latest run, so it reads further back than alerts.
-          const history = await scheduler.request({ action: "history", limit: 200 });
-          const entries = Array.isArray(history) ? (history as SchedulerExecutionEntry[]) : [];
+          const jobs = await schedulerIncidents();
+          if (!jobs) continue;
+          const { entries, report } = jobs;
           void debuggerService
-            .observeEvents(INCIDENT_ORIGINS.scheduler, collectSchedulerIncidents(entries))
-            .catch(() => {});
+            .observeEvents(INCIDENT_ORIGINS.scheduler, report.events, report.settled)
+            .catch(devTelemetry().swallowed("gateway.scheduler_incidents"));
           const executions = (entries as unknown as SchedulerExecutionNotice[]).slice(0, 20);
           if (!alerts.schedulerHistorySeeded) {
             await alerts.markSchedulerHistorySeeded(
@@ -879,11 +957,15 @@ export async function startGateway(options: GatewayOptions = {}) {
         );
         const failure = collectWorkflowFailureAlert(recordId, name, workflowSnapshot);
         if (failure) await alerts.publish(failure);
+        const report = collectWorkflowIncidents(
+          recordId,
+          name,
+          workflowSnapshot,
+          new Date().toISOString(),
+          workflows.workflowOrigin(recordId),
+        );
         void debuggerService
-          .observeEvents(
-            INCIDENT_ORIGINS.workflow(recordId),
-            collectWorkflowIncidents(recordId, name, workflowSnapshot, new Date().toISOString()),
-          )
+          .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)
           .catch(devTelemetry().swallowed("gateway.workflow_incidents"));
       })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));
     }),
@@ -1082,7 +1164,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               ...(requirePairing ? { code: sessions.proof() } : {}),
               requirePairing,
               origin,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
             });
           else if (path === "/management/pairing") {
             const value = await body(request);
@@ -1183,7 +1265,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               // The desktop shell owns the helper that runs the backend on Windows, not the backend.
               parentPid: process.ppid,
               appVersion: CODE60_VERSION,
-              version: GATEWAY_VERSION,
+              version: BACKEND_PROTOCOL_VERSION,
               requirePairing,
               scheduler: scheduler?.scheduler.status() ?? null,
               schedulerError,
@@ -1219,14 +1301,18 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           if (path === "/api/connection" && request.method === "GET") {
             respond(response, {
-              version: GATEWAY_VERSION,
+              version: CODE60_VERSION,
               requirePairing: remote || requirePairing,
               ...(!remote && devTelemetry().enabled ? { devTelemetry: true } : {}),
             });
             return;
           }
           if (path === "/api/connect" && request.method === "POST") {
-            connectionRequestSchema.parse(await body(request));
+            const { version } = connectionRequestSchema.parse(await body(request));
+            if (version !== CODE60_VERSION) {
+              respond(response, { error: buildMismatchMessage(version, CODE60_VERSION) }, 409);
+              return;
+            }
             if (remote || requirePairing) {
               respond(response, { error: "A pairing code is required." }, 403);
               return;
@@ -1246,6 +1332,14 @@ export async function startGateway(options: GatewayOptions = {}) {
               pairAttempts.push(now);
             }
             const value = pairingRequestSchema.parse(await body(request));
+            if (value.version !== CODE60_VERSION) {
+              respond(
+                response,
+                { error: buildMismatchMessage(value.version, CODE60_VERSION) },
+                409,
+              );
+              return;
+            }
             respond(response, sessions.pair(value.code, scope));
             return;
           }
@@ -1555,10 +1649,12 @@ export async function startGateway(options: GatewayOptions = {}) {
     // The exclusive writer lock is held. Replace only verified dead-owner metadata,
     // using the private storage CAS so an outside change cannot be overwritten.
     const connectionPath = join(root, "connection.json");
-    const previousConnection = await readBackendConnection(env, GATEWAY_VERSION).catch((error) => {
-      if (fileCode(error) === "ENOENT") return undefined;
-      throw error;
-    });
+    const previousConnection = await readBackendConnection(env, BACKEND_PROTOCOL_VERSION).catch(
+      (error) => {
+        if (fileCode(error) === "ENOENT") return undefined;
+        throw error;
+      },
+    );
     if (previousConnection) {
       let dead = false;
       try {
@@ -1583,7 +1679,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await writePrivateJson(
       connectionPath,
       {
-        version: GATEWAY_VERSION,
+        version: BACKEND_PROTOCOL_VERSION,
         origin: managementOrigin,
         token,
         pid: process.pid,
@@ -1680,7 +1776,7 @@ export async function managementRequest(
 ) {
   const sendsBody =
     action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
-  return requestBackendManagement(env, GATEWAY_VERSION, action, {
+  return requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, {
     ...(sendsBody ? { body: value ?? null } : {}),
     timeoutMs: ["shutdown", "heartbeat"].includes(action) ? 90_000 : 5000,
   });

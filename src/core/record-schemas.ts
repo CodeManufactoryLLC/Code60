@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  compactionStatusSchema,
+  noticeSeveritySchema,
   runIdSchema,
   runStatusSchema,
   sessionStateSchema,
@@ -62,6 +64,8 @@ export const runRecordSchema = z
       .optional(),
     /** Milliseconds this run's turns were running, excluding waits for a person and pauses. */
     activeMs: z.number().int().nonnegative().optional(),
+    /** Automatic continue prompts sent after turns that stopped at a limit. Absent means none. */
+    autoContinues: z.number().int().nonnegative().optional(),
     /** A pause was requested and has not completed yet: the run is pausing. */
     pausing: z.enum(["turnEnd", "now"]).optional(),
     /** Set while the run is `paused`. */
@@ -156,11 +160,33 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       .optional(),
   }),
   z.object({ type: z.literal("stderr"), text: z.string() }),
+  /** An ACP session notice from the agent: untrusted plain text, never part of its reply. */
+  z.object({
+    type: z.literal("notice"),
+    severity: noticeSeveritySchema,
+    title: z.string(),
+    description: z.string().optional(),
+  }),
+  /**
+   * The state of one ACP context compaction, written again whenever it changes; the latest event
+   * for a `compactionId` is current. The summary and error are untrusted agent text.
+   */
+  z.object({
+    type: z.literal("compaction"),
+    compactionId: z.string(),
+    status: compactionStatusSchema,
+    summary: z.string().optional(),
+    error: z.string().optional(),
+  }),
   z.object({
     type: z.literal("note"),
     text: z.string(),
     detail: z.string().optional(),
-    kind: z.literal("handoff").optional(),
+    /** `handoff`: a provider handoff; `workflow`: a Workflow a chat tool acted on. */
+    kind: z.enum(["handoff", "workflow"]).optional(),
+    /** For a `workflow` note: the Workflow or draft to open on the Workflows page. */
+    workflowId: z.uuid().optional(),
+    draftId: z.uuid().optional(),
   }),
   z.object({
     type: z.literal("turnEnd"),
@@ -168,7 +194,10 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     stopReason: stopReasonSchema,
     /** Actual prompt completion, before persistence/cleanup; absent in legacy records. */
     completedAt: z.string().optional(),
-    outcome: z.enum(["finished", "cancelled", "timed_out", "failed", "interrupted"]).optional(),
+    /** `limited`: the turn stopped at an output token or turn request limit. Absent in legacy records. */
+    outcome: z
+      .enum(["finished", "cancelled", "timed_out", "failed", "interrupted", "limited"])
+      .optional(),
   }),
   /** Format 2: one step of the layer that owns a parent run, such as a workflow. */
   z.object({

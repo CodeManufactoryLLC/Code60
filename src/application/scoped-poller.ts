@@ -4,6 +4,7 @@ import {
   type PollResult,
   type PollScope,
   type PollSettingsPatch,
+  type PollState,
   type PollVisibility,
   pollKeys,
 } from "../bridge/index.js";
@@ -37,6 +38,8 @@ export class ScopedPoller {
     private readonly resolve: (key: PollKey) => PollOwner,
     private readonly changed: (scope?: PollScope) => void,
     private readonly clock?: PollClock,
+    /** Every loaded project's owner, so the snapshot reports each project's own sources. */
+    private readonly targets: () => readonly PollOwner[] = () => [],
   ) {}
 
   private prune(): void {
@@ -103,7 +106,23 @@ export class ScopedPoller {
       if (!source) throw new Error("The polling scope is unavailable");
       return { ...source, scope: { ...owner.scope } };
     });
-    return { paused: this.paused, sources };
+    return { paused: this.paused, sources, projects: this.projectSources() };
+  }
+
+  /** The sources of every live project owner, each scoped to its project. */
+  private projectSources(): PollState[] {
+    const owners = this.stopped
+      ? [...this.entries.values()].map((entry) => entry.owner)
+      : this.targets().filter((owner) => owner.alive());
+    return owners.flatMap((owner) => {
+      if (owner.scope.kind !== "target") return [];
+      const entry = this.stopped
+        ? this.entries.get(JSON.stringify([owner.scope.kind, owner.scope.id]))
+        : this.entry(owner);
+      return (entry?.poller.snapshot().sources ?? [])
+        .filter((source) => owner.keys.includes(source.key))
+        .map((source) => ({ ...source, scope: { ...owner.scope } }));
+    });
   }
 
   configure(patch: PollSettingsPatch): void {
@@ -159,5 +178,6 @@ export class ScopedPoller {
     for (const entry of this.entries.values()) entry.poller.stop();
     this.finalSnapshot = this.snapshot();
     for (const source of this.finalSnapshot.sources) source.nextAt = null;
+    for (const source of this.finalSnapshot.projects ?? []) source.nextAt = null;
   }
 }

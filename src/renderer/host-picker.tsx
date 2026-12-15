@@ -262,9 +262,6 @@ export function HostPickerView({
       </div>
 
       <div className="picker-selected" role="status">
-        <span className="picker-selected-label">
-          {folderLike || creating ? "Selected folder" : "Selected database"}
-        </span>
         {chosen ? (
           <>
             <strong className="picker-selected-name">{chosen.entry.name}</strong>

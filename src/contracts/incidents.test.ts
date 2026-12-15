@@ -6,16 +6,17 @@ import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 const id = "3f2b8f0e-7a61-4a52-9d58-0d7a3d1f6c11";
 
 describe("incident tools", () => {
-  it("are offered to the built-in Relay alone (SEC-1.3.8)", () => {
+  it("are offered to every orchestrator (SEC-1.3.8)", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map((tool) => tool.name);
     for (const tool of INCIDENT_TOOLS) {
       expect(names("relay")).toContain(tool);
-      expect(names("assistant")).not.toContain(tool);
-      expect(names("project")).not.toContain(tool);
+      expect(names("assistant")).toContain(tool);
+      expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant keeps every other Relay tool.
-    expect(names("assistant")).toEqual(names("relay").filter((name) => !isIncidentTool(name)));
+    // A Custom Assistant has exactly Relay's tools.
+    expect(names("assistant")).toEqual(names("relay"));
+    expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(
       INCIDENT_TOOLS.length,
     );
@@ -61,6 +62,86 @@ describe("Debugger state format", () => {
       relayEscalation: true,
       relayBriefs: [],
     });
+  });
+
+  it("reads format 2 as it is, keeping its cases and its Relay settings", () => {
+    const state = parseDebugState({
+      format: 2,
+      revision: 7,
+      lastHeartbeatRunId: null,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-03T10:00:00.000Z"],
+      cases: [],
+    });
+    expect(state).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 7,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-03T10:00:00.000Z"],
+    });
+  });
+
+  it("reads format 3 as it is: it lacked only the repair that runs a job again", () => {
+    const state = parseDebugState({
+      format: 3,
+      revision: 2,
+      lastHeartbeatRunId: null,
+      relayEscalation: true,
+      relayBriefs: [],
+      cases: [],
+    });
+    expect(state).toMatchObject({ format: DEBUG_STATE_FORMAT, revision: 2 });
+  });
+
+  it("reads format 4 as it is, and keeps a Factory spec case with its link", () => {
+    const projectId = "01900000-0000-4000-8000-000000000001";
+    const specId = "01900000-0000-4000-8000-000000000002";
+    const at = "2026-12-14T10:00:00.000Z";
+    const spec = {
+      id: "01900000-0000-4000-8000-000000000003",
+      signature: "0123456789abcdef",
+      subject: { kind: "spec", id: specId },
+      title: "Spec needs attention: Inbox alerts",
+      trigger: "detector",
+      state: "open",
+      remedy: "guided",
+      link: { kind: "spec", id: specId, projectId, label: "Open spec" },
+      symptoms: [
+        {
+          source: "event",
+          origin: "factory",
+          code: "factory_attention",
+          summary: "The Factory stopped on this spec and moved it to Needs attention.",
+          observedAt: at,
+        },
+      ],
+      openedAt: at,
+      updatedAt: at,
+    };
+    const base = { revision: 3, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
+    expect(parseDebugState({ ...base, format: 4, cases: [] })).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 3,
+    });
+    expect(
+      parseDebugState({ ...base, format: DEBUG_STATE_FORMAT, cases: [spec] }).cases[0],
+    ).toEqual(spec);
+    // A spec link names its project; a page link cannot carry one.
+    const { projectId: _project, ...unnamed } = spec.link;
+    expect(() =>
+      parseDebugState({
+        ...base,
+        format: DEBUG_STATE_FORMAT,
+        cases: [{ ...spec, link: unnamed }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseDebugState({
+        ...base,
+        format: DEBUG_STATE_FORMAT,
+        cases: [{ ...spec, link: { ...spec.link, kind: "page" } }],
+      }),
+    ).toThrow();
   });
 
   it("rejects an unknown format", () => {

@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the handoff eval (E10 in ad-hoc-plans/prompt-eval-claims.md): a worktree with
+// Pure parts of the handoff eval (E10): a worktree with
 // step 1 of 2 already done, the saved run that produced it, and the graders. No provider calls,
 // so the routine suite can test them.
 //

@@ -1,344 +1,146 @@
-import { Checkbox } from "@carbon/react";
-import { useEffect, useState } from "react";
-import type { Factory, FactorySettings, Snapshot } from "../../../bridge/index.js";
-import { Button as AppButton, ErrorNotice, errorMessage, PageTitle, TextInput } from "../../kit.js";
-import {
-  ProjectPicker,
-  pluginProjectIdentity,
-  pluginProjects,
-  projectLabel,
-  selectedPluginProject,
-} from "../projects.js";
+import { type ReactNode, useEffect, useState } from "react";
+import type { AllProjectTasks, Factory, Snapshot } from "../../../bridge/index.js";
+import { loadedProjects, recentProjects } from "../../../bridge/index.js";
+import { Button as AppButton, errorMessage, PageTitle } from "../../kit.js";
+import { pluginProjects } from "../projects.js";
+import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
+import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
-import {
-  draftSettings,
-  FACTORY_STEPS,
-  factoryNotes,
-  factorySummary,
-  type SettingsDraft,
-  settingsDraft,
-} from "./factory-model.js";
+import { factoryLine } from "./factory-line.js";
+import { linePulls } from "./factory-line-pull.js";
+import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
+import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
+import type { LineRead } from "./factory-line-view.js";
+import { FactoryLineWork } from "./factory-line-work.js";
 
-type Loaded = { state: "loading" } | { state: "failed"; error: string } | { state: "ready" };
+type TasksOverview =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; value: AllProjectTasks };
 
-const FIELDS: readonly {
-  key: Exclude<keyof SettingsDraft, "autoApprove" | "autoMerge" | "requireChecks">;
-  label: string;
-  help: string;
-}[] = [
-  {
-    key: "baseBranch",
-    label: "Base branch",
-    help: "The local branch each build starts from.",
-  },
-  {
-    key: "checkCommand",
-    label: "Check command",
-    help: "A command every task must pass, such as npm run check. Leave empty for none.",
-  },
-  {
-    key: "everyMinutes",
-    label: "Minutes between builds",
-    help: "The Factory starts the next queued task this long after it started the last one.",
-  },
-  {
-    key: "maxMinutes",
-    label: "Minutes for one build",
-    help: "A build that takes longer is stopped and its task moves to Needs attention.",
-  },
-  {
-    key: "maxAttempts",
-    label: "Builds for one task",
-    help: "After this many builds of one approved spec, the task moves to Needs attention.",
-  },
-  {
-    key: "maxReviews",
-    label: "Reviews for one task",
-    help: "If the reviewer still asks for changes at this review, the task moves to Needs attention.",
-  },
-  {
-    key: "reviewNotes",
-    label: "Notes for the reviewer",
-    help: "Extra rules for the reviewer of every pull request, such as what a change must never touch. Leave empty for none.",
-  },
-  {
-    key: "mergeMethod",
-    label: "Merge method",
-    help: "squash, merge or rebase. A merge queue uses its own method.",
-  },
-  {
-    key: "protectedPaths",
-    label: "Protected paths",
-    help: "Paths only a person may merge a change to, separated by commas, such as db/migrations or *.lock. Always protected: .github, CODEOWNERS, SECURITY.md and CONSTITUTION.md.",
-  },
-];
-
-/** The settings form. It keeps its own draft, so a Factory step does not undo what is typed. */
-export function FactorySettingsForm({
-  settings,
-  busy,
-  onSave,
-}: {
-  settings: FactorySettings;
-  busy: boolean;
-  onSave(settings: FactorySettings): void;
-}) {
-  const [draft, setDraft] = useState(() => settingsDraft(settings));
-  const [problem, setProblem] = useState<string>();
-  const save = () => {
-    const next = draftSettings(draft);
-    if (typeof next === "string") return setProblem(next);
-    setProblem(undefined);
-    onSave(next);
-  };
-  return (
-    <form
-      className="specs-changes"
-      aria-label="Factory settings"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
-      }}
-    >
-      <h2>What the Factory may do</h2>
-      {FIELDS.map(({ key, label, help }) => (
-        <TextInput
-          key={key}
-          labelText={label}
-          helperText={help}
-          value={draft[key]}
-          onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-        />
-      ))}
-      <Checkbox
-        id="factory-auto-approve"
-        labelText="Let build agents edit files and run commands without asking"
-        checked={draft.autoApprove}
-        onChange={(_event, { checked }) => setDraft({ ...draft, autoApprove: checked })}
-      />
-      <p className="specs-note">
-        No one answers a Factory build. With this off, every permission an agent asks for is denied,
-        and most builds will fail. With it on, agents work without asking in the build's own
-        worktree.
-      </p>
-      <Checkbox
-        id="factory-auto-merge"
-        labelText="Merge an approved pull request without asking"
-        checked={draft.autoMerge}
-        onChange={(_event, { checked }) => setDraft({ ...draft, autoMerge: checked })}
-      />
-      <Checkbox
-        id="factory-require-checks"
-        labelText="Merge only when at least one check ran on the approved commit"
-        checked={draft.requireChecks}
-        onChange={(_event, { checked }) => setDraft({ ...draft, requireChecks: checked })}
-      />
-      <p className="specs-note">
-        With merging off, an approved pull request waits for you. With it on, the Factory merges
-        when the pull request is still at the commit its reviewer approved, every check on that
-        commit passed and no protected path changed. It never bypasses branch protection.
-      </p>
-      {problem && <ErrorNotice message={problem} />}
-      <div>
-        <AppButton variant="secondary" type="submit" disabled={busy}>
-          Save settings
-        </AppButton>
-      </div>
-    </form>
-  );
-}
-
-/** What the page shows for one project: its Factory, the switch, settings and a short guide. */
-export function FactoryView({
-  factory,
-  busy,
-  onToggle,
-  onSave,
-}: {
-  factory: Factory;
-  busy: boolean;
-  onToggle(enable: boolean): void;
-  onSave(settings: FactorySettings): void;
-}) {
-  const summary = factorySummary(factory);
-  const notes = factoryNotes(factory);
-  return (
-    // Not the welcome screen's section: that one drags the window, and a form must not.
-    <section className="specs-changes" aria-label="Factory">
-      <p>
-        <strong>{summary.state}</strong>
-      </p>
-      <p>{summary.detail}</p>
-      <div>
-        <AppButton
-          variant={summary.enable ? "primary" : "secondary"}
-          disabled={busy}
-          onClick={() => onToggle(summary.enable)}
-        >
-          {summary.action}
-        </AppButton>
-      </div>
-      {notes.length > 0 && (
-        <>
-          <h2>What the Factory last did</h2>
-          <ul>
-            {notes.map((entry) => (
-              <li key={entry.taskId}>
-                <strong>{entry.name}</strong>: {entry.note}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <FactorySettingsForm
-        key={factory.revision}
-        settings={factory.settings}
-        busy={busy}
-        onSave={onSave}
-      />
-      <h2>How a task moves</h2>
-      <ol>
-        {FACTORY_STEPS.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-      <p>
-        The Factory works only while this project is open and Code60 is running. Each task is built
-        on the branch <code>code60/factory-</code> followed by the task's id. When a task reaches
-        Done, the Factory removes its worktrees and local branches from this computer. It never
-        deletes a branch on GitHub: turn on "Automatically delete head branches" in the repository's
-        settings for that.
-      </p>
-    </section>
-  );
-}
-
-/** Factory (KB-ARCH-019): turn a project's Factory on or off and see what it holds. */
+/**
+ * Factory: the line, every stage with every project's specs, each spec's Actions, and New spec in
+ * the page's header. Each project's Factory opens from its project on the Projects page.
+ */
 export function FactoryPage({
   api,
+  tasks,
+  specs = {},
   snapshot,
   onOpenProject,
+  connect,
+  runs,
 }: {
   api: FactoryApi;
+  /** The Projects plugin, which the line's Actions and New spec change. */
+  tasks: ProjectTasksApi;
+  /** What a spec's Actions ask of Specs and the Factory; a test may leave a member out. */
+  specs?: TaskSpecs;
+  /** The app snapshot. */
   snapshot: Snapshot;
   onOpenProject(): void;
+  /** Shown in Line while no database is connected; it needs one. */
+  connect?: ReactNode;
+  /** The workflows building and running the line's specs, whose progress the cards show. */
+  runs?: LineRuns | undefined;
 }) {
-  const [chosen, setChosen] = useState<string>();
-  // The Factory that was read, with the project it belongs to: another project never shows it.
-  const [held, setHeld] = useState<{ path: string; factory: Factory }>();
-  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
-  const [busy, setBusy] = useState(false);
-  const projects = pluginProjects(snapshot.openProjects ?? [], snapshot.projects ?? []);
-  const current = snapshot.projectInstanceId ? `open:${snapshot.projectInstanceId}` : undefined;
-  const project = selectedPluginProject(projects, chosen ?? current);
-  const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
-  const path = project?.path;
-  const factory = held && held.path === path ? held.factory : undefined;
-  const setFactory = (value: Factory) => path && setHeld({ path, factory: value });
-  // A spec approval in any window changes what the Factory holds, so every page reads again.
+  const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
+  const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
+  const epoch = snapshot.databaseEpoch;
+  // A spec change in any window changes the line, so it reads again.
   const revision = snapshot.pluginRevisions?.factory ?? 0;
-  const key = identity && `${JSON.stringify(identity)}:${revision}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: key names every input of the read.
+  const tasksRevision = snapshot.pluginRevisions?.tasks ?? 0;
+  const listKey = epoch === undefined ? undefined : `${epoch}:${revision}:${tasksRevision}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
   useEffect(() => {
-    if (!identity) return;
+    if (epoch === undefined) return;
     let live = true;
-    api.get(identity).then(
-      (value) => {
-        if (!live) return;
-        setFactory(value);
-        setLoaded({ state: "ready" });
-      },
-      (cause: unknown) => {
-        if (live)
-          setLoaded({
-            state: "failed",
-            error: `Could not read the Factory. ${errorMessage(cause, "Try again.")}`,
-          });
-      },
+    api.allTasks({ databaseEpoch: epoch }).then(
+      (value) => live && setAllTasks({ state: "ready", value }),
+      (cause: unknown) =>
+        live &&
+        setAllTasks({
+          state: "failed",
+          error: `Could not read every project's specs. ${errorMessage(cause, "Try again.")}`,
+        }),
     );
     return () => {
       live = false;
     };
-  }, [key]);
-  const toggle = (enabled: boolean) => {
-    if (!identity || !factory) return;
-    setBusy(true);
-    api
-      .setEnabled({ ...identity, enabled, revision: factory.revision })
-      .then(
-        (value) => {
-          setFactory(value);
-          setLoaded({ state: "ready" });
-        },
-        (cause: unknown) =>
-          setLoaded({
-            state: "failed",
-            error: `Could not turn the Factory ${enabled ? "on" : "off"}. ${errorMessage(cause, "Try again.")}`,
-          }),
-      )
-      .finally(() => setBusy(false));
+  }, [listKey]);
+  const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
+  // Building and running specs show their workflow's progress, read while the Line is shown.
+  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
+  const line: LineRead = groups
+    ? { state: "ready", groups: withRuns(groups, running) }
+    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
+  // The Factories of the projects with queued specs, for Queued's timer and Building's Pull now.
+  const queuedProjects = [
+    ...new Set(
+      groups?.find((group) => group.stage === "factory-queued")?.rows.map((row) => row.projectId),
+    ),
+  ].sort();
+  const factoriesKey = `${listKey}:${queuedProjects.join(",")}`;
+  const [factories, setFactories] = useState<ReadonlyMap<string, Factory>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: factoriesKey names every input of the read.
+  useEffect(() => {
+    if (epoch === undefined || queuedProjects.length === 0) return setFactories(new Map());
+    let live = true;
+    void Promise.all(
+      queuedProjects.map((projectId) =>
+        api.get({ databaseEpoch: epoch, projectId }).then(
+          (factory) => [projectId, factory] as const,
+          () => undefined,
+        ),
+      ),
+    ).then((read) => live && setFactories(new Map(read.filter((entry) => entry !== undefined))));
+    return () => {
+      live = false;
+    };
+  }, [factoriesKey]);
+  const pulls = groups ? linePulls(groups, factories, projects) : [];
+  const asides = {
+    "factory-queued": <QueuedTimer pulls={pulls} />,
+    "factory-building": (
+      <PullNow
+        pulls={pulls}
+        onPull={async (projectId) => {
+          if (epoch === undefined) throw new Error("Connect to a database.");
+          const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
+          // The countdown moves to the next check at once.
+          setFactories((shown) => new Map(shown).set(projectId, factory));
+        }}
+      />
+    ),
   };
-  const save = (settings: FactorySettings) => {
-    if (!identity || !factory) return;
-    setBusy(true);
-    api
-      .saveSettings({ ...identity, settings, revision: factory.revision })
-      .then(
-        (value) => {
-          setFactory(value);
-          setLoaded({ state: "ready" });
-        },
-        (cause: unknown) =>
-          setLoaded({
-            state: "failed",
-            error: `Could not save the settings. ${errorMessage(cause, "Try again.")}`,
-          }),
-      )
-      .finally(() => setBusy(false));
-  };
+  const welcome = (
+    <section className="welcome">
+      <p>Open a project to set up its Factory.</p>
+      <AppButton variant="primary" onClick={onOpenProject}>
+        Open Project
+      </AppButton>
+    </section>
+  );
+  // The line needs a database and a project.
+  const needs = connect ?? (projects.length === 0 ? welcome : undefined);
   return (
-    <main className="specs-page specs-page--scroll" aria-label="Factory">
+    <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
-        <header className="table-controls">
-          <PageTitle
-            page="factory"
-            className="table-title"
-            actionBarItems={
-              project && (
-                <div className="specs-selectors">
-                  <ProjectPicker
-                    projects={projects}
-                    project={project}
-                    inline={false}
-                    onChoose={setChosen}
-                  />
-                  {projects.length === 1 && (
-                    <p className="specs-path" title={project.path}>
-                      {projectLabel(project.path)}
-                    </p>
-                  )}
-                </div>
-              )
-            }
-          />
-        </header>
-        {!project ? (
-          <section className="welcome">
-            <p>Open a project to set up its Factory. Recent projects appear here too.</p>
-            <AppButton variant="primary" onClick={onOpenProject}>
-              Open Project
-            </AppButton>
-          </section>
-        ) : (
+        {needs ? (
           <>
-            {loaded.state === "failed" && <ErrorNotice message={loaded.error} />}
-            {(loaded.state === "loading" || (!factory && loaded.state === "ready")) && (
-              <p className="empty">Reading the Factory…</p>
-            )}
-            {factory && loaded.state !== "loading" && (
-              <FactoryView factory={factory} busy={busy} onToggle={toggle} onSave={save} />
-            )}
+            <PageTitle page="factory" />
+            {needs}
           </>
+        ) : (
+          <FactoryLineWork
+            api={tasks}
+            specs={specs}
+            projects={projects}
+            databaseEpoch={epoch}
+            all={allTasks.state === "ready" ? allTasks.value : undefined}
+            read={line}
+            asides={asides}
+          />
         )}
       </div>
     </main>

@@ -3,7 +3,7 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /**
- * Budgets for one Code Mode script (`KB-ARCH-018`). `timeMs` is a ceiling: a caller passes the
+ * Budgets for one Code Mode script. `timeMs` is a ceiling: a caller passes the
  * time its turn has left, and the smaller of the two applies.
  */
 export const CODE_MODE_LIMITS = {

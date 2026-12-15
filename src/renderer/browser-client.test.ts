@@ -55,9 +55,7 @@ describe("browserRequest failures", () => {
       "Connect to a database first.",
     );
     reply("<html>proxy</html>", 502);
-    await expect(browserRequest("/api/operation", null, {})).rejects.toThrow(
-      "Could not complete this action. Try again.",
-    );
+    await expect(browserRequest("/api/operation", null, {})).rejects.toThrow("Action failed.");
     reply("<html>proxy</html>", 200);
     await expect(browserRequest("/api/operation", null, {})).rejects.toThrow(
       backendConnectionMessage,

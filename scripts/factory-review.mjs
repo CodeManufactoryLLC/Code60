@@ -1,6 +1,6 @@
 import { check, heuristic } from "./eval-support.mjs";
 
-// Pure parts of the Factory review eval (E16 in ad-hoc-plans/prompt-eval-claims.md): the cases and
+// Pure parts of the Factory review eval (E16): the cases and
 // their grader. No I/O and no provider calls, so the routine suite can test them.
 //
 // Each case sends the reviewer's one prompt exactly as Code60 builds it (`renderFactoryReview`)

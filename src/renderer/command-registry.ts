@@ -9,7 +9,7 @@ import {
 /**
  * Every command a key can be bound to: its stable id, the title the palette and the Keyboard
  * Shortcuts page show, and its default keys. Palette commands use the same ids, so a binding runs
- * exactly what choosing the command runs (ad-hoc-plans/keyboard-shortcut-system-plan.md).
+ * exactly what choosing the command runs.
  */
 export interface CommandDefinition extends DefaultBinding {
   title: string;
@@ -42,8 +42,6 @@ const pageSequences: Partial<Record<(typeof pages)[number]["id"], string>> = {
   search: "G S",
   projects: "G P",
   "mission-control": "G M",
-  workflows: "G W",
-  automations: "G J",
   usage: "G U",
   settings: "Mod+,",
 };
@@ -54,6 +52,15 @@ const general: CommandDefinition[] = [
   {
     command: "palette.open",
     title: "Open command palette",
+    group: "General",
+    scope: "global",
+    // Mod+K was the palette's until Ask took it. Keymaps store only changed commands, so a
+    // keymap that kept the old default follows this one.
+    keys: ["Mod+Shift+P"],
+  },
+  {
+    command: "ask.toggle",
+    title: "Toggle Ask",
     group: "General",
     scope: "global",
     keys: ["Mod+K"],
@@ -148,7 +155,7 @@ const project: CommandDefinition[] = [
   },
   {
     command: "project.poll",
-    title: "Poll project data",
+    title: "Refresh projects",
     group: "Project",
     scope: "global",
     keys: [],
@@ -238,7 +245,7 @@ const appearance: CommandDefinition[] = [
   },
   {
     command: "appearance.charts",
-    title: "Inline charts in the sessions table",
+    title: "Show charts",
     group: "Appearance",
     scope: "global",
     keys: [],
@@ -300,7 +307,11 @@ export function desktopOnly(keys: string): boolean {
  * complete but not rebindable (plan principle 7).
  */
 export const widgetKeys: readonly { keys: string; action: string }[] = [
-  { keys: "Enter", action: "Send a message, or open the focused row" },
+  { keys: "Enter", action: "Send a message (queue it while a turn runs), or open the focused row" },
+  {
+    keys: "Cmd+Enter or Ctrl+Enter",
+    action: "While a turn runs, stop it and send the message now",
+  },
   { keys: "Shift+Enter", action: "Start a new line in the message box" },
   { keys: "Escape", action: "Close a dialog, menu or pending shortcut" },
   { keys: "Arrow keys", action: "Move through lists, menus and tabs" },
@@ -309,6 +320,10 @@ export const widgetKeys: readonly { keys: string; action: string }[] = [
   { keys: "Alt+Arrow keys", action: "Move a task card on the board" },
   { keys: "Shift+F10", action: "Open the focused row's context menu" },
   { keys: "1 to 9", action: "Choose an option in an open picker" },
+  { keys: "J, K", action: "Inbox: next or previous item" },
+  { keys: "A, D", action: "Inbox: allow once or deny" },
+  { keys: "E", action: "Inbox: done" },
+  { keys: "U", action: "Inbox: read or unread" },
 ];
 
 /** Definitions by command id. */

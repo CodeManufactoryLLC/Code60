@@ -215,7 +215,7 @@ ApplicationHost composes focused facades rather than growing more public methods
 Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
 `planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`, `ragIndex`,
 `library`, `providers`, `githubPage` and `memoryExtractions`; first-party plugins
-(`KB-ARCH-016`) sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
+sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
 keeps composition, the action queue, change publication and project, database and
 shutdown lifecycle. Facades reach per-project state through the `projects` registry
 port (`ProjectState` in `host-project-state.ts`); `test/application-host-budget.test.ts`
@@ -269,6 +269,7 @@ Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - Expose worker dispatch and control only through the chat's authenticated MCP gateway. Validate arguments, require the current project/chat scope for mutations, and act only on workers created by that chat in the open project. Never pass the gateway to workers. Keep ownership and request-ID deduplication in memory, enforce `maxParallel` including idle workers, and preserve normal worktree and leftover-process safeguards.
 - Deliver bounded worker turn-end/failure updates only between orchestration turns, with automatic prompt origin. Stop and Stop all pause automatic updates; user send or Resume updates unpauses them. Revoke the gateway on chat replacement and clear update timers on shutdown.
+- Human messages sent while a chat, Relay or worker turn runs wait in its FIFO queue (`message-queue.ts`) and send one per turn when idle, before plans, feedback, worker updates and briefs. Checkpoints are created at dispatch. Stop, failed sends and restarts hold the queue. Send now cancels the turn like Stop but leaves updates running. `code60_send_agent` stays idle-only and never queues.
 - Deliver a Supervisor incident brief (`systemBrief`) only to the built-in Relay while it is idle, with automatic prompt origin and no prior human request (`SEC-1.3.9`). Human requests, plans, feedback and worker updates go first and drop the brief; Stop and Stop all hold the lane until send, Resume updates or restart. Never queue a brief or send it twice; dispatch `code60_incident_*` tools only for the built-in Relay (`SEC-1.3.8`).
 
 - Include current-project worker IDs owned by each chat generation in every chat snapshot. Renderer aggregate activity must not derive ownership from the global list or process existence. Preserve POSIX process ownership and sandbox boundaries.
@@ -431,9 +432,11 @@ launches a process, retries a business call or discovers/kills processes by name
 
 CodebaseIndexService owns private repository indexing (`$XDG_STATE_HOME/code60/codebase-index/index.sqlite`)
 and the lazy ONNX sidecar (`codebase-worker.ts`), separate from manual RAG and `memory.sqlite`.
-Sync `origin/main` (falling back to local `main`/`HEAD`) via `core`'s injected Git port without mutating
-working trees, indexes or local branches. Key indexes by canonical `git-common-dir` so worktrees share
-one index. Expose read-only `code60_search_codebase` and `code60_codebase_index_status` on Relay/Custom
+Index the folder's checked-out commit (`HEAD`), the files workers start from, via `core`'s injected Git
+port without mutating working trees, indexes or local branches. Never index the remote: fetch
+`origin/main` only to report how far the folder is behind it (`folder` in search and status results,
+`code60_get_context` and `code60_create_plan`). Key indexes by canonical `git-common-dir` so worktrees
+share one index, which follows the folder asked about most recently. Expose read-only `code60_search_codebase` and `code60_codebase_index_status` on Relay/Custom
 Assistants (explicit `cwd`), Project Orchestrators (bound project) and via gateway `McpRuntimePorts.expose`
 (`code60-code`) to SubAgents, Workflows and Scheduled Agents. Keep inline search wait budgets under the
 MCP broker request timeout and stop the sidecar on shutdown.

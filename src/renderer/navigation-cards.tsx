@@ -5,7 +5,6 @@ import type { NavigationIconName } from "./navigation-icons.js";
 interface NavigationCard {
   id: string;
   label: string;
-  task?: string | undefined;
   icon?: NavigationIconName | undefined;
   /** A Carbon icon drawn left of the label when the page supplies no artwork of its own. */
   carbonIcon?: IconName | undefined;
@@ -51,7 +50,7 @@ export function NavigationCards<Card extends NavigationCard>({
             variant="primary"
             aria-label={create.ariaLabel ?? create.label}
             disabled={pending || create.disabled}
-            title={pending ? "Wait for the current action to finish" : create.title}
+            title={pending ? "Busy" : create.title}
             onClick={create.onClick}
           >
             {create.label}
@@ -69,11 +68,7 @@ export function NavigationCards<Card extends NavigationCard>({
               aria-label={`Open ${card.label}`}
               disabled={!card.available || pending}
               title={
-                pending
-                  ? "Wait for the current action to finish"
-                  : !card.available
-                    ? (card.reason ?? "Connect to a database first")
-                    : card.title
+                pending ? "Busy" : !card.available ? (card.reason ?? "No database") : card.title
               }
               onClick={() => onOpen(card)}
             >
@@ -88,14 +83,7 @@ export function NavigationCards<Card extends NavigationCard>({
                   </span>
                 )
               )}
-              {card.task ? (
-                <span className="task-index-label">
-                  <span>{card.label}</span>
-                  <small>{card.task}</small>
-                </span>
-              ) : (
-                <span>{card.label}</span>
-              )}
+              <span>{card.label}</span>
               <Icon name="arrow--right" />
             </Button>
             {renderActions && <div className="navigation-row-actions">{renderActions(card)}</div>}

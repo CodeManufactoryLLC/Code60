@@ -110,7 +110,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
             id={`${id}-search`}
             size="lg"
             labelText="Search commands"
-            placeholder="Search commands, pages, or actions…"
+            placeholder="Search"
             closeButtonLabelText="Clear search"
             role="combobox"
             aria-label="Search commands"
@@ -211,7 +211,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         })}
         {!matches.length && (
           <div className="command-palette-empty">
-            <p>No matching commands.</p>
+            <p>No results</p>
             {searching && (
               <CarbonButton
                 type="button"
@@ -453,8 +453,7 @@ function Toast({ message, onDismiss }: { message: ToastMessage; onDismiss(id: nu
     };
   }, [message.id, onDismiss, paused, tone.duration]);
   const notification = {
-    title: tone.kind,
-    subtitle: message.text,
+    title: message.text,
     kind: message.tone,
     "aria-label": "Dismiss notification",
     role: message.tone === "error" ? ("alert" as const) : ("log" as const),

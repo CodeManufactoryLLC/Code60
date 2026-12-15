@@ -15,14 +15,14 @@ import {
 } from "../contracts/index.js";
 
 /**
- * The escalation ladder (ad-hoc-plans/autonomy-supervisor-design.md). Pure: given the cases and
+ * The escalation ladder. Pure: given the cases and
  * the time, it says who owns each open case, what happens next and by when, and which steps are
  * due. The Supervisor service performs the steps and feeds the results back in.
  *
  * Two invariants hold after every pass and are checked by `ladderViolations`:
  * I1, every open case has one owner, one next action and a time; and I2, a case reaches a
- * person only as a floor item or after Relay asked, ran out of budget, was switched off or
- * could not be reached.
+ * person only as a floor item or after Relay asked, ran out of budget (for the case or for the
+ * day), was switched off or could not be reached.
  */
 export interface LadderContext {
   now: Date;
@@ -66,6 +66,7 @@ const QUESTIONS: Readonly<Record<Exclude<DebugPersonReason, "relay_asked">, stri
   relay_budget: "Code60 and Relay could not fix this.",
   relay_off: "Code60 could not repair this, and Relay escalation is off.",
   relay_unavailable: "Code60 could not repair this, and Relay could not be reached.",
+  relay_daily_budget: "Code60 could not repair this, and Relay reached its daily limit.",
 };
 
 function questionText(item: DebugCase, reason: Exclude<DebugPersonReason, "relay_asked">): string {
@@ -82,8 +83,9 @@ function place(item: DebugCase, state: DebugPersistedState, ctx: LadderContext):
   if (item.question) return { owner: "person", action: "await_person" };
 
   // Rung 2: a catalog repair, within its budget and after its backoff.
+  // A repair that spends provider budget is never the Supervisor's to start: it waits for Relay.
   const repair = debugRepairAvailability(item, ctx.autonomy, ctx.now);
-  if (repair.available) {
+  if (repair.available && DEBUG_REPAIRS[repair.repairId].rung !== "relay") {
     const attempts = item.attempts ?? [];
     const last = attempts[0];
     const backoff = DEBUG_LIMITS.repairBackoffMinutes;
@@ -109,11 +111,16 @@ function place(item: DebugCase, state: DebugPersistedState, ctx: LadderContext):
     if (briefs >= DEBUG_LIMITS.relayBriefs)
       return { owner: "person", action: "await_person", reason: "relay_budget" };
   }
-  // Waiting to be briefed. If Relay stays unreachable for a whole Relay window, stop waiting.
+  // Waiting to be briefed. If Relay stays unreachable, or has no turns left today, for a whole
+  // Relay window, stop waiting: a case never sits with Relay while Relay cannot be told.
   if (item.next?.action === "brief_relay") {
     const waitedSince = Date.parse(item.next.by);
-    if (now >= waitedSince + DEBUG_LIMITS.relayMinutes * MINUTE_MS && !ctx.relayReady)
-      return { owner: "person", action: "await_person", reason: "relay_unavailable" };
+    if (now >= waitedSince + DEBUG_LIMITS.relayMinutes * MINUTE_MS) {
+      if (!ctx.relayReady)
+        return { owner: "person", action: "await_person", reason: "relay_unavailable" };
+      if (relayTurnsLeft(state, ctx.now) === 0)
+        return { owner: "person", action: "await_person", reason: "relay_daily_budget" };
+    }
   }
   return { owner: "relay", action: "brief_relay" };
 }
