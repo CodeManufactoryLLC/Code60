@@ -224,18 +224,23 @@ describe("a headless run", () => {
   });
 
   it.each([
-    ["max_tokens", "failed"],
-    ["refusal", "failed"],
-    ["cancelled", "cancelled"],
-  ] as const)("maps stop reason %s to %s", async (reason, final) => {
-    const { orch, status, store } = await setup({ script: () => reason });
-    orch.start();
-    await orch.done;
-    expect(status("r1")).toBe(final);
-    expect(store.events.filter((e) => e.type === "turnEnd")).toMatchObject([
-      { turn: 1, stopReason: reason },
-    ]);
-  });
+    ["end_turn", "finished", "finished"],
+    ["max_tokens", "limited", "failed"],
+    ["max_turn_requests", "limited", "failed"],
+    ["refusal", "failed", "failed"],
+    ["cancelled", "cancelled", "cancelled"],
+  ] as const)(
+    "with automatic continue off, maps stop reason %s to turn outcome %s and run status %s",
+    async (reason, outcome, final) => {
+      const { orch, status, store } = await setup({ autoContinue: 0, script: () => reason });
+      orch.start();
+      await orch.done;
+      expect(status("r1")).toBe(final);
+      expect(store.events.filter((e) => e.type === "turnEnd")).toMatchObject([
+        { turn: 1, stopReason: reason, outcome },
+      ]);
+    },
+  );
 
   it("fails clearly when the worktree or the agent cannot start, and others keep going", async () => {
     const a = await setup();
@@ -493,7 +498,7 @@ describe("follow-up turns (desktop app)", () => {
     expect(orch.runs()[0]).toMatchObject({
       status: "idle",
       lastStopReason: "max_tokens",
-      lastOutcome: "failed",
+      lastOutcome: "limited",
       reason: "turn 1 ended: max_tokens",
     });
     orch.reply("r1", "keep going");
@@ -556,6 +561,262 @@ describe("follow-up turns (desktop app)", () => {
     await orch.done;
     expect(status("r1")).toBe("failed");
     expect(orch.runs()[0]?.reason).toBe("the agent exited while idle");
+  });
+});
+
+describe("turns that stop at a limit (REQ-1, REQ-2)", () => {
+  it.each([
+    ["end_turn", "finished", "finished", undefined],
+    ["max_tokens", "limited", "finished", "last turn stopped at the output token limit"],
+    ["max_turn_requests", "limited", "finished", "last turn stopped at the turn request limit"],
+    ["refusal", "failed", "failed", "turn 1 was refused by the agent (refusal)"],
+    ["cancelled", "cancelled", "cancelled", "the turn was cancelled"],
+  ] as const)(
+    "interactive %s: turn outcome %s, idle, then finishes as %s",
+    async (stopReason, outcome, final, reason) => {
+      const { orch, agents, store, status } = await setup({
+        mode: "interactive",
+        script: () => stopReason,
+      });
+      orch.start();
+      await flush();
+      expect(store.events.find((event) => event.type === "turnEnd")).toMatchObject({
+        turn: 1,
+        stopReason,
+        outcome,
+      });
+      expect(orch.runs()[0]).toMatchObject({
+        status: "idle",
+        lastStopReason: stopReason,
+        lastOutcome: outcome,
+        reason: `turn 1 ended: ${stopReason}`,
+      });
+      expect(orch.runs()[0]?.autoContinues).toBeUndefined();
+      expect(agents.sessions[0]?.stops).toEqual([]);
+      orch.finish("r1");
+      await orch.done;
+      expect(status("r1")).toBe(final);
+      expect(orch.runs()[0]?.reason).toBe(reason);
+    },
+  );
+
+  it("after a limited turn, a reply reuses the session and finishing ends the run as finished", async () => {
+    const reasons = ["max_turn_requests", "max_tokens"] as const;
+    let i = 0;
+    const { orch, agents, store, status } = await setup({
+      mode: "interactive",
+      script: () => reasons[i++] ?? "end_turn",
+    });
+    orch.start();
+    await flush();
+    expect(orch.runs()[0]).toMatchObject({ status: "idle", lastOutcome: "limited" });
+    orch.reply("r1", "Continue");
+    await flush();
+    expect(agents.sessions).toHaveLength(1);
+    expect(agents.sessions[0]?.prompts).toEqual(["do the thing", "Continue"]);
+    expect(orch.runs()[0]).toMatchObject({ status: "idle", lastOutcome: "limited" });
+    orch.finish("r1");
+    await orch.done;
+    expect(status("r1")).toBe("finished");
+    expect(orch.runs()[0]?.reason).toBe("last turn stopped at the output token limit");
+    expect(store.events.filter((e) => e.type === "prompt").every((e) => !("origin" in e))).toBe(
+      true,
+    );
+  });
+
+  it("an agent that exits while idle after a limited turn still fails the run", async () => {
+    const { orch, agents, status } = await setup({
+      mode: "interactive",
+      script: () => "max_tokens",
+    });
+    orch.start();
+    await flush();
+    agents.sessions[0]?.crash();
+    await orch.done;
+    expect(status("r1")).toBe("failed");
+    expect(orch.runs()[0]?.reason).toBe("the agent exited while idle");
+  });
+
+  it("a pause after a limited turn does not record the turn as cut short", async () => {
+    const { orch, agents, store } = await setup({ mode: "interactive", script: () => "hang" });
+    orch.start();
+    await flush();
+    const pausing = orch.pause("r1", { at: "turnEnd" });
+    agents.sessions[0]?.endTurn("max_tokens");
+    await pausing;
+    expect(orch.runs()[0]?.status).toBe("paused");
+    expect(store.records.get("r1")?.pause?.turnCutShort).toBe(false);
+    await orch.shutdown();
+  });
+});
+
+describe("headless automatic continue (REQ-3, REQ-4)", () => {
+  const automaticPrompts = (store: { events: { type: string }[] }) =>
+    store.events.filter(
+      (event) => event.type === "prompt" && (event as { origin?: string }).origin === "automatic",
+    );
+
+  it("continues a limited turn in the same session and finishes", async () => {
+    const reasons = ["max_tokens", "end_turn"] as const;
+    let i = 0;
+    const { orch, agents, store, status } = await setup({
+      script: () => reasons[i++] ?? "end_turn",
+    });
+    orch.start();
+    await orch.done;
+    expect(status("r1")).toBe("finished");
+    expect(agents.sessions).toHaveLength(1);
+    const continueText =
+      "Your last turn stopped at the output token limit. Continue the task from where you left off. Do not repeat finished work.";
+    expect(agents.sessions[0]?.prompts).toEqual(["do the thing", continueText]);
+    expect(automaticPrompts(store)).toMatchObject([
+      { turn: 2, text: continueText, origin: "automatic" },
+    ]);
+    expect(store.events.filter((e) => e.type === "turnEnd")).toMatchObject([
+      { turn: 1, stopReason: "max_tokens", outcome: "limited" },
+      { turn: 2, stopReason: "end_turn", outcome: "finished" },
+    ]);
+    expect(
+      store.events.find((e) => e.type === "note" && /Automatic continue/.test(e.text)),
+    ).toMatchObject({
+      text: "Automatic continue 1 of 3: turn 1 stopped at the output token limit (max_tokens)",
+    });
+    expect(store.records.get("r1")).toMatchObject({ autoContinues: 1, turns: 2 });
+    expect(orch.runs()[0]?.autoContinues).toBe(1);
+    expect((await orch.results())[0]).toMatchObject({ status: "finished", autoContinues: 1 });
+  });
+
+  it("fails with the limit and the count once the budget is used up", async () => {
+    const { orch, agents, store, status } = await setup({
+      autoContinue: 3,
+      script: () => "max_turn_requests",
+    });
+    orch.start();
+    await orch.done;
+    expect(status("r1")).toBe("failed");
+    expect(agents.sessions).toHaveLength(1);
+    expect(agents.sessions[0]?.prompts).toHaveLength(4);
+    expect(automaticPrompts(store)).toHaveLength(3);
+    expect(orch.runs()[0]).toMatchObject({
+      reason:
+        "turn 4 stopped at the turn request limit (max_turn_requests) after 3 automatic continue(s)",
+      autoContinues: 3,
+    });
+    expect(store.records.get("r1")).toMatchObject({ status: "failed", autoContinues: 3 });
+    expect((await orch.results())[0]).toMatchObject({ status: "failed", autoContinues: 3 });
+  });
+
+  it("a budget of 0 fails at once", async () => {
+    const { orch, agents, store, status } = await setup({
+      autoContinue: 0,
+      script: () => "max_tokens",
+    });
+    orch.start();
+    await orch.done;
+    expect(status("r1")).toBe("failed");
+    expect(agents.sessions[0]?.prompts).toEqual(["do the thing"]);
+    expect(automaticPrompts(store)).toEqual([]);
+    expect(orch.runs()[0]?.reason).toBe(
+      "turn 1 stopped at the output token limit (max_tokens) after 0 automatic continue(s)",
+    );
+    expect(store.records.get("r1")?.autoContinues).toBeUndefined();
+  });
+
+  it("does not continue other stop reasons", async () => {
+    for (const [stopReason, final] of [
+      ["refusal", "failed"],
+      ["cancelled", "cancelled"],
+    ] as const) {
+      const { orch, agents, store, status } = await setup({ script: () => stopReason });
+      orch.start();
+      await orch.done;
+      expect(status("r1")).toBe(final);
+      expect(agents.sessions[0]?.prompts).toEqual(["do the thing"]);
+      expect(automaticPrompts(store)).toEqual([]);
+    }
+  });
+
+  it("a shutdown between turns wins over continuing", async () => {
+    const { orch, agents, store, status } = await setup({ script: () => "hang" });
+    orch.start();
+    await flush();
+    const session = agents.sessions[0];
+    if (!session) throw new Error("Missing session");
+    session.onCancel = "ignore";
+    const stopping = orch.shutdown();
+    session.endTurn("max_tokens");
+    await stopping;
+    expect(status("r1")).toBe("finished");
+    expect(orch.runs()[0]?.reason).toBe("last turn stopped at the output token limit");
+    expect(session.prompts).toEqual(["do the thing"]);
+    expect(automaticPrompts(store)).toEqual([]);
+    expect(store.records.get("r1")?.autoContinues).toBeUndefined();
+  });
+
+  it("a shutdown during an automatic continue cancels the run and keeps the count", async () => {
+    const reasons = ["max_tokens"] as const;
+    let i = 0;
+    const { orch, agents, store, status } = await setup({
+      script: () => reasons[i++] ?? "hang",
+    });
+    orch.start();
+    await flush();
+    expect(agents.sessions[0]?.prompts).toHaveLength(2);
+    await orch.shutdown();
+    expect(status("r1")).toBe("cancelled");
+    expect(orch.runs()[0]).toMatchObject({ reason: "cancelled during shutdown", autoContinues: 1 });
+    expect(automaticPrompts(store)).toHaveLength(1);
+  });
+
+  it("a pause requested between turns wins over continuing", async () => {
+    const { Run } = await import("../src/core/run.js");
+    // A headless run refuses pause(); reach the record as a restored pausing record would.
+    const runs: { record: RunRecord }[] = [];
+    const original = Run.prototype.queue;
+    const spy = vi.spyOn(Run.prototype, "queue").mockImplementation(function (
+      this: InstanceType<typeof Run>,
+    ) {
+      runs.push(this);
+      return original.call(this);
+    });
+    try {
+      const { orch, agents, store, status } = await setup({
+        script: () => {
+          const run = runs[0];
+          if (run) run.record.pausing = "turnEnd";
+          return "max_tokens";
+        },
+      });
+      orch.start();
+      await vi.waitFor(() => expect(status("r1")).toBe("paused"));
+      expect(agents.sessions[0]?.prompts).toEqual(["do the thing"]);
+      expect(automaticPrompts(store)).toEqual([]);
+      expect(store.records.get("r1")?.pause?.turnCutShort).toBe(false);
+      await orch.shutdown();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a timeout during a continue gives timed_out", async () => {
+    const reasons = ["max_tokens"] as const;
+    let i = 0;
+    const { orch, agents, clock, store, status } = await setup({
+      script: () => reasons[i++] ?? "hang",
+    });
+    orch.start();
+    await flush();
+    expect(agents.sessions[0]?.prompts).toHaveLength(2);
+    expect(status("r1")).toBe("running");
+    await clock.advance(30 * MIN);
+    await orch.done;
+    expect(agents.sessions[0]?.cancels).toBe(1);
+    expect(orch.runs()[0]).toMatchObject({
+      status: "timed_out",
+      reason: "turn 2 exceeded the 30m turn timeout",
+      autoContinues: 1,
+    });
+    expect(automaticPrompts(store)).toHaveLength(1);
   });
 });
 
