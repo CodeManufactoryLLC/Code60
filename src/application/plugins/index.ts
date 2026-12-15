@@ -218,6 +218,14 @@ export class HostPlugins {
       await this.#tasks.followRuns((workflowId) => builds.state(workflowId), databaseEpoch);
   }
 
+  /**
+   * The Debugger's repair for a spec in Needs attention: queue it again at the revision a person
+   * approved (SEC-2.3.2). Resolves with the reason when it may not be queued again.
+   */
+  factoryRequeue(specId: string, databaseEpoch: number | undefined): Promise<string | undefined> {
+    return this.#factory.requeue(specId, databaseEpoch);
+  }
+
   /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
   factoryAttention(): FactoryAttention[] {
     return this.#factory.needingAttention();

@@ -680,10 +680,19 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
     readEvents: (origin) => readIncidents(origin),
     runDirectRepair: async (repairId, subject) => {
+      // The spec comes only from the case: Relay names a case, never a spec or a column.
+      if (repairId === "requeue-spec" && subject.kind === "spec" && subject.id) {
+        if (lifecycle.stopping) throw new Error("Code60 is stopping.");
+        return application.plugins.factoryRequeue(
+          subject.id,
+          application.snapshot(true, true).databaseEpoch,
+        );
+      }
       if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
         throw new Error("Code60 cannot start this work again.");
       if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");
       await scheduler.request({ action: "runNow", id: subject.id });
+      return undefined;
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });

@@ -225,6 +225,7 @@ const DEBUG_REPAIR_IDS = [
   "clean-temporary-files",
   "prune-clean-worktrees",
   "rerun-job",
+  "requeue-spec",
 ] as const;
 export type DebugRepairId = (typeof DEBUG_REPAIR_IDS)[number];
 
@@ -246,8 +247,11 @@ interface DebugRepairDefinition {
 
 /**
  * Grade A repairs (design section 4): each loses nothing and is what Maintenance already does on
- * its schedule, run now for one case and followed by a check. The one exception is `rerun-job`,
- * which starts work again and so waits for Relay and for its own switch.
+ * its schedule, run now for one case and followed by a check. The exceptions are `rerun-job` and
+ * `requeue-spec`, which start work again and so wait for Relay and for their switch.
+ * `requeue-spec` does what a person's Back to Ready and Add to Factory queue do for a spec in
+ * Needs attention: it queues the spec again at the revision a person approved, with no new
+ * approval, and the build counts toward the spec's limit (SEC-2.3.2).
  */
 export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition>> = {
   "reconcile-dead-runs": {
@@ -275,6 +279,7 @@ export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition
     domain: "worktrees",
   },
   "rerun-job": { label: "Run the job again", domain: "retries", rung: "relay" },
+  "requeue-spec": { label: "Queue the spec again", domain: "retries", rung: "relay" },
 };
 
 /** Failures of a job that started and then went wrong. A job that could not start has none. */
@@ -425,7 +430,8 @@ const debugRepairAttemptSchema = z.strictObject({
   startedAt: isoInstant,
   endedAt: isoInstant,
   /**
-   * `refused`: policy switched the action off. `failed`: the repair itself errored. `started`:
+   * `refused`: policy switched the action off, or the owner of the work refused it with its
+   * reason (a spec that changed after approval). `failed`: the repair itself errored. `started`:
    * the work is running again, and the case clears if it succeeds.
    */
   outcome: z.enum(["resolved", "unresolved", "refused", "failed", "started"]),
@@ -491,7 +497,8 @@ export type DebugPersistedState = z.infer<typeof debugPersistedStateSchema>;
  * Reads a saved state of this or an older format. Format 1 had no ladder: its cases keep
  * everything they had, and the Supervisor gives each open one an owner on its first pass.
  * Format 2 lacked only the daily limit as a reason a case reached a person, format 3 only the
- * repair that runs a job again, and format 4 only Factory spec cases, so each reads as it is.
+ * repair that runs a job again, and format 4 only Factory spec cases and their repair, so each
+ * reads as it is.
  */
 export function parseDebugState(raw: unknown): DebugPersistedState {
   const format = raw && typeof raw === "object" ? (raw as { format?: unknown }).format : undefined;
@@ -512,7 +519,10 @@ export function parseDebugState(raw: unknown): DebugPersistedState {
 export function debugRepairFor(item: Pick<DebugCase, "symptoms">): DebugRepairId | undefined {
   const latest = item.symptoms[0];
   if (!latest) return undefined;
-  if (latest.source === "event") return RERUN_EVENTS.has(latest.code) ? "rerun-job" : undefined;
+  if (latest.source === "event") {
+    if (latest.code === "factory_attention") return "requeue-spec";
+    return RERUN_EVENTS.has(latest.code) ? "rerun-job" : undefined;
+  }
   if (latest.source === "health-check") return healthRepair(latest.checkId, latest.status);
   if (UNREPAIRABLE_FINDINGS.has(latest.code)) return undefined;
   // A stop that was tried and refused (reported as an error) is refused again on every retry.
@@ -547,7 +557,11 @@ export function debugRepairAvailability(
       reason: `Turn on ${DEBUG_AUTONOMY[domain].label} to let Code60 repair this.`,
     };
   }
-  if (DEBUG_REPAIRS[repairId].rung === "relay" && item.attempts?.length) {
+  // A refused attempt changed nothing, so it does not use up the one try for this failure.
+  if (
+    DEBUG_REPAIRS[repairId].rung === "relay" &&
+    item.attempts?.some((attempt) => attempt.outcome !== "refused")
+  ) {
     return {
       available: false,
       repairId,

@@ -3,15 +3,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  FactorySettings,
-  HealthSnapshot,
-  HeartbeatSnapshot,
-  Spec,
-  SpecStep,
-  SpecToolResult,
-  WorkflowOrigin,
-  WorkflowSnapshot,
+import {
+  DEFAULT_HEARTBEAT_POLICY,
+  type FactorySettings,
+  type HealthSnapshot,
+  type HeartbeatPolicy,
+  type HeartbeatSnapshot,
+  type Spec,
+  type SpecStep,
+  type SpecToolResult,
+  type WorkflowOrigin,
+  type WorkflowSnapshot,
 } from "../bridge/index.js";
 import { collectFactoryAlerts } from "./alert-producers.js";
 import { DebuggerService } from "./debugger.js";
@@ -295,12 +297,34 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
   };
 
   const env = await privateEnv();
+  let policy: HeartbeatPolicy = { ...DEFAULT_HEARTBEAT_POLICY };
+  /** The database the repair writes to, as the gateway reads it from the snapshot. */
+  let epoch = identity.databaseEpoch;
+  const briefs: string[] = [];
   const service = new DebuggerService({
     env,
     now,
     schedule: () => () => {},
     runHealthCheck: async () => ({ checks: [] }) as unknown as HealthSnapshot,
     inspectHeartbeat: async () => ({ lastCompletedRun: null }) as unknown as HeartbeatSnapshot,
+    heartbeatPolicy: () => policy,
+    updateHeartbeatPolicy: async (next) => {
+      policy = next;
+      return { policy, lastCompletedRun: null } as unknown as HeartbeatSnapshot;
+    },
+    relay: {
+      ready: () => true,
+      brief: async (text) => {
+        briefs.push(text);
+        return true;
+      },
+    },
+    // As the gateway does: the spec comes only from the case's subject.
+    runDirectRepair: async (repairId, subject) => {
+      if (repairId !== "requeue-spec" || subject.kind !== "spec" || !subject.id)
+        throw new Error("Code60 cannot start this work again.");
+      return plugins.factoryRequeue(subject.id, epoch);
+    },
     readEvents: async (origin) => {
       if (origin === INCIDENT_ORIGINS.factory)
         return collectFactoryIncidents(plugins.factoryAttention(), now().toISOString());
@@ -348,9 +372,21 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     finish,
     observe,
     observeWorkflows,
+    briefs,
+    factory,
     forget: () => {
       known = [];
     },
+    /** A later database: a write meant for this one is refused. */
+    reconnect: () => {
+      epoch += 1;
+    },
+    saveSettings: async (more: Partial<FactorySettings>) =>
+      plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        settings: { ...settings, ...saved, ...more },
+        revision: (await factory()).revision,
+      }),
   };
 }
 
@@ -472,7 +508,6 @@ describe("Factory specs in Needs attention (Inbox and Debugger)", () => {
     expect(h.service.snapshot().history[0]).toMatchObject({
       subject: { kind: "spec" },
       state: "resolved",
-      resolution: "cleared",
     });
   };
 
@@ -522,7 +557,7 @@ describe("Factory specs in Needs attention (Inbox and Debugger)", () => {
     const id = h.service.snapshot().open[0]?.id;
     expect(await h.service.tool("code60_incident_probe", { id })).toMatchObject({
       outcome: "still_failing",
-      incident: { subject: "spec", link: "Open spec", repair: null },
+      incident: { subject: "spec", link: "Open spec", repair: { id: "requeue-spec" } },
     });
     await h.back(task.id);
     expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
@@ -583,5 +618,131 @@ describe("a failed Factory build in the Debugger (#703)", () => {
     expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
       outcome: "resolved",
     });
+  });
+});
+
+describe("Relay queues a stopped Factory spec again (#704)", () => {
+  /** A spec whose build failed, with its case handed to Relay. */
+  const stopped = async (saved: Partial<FactorySettings> = {}) => {
+    const h = await factoryHarness(saved);
+    const task = await h.queue("Inbox alerts");
+    await h.tick();
+    h.finish("failed");
+    await h.tick();
+    const { open } = await h.observe();
+    const id = open[0]?.id ?? "";
+    expect(h.service.snapshot().open[0]).toMatchObject({ id, owner: "relay" });
+    return { h, task, id };
+  };
+  const repair = (h: Harness, id: string) => h.service.tool("code60_incident_repair", { id });
+  const turnOnRetries = (h: Harness) =>
+    h.service.handle({ action: "autonomy", domain: "retries", enabled: true });
+
+  it("re-queues the spec at its approved revision, and the Factory builds it again", async () => {
+    const { h, task, id } = await stopped();
+    await turnOnRetries(h);
+    // Switching it on starts nothing: the Supervisor never queues a spec by itself.
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+    expect(h.briefs.join("\n")).toContain("requeue-spec");
+
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "resolved",
+      incident: { attempts: [{ repair: "requeue-spec", outcome: "resolved" }] },
+    });
+    expect(await h.statusOf(task.id)).toBe("factory-queued");
+    // The approval a person gave stands, and the failed build counts toward the limit.
+    expect(await h.item(task.id)).toMatchObject({
+      approvedRevision: task.spec.revision,
+      builtRevision: task.spec.revision,
+      attempts: 1,
+    });
+    expect(h.service.snapshot().history[0]).toMatchObject({ id, state: "resolved" });
+
+    await h.tick();
+    expect(await h.statusOf(task.id)).toBe("factory-building");
+    expect(h.started).toHaveLength(2);
+    expect(await h.item(task.id)).toMatchObject({ attempts: 2, building: true });
+  });
+
+  it("is refused while Retry failed work is off, which it is by default", async () => {
+    const { h, task, id } = await stopped();
+    expect(h.service.snapshot().autonomy?.retries).toBe(false);
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Turn on Retry failed work to let Code60 repair this.",
+    });
+    await expect(h.service.handle({ action: "repair", caseId: id })).rejects.toThrow(
+      "Turn on Retry failed work",
+    );
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+  });
+
+  it("runs at most once for one failure", async () => {
+    const { h, task, id } = await stopped();
+    await turnOnRetries(h);
+    // A try that could not write still used the one try for this failure.
+    h.reconnect();
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "still_failing",
+      incident: { attempts: [{ repair: "requeue-spec", outcome: "failed" }] },
+    });
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Code60 already tried this once for this failure.",
+    });
+    await expect(h.service.handle({ action: "repair", caseId: id })).rejects.toThrow(
+      "already tried this once",
+    );
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+
+    // Queued again, the case is over: it cannot be repaired a second time.
+    const other = await stopped();
+    await turnOnRetries(other.h);
+    await repair(other.h, other.id);
+    expect(await repair(other.h, other.id)).toMatchObject({ outcome: "not_open" });
+  });
+
+  it("is refused when the spec used up its builds, until a person raises the limit", async () => {
+    const { h, task, id } = await stopped({ maxAttempts: 1 });
+    await turnOnRetries(h);
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "repair_unavailable",
+      detail:
+        "The Factory built this spec 1 time, which is the limit. A person changes the spec or raises the limit.",
+      incident: { attempts: [{ repair: "requeue-spec", outcome: "refused" }] },
+    });
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+    // A refusal changed nothing, so it is not the one try for this failure.
+    await h.saveSettings({ maxAttempts: 2 });
+    expect(await repair(h, id)).toMatchObject({ outcome: "resolved" });
+    expect(await h.statusOf(task.id)).toBe("factory-queued");
+  });
+
+  it("is refused when the spec changed after a person approved it (SEC-2.3.2)", async () => {
+    const { h, task, id } = await stopped();
+    await turnOnRetries(h);
+    // A change the Factory did not see, as when its plugin was off.
+    h.store.run("UPDATE code60_factory_items SET approved_revision = 1 WHERE task_id = ?", task.id);
+    expect(await repair(h, id)).toMatchObject({
+      outcome: "repair_unavailable",
+      detail:
+        "The spec changed after it was approved, so a person approves it and queues it again.",
+    });
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+    expect(await h.item(task.id)).toMatchObject({ approvedRevision: 1 });
+  });
+
+  it("takes the spec only from the case: Relay names a case and nothing else", async () => {
+    const { h, id } = await stopped();
+    await turnOnRetries(h);
+    const other = randomUUID();
+    for (const args of [
+      { id, specId: other },
+      { id, column: "factory-queued" },
+      { id, revision: 1 },
+    ])
+      await expect(h.service.tool("code60_incident_repair", args)).rejects.toThrow(
+        "Invalid incident request",
+      );
   });
 });
