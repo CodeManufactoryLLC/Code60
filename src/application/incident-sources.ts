@@ -2,14 +2,16 @@ import {
   type IncidentEvent,
   isSignInRequired,
   type Snapshot,
+  type WorkflowOrigin,
   type WorkflowSnapshot,
 } from "../bridge/index.js";
 import type { EventsSettled } from "../debugger/index.js";
+import type { FactoryAttention } from "./plugins/index.js";
 import { everyRun } from "./run-summary.js";
 
 /**
- * Failure sources for the Supervisor: what the scheduler, a workflow and the run list report as
- * failing right now, and which earlier failures they saw end. A case clears only on that second
+ * Failure sources for the Supervisor: what the scheduler, a workflow, the run list and the
+ * Factory report as failing right now, and which earlier failures they saw end. A case clears only on that second
  * list: a failure that merely left a reporter's window stays open. Summaries are fixed wording
  * and fixed codes; a prompt, a path or provider output never enters a case this way.
  */
@@ -21,6 +23,7 @@ export interface IncidentReport {
 export const INCIDENT_ORIGINS = {
   scheduler: "scheduler",
   runs: "runs",
+  factory: "factory",
   workflow: (recordId: string) => `workflow:${recordId}`.slice(0, 80).toLowerCase(),
 } as const;
 
@@ -117,15 +120,21 @@ function workflowFailure(reason: string | undefined): string {
 /**
  * A workflow is failing while its run is in the failed state. A failed workflow has ended and
  * cannot be resumed, so the case stays until a person starts the work again and closes it.
+ * A workflow the Factory started is Factory work: its failure moves the spec to Needs attention,
+ * whose own case (`collectFactoryIncidents`) points at the spec and clears when the spec moves on.
+ * Starting the workflow again by hand would go around the Factory, so it opens no case here, and
+ * one it opened before is over.
  */
 export function collectWorkflowIncidents(
   recordId: string,
   name: string,
   snapshot: WorkflowSnapshot,
   observedAt: string,
+  origin?: WorkflowOrigin,
 ): IncidentReport {
   const key = `workflow:${recordId}`;
-  if (snapshot.status !== "failed") return { events: [], settled: { resolved: [key] } };
+  if (snapshot.status !== "failed" || origin?.kind === "factory")
+    return { events: [], settled: { resolved: [key] } };
   const signIn = isSignInRequired(snapshot.reason);
   return {
     events: [
@@ -145,6 +154,32 @@ export function collectWorkflowIncidents(
       },
     ],
     settled: { resolved: [] },
+  };
+}
+
+/**
+ * One case per Factory spec in Needs attention, keyed by the spec. The list is the whole column
+ * in every known project, so a case about any other spec is over: the spec was queued again,
+ * continued, moved Back to Ready or deleted, or its project was forgotten. The wording is fixed:
+ * the note the Factory saved can hold text from GitHub, which never enters a case (SEC-2.3.6).
+ */
+export function collectFactoryIncidents(
+  specs: readonly FactoryAttention[],
+  observedAt: string,
+): IncidentReport {
+  return {
+    events: specs.map((spec) => ({
+      key: `spec:${spec.specId}`,
+      subject: { kind: "spec", id: spec.specId },
+      code: "factory_attention",
+      title: `Spec needs attention: ${spec.title}`,
+      summary: "The Factory stopped on this spec and moved it to Needs attention.",
+      observedAt,
+      howToFix:
+        "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
+      link: { kind: "spec", id: spec.specId, projectId: spec.projectId, label: "Open spec" },
+    })),
+    settled: { resolved: [], subjects: new Set(specs.map((spec) => spec.specId)) },
   };
 }
 

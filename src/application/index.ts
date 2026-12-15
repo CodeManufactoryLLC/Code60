@@ -2,6 +2,7 @@ export {
   ALERT_PREFIXES,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
+  collectFactoryAlerts,
   collectFailedPlanAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
@@ -11,7 +12,7 @@ export {
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
   collectWorkspaceAlerts,
-  factoryAlertReader,
+  factoryAttentionReader,
   NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
@@ -29,6 +30,7 @@ export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export { HelperDirectory } from "./helper-directory.js";
 export {
+  collectFactoryIncidents,
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,

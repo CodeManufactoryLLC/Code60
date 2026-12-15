@@ -403,6 +403,11 @@ export class DesktopWorkflows {
     return this.entries.map((entry) => entry.id);
   }
 
+  /** What started a workflow (a schedule, the Factory, a chat), when that was recorded. */
+  workflowOrigin(recordId: string): WorkflowOrigin | undefined {
+    return this.entries.find((entry) => entry.id === recordId)?.origin;
+  }
+
   /** The last snapshot saved for a workflow, or undefined when it has none or is gone. */
   workflowSnapshot(recordId: string): WorkflowSnapshot | undefined {
     return this.entries.find((entry) => entry.id === recordId)?.snapshot;
