@@ -202,7 +202,6 @@ const known = (
 
 const DELEGATION_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/514";
 const EPISODIC_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/496";
-const WORKFLOW_DRAFT_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/515";
 
 export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
   known(
@@ -232,13 +231,6 @@ export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
     2 / 3,
     "Routine status lines are sometimes stored as statements.",
     EPISODIC_ISSUE,
-  ),
-  known(
-    "utility-outputs",
-    "utility.workflow-draft/vague-request",
-    2 / 3,
-    "The model sometimes returns malformed JSON, which Code60 rejects.",
-    WORKFLOW_DRAFT_ISSUE,
   ),
 ];
 
