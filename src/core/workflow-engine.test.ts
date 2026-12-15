@@ -2209,4 +2209,226 @@ describe("WorkflowEngine", () => {
       expect((await engine.start(plan)).runId).toBe(run.runId);
     });
   });
+
+  describe("automatic continue after a limited turn", () => {
+    const CONTINUE = "Your last turn stopped at the";
+    const verdict = (emit: TurnContext["emit"]) =>
+      emit({
+        type: "message",
+        text: JSON.stringify({ kind: "verdict", decision: "accept", reason: "ok" }),
+      });
+    const result = (emit: TurnContext["emit"], summary: string) =>
+      emit({ type: "message", text: JSON.stringify({ kind: "result", summary }) });
+    const plan = (key: string, extra: object = {}) => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      idempotencyKey: key,
+      tasks: [{ name: "Task", instructions: "I", verify: "V" }],
+      ...extra,
+    });
+    const readLedger = (id: string) =>
+      readFileSync(join(stateDir, "runs", id, "events.jsonl"), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    const workflowEvents = async (id: string, kind: string) =>
+      ((await engine?.events(id, 0)) ?? []).filter((event) => event.kind === kind);
+
+    it("continues a limited worker turn on the same session and reads the combined output", async () => {
+      const sessions: string[] = [];
+      const { agents, started } = createStubAgents(async ({ sessionId, prompt, emit }) => {
+        if (prompt.startsWith("Independently verify")) return verdict(emit);
+        sessions.push(sessionId);
+        if (!prompt.startsWith(CONTINUE)) {
+          // The report is cut off by the limit and finished by the continue turn.
+          emit({ type: "message", text: '{"kind":"result",' });
+          return "max_turn_requests" as const;
+        }
+        emit({ type: "message", text: '"summary":"split report"}' });
+        return "end_turn" as const;
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-once"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).result).toBe("split report");
+      expect(engine.status(run.runId).attempts).toEqual([]);
+      expect(sessions).toHaveLength(2);
+      expect(sessions[1]).toBe(sessions[0]);
+      expect(started).toHaveLength(2);
+      const continued = await workflowEvents(run.runId, "auto_continued");
+      expect(continued.map((event) => event.detail)).toEqual([
+        expect.objectContaining({
+          task: "Task",
+          stopReason: "max_turn_requests",
+          used: 1,
+          limit: 3,
+        }),
+      ]);
+      await engine.close();
+
+      const parent = JSON.parse(
+        readFileSync(join(stateDir, "runs", run.runId, "run.json"), "utf8"),
+      );
+      const worker = readLedger(parent.children[0]);
+      const prompts = worker.filter((event: { type: string }) => event.type === "prompt");
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toMatchObject({ turn: 2, origin: "automatic" });
+      expect(prompts[1].text).toBe(
+        "Your last turn stopped at the turn request limit. Continue the task from where you left off. Do not repeat finished work.",
+      );
+      expect(
+        worker
+          .filter((event: { type: string }) => event.type === "turnEnd")
+          .map((event: { outcome: string; stopReason: string }) => [
+            event.stopReason,
+            event.outcome,
+          ]),
+      ).toEqual([
+        ["max_turn_requests", "limited"],
+        ["end_turn", "finished"],
+      ]);
+    });
+
+    it("fails the attempt once the budget is used up, then retries in a fresh session with the count reset", async () => {
+      const sessions = new Map<string, number>();
+      const { agents } = createStubAgents(async ({ sessionId, prompt }) => {
+        if (prompt.startsWith("Independently verify")) return "end_turn" as const;
+        sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1);
+        return "max_tokens" as const;
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-always", { autoContinues: 2, retries: 1 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      const reason = "Agent stopped at the output token limit after 2 automatic continue(s).";
+      const done = engine.status(run.runId);
+      expect(done.attempts).toEqual([reason, reason]);
+      expect(done.reason).toBe(`${reason} Fresh-session retry limit reached.`);
+      // Two fresh sessions, each with its first turn and two continues.
+      expect([...sessions.values()]).toEqual([3, 3]);
+      expect(
+        (await workflowEvents(run.runId, "auto_continued")).map((event) => event.detail.used),
+      ).toEqual([1, 2, 1, 2]);
+      expect(
+        (await workflowEvents(run.runId, "attempt_ended")).map((event) => [
+          event.detail.retriesUsed,
+          event.detail.autoContinuesUsed,
+        ]),
+      ).toEqual([
+        [1, 2],
+        [1, 2],
+      ]);
+    });
+
+    it("fails the attempt at once when the plan turns automatic continue off", async () => {
+      let turns = 0;
+      const { agents } = createStubAgents(async () => {
+        turns++;
+        return "max_tokens" as const;
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-off", { autoContinues: 0, retries: 0 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).reason).toBe(
+        "Agent stopped at the output token limit after 0 automatic continue(s). Fresh-session retry limit reached.",
+      );
+      expect(turns).toBe(1);
+      expect(await workflowEvents(run.runId, "auto_continued")).toEqual([]);
+    });
+
+    it("still fails the attempt when the agent refuses", async () => {
+      let turns = 0;
+      const { agents } = createStubAgents(async () => {
+        turns++;
+        return "refusal" as const;
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("refused", { retries: 0 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("failed"));
+      expect(engine.status(run.runId).attempts).toEqual(["Agent stopped: refusal"]);
+      expect(turns).toBe(1);
+      expect(await workflowEvents(run.runId, "auto_continued")).toEqual([]);
+    });
+
+    it("continues a limited verifier turn", async () => {
+      let verifierTurns = 0;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Implement")) return result(emit, "done");
+        verifierTurns++;
+        if (verifierTurns === 1) return "max_tokens" as const;
+        expect(prompt.startsWith(CONTINUE)).toBe(true);
+        return verdict(emit);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-verifier"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(verifierTurns).toBe(2);
+      expect(engine.status(run.runId).attempts).toEqual([]);
+      expect(
+        (await workflowEvents(run.runId, "auto_continued")).map((event) => event.detail),
+      ).toEqual([expect.objectContaining({ stopReason: "max_tokens", used: 1 })]);
+    });
+
+    it("stops continuing when the workflow is cancelled during a continue", async () => {
+      let continues = 0;
+      const { agents } = createStubAgents(async ({ prompt }) => {
+        if (!prompt.startsWith(CONTINUE)) return "max_tokens" as const;
+        continues++;
+        await new Promise<never>(() => {});
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-cancel"));
+      await until(() => expect(continues).toBe(1));
+      await engine.cancel(run.runId);
+      await until(() => expect(engine?.status(run.runId).status).toBe("cancelled"));
+      expect(continues).toBe(1);
+      expect(engine.status(run.runId).attempts).toEqual([]);
+    });
+
+    it("pauses instead of continuing when a pause was asked for at the turn's end", async () => {
+      let release: (reason: StopReason) => void = () => {};
+      let firstTurns = 0;
+      let continues = 0;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.startsWith("Independently verify")) return verdict(emit);
+        if (prompt.startsWith(CONTINUE)) {
+          continues++;
+          return result(emit, "continued");
+        }
+        firstTurns++;
+        if (firstTurns > 1) return result(emit, "resumed");
+        return new Promise<StopReason>((resolve) => {
+          release = resolve;
+        });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-pause", { retries: 0 }));
+      await until(() => expect(firstTurns).toBe(1));
+      const pausing = engine.pause(run.runId, { at: "turnEnd" });
+      release("max_tokens");
+      expect((await pausing).status).toBe("paused");
+      expect(continues).toBe(0);
+      expect(await workflowEvents(run.runId, "auto_continued")).toEqual([]);
+      expect(engine.status(run.runId).attempts).toEqual([]);
+
+      engine.resume(run.runId);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).result).toBe("resumed");
+    });
+
+    it("stops a continue turn when the workflow is paused now", async () => {
+      let continues = 0;
+      const { agents } = createStubAgents(async ({ prompt }) => {
+        if (!prompt.startsWith(CONTINUE)) return "max_tokens" as const;
+        continues++;
+        await new Promise<never>(() => {});
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("limited-pause-now"));
+      await until(() => expect(continues).toBe(1));
+      expect((await engine.pause(run.runId)).status).toBe("paused");
+      expect(continues).toBe(1);
+      expect(engine.status(run.runId).attempts).toEqual([]);
+    });
+  });
 });
