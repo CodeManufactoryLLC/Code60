@@ -513,6 +513,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["spec-assistant"],
     claim: "A resync request writes every out-of-date step again, in order, in one turn.",
   },
+  "spec.context-note": {
+    kind: "render",
+    test: "test/spec-prompts.test.ts",
+    marker: "spec.context-note",
+    claim: "Points to the context in code60_read_spec's reply; no behavior of its own.",
+  },
   "command.plan": {
     kind: "eval",
     evals: ["plan-gate"],

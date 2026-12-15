@@ -4,7 +4,7 @@ title: "Capabilities: Plugins"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.
+summary: Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs are in KB-REF-021 and Factory in KB-REF-024.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts

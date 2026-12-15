@@ -54,6 +54,7 @@ describe("the list of every spec", () => {
     steps: shown,
     revision: 1,
     updatedAt,
+    contextItems: 0,
     projectId: "01900000-0000-4000-8000-000000000020",
   });
   const older = summary("01900000-0000-4000-8000-000000000001", "Inbox", "2026-12-01T10:00:00Z");

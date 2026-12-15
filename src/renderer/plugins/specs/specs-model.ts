@@ -1,12 +1,18 @@
 import {
   SPEC_LANES,
+  SPEC_LIMITS,
   SPEC_REQUIREMENT_STATE_LABELS,
   type Spec,
+  type SpecContextChanges,
+  type SpecContextItem,
+  type SpecContextItemInput,
+  type SpecContextKind,
   type SpecPlan,
   type SpecPlanTask,
   type SpecRequirement,
   type SpecRequirementState,
   type SpecStep,
+  specContextItemSize,
   specOpenQuestions,
   specRequirementState,
   specStepCoverage,
@@ -203,4 +209,125 @@ export function followPlanRun(
     live = false;
     timers.clearTimeout(timer);
   };
+}
+
+/** "1 character", "20,000 characters" for a note or a file; nothing for a link. */
+export function contextSize(item: SpecContextItem): string | undefined {
+  if (item.kind === "link") return undefined;
+  const size = specContextItemSize(item);
+  return `${size.toLocaleString("en-US")} ${size === 1 ? "character" : "characters"}`;
+}
+
+/** The Note dialog's live count against the item limit: "120 / 20,000 characters". */
+export const noteCount = (text: string): string =>
+  `${text.length.toLocaleString("en-US")} / ${SPEC_LIMITS.contextItem.toLocaleString("en-US")} characters`;
+
+export type ContextAction = "edit" | "refresh" | "open" | "remove";
+
+const CONTEXT_ACTIONS: Record<SpecContextKind, ContextAction[]> = {
+  note: ["edit", "remove"],
+  file: ["refresh", "remove"],
+  link: ["edit", "open", "remove"],
+};
+
+export const CONTEXT_ACTION_LABELS: Record<ContextAction, string> = {
+  edit: "Edit",
+  refresh: "Refresh",
+  open: "Open",
+  remove: "Remove",
+};
+
+export const CONTEXT_KIND_LABELS: Record<SpecContextKind, string> = {
+  note: "Note",
+  file: "File",
+  link: "Link",
+};
+
+export interface ContextRow {
+  item: SpecContextItem;
+  /** The note's title, the file's path, or the link's label or address. */
+  name: string;
+  /** Characters, for a note or a file. */
+  size: string | undefined;
+  /** When a file's text was copied. */
+  copiedAt: string | undefined;
+  actions: ContextAction[];
+}
+
+/** The Context panel's rows, in the order the person added them. */
+export function contextRows(context: readonly SpecContextItem[]): ContextRow[] {
+  return context.map((item) => ({
+    item,
+    name:
+      item.kind === "note"
+        ? item.title
+        : item.kind === "file"
+          ? item.path
+          : (item.label ?? item.url),
+    size: contextSize(item),
+    copiedAt: item.kind === "file" ? item.copiedAt : undefined,
+    actions: CONTEXT_ACTIONS[item.kind],
+  }));
+}
+
+/** A Note, File or Link dialog's fields; `itemId` marks an edit of a saved item. */
+export type ContextDraft =
+  | { kind: "note"; itemId?: string | undefined; title: string; text: string }
+  | { kind: "file"; path: string }
+  | { kind: "link"; itemId?: string | undefined; url: string; label: string };
+
+export function newContextDraft(kind: SpecContextKind): ContextDraft {
+  if (kind === "note") return { kind, title: "", text: "" };
+  if (kind === "file") return { kind, path: "" };
+  return { kind, url: "", label: "" };
+}
+
+/** The Edit dialog's fields for a saved note or link. Files change only by Refresh. */
+export function editContextDraft(item: SpecContextItem): ContextDraft | undefined {
+  if (item.kind === "note")
+    return { kind: "note", itemId: item.id, title: item.title, text: item.text };
+  if (item.kind === "link")
+    return { kind: "link", itemId: item.id, url: item.url, label: item.label ?? "" };
+  return undefined;
+}
+
+export type ContextSave =
+  | { action: "add"; item: SpecContextItemInput }
+  | { action: "update"; itemId: string; changes: SpecContextChanges };
+
+/**
+ * What a dialog saves: a new item, or the fields that changed on a saved one. Undefined while a
+ * required field is empty, or when an edit changes nothing. The host checks the rest.
+ */
+export function contextSave(draft: ContextDraft, saved?: SpecContextItem): ContextSave | undefined {
+  if (draft.kind === "file") {
+    const path = draft.path.trim();
+    return path ? { action: "add", item: { kind: "file", path } } : undefined;
+  }
+  if (draft.kind === "note") {
+    const title = draft.title.trim();
+    if (!title || !draft.text.trim()) return undefined;
+    if (!draft.itemId) return { action: "add", item: { kind: "note", title, text: draft.text } };
+    const before = saved?.kind === "note" ? saved : undefined;
+    const changes = {
+      ...(title !== before?.title ? { title } : {}),
+      ...(draft.text !== before?.text ? { text: draft.text } : {}),
+    };
+    return Object.keys(changes).length
+      ? { action: "update", itemId: draft.itemId, changes: { kind: "note", ...changes } }
+      : undefined;
+  }
+  const url = draft.url.trim();
+  const label = draft.label.trim();
+  if (!url) return undefined;
+  if (!draft.itemId)
+    return { action: "add", item: { kind: "link", url, ...(label ? { label } : {}) } };
+  const before = saved?.kind === "link" ? saved : undefined;
+  const changes = {
+    ...(url !== before?.url ? { url } : {}),
+    ...(label !== (before?.label ?? "") ? { label: label || null } : {}),
+  };
+  return Object.keys(changes).length
+    ? { action: "update", itemId: draft.itemId, changes: { kind: "link", ...changes } }
+    : undefined;
 }

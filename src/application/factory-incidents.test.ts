@@ -117,6 +117,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
   const now = () => new Date(T0 + minutes * 60_000 + clock++ * 1_000);
   const ports: PluginHostPorts = {
     project: () => "/repo",
+    readProjectText: () => Promise.reject(new Error("Not used here")),
     knownProjects: () => known,
     assertDatabase: () => undefined,
     write: (epoch, operation) =>

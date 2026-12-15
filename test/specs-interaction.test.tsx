@@ -87,6 +87,7 @@ const spec = (id: string, title: string): Spec => ({
   ],
   design: null,
   plan: null,
+  context: [],
   steps: {
     intent: { status: "approved", approvedAt: "2026-12-06T10:00:00.000Z" },
     requirements: { status: "draft" },
@@ -137,12 +138,16 @@ const approvedIntent: Spec = {
 };
 const other = "01900000-0000-4000-8000-000000000021";
 /** A spec as the list of every project's specs names it: in `project`, by default the app. */
-const summary = ({ id, title, steps, revision, updatedAt }: Spec, project = projectId) => ({
+const summary = (
+  { id, title, steps, revision, updatedAt, context }: Spec,
+  project = projectId,
+) => ({
   id,
   title,
   steps,
   revision,
   updatedAt,
+  contextItems: context.length,
   projectId: project,
 });
 /** A loaded test project. It runs under a runtime ID equal to its stored one, for short fixtures. */

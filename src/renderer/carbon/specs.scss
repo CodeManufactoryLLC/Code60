@@ -584,6 +584,67 @@
     min-width: 0;
   }
 
+  // The spec's Context control, at the end of the row above the step indicator.
+  .specs-context-toggle {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-end: space.$spacing-03;
+
+    .carbon-icon {
+      margin-inline-end: space.$spacing-03;
+    }
+  }
+
+  // The spec's context: a plain list of rows above the steps, with Add at its end.
+  .specs-context {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin-block-end: space.$spacing-06;
+  }
+
+  .specs-context-head {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .specs-context-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .specs-context-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: space.$spacing-04;
+    padding-block: space.$spacing-02;
+    padding-inline-start: space.$spacing-04;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .specs-context-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .specs-context-meta {
+    @include type.type-style('label-01');
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
+  .specs-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+  }
+
   .specs-intent {
     @include type.type-style('body-02');
     margin: 0;

@@ -28,6 +28,7 @@ function host(overrides: Partial<PluginHostPorts> = {}) {
     confirm,
     now: () => AT,
     changed,
+    readProjectText: () => Promise.reject(new Error("Not used here")),
     ...overrides,
   };
   const notices = { tasks: vi.fn(), specs: vi.fn() };

@@ -986,11 +986,11 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Scheduled Jobs and Heartbeat",
+    title: "Capabilities: Scheduled Jobs, Heartbeat and Agent Timers",
     summary:
-      "Generated capability specs for Scheduled Jobs, whose page was removed, and Core Heartbeat maintenance inside Code60 Gateway. Workflows are in KB-REF-023.",
-    tags: ["capabilities", "automation", "heartbeat", "reference"],
-    capabilities: ["automations", "heartbeat"],
+      "Generated capability specs for Scheduled Jobs, whose page was removed, Core Heartbeat maintenance inside Code60 Gateway, and Agent Timers that wake a project chat later. Workflows are in KB-REF-023.",
+    tags: ["capabilities", "automation", "heartbeat", "timers", "reference"],
+    capabilities: ["automations", "heartbeat", "agent-timers"],
   },
   {
     id: "connectors",
@@ -1050,27 +1050,27 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-020",
     title: "Capabilities: Plugins",
     summary:
-      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs and Factory are in KB-REF-021.",
+      "Generated capability specs for Settings → Plugins, which switches optional first-party plugins on and off, and the Projects and OpenSpec plugins. Specs are in KB-REF-021 and Factory in KB-REF-024.",
     tags: ["capabilities", "plugins", "settings", "reference"],
     capabilities: ["plugins", "project-tasks", "openspec"],
   },
   {
-    id: "specs-and-factory",
+    id: "specs",
     kbId: "KB-REF-021",
-    title: "Capabilities: Specs and Factory",
+    title: "Capabilities: Specs",
     summary:
-      "Generated capability specs for the Specs and Factory plugins, which write and approve a spec and build it unattended.",
-    tags: ["capabilities", "plugins", "specs", "factory", "reference"],
-    capabilities: ["specs", "factory"],
+      "Generated capability spec for the Specs plugin, which writes and approves a spec in four steps with the person's context. Factory is in KB-REF-024.",
+    tags: ["capabilities", "plugins", "specs", "reference"],
+    capabilities: ["specs"],
   },
   {
-    id: "agent-timers",
-    kbId: "KB-REF-022",
-    title: "Capabilities: Agent Timers",
+    id: "factory",
+    kbId: "KB-REF-024",
+    title: "Capabilities: Factory",
     summary:
-      "Generated capability spec for Agent Timers, which a project chat sets to wake itself later, once or on a repeating interval, such as to monitor a build or pull request.",
-    tags: ["capabilities", "automation", "timers", "orchestration", "reference"],
-    capabilities: ["agent-timers"],
+      "Generated capability spec for the Factory plugin, which builds a project's approved specs unattended. Specs are in KB-REF-021.",
+    tags: ["capabilities", "plugins", "factory", "reference"],
+    capabilities: ["factory"],
   },
   {
     id: "workflows",
