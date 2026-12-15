@@ -61,7 +61,7 @@ export const projectTaskMoves = (status: string): ProjectTaskMove[] =>
     (PROJECT_TASK_MOVES[move] as readonly string[]).includes(status),
   );
 
-/** Where Add to Factory queue starts: every step of the spec is approved. */
+/** Where Add to Factory queue starts: the spec is approved. */
 export const QUEUE_FROM_STATUS = "ready" satisfies ProjectTaskStatusEntry["id"];
 /** The Factory's queue, the only status whose order a person sets: it builds the first task. */
 export const QUEUE_STATUS = "factory-queued" satisfies ProjectTaskStatusEntry["id"];

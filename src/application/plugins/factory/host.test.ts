@@ -7,7 +7,6 @@ import type {
   FactoryStageLabel,
   ProjectTaskBoard,
   Spec,
-  SpecStep,
   SpecToolResult,
 } from "../../../bridge/index.js";
 import {
@@ -72,8 +71,8 @@ function host(saved: Record<string, boolean> = { factory: true }) {
   });
   const tool = async (name: string, args: unknown) =>
     (await plugins.specTool(name as never, args, scope)) as SpecToolResult;
-  const approve = (spec: Spec, step: SpecStep) =>
-    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision, step });
+  const approve = (spec: Spec) =>
+    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision });
   const board = () => plugins.invoke("tasks", "list", identity);
   const factory = () => plugins.invoke("factory", "get", identity);
   const turnOn = async () =>
@@ -170,26 +169,23 @@ const plan = {
   ],
 };
 
-/** A chat writes the three later steps and a person approves all four. */
-async function approveAll(
-  { tool, approve }: Pick<ReturnType<typeof host>, "tool" | "approve">,
+/** A chat writes the three later steps of the spec. */
+async function writeAll(
+  { tool }: Pick<ReturnType<typeof host>, "tool">,
   specId: string,
 ): Promise<Spec> {
   let spec = (await tool("code60_read_spec", { specId })).spec;
-  spec = await approve(spec, "intent");
-  for (const [step, content] of [
-    ["requirements", { requirements }],
-    ["design", { design }],
-    ["plan", { plan }],
-  ] as const) {
-    const written = await tool("code60_update_spec", {
-      specId,
-      revision: spec.revision,
-      ...content,
-    });
-    spec = await approve(written.spec, step);
-  }
+  for (const content of [{ requirements }, { design }, { plan }])
+    spec = (await tool("code60_update_spec", { specId, revision: spec.revision, ...content })).spec;
   return spec;
+}
+
+/** A chat writes the three later steps and a person approves the spec. */
+async function approveAll(
+  context: Pick<ReturnType<typeof host>, "tool" | "approve">,
+  specId: string,
+): Promise<Spec> {
+  return context.approve(await writeAll(context, specId));
 }
 
 const settings: FactorySettings = {
@@ -270,28 +266,19 @@ describe("Factory", () => {
     await turnOn();
     const first = await addTask("First");
 
-    // Three approved steps are not enough, and a chat's write never moves the task.
-    const draft = (await tool("code60_read_spec", { specId: first.specId })).spec;
-    const intent = await approve(draft, "intent");
-    const written = await tool("code60_update_spec", {
-      specId: first.specId,
-      revision: intent.revision,
-      requirements,
-    });
-    expect(await statusOf(first.id)).toBe("spec");
-    let spec = await approve(written.spec, "requirements");
-    for (const [step, content] of [
-      ["design", { design }],
-      ["plan", { plan }],
-    ] as const) {
-      const next = await tool("code60_update_spec", {
-        specId: first.specId,
-        revision: spec.revision,
-        ...content,
-      });
+    // A chat's write never moves the task, even once all four steps are written.
+    let spec = (await tool("code60_read_spec", { specId: first.specId })).spec;
+    for (const content of [{ requirements }, { design }, { plan }]) {
+      spec = (
+        await tool("code60_update_spec", {
+          specId: first.specId,
+          revision: spec.revision,
+          ...content,
+        })
+      ).spec;
       expect(await statusOf(first.id)).toBe("spec");
-      spec = await approve(next.spec, step);
     }
+    spec = await approve(spec);
     // Approval makes it Ready; only a person adds it to the queue.
     expect(await statusOf(first.id)).toBe("ready");
     expect((await factory()).items).toEqual([]);
@@ -337,7 +324,7 @@ describe("Factory", () => {
     );
 
     // Approving again makes it Ready, not queued: a person queues the new revision.
-    const again = await approve(edited.spec, "plan");
+    const again = await approve(edited.spec);
     expect(await statusOf(first.id)).toBe("ready");
     await enqueue(first.id);
     expect((await factory()).items.find((item) => item.taskId === first.id)?.approvedRevision).toBe(
@@ -352,9 +339,7 @@ describe("Factory", () => {
     // The spec row is gone without the task hearing of it, as when the plugin was off.
     const gone = await readyTask(context, "Gone");
     store.run("DELETE FROM code60_specs WHERE id = ?", gone.specId);
-    await expect(enqueue(gone.id)).rejects.toThrow(
-      "Approve every step of the spec before you queue it.",
-    );
+    await expect(enqueue(gone.id)).rejects.toThrow("Approve the spec before you queue it.");
   });
 
   it("queues while a project's Factory is off, and builds nothing until it is on", async () => {
@@ -415,12 +400,13 @@ describe("Factory", () => {
   });
 
   it("keeps a spec approval when the Factory fails afterwards", async () => {
-    const { store, turnOn, addTask, tool, approve } = host();
+    const context = host();
+    const { store, turnOn, addTask, approve } = context;
     await turnOn();
     const task = await addTask("Inbox alerts");
+    const spec = await writeAll(context, task.specId);
     store.exec("DROP TABLE code60_factory_items");
-    const spec = (await tool("code60_read_spec", { specId: task.specId })).spec;
-    expect((await approve(spec, "intent")).steps.intent.status).toBe("approved");
+    expect((await approve(spec)).steps.plan.status).toBe("approved");
   });
 
   it("tells the Projects page when it queues a task", async () => {

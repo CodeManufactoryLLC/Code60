@@ -19,7 +19,7 @@ import {
   type AllProjectTasks,
   type AllProjectTasksRequest,
   type AllSpecs,
-  canApproveSpecStep,
+  canApproveSpec,
   type Factory,
   type FactoryIdentity,
   loadedProjects,
@@ -27,7 +27,6 @@ import {
   type RemoveSpecContext,
   recentProjects,
   renderSpecReviseStep,
-  renderSpecWriteStep,
   type Snapshot,
   SPEC_STEP_LABELS,
   SPEC_STEPS,
@@ -66,10 +65,15 @@ import { type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import {
   coverageWarnings,
   followPlanRun,
+  openingSpecStep,
   type PlanRunState,
   type PlanRunView,
   planGrid,
   requirementRows,
+  type SpecWriteTarget,
+  specStepReach,
+  specWriteRequest,
+  stepsToGenerate,
 } from "./specs-model.js";
 
 type Loaded<T> =
@@ -241,27 +245,19 @@ export function SpecsPage({
   const [busy, setBusy] = useState(false);
   // The assistant names the spec's project by its folder; the project need not be loaded.
   const chatProject = chat ? project?.path : undefined;
-  // A step Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
-  const [pendingWrite, setPendingWrite] = useState<{ specId: string; step: SpecStep }>();
+  // What Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
+  const [pendingWrite, setPendingWrite] = useState<{ specId: string; target: SpecWriteTarget }>();
   const pendingStatus =
     pendingWrite && chat && chatProject ? chat.status(chatProject, pendingWrite.specId) : "none";
   // biome-ignore lint/correctness/useExhaustiveDependencies: the request goes once, when the chat is ready.
   useEffect(() => {
     if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
-    const { specId, step } = pendingWrite;
+    const { specId, target } = pendingWrite;
     setPendingWrite(undefined);
     const entry = all.find((each) => each.id === specId);
+    if (!entry) return;
     void act("Could not send the request to the chat.", () =>
-      chat.send(
-        chatProject,
-        specId,
-        renderSpecWriteStep({
-          specId,
-          title: entry?.title ?? "",
-          step: SPEC_STEP_LABELS[step].toLowerCase(),
-          contextItems: entry?.contextItems,
-        }),
-      ),
+      chat.send(chatProject, specId, specWriteRequest(entry, target)),
     );
   }, [pendingWrite, pendingStatus]);
 
@@ -333,25 +329,26 @@ export function SpecsPage({
     );
 
   const chatStatus = chatProject && chat ? chat.status(chatProject, selected.id) : "none";
-  const approve = (step: SpecStep) =>
-    void act(`Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`, async () => {
+  /** Approves the whole spec: every step at once. */
+  const approve = () =>
+    void act("Could not approve the spec.", async () => {
       if (!identity || !spec) return;
-      await api.approve({ ...identity, id: spec.id, revision: spec.revision, step });
+      await api.approve({ ...identity, id: spec.id, revision: spec.revision });
     });
   /**
-   * Asks the spec's assistant to write one step from the spec so far. With no chat yet, it starts
-   * one and asks once that chat is ready.
+   * Asks the spec's assistant to write one step from the spec so far, or the rest of the spec in
+   * one turn. With no chat yet, it starts one and asks once that chat is ready.
    */
-  const generate = (step: SpecStep) => {
+  const generate = (target: SpecWriteTarget) => {
     if (!chat || !chatProject || !spec) return;
     if (chatStatus === "ready")
       void act("Could not send the request to the chat.", () =>
-        chat.send(chatProject, spec.id, writeStepRequest(spec, step)),
+        chat.send(chatProject, spec.id, writeRequest(spec, target)),
       );
     else if (chatStatus === "none")
       void act("Could not open the assistant.", async () => {
         await chat.start(chatProject, spec.id);
-        setPendingWrite({ specId: spec.id, step });
+        setPendingWrite({ specId: spec.id, target });
       });
   };
   /** Asks the spec's assistant to change one written step, as the person describes. */
@@ -476,14 +473,9 @@ export function SpecsPage({
   );
 }
 
-/** Asks the spec's assistant to write `step`, saying when the spec has context. */
-export const writeStepRequest = (spec: Spec, step: SpecStep): string =>
-  renderSpecWriteStep({
-    specId: spec.id,
-    title: spec.title,
-    step: SPEC_STEP_LABELS[step].toLowerCase(),
-    contextItems: spec.context.length,
-  });
+/** Asks the spec's assistant to write a step, or the rest of the spec. */
+export const writeRequest = (spec: Spec, target: SpecWriteTarget): string =>
+  specWriteRequest({ ...spec, contextItems: spec.context.length }, target);
 
 /** Asks the spec's assistant to change a written `step` as the person describes. */
 export const reviseStepRequest = (spec: Spec, step: SpecStep, changes: string): string =>
@@ -574,9 +566,10 @@ function usePlanRun(
 
 /**
  * The Spec tab as a multistep form: a progress indicator over the four steps, the one step shown,
- * and Back and Next under it. A person goes back to any step and forward up to the next step to
- * approve. The step's heading row says how it stands, or offers Approve when it is the next step
- * and written.
+ * and Back under it. It opens on the step written last; a person goes back to any step and forward
+ * up to the next step to write. A step that is not written offers Generate; a written one offers
+ * Edit and Next. While steps are left to write, Generate full spec has the assistant write them all
+ * in one turn. The plan, the last step, offers Approve spec, which approves all four steps at once.
  */
 export function SpecView({
   spec,
@@ -593,14 +586,15 @@ export function SpecView({
   /** The page is shown; a hidden page stops following the plan's run. */
   active?: boolean;
   openLink: SpecsApi["openWebLink"];
-  onApprove(step: SpecStep): void;
+  /** Approves the whole spec. */
+  onApprove(): void;
   /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
   readRun?: SpecsApi["readWorkflow"] | undefined;
   /** The person's changes to the spec's context; absent where the spec cannot be changed. */
   context?: SpecContextControls | undefined;
   /**
-   * The spec's assistant, which writes a step on Generate and takes a person's changes to a
-   * written step on Edit. With no chat yet, Edit opens one in the Ask drawer, where the person says
+   * The spec's assistant, which writes a step on Generate, the rest of the spec on Generate full
+   * spec, and takes a person's changes to a written step on Edit. With no chat yet, Edit opens one in the Ask drawer, where the person says
    * what to change; Generate starts one and asks it.
    */
   changes?:
@@ -608,20 +602,20 @@ export function SpecView({
         status: "none" | "ready" | "busy";
         send(step: SpecStep, text: string): void;
         open(): void;
-        generate(step: SpecStep): void;
+        generate(target: SpecWriteTarget): void;
       }
     | undefined;
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
   const [showContext, setShowContext] = useState(false);
-  // The step a person chose or approved stays shown; until they choose, the form shows the step
-  // to finish.
+  // The step a person chose stays shown; until they choose, the form shows the step to finish.
   const [choice, setChoice] = useState<SpecStep>();
   const planRun = usePlanRun(spec.run?.workflowId, readRun, active);
   const approved = SPEC_STEPS.every((step) => spec.steps[step].status === "approved");
   const problem = approved ? specPlanRunProblems(spec)[0] : undefined;
   const reach = specStepReach(spec.steps);
-  const shownIndex = Math.min(SPEC_STEPS.indexOf(choice ?? SPEC_STEPS[reach] ?? "plan"), reach);
+  const shownIndex = Math.min(SPEC_STEPS.indexOf(choice ?? openingSpecStep(spec.steps)), reach);
+  const rest = stepsToGenerate(spec.steps);
   const show = (index: number) => {
     const step = SPEC_STEPS[index];
     if (!step || index > reach) return;
@@ -667,7 +661,7 @@ export function SpecView({
               key={step}
               label={SPEC_STEP_LABELS[step]}
               // The shown step is marked current, so only the others show as done.
-              complete={state.status === "approved" && !state.outdated && index !== shownIndex}
+              complete={state.status !== "empty" && !state.outdated && index !== shownIndex}
               invalid={!!state.outdated}
               // The icon's title: how the step stands.
               description={
@@ -677,7 +671,7 @@ export function SpecView({
                     ? "Approved"
                     : state.status === "empty"
                       ? "Not written"
-                      : "Not approved"
+                      : "Written"
               }
               disabled={index > reach}
             />
@@ -698,16 +692,30 @@ export function SpecView({
             <div className="spec-section-head">
               <h2 id={`spec-section-${step}`}>{label}</h2>
               {!written && (
-                <Button
-                  kind="primary"
-                  size="md"
-                  disabled={busy || assistantBusy}
-                  // Disabled, the hover text says why.
-                  title={!assistant ? "Project closed" : undefined}
-                  onClick={() => assistant?.generate(step)}
-                >
-                  Generate
-                </Button>
+                <ButtonSet className="spec-section-actions">
+                  {/* More than this step is left to write: one turn can write them all. */}
+                  {rest.length > 1 && (
+                    <Button
+                      kind="tertiary"
+                      size="md"
+                      disabled={busy || assistantBusy}
+                      title={!assistant ? "Project closed" : undefined}
+                      onClick={() => assistant?.generate("rest")}
+                    >
+                      Generate full spec
+                    </Button>
+                  )}
+                  <Button
+                    kind="primary"
+                    size="md"
+                    disabled={busy || assistantBusy}
+                    // Disabled, the hover text says why.
+                    title={!assistant ? "Project closed" : undefined}
+                    onClick={() => assistant?.generate(step)}
+                  >
+                    Generate
+                  </Button>
+                </ButtonSet>
               )}
               {written && changes?.step !== step && (
                 <ButtonSet className="spec-section-actions">
@@ -725,24 +733,34 @@ export function SpecView({
                       Edit
                     </Button>
                   )}
-                  {canApproveSpecStep(spec.steps, step) ? (
+                  {rest.length > 0 && (
                     <Button
-                      kind="primary"
+                      kind="tertiary"
                       size="md"
-                      disabled={busy}
-                      onClick={() => {
-                        // The form stays on the step, whose Approve turns into Next.
-                        setChoice(step);
-                        onApprove(step);
-                      }}
+                      disabled={busy || assistantBusy}
+                      title={!assistant ? "Project closed" : undefined}
+                      onClick={() => assistant?.generate("rest")}
                     >
-                      Approve
+                      Generate full spec
+                    </Button>
+                  )}
+                  {index < SPEC_STEPS.length - 1 ? (
+                    <Button kind="primary" size="md" onClick={() => show(index + 1)}>
+                      Next
                     </Button>
                   ) : (
-                    stepState.status === "approved" &&
-                    index < SPEC_STEPS.length - 1 && (
-                      <Button kind="primary" size="md" onClick={() => show(index + 1)}>
-                        Next
+                    canApproveSpec(spec.steps) && (
+                      <Button
+                        kind="primary"
+                        size="md"
+                        disabled={busy}
+                        onClick={() => {
+                          // The form stays on the plan once the spec is approved.
+                          setChoice(step);
+                          onApprove();
+                        }}
+                      >
+                        Approve spec
                       </Button>
                     )
                   )}
@@ -806,15 +824,6 @@ export function SpecView({
       </div>
     </article>
   );
-}
-
-/**
- * The last step a person can open in the spec's form: the first step not yet approved, or the
- * plan once every step is. Later steps wait, as in any multistep form.
- */
-function specStepReach(steps: Spec["steps"]): number {
-  const next = SPEC_STEPS.findIndex((step) => steps[step].status !== "approved");
-  return next === -1 ? SPEC_STEPS.length - 1 : next;
 }
 
 function StepContent({

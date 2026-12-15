@@ -17,12 +17,14 @@ const steps = (
 const approved = steps("approved", "approved", "approved", "approved");
 
 describe("specState", () => {
-  it("names the next step that needs the person while the spec is a draft", () => {
+  it("names the next step to write, then says the spec needs approval", () => {
     expect(specState(steps("empty"), undefined)).toBe("Intent not written");
-    expect(specState(steps("draft"), "spec")).toBe("Intent needs approval");
-    expect(specState(steps("approved", "approved", "empty"), "spec")).toBe("Design not written");
+    expect(specState(steps("draft"), "spec")).toBe("Requirements not written");
+    expect(specState(steps("draft", "draft", "empty"), "spec")).toBe("Design not written");
+    expect(specState(steps("draft", "draft", "draft", "draft"), "spec")).toBe("Needs approval");
+    // A change after approval returns steps to draft, so the spec needs approval again.
     expect(specState(steps("approved", "approved", "approved", "draft"), "spec")).toBe(
-      "Plan needs approval",
+      "Needs approval",
     );
   });
 
@@ -109,7 +111,7 @@ describe("the list of every spec", () => {
         id: older.id,
         title: "Inbox",
         project: "app",
-        state: "Intent needs approval",
+        state: "Requirements not written",
         updatedAt: older.updatedAt,
       },
     ]);

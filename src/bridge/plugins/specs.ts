@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   allSpecsSchema,
   parseValue,
-  SPEC_STEPS,
   specContextChangesSchema,
   specContextItemInputSchema,
   specListSchema,
@@ -15,14 +14,16 @@ import { pluginProjectFields } from "./project.js";
 export {
   ALL_SPECS_LIMIT,
   type AllSpecs,
-  canApproveSpecStep,
+  canApproveSpec,
   canWriteSpecStep,
-  currentSpecStep,
+  fullSpecSteps,
   isSpecTool,
+  nextSpecStepToWrite,
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
   renderSpecReviseStep,
+  renderSpecWriteRest,
   renderSpecWriteStep,
   SPEC_LANES,
   SPEC_LIMITS,
@@ -56,6 +57,7 @@ export {
   specSchema,
   specStepCoverage,
   specStepRequirementIds,
+  specStepsApproved,
   unknownRequirementIds,
   updatedSpecStep,
 } from "../../contracts/index.js";
@@ -67,13 +69,8 @@ const identitySchema = z.strictObject(pluginProjectFields);
 /** A read of every known project's specs names only the database it expects. */
 const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 const specRequestSchema = z.strictObject({ ...pluginProjectFields, id });
-/** Approves one draft step of the spec at `revision`; a newer revision means the chat changed it. */
-const approveSchema = z.strictObject({
-  ...pluginProjectFields,
-  id,
-  revision,
-  step: z.enum(SPEC_STEPS),
-});
+/** Approves the whole spec at `revision`; a newer revision means the chat changed it. */
+const approveSchema = z.strictObject({ ...pluginProjectFields, id, revision });
 
 /** Saves the workflow a person started from the plan of the spec at `revision`. */
 const linkRunSchema = z.strictObject({ ...pluginProjectFields, id, revision, workflowId: id });
@@ -113,7 +110,7 @@ const contextItemRequestSchema = z.strictObject({
 export type SpecIdentity = z.infer<typeof identitySchema>;
 export type AllSpecsRequest = z.infer<typeof allSchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;
-export type ApproveSpecStep = z.infer<typeof approveSchema>;
+export type ApproveSpec = z.infer<typeof approveSchema>;
 export type LinkSpecRun = z.infer<typeof linkRunSchema>;
 export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
@@ -125,7 +122,7 @@ export type RemoveSpecContext = z.infer<typeof contextItemRequestSchema>;
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
 const parseAllSpecsRequest = (value: unknown): AllSpecsRequest => parseValue(allSchema, value);
 const parseSpecRequest = (value: unknown): SpecRequest => parseValue(specRequestSchema, value);
-const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(approveSchema, value);
+const parseApproveSpec = (value: unknown): ApproveSpec => parseValue(approveSchema, value);
 const parseLinkSpecRun = (value: unknown): LinkSpecRun => parseValue(linkRunSchema, value);
 const parseWorkflowSpecRequest = (value: unknown): WorkflowSpecRequest =>
   parseValue(workflowSpecRequestSchema, value);
@@ -148,8 +145,8 @@ export const SPECS_METHODS = {
   get: pluginMethod(parseSpecRequest, specSchema),
   /** The spec's task and whether its project's Factory is on. */
   task: pluginMethod(parseSpecRequest, specTaskSchema),
-  /** A person approves a draft step; agents have no way to call this. */
-  approve: pluginMethod(parseApproveSpecStep, specSchema),
+  /** A person approves the spec, every step at once; agents have no way to call this. */
+  approve: pluginMethod(parseApproveSpec, specSchema),
   /** Saves the workflow that runs the approved plan, so the spec page can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
   /**

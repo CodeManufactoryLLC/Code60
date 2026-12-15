@@ -1270,8 +1270,7 @@ export class HostFactory {
       if (task.status !== QUEUE_FROM_STATUS)
         throw new Error("Only a Ready spec can be added to the Factory queue.");
       const spec = this.specOf(project, task.specId);
-      if (!spec || !approved(spec))
-        throw new Error("Approve every step of the spec before you queue it.");
+      if (!spec || !approved(spec)) throw new Error("Approve the spec before you queue it.");
       this.enqueue(project, task, spec);
       return { tasks: this.tasks().projectTasks(project) };
     });

@@ -53,7 +53,7 @@ Each task belongs to one project folder. Code60 saves tasks in the connected dat
 - **Which projects you can use:** The **Projects** page shows tasks for every project Code60 knows, whether or not it is open. You do not need to open a project to edit its tasks.
 - **Seeing every project at once:** The list shows all projects' tasks together, with a **Project** column. Use **Project** to filter to one project.
 - **Tasks and specs:** Every task has exactly one spec, and every spec has exactly one task. A new task creates its spec, a spec written on the **Specs** page creates its task, and deleting either deletes both.
-- **Statuses:** A task's status follows its spec and the work on it: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention, and Done. When every step of the spec is approved, the task is Ready, and you choose **Add to Factory queue** or **Run manually**. An upgrade puts tasks from Backlog in Spec.
+- **Statuses:** A task's status follows its spec and the work on it: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention, and Done. When you approve the spec, the task is Ready, and you choose **Add to Factory queue** or **Run manually**. An upgrade puts tasks from Backlog in Spec.
 - **Adding a task from the full list:** The task dialog asks which project the task belongs to.
 - **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.

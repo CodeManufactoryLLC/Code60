@@ -233,12 +233,13 @@ describe("Project Factory rules", () => {
     expect(PROJECT_TASK_MOVES.done).not.toContain("factory-building");
   });
 
-  it("gives chats no spec tool that approves a step or queues a task (SEC-2.3.2)", () => {
+  it("gives chats no spec tool that approves a spec or queues a task (SEC-2.3.2)", () => {
     expect(MCP_SPEC_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
       "code60_create_spec",
       "code60_list_specs",
       "code60_read_spec",
       "code60_update_spec",
+      "code60_write_full_spec",
     ]);
   });
 });

@@ -60,7 +60,7 @@ Relay turns one request into a plan and gives each task to its own worker in its
 
 ### Spec-driven development, built in
 
-Relay, the one assistant, writes each spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. You approve each step before it writes the next, and the Factory builds only approved specs.
+Relay, the one assistant, writes each spec in four steps: the intent, requirements in EARS form, the technical design, and a plan of tasks in stages and lanes. It writes them one at a time or the full spec from the intent in one go. You approve the spec once, and the Factory builds only approved specs.
 
 <img src="docs/readme/specs.png" width="100%" alt="The Specs page with the spec chat beside a four-step tracker and a plan of tasks in two stages">
 

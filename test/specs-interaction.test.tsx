@@ -4,6 +4,7 @@ import {
   type AllSpecs,
   FACTORY_DEFAULT_SETTINGS,
   renderSpecReviseStep,
+  renderSpecWriteRest,
   renderSpecWriteStep,
   type Spec,
   type SpecTask,
@@ -130,7 +131,17 @@ const runnable: Spec = {
     plan: { status: "approved", approvedAt: at },
   },
 };
-/** The intent is approved and the requirements are not written yet. */
+/** All four steps written, and the spec not approved yet. */
+const written: Spec = {
+  ...runnable,
+  steps: {
+    intent: { status: "draft" },
+    requirements: { status: "draft" },
+    design: { status: "draft" },
+    plan: { status: "draft" },
+  },
+};
+/** The intent is written and the requirements are not yet. */
 const approvedIntent: Spec = {
   ...first,
   requirements: [],
@@ -337,7 +348,7 @@ describe("Specs page", () => {
         id: first.id,
         title: "Inbox alerts",
         project: "app",
-        state: "Requirements needs approval",
+        state: "Design not written",
         updatedAt: first.updatedAt,
       },
     ]);
@@ -407,27 +418,22 @@ describe("Specs page", () => {
   it("shows the spec's one state beside its title", async () => {
     const page = setup();
     await openFromList(page);
-    expect(page.title()?.state).toBe("Requirements needs approval");
+    expect(page.title()?.state).toBe("Design not written");
   });
 
-  it("approves a step at the revision the person saw, and offers nothing beside the chat", async () => {
+  it("approves the spec at the revision the person saw, and offers nothing beside the chat", async () => {
     const chat = chatPort();
     const page = setup({ chat, work: { resume: vi.fn() } });
     const tree = await openFromList(page);
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
     // Continue is only for a spec in Needs attention.
     expect(tree.some((node) => text(node) === "Continue" && "onClick" in node.props)).toBe(false);
-    invoke(page.find(SpecView)?.onApprove, "requirements");
+    invoke(page.find(SpecView)?.onApprove);
     await settle();
-    expect(page.api.approve).toHaveBeenCalledWith({
-      ...identity,
-      id: first.id,
-      revision: 4,
-      step: "requirements",
-    });
+    expect(page.api.approve).toHaveBeenCalledWith({ ...identity, id: first.id, revision: 4 });
   });
 
-  it("names the step when approval fails", async () => {
+  it("says why when approval fails", async () => {
     const page = setup({
       api: {
         approve: vi.fn(async () => {
@@ -436,11 +442,11 @@ describe("Specs page", () => {
       },
     });
     await openFromList(page);
-    invoke(page.find(SpecView)?.onApprove, "requirements");
+    invoke(page.find(SpecView)?.onApprove);
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not approve requirements. The chat changed this spec.",
+      message: "Could not approve the spec. The chat changed this spec.",
     });
   });
 
@@ -580,17 +586,17 @@ describe("Spec page tabs", () => {
 });
 
 describe("Spec view", () => {
-  it("approves a section's step from its heading row", () => {
+  it("approves the whole spec from the plan's heading row", () => {
     const onApprove = vi.fn();
     const tree = elements(
       harness().render(() =>
-        SpecView({ spec: first, busy: false, openLink: async () => true, onApprove }),
+        SpecView({ spec: written, busy: false, openLink: async () => true, onApprove }),
       ),
     );
-    const approve = tree.filter((node) => text(node) === "Approve" && "onClick" in node.props);
+    const approve = tree.filter((node) => text(node) === "Approve spec" && "onClick" in node.props);
     expect(approve).toHaveLength(1);
     invoke(approve[0]?.props.onClick);
-    expect(onApprove).toHaveBeenCalledWith("requirements");
+    expect(onApprove).toHaveBeenCalledWith();
   });
 
   it("collects a written step's changes and sends them", () => {
@@ -609,8 +615,9 @@ describe("Spec view", () => {
           }),
         ),
       );
-    // The step offers Edit beside Approve.
-    expect(view().filter((node) => text(node) === "Approve")).toHaveLength(1);
+    // The step offers Edit beside Next; no step is approved on its own.
+    expect(view().filter((node) => text(node) === "Next")).toHaveLength(1);
+    expect(view().filter((node) => text(node).startsWith("Approve"))).toHaveLength(0);
     const asks = () => view().filter((node) => text(node) === "Edit" && "onClick" in node.props);
     expect(asks()).toHaveLength(1);
     // Back to the intent, which takes changes too.
@@ -661,42 +668,52 @@ describe("Spec form", () => {
     return { view, progress, button, heading, change, onApprove };
   };
 
-  it("opens on the step to finish, goes back to any step and forward only to that step", () => {
+  it("opens on the step written last, goes back to any step and forward to the next one to write", () => {
     const shown = form(first);
-    // Intent is approved, so the form opens on Requirements, written and waiting for approval.
+    // Requirements is the last step written; it offers Next, and nothing to approve.
     expect(shown.heading()).toBe("Requirements");
     expect(shown.progress()?.currentIndex).toBe(1);
-    expect(shown.button("Approve")).toBeDefined();
-    expect(shown.button("Next")).toBeUndefined();
-    // Design and Plan wait for Requirements: the indicator ignores them.
+    expect(shown.button("Next")).toBeDefined();
+    expect(shown.button("Approve spec")).toBeUndefined();
+    // Plan waits for Design: the indicator ignores it.
     invoke(shown.progress()?.onChange, 3);
     expect(shown.heading()).toBe("Requirements");
     invoke(shown.button("Back")?.props.onClick);
     expect(shown.heading()).toBe("Intent");
     expect(shown.button("Back")?.props.disabled).toBe(true);
-    // An approved step offers Next in place of Approve, and no state text.
-    expect(shown.button("Approve")).toBeUndefined();
+    // A written step says nothing about approval.
     expect(shown.view().some((node) => text(node) === "Approved")).toBe(false);
     invoke(shown.button("Next")?.props.onClick);
     expect(shown.heading()).toBe("Requirements");
+    // Design is next to write: it can be opened, and has no Next of its own.
+    invoke(shown.button("Next")?.props.onClick);
+    expect(shown.heading()).toBe("Design");
+    expect(shown.button("Next")).toBeUndefined();
     invoke(shown.progress()?.onChange, 0);
     expect(shown.heading()).toBe("Intent");
   });
 
-  it("approves in place: Approve turns into Next, which moves on", () => {
-    const shown = form(first);
-    invoke(shown.button("Approve")?.props.onClick);
-    expect(shown.onApprove).toHaveBeenCalledWith("requirements");
-    shown.change({
-      ...first,
-      revision: first.revision + 1,
-      steps: { ...first.steps, requirements: { status: "approved", approvedAt: at } },
-    });
-    // The form stays on Requirements until the person goes on.
-    expect(shown.heading()).toBe("Requirements");
-    expect(shown.button("Approve")).toBeUndefined();
-    invoke(shown.button("Next")?.props.onClick);
+  it("approves the spec in place on the plan, once all four steps are written", () => {
+    const shown = form(written);
+    expect(shown.heading()).toBe("Plan");
+    // Earlier steps offer Next, never an approval of their own.
+    invoke(shown.button("Back")?.props.onClick);
     expect(shown.heading()).toBe("Design");
+    expect(shown.button("Approve spec")).toBeUndefined();
+    invoke(shown.button("Next")?.props.onClick);
+    invoke(shown.button("Approve spec")?.props.onClick);
+    expect(shown.onApprove).toHaveBeenCalledTimes(1);
+    shown.change({ ...runnable, revision: runnable.revision + 1 });
+    // The form stays on the plan, with nothing left to approve.
+    expect(shown.heading()).toBe("Plan");
+    expect(shown.button("Approve spec")).toBeUndefined();
+    // A later change to a step asks for approval again.
+    shown.change({
+      ...runnable,
+      revision: runnable.revision + 2,
+      steps: { ...runnable.steps, plan: { status: "draft" } },
+    });
+    expect(shown.button("Approve spec")).toBeDefined();
   });
 
   it("goes anywhere once every step is approved, with no Next on the plan", () => {
@@ -710,32 +727,46 @@ describe("Spec form", () => {
   });
 
   it("offers Generate in place of an unwritten step, through the spec's assistant", () => {
-    const written: Spec = {
-      ...first,
-      steps: { ...first.steps, requirements: { status: "approved", approvedAt: at } },
-    };
-    // With no assistant, Generate says why it is off.
-    const alone = form(written);
+    // With no assistant, Generate and Generate full spec say why they are off.
+    const alone = form(first);
+    invoke(alone.button("Next")?.props.onClick);
     expect(alone.heading()).toBe("Design");
     expect(alone.view().some((node) => text(node) === "Not written yet.")).toBe(false);
-    expect(alone.button("Generate")?.props).toMatchObject({
-      disabled: true,
-      title: "Project closed",
-    });
+    for (const label of ["Generate", "Generate full spec"])
+      expect(alone.button(label)?.props).toMatchObject({ disabled: true, title: "Project closed" });
     harness().unmount();
     const generate = vi.fn();
     let status: "none" | "ready" | "busy" = "ready";
-    const shown = form(written, {
+    const shown = form(first, {
       get changes() {
         return { status, send: () => {}, open: () => {}, generate };
       },
     });
+    // A written step offers the rest of the spec in one turn.
+    expect(shown.heading()).toBe("Requirements");
+    invoke(shown.button("Generate full spec")?.props.onClick);
+    expect(generate).toHaveBeenLastCalledWith("rest");
+    invoke(shown.button("Next")?.props.onClick);
     expect(shown.button("Generate")?.props.disabled).toBe(false);
     invoke(shown.button("Generate")?.props.onClick);
-    expect(generate).toHaveBeenCalledWith("design");
-    // While the assistant works, Generate waits.
+    expect(generate).toHaveBeenLastCalledWith("design");
+    invoke(shown.button("Generate full spec")?.props.onClick);
+    expect(generate).toHaveBeenLastCalledWith("rest");
+    // While the assistant works, both wait.
     status = "busy";
     expect(shown.button("Generate")?.props.disabled).toBe(true);
+    expect(shown.button("Generate full spec")?.props.disabled).toBe(true);
+    harness().unmount();
+    // With only the plan left to write, Generate is the whole of it.
+    const last = form({
+      ...written,
+      plan: null,
+      steps: { ...written.steps, plan: { status: "empty" } },
+    });
+    invoke(last.button("Next")?.props.onClick);
+    expect(last.heading()).toBe("Plan");
+    expect(last.button("Generate")).toBeDefined();
+    expect(last.button("Generate full spec")).toBeUndefined();
   });
 });
 
@@ -750,7 +781,7 @@ describe("Specs api", () => {
     await api.list(identity);
     await api.listAll({ databaseEpoch: 3 });
     await api.get({ ...identity, id: first.id });
-    await api.approve({ ...identity, id: first.id, revision: 4, step: "intent" });
+    await api.approve({ ...identity, id: first.id, revision: 4 });
     await api.ofWorkflow({ databaseEpoch: 3, workflowId: first.id });
     await api.delete({ ...identity, id: first.id });
     await api.openWebLink({ url: "https://example.com" } as never);
@@ -811,11 +842,17 @@ describe("Specs page with the spec assistant", () => {
       first.id,
       renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
     );
+    // Generate full spec names every step left to write.
+    const rest = renderSpecWriteRest({ specId: first.id, title: first.title }, ["design", "plan"]);
+    expect(rest).toContain("the design and plan");
+    invoke(changes()?.generate, "rest");
+    await settle();
+    expect(chat.send).toHaveBeenLastCalledWith(APP, first.id, rest);
     // No chat yet: Generate starts one, waits, and asks once it is ready.
     chat.send.mockClear();
     chat.state.status = "none";
     await page.load();
-    invoke(changes()?.generate, "requirements");
+    invoke(changes()?.generate, "rest");
     await settle();
     expect(chat.start).toHaveBeenCalledWith(APP, first.id);
     expect(chat.send).not.toHaveBeenCalled();
@@ -825,11 +862,7 @@ describe("Specs page with the spec assistant", () => {
     page.render();
     await settle();
     expect(chat.send).toHaveBeenCalledTimes(1);
-    expect(chat.send).toHaveBeenCalledWith(
-      APP,
-      first.id,
-      renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
-    );
+    expect(chat.send).toHaveBeenCalledWith(APP, first.id, rest);
   });
 
   it("asks for changes to a written step", async () => {

@@ -61,8 +61,8 @@ function host(
   });
   const tool = async (name: string, args: unknown) =>
     (await plugins.specTool(name as never, args, { project, epoch: 1 })) as SpecToolResult;
-  const approve = (spec: Spec, step: Spec extends never ? never : keyof Spec["steps"]) =>
-    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision, step });
+  const approve = (spec: Spec) =>
+    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision });
   return { plugins, store, changed, tool, approve };
 }
 
@@ -136,7 +136,7 @@ describe("Specs", () => {
     ).toBeNull();
   });
 
-  it("walks a chat-written spec through every step with a person approving each one", async () => {
+  it("walks a chat-written spec through every step, which a person approves once at the end", async () => {
     const { plugins, tool, approve } = host();
     const created = await tool("code60_create_spec", {
       title: "Inbox alerts",
@@ -146,36 +146,36 @@ describe("Specs", () => {
       intent: { status: "draft" },
       requirements: { status: "empty" },
     });
-    expect(created.next).toContain("approve it on the Specs page");
-
-    // The chat cannot skip ahead of the person.
-    await expect(
-      tool("code60_update_spec", { specId: created.spec.id, revision: 1, requirements }),
-    ).rejects.toThrow("Requirements can be written only after Intent is approved");
-
-    const intent = await approve(created.spec, "intent");
-    expect(intent.steps.intent).toEqual({ status: "approved", approvedAt: expect.any(String) });
-    const read = await tool("code60_read_spec", { specId: created.spec.id });
-    expect(read.next).toBe(
-      `Intent is approved. Write Requirements next with code60_update_spec, using revision ${intent.revision}.`,
+    expect(created.next).toBe(
+      "Requirements is not written yet. When the person asks for it, write it with code60_update_spec, using revision 1. When they ask for the full spec, write every remaining step in one call with code60_write_full_spec. No step needs approval before the next one is written.",
     );
 
+    // The chat cannot skip a step, and the person cannot approve a spec that is not all written.
+    await expect(
+      tool("code60_update_spec", { specId: created.spec.id, revision: 1, design }),
+    ).rejects.toThrow("Write Requirements first: Design is written from it.");
+    await expect(approve(created.spec)).rejects.toThrow(
+      "The spec cannot be approved yet: Requirements is not written.",
+    );
+
+    // No step waits for an approval: each is written once the one before it is.
     const written = await tool("code60_update_spec", {
       specId: created.spec.id,
-      revision: intent.revision,
+      revision: created.spec.revision,
       requirements,
     });
     expect(written.spec.steps.requirements.status).toBe("draft");
-    const approvedRequirements = await approve(written.spec, "requirements");
+    expect(written.next).toBe(
+      `Saved Requirements as a draft at revision ${written.spec.revision}. Design is not written yet. If the person asked for that step too, write it now with code60_update_spec, using revision ${written.spec.revision}; if they asked for the full spec, write every remaining step with code60_write_full_spec. Otherwise tell the person Requirements is ready to review, and end your turn.`,
+    );
     const withDesign = await tool("code60_update_spec", {
       specId: created.spec.id,
-      revision: approvedRequirements.revision,
+      revision: written.spec.revision,
       design,
     });
-    const approvedDesign = await approve(withDesign.spec, "design");
     const withPlan = await tool("code60_update_spec", {
       specId: created.spec.id,
-      revision: approvedDesign.revision,
+      revision: withDesign.spec.revision,
       plan: {
         stages: [
           { name: "Foundations", tasks: [task("T1", "Lane A"), task("T2", "Lane B")] },
@@ -183,15 +183,19 @@ describe("Specs", () => {
         ],
       },
     });
-    const done = await approve(withPlan.spec, "plan");
-    expect(Object.values(done.steps).map((step) => step.status)).toEqual([
-      "approved",
-      "approved",
-      "approved",
-      "approved",
-    ]);
+    expect(withPlan.next).toContain(
+      "All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, then end your turn.",
+    );
+    expect((await tool("code60_read_spec", { specId: created.spec.id })).next).toContain(
+      "All four steps are written. Tell the person to review them and choose Approve spec",
+    );
+    const done = await approve(withPlan.spec);
+    expect(Object.values(done.steps)).toEqual(
+      Array.from({ length: 4 }, () => ({ status: "approved", approvedAt: done.updatedAt })),
+    );
+    await expect(approve(done)).rejects.toThrow("This spec is already approved.");
     expect((await tool("code60_read_spec", { specId: done.id })).next).toContain(
-      "Every step is approved",
+      "The spec is approved.",
     );
     expect(await plugins.invoke("specs", "list", identity)).toMatchObject({
       specs: [{ id: done.id, title: "Inbox alerts", revision: done.revision }],
@@ -209,27 +213,25 @@ describe("Specs", () => {
         revision: spec.revision,
         workflowId,
       });
-    await expect(link(created.spec)).rejects.toThrow("Approve every step first");
+    await expect(link(created.spec)).rejects.toThrow("Approve the spec first.");
 
-    let spec = await approve(created.spec, "intent");
-    for (const [step, content] of [
-      ["requirements", { requirements }],
-      ["design", { design }],
-      ["plan", { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } }],
-    ] as const) {
-      const written = await tool("code60_update_spec", {
-        specId: spec.id,
-        revision: spec.revision,
-        ...content,
-      });
-      spec = await approve(written.spec, step);
+    let spec = created.spec;
+    for (const content of [
+      { requirements },
+      { design },
+      { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } },
+    ]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
     }
+    await expect(link(spec)).rejects.toThrow("Approve the spec first.");
+    spec = await approve(spec);
     const next = (await tool("code60_read_spec", { specId: spec.id })).next;
-    expect(next).toContain("Add To Factory Queue");
-    expect(next).toContain("Run Manually");
+    expect(next).toContain("Add to Factory queue");
     expect(next).toContain("Do not do the plan's tasks yourself");
     const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: spec.id });
-    // Every step approved: the spec's task is Ready, to queue or to run.
+    // The spec is approved: its task is Ready to queue.
     expect(await taskOf()).toMatchObject({ specId: spec.id, status: "ready", factoryOn: false });
     await expect(link({ ...spec, revision: spec.revision - 1 })).rejects.toThrow(
       "This spec changed after the plan was sent to a workflow",
@@ -249,7 +251,7 @@ describe("Specs", () => {
     expect(await taskOf()).toMatchObject({ status: "running" });
     expect(specStore(store).get("/repo", spec.id).run).toEqual(linked.run);
     expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
-      "started a workflow that runs the plan",
+      "a workflow builds its plan",
     );
 
     // A later change keeps the run, and its older revision shows the spec has moved on.
@@ -278,26 +280,19 @@ describe("Specs", () => {
     const taskOf = () => plugins.invoke("specs", "task", { ...identity, id: created.spec.id });
     expect(await taskOf()).toMatchObject({ status: "spec", factoryOn: false });
 
-    let spec = await approve(created.spec, "intent");
-    for (const [step, content] of [
-      ["requirements", { requirements }],
-      ["design", { design }],
-    ] as const) {
-      const written = await tool("code60_update_spec", {
-        specId: spec.id,
-        revision: spec.revision,
-        ...content,
-      });
-      spec = await approve(written.spec, step);
+    let spec = created.spec;
+    for (const content of [
+      { requirements },
+      { design },
+      { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } },
+    ]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
     }
-    // A step still waits, so the task stays in Spec.
+    // Written but not approved, so the task stays in Spec.
     expect((await taskOf()).status).toBe("spec");
-    const withPlan = await tool("code60_update_spec", {
-      specId: spec.id,
-      revision: spec.revision,
-      plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] },
-    });
-    spec = await approve(withPlan.spec, "plan");
+    spec = await approve(spec);
     expect(await taskOf()).toMatchObject({ status: "ready" });
 
     // The chat writes a step again: the task goes back to Spec for a person to approve.
@@ -321,19 +316,17 @@ describe("Specs", () => {
     );
   });
 
-  it("reopens later approved steps when the chat rewrites an earlier one", async () => {
+  it("reopens later steps when the chat rewrites an earlier one", async () => {
     const { tool, approve } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
-    const intent = await approve(created.spec, "intent");
     const written = await tool("code60_update_spec", {
-      specId: intent.id,
-      revision: intent.revision,
+      specId: created.spec.id,
+      revision: created.spec.revision,
       requirements,
     });
-    const approved = await approve(written.spec, "requirements");
     const rewritten = await tool("code60_update_spec", {
-      specId: approved.id,
-      revision: approved.revision,
+      specId: written.spec.id,
+      revision: written.spec.revision,
       intent: "Alert me on the desktop.",
       title: "Desktop alerts",
     });
@@ -344,37 +337,51 @@ describe("Specs", () => {
     expect(rewritten.spec.steps.design).toEqual({ status: "empty" });
     // The requirements stay as a draft to review again, not deleted.
     expect(rewritten.spec.requirements).toHaveLength(2);
-    // Writing the step again clears the mark, and so does approving it as it is.
-    const intentAgain = await approve(rewritten.spec, "intent");
+    // Writing the step again clears the mark.
     const rewrittenRequirements = await tool("code60_update_spec", {
-      specId: intentAgain.id,
-      revision: intentAgain.revision,
+      specId: created.spec.id,
+      revision: rewritten.spec.revision,
       requirements,
     });
     expect(rewrittenRequirements.spec.steps.requirements).toEqual({ status: "draft" });
+    // So does approving the spec as it is; the steps not changed since keep their approval time.
+    let spec = rewrittenRequirements.spec;
+    for (const content of [
+      { design },
+      { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } },
+    ]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
+    }
+    const approved = await approve(spec);
     const again = await tool("code60_update_spec", {
-      specId: intentAgain.id,
-      revision: rewrittenRequirements.spec.revision,
-      intent: "Alert me on the desktop and by email.",
+      specId: spec.id,
+      revision: approved.revision,
+      design: { ...design, summary: "A store in core keeps the list, newest first." },
     });
-    const reapproved = await approve(await approve(again.spec, "intent"), "requirements");
-    expect(reapproved.steps.requirements.outdated).toBeUndefined();
+    expect(again.spec.steps).toEqual({
+      intent: approved.steps.intent,
+      requirements: approved.steps.requirements,
+      design: { status: "draft" },
+      plan: { status: "draft", outdated: true },
+    });
+    const reapproved = await approve(again.spec);
+    expect(reapproved.steps.intent).toEqual(approved.steps.intent);
+    expect(reapproved.steps.plan).toEqual({ status: "approved", approvedAt: reapproved.updatedAt });
+    expect(reapproved.updatedAt).not.toBe(approved.updatedAt);
   });
 
-  it("lets a resync write each out-of-date step in order while the earlier steps are drafts", async () => {
-    const { tool, approve } = host();
+  it("lets a resync write each out-of-date step in order, with no approval in between", async () => {
+    const { tool } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
-    let spec = await approve(created.spec, "intent");
-    spec = (
-      await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, requirements })
-    ).spec;
-    spec = await approve(spec, "requirements");
-    spec = (await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, design }))
-      .spec;
-    spec = await approve(spec, "design");
+    let spec = created.spec;
     const plan = { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] };
-    spec = (await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, plan }))
-      .spec;
+    for (const content of [{ requirements }, { design }, { plan }]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
+    }
     // The person changes the requirements; the design and the plan fall out of date.
     const changed = await tool("code60_update_spec", {
       specId: spec.id,
@@ -382,15 +389,15 @@ describe("Specs", () => {
       requirements: requirements.slice(0, 1),
     });
     expect(changed.next).toContain(
-      `Design is out of date. If the person asked you to resync, write it again now with code60_update_spec, using revision ${changed.spec.revision}. Otherwise, ask the person`,
+      `Saved Requirements as a draft at revision ${changed.spec.revision}. Design is out of date. If the person asked you to resync, write it again now with code60_update_spec, using revision ${changed.spec.revision}.`,
     );
     expect((await tool("code60_read_spec", { specId: spec.id })).next).toContain(
-      "Requirements is a draft waiting for the person to approve it",
+      "All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, and end your turn. If they ask for changes, write that step again with code60_update_spec. Design is out of date.",
     );
     // The plan waits on the design, which is out of date too.
     await expect(
       tool("code60_update_spec", { specId: spec.id, revision: changed.spec.revision, plan }),
-    ).rejects.toThrow("Write Design again first: it is out of date too.");
+    ).rejects.toThrow("Write Design again first: it is out of date.");
     const designed = await tool("code60_update_spec", {
       specId: spec.id,
       revision: changed.spec.revision,
@@ -406,11 +413,75 @@ describe("Specs", () => {
     });
     expect(planned.spec.steps.plan).toEqual({ status: "draft" });
     expect(planned.next).not.toContain("out of date");
-    // A step that is not out of date still waits for the person's approvals, and they approve in order.
-    await expect(
-      tool("code60_update_spec", { specId: spec.id, revision: planned.spec.revision, design }),
-    ).rejects.toThrow("Design can be written only after Requirements is approved");
-    await expect(approve(planned.spec, "design")).rejects.toThrow("Design cannot be approved yet");
+    // A written step can be written again at any time: it waits for no approval.
+    const redesigned = await tool("code60_update_spec", {
+      specId: spec.id,
+      revision: planned.spec.revision,
+      design,
+    });
+    expect(redesigned.spec.steps.plan).toEqual({ status: "draft", outdated: true });
+  });
+
+  it("writes every remaining step in one call, or none of them", async () => {
+    const { store, tool, approve } = host();
+    const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
+    const plan = { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] };
+    const full = (spec: Spec, content: object) =>
+      tool("code60_write_full_spec", { specId: spec.id, revision: spec.revision, ...content });
+    const saved = () => specStore(store).get("/repo", created.spec.id);
+
+    // A full write leaves nothing to write, and saves nothing when it would.
+    await expect(full(created.spec, { requirements, design })).rejects.toThrow(
+      "A full spec write leaves no step unwritten or out of date. Supply Plan too, or write one step with code60_update_spec.",
+    );
+    await expect(full(created.spec, { design, plan })).rejects.toThrow(
+      "Write Requirements first: Design is written from it.",
+    );
+    await expect(full(created.spec, {})).rejects.toThrow("Supply requirements, design or plan");
+    await expect(full(created.spec, { intent: "Other.", plan })).rejects.toThrow(
+      "Invalid spec request",
+    );
+    // Each step is held to the rules of a single write, against the steps supplied with it.
+    const stray = {
+      stages: [{ name: "Build", tasks: [{ ...task("T1", "Lane A"), requirementIds: ["REQ-9"] }] }],
+    };
+    await expect(full(created.spec, { requirements, design, plan: stray })).rejects.toThrow(
+      "The plan names requirements the spec does not have: REQ-9",
+    );
+    expect(saved()).toEqual(created.spec);
+
+    const written = await full(created.spec, { requirements, design, plan });
+    expect(written.spec.revision).toBe(created.spec.revision + 1);
+    expect(written.spec.steps).toEqual({
+      intent: { status: "draft" },
+      requirements: { status: "draft" },
+      design: { status: "draft" },
+      plan: { status: "draft" },
+    });
+    expect(written.spec).toMatchObject({ requirements, design, plan });
+    expect(written.next).toContain(
+      `Saved Requirements, Design, Plan as drafts at revision ${written.spec.revision}. All four steps are written. Tell the person to review them and choose Approve spec on the Specs page, then end your turn.`,
+    );
+    expect(saved()).toEqual(written.spec);
+    await expect(full(created.spec, { requirements, design, plan })).rejects.toThrow(
+      `This spec is at revision ${written.spec.revision}.`,
+    );
+
+    // It approves nothing: the person does. A later change is brought up to date the same way.
+    const approved = await approve(written.spec);
+    const changed = await tool("code60_update_spec", {
+      specId: approved.id,
+      revision: approved.revision,
+      requirements: requirements.slice(0, 1),
+    });
+    await expect(full(changed.spec, { design })).rejects.toThrow("Supply Plan too");
+    const resynced = await full(changed.spec, { design, plan });
+    expect(resynced.spec.steps).toEqual({
+      intent: approved.steps.intent,
+      requirements: { status: "draft" },
+      design: { status: "draft" },
+      plan: { status: "draft" },
+    });
   });
 
   it("refuses stale revisions from the chat and from the page", async () => {
@@ -421,27 +492,27 @@ describe("Specs", () => {
       revision: 1,
       intent: "Alert me sooner.",
     });
-    await expect(approve(created.spec, "intent")).rejects.toThrow(
+    await expect(approve(created.spec)).rejects.toThrow(
       "The chat changed this spec. Review the latest version, then approve.",
     );
     await expect(
       tool("code60_update_spec", { specId: created.spec.id, revision: 1, intent: "Again." }),
     ).rejects.toThrow("This spec is at revision 2. Read it again with code60_read_spec and retry.");
-    await expect(approve(changed.spec, "requirements")).rejects.toThrow(
-      "Requirements cannot be approved yet",
+    await expect(approve(changed.spec)).rejects.toThrow(
+      "The spec cannot be approved yet: Requirements is not written.",
     );
   });
 
   it("checks requirement references and stage order", async () => {
-    const { tool, approve } = host();
+    const { tool } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
-    const intent = await approve(created.spec, "intent");
-    const written = await tool("code60_update_spec", {
-      specId: intent.id,
-      revision: intent.revision,
-      requirements,
-    });
-    const approved = await approve(written.spec, "requirements");
+    const approved = (
+      await tool("code60_update_spec", {
+        specId: created.spec.id,
+        revision: created.spec.revision,
+        requirements,
+      })
+    ).spec;
     await expect(
       tool("code60_update_spec", {
         specId: approved.id,
@@ -454,7 +525,7 @@ describe("Specs", () => {
       revision: approved.revision,
       design,
     });
-    const approvedDesign = await approve(withDesign.spec, "design");
+    const approvedDesign = withDesign.spec;
     await expect(
       tool("code60_update_spec", {
         specId: approved.id,
@@ -481,9 +552,9 @@ describe("Specs", () => {
   });
 
   it("refuses requirements whose dependencies are missing, retired or circular", async () => {
-    const { tool, approve } = host();
+    const { tool } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
-    const intent = await approve(created.spec, "intent");
+    const intent = created.spec;
     const [first, second] = requirements as [(typeof requirements)[0], (typeof requirements)[0]];
     const write = (list: unknown[]) =>
       tool("code60_update_spec", {
@@ -544,7 +615,7 @@ describe("Specs", () => {
   it("tells the chat what the design and the plan leave out, and still lets the person approve", async () => {
     const { tool, approve } = host();
     const created = await tool("code60_create_spec", { title: "Alerts", intent: "Alert me." });
-    const intent = await approve(created.spec, "intent");
+    const intent = created.spec;
     const [first, second] = requirements as [(typeof requirements)[0], (typeof requirements)[0]];
     const written = await tool("code60_update_spec", {
       specId: intent.id,
@@ -556,11 +627,11 @@ describe("Specs", () => {
         { ...second, id: "REQ-4.1", state: "retired" },
       ],
     });
-    // The chat is reminded of the open question before it asks for approval.
+    // The chat is reminded of the open question before the person approves.
     expect(written.next).toContain(
-      "These requirements are still open questions: REQ-3.1. Ask the person to answer them before they approve the requirements.",
+      "These requirements are still open questions: REQ-3.1. Ask the person to answer them before they approve the spec.",
     );
-    const approved = await approve(written.spec, "requirements");
+    const approved = written.spec;
     // The design names REQ-1.1 only: REQ-2.1 is left out, and the open question is not counted.
     const withDesign = await tool("code60_update_spec", {
       specId: approved.id,
@@ -574,17 +645,17 @@ describe("Specs", () => {
       "The design covers no part of these active requirements: REQ-2.1. The design still names retired requirements: REQ-4.1.",
     );
     expect(withDesign.next).toContain("The person sees the same warnings on the Specs page.");
-    // A warning never blocks the person.
-    const approvedDesign = await approve(withDesign.spec, "design");
-    expect(approvedDesign.steps.design.status).toBe("approved");
     const withPlan = await tool("code60_update_spec", {
       specId: approved.id,
-      revision: approvedDesign.revision,
+      revision: withDesign.spec.revision,
       plan: { stages: [{ name: "One", tasks: [task("T1", "Lane A")] }] },
     });
     expect(withPlan.next).toContain(
       "The plan covers no part of these active requirements: REQ-2.1.",
     );
+    // A warning never blocks the person.
+    const done = await approve(withPlan.spec);
+    expect(done.steps.design.status).toBe("approved");
     const read = await tool("code60_read_spec", { specId: approved.id });
     expect(read.next).toContain("The design covers no part of these active requirements: REQ-2.1.");
     expect(read.next).toContain("The plan covers no part of these active requirements: REQ-2.1.");
@@ -592,7 +663,7 @@ describe("Specs", () => {
     // New requirements leave the design and plan out of date, so their old gaps are not reported.
     const rewritten = await tool("code60_update_spec", {
       specId: approved.id,
-      revision: withPlan.spec.revision,
+      revision: done.revision,
       requirements: [first, second],
     });
     expect(rewritten.spec.steps.design.outdated).toBe(true);
@@ -734,26 +805,23 @@ describe("Spec context", () => {
     };
   }
 
-  /** Walks the spec through every step, so each step is approved. */
+  /** Writes every step of the spec, then approves it. */
   async function approveEverything(
     tool: (name: string, args: unknown) => Promise<SpecToolResult>,
-    approve: (spec: Spec, step: keyof Spec["steps"]) => Promise<Spec>,
+    approve: (spec: Spec) => Promise<Spec>,
     created: Spec,
   ): Promise<Spec> {
-    let spec = await approve(created, "intent");
-    for (const [step, content] of [
-      ["requirements", { requirements }],
-      ["design", { design }],
-      ["plan", { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } }],
-    ] as const) {
-      const written = await tool("code60_update_spec", {
-        specId: spec.id,
-        revision: spec.revision,
-        ...content,
-      });
-      spec = await approve(written.spec, step);
+    let spec = created;
+    for (const content of [
+      { requirements },
+      { design },
+      { plan: { stages: [{ name: "Build", tasks: [task("T1", "Lane A")] }] } },
+    ]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
     }
-    return spec;
+    return approve(spec);
   }
 
   it("adds, edits, refreshes and removes context without touching any step, even when all are approved", async () => {
@@ -1033,29 +1101,24 @@ describe("Spec context", () => {
       remove,
       spec: created,
     } = await contextHost();
-    let spec = await approve(created, "intent");
-    for (const [step, content] of [
-      ["requirements", { requirements }],
-      ["design", { design }],
-      [
-        "plan",
-        {
-          plan: {
-            stages: [
-              { name: "Foundations", tasks: [task("T1", "Lane A"), task("T2", "Lane B")] },
-              { name: "Build", tasks: [task("T3", "Lane A", ["T1", "T2"])] },
-            ],
-          },
+    let spec = created;
+    for (const content of [
+      { requirements },
+      { design },
+      {
+        plan: {
+          stages: [
+            { name: "Foundations", tasks: [task("T1", "Lane A"), task("T2", "Lane B")] },
+            { name: "Build", tasks: [task("T3", "Lane A", ["T1", "T2"])] },
+          ],
         },
-      ],
-    ] as const) {
-      const written = await tool("code60_update_spec", {
-        specId: spec.id,
-        revision: spec.revision,
-        ...content,
-      });
-      spec = await approve(written.spec, step);
+      },
+    ]) {
+      spec = (
+        await tool("code60_update_spec", { specId: spec.id, revision: spec.revision, ...content })
+      ).spec;
     }
+    spec = await approve(spec);
     const steps = spec.steps;
     await add(spec, { kind: "note", title: "Audience", text: "Support staff on small screens." });
 
