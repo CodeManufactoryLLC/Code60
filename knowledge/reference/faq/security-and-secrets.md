@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.
-updated: 2026-12-05
+updated: 2026-12-14
 code_refs:
   - src/gateway/server.ts
   - src/application/mcp-gateway.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Security Measures and Secrets
 
-> **Applies to:** Code60 `v1.0.0-alpha.18` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-14`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security Measures
@@ -46,7 +46,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 #### Orchestration, MCP, and browser-tool controls
 
-- **Orchestration gateway:** Code60's orchestration MCP server runs behind a token check on `127.0.0.1` with size and time limits. Workers never receive Code60's orchestration tools. Only the built-in **Relay** gets the six `code60_incident` tools, which run only the **Debugger** catalog repair for a case.
+- **Orchestration gateway:** Code60's orchestration MCP server runs behind a token check on `127.0.0.1` with size and time limits. Workers never receive Code60's orchestration tools. **Relay**, **Custom Assistants**, and project chats get the six `code60_incident` tools, which run only the **Debugger** catalog repair for a case.
 - **MCP servers and network policy:** Project MCP definitions start off and require human approval for their exact revision. Stdio servers run without a shell in an allowlist environment. HTTP servers check Domain Name System (DNS) destinations, block cloud metadata addresses, and require HTTPS for credentials outside loopback.
 - **MCP secrets and OAuth:** Secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary memory and never reach the browser. OAuth, an open authorization protocol, enforces S256 Proof Key for Code Exchange (PKCE), exact issuer checks, and single-use five-minute callbacks.
 - **Browser automation tool:** The `code60_browser` tool runs Playwright in a private context and blocks host-code execution, installation, file upload, and page WebMCP tools. Workers, helpers, and **Scheduled Jobs** do not receive it.
