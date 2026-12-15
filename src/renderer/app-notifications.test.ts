@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DetailFrame, DetailRequest } from "../bridge/index.js";
-import { REPEAT_QUIET_MS, RepeatedFailures, withNotification } from "./app-notifications.js";
+import {
+  REPEAT_QUIET_MS,
+  RepeatedFailures,
+  useBackgroundFailure,
+  withNotification,
+} from "./app-notifications.js";
 import { startDetailStream } from "./detail-stream.js";
 import type { ToastMessage } from "./overlays.js";
+
+// The hook keeps one gate for the component's life; outside React, run its factories directly.
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useMemo: (create: () => unknown) => create(),
+  useCallback: (callback: unknown) => callback,
+}));
 
 const request = (): DetailRequest => ({
   subscriptionId: crypto.randomUUID(),
@@ -47,5 +59,14 @@ describe("repeated background failures (#615)", () => {
     // Still recurring: every repeat moves the quiet period on.
     expect(failures.report("Response is too large.", REPEAT_QUIET_MS)).toBe(false);
     expect(failures.report("Response is too large.", 2 * REPEAT_QUIET_MS + 1)).toBe(true);
+  });
+
+  it("passes a background failure to the app once while it recurs", () => {
+    const fail = vi.fn();
+    const report = useBackgroundFailure(fail);
+    report("Response is too large.");
+    report("Response is too large.");
+    expect(fail).toHaveBeenCalledOnce();
+    expect(fail).toHaveBeenCalledWith("Response is too large.");
   });
 });
