@@ -1215,7 +1215,8 @@ describe("WorkflowEngine", () => {
       expect((await engine.pause(run.runId)).status).toBe("paused");
       const parent = readRecord(run.runId);
       expect(parent.pause.turnCutShort).toBe(true);
-      expect(readRecord(parent.children[0]).status).toBe("paused");
+      // The child's record is saved after the run's own, so wait for it.
+      await until(() => expect(readRecord(parent.children[0]).status).toBe("paused"));
 
       engine.resume(run.runId);
       await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
@@ -1969,6 +1970,16 @@ describe("WorkflowEngine", () => {
           const tasks = [...twoLanes, task("T3", 2, "Lane A", ["T1", "T2"])];
           const run = await engine.start(staged("coordinated", tasks));
           await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          // The coordinator's session ends after the run is saved as completed; closing before
+          // that would end it as cancelled.
+          await until(() =>
+            expect(
+              readRecord(run.runId)
+                .children.map((id: string) => readRecord(id))
+                .filter((child: { role: string }) => child.role === "coordinator")
+                .map((child: { status: string }) => child.status),
+            ).toEqual(["finished"]),
+          );
           await engine.close();
 
           expect(points).toEqual(["stage_start", "stage_barrier", "stage_start", "stage_barrier"]);
