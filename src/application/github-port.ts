@@ -15,7 +15,7 @@ import {
 } from "../bridge/index.js";
 
 const MESSAGES: Record<GithubProblem, string> = {
-  unauthorized: "GitHub rejected the token. Connect again with a valid token.",
+  unauthorized: "GitHub no longer accepts this sign-in. Sign in with GitHub again.",
   forbidden: "The GitHub token does not have permission for this request.",
   "not-found": "GitHub could not find this, or the token cannot read it.",
   "rate-limited": "GitHub rate limit reached. Try again later.",

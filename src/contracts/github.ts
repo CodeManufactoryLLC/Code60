@@ -21,21 +21,12 @@ export const GITHUB_LIMITS = {
   workflowRuns: 100,
 } as const;
 
-/** Manage the GitHub connection. The token is write-only: no response carries it. */
+/** Manage the GitHub connection. No response carries a token (SEC-4.5.2). */
 const connectionAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
-  z.strictObject({
-    action: z.literal("connect"),
-    token: z
-      .string()
-      .min(1)
-      .max(GITHUB_LIMITS.token)
-      .regex(/^[\x21-\x7e]+$/),
-    // Explicit consent to keep the token in backend RAM when no keychain is usable.
-    temporary: z.boolean().optional(),
-  }),
   z.strictObject({ action: z.literal("disconnect") }),
-  // Start GitHub sign-in (device flow); `temporary` as for `connect`.
+  // Start GitHub sign-in (device flow). `temporary` is explicit consent to keep the sign-in in
+  // backend RAM when no keychain is usable.
   z.strictObject({ action: z.literal("sign-in"), temporary: z.boolean().optional() }),
   z.strictObject({ action: z.literal("cancel-sign-in") }),
 ]);
@@ -63,33 +54,21 @@ export interface GithubAccount {
   name: string | null;
 }
 export interface GithubConnectionState {
-  /**
-   * Where the token is: the keychain, backend RAM, the backend environment (read-only from the
-   * browser), nowhere, or an unusable keychain.
-   */
-  status: "connected" | "temporary" | "environment" | "missing" | "locked" | "unavailable";
-  /** The account GitHub reports for the stored token; null without a token or on a problem. */
+  /** Where the sign-in is: the keychain, backend RAM, nowhere, or an unusable keychain. */
+  status: "connected" | "temporary" | "missing" | "locked" | "unavailable";
+  /** The account GitHub reports for the sign-in; null without one or on a problem. */
   account: GithubAccount | null;
   problem: GithubProblem | null;
   /**
-   * The working token's kind, from its prefix, and when GitHub says it expires (null: never).
-   * Absent without a working token. Never the token itself (SEC-4.5.2).
+   * When the sign-in ends (null: never), since Code60 renews its token until then. Absent
+   * without a working sign-in. Never the token itself (SEC-4.5.2).
    */
-  token?: { kind: GithubTokenKind; expiresAt: string | null };
-  /**
-   * The Code60 GitHub App that sign-in goes through; absent when this build has none, and then
-   * only a personal access token can connect.
-   */
+  token?: { expiresAt: string | null };
+  /** The Code60 GitHub App that sign-in goes through; absent when this build has none. */
   app?: { slug: string };
   /** A GitHub sign-in waiting for the user, or why the last one ended without connecting. */
   signIn?: GithubSignIn;
 }
-/**
- * Fine-grained personal access tokens can be limited to repositories and permissions. An `app`
- * token comes from signing in through the Code60 GitHub App; its `expiresAt` is when the
- * sign-in ends, since Code60 renews the token itself until then.
- */
-export type GithubTokenKind = "fine-grained" | "classic" | "app" | "other";
 export type GithubSignIn =
   /** The user enters `userCode` on `GITHUB_DEVICE_URL` before `expiresAt`. */
   | { state: "waiting"; userCode: string; expiresAt: string }

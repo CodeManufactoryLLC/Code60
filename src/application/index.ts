@@ -25,7 +25,7 @@ export { prepareCodexEnvironment } from "./codex-provider.js";
 export { ApplicationHost } from "./controller.js";
 export { DebuggerService } from "./debugger.js";
 export { adoptDesktopPath } from "./environment.js";
-export { takeGithubEnvironmentToken } from "./github.js";
+export { dropRetiredGithubToken } from "./github.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export { HelperDirectory } from "./helper-directory.js";

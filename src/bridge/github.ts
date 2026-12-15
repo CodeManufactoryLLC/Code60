@@ -22,7 +22,6 @@ export type {
   GithubRepository,
   GithubRepositoryTarget,
   GithubSignIn,
-  GithubTokenKind,
   GithubTool,
   GithubWrite,
   GithubWriteRequest,

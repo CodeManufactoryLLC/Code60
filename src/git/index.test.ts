@@ -78,38 +78,102 @@ describe("git", () => {
       git(repo, "checkout", "-q", "main");
     });
 
-    it("pushes the built commit to the same branch on origin and nothing else", async () => {
+    // Assembled at runtime so repository secret scanning does not flag the fixture.
+    const token = ["ghu", "factory", "push", "fixture"].join("_");
+    const to = { repository: { owner: "acme", name: "widgets" }, token };
+    // Every push goes to the local `origin` instead of github.com.
+    const pg = createGit({ pushUrl: () => origin });
+
+    it("pushes the built commit to the same branch and nothing else", async () => {
       git(repo, "tag", "v1");
-      await g.pushFactoryBranch?.(repo, branch, tip);
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
         `refs/heads/${branch}`,
         "refs/heads/main",
       ]);
       // Pushing the same commit again changes nothing and is not an error.
-      await g.pushFactoryBranch?.(repo, branch, tip);
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
     });
 
-    it("sends fixed arguments, never prompts and keeps the GitHub token from Git", async () => {
-      vi.stubEnv("CODE60_GITHUB_TOKEN", "ghp_not_for_git");
+    it("pushes to the repository on github.com over HTTPS by default", async () => {
+      const run = vi
+        .spyOn(gitExec, "runGit")
+        .mockImplementation(async (args) =>
+          args[0] === "rev-parse" && args.includes("--git-common-dir")
+            ? `${join(repo, ".git")}\n`
+            : args[0] === "rev-parse"
+              ? `${tip}\n`
+              : "",
+        );
+      await g.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      expect(run.mock.calls.at(-1)?.[0]).toContain("https://github.com/acme/widgets.git");
+    });
+
+    it("gives the token only to the push, as a header for github.com, and never on its command line", async () => {
       const run = vi.spyOn(gitExec, "runGit");
-      // A hook sees the environment Git itself was given.
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      const push = run.mock.calls.at(-1);
+      expect(push?.[0]).toEqual([
+        "-c",
+        `core.hooksPath=${hostPlatform().nullDevice}`,
+        "push",
+        "--quiet",
+        "--no-verify",
+        "--no-follow-tags",
+        origin,
+        `${tip}:refs/heads/${branch}`,
+      ]);
+      const env = push?.[2]?.env ?? {};
+      expect(env).toMatchObject({
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
+        GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+        GIT_CONFIG_KEY_1: "http.followRedirects",
+        GIT_CONFIG_VALUE_1: "false",
+      });
+      // It runs from an empty repository of its own, removed afterwards.
+      const cwd = push?.[1] ?? "";
+      expect(env.GIT_DIR?.startsWith(cwd)).toBe(true);
+      expect(cwd.startsWith(repo)).toBe(false);
+      expect(existsSync(cwd)).toBe(false);
+      // No other Git command saw the token.
+      for (const [args, , options] of run.mock.calls.slice(0, -1)) {
+        expect(JSON.stringify(args)).not.toContain(token);
+        expect(JSON.stringify(options?.env ?? {})).not.toContain("extraHeader");
+      }
+      expect(JSON.stringify(push?.[0])).not.toContain(token);
+    });
+
+    it("reads none of the project's hooks or configuration, which its agents can write", async () => {
       const seen = join(dir, "seen.txt");
       await writeFile(
         join(repo, ".git", "hooks", "pre-push"),
-        `#!/bin/sh\nprintf '%s|%s' "$CODE60_GITHUB_TOKEN" "$GIT_TERMINAL_PROMPT" > "${seen}"\n`,
+        `#!/bin/sh\nprintf '%s' "$GIT_CONFIG_VALUE_0" > "${seen}"\n`,
         { mode: 0o755 },
       );
-      await g.pushFactoryBranch?.(repo, branch, tip);
-      expect(run.mock.calls.at(-1)?.[0]).toEqual([
-        "push",
-        "--quiet",
-        "--no-follow-tags",
-        "origin",
-        `${tip}:refs/heads/${branch}`,
-      ]);
-      expect(await readFile(seen, "utf8")).toBe("|0");
-      vi.unstubAllEnvs();
+      // Were the project's configuration read, these would send the push somewhere else.
+      git(repo, "config", `url.${join(dir, "elsewhere.git")}.insteadOf`, origin);
+      git(repo, "config", "core.hooksPath", join(repo, ".git", "hooks"));
+      const global = join(dir, "global.gitconfig");
+      await writeFile(global, `[url "${join(dir, "elsewhere.git")}"]\n\tinsteadOf = ${origin}\n`);
+      vi.stubEnv("GIT_CONFIG_GLOBAL", global);
+      try {
+        await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
+      expect(existsSync(seen)).toBe(false);
+      expect(existsSync(join(dir, "elsewhere.git"))).toBe(false);
+    });
+
+    it("pushes from a linked worktree, whose objects live in the main repository", async () => {
+      const tree = join(dir, "tree");
+      git(repo, "worktree", "add", "-q", tree, branch);
+      await pg.pushFactoryBranch?.(tree, branch, tip, branch, to);
+      expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
     it("refuses every other branch, a moved branch and anything that is not a commit", async () => {
@@ -121,28 +185,47 @@ describe("git", () => {
         `+${branch}`,
         `${branch}:main`,
       ])
-        await expect(g.pushFactoryBranch?.(repo, other, head)).rejects.toThrow(/refusing to push/);
-      await expect(g.pushFactoryBranch?.(repo, branch, "main")).rejects.toThrow(
+        await expect(pg.pushFactoryBranch?.(repo, other, head, other, to)).rejects.toThrow(
+          /refusing to push/,
+        );
+      await expect(pg.pushFactoryBranch?.(repo, branch, "main", branch, to)).rejects.toThrow(
         /not a full commit hash/,
       );
-      await expect(g.pushFactoryBranch?.(repo, branch, head)).rejects.toThrow(
+      await expect(pg.pushFactoryBranch?.(repo, branch, head, branch, to)).rejects.toThrow(
         /is not at that commit/,
       );
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
     });
 
+    it("refuses a repository name GitHub would not have, and a token that is not one", async () => {
+      for (const repository of [
+        { owner: "-acme", name: "widgets" },
+        { owner: "acme/x", name: "widgets" },
+        { owner: "acme", name: ".." },
+        { owner: "acme", name: "a b" },
+      ])
+        await expect(
+          pg.pushFactoryBranch?.(repo, branch, tip, branch, { repository, token }),
+        ).rejects.toThrow(/not a GitHub repository/);
+      for (const bad of ["", "has space", "x".repeat(256), "line\nbreak"])
+        await expect(
+          pg.pushFactoryBranch?.(repo, branch, tip, branch, { ...to, token: bad }),
+        ).rejects.toThrow(/not a GitHub token/);
+      expect(git(origin, "for-each-ref", "--format=%(refname)").trim()).toBe("refs/heads/main");
+    });
+
     it("sends a repair branch to its task's branch, only forward and only under the prefix", async () => {
-      await g.pushFactoryBranch?.(repo, branch, tip);
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
       const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
       git(repo, "checkout", "-q", "-b", repair, branch);
       git(repo, "commit", "-q", "--allow-empty", "-m", "Repair");
       const fixed = git(repo, "rev-parse", "HEAD").trim();
       git(repo, "checkout", "-q", "main");
       for (const target of ["main", "code60/work", `+${branch}`])
-        await expect(g.pushFactoryBranch?.(repo, repair, fixed, target)).rejects.toThrow(
+        await expect(pg.pushFactoryBranch?.(repo, repair, fixed, target, to)).rejects.toThrow(
           /refusing to push/,
         );
-      await g.pushFactoryBranch?.(repo, repair, fixed, branch);
+      await pg.pushFactoryBranch?.(repo, repair, fixed, branch, to);
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(fixed);
       expect(git(origin, "for-each-ref", "--format=%(refname)").trim().split("\n")).toEqual([
         `refs/heads/${branch}`,
@@ -151,7 +234,7 @@ describe("git", () => {
     });
 
     it("does not overwrite a remote branch that moved: there is no force push", async () => {
-      await g.pushFactoryBranch?.(repo, branch, tip);
+      await pg.pushFactoryBranch?.(repo, branch, tip, branch, to);
       // Someone else pushed to the branch; the local branch is rebuilt from main.
       const other = join(dir, "other");
       execFileSync("git", ["clone", "-q", "-b", branch, origin, other]);
@@ -162,7 +245,7 @@ describe("git", () => {
       const theirs = git(other, "rev-parse", "HEAD").trim();
       git(repo, "branch", "-f", branch, "main");
       const rebuilt = git(repo, "rev-parse", "main").trim();
-      await expect(g.pushFactoryBranch?.(repo, branch, rebuilt)).rejects.toThrow();
+      await expect(pg.pushFactoryBranch?.(repo, branch, rebuilt, branch, to)).rejects.toThrow();
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(theirs);
     });
   });

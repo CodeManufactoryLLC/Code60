@@ -31,7 +31,7 @@ async function open(telemetry: boolean) {
   const assets = join(directory, "assets");
   await mkdir(assets);
   await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
-  const { CODE60_GITHUB_TOKEN: _token, CODE60_DEV_TELEMETRY: _telemetry, ...ambient } = process.env;
+  const { CODE60_DEV_TELEMETRY: _telemetry, ...ambient } = process.env;
   const gateway = await startGateway({
     env: {
       ...ambient,
