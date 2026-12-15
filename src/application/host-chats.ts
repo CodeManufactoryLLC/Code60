@@ -25,6 +25,7 @@ import {
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  chatTitleFromAgent,
   generateChatTitle,
   type Orchestrator,
   prepareOrchestrationChat,
@@ -152,6 +153,7 @@ export class HostChats {
         session.saved?.commandHash ??
         createHash("sha256").update(JSON.stringify(command)).digest("hex"),
       ...(session.title === undefined ? {} : { title: session.title }),
+      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
       archived: session.archived,
       selectedAt: session.selectedAt,
       tasks: session.tasks,
@@ -426,6 +428,8 @@ export class HostChats {
           const session = this.ports.projects.current.state.conversations.create();
           session.saved = saved;
           session.title = saved.title;
+          // A title saved before sources were recorded may be a person's rename, so protect it.
+          session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
           session.archived = saved.archived;
           // Drop what chats saved with a tactic still carry.
           session.tasks = saved.tasks.map(
@@ -641,6 +645,8 @@ export class HostChats {
           const entry = { revision: this.ports.revision(), event };
           session.chatEvents.push(entry);
           session.chatPending.push(entry);
+          if (event.type === "sessionState" && event.state.info?.title)
+            this.applyAgentTitle(session, event.state.info.title);
           if (event.type === "turnEnd" && event.stopReason === "end_turn") this.titleChat(session);
           if (
             event.type === "turnEnd" ||
@@ -1077,6 +1083,7 @@ export class HostChats {
       );
       await session.titleTask?.done;
       session.title = restored.title ?? undefined;
+      session.titleSource = restored.titleSource ?? (restored.title ? "person" : undefined);
       session.titleAttempted = restored.title != null;
       await session.plans?.rewind(restored.plans);
       await this.ports.memory.rewind(
@@ -1225,6 +1232,7 @@ export class HostChats {
         await this.saveChat(session);
       } else if (request.type === "rename") {
         session.title = request.title.trim();
+        session.titleSource = "person";
         session.titleTask?.abort.abort();
         await this.saveChat(session);
       } else if (request.type === "archive") {
@@ -1310,6 +1318,7 @@ export class HostChats {
           before,
           taskCount: session.tasks.length,
           title: session.title ?? null,
+          ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
           continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
           workers: [...this.ports.projects.current.state.conversations.workers]
             .filter(([, worker]) => worker.generation === session.chatGeneration)
@@ -1434,6 +1443,7 @@ export class HostChats {
       );
       if (!abort.signal.aborted && !session.revoked && !session.title) {
         session.title = title;
+        session.titleSource = "fallback";
         this.persistChatSoon(session);
         this.ports.changed();
       }
@@ -1444,6 +1454,25 @@ export class HostChats {
         session.titleTask = undefined;
       });
     session.titleTask = { abort, done };
+  }
+
+  /** Shows a title the agent reported for its session, unless a person named the chat. */
+  applyAgentTitle(session: ChatSession, raw: string): void {
+    try {
+      if (this.ports.closing() || session.revoked || session.updatesPaused) return;
+      if (session.titleSource === "person") return;
+      const shown = chatTitleFromAgent(raw);
+      if (!shown) return;
+      if (shown === session.title && session.titleSource === "agent") return;
+      session.titleTask?.abort.abort();
+      session.title = shown;
+      session.titleSource = "agent";
+      session.titleAttempted = true;
+      this.persistChatSoon(session);
+      this.ports.changed();
+    } catch {
+      // An agent title must never fail the conversation; the fallback run stays eligible.
+    }
   }
 
   requireScope(scope: string, session: ChatSession): Workspace {
