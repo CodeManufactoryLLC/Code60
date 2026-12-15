@@ -27,7 +27,11 @@ import type {
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { workflowContext } from "./workflow-context.js";
-import { DesktopWorkflows, type WorkflowProviderPorts } from "./workflows.js";
+import {
+  DesktopWorkflows,
+  type WorkflowProviderPorts,
+  type WorkflowRecordProblem,
+} from "./workflows.js";
 
 const roots: string[] = [];
 const services: DesktopWorkflows[] = [];
@@ -870,4 +874,125 @@ it("rejects template requests with unknown fields or oversized parameters", asyn
       },
     }),
   ).rejects.toThrow();
+});
+
+/** A second repository with one commit, so a second workflow can start beside the fixture's. */
+async function secondRepository(root: string) {
+  const repo = join(root, "second");
+  await mkdir(repo);
+  git(repo, "init", "-q");
+  await writeFile(join(repo, "file.txt"), "original\n");
+  git(repo, "add", ".");
+  git(
+    repo,
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "-qm",
+    "base",
+  );
+  return { repo, baseBranch: git(repo, "branch", "--show-current") };
+}
+
+/** The live records the service holds, for tests that put an invalid change in memory. */
+const liveRecords = (service: DesktopWorkflows) =>
+  (service as unknown as { entries: WorkflowRecord[] }).entries;
+const savedRegistry = async (service: DesktopWorkflows) =>
+  (
+    JSON.parse(await readFile(join(service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    }
+  ).entries;
+const scheduledStart = (repository: string, baseBranch: string) => ({
+  workflowId: randomUUID(),
+  name: "Second workflow",
+  repository,
+  baseBranch,
+  provider: "claude",
+  tasks: [task],
+  repairs: 1,
+  retries: 1,
+  autoApprove: true,
+  origin: {
+    kind: "scheduled" as const,
+    automationId: randomUUID(),
+    automationName: "Nightly",
+    executionId: randomUUID(),
+    scheduledFor: null,
+  },
+});
+
+it("saves every other workflow when one record is invalid, restores it and reports it once", async () => {
+  const f = await fixture();
+  const first = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  const reports: [string, WorkflowRecordProblem | null][] = [];
+  f.service.subscribeRecordProblems((workflowId, problem) => reports.push([workflowId, problem]));
+  const held = liveRecords(f.service).find((entry) => entry.id === first.id);
+  if (!held) throw new Error("The started workflow is not in memory");
+  const savedName = held.name;
+  held.name = "x".repeat(200);
+
+  // The invalid record does not stop another workflow from starting and saving.
+  const other = await secondRepository(f.root);
+  const second = await f.service.startScheduled(scheduledStart(other.repo, other.baseBranch));
+  expect(second.state).toBe("submitted");
+  const written = await savedRegistry(f.service);
+  expect(written.map((entry) => entry.id).sort()).toEqual([first.id, second.id].sort());
+  expect(written.find((entry) => entry.id === first.id)?.name).toBe(savedName);
+  expect(written.find((entry) => entry.id === second.id)?.state).toBe("submitted");
+
+  // The failed change is undone in memory, and said once with the workflow and the reason.
+  expect(held.name).toBe(savedName);
+  expect(reports).toHaveLength(1);
+  expect(reports[0]?.[0]).toBe(first.id);
+  expect(reports[0]?.[1]?.issue).toContain("name");
+  expect(f.service.recordProblems()).toEqual([reports[0]?.[1]]);
+
+  // Changing that record itself fails for its caller, with the note on the workflow.
+  // Applied with the fresh snapshot, so no save in between can undo it first.
+  const internals = f.service as unknown as {
+    snapshot(record: WorkflowRecord, raw: unknown): void;
+  };
+  const apply = internals.snapshot.bind(f.service);
+  const invalidOnSnapshot = vi.spyOn(internals, "snapshot").mockImplementation((record, raw) => {
+    apply(record, raw);
+    if (record.id === first.id) record.name = "y".repeat(200);
+  });
+  const refused = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(refused.error).toContain("This workflow's record could not be saved: name");
+  expect(refused.note).toContain("This workflow's record could not be saved: name");
+  expect(refused.record.name).toBe(savedName);
+  expect(reports).toHaveLength(1);
+  invalidOnSnapshot.mockRestore();
+
+  // The next good save of the record clears the report.
+  const read = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(read.error).toBeUndefined();
+  // The read that saves the record still says what happened; the next one no longer does.
+  expect(read.note).toContain("This workflow's record could not be saved: name");
+  const later = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(later.note).toBeUndefined();
+  expect(reports).toEqual([reports[0], [first.id, null]]);
+  expect(f.service.recordProblems()).toEqual([]);
+});
+
+it("still throws when the registry cannot be written", async () => {
+  const f = await fixture();
+  const record = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  const reports: unknown[] = [];
+  f.service.subscribeRecordProblems((...report) => reports.push(report));
+  // The registry no longer holds what this service believes it last wrote, so writes are refused.
+  // Fixed in place, because a save already under way would otherwise put its own copy back.
+  Object.defineProperty(f.service, "previous", {
+    get: () => ({ format: 2, entries: [] }),
+    set: () => {},
+  });
+  await expect(f.service.request({ action: "cancel", id: record.id })).rejects.toThrow(
+    "Private state changed outside its owner",
+  );
+  expect(reports).toEqual([]);
 });
