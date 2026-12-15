@@ -106,6 +106,39 @@ it("retains the original saved-code references through reopening and conversatio
   checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
   expect((await checkpoints.restore(id, 2)).references).toEqual(references);
 });
+it("keeps who set the title through reopening and Undo", async () => {
+  const id = await checkpoints.begin({
+    runId: "chat",
+    turn: 1,
+    text: "Rename me",
+    before: 0,
+    taskCount: 0,
+    title: "My own title",
+    titleSource: "person",
+  });
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  expect(checkpoints.latest).toMatchObject({ title: "My own title", titleSource: "person" });
+  expect(await checkpoints.restore(id, 2)).toMatchObject({
+    phase: "restored",
+    title: "My own title",
+    titleSource: "person",
+  });
+});
+it("restores a checkpoint saved before titles recorded who set them", async () => {
+  const id = await checkpoints.begin({
+    runId: "chat",
+    turn: 1,
+    text: "Older request",
+    before: 0,
+    taskCount: 0,
+    title: "Older title",
+  });
+  expect(await readFile(join(checkpoints.root, "state.json"), "utf8")).not.toContain("titleSource");
+  checkpoints = await ChatCheckpoints.open(checkpoints.root, taskGit);
+  const restored = await checkpoints.restore(id, 2);
+  expect(restored).toMatchObject({ phase: "restored", title: "Older title" });
+  expect(restored.titleSource).toBeUndefined();
+});
 it("persists worker rewind boundaries before execution ownership can be forgotten", async () => {
   const id = await checkpoints.begin({
     runId: "chat",
