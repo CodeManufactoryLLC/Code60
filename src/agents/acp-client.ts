@@ -1,5 +1,6 @@
 import {
   type AgentApp,
+  type ContentBlock,
   client,
   type McpServer,
   methods,
@@ -11,13 +12,18 @@ import {
 } from "@agentclientprotocol/sdk";
 import {
   ACP_PROTOCOL_VERSIONS,
+  AGENT_NOTICE_LIMITS,
   CODE_MODE_EXECUTE_TOOL,
   CODE_MODE_LIMITS,
+  type CompactionStatus,
   codeModeScriptKey,
+  compactionStatusSchema,
   emitMissionControlEvent,
   emitUsage,
   type MissionControlEventSink,
   type ModeChange,
+  type NoticeSeverity,
+  noticeSeveritySchema,
   type SessionState,
   signInRequiredMessage,
   supportsModeChange,
@@ -203,6 +209,58 @@ function scriptCallMark(call: KnownToolCall): { codeMode?: { key?: string } } {
   return { codeMode: call.script === undefined ? {} : { key: codeModeScriptKey(call.script) } };
 }
 
+/** What is known of one context compaction, merged from its patches and summary chunks. */
+export interface KnownCompaction {
+  status: CompactionStatus;
+  summary: string;
+  error?: string | undefined;
+}
+
+/** Keeps at most `limit` characters, without leaving half of a surrogate pair at the end. */
+function clip(text: string, limit: number): string {
+  return text.length <= limit ? text : text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/** The plain text of content blocks; other kinds of content are not shown. */
+function plainText(blocks: readonly ContentBlock[]): string {
+  return blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
+}
+
+function compactionUpdate(compactionId: string, known: KnownCompaction): AgentUpdate {
+  return {
+    type: "compaction",
+    compactionId,
+    status: known.status,
+    ...(known.summary.trim() ? { summary: known.summary } : {}),
+    ...(known.error?.trim() ? { error: known.error } : {}),
+  };
+}
+
+/**
+ * Translates a notice. Its text is untrusted agent output: it is kept apart from the agent's
+ * messages, clipped, and only ever shown as text.
+ */
+function mapNotice(update: {
+  severity?: unknown;
+  title?: unknown;
+  description?: unknown;
+}): AgentUpdate | undefined {
+  const title = typeof update.title === "string" ? update.title.trim() : "";
+  if (!title) return undefined;
+  const parsed = noticeSeveritySchema.safeParse(update.severity);
+  const severity: NoticeSeverity = parsed.success ? parsed.data : "info";
+  const description =
+    typeof update.description === "string" && update.description.trim()
+      ? clip(update.description, AGENT_NOTICE_LIMITS.description)
+      : undefined;
+  return {
+    type: "notice",
+    severity,
+    title: clip(title, AGENT_NOTICE_LIMITS.title),
+    ...(description === undefined ? {} : { description }),
+  };
+}
+
 /** Upper bound on one raw update's stored JSON text, in UTF-8 bytes. */
 export const RAW_UPDATE_LIMIT = 256 * 1024;
 
@@ -226,8 +284,48 @@ export function rawUpdate(update: SessionUpdate): RawAcpUpdate {
 export function mapUpdate(
   update: SessionUpdate,
   toolCalls: Map<string, KnownToolCall>,
+  compactions: Map<string, KnownCompaction> = new Map(),
 ): AgentUpdate | undefined {
   switch (update.sessionUpdate) {
+    case "notice":
+      return mapNotice(update);
+    case "compaction_update": {
+      // `summary` and `error` are patches: omitted keeps the stored value, null clears it.
+      const known = compactions.get(update.compactionId) ?? {
+        status: "in_progress",
+        summary: "",
+      };
+      const status = compactionStatusSchema.safeParse(update.status);
+      const next: KnownCompaction = {
+        ...known,
+        status: status.success ? status.data : "in_progress",
+      };
+      if (update.summary !== undefined)
+        next.summary = clip(plainText(update.summary ?? []), AGENT_NOTICE_LIMITS.summary);
+      if (update.error !== undefined) {
+        if (typeof update.error === "string" && update.error.trim())
+          next.error = clip(update.error, AGENT_NOTICE_LIMITS.description);
+        else delete next.error;
+      }
+      compactions.set(update.compactionId, next);
+      return compactionUpdate(update.compactionId, next);
+    }
+    case "compaction_summary_chunk": {
+      const text = plainText([update.content]);
+      const known = compactions.get(update.compactionId);
+      if (known) {
+        // The summary is shown with the compaction's next status, not once per chunk.
+        known.summary = clip(known.summary + text, AGENT_NOTICE_LIMITS.summary);
+        return undefined;
+      }
+      // A first-seen ID starts an in-progress compaction.
+      const created: KnownCompaction = {
+        status: "in_progress",
+        summary: clip(text, AGENT_NOTICE_LIMITS.summary),
+      };
+      compactions.set(update.compactionId, created);
+      return compactionUpdate(update.compactionId, created);
+    }
     case "agent_message_chunk":
     case "agent_thought_chunk": {
       if (update.content.type !== "text") return undefined;
@@ -337,6 +435,7 @@ async function connectSession(
 ): Promise<AcpSession> {
   const listeners = new Set<(update: AgentUpdate) => void>();
   const toolCalls = new Map<string, KnownToolCall>();
+  const compactions = new Map<string, KnownCompaction>();
   const pendingPermissions = new Set<AbortController>();
   let permissionHandler: PermissionHandler | undefined;
   let sessionId: string | undefined;
@@ -406,7 +505,7 @@ async function connectSession(
       if (params.sessionId !== sessionId) return;
       trackState(params.update);
       // Tool-call state must track replayed history even when the replay itself is suppressed.
-      const update = mapUpdate(params.update, toolCalls);
+      const update = mapUpdate(params.update, toolCalls, compactions);
       if (suppressUpdates) {
         if (params.update.sessionUpdate === "usage_update") {
           usageCollector?.observeUpdate(params.update, 0);
@@ -573,6 +672,9 @@ async function connectSession(
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
+          // Notices and compactions arrive as their own updates, so an agent never has to write
+          // them into its reply text.
+          session: { notices: {}, compaction: {} },
           ...(options.agentName === "droid" ? { elicitation: { url: {} } } : {}),
         },
         ...(options.clientVersion === undefined

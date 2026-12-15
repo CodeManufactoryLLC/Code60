@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  compactionStatusSchema,
+  noticeSeveritySchema,
   runIdSchema,
   runStatusSchema,
   sessionStateSchema,
@@ -156,6 +158,24 @@ const runEventBodySchema = z.discriminatedUnion("type", [
       .optional(),
   }),
   z.object({ type: z.literal("stderr"), text: z.string() }),
+  /** An ACP session notice from the agent: untrusted plain text, never part of its reply. */
+  z.object({
+    type: z.literal("notice"),
+    severity: noticeSeveritySchema,
+    title: z.string(),
+    description: z.string().optional(),
+  }),
+  /**
+   * The state of one ACP context compaction, written again whenever it changes; the latest event
+   * for a `compactionId` is current. The summary and error are untrusted agent text.
+   */
+  z.object({
+    type: z.literal("compaction"),
+    compactionId: z.string(),
+    status: compactionStatusSchema,
+    summary: z.string().optional(),
+    error: z.string().optional(),
+  }),
   z.object({
     type: z.literal("note"),
     text: z.string(),
