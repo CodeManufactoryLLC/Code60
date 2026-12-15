@@ -1,26 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ChatPage } from "../bridge/index.js";
 
-/**
- * A step only the person may take, offered beside the chat by the page they are looking at, such
- * as Approve or Add to Factory queue. Clicking it runs the page's own action.
- */
-export interface AskAction {
-  id: string;
-  label: string;
-  disabled?: boolean | undefined;
-  /** Why it is disabled, shown as its tooltip. */
-  reason?: string | undefined;
-  run(): void;
-}
-
-/** What the shown page tells the one assistant: what the person is looking at, and its actions. */
+/** What the shown page tells the one assistant: what the person is looking at. */
 export interface AskPage {
   /** Shown above the composer, such as "Spec: JSON output". */
   label: string;
   /** Sent with each message, so the assistant knows what "this" means. */
   page: ChatPage;
-  actions: readonly AskAction[];
 }
 
 export interface AskState {
@@ -31,8 +17,8 @@ export interface AskState {
 
 /**
  * The Ask drawer's state, shared by the header, the shortcut, the drawer and the pages. The
- * drawer always shows the one assistant; a page offers what the person is looking at and the
- * steps only they may take there, and the latest offer shows.
+ * drawer always shows the one assistant; a page offers what the person is looking at, and the
+ * latest offer shows.
  */
 export class AskStore {
   private state: AskState = { open: false, page: undefined };
@@ -76,19 +62,12 @@ export class AskStore {
   }
 }
 
-/** What identifies an offer: a changed label, page or action state offers it again. */
+/** What identifies an offer: a changed label or page offers it again. */
 export function askPageKey(page: AskPage): string {
-  return JSON.stringify([
-    page.label,
-    page.page,
-    page.actions.map((action) => [action.id, action.label, !!action.disabled, action.reason]),
-  ]);
+  return JSON.stringify([page.label, page.page]);
 }
 
-/**
- * Offers `page` to the Ask drawer while `active`. Actions run the latest handlers the page
- * rendered, so an offer is made again only when what it shows changes.
- */
+/** Offers `page` to the Ask drawer while `active`, again only when what it shows changes. */
 export function useAskPage(page: AskPage | undefined, active: boolean): void {
   const store = useAskStore();
   const latest = useRef(page);
@@ -98,13 +77,7 @@ export function useAskPage(page: AskPage | undefined, active: boolean): void {
   useEffect(() => {
     const current = latest.current;
     if (!store || !key || !current) return;
-    return store.offer({
-      ...current,
-      actions: current.actions.map((action) => ({
-        ...action,
-        run: () => latest.current?.actions.find((entry) => entry.id === action.id)?.run(),
-      })),
-    });
+    return store.offer(current);
   }, [store, key]);
 }
 

@@ -35,28 +35,6 @@ export type WorkflowOpenDecision = Decision & {
 };
 
 /**
- * The permission requests' choices, as buttons only the person may press beside the chat: the
- * assistant cannot answer a permission request (`code60_answer_workflow` refuses one).
- */
-export function workflowPermissionActions(
-  decisions: readonly WorkflowOpenDecision[],
-  enabled: boolean,
-  answer: (questionId: string, optionId: string) => void,
-) {
-  return decisions.flatMap((decision) =>
-    decision.kind === "permission"
-      ? (decision.options ?? []).map((option) => ({
-          id: `${decision.id}:${option.id}`,
-          label: decision.task ? `${option.name} (${decision.task})` : option.name,
-          disabled: !enabled,
-          reason: decision.text,
-          run: () => answer(decision.id, option.id),
-        }))
-      : [],
-  );
-}
-
-/**
  * A question's text as the lines it shows: one per line of the text, the first led by the name of
  * the task that asked it unless the text already starts with that name.
  */

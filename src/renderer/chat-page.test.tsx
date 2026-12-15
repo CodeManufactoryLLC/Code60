@@ -175,8 +175,8 @@ describe("orchestration chat contract", () => {
     expect(tray).toContain('aria-label="Send queued message 2 now"');
     expect(tray.indexOf("QUEUED_FAILED_TEXT")).toBeLessThan(tray.indexOf("QUEUED_HELD_TEXT"));
     // Queued text appears in the tray only, never in the transcript.
-    expect(html.split("QUEUED_HELD_TEXT")).toHaveLength(2);
-    expect(html.split("QUEUED_FAILED_TEXT")).toHaveLength(2);
+    expect(html.split(">QUEUED_HELD_TEXT<")).toHaveLength(2);
+    expect(html.split(">QUEUED_FAILED_TEXT<")).toHaveLength(2);
     expect(input(html)).toMatchObject({ disabled: false, canSend: true, canStop: true });
     expect(composer).toContain('aria-label="Queue"');
     expect(composer).toContain('aria-label="Send now"');

@@ -115,25 +115,11 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 
 /**
  * What the Specs page asks of the one assistant, for a project named by its folder. The bar
- * offers the open spec, and the steps only the person may take on it, to the Ask drawer; Write
- * opens the drawer and sends the assistant requests.
+ * offers the open spec to the Ask drawer; Write opens the drawer and sends the assistant requests.
  */
-/** A step only the person may take on the spec, such as Approve, offered beside the chat. */
-interface SpecPersonAction {
-  id: string;
-  label: string;
-  disabled?: boolean | undefined;
-  reason?: string | undefined;
-  run(): void;
-}
-
 export interface SpecChat {
   /** Offers the spec to the Ask drawer; nothing renders where it is placed. */
-  bar(
-    project: string,
-    specId: string | undefined,
-    view: { title: string | undefined; actions: readonly SpecPersonAction[] },
-  ): ReactNode;
+  bar(project: string, specId: string | undefined, view: { title: string | undefined }): ReactNode;
   /** Whether the assistant can take a request now: not connected, busy, or ready. */
   status(project: string, specId: string | undefined): SpecChatStatus;
   /** Shows the assistant in the Ask drawer. */
@@ -545,9 +531,6 @@ export function SpecsPage({
       if (deleted) setSelectedId(undefined);
     });
   const primary = actions?.primary;
-  const personActions = [actions?.primary, ...(actions?.menu ?? [])].filter(
-    (action): action is "approve" | "queue" => action === "approve" || action === "queue",
-  );
   const name = projectLabel(project.path);
   const follow = (event: MouseEvent, target?: string) => {
     event.preventDefault();
@@ -557,19 +540,7 @@ export function SpecsPage({
   return (
     <main className="specs-page specs-page--scroll" aria-label="Specs">
       {/* The assistant shows in the Ask drawer; nothing of it renders here. */}
-      {chat &&
-        chatProject &&
-        chat.bar(chatProject, selected.id, {
-          title: selected.title,
-          // The steps only the person may take on the spec, offered beside the chat as well.
-          actions: personActions.map((action) => ({
-            id: `specs-${action}`,
-            label: actionLabel(action, next),
-            disabled: perform[action].disabled,
-            reason: perform[action].reason,
-            run: perform[action].run,
-          })),
-        })}
+      {chat && chatProject && chat.bar(chatProject, selected.id, { title: selected.title })}
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle

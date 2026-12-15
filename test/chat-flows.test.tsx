@@ -693,10 +693,13 @@ describe("queued messages tray", () => {
     expect(input.onEdit).toHaveBeenCalledWith(input.items[1]);
   });
 
-  it("clears a single message and edits into an empty composer without asking", () => {
+  it("shows a single message as one line, without Clear all, and edits without asking", () => {
     const input = props({ items: [queuedItem("only")] });
-    click(button(render(input), "Clear all"));
-    expect(input.onClear).toHaveBeenCalledOnce();
+    // Remove does what Clear all would; the count is for screen readers only.
+    expect(button(render(input), "Clear all")).toBeUndefined();
+    expect(button(render({ ...input, held: true }), "Clear all")).toBeUndefined();
+    const status = elements(render(input)).find((element) => element.props.role === "status");
+    expect(status?.props.className).toBe("sr-only");
     click(labelled(render(input), "Edit queued message 1"));
     expect(input.onEdit).toHaveBeenCalledOnce();
     click(labelled(render(input), "Remove queued message 1"));

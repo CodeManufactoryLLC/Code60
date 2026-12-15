@@ -1117,7 +1117,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 122,
-      "bytes": 9926,
+      "bytes": 9979,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1620,7 +1620,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 10218,
+      "bytes": 10201,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1666,7 +1666,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
-      "bytes": 9395,
+      "bytes": 9398,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
