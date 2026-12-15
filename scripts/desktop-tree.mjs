@@ -1,5 +1,5 @@
 // The handoff of an accepted desktop package tree from the package job to the release job
-// (KB-ARCH-010, layers L2 and L3). The package job records every file of the unpacked tree it
+// (layers L2 and L3). The package job records every file of the unpacked tree it
 // tested; the release job signs that tree only after it has checked that nothing was added,
 // removed or changed, and that it was built from the commit being released.
 //

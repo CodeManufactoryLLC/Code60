@@ -14,6 +14,8 @@ import {
   settingsSections,
 } from "../bridge/index.js";
 import type { AlertInput } from "./alerts.js";
+import type { FactoryAttention, HostPlugins } from "./plugins/index.js";
+import { everyRun } from "./run-summary.js";
 
 const PAGE_ID_SET = new Set<string>(pages.map((page) => page.id));
 const SETTINGS_ID_SET = new Set<string>(settingsSections.map((section) => section.id));
@@ -25,6 +27,7 @@ export const ALERT_PREFIXES = {
   automation: "live:automation:",
   health: "live:health:",
   signIn: "live:sign-in:",
+  factory: "live:factory:",
   workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
   // Its own prefix: syncing a workflow's live alerts must not clear its record alert.
   workflowRecord: "live:workflow-record:",
@@ -58,19 +61,6 @@ function workerDisplayLabel(run: DesktopRun, chats: readonly OrchestrationChat[]
   return run.view?.agent || run.record.agent || "Worker";
 }
 
-function collectRunsFromSnapshot(snapshot: Snapshot): DesktopRun[] {
-  const byId = new Map<string, DesktopRun>();
-  for (const project of snapshot.openProjects ?? []) {
-    for (const run of project.workerSummaries ?? []) {
-      byId.set(run.record.id, run);
-    }
-  }
-  for (const run of snapshot.runs) {
-    byId.set(run.record.id, run);
-  }
-  return [...byId.values()];
-}
-
 export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
   const alerts: AlertInput[] = [];
   const seen = new Set<string>();
@@ -95,7 +85,7 @@ export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
     }
   }
 
-  for (const worker of collectRunsFromSnapshot(snapshot)) {
+  for (const worker of everyRun(snapshot)) {
     const view = worker.view;
     if (!view?.pending.length) continue;
     const label = workerDisplayLabel(worker, snapshot.chats);
@@ -131,7 +121,7 @@ export function collectDraftPlanAlerts(snapshot: Snapshot): AlertInput[] {
         source: "plan",
         severity: "info",
         title: `Plan ready for review: ${plan.title}`,
-        detail: `${chatLabel} (${plan.total} task${plan.total === 1 ? "" : "s"})`,
+        detail: chatLabel,
         target,
       });
     }
@@ -182,7 +172,6 @@ export function collectFinishedAlerts(
       source: "chat",
       severity: "info",
       title: `Finished: ${chatDisplayLabel(chat)}`,
-      detail: "Waiting for your next message.",
       target,
     });
   }
@@ -203,7 +192,7 @@ export function collectFailedPlanAlerts(snapshot: Snapshot): AlertInput[] {
         source: "plan",
         severity: "error",
         title: `Plan failed: ${plan.title}`,
-        detail: `${chatLabel} (${plan.completed}/${plan.total} completed)`,
+        detail: chatLabel,
         target,
       });
     }
@@ -232,7 +221,6 @@ export function collectWorkspaceAlerts(snapshot: Snapshot): AlertInput[] {
       source: "workspace",
       severity: "warning",
       title: "Relay history is not being saved",
-      detail: "Recent messages may be unavailable after restart.",
       target: { kind: "relay" },
     });
   }
@@ -252,7 +240,7 @@ export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
         chat.error ??
         (chat.run && FAILED_STATUSES.has(chat.run.status) ? chat.run.reason : undefined),
     ),
-    ...collectRunsFromSnapshot(snapshot).map((run) =>
+    ...everyRun(snapshot).map((run) =>
       FAILED_STATUSES.has(run.view?.status ?? run.record.status)
         ? (run.view?.reason ?? run.record.reason)
         : undefined,
@@ -274,19 +262,69 @@ export function collectSignInAlerts(snapshot: Snapshot): AlertInput[] {
   }));
 }
 
+/**
+ * One alert per spec the Factory stopped on. It opens the spec and clears itself once the spec
+ * leaves Needs attention.
+ */
+export function collectFactoryAlerts(specs: readonly FactoryAttention[]): AlertInput[] {
+  return specs.map((spec) => ({
+    dedupeKey: `${ALERT_PREFIXES.factory}${spec.projectId}:${spec.specId}`,
+    source: "factory",
+    severity: "warning",
+    title: `Spec needs attention: ${spec.title}`.slice(0, 160),
+    target: { kind: "spec", projectId: spec.projectId, specId: spec.specId },
+  }));
+}
+
+/**
+ * Reads the Factory's Needs attention column again only when the database or a Projects or
+ * Factory write may have changed it. Returns undefined while nothing changed or no database can
+ * be read, so the alerts and Debugger cases already shown stay as they are.
+ */
+export function factoryAttentionReader(
+  plugins: Pick<HostPlugins, "factoryAttention" | "revisions">,
+) {
+  let last: string | undefined;
+  return (databaseEpoch: number | undefined): FactoryAttention[] | undefined => {
+    const revisions = plugins.revisions();
+    const key = `${databaseEpoch}:${revisions.tasks ?? 0}:${revisions.factory ?? 0}`;
+    if (key === last) return undefined;
+    try {
+      const specs = plugins.factoryAttention();
+      last = key;
+      return specs;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/** The Factory's alerts, read again only after a change (see `factoryAttentionReader`). */
+export function factoryAlertReader(plugins: Pick<HostPlugins, "factoryAttention" | "revisions">) {
+  const read = factoryAttentionReader(plugins);
+  return (databaseEpoch: number | undefined): AlertInput[] | undefined => {
+    const specs = read(databaseEpoch);
+    return specs && collectFactoryAlerts(specs);
+  };
+}
+
 export function collectWorkflowLiveAlerts(
   recordId: string,
   name: string,
   snapshot: WorkflowSnapshot,
 ): AlertInput[] {
-  if (snapshot.status !== "needs_input") return [];
+  // A workflow the engine paused for a question waits for the person as one that needs input.
+  const held = snapshot.status === "paused" && snapshot.decision !== undefined;
+  if (snapshot.status !== "needs_input" && !held) return [];
   const decisionKey = snapshot.decision?.id ?? String(snapshot.eventCursor);
   return [
     {
       dedupeKey: `${ALERT_PREFIXES.workflowPrefix(recordId)}needs-input:${decisionKey}`,
       source: "workflow",
       severity: "warning",
-      title: `Workflow needs input: ${name}`,
+      title: isSignInRequired(snapshot.decision?.text)
+        ? `Workflow needs sign-in: ${name}`
+        : `Workflow needs input: ${name}`,
       ...(snapshot.decision?.text ? { detail: snapshot.decision.text } : {}),
       target: { kind: "workflow", id: recordId },
     },
@@ -411,8 +449,7 @@ export function collectHealthAlerts(snapshot: HealthSnapshot): AlertInput[] {
       dedupeKey: `${ALERT_PREFIXES.health}${check.id}`,
       source: "health",
       severity: "error",
-      title: `${check.title}: ${check.summary}`,
-      ...(check.detail ? { detail: check.detail } : {}),
+      title: check.summary,
       target: mapHealthDeepLink(check.deepLink),
     });
   }

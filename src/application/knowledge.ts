@@ -36,8 +36,6 @@ export interface KnowledgeRuntime {
   revision: number;
   version: string;
   database: { id: string; epoch: number } | null;
-  selectedProjectId: string | null;
-  selectedConversationId: string | null;
   projects: Record<string, unknown>[];
   conversations: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
@@ -249,7 +247,7 @@ export class DesktopKnowledge {
       reason =
         "Assistant management is database-independent and human-only. Chat requires the shared verified provider; saved history grants no execution authority.";
       action =
-        "Home → Custom Assistants or Sidebar → Assistants; New Assistant; stop work before Edit; Archived → Restore.";
+        "Sidebar → Chats → Custom Assistants; New Assistant; stop work before Edit; Archived → Restore.";
     } else if (cap.id === "memory-recall") {
       reason =
         "Read-only tab available in Relay, project chats and workers, including without a database for Relay. Only recorded recall IDs are resolved. Memory contents are human-only.";
@@ -272,12 +270,9 @@ export class DesktopKnowledge {
     } else if (cap.id === "apply-undo") {
       status = "unknown";
       reason =
-        "Undo depends on the latest request checkpoint and its addressed targets, not the selected project's Git readiness. Zero-edit requests can rewind; direct-folder snapshots may also rewind manual edits.";
+        "Undo depends on the latest request checkpoint and its addressed targets, not the Git readiness of any one project. Zero-edit requests can rewind; direct-folder snapshots may also rewind manual edits.";
       action =
         "Use Undo beside the latest user message; confirm the request, targets and any draft replacement.";
-    } else if (cap.status === "placeholder") {
-      status = "unsupported";
-      reason = "Placeholder, not implemented.";
     } else if (cap.prerequisite === "database" && !state.database) {
       status = "blocked";
       reason = "No connected database.";
@@ -291,13 +286,13 @@ export class DesktopKnowledge {
       reason =
         "The page is available without a database or provider. Listener availability depends on the host LAN and, in a container, the owned start launcher; awareness does not probe or enable it.";
       action =
-        "Open Experiments → Remote Access (Beta) from the controlling localhost browser. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen. Enable access and pair the remote browser with a short-lived code.";
+        "Open Settings → Remote Access (Beta) from the controlling localhost browser. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen. Enable access and pair the remote browser with a short-lived code.";
     } else if (cap.id === "container-preview") {
       status = "unknown";
       reason =
         "The page is available without a database or provider. Previews work only in the Docker container on a loopback origin; awareness does not probe listening ports.";
       action =
-        "Open Experiments → Container Preview from the controlling browser and open the address beside a listening port.";
+        "Open Settings → Container Preview from the controlling browser and open the address beside a listening port.";
     } else if (cap.id === "providers") {
       reason =
         "Provider setup is available without a database or verified provider; Codex installation and device-code login require an explicit action in the controlling setup dialog.";
@@ -312,7 +307,7 @@ export class DesktopKnowledge {
       reason =
         "Human-only controls require a connected idle session and connector-advertised choices; provider verification alone does not establish model switching availability.";
       action =
-        "Inspect the session's Model picker. Clear saved defaults in Integrations → Providers under the provider’s name.";
+        "Inspect the session's Model picker. Clear saved defaults in Settings → Providers under the provider’s name.";
     } else if (cap.id === "browser") {
       status = "unknown";
       reason =
@@ -328,14 +323,14 @@ export class DesktopKnowledge {
             : "unknown";
       reason =
         caller.kind === "relay"
-          ? "Vector codebase search indexes the latest main branch of any Git repository passed via cwd using Code60's bundled offline ONNX engine."
+          ? "Vector codebase search indexes the committed files of the Git folder passed via cwd (its checked-out commit, never the remote) using Code60's bundled offline ONNX engine."
           : state.gitReady === true
-            ? "Vector codebase search automatically indexes the open project's latest main branch (non-mutating origin fetch when configured) using Code60's bundled offline ONNX engine."
+            ? "Vector codebase search automatically indexes the committed files of this chat's project folder (the files workers start from, never the remote) using Code60's bundled offline ONNX engine, and reports how far the folder is behind its remote."
             : "Vector codebase search requires a Git repository with at least one commit.";
       action =
         caller.kind === "relay"
           ? "Call code60_search_codebase or code60_codebase_index_status with an explicit absolute cwd."
-          : "Call code60_search_codebase or code60_codebase_index_status in the open project.";
+          : "Call code60_search_codebase or code60_codebase_index_status in this chat's project.";
     } else if (cap.prerequisite === "project" && !state.projectOpen) {
       status = "blocked";
       reason = "Caller has no bound open project.";
@@ -366,7 +361,8 @@ export class DesktopKnowledge {
         state.providers.length > 0
           ? "Ordered multi-task workflows run natively inside the Code60 backend using your verified providers in isolated Git worktrees, with pause, resume, steering, and diff inspection."
           : "Verify at least one provider before starting or drafting workflows; saved history remains readable.";
-      action = state.providers.length > 0 ? "Open Apps → Workflows." : "Open Apps → Providers.";
+      action =
+        state.providers.length > 0 ? "Open Factory → Templates." : "Open Settings → Providers.";
     } else if (cap.id === "system-manager") {
       reason =
         "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";
@@ -374,7 +370,7 @@ export class DesktopKnowledge {
     } else if (cap.id === "updates") {
       reason =
         "Code60 does not update itself. Pull a newer Docker image and recreate the container, keeping its data volume; awareness never checks, downloads or replaces code.";
-      action = "Apps → Updates.";
+      action = "Settings → Updates.";
     } else if (cap.prerequisite === "runtime") {
       status = "unknown";
       reason =
@@ -497,8 +493,6 @@ export class DesktopKnowledge {
           ? {
               version: runtime.version,
               database: runtime.database,
-              selectedProjectId: runtime.selectedProjectId,
-              selectedConversationId: runtime.selectedConversationId,
               ui: this.navigation,
               counts: {
                 projects: runtime.projects.length,

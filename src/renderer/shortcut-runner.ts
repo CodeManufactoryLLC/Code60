@@ -1,4 +1,5 @@
 import type { KeyScope, UserKeymap } from "../bridge/index.js";
+import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import {
   type CommandDefinition,
   commandDefinitions,
@@ -13,7 +14,8 @@ import { itemActionCommands, sentence } from "./shortcut-commands.js";
 export function shortcutScopes(focused: Element | null, page: string): KeyScope[] {
   const item = focusedItem(focused);
   const scopes: KeyScope[] = item ? [`item:${item.kind}`] : [];
-  if (page === "chat") scopes.push("chat");
+  // The Ask drawer holds a chat on every page.
+  if (page === "chat" || focused?.closest(`#${ASK_DRAWER_ID}`)) scopes.push("chat");
   scopes.push(`page:${page}`, "global");
   return scopes;
 }

@@ -1,7 +1,12 @@
 import type { PageId, SettingsSectionId } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
-import { staticChildren } from "./navigation-tree.js";
+import { hubChildren } from "./navigation-tree.js";
 
+/**
+ * The Settings page's list of destinations: its own sections with the connections, Commands,
+ * System Prompts and the contributor and experimental pages, as one plain list. Sections open
+ * inside Settings; the other pages open on their own, with the Settings row selected.
+ */
 export function SettingsHomePage({
   database,
   onOpen,
@@ -13,7 +18,7 @@ export function SettingsHomePage({
     <NavigationHomePage
       page="settings"
       id="settings-home"
-      cards={staticChildren("settings", database)}
+      cards={hubChildren("settings", database)}
       onOpen={({ target }) => {
         if (target.kind === "page" || target.kind === "settings") onOpen(target.id);
       }}

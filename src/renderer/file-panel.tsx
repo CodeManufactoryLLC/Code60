@@ -32,6 +32,7 @@ export function FilePanel({
   disabled = false,
   api,
   reviews = [],
+  changeReviews = reviews,
   plans = [],
   project = "",
   currentChat,
@@ -44,6 +45,7 @@ export function FilePanel({
   knowledgeOwner,
   recallSource,
   terminalSource,
+  changedFiles: sharedChangedFiles,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -55,6 +57,8 @@ export function FilePanel({
   disabled?: boolean;
   api?: ApplicationClient;
   reviews?: ReviewSummary[];
+  /** The reviews the Changes tab lists: the shown conversation's. Defaults to every review. */
+  changeReviews?: readonly ReviewSummary[];
   plans?: PlanSummary[];
   project?: string;
   currentChat?: string | undefined;
@@ -67,6 +71,8 @@ export function FilePanel({
   knowledgeOwner?: KnowledgeOwner | undefined;
   recallSource?: RecallSource | undefined;
   terminalSource?: TerminalSource | undefined;
+  /** The session's Changes store, shared with the chat's changes tag; otherwise the panel owns one. */
+  changedFiles?: ChangedFilesStore | undefined;
 }) {
   useKnowledgePanel(api, knowledgeOwner, {
     tabs,
@@ -90,8 +96,12 @@ export function FilePanel({
     selected?.kind === "revision"
       ? reviews.find((review) => review.id === selected.reviewId)
       : undefined;
-  const changedFiles = useMemo(() => (api ? new ChangedFilesStore(api) : undefined), [api]);
-  useEffect(() => () => changedFiles?.dispose(), [changedFiles]);
+  const ownChangedFiles = useMemo(
+    () => (api && !sharedChangedFiles ? new ChangedFilesStore(api) : undefined),
+    [api, sharedChangedFiles],
+  );
+  useEffect(() => () => ownChangedFiles?.dispose(), [ownChangedFiles]);
+  const changedFiles = sharedChangedFiles ?? ownChangedFiles;
   if (selected?.kind === "file" && !views.current.has(selected.id))
     views.current.set(selected.id, { current: null });
   useEffect(() => {
@@ -281,11 +291,11 @@ export function FilePanel({
               <ChangedFiles
                 api={api}
                 store={changedFiles}
-                reviews={reviews}
+                reviews={changeReviews}
                 project={project}
                 active={active && open && visible}
               />
-            ) : reviews.length ? null : (
+            ) : changeReviews.length ? null : (
               <p className="file-panel-empty">No changes yet.</p>
             )
           ) : selected.kind === "application" ? (

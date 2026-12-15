@@ -3,6 +3,7 @@ export {
   closeDebugCase,
   type DebugObservations,
   debugMetrics,
+  type EventsSettled,
   eventObservations,
   healthObservations,
   healthRowSignature,

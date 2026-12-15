@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OPENSPEC_TESTED_VERSION, parseValue } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 /** Largest file the OpenSpec plugin reads; a larger one is listed but shown as too large. */
 export const OPENSPEC_FILE_BYTES = 262_144;
@@ -89,15 +89,13 @@ const specSchema = z.strictObject({
   document: openSpecDocumentSchema,
 });
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
-const changeRequest = z
-  .strictObject({ ...pluginProjectFields, name: itemName, archived: z.boolean().default(false) })
-  .refine(validPluginProject, "Invalid project identity");
-const specRequest = z
-  .strictObject({ ...pluginProjectFields, name: itemName })
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+const changeRequest = z.strictObject({
+  ...pluginProjectFields,
+  name: itemName,
+  archived: z.boolean().default(false),
+});
+const specRequest = z.strictObject({ ...pluginProjectFields, name: itemName });
 
 export { OPENSPEC_TESTED_VERSION };
 
@@ -113,20 +111,16 @@ const singleLine = (value: string) =>
     const code = character.charCodeAt(0);
     return code >= 32 && code !== 127;
   });
-const validateRequest = z
-  .strictObject({ ...pluginProjectFields, name: itemName.optional() })
-  .refine(validPluginProject, "Invalid project identity");
-const createRequest = z
-  .strictObject({
-    ...pluginProjectFields,
-    name: changeName,
-    description: z
-      .string()
-      .max(500, "Use at most 500 characters")
-      .refine(singleLine, "Use a single line")
-      .optional(),
-  })
-  .refine(validPluginProject, "Invalid project identity");
+const validateRequest = z.strictObject({ ...pluginProjectFields, name: itemName.optional() });
+const createRequest = z.strictObject({
+  ...pluginProjectFields,
+  name: changeName,
+  description: z
+    .string()
+    .max(500, "Use at most 500 characters")
+    .refine(singleLine, "Use a single line")
+    .optional(),
+});
 
 const cliSchema = z.strictObject({
   /** False when no `openspec` command could be run from PATH. */

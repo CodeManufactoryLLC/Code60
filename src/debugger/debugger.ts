@@ -185,14 +185,24 @@ export function heartbeatObservations(run: HeartbeatRunRecord): DebugObservation
   };
 }
 
+/** What one reporter knows to be over, as opposed to merely no longer in its list. */
+export interface EventsSettled {
+  /** Event keys whose failure the reporter saw end (a later good run, a run continued). */
+  resolved: readonly string[];
+  /** When given, every subject id the reporter still has; a case about any other is over. */
+  subjects?: ReadonlySet<string>;
+}
+
 /**
  * Reads the failures one reporter currently has (the scheduler, one workflow, the run list).
- * A case from the same reporter that is no longer in its list has gone away and is cleared, so
- * every list must be complete for its origin.
+ * A case from the same reporter is cleared only when the reporter says its failure ended or its
+ * subject is gone. A failure that only fell out of the reporter's window proves nothing and
+ * stays open.
  */
 export function eventObservations(
   origin: string,
   events: readonly IncidentEvent[],
+  settled: EventsSettled,
 ): DebugObservations {
   const failing = events.map((event): DebugObservation => {
     const id = subjectId(event.subject.id);
@@ -213,13 +223,17 @@ export function eventObservations(
       },
     };
   });
-  const present = new Set(failing.map((seen) => seen.signature));
+  let resolved: Set<string> | undefined;
   return {
     failing,
     fixed: [],
     cleared: (item) => {
       const latest = item.symptoms[0];
-      return latest?.source === "event" && latest.origin === origin && !present.has(item.signature);
+      if (latest?.source !== "event" || latest.origin !== origin) return false;
+      if (settled.subjects && item.subject.id && !settled.subjects.has(item.subject.id))
+        return true;
+      resolved ??= new Set(settled.resolved.map((key) => debugSignature(["event", origin, key])));
+      return resolved.has(item.signature);
     },
   };
 }

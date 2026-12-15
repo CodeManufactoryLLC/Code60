@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ProjectNewChatButton } from "./chat-history-project-action.js";
+import { NewAssistantButton, ProjectNewChatButton } from "./chat-history-project-action.js";
 
 describe("project New chat action", () => {
   it("names the project it starts a chat in", () => {
@@ -25,10 +25,19 @@ describe("project New chat action", () => {
 
   it("starts a chat when pressed", () => {
     const onNewChat = vi.fn();
-    const wrapper = ProjectNewChatButton({ projectName: "alpha", disabled: false, onNewChat });
-    const button = wrapper.props.children as ReactElement<{ onClick(): void }>;
+    const button = ProjectNewChatButton({ projectName: "alpha", disabled: false, onNewChat });
     expect(isValidElement(button)).toBe(true);
-    button.props.onClick();
+    (button as ReactElement<{ onClick(): void }>).props.onClick();
     expect(onNewChat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("New Assistant action", () => {
+  it("is named New Assistant and carries the id Chats focuses", () => {
+    const markup = renderToStaticMarkup(
+      <NewAssistantButton id="chat-history-new-assistant" disabled={false} onCreate={() => {}} />,
+    );
+    expect(markup).toContain('id="chat-history-new-assistant"');
+    expect(markup).toMatch(/>(<[^>]+>)*New Assistant</);
   });
 });

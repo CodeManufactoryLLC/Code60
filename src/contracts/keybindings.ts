@@ -3,7 +3,7 @@ import { z } from "zod";
 z.config({ jitless: true });
 
 /**
- * Keyboard shortcuts as data (ad-hoc-plans/keyboard-shortcut-system-plan.md). A binding is
+ * Keyboard shortcuts as data. A binding is
  * written platform neutrally, such as `Mod+Shift+F` or `G C`: `Mod` is Cmd on macOS and Ctrl
  * elsewhere, and a space separates the two keys of a sequence. Everything here is pure.
  */

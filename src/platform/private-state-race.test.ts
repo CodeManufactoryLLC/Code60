@@ -76,9 +76,9 @@ function holdFirstOwnerWrite(lock: string) {
 
 function holdFirstLockRemoval(lock: string) {
   const held = gate();
-  vi.mocked(rmdir).mockImplementation(async (path, options) => {
+  vi.mocked(rmdir).mockImplementation(async (path) => {
     if (path === lock) await held.pass();
-    return actual.rmdir(path, options);
+    return actual.rmdir(path);
   });
   return held;
 }

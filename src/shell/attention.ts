@@ -64,9 +64,7 @@ export function nextAttention(
   let notification: AttentionNotice | null = null;
   if (newest && !windowInFront)
     notification =
-      fresh.length === 1
-        ? newest
-        : { id: newest.id, title: `${fresh.length} new alerts in Code60` };
+      fresh.length === 1 ? newest : { id: newest.id, title: `${fresh.length} new alerts` };
   const { needsYou } = attention;
   return {
     seen: new Set(attention.notices.map((notice) => notice.id)),

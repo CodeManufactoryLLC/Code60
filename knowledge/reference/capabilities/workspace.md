@@ -27,11 +27,11 @@ Schema version: 1
 - ID: `page-navigation`
 - Status: shipped
 - Purpose: Open pages through the sidebar, Carbon destination lists or Back and Forward.
-- Access: Header menu button → navigation sidebar, or Home / Apps / Settings lists; workspace header → Back / Forward
+- Access: Header menu button → navigation sidebar, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Home, Search, Chat and Assistants are top-level navigation buttons. Chat opens Relay and Carbon's Chat History panel. Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments are expandable navigation groups. Opening a destination reveals its group. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves keyboard focus past the navigation to the current page. Conversations keep their own actions in Chat History. Commands and Workspace are in the header. Returning browsers restore a validated view scoped to the active database, with Relay as the fallback. Restoring a view never sends a request or grants approval.
+- Limits: Inbox, Factory, Projects, Chats, Search, System and Settings are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. System and Settings list their pages. The navigation opens from the header menu button as an overlay at every window width and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P) and Workspace are in the header. Returning browsers restore a validated view of the active database, with the Factory as the fallback once a database is connected, Relay before that. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -124,12 +124,12 @@ Schema version: 1
 
 - ID: `apply-undo`
 - Status: shipped
-- Purpose: Automatically checkpoint requests and integrate isolated worker edits; Undo restores covered files and rewinds conversation context without resending. Each project chat merges its workers into its own Git working tree, so concurrent chats never share a checkout; Apply to project copies its changes into the project folder.
-- Access: Chat → latest user message → Undo; project chat → changes notice → Apply to project, Undo apply, Ask orchestrator to resolve or Recover
+- Purpose: Automatically checkpoint requests and merge each settled worker turn straight into the project folder; Undo restores covered files and rewinds conversation context without resending. Merges from concurrent chats take turns and are three-way, so none overwrites another; a conflict writes nothing and goes back to the orchestrator. A changes tag above the composer opens the Changes tab.
+- Access: Chat → latest user message → Undo; project chat → changes tag above the composer → Changes tab
 - Prerequisite: runtime
 - Agent access: human-only
-- Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits. No agent tool can apply a working tree to the project folder.
-- Limits: Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A project chat's working tree is a code60/chat-* branch made from the project's saved files at its first worker dispatch; it does not follow later project edits and is never removed. Apply to project is all or nothing and reports up to 200 conflicts. Message Undo rewinds the working tree; Undo apply takes back only the latest application. Relay integrates into its target automatically.
+- Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.
+- Limits: Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A merge is all or nothing per worker turn. A JSON file whose line merge fails merges by key, and array entries by id or path, when both sides are written as JSON.stringify writes them. A chat working tree saved by an earlier build lands in the project once when the chat loads; a conflict keeps its branch. Relay integrates into its target automatically.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -139,7 +139,7 @@ Schema version: 1
 - ID: `clone-source`
 - Status: shipped
 - Purpose: Clone the Code60 source into the container's first writable workspace root for development.
-- Access: Contributor Tools → Clone Code60
+- Access: Settings → Clone Code60
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.

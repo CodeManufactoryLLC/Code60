@@ -4,7 +4,7 @@ export type NavigationDecision = "app" | "external" | "deny";
 const MAX_URL_LENGTH = 2048;
 
 /**
- * Decides one navigation target (KB-ARCH-008 section 2.6). Only the backend's own origin loads in
+ * Decides one navigation target. Only the backend's own origin loads in
  * the window. A plain web link opens in the user's browser. Everything else is refused: other
  * schemes, links carrying credentials, and malformed or oversized values.
  */

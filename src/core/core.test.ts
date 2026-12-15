@@ -316,6 +316,30 @@ describe("record store", () => {
     expect(await store.readEvents("r1")).toEqual(events);
   });
 
+  it("round-trips agent notices and compactions", async () => {
+    const store = createRecordStore(fs as unknown as RecordFs, runsDir(dir));
+    await store.save(record("r1", "2026-01-01"));
+    const events = [
+      {
+        runId: "r1",
+        at: "t",
+        type: "notice" as const,
+        severity: "warning" as const,
+        title: "Budget",
+      },
+      {
+        runId: "r1",
+        at: "t",
+        type: "compaction" as const,
+        compactionId: "c1",
+        status: "completed" as const,
+        summary: "Short.",
+      },
+    ];
+    for (const event of events) await store.appendEvent(event);
+    expect(await store.readEvents("r1")).toEqual(events);
+  });
+
   it("keys records outside a repository by directory", () => {
     expect(directoryRunsDir("/state", "/a")).toBe(directoryRunsDir("/state", "/a"));
     expect(directoryRunsDir("/state", "/a")).not.toBe(directoryRunsDir("/state", "/b"));

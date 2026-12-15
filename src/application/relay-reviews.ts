@@ -453,8 +453,10 @@ export class RelayReviews {
       targets.push({
         runId: saved.runId,
         status:
-          (view?.status === "idle" ? (view.lastOutcome ?? view.status) : view?.status) ??
-          record.status,
+          (view?.status === "idle"
+            ? // A turn stopped at a limit leaves the run idle and resumable, not ended.
+              ((view.lastOutcome === "limited" ? undefined : view.lastOutcome) ?? view.status)
+            : view?.status) ?? record.status,
         ...prepared,
       });
       valid();

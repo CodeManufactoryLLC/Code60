@@ -84,8 +84,8 @@ export function McpRecoveryPanel({
       if (value.result) {
         setNotice(
           value.result.status === "recovery-required"
-            ? "Could not confirm the recovery. The evidence is kept; review again before another decision. Reference: MCP_RECOVERY_REQUIRED."
-            : "Recovery verified. Existing sessions and credentials are unchanged.",
+            ? "Could not confirm the recovery. Review again."
+            : "Recovery verified.",
         );
         setReview(undefined);
         setDecision(undefined);
@@ -95,9 +95,7 @@ export function McpRecoveryPanel({
       setRetry(undefined);
     } catch {
       if (token !== epoch.current || capturedOwner.current !== owner) return;
-      setNotice(
-        "Could not recover: the evidence, configuration or project ownership changed or is unavailable. Reopen the affected projects and review again. Other tools still work. Reference: MCP_RECOVERY_BLOCKED.",
-      );
+      setNotice("Could not recover. Reopen the affected projects and review again.");
       if (request.action === "recover") {
         setRetry(request);
         setDecision(undefined);
@@ -172,11 +170,6 @@ export function McpRecoveryPanel({
           busy={busy}
           onClose={() => setOpened(false)}
         >
-          <p>
-            Only recorded configuration writes can be completed or rolled back. Startup never
-            replays them. Backups and transaction evidence stay private. Recovery affects only
-            recorded configurations. Other available tools remain usable.
-          </p>
           {notice && <p role="status">{notice}</p>}
           {pending?.length === 0 && <p>No pending configuration transactions.</p>}
           {pending?.map((entry) => (
@@ -199,10 +192,7 @@ export function McpRecoveryPanel({
           ))}
           {review && (
             <>
-              <p>
-                Recorded operation: {review.kind}. Changes are ordered as published; rollback
-                reverses that order.
-              </p>
+              <p>Recorded operation: {review.kind}.</p>
               {review.targets.map((entry) => (
                 <div key={entry.target.targetId}>
                   <p>
@@ -226,13 +216,10 @@ export function McpRecoveryPanel({
                 </div>
               ))}
               {!review.allowed && (
-                <ErrorNotice message="Could not recover: a newer edit differs from both recorded states. Keep the evidence and follow the recovery runbook; no force or lock deletion is offered. Reference: MCP_RECOVERY_CONFLICT." />
+                <ErrorNotice message="Could not recover: a newer edit differs from both recorded states." />
               )}
               {review.targets.some((t) => t.target.scope === "user") && (
-                <p>
-                  Changing User configuration affects other projects inheriting its definitions.
-                  Closed repositories are not scanned.
-                </p>
+                <p>This changes User configuration, which other projects inherit.</p>
               )}
               <Button
                 type="button"
@@ -253,9 +240,7 @@ export function McpRecoveryPanel({
                   <p>
                     {decision === "complete"
                       ? "Publish the recorded final configuration states?"
-                      : "Restore the recorded original configuration states?"}{" "}
-                    Every reviewed revision and project identity is rechecked. Credentials and
-                    approvals are not transferred; running work is not replayed.
+                      : "Restore the recorded original configuration states?"}
                   </p>
                 </fieldset>
               )}

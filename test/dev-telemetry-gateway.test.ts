@@ -8,6 +8,9 @@ import { startGateway } from "../src/gateway/server.js";
 import { runTelemetryCli } from "../src/management/telemetry.js";
 import { DEV_TELEMETRY_FILE } from "../src/platform/index.js";
 
+// The version a page from this build sends; vitest.config.ts fills it in from package.json.
+declare const __CODE60_VERSION__: string;
+
 interface Fixture {
   directory: string;
   gateway: Awaited<ReturnType<typeof startGateway>>;
@@ -28,7 +31,7 @@ async function open(telemetry: boolean) {
   const assets = join(directory, "assets");
   await mkdir(assets);
   await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
-  const { CODE60_GITHUB_TOKEN: _token, CODE60_DEV_TELEMETRY: _telemetry, ...ambient } = process.env;
+  const { CODE60_DEV_TELEMETRY: _telemetry, ...ambient } = process.env;
   const gateway = await startGateway({
     env: {
       ...ambient,
@@ -48,7 +51,7 @@ async function open(telemetry: boolean) {
       headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const session = (await (await post("/api/connect", { version: 1 })).json()) as {
+  const session = (await (await post("/api/connect", { version: __CODE60_VERSION__ })).json()) as {
     token: string;
     generation: number;
   };

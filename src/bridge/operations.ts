@@ -46,7 +46,6 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
-import { parseChatChangesAction } from "./chat-changes.js";
 import { parseCloneCode60Request } from "./clone-code60.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
@@ -62,7 +61,9 @@ import {
 } from "./git-setup.js";
 import {
   parseGithubConnectionAction,
+  parseGithubIssueRequest,
   parseGithubOverviewRequest,
+  parseGithubProjectsRequest,
   parseGithubWriteRequest,
 } from "./github.js";
 import { parseHealthCheckRequest } from "./health-check.js";
@@ -247,6 +248,8 @@ export const OPERATIONS = {
     .returns<Bridge.GithubOverview>()
     .accepts<Bridge.GithubOverviewRequest | undefined>(),
   "github-write": op(parseGithubWriteRequest).returns<Bridge.GithubWriteResult>(),
+  "github-issue": op(parseGithubIssueRequest).returns<Bridge.GithubIssueText>(),
+  "github-projects": op(parseGithubProjectsRequest).returns<Bridge.GithubProjects>(),
   "github-repositories": op(
     none("Invalid GitHub repositories request.", { allowNull: true }),
   ).returns<Bridge.GithubRepositories>(),
@@ -271,8 +274,8 @@ export const OPERATIONS = {
 
   // Databases and projects
   database: op(withEpoch((value) => parseDatabaseMode(value))).returns<boolean>(),
-  folder: op(withEpoch(none("Invalid request"))).returns<boolean>(),
-  project: op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
+  folder: op(withEpoch(none("Invalid request"))).returns<string | null>(),
+  project: op(withEpoch((value) => parseProjectPath(value))).returns<string>(),
   "project-action": op(parseProjectAction).returns<void>(),
   "project-remove": op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
   "project-clear": op(withEpoch(none("Invalid request"))).returns<boolean>(),
@@ -283,9 +286,9 @@ export const OPERATIONS = {
   visibility: op((value) => parsePollVisibility(value)).returns<void>(),
 
   // Orchestration and agent setup
-  "orchestration-chat": op((value) => parseOrchestrationChatAction(value)).returns<
-    Bridge.ChatUndoResult | undefined
-  >(),
+  "orchestration-chat": op((value) =>
+    parseOrchestrationChatAction(value),
+  ).returns<Bridge.OrchestrationChatResult>(),
   "provider-action": op(parseProviderAction).returns<void>(),
   "setup-begin": op(parseSetupBegin).returns<void>(),
   "setup-attempt": op(parseSetupAttempt).returns<void>(),
@@ -361,7 +364,7 @@ export const OPERATIONS = {
     .accepts<EpochWrite<Bridge.SaveCommand>>(),
   "command-delete": op(withEpoch((value) => parseDeleteCommand(value))).returns<boolean>(),
 
-  // First-party plugins (KB-ARCH-016): the plugin host validates input and result per method
+  // First-party plugins: the plugin host validates input and result per method
   "plugin-call": op(parsePluginCall).returns<unknown>().accepts<PluginCall>(),
   "plugin-enabled": op(parsePluginEnabled).returns<void>(),
 
@@ -389,7 +392,6 @@ export const OPERATIONS = {
     .returns<Bridge.RelayReviewResponse>()
     .accepts<Bridge.RelayReviewRequest>(),
   "task-action": op(parseTaskAction).returns<Bridge.TaskView>(),
-  "chat-changes": op(parseChatChangesAction).returns<Bridge.ChatChangesView>(),
   "review-action": op(parseReviewAction).returns<string>(),
   "review-read": op(parseReviewRead).returns<Bridge.Review>(),
   "review-capture": op(parseReviewRead).returns<void>(),

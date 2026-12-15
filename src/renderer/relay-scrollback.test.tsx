@@ -52,7 +52,7 @@ it("prepends older pages, joins a message split across pages and stops at the di
   expect(state.messages.map((item) => item.id)).toEqual(["a", "b", "c", "d"]);
   expect(state).toMatchObject({ capped: true, cursor: "p3", loading: false });
   expect(canLoadOlder(state, 4)).toBe(false);
-  expect(scrollbackStatus(state, 4)?.text).toContain("latest 4 saved messages");
+  expect(scrollbackStatus(state)).toBeUndefined();
 });
 
 it("keeps a still-partial joined message partial and reaches the start without a cap", () => {
@@ -73,7 +73,7 @@ it("describes loading, failures, damage and saving gaps at the top", () => {
   expect(canLoadOlder({ ...base, loading: true })).toBe(false);
   expect(scrollbackStatus({ ...base, error: "Offline." })).toMatchObject({
     tone: "warning",
-    text: expect.stringContaining("Scroll up to try again. Offline."),
+    text: "Earlier messages could not be loaded.",
   });
   expect(canLoadOlder({ ...base, error: "Offline." })).toBe(true);
   const damaged = prependPage(base, { ...page([], null), damaged: true });

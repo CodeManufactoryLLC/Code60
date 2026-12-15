@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DEBUG_STATE_FORMAT,
   DEFAULT_HEARTBEAT_POLICY,
   type DebugSnapshot,
   type HealthCheckItem,
@@ -345,8 +346,15 @@ function repairHarness(
   const briefs: string[] = [];
   let relayReady = options.relay ?? false;
   let relayAccepts = true;
+  let reported: { events: IncidentEvent[]; settled: { resolved: string[] } } | undefined;
+  const restarted: string[] = [];
   let wake: (() => void) | undefined;
   const service = new DebuggerService({
+    readEvents: async () => reported,
+    runDirectRepair: async (repairId, subject) => {
+      if (failure) throw failure;
+      restarted.push(`${repairId}:${subject.id}`);
+    },
     ...(options.relay === undefined
       ? {}
       : {
@@ -409,6 +417,7 @@ function repairHarness(
   return {
     service,
     ran,
+    restarted,
     policies,
     briefs,
     /** Moves the clock, then runs the ladder pass its timer would have started. */
@@ -421,6 +430,10 @@ function repairHarness(
     setRelay(ready: boolean, accepts = true) {
       relayReady = ready;
       relayAccepts = accepts;
+    },
+    /** What the reporter answers when a pushed failure is checked again. */
+    setReported(events: IncidentEvent[], resolved: string[] = []) {
+      reported = { events, settled: { resolved } };
     },
     setHealth(next: HealthSnapshot) {
       current = next;
@@ -510,7 +523,7 @@ describe("DebuggerService repairs", () => {
     expect(service.snapshot().autonomy?.sidecars).toBe(false);
     const caseId = service.snapshot().open[0]?.id ?? "";
     await expect(service.handle({ action: "repair", caseId })).rejects.toThrow(
-      "Turn on Restart sidecars to let Code60 repair this.",
+      "Turn on Restart stuck helpers to let Code60 repair this.",
     );
 
     // Switching the domain on writes the Heartbeat policy and starts the waiting repair.
@@ -584,6 +597,8 @@ const SIGNED_OUT = () =>
     }),
   ]);
 
+const NONE = { resolved: [] };
+
 const JOB_FAILED: IncidentEvent = {
   key: "job:55555555-5555-4555-8555-555555555555",
   subject: { kind: "job", id: "55555555-5555-4555-8555-555555555555" },
@@ -599,7 +614,7 @@ function expectSound(service: DebuggerService) {
   const snapshot = service.snapshot();
   expect(
     ladderViolations({
-      format: 2,
+      format: DEBUG_STATE_FORMAT,
       revision: snapshot.revision,
       lastHeartbeatRunId: null,
       relayEscalation: snapshot.relayEscalation,
@@ -691,7 +706,7 @@ describe("Supervisor ladder", () => {
           id: "heal-relay-and-sidecars",
           label: "Recover Relay and sidecars",
           available: false,
-          reason: "Turn on Restart sidecars to let Code60 repair this.",
+          reason: "Turn on Restart stuck helpers to let Code60 repair this.",
         },
       }),
     ]);
@@ -701,7 +716,7 @@ describe("Supervisor ladder", () => {
     });
     expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
       outcome: "repair_unavailable",
-      detail: "Turn on Restart sidecars to let Code60 repair this.",
+      detail: "Turn on Restart stuck helpers to let Code60 repair this.",
     });
     expect(h.ran).toHaveLength(0);
     await expect(h.service.tool("code60_incident_repair", { id, action: "rm" })).rejects.toThrow(
@@ -714,12 +729,12 @@ describe("Supervisor ladder", () => {
     // Ask: the case goes to the person with Relay's words, credentials redacted.
     const asked = await h.service.tool("code60_incident_ask", {
       id,
-      question: "Turn on Restart sidecars. token=abc123",
+      question: "Turn on Restart stuck helpers. token=abc123",
     });
     expect(asked.outcome).toBe("asked");
     const waiting = h.service.snapshot().open[0];
     expect(waiting).toMatchObject({ owner: "person", question: { reason: "relay_asked" } });
-    expect(waiting?.question?.text).toContain("Turn on Restart sidecars.");
+    expect(waiting?.question?.text).toContain("Turn on Restart stuck helpers.");
     expect(waiting?.question?.text).not.toContain("abc123");
     expectSound(h.service);
 
@@ -792,11 +807,11 @@ describe("Supervisor ladder", () => {
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "cleared" });
   });
 
-  it("opens a case for a failure its reporter pushes, and clears it when the reporter drops it", async () => {
+  it("opens a case for a failure its reporter pushes, and clears it only when the reporter saw it end", async () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: true });
     await h.service.start();
-    await h.service.observeEvents("scheduler", [JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     const item = h.service.snapshot().open[0];
     expect(item).toMatchObject({
       title: "Scheduled job: Nightly",
@@ -807,23 +822,107 @@ describe("Supervisor ladder", () => {
     expect(h.briefs[0]).toContain("job_failed");
     // The same failure again changes nothing, and another reporter cannot clear it.
     const revision = h.service.snapshot().revision;
-    await h.service.observeEvents("scheduler", [JOB_FAILED]);
-    await h.service.observeEvents("runs", []);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    await h.service.observeEvents("runs", [], { resolved: [JOB_FAILED.key] });
     expect(h.service.snapshot().revision).toBe(revision);
+    // The failure leaving the reporter's window proves nothing: the case stays open.
+    await h.service.observeEvents("scheduler", [], NONE);
+    expect(h.service.snapshot().revision).toBe(revision);
+    // Relay's probe and close ask the reporter, which still has the failure.
+    h.setReported([JOB_FAILED]);
     expect(await h.service.tool("code60_incident_probe", { id: item?.id })).toMatchObject({
       outcome: "still_failing",
     });
+    expect(await h.service.tool("code60_incident_close", { id: item?.id })).toMatchObject({
+      outcome: "still_failing",
+    });
 
-    await h.service.observeEvents("scheduler", []);
+    // A later good run ends it, and Relay's close finds that out by asking.
+    h.setReported([], [JOB_FAILED.key]);
+    expect(await h.service.tool("code60_incident_close", { id: item?.id })).toMatchObject({
+      outcome: "resolved",
+    });
     expect(h.service.snapshot().open).toHaveLength(0);
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("lets Relay run a failed job again once, only while Retry failed work is on", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: true });
+    await h.service.start();
+    h.setReported([JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const id = h.service.snapshot().open[0]?.id;
+    // The switch starts off: the Supervisor did not retry, and Relay is told why it may not.
+    expect(h.service.snapshot().autonomy?.retries).toBe(false);
+    expect(h.service.snapshot().open[0]).toMatchObject({ owner: "relay" });
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Turn on Retry failed work to let Code60 repair this.",
+    });
+    expect(h.restarted).toEqual([]);
+
+    await h.service.handle({ action: "autonomy", domain: "retries", enabled: true });
+    await settled(h.service);
+    // Switching it on starts nothing by itself: the retry is Relay's step.
+    expect(h.restarted).toEqual([]);
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "retry_started",
+      incident: { attempts: [{ repair: "rerun-job", outcome: "started" }] },
+    });
+    expect(h.restarted).toEqual([`rerun-job:${JOB_FAILED.subject.id}`]);
+    // One retry for a failure: a second is refused, for Relay and for a person.
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Code60 already tried this once for this failure.",
+    });
+    await expect(h.service.handle({ action: "repair", caseId: id ?? "" })).rejects.toThrow(
+      "already tried this once",
+    );
+    expect(h.restarted).toHaveLength(1);
+    expectSound(h.service);
+    // The run that was started succeeds: the case clears, and Relay gets the credit.
+    await h.service.observeEvents("scheduler", [], { resolved: [JOB_FAILED.key] });
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("records a retry that could not start, and offers none for a job that could not start", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, { autoRetryFailedWork: true }, { relay: true });
+    await h.service.start();
+    h.setReported([JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    const id = h.service.snapshot().open[0]?.id;
+    h.failWith(new Error("The scheduler is not running."));
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "still_failing",
+      incident: { attempts: [{ repair: "rerun-job", outcome: "failed" }] },
+    });
+    const blocked = { ...JOB_FAILED, key: "job:blocked", code: "job_blocked" as const };
+    await h.service.observeEvents("scheduler", [JOB_FAILED, blocked], NONE);
+    const other = h.service
+      .snapshot()
+      .open.find((item) => item.symptoms[0]?.summary && item.id !== id);
+    expect(await h.service.tool("code60_incident_get", { id: other?.id })).toMatchObject({
+      incident: { repair: null },
+    });
+  });
+
+  it("clears a pushed failure whose subject is gone", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: false });
+    await h.service.start();
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    await h.service.observeEvents("scheduler", [], { resolved: [], subjects: new Set(["other"]) });
+    expect(h.service.snapshot().open).toHaveLength(0);
+    expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "cleared" });
   });
 
   it("goes to a person when Relay is off, unreachable or refuses the brief", async () => {
     const env = await privateEnv();
     const h = repairHarness(env, {}, { relay: false });
     await h.service.start();
-    await h.service.observeEvents("scheduler", [JOB_FAILED]);
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
     expect(h.service.snapshot()).toMatchObject({ relayEscalation: true, relayReady: false });
     expect(h.service.snapshot().open[0]).toMatchObject({
       owner: "relay",
@@ -849,9 +948,18 @@ describe("Supervisor ladder", () => {
     h.setRelay(true);
     const off = await h.service.handle({ action: "escalation", enabled: false });
     expect(off.relayEscalation).toBe(false);
-    await h.service.observeEvents("workflow:w1", [
-      { ...JOB_FAILED, key: "workflow:w1", subject: { kind: "workflow" }, code: "workflow_failed" },
-    ]);
+    await h.service.observeEvents(
+      "workflow:w1",
+      [
+        {
+          ...JOB_FAILED,
+          key: "workflow:w1",
+          subject: { kind: "workflow" },
+          code: "workflow_failed",
+        },
+      ],
+      NONE,
+    );
     const workflow = h.service.snapshot().open.find((entry) => entry.subject.kind === "workflow");
     expect(workflow).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
     await expect(
@@ -887,6 +995,6 @@ describe("Supervisor ladder", () => {
     expect(restored.open).toHaveLength(1);
     expect(restored.open[0]?.owner).toBe("relay");
     expectSound(second.service);
-    expect(JSON.parse(await readFile(statePath(env), "utf8")).format).toBe(2);
+    expect(JSON.parse(await readFile(statePath(env), "utf8")).format).toBe(DEBUG_STATE_FORMAT);
   });
 });

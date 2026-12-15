@@ -1,0 +1,271 @@
+import {
+  type CSSProperties,
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { ProjectTaskStatus } from "../../../bridge/index.js";
+import {
+  Button as AppButton,
+  ArrowRightMarker,
+  CardNode,
+  CardNodeColumn,
+  CardNodeTitle,
+  Edge,
+  ErrorNotice,
+  Icon,
+  PageTitle,
+  type Rectangle,
+  WorkflowStagesBar,
+} from "../../kit.js";
+import type { LineGroup, LineRow } from "./factory-line.js";
+import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+
+/** What stages show at their card's upper right, by stage. */
+export type LineAsides = Partial<Record<ProjectTaskStatus, ReactNode>>;
+
+export type LineRead =
+  | { state: "loading" }
+  | { state: "failed"; error: string }
+  | { state: "ready"; groups: readonly LineGroup[] };
+
+/**
+ * One stage of the line as a card of the flowchart: its name, then each spec as a card of its own,
+ * titled with its project, with the spec's Actions when the line offers them. An empty stage shows
+ * only its name. Given `onNew` (Draft's card), a + button beside the name adds a spec.
+ */
+export function FactoryLineStage({
+  group,
+  onOpenSpec,
+  onActions,
+  onNew,
+  newDisabled = false,
+  aside,
+}: {
+  group: LineGroup;
+  onOpenSpec(projectId: string, specId: string): void;
+  onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  onNew?: (() => void) | undefined;
+  newDisabled?: boolean;
+  /** What sits at the card's upper right, such as Queued's timer and Building's Pull now. */
+  aside?: ReactNode;
+}) {
+  const heading = useId();
+  return (
+    <section className="factory-line-stage" aria-labelledby={heading}>
+      <CardNode tag="div" position="relative" className="factory-line-card">
+        <CardNodeColumn className="factory-line-card-body">
+          <CardNodeTitle>
+            <Icon name={LINE_ICONS[group.stage]} />
+            <h2 id={heading}>{group.name}</h2>
+            {onNew && (
+              <AppButton
+                variant="quiet"
+                className="small factory-line-add"
+                aria-label="Add spec"
+                title="Add spec"
+                disabled={newDisabled}
+                onClick={onNew}
+              >
+                <Icon name="add" />
+              </AppButton>
+            )}
+            {aside}
+          </CardNodeTitle>
+          {group.rows.length > 0 && (
+            <ul className="factory-line-specs" aria-labelledby={heading}>
+              {group.rows.map((row) => (
+                <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
+                  <div className="factory-line-spec-head">
+                    {/* A long title is cut short with an ellipsis; hovering shows all of it. */}
+                    <button
+                      type="button"
+                      className="factory-line-open"
+                      title={`${row.project}: ${row.title}`}
+                      onClick={() => onOpenSpec(row.projectId, row.specId)}
+                    >
+                      {`${row.project}: ${row.title}`}
+                    </button>
+                    {onActions && (
+                      <AppButton
+                        variant="quiet"
+                        className="small"
+                        aria-label={`Actions for ${row.title}`}
+                        onClick={(event) =>
+                          onActions(row, event.currentTarget.getBoundingClientRect())
+                        }
+                      >
+                        <Icon name="overflow-menu--horizontal" />
+                      </AppButton>
+                    )}
+                  </div>
+                  {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
+                  {row.run && (
+                    <WorkflowStagesBar record={row.run} name={`${row.project}: ${row.title}`} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardNodeColumn>
+      </CardNode>
+    </section>
+  );
+}
+
+/**
+ * The line as a flowchart: a card per stage, the pipeline from Draft down to Done, Needs attention
+ * beside the stages that can stop for a person, and Running beside the queue for specs run by
+ * hand. The arrows follow the cards as they are laid out; a narrow page stacks the cards in
+ * order without arrows.
+ */
+export function FactoryLineFlow({
+  groups,
+  onOpenSpec,
+  onActions,
+  onNew,
+  newDisabled = false,
+  asides,
+}: {
+  groups: readonly LineGroup[];
+  onOpenSpec(projectId: string, specId: string): void;
+  onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  /** Opens New spec from Draft's + button. */
+  onNew?: (() => void) | undefined;
+  newDisabled?: boolean;
+  /** What each stage shows at its card's upper right. */
+  asides?: LineAsides | undefined;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
+  const [drawn, setDrawn] = useState<{
+    width: number;
+    height: number;
+    edges: { key: string; path: string }[];
+  }>();
+  const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const origin = root.getBoundingClientRect();
+      const boxes = new Map<ProjectTaskStatus, LineBox>();
+      for (const [stage, card] of cards.current) {
+        const box = card.getBoundingClientRect();
+        boxes.set(stage, {
+          left: box.left - origin.left,
+          top: box.top - origin.top,
+          right: box.right - origin.left,
+          bottom: box.bottom - origin.top,
+        });
+      }
+      setDrawn({ width: origin.width, height: origin.height, edges: lineEdges(boxes) });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    for (const card of cards.current.values()) observer.observe(card);
+    measure();
+    return () => observer.disconnect();
+  }, [groups]);
+  return (
+    <div className="factory-line-flow" ref={container}>
+      {drawn && drawn.edges.length > 0 && (
+        <svg
+          className="factory-line-edges"
+          aria-hidden="true"
+          width={drawn.width}
+          height={drawn.height}
+          viewBox={`0 0 ${drawn.width} ${drawn.height}`}
+        >
+          <defs>
+            {/* Carbon's arrowhead, drawn larger to match the thicker lines. */}
+            <ArrowRightMarker id={marker} d="M0 0v12l10-6z" width={10} height={12} refX={10} />
+          </defs>
+          {drawn.edges.map((edge) => (
+            <Edge key={edge.key} path={edge.path} markerEnd={marker} />
+          ))}
+        </svg>
+      )}
+      {groups.map((group) => {
+        const place = LINE_PLACES[group.stage];
+        return (
+          <div
+            key={group.stage}
+            className="factory-line-place"
+            data-stage={group.stage}
+            style={{ "--line-column": place.column, "--line-row": place.row } as CSSProperties}
+            ref={(element) => {
+              if (element) cards.current.set(group.stage, element);
+              else cards.current.delete(group.stage);
+            }}
+          >
+            <FactoryLineStage
+              group={group}
+              onOpenSpec={onOpenSpec}
+              onActions={onActions}
+              onNew={group.stage === "spec" ? onNew : undefined}
+              newDisabled={newDisabled}
+              aside={asides?.[group.stage]}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The line: every stage as a flowchart of cards with its specs from every project, and New spec in
+ * the page's header. A spec's title opens it on the Specs page; its Actions change it in its project.
+ */
+export function FactoryLine({
+  read,
+  onOpenSpec,
+  onActions,
+  onNew,
+  newDisabled = false,
+  omitted = 0,
+  asides,
+}: {
+  read: LineRead;
+  /** What each stage shows at its card's upper right. */
+  asides?: LineAsides | undefined;
+  onOpenSpec(projectId: string, specId: string): void;
+  onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  /** New spec; absent, the line offers none. */
+  onNew?: (() => void) | undefined;
+  newDisabled?: boolean;
+  /** Projects whose specs the read left out, past its limit. */
+  omitted?: number;
+}) {
+  return (
+    <div className="factory-line">
+      <PageTitle
+        page="factory"
+        primaryAction={
+          onNew && { id: "factory-new-spec", label: "New spec", disabled: newDisabled, run: onNew }
+        }
+      />
+      {read.state === "loading" && <p className="empty">Reading every project's specs…</p>}
+      {read.state === "failed" && <ErrorNotice message={read.error} />}
+      {omitted > 0 && (
+        <p className="factory-line-omitted">
+          {omitted === 1 ? "1 project" : `${omitted} projects`} not shown
+        </p>
+      )}
+      {read.state === "ready" && (
+        <FactoryLineFlow
+          groups={read.groups}
+          onOpenSpec={onOpenSpec}
+          onActions={onActions}
+          onNew={onNew}
+          newDisabled={newDisabled}
+          asides={asides}
+        />
+      )}
+    </div>
+  );
+}

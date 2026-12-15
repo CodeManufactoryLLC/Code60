@@ -2,20 +2,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { ConfirmationId } from "../bridge/index.js";
 
-/** The confirmation each closing project action asks for, with the folder it acts on. */
+/** The confirmation Stop project work and Forget each ask for, with the folder they act on. */
 export function projectActionConfirmation(
-  type: "close" | "remove" | "stop-folder",
+  type: "remove" | "stop-folder",
   folder: string,
 ): [ConfirmationId, string] {
-  if (type === "close")
-    return [
-      "close-project",
-      `Close ${folder} and stop its project-owned work? Relay workers in this folder will keep running.`,
-    ];
   if (type === "remove")
     return [
       "remove-project",
-      `Close ${folder}, stop its project-owned work and remove it from recent projects? The folder and its saved chats and runs are not deleted, and you can add it again later.`,
+      `Forget ${folder}? Code60 stops its project-owned work and removes it from the project list. The folder and its saved chats and runs are not deleted, and you can add it again later.`,
     ];
   return [
     "stop-folder",
@@ -38,15 +33,16 @@ export class ProjectHost<State> {
   private readonly projects = new Map<string, ProjectRuntime<State>>();
   private epoch = 0;
   private defaultRuntime: ProjectRuntime<State>;
-  private selectedRuntime: ProjectRuntime<State>;
 
+  /**
+   * @param knownPath The folder of a known project by its stored ID, so a request may name a
+   * project by that ID as well as by the instance ID of its runtime.
+   */
   constructor(
     private readonly makeState: () => State,
-    /** Read lazily: the owner may construct the registry before it knows its mode. */
-    private readonly requireIdentity: () => boolean = () => false,
+    private readonly knownPath: (id: string) => string | undefined = () => undefined,
   ) {
     this.defaultRuntime = this.make(null);
-    this.selectedRuntime = this.defaultRuntime;
   }
 
   private make(key: string | null): ProjectRuntime<State> {
@@ -54,9 +50,9 @@ export class ProjectHost<State> {
   }
 
   /**
-   * The project the running operation was scoped to with `run`. There is no fallback to the
-   * selected project: an entry point names its scope with `resolve`, `byId`, `implied` or
-   * `selected` before any code reads project state.
+   * The project the running operation was scoped to with `run`. There is no selected project
+   * to fall back to: an entry point names its scope with `resolve`, `byId` or `callerScope`
+   * before any code reads project state.
    */
   get current(): ProjectRuntime<State> {
     const scope = this.context.getStore();
@@ -69,34 +65,23 @@ export class ProjectHost<State> {
     return this.context.getStore();
   }
 
-  /** The project shown in the interface. View state, never a command's implicit target. */
-  get selected(): ProjectRuntime<State> {
-    return this.selectedRuntime;
+  /**
+   * The running scope, else the application's own runtime, which holds no project. For
+   * application lifecycle and listeners only; a project command uses `resolve` or `callerScope`.
+   */
+  get scopeOrApplication(): ProjectRuntime<State> {
+    return this.context.getStore() ?? this.defaultRuntime;
   }
 
   /**
-   * The running scope, else the selected project. Only application lifecycle, serialization
-   * and view publication may use this; a project command uses `resolve` or `implied`.
+   * The target of a command that named no open project: its caller's scope. Several projects
+   * are open at once, so outside a scope the command is refused rather than sent to the
+   * project shown.
    */
-  get scopeOrSelected(): ProjectRuntime<State> {
-    return this.context.getStore() ?? this.selectedRuntime;
-  }
-
-  /**
-   * The target of a command that named no open project: its caller's scope when it has one.
-   * Outside a scope a registry that requires identity refuses it, and any other registry
-   * serves its single selected project.
-   */
-  implied(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
+  callerScope(refusal = "This request needs the current project identity"): ProjectRuntime<State> {
     const scope = this.context.getStore();
     if (scope) return scope;
-    if (this.requireIdentity()) throw new Error(refusal);
-    return this.selectedRuntime;
-  }
-
-  /** True when a command outside any scope must name its project. */
-  get requiresIdentity(): boolean {
-    return this.requireIdentity();
+    throw new Error(refusal);
   }
 
   /** The open project a command addresses by opaque id and database epoch. */
@@ -105,7 +90,7 @@ export class ProjectHost<State> {
     databaseEpoch?: number | undefined;
   }): ProjectRuntime<State> {
     const runtime =
-      identity.projectId === undefined ? this.implied() : this.byId(identity.projectId);
+      identity.projectId === undefined ? this.callerScope() : this.byId(identity.projectId);
     this.assertCurrent(runtime);
     if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== runtime.epoch)
       throw new Error("This project or database instance is no longer open");
@@ -128,9 +113,18 @@ export class ProjectHost<State> {
     return this.projects.get(key);
   }
 
+  /** The open project by the instance ID of its runtime or by its stored ID. */
   byId(id: string): ProjectRuntime<State> {
-    const runtime = this.all().find((entry) => entry.id === id);
-    if (!runtime) throw new Error("This project instance is no longer open");
+    const known = this.knownPath(id);
+    const runtime = this.all().find(
+      (entry) => entry.id === id || (known !== undefined && entry.key === known),
+    );
+    if (!runtime)
+      throw new Error(
+        known === undefined
+          ? "This project instance is no longer open"
+          : "Open this project before using it",
+      );
     this.assertCurrent(runtime);
     return runtime;
   }
@@ -142,11 +136,6 @@ export class ProjectHost<State> {
     const runtime = this.make(key);
     this.projects.set(key, runtime);
     return runtime;
-  }
-
-  select(runtime: ProjectRuntime<State>): void {
-    this.assertCurrent(runtime);
-    this.selectedRuntime = runtime;
   }
 
   assertCurrent(runtime: ProjectRuntime<State>): void {
@@ -165,8 +154,6 @@ export class ProjectHost<State> {
       throw new Error("The application context cannot be closed");
     runtime.closed = true;
     this.projects.delete(runtime.key ?? "");
-    if (this.selectedRuntime === runtime)
-      this.selectedRuntime = [...this.projects.values()].at(-1) ?? this.defaultRuntime;
   }
 
   /** Cleanup is deliberately external, so failure cannot silently forget a process owner. */
@@ -175,7 +162,6 @@ export class ProjectHost<State> {
     this.projects.clear();
     this.epoch++;
     this.defaultRuntime = this.make(null);
-    this.selectedRuntime = this.defaultRuntime;
   }
 
   run<T>(runtime: ProjectRuntime<State>, operation: () => T): T {
@@ -184,7 +170,7 @@ export class ProjectHost<State> {
 
   /** EventEmitter listeners do not inherit the registration's async context. */
   bind<Args extends unknown[]>(listener: (...args: Args) => void): (...args: Args) => void {
-    const runtime = this.scopeOrSelected;
+    const runtime = this.scopeOrApplication;
     return (...args) => {
       if (runtime.closed || runtime.epoch !== this.epoch) return;
       this.run(runtime, () => listener(...args));

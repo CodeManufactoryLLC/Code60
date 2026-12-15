@@ -331,6 +331,64 @@ describe("octokitGithub overview", () => {
   });
 });
 
+describe("octokitGithub merged pull requests", () => {
+  it("keeps the merged ones of the recently updated closed pull requests, newest merge first", async () => {
+    const at = (day: number) => `2026-11-${String(day).padStart(2, "0")}T15:00:00Z`;
+    const closed = [
+      // Closed without a merge: left out.
+      pullFixture(1, { merged_at: null }),
+      pullFixture(2, { merged_at: at(3), title: "x".repeat(400), user: null }),
+      pullFixture(3, { merged_at: at(9) }),
+      pullFixture(4),
+      // Merged on the same day as 3: the higher number first.
+      pullFixture(5, { merged_at: at(9) }),
+      ...Array.from({ length: 30 }, (_, index) => pullFixture(100 + index, { merged_at: at(1) })),
+    ];
+    const github = fakeGithub(TOKEN, {
+      "/repos/acme/widgets/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed" ? json(closed) : json([]),
+    });
+    const merged = await octokitGithub(github.network).mergedPullRequests(TOKEN, repository);
+    expect(merged).toHaveLength(20);
+    expect(merged.slice(0, 3).map(({ number }) => number)).toEqual([5, 3, 2]);
+    expect(merged[2]).toEqual({
+      number: 2,
+      title: "x".repeat(300),
+      author: null,
+      branch: "feature-2",
+      base: "main",
+      mergedAt: at(3),
+    });
+    expect(merged.slice(3).every(({ mergedAt }) => mergedAt === at(1))).toBe(true);
+    expect(JSON.stringify(merged)).not.toContain("evil.example");
+    // One read-only REST request for the closed pull requests, newest update first.
+    const [request] = github.requests;
+    expect(github.requests).toHaveLength(1);
+    expect(request?.method).toBe("GET");
+    expect(request?.url.pathname).toBe("/repos/acme/widgets/pulls");
+    expect(Object.fromEntries(request?.url.searchParams ?? [])).toEqual({
+      state: "closed",
+      sort: "updated",
+      direction: "desc",
+      per_page: "100",
+    });
+  });
+
+  it("reports a failed read as a fixed problem", async () => {
+    const github = fakeGithub(TOKEN, {
+      "/repos/acme/widgets/pulls": () => json([{ number: "not a pull request" }]),
+    });
+    const client = octokitGithub(github.network);
+    for (const [target, problem] of [
+      [repository, "invalid-response"],
+      [{ owner: "acme", name: "missing" }, "not-found"],
+    ] as const)
+      expect(
+        await client.mergedPullRequests(TOKEN, target).catch((cause: unknown) => cause),
+      ).toMatchObject({ problem });
+  });
+});
+
 describe("octokitGithub rate limits", () => {
   const NOW = 1_800_000_000_000;
   const limited = async (answer: Response) => {
@@ -605,5 +663,83 @@ describe("token expiry", () => {
     expect(await read({})).toBeNull();
     for (const value of ["tomorrow", "2026-12-31", "2026-13-45 99:99:99 UTC", "x".repeat(50)])
       expect(await read({ "github-authentication-token-expiration": value }), value).toBeNull();
+  });
+});
+
+describe("octokitGithub sets the Factory's stage label (SEC-4.5.16)", () => {
+  type Sent = { method: string; path: string; body: unknown };
+  const network = (answer: (sent: Sent) => Response | Error) => {
+    const sent: Sent[] = [];
+    const client = octokitGithub(async (input, init) => {
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+      const request = {
+        method: init?.method ?? "GET",
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      };
+      sent.push(request);
+      const reply = answer(request);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    });
+    return { client, sent };
+  };
+  const labels = (...names: string[]) => names.map((name) => ({ name, color: "ededed" }));
+
+  it("adds the label, then removes only the other labels of the fixed set", async () => {
+    const { client, sent } = network((request) =>
+      request.method === "POST"
+        ? json(labels("bug", "code60:building", "Code60:Queued", "code60:later", "CODE60:Done"))
+        : request.path.endsWith("CODE60%3ADone")
+          ? json({ message: "Label does not exist" }, 404)
+          : json(labels("bug")),
+    );
+    await client.stageLabel(TOKEN, repository, 5, "code60:building");
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["POST", "/repos/acme/widgets/issues/5/labels", { labels: ["code60:building"] }],
+      ["DELETE", "/repos/acme/widgets/issues/5/labels/Code60%3AQueued", null],
+      // Already gone: that is what was wanted.
+      ["DELETE", "/repos/acme/widgets/issues/5/labels/CODE60%3ADone", null],
+    ]);
+  });
+
+  it("reads the labels and removes every label of the set when the spec has no stage", async () => {
+    const { client, sent } = network((request) =>
+      request.method === "GET" ? json(labels("code60:in-review", "help wanted")) : json([]),
+    );
+    await client.stageLabel(TOKEN, repository, 12, null);
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /repos/acme/widgets/issues/12/labels",
+      "DELETE /repos/acme/widgets/issues/12/labels/code60%3Ain-review",
+    ]);
+  });
+
+  it("marks a change nobody knows the outcome of, and stops at the first failure", async () => {
+    const cases: [Response | Error, string, boolean][] = [
+      [json({ message: "Validation Failed SECRET-TEXT" }, 422), "conflict", false],
+      [json({ message: "Not Found" }, 404), "not-found", false],
+      [json({ message: "Server Error" }, 502), "network", true],
+      [new Error("Network request failed"), "network", true],
+      [json({ unexpected: true }), "invalid-response", true],
+    ];
+    for (const [answer, expected, uncertain] of cases) {
+      const { client, sent } = network(() => (answer instanceof Error ? answer : answer.clone()));
+      const error = await client
+        .stageLabel(TOKEN, repository, 5, "code60:done")
+        .catch((cause: unknown) => cause);
+      expect(sent, expected).toHaveLength(1);
+      expect((error as GithubError).problem, expected).toBe(expected);
+      expect((error as GithubError).uncertain, expected).toBe(uncertain);
+      expect((error as GithubError).message).not.toContain("SECRET-TEXT");
+    }
+    const { client } = network((request) =>
+      request.method === "POST"
+        ? json(labels("code60:done", "code60:queued"))
+        : json({ message: "Forbidden" }, 403),
+    );
+    const refused = await client
+      .stageLabel(TOKEN, repository, 5, "code60:done")
+      .catch((cause: unknown) => cause);
+    expect((refused as GithubError).problem).toBe("forbidden");
   });
 });

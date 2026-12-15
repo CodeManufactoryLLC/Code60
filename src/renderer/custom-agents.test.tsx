@@ -1,29 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { ApplicationClient } from "../bridge/index.js";
-import { AgentEditor, CustomAgentsPage } from "./custom-agents.js";
-
-it("keeps agent creation available without a database and renders user names as text", () => {
-  const html = renderToStaticMarkup(
-    <CustomAgentsPage
-      api={{} as ApplicationClient}
-      active
-      agents={[{ id: "a", revision: 1, archived: false, name: "<script>name</script>" }]}
-      onOpen={async () => true}
-    />,
-  );
-  expect(html).toContain("New Assistant");
-  expect(html).toContain("Custom Assistants");
-  expect(html).toContain("&lt;script&gt;name&lt;/script&gt;");
-  expect(html).not.toContain("<script>");
-  expect(html).toContain("cds--content-switcher");
-  expect(html).toContain('aria-haspopup="menu" aria-expanded="false"');
-  expect(html).toMatch(/class="[^"]*home-card-actions[^"]*cds--btn/);
-  expect(html).not.toContain('class="custom-agent-actions"');
-  expect(html).not.toContain('aria-label="Edit ');
-  expect(html).not.toContain('aria-label="Archive ');
-  expect(html).not.toContain("disabled");
-});
+import { AgentEditor } from "./custom-agents.js";
 
 it("keeps editor field labels independent of saved instruction text", () => {
   const html = renderToStaticMarkup(

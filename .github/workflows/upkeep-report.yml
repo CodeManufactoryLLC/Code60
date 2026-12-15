@@ -1,0 +1,42 @@
+name: Upkeep report
+# Weekly check of Code60's pins and outside services against the newest releases (KB-OPS-022):
+# provider, adapter and tool releases, protocol revisions, Node.js security releases, advisories
+# for packages installed at run time, pinned downloads, the GitHub App, quarantine expiry and
+# next/* branch sync. It changes nothing but one open issue titled "Upkeep report". Not a
+# required check.
+on:
+  schedule:
+    - cron: "47 7 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: upkeep-report
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24", cache: npm, package-manager-cache: false }
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - name: Build the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run upkeep:report -- --out "$RUNNER_TEMP/upkeep-report.md"
+      - name: Update the upkeep issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="$RUNNER_TEMP/upkeep-report.md"
+          number=$(gh issue list --state open --label maintenance --search 'in:title "Upkeep report"' \
+            --json number,title --jq 'map(select(.title == "Upkeep report")) | first | .number // empty')
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$body"
+          else
+            gh issue create --title "Upkeep report" --label maintenance --body-file "$body"
+          fi

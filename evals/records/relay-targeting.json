@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-05T00:18:35.761Z",
+  "recordedAt": "2026-12-15T07:15:20.062Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -11,7 +11,10 @@
   "prompts": {
     "contract.relay-addendum": "sha256:b223985ded6c6497de7cfbbadd2c472f4243024a5a645130c96879b154b14a57",
     "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
-    "context.incident-brief": "sha256:bb5c12992105118e2d0eec5bba0b0a969140c00d40fea65fb7babb073e0c2f42"
+    "context.incident-brief": "sha256:bb5c12992105118e2d0eec5bba0b0a969140c00d40fea65fb7babb073e0c2f42",
+    "worker.updates.relay": "sha256:1b880534946d9cf2d72d92898d59773725975325602bccf10403886c7fcb4cd2",
+    "plan.accepted.relay": "sha256:a10865cfa531ea22e50d329f5f0ad7a6a89863af587a3c3633a106e1b74bb3bf",
+    "review.conflict-revision.relay": "sha256:680250c019b276258136b745f8567b7b80b1f5f52e63d212f4f7a3df88175f64"
   },
   "cases": [
     {
@@ -41,15 +44,36 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "plan.accepted.relay/tasks-name-their-own-targets",
+      "promptId": "plan.accepted.relay",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "review.conflict-revision.relay/person-edited-the-same-file",
+      "promptId": "review.conflict-revision.relay",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "worker.updates.relay/excerpt-hides-failed-tests",
+      "promptId": "worker.updates.relay",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 12,
-    "inputTokens": 96,
-    "outputTokens": 9367,
-    "totalTokens": 582837,
+    "calls": 21,
+    "inputTokens": 206,
+    "outputTokens": 29740,
+    "totalTokens": 2890757,
     "cost": {
-      "USD": 0.01720245
+      "USD": 0.04724748
     }
   }
 }

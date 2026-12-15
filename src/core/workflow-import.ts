@@ -2,7 +2,7 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-/** The store workflows used before they moved onto run records (KB-ARCH-013 section 2.3). */
+/** The store workflows used before they moved onto run records. */
 const LEGACY_WORKFLOW_DATABASE = "workflows.sqlite";
 /** The name the old store takes once every workflow in it has been imported. */
 const IMPORTED_WORKFLOW_DATABASE = "workflows.sqlite.imported";

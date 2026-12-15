@@ -1,4 +1,4 @@
-// Update journey (KB-ARCH-010, layer L2; SEC-4.4): builds an earlier and a current package that
+// Update journey (layer L2; SEC-4.4): builds an earlier and a current package that
 // trust a feed on this computer's loopback address, then checks that the earlier one refuses
 // every release it cannot verify and installs the genuine one.
 //

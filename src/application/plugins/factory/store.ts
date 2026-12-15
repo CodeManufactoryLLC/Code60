@@ -46,11 +46,18 @@ export interface FactoryStore {
   started(project: string, at: string): void;
   /** Projects whose Factory is on. */
   enabledProjects(): string[];
+  /** Every saved Factory: its project, its switch and when it last started a build. */
+  saved(): { project: string; enabled: boolean; lastStartedAt?: string }[];
   items(project: string): FactoryItem[];
   itemOfTask(project: string, taskId: string): FactoryItem | undefined;
   itemOfSpec(project: string, specId: string): FactoryItem | undefined;
   saveItem(project: string, item: FactoryItem, at: string): void;
   deleteItem(project: string, taskId: string): void;
+  /**
+   * The spec the Factory builds or last built with `workflowId`, as its latest workflow or the
+   * first workflow of its build, in any project; undefined for none.
+   */
+  specOfWorkflow(workflowId: string): { project: string; specId: string } | undefined;
 }
 
 const itemColumns =
@@ -80,6 +87,10 @@ type Build = Pick<
   | "merging"
   | "mergeAsked"
   | "mergeCommit"
+  | "labels"
+  | "stoppedAt"
+  | "asked"
+  | "extraReviews"
 >;
 
 const json = (value: unknown): Record<string, unknown> => {
@@ -124,7 +135,15 @@ const buildOf = ({
   merging,
   mergeAsked,
   mergeCommit,
+  labels,
+  stoppedAt,
+  asked,
+  extraReviews,
 }: FactoryItem): Build => ({
+  ...(asked ? { asked } : {}),
+  ...(labels ? { labels } : {}),
+  ...(stoppedAt ? { stoppedAt } : {}),
+  ...(extraReviews ? { extraReviews } : {}),
   ...(merging ? { merging } : {}),
   ...(mergeAsked ? { mergeAsked } : {}),
   ...(mergeCommit ? { mergeCommit } : {}),
@@ -207,6 +226,16 @@ export function factoryStore(store: PluginStore): FactoryStore {
           "SELECT project_path AS path FROM code60_factory WHERE enabled = 1 ORDER BY project_path",
         )
         .map((row) => String(row.path)),
+    saved: () =>
+      store
+        .all(
+          "SELECT project_path AS path, enabled, last_started_at AS lastStartedAt FROM code60_factory ORDER BY project_path",
+        )
+        .map((row) => ({
+          project: String(row.path),
+          enabled: Number(row.enabled) === 1,
+          ...(typeof row.lastStartedAt === "string" ? { lastStartedAt: row.lastStartedAt } : {}),
+        })),
     items: (project) =>
       store
         .all(
@@ -230,6 +259,16 @@ export function factoryStore(store: PluginStore): FactoryStore {
         Object.keys(build).length ? JSON.stringify(build) : null,
         at,
       );
+    },
+    specOfWorkflow: (workflowId) => {
+      const row = store.get(
+        "SELECT project_path AS projectPath, spec_id AS specId FROM code60_factory_items " +
+          "WHERE json_extract(build, '$.workflowId') = ? " +
+          "OR json_extract(build, '$.buildWorkflowId') = ? ORDER BY updated_at DESC LIMIT 1",
+        workflowId,
+        workflowId,
+      );
+      return row ? { project: String(row.projectPath), specId: String(row.specId) } : undefined;
     },
     deleteItem: (project, taskId) => {
       store.run(

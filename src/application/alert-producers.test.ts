@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type DesktopRun,
   type HealthSnapshot,
@@ -21,6 +21,7 @@ import {
   collectWorkflowLiveAlerts,
   collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
+  factoryAlertReader,
   NO_FINISHED_TURNS,
 } from "./alert-producers.js";
 
@@ -29,10 +30,8 @@ function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     revision: 1,
     database: "/tmp/db.sqlite",
     databaseError: null,
-    projects: [],
     configurations: [],
     commands: [],
-    directory: null,
     agents: [],
     defaultAgent: "codex",
     maxParallel: 4,
@@ -42,8 +41,6 @@ function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
     active: false,
     warnings: [],
     events: [],
-    worktrees: null,
-    files: null,
     polling: { paused: false, sources: [] },
     prompts: [],
     workers: [],
@@ -58,15 +55,6 @@ function baseSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       node: "24.0.0",
     },
     orchestration: { provider: "codex", allowAll: false, connection: "connected", error: null },
-    chat: {
-      kind: "relay",
-      conversationId: "relay-1",
-      run: null,
-      directory: null,
-      error: null,
-      events: [],
-      updates: { paused: false, pending: 0 },
-    },
     chats: [],
     ...overrides,
   };
@@ -185,50 +173,55 @@ describe("alert producers", () => {
           updates: { paused: false, pending: 0 },
         },
       ],
-      openProjects: [
+      knownProjects: [
         {
           id: "550e8400-e29b-41d4-a716-446655440010",
+          instanceId: "550e8400-e29b-41d4-a716-446655440010",
+          unsaved: true,
           path: "/tmp/proj",
-          active: false,
-          chatIds: [],
-          workerIds: ["worker-1"],
-          workerSummaries: [
-            {
-              agentAlive: true,
-              record: {
-                id: "worker-1",
-                agent: "codex",
-                status: "running",
-                firstPrompt: "work",
-                ownerPid: 1234,
-                startedAt: "2026-11-27T10:00:00.000Z",
-                updatedAt: "2026-11-27T10:00:00.000Z",
-                worktree: "/tmp/proj",
-                branch: "main",
-                base: "main",
-                turns: 1,
-                format: 1,
-              } as unknown as Snapshot["runs"][number]["record"],
-              view: {
-                id: "worker-1",
-                agent: "codex",
-                status: "running",
-                turns: 1,
-                branch: "main",
-                worktree: "/tmp/proj",
-                pending: [
-                  {
-                    id: "worker-1#2",
-                    runId: "worker-1",
-                    toolCallId: "tc-2",
-                    title: "Edit file",
-                    kind: "edit",
-                  },
-                ],
-                stopping: false,
+          openedAt: "2026-11-27T10:00:00.000Z",
+          loaded: {
+            active: false,
+            chatIds: [],
+            workerIds: ["worker-1"],
+            workerSummaries: [
+              {
+                agentAlive: true,
+                record: {
+                  id: "worker-1",
+                  agent: "codex",
+                  status: "running",
+                  firstPrompt: "work",
+                  ownerPid: 1234,
+                  startedAt: "2026-11-27T10:00:00.000Z",
+                  updatedAt: "2026-11-27T10:00:00.000Z",
+                  worktree: "/tmp/proj",
+                  branch: "main",
+                  base: "main",
+                  turns: 1,
+                  format: 1,
+                } as unknown as Snapshot["runs"][number]["record"],
+                view: {
+                  id: "worker-1",
+                  agent: "codex",
+                  status: "running",
+                  turns: 1,
+                  branch: "main",
+                  worktree: "/tmp/proj",
+                  pending: [
+                    {
+                      id: "worker-1#2",
+                      runId: "worker-1",
+                      toolCallId: "tc-2",
+                      title: "Edit file",
+                      kind: "edit",
+                    },
+                  ],
+                  stopping: false,
+                },
               },
-            },
-          ],
+            ],
+          },
         },
       ],
     });
@@ -318,6 +311,26 @@ describe("alert producers", () => {
     );
     expect(recordAlert?.dedupeKey?.startsWith(ALERT_PREFIXES.workflowPrefix(wfId))).toBe(false);
     expect(collectWorkflowRecordAlerts(wfId, "Release", null)).toEqual([]);
+    // A workflow the engine paused for a question alerts too; one a person paused does not.
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", {
+        ...needsInput,
+        status: "paused",
+        decision: {
+          id: "550e8400-e29b-41d4-a716-446655440023",
+          text: "Claude is not signed in. Answer or resume to try again, or stop the workflow.",
+        },
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        dedupeKey: expect.stringContaining(":needs-input:550e8400-e29b-41d4-a716-446655440023"),
+        title: "Workflow needs sign-in: Release",
+      }),
+    ]);
+    const { decision: _decision, ...pausedByPerson } = needsInput;
+    expect(
+      collectWorkflowLiveAlerts(wfId, "Release", { ...pausedByPerson, status: "paused" }),
+    ).toEqual([]);
     expect(
       collectWorkflowFailureAlert(wfId, "Release", {
         ...needsInput,
@@ -469,7 +482,6 @@ describe("alert producers", () => {
         source: "chat",
         severity: "info",
         title: "Finished: Fix login",
-        detail: "Waiting for your next message.",
         target: { kind: "conversation", id: "run-1" },
       },
     ]);
@@ -481,5 +493,44 @@ describe("alert producers", () => {
     expect(collectFinishedAlerts(done.state, at([chat("idle", 4, 1)])).alerts).toEqual([]);
     expect(collectFinishedAlerts(done.state, at([chat("running", 4)])).alerts).toEqual([]);
     expect(collectFinishedAlerts(done.state, at([])).alerts).toEqual([]);
+  });
+});
+
+describe("Factory alerts", () => {
+  const projectId = "01900000-0000-4000-8000-000000000001";
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const stopped = { projectId, specId, title: "Inbox alerts" };
+
+  it("alerts once per spec in Needs attention, opening the spec, only after a change", () => {
+    const revisions = { tasks: 1, factory: 1 };
+    const factoryAttention = vi.fn(() => [stopped, { projectId, specId: projectId, title: "Q" }]);
+    const read = factoryAlertReader({ factoryAttention, revisions: () => ({ ...revisions }) });
+    expect(read(1)).toEqual([
+      {
+        dedupeKey: `live:factory:${projectId}:${specId}`,
+        source: "factory",
+        severity: "warning",
+        title: "Spec needs attention: Inbox alerts",
+        target: { kind: "spec", projectId, specId },
+      },
+      expect.objectContaining({ title: "Spec needs attention: Q" }),
+    ]);
+    // Nothing changed: the shown alerts stay and the database is not read again.
+    expect(read(1)).toBeUndefined();
+    revisions.tasks = 2;
+    factoryAttention.mockReturnValue([]);
+    expect(read(1)).toEqual([]);
+    expect(read(2)).toEqual([]);
+    expect(factoryAttention).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the shown alerts while no database can be read, and tries again", () => {
+    const factoryAttention = vi.fn((): never => {
+      throw new Error("No database is open.");
+    });
+    const read = factoryAlertReader({ factoryAttention, revisions: () => ({}) });
+    expect(read(undefined)).toBeUndefined();
+    expect(read(undefined)).toBeUndefined();
+    expect(factoryAttention).toHaveBeenCalledTimes(2);
   });
 });

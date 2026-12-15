@@ -21,7 +21,6 @@ const emptySnapshot: HealthSnapshot = {
     timeZone: "America/Denver",
     localTimeIso: "2026-11-25T14:00:00.000Z",
     code60Version: "0.4.1",
-    gatewayVersion: 1,
     nodeVersion: "24.22.0",
     installMode: "managed",
     acpProtocol: "1",
@@ -64,9 +63,8 @@ describe("HealthCheckPage", () => {
       />,
     );
     expect(html).toContain('<span class="page-title-text">Health Check</span>');
-    expect(html).toContain('role="progressbar"');
-    expect(html).toContain("0 of 17");
-    expect(html).toContain("0%");
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain("0 of 17");
     expect(html).toContain("System health");
     expect(html).toContain("Last completed:");
     expect(html).toContain("Recheck passive");

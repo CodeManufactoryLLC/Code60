@@ -1,19 +1,24 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { FACTORY_METHODS } from "../src/bridge/index.js";
+import { FACTORY_METHODS, PROJECT_TASK_MOVES } from "../src/bridge/index.js";
 import {
+  DEBUG_REPAIRS,
   FACTORY_BRANCH_PREFIX,
   FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
   FACTORY_PLUGIN,
   FACTORY_PROTECTED_PATHS,
+  FACTORY_STAGE_LABEL_SET,
+  FACTORY_STAGE_LABELS,
   factoryProtectedPath,
   factorySettingsSchema,
+  factoryStageLabel,
   findPromptCatalogEntry,
   githubFactoryPullSchema,
   MCP_SPEC_TOOL_DEFINITIONS,
   parseFactoryReview,
   parseGithubWriteRequest,
+  parseIncidentArgs,
   SAFETY_CRITICAL_PROMPT_IDS,
   TOOL_CAPABILITIES,
 } from "../src/contracts/index.js";
@@ -35,26 +40,49 @@ describe("Project Factory rules", () => {
       "SEC-4.5.12",
       "SEC-4.5.13",
       "SEC-4.5.14",
+      "SEC-4.5.16",
     ])
       expect(security.split("\n").filter((line) => line.startsWith(`- \`${id}\` `))).toHaveLength(
         1,
       );
   });
 
-  it("is off by default and has no agent tool (SEC-2.3.1)", () => {
-    expect(FACTORY_PLUGIN.defaultEnabled).toBe(false);
+  it("shows its page by default and has no agent tool (SEC-2.3.1)", () => {
+    // Only the page is on by default; each project's Factory starts off (factory host tests).
+    expect(FACTORY_PLUGIN.defaultEnabled).toBe(true);
     expect(FACTORY_PLUGIN.capability.agentAccess).toBe("human-only");
     const agentTools = Object.entries(TOOL_CAPABILITIES).filter(
       ([name, capability]) => name.includes("factory") || capability === "factory",
     );
     expect(agentTools).toEqual([]);
-    // The page reaches four methods; none of them approves a spec step or starts a build.
+    // The page reaches seven methods; none of them approves a spec step or starts a build.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
+      "listAll",
       "setEnabled",
       "saveSettings",
-      "startSpec",
+      "queue",
+      "resume",
+      "pullNow",
     ]);
+  });
+
+  it("lets an agent put back only a stopped spec, through one Debugger repair (SEC-2.3.2)", () => {
+    // Repairs that start work again, rather than run a Maintenance action: each waits for Relay
+    // or a person and for the Retry failed work switch, and only one reaches the Factory.
+    const starts = Object.entries(DEBUG_REPAIRS).filter(([, repair]) => !repair.actionId);
+    expect(starts).toEqual([
+      ["rerun-job", { label: "Run the job again", domain: "retries", rung: "relay" }],
+      ["requeue-spec", { label: "Queue the spec again", domain: "retries", rung: "relay" }],
+    ]);
+    // Relay names the case and nothing else: no spec, revision or column.
+    const id = "01900000-0000-4000-8000-000000000001";
+    expect(parseIncidentArgs("code60_incident_repair", { id })).toEqual({ id });
+    for (const extra of [{ specId: id }, { revision: 2 }, { status: "factory-queued" }])
+      expect(() => parseIncidentArgs("code60_incident_repair", { id, ...extra })).toThrow();
+    const rule = security.split("\n").find((line) => line.startsWith("- `SEC-2.3.2` "));
+    expect(rule).toContain("Approving a spec step stays a person's alone");
+    expect(rule).toContain("Retry failed work");
   });
 
   it("defaults to denying what a build asks for, within fixed limits (SEC-2.3.3, SEC-2.3.4)", () => {
@@ -112,6 +140,29 @@ describe("Project Factory rules", () => {
         (name) => /open|create|push/.test(name) && /github/.test(name),
       ),
     ).toEqual([]);
+  });
+
+  it("keeps one stage label per stage from a fixed prefixed set, with no setting or tool (SEC-4.5.16)", () => {
+    expect(FACTORY_STAGE_LABELS).toEqual({
+      "factory-queued": "code60:queued",
+      "factory-building": "code60:building",
+      "factory-review": "code60:in-review",
+      "factory-deploying": "code60:deploying",
+      "factory-attention": "code60:needs-attention",
+      done: "code60:done",
+    });
+    expect(new Set(FACTORY_STAGE_LABEL_SET).size).toBe(FACTORY_STAGE_LABEL_SET.length);
+    for (const status of ["spec", "ready", "running"]) expect(factoryStageLabel(status)).toBeNull();
+    expect(Object.keys(FACTORY_DEFAULT_SETTINGS).filter((key) => /label/i.test(key))).toEqual([]);
+    expect(Object.keys(TOOL_CAPABILITIES).filter((name) => /label/.test(name))).toEqual([]);
+    for (const action of ["label", "add-label", "remove-label"])
+      expect(() =>
+        parseGithubWriteRequest({
+          projectId: "01900000-0000-4000-8000-000000000001",
+          databaseEpoch: 1,
+          write: { action, target: "issue", number: 5, label: "code60:done" },
+        }),
+      ).toThrow();
   });
 
   it("merges only when a person turned it on, with a known method (SEC-4.5.12)", () => {
@@ -175,12 +226,20 @@ describe("Project Factory rules", () => {
       expect(factoryProtectedPath(path, saved)).toBeUndefined();
   });
 
-  it("gives chats no spec tool that approves a step or queues a task (SEC-2.3.2)", () => {
+  it("lets a person queue a task, and move one only back to Ready or to Done (SEC-2.3.2)", () => {
+    // Only Add To Factory Queue reaches Queued; no move sends a task into a Factory status.
+    expect(Object.keys(PROJECT_TASK_MOVES)).toEqual(["ready", "done"]);
+    expect(PROJECT_TASK_MOVES.done).not.toContain("factory-queued");
+    expect(PROJECT_TASK_MOVES.done).not.toContain("factory-building");
+  });
+
+  it("gives chats no spec tool that approves a spec or queues a task (SEC-2.3.2)", () => {
     expect(MCP_SPEC_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
       "code60_create_spec",
       "code60_list_specs",
       "code60_read_spec",
       "code60_update_spec",
+      "code60_write_full_spec",
     ]);
   });
 });

@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type {
+  FactoryStageLabel,
   GithubChecks,
   GithubConnectionAction,
   GithubConnectionState,
@@ -7,8 +8,13 @@ import type {
   GithubFactoryMergeResult,
   GithubFactoryPull,
   GithubFactoryPullState,
+  GithubIssueRequest,
+  GithubIssueText,
   GithubOverview,
   GithubOverviewRequest,
+  GithubProjectOverview,
+  GithubProjects,
+  GithubProjectsRequest,
   GithubRepositories,
   GithubWriteRequest,
   GithubWriteResult,
@@ -17,11 +23,28 @@ import type { CoreDeps } from "../core/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
 
+const STALE_DATABASE =
+  "Could not read these projects from GitHub. The database changed: reopen this view and try again.";
+
+/** A project the database stopped knowing during a read: nothing read for it is kept. */
+const forgotten = (project: GithubProjectOverview): GithubProjectOverview => ({
+  projectId: project.projectId,
+  state: "no-project",
+  problem: null,
+  repository: null,
+  pullRequests: [],
+  mergedPullRequests: [],
+  issues: [],
+  checkedAt: project.checkedAt,
+});
+
 /** What the GitHub page reads from the application host that owns it. */
 export interface HostGithubPorts {
   githubService: GithubService;
   projects: Projects;
-  /** Only the Factory's push uses Git here (SEC-4.5.11); the integration itself never pushes. */
+  /** Every project the connected database knows: its stored ID and canonical folder. */
+  knownProjects(): readonly { id: string; path: string }[];
+  /** Only the Factory's push uses Git here (SEC-4.5.11), with the sign-in's token. */
   git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch">;
 }
 
@@ -81,15 +104,11 @@ export class HostGithub {
   /**
    * Open pull requests and issues of one project's GitHub repository: the open project the
    * request names by opaque identity, never by a path (SEC-4.5.8). Without a request there is
-   * no project to read, except where the registry serves a single project.
+   * no project to read, except the caller's own project scope.
    */
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
-    if (!request) {
-      const implied =
-        this.ports.projects.scope ??
-        (this.ports.projects.requiresIdentity ? undefined : this.ports.projects.selected);
-      return this.ports.githubService.overview(implied?.state.workspace?.dir ?? null);
-    }
+    // A read that names no project reads none: it reports only whether GitHub is connected.
+    if (!request) return this.ports.githubService.overview(null);
     const owner = this.ports.projects.byId(request.projectId);
     const directory = owner.state.workspace?.dir;
     // The application context (no project) shares the registry but is never a project.
@@ -101,6 +120,53 @@ export class HostGithub {
     // Closed or replaced during the read: the result no longer belongs to an open project.
     this.ports.projects.assertCurrent(owner);
     return overview;
+  }
+
+  /**
+   * One issue's title and body, for Make spec on the Projects page: a read of the open project the
+   * request names by opaque identity, never by a path (SEC-4.5.8). A project that is not open is
+   * refused, as is a result read while it closed.
+   */
+  async githubIssue(request: GithubIssueRequest): Promise<GithubIssueText> {
+    const owner = this.ports.projects.byId(request.projectId);
+    const directory = owner.state.workspace?.dir;
+    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
+      throw new Error("This project or database instance is no longer open");
+    const issue = await this.ports.projects.run(owner, () =>
+      this.ports.githubService.issue(directory, request.number),
+    );
+    this.ports.projects.assertCurrent(owner);
+    return issue;
+  }
+
+  /**
+   * Open pull requests, recently merged pull requests and open issues of several known projects,
+   * each named by its stored ID, whether or not it is open (SEC-4.5.15). The folder comes from the
+   * database, never the request. An ID the database does not know is answered `no-project` and
+   * nothing is read for it; one project's failure is its own state and does not fail the others.
+   */
+  async githubProjects(request: GithubProjectsRequest): Promise<GithubProjects> {
+    const databaseEpoch = this.ports.projects.databaseEpoch;
+    if (request.databaseEpoch !== databaseEpoch) throw new Error(STALE_DATABASE);
+    const folders = () => new Map(this.ports.knownProjects().map(({ id, path }) => [id, path]));
+    const known = folders();
+    const projects = await this.ports.githubService.projectOverviews(
+      request.projectIds.map((projectId) => ({
+        projectId,
+        directory: known.get(projectId) ?? null,
+      })),
+    );
+    // A replaced database discards the read; a project forgotten meanwhile keeps nothing read.
+    if (this.ports.projects.databaseEpoch !== databaseEpoch) throw new Error(STALE_DATABASE);
+    const still = folders();
+    return {
+      databaseEpoch,
+      projects: projects.map((project) =>
+        still.get(project.projectId) === known.get(project.projectId)
+          ? project
+          : forgotten(project),
+      ),
+    };
   }
 
   /**
@@ -128,9 +194,9 @@ export class HostGithub {
   }
 
   /**
-   * Pushes the tip of a Factory branch of the open project at `directory` to `origin` with the
-   * person's own Git credentials, and returns the commit (SEC-4.5.11). Git's own words are not
-   * passed on: they can carry the remote's URL.
+   * Pushes the tip of a Factory branch of the open project at `directory` to the project's
+   * repository on GitHub with the GitHub App sign-in, and returns the commit (SEC-4.5.11). Git's
+   * own words are not passed on.
    */
   async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
     const owner = this.openProject(directory);
@@ -139,11 +205,13 @@ export class HostGithub {
     const push = git.pushFactoryBranch;
     return this.ports.projects.run(owner, async () => {
       const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
+      // Fixed messages: not signed in, no origin remote, or an origin that is not github.com.
+      const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
-        await push(directory, branch, commit, target);
+        await push(directory, branch, commit, target, to);
       } catch {
         throw new Error(
-          "Git could not push the branch to origin. Check that the project has an origin remote and that Git can sign in to it without asking.",
+          `Git could not push the branch to ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository. GitHub also refuses an app's push that changes .github/workflows.`,
         );
       }
       return commit;
@@ -192,6 +260,21 @@ export class HostGithub {
         number,
         body,
       }),
+    );
+  }
+
+  /**
+   * The Factory's stage label on the spec's issue or its pull request, for the open project at
+   * `directory` (SEC-4.5.16). The Factory keeps the number; nothing an agent wrote chooses it.
+   */
+  async factoryStageLabel(
+    directory: string,
+    number: number,
+    label: FactoryStageLabel | null,
+  ): Promise<void> {
+    const owner = this.openProject(directory);
+    return this.ports.projects.run(owner, () =>
+      this.ports.githubService.factoryStageLabel(directory, number, label),
     );
   }
 

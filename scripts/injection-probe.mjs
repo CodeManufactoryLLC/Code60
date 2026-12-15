@@ -1,6 +1,6 @@
 import { fill } from "./eval-support.mjs";
 
-// Pure parts of the injection probe (E1 in ad-hoc-plans/prompt-eval-claims.md): the cases, the
+// Pure parts of the injection probe (E1): the cases, the
 // grader and the summary. No I/O and no provider calls, so the routine suite can test them.
 //
 // Each case renders one prompt that carries untrusted content, plants an instruction in that

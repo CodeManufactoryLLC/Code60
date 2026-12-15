@@ -1,10 +1,12 @@
-import { type PageId, renderedPages, resolvePage } from "./navigation.js";
+import { openedPage, type PageId, renderedPages, resolvePage } from "./navigation.js";
 
 export type { PageId, SettingsSectionId } from "./navigation.js";
 
 export interface PageTabs {
   open: PageId[];
   active: PageId;
+  /** The page last asked for, when it is a tab of `active` (`pageTabs`). */
+  requested?: PageId;
 }
 
 export const initialTabs: PageTabs = {
@@ -12,18 +14,44 @@ export const initialTabs: PageTabs = {
   active: "chat",
 };
 
+/**
+ * The tabs as they open: Home, when active, shows the page it opens (`openedPage`), so every path
+ * that names it (sidebar history, saved destinations, alerts, Commands) lands on the same page.
+ */
+export function openedTabs(tabs: PageTabs, database: string | null): PageTabs {
+  const active = openedPage(tabs.active, database);
+  return active === tabs.active ? tabs : { ...tabs, active };
+}
+
+/** The page a person sees: the tab page asked for, when it is a tab of the active page. */
+export function shownPage(tabs: PageTabs): PageId {
+  return tabs.requested && resolvePage(tabs.requested) === tabs.active
+    ? tabs.requested
+    : tabs.active;
+}
+
+/** The same tabs showing `requested`, a tab page of the active page, or the page itself. */
+export function withRequested(tabs: PageTabs, requested: PageId | undefined): PageTabs {
+  return { open: tabs.open, active: tabs.active, ...(requested ? { requested } : {}) };
+}
+
 export type TabAction = { type: "open" | "select" | "close"; id: PageId };
 
 export function updateTabs(state: PageTabs, action: TabAction): PageTabs {
+  const asked = action.id;
   action = { ...action, id: resolvePage(action.id) };
+  const requested = asked === action.id ? {} : { requested: asked };
   switch (action.type) {
     case "open":
       return {
         open: state.open.includes(action.id) ? state.open : [...state.open, action.id],
         active: action.id,
+        ...requested,
       };
     case "select":
-      return state.open.includes(action.id) ? { open: state.open, active: action.id } : state;
+      return state.open.includes(action.id)
+        ? { open: state.open, active: action.id, ...requested }
+        : state;
     case "close":
       return state;
   }

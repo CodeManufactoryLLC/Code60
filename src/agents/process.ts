@@ -52,13 +52,18 @@ export function describeExit({ code, signal }: ExitInfo): string {
   return signal !== null ? `agent exited on signal ${signal}` : `agent exited with code ${code}`;
 }
 
-/** Spawns the agent in its own process group, with the worktree as its working directory. */
+/**
+ * Spawns the agent in its own process group, with the worktree as its working directory. The
+ * group ends with this process: an agent nobody can talk to any more must not keep working.
+ */
 export async function spawnAgent(
   command: readonly [string, ...string[]],
   cwd: string,
   env?: Readonly<Record<string, string>>,
 ): Promise<AgentProcess> {
-  const child = await spawnOwnedProcess(resolveBuiltinCommand(command), cwd, env);
+  const child = await spawnOwnedProcess(resolveBuiltinCommand(command), cwd, env, {
+    endWithOwner: true,
+  });
   const tail = new DiagnosticTail(STDERR_TAIL_BYTES);
   child.stderr.on("data", (chunk: Buffer) => tail.push(chunk));
   // Writes after the agent exits fail with EPIPE; the exit itself is reported separately.

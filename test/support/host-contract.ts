@@ -1,5 +1,15 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -93,7 +103,7 @@ const gone = (host: HostPlatform, pid: number) =>
   );
 
 /**
- * The host platform contract (KB-ARCH-009). Every adapter and the in-memory fake must pass these
+ * The host platform contract. Every adapter and the in-memory fake must pass these
  * cases unchanged. Cases assert observable process, file and listener state, never call counts.
  */
 export function describeHostContract(name: string, create: () => HostContractHarness): void {
@@ -149,6 +159,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(command.file.length).toBeGreaterThan(0);
       expect(command.args.filter((argument) => argument === url)).toHaveLength(1);
       expect(command.file).not.toContain(url);
+    });
+
+    it("runs a saved command line through its script shell as one argument", async () => {
+      const { host, run } = use();
+      const line = "npm run check && echo done";
+      const command = host.shellCommand(line);
+      expect(command[0]).toBe(host.scriptShell);
+      expect(command.at(-1)).toBe(line);
+      expect(command.filter((argument) => argument.includes("npm"))).toHaveLength(1);
+      for (const blank of ["", "  "]) expect(() => host.shellCommand(blank)).toThrow();
+      expect(() => host.shellCommand("a\0b")).toThrow();
+      if (!run) return;
+      const [shell, ...args] = host.shellCommand("exit 3");
+      expect(await run(shell, args)).toBe(3);
     });
 
     it("prints the search path between its markers and names no relative tool", () => {
@@ -375,6 +399,38 @@ export function describeHostContract(name: string, create: () => HostContractHar
       const line = await host.commandLine(pid);
       expect(typeof line).toBe("string");
       expect((line ?? "").length).toBeGreaterThan(0);
+    });
+
+    it("lists a group's processes with when they started and where they work, and nothing once it ends", async () => {
+      const { host, start, run } = use();
+      const before = Date.now();
+      const { pid } = await start();
+      const members = await host.processGroupMembers(pid);
+      if (host.os === "win32") {
+        // No process groups: the helper's Job Object ends the tree, so nothing is listed.
+        expect(members).toEqual([]);
+        return;
+      }
+      const leader = members.find((member) => member.pid === pid);
+      expect(leader).toBeDefined();
+      // A real adapter must say both; the fake may leave them out.
+      if (run) {
+        expect(leader?.startedAt).toBeDefined();
+        expect(leader?.workingDirectory).toBeDefined();
+      }
+      if (leader?.startedAt !== undefined) {
+        // `ps` counts whole seconds, so the start is known to within one.
+        expect(leader.startedAt).toBeGreaterThanOrEqual(before - 2_000);
+        expect(leader.startedAt).toBeLessThanOrEqual(Date.now() + 1_000);
+      }
+      if (leader?.workingDirectory !== undefined)
+        expect(host.pathKey(leader.workingDirectory)).toBe(
+          host.pathKey(await realpath(process.cwd())),
+        );
+      host.stopProcessGroup(pid, false);
+      await gone(host, pid);
+      expect(await host.processGroupMembers(pid)).toEqual([]);
+      for (const id of [0, -1, 1, 1.5]) expect(await host.processGroupMembers(id)).toEqual([]);
     });
 
     it("stamps when a running process was created, so a reused identifier never matches", async () => {

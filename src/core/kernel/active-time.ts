@@ -1,7 +1,7 @@
 import type { Clock } from "./clock.js";
 
 /**
- * Accumulates active time (KB-ARCH-013 section 2.5). It advances only while it is set running,
+ * Accumulates active time. It advances only while it is set running,
  * so waits for a person, pauses and queueing never count. `spent` is the time saved earlier.
  */
 export class ActiveClock {

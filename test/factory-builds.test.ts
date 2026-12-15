@@ -51,7 +51,16 @@ async function setup(defaultProvider: string | null = "claude") {
     });
     return "end_turn";
   });
-  const deps: CoreDeps = { ...defaultDeps(), agents };
+  /** Check commands the engine ran itself, with the folder each ran in. */
+  const checkCalls: { command: string; cwd: string }[] = [];
+  const deps: CoreDeps = {
+    ...defaultDeps(),
+    agents,
+    workflowChecks: async (command, { cwd }) => {
+      checkCalls.push({ command, cwd });
+      return { exitCode: 0, durationMs: 3, timedOut: false, cancelled: false, output: "" };
+    },
+  };
   const workflows = new DesktopWorkflows(
     env,
     deps,
@@ -74,6 +83,7 @@ async function setup(defaultProvider: string | null = "claude") {
     factoryPull: vi.fn(),
     factoryCommitChecks: vi.fn(),
     factoryMerge: vi.fn(),
+    factoryStageLabel: vi.fn(),
   };
   const builds = factoryBuilds(workflows, () => defaultProvider, delivery);
   const input = (workflowId = randomUUID()): Parameters<FactoryBuilds["start"]>[0] => ({
@@ -94,6 +104,7 @@ async function setup(defaultProvider: string | null = "claude") {
     builds,
     input,
     git,
+    checkCalls,
     hold: () => {
       hang = true;
     },
@@ -101,6 +112,28 @@ async function setup(defaultProvider: string | null = "claude") {
 }
 
 describe("Factory builds as workflows", () => {
+  it("has the engine run only the check command saved in the Factory's settings", async () => {
+    const { workflows, builds, input, checkCalls } = await setup();
+    const plain = input();
+    expect(await builds.start(plain)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(plain.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    // Without a saved check command the engine runs nothing.
+    expect(checkCalls).toEqual([]);
+
+    const checked = { ...input(), checkCommand: "npm run check" };
+    expect(await builds.start(checked)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(checked.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const record = await workflows.readScheduledState(checked.workflowId);
+    expect(checkCalls).toEqual([{ command: "npm run check", cwd: record?.worktree }]);
+    expect(record?.snapshot?.accepted[0]?.verdict.ran).toEqual([
+      { command: "npm run check", exitCode: 0, durationMs: 3 },
+    ]);
+  });
+
   it("runs a build on the Factory's branch and reports how it ended", async () => {
     const { workflows, builds, input, git } = await setup();
     const build = input();
@@ -189,7 +222,13 @@ describe("Factory builds as workflows", () => {
     execFileSync("git", ["init", "-q", "--bare", origin]);
     git("remote", "add", "origin", origin);
     const tip = git("rev-parse", `refs/heads/${build.branch}`);
-    await createGit().pushFactoryBranch?.(repo, build.branch, tip);
+    await createGit({ pushUrl: () => origin }).pushFactoryBranch?.(
+      repo,
+      build.branch,
+      tip,
+      build.branch,
+      { repository: { owner: "acme", name: "widgets" }, token: "ghu_factory_builds" },
+    );
     expect(
       execFileSync("git", ["-C", origin, "rev-parse", `refs/heads/${build.branch}`])
         .toString()
@@ -204,6 +243,85 @@ describe("Factory builds as workflows", () => {
     // Nothing is left to remove, and nothing throws.
     await builds.tidy(build.taskId);
     expect(await workflows.removeScheduled(build.taskId)).toBe(0);
+  });
+
+  it("repairs in the build's own run, records its steps there, and lets the run decide a stopped step", async () => {
+    const { workflows, builds, input, git, hold } = await setup();
+    const build = input();
+    const done = () =>
+      vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+    const repair = {
+      workflowId: build.workflowId,
+      tasks: [
+        { name: "Fix what the review found 1", instructions: "Fix", verify: "Fixed", checks: [] },
+      ],
+    };
+    expect(await builds.stopped(build.workflowId, "merge", "Refused.")).toBe("unavailable");
+    await builds.start(build);
+    await done();
+    const first = await workflows.readScheduledState(build.workflowId);
+    await fs.writeFile(join(first?.worktree ?? "", "inbox.ts"), "export const unread = 1;\n");
+    const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
+
+    // The repair is one more task of the same run, in the same worktree and on the same branch.
+    expect(await builds.repair(repair)).toBe("started");
+    await done();
+    const repaired = await workflows.readScheduledState(build.workflowId);
+    expect(repaired?.snapshot).toMatchObject({
+      runId: first?.snapshot?.runId,
+      status: "completed",
+      planRevision: 1,
+      tasks: [
+        { name: "Add the store", state: "accepted" },
+        { name: "Fix what the review found 1", state: "accepted" },
+      ],
+    });
+    expect(repaired?.definition.tasks.map((task) => task.name)).toEqual([
+      "Add the store",
+      "Fix what the review found 1",
+    ]);
+    expect(repaired?.worktree).toBe(first?.worktree);
+    await fs.writeFile(join(first?.worktree ?? "", "inbox.ts"), "export const unread = 2;\n");
+    const fixed = await workflows.commitScheduled(build.workflowId, "Repair after review 1");
+    expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(fixed);
+    expect(git("rev-parse", `${fixed}~1`)).toBe(built);
+
+    // Each step after the build is on the run's own record.
+    await builds.report(build.workflowId, "push and pull request", "Pushed.");
+    await builds.report(build.workflowId, "review", "Waiting for the reviewer.");
+    await builds.report(randomUUID(), "review", "Nothing to record this on.");
+    expect(
+      (await workflows.readScheduledState(build.workflowId))?.snapshot?.delivery,
+    ).toMatchObject([
+      { stage: "push and pull request", note: "Pushed." },
+      { stage: "review", note: "Waiting for the reviewer." },
+    ]);
+
+    // A stopped step is taken again once by the run's own rule; after that the run asks.
+    expect(await builds.stopped(build.workflowId, "merge", "GitHub refused the merge.")).toBe(
+      "continue",
+    );
+    expect(await builds.state(build.workflowId)).toBe("completed");
+    expect(await builds.stopped(build.workflowId, "merge", "GitHub refused the merge.")).toBe(
+      "asked",
+    );
+    expect(await builds.state(build.workflowId)).toBe("waiting");
+    const asked = await workflows.readScheduledState(build.workflowId);
+    expect(asked?.snapshot?.decision?.text).toContain(
+      'After the build, the step "merge" stopped: GitHub refused the merge.',
+    );
+    // The person answers on the workflow, as for any question of a workflow.
+    await workflows.request({ action: "resume", id: build.workflowId });
+    expect(await builds.state(build.workflowId)).toBe("completed");
+
+    // A repair waits while another workflow uses the checkout.
+    hold();
+    const other = input();
+    await builds.start(other);
+    expect(await builds.repair(repair)).toBe("busy");
+    await builds.cancel(other.workflowId);
   });
 
   it("says busy while another workflow uses the checkout, and cancels a build", async () => {
@@ -243,5 +361,28 @@ describe("Factory loop", () => {
     const seen = ticks;
     await new Promise((resolve) => setImmediate(resolve));
     expect(ticks).toBe(seen);
+  });
+});
+
+describe("the state of a Factory build", () => {
+  const stateOf = (record: unknown) =>
+    factoryBuilds(
+      { readScheduledState: async () => record } as never,
+      () => null,
+      {} as never,
+    ).state("workflow-1");
+  const question = { id: randomUUID(), text: "Workflow time limit of 45 minutes reached." };
+
+  it("waits when its workflow needs input or was paused for a question (SEC-2.3.3)", async () => {
+    expect(await stateOf({ snapshot: { status: "needs_input" } })).toBe("waiting");
+    expect(await stateOf({ snapshot: { status: "paused", decision: question } })).toBe("waiting");
+  });
+
+  it("runs while its workflow works or a person paused it, and ends as its workflow did", async () => {
+    expect(await stateOf({ snapshot: { status: "running" } })).toBe("running");
+    expect(await stateOf({ snapshot: { status: "paused" } })).toBe("running");
+    expect(await stateOf({ snapshot: { status: "completed" } })).toBe("completed");
+    expect(await stateOf({ state: "preparation_failed" })).toBe("failed");
+    expect(await stateOf(undefined)).toBe("missing");
   });
 });

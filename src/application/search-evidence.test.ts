@@ -67,6 +67,85 @@ describe("project search evidence", () => {
     expect(sources.every((source) => source.text.length <= 4000)).toBe(true);
   });
 
+  it("reads deep files a built Codebase Index ranks, ahead of the folder walk", async () => {
+    // Five folders down: deeper than the walk visits, and behind 30 path-matching files.
+    const deep = join(root, "a", "b", "c", "d", "e");
+    await mkdir(deep, { recursive: true });
+    await writeFile(join(deep, "scheduler.ts"), "export function retryBackoff() {}");
+    await writeFile(join(root, "jitter.ts"), "export const jitter = 0.2;");
+    for (let index = 0; index < 30; index++)
+      await writeFile(join(root, `backoff-${index}.md`), "retry backoff notes");
+    const asked: string[] = [];
+    const without = await projectSearchEvidence(root, "retry backoff", signal());
+    expect(without.map((source) => source.path)).not.toContain("a/b/c/d/e/scheduler.ts");
+    const sources = await projectSearchEvidence(
+      root,
+      "retry backoff",
+      signal(),
+      undefined,
+      undefined,
+      async (project, query) => {
+        asked.push(project, query);
+        return ["jitter.ts", "a/b/c/d/e/scheduler.ts"];
+      },
+    );
+    expect(asked).toEqual([root, "retry backoff"]);
+    expect(sources[0]).toMatchObject({
+      kind: "file",
+      path: "a/b/c/d/e/scheduler.ts",
+      text: "export function retryBackoff() {}",
+    });
+    // A related file without the words never takes a place from one Search can list.
+    expect(sources).toHaveLength(10);
+    expect(sources.map((source) => source.path)).not.toContain("jitter.ts");
+  });
+
+  it("keeps index results to files the walk would read, and quietly skips ones gone from the checkout", async () => {
+    await writeFile(join(root, "README.md"), "read me");
+    await mkdir(join(root, ".github"));
+    await writeFile(join(root, ".github", "ci.yml"), "read me");
+    await writeFile(join(root, "secret.ts"), "read me");
+    const issues: string[] = [];
+    let previews = 0;
+    const sources = await projectSearchEvidence(
+      root,
+      "read",
+      signal(),
+      async (context, current) => {
+        if (context.preview) previews++;
+        return readFiles(context, current);
+      },
+      (description) => issues.push(description),
+      async () => [".github/ci.yml", "secret.ts", "node_modules/x.js", "deleted.ts", "README.md"],
+    );
+    expect(sources.map((source) => source.path)).toEqual(["README.md"]);
+    // deleted.ts and README.md from the index; the walk adds nothing new.
+    expect(previews).toBe(2);
+    expect(issues).toEqual([]);
+  });
+
+  it("falls back to the folder walk when there is no index or it fails, but not when cancelled", async () => {
+    await writeFile(join(root, "README.md"), "read me");
+    for (const indexed of [
+      async () => null,
+      async () => {
+        throw new Error("Codebase sidecar is unavailable");
+      },
+    ])
+      expect(
+        (await projectSearchEvidence(root, "read", signal(), undefined, undefined, indexed)).map(
+          (source) => source.path,
+        ),
+      ).toEqual(["README.md"]);
+    const abort = new AbortController();
+    await expect(
+      projectSearchEvidence(root, "read", abort.signal, undefined, undefined, async () => {
+        abort.abort();
+        throw new Error("Codebase operation cancelled");
+      }),
+    ).rejects.toThrow();
+  });
+
   it("handles empty projects and cancellation explicitly", async () => {
     expect(await projectSearchEvidence(root, "project", signal())).toEqual([]);
     const abort = new AbortController();

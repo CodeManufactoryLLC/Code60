@@ -67,7 +67,6 @@ export function Splash({
         data-theme={theme}
         data-ready={ready}
         aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-subtitle`}
         onKeyDown={(event) => {
           if (event.key === "Escape" && configured && !event.defaultPrevented) enter();
         }}
@@ -87,9 +86,6 @@ export function Splash({
               <h1 id={`${id}-title`} className="wordmark splash-title" aria-label="Code60">
                 Code<b>60</b>
               </h1>
-              <p id={`${id}-subtitle`} className="splash-subtitle">
-                {configured ? "Workspace setup" : "Connect a provider to start working"}
-              </p>
               {ready && (
                 <>
                   {error && <ErrorNotice message={error} />}

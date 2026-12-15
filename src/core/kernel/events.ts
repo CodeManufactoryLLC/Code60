@@ -25,7 +25,7 @@ export interface EventStreamOptions<E> {
   graceMs?: number;
 }
 
-/** One run's event stream (KB-ARCH-013 section 2.6). */
+/** One run's event stream. */
 export interface EventStream<E> {
   /**
    * Stamps the next sequence number, appends the event to the ledger and delivers it once the

@@ -4,15 +4,17 @@ import type { PluginEnabled, PluginId } from "../bridge/index.js";
 import { PluginsSettings, pluginSaver, savePlugin } from "./plugins-settings.js";
 
 describe("Plugins settings", () => {
-  it("shows one labelled switch per plugin with its saved state", () => {
+  it("shows one labelled switch per optional plugin with its saved state", () => {
     const html = renderToStaticMarkup(
-      <PluginsSettings states={{ tasks: false }} onChange={async () => {}} />,
+      <PluginsSettings states={{ openspec: false }} onChange={async () => {}} />,
     );
     expect(html).toContain(">Plugins<");
-    expect(html).toContain(">Project Tasks<");
+    expect(html).toContain(">OpenSpec<");
     expect(html).toContain('role="switch"');
     expect(html).toContain('aria-checked="false"');
     expect(html).not.toContain("disabled");
+    // Projects, Specs and Factory are part of the core and have no switch.
+    for (const core of [">Projects<", ">Specs<", ">Factory<"]) expect(html).not.toContain(core);
   });
 
   it("shows each plugin's default and disables the switches until the backend can save", () => {
@@ -33,7 +35,7 @@ describe("saving a plugin switch", () => {
       },
     };
   };
-  const request: PluginEnabled = { plugin: "tasks", enabled: false };
+  const request: PluginEnabled = { plugin: "openspec", enabled: false };
 
   it("holds the switches while saving and clears an earlier failure", async () => {
     const { calls, status } = recorder();
@@ -46,7 +48,7 @@ describe("saving a plugin switch", () => {
       status,
     );
     expect(saved).toEqual([request]);
-    expect(calls).toEqual(["saving:tasks", "failed:null", "saving:null"]);
+    expect(calls).toEqual(["saving:openspec", "failed:null", "saving:null"]);
   });
 
   it("names the plugin that failed to save and releases the switches", async () => {
@@ -58,7 +60,7 @@ describe("saving a plugin switch", () => {
       },
       status,
     );
-    expect(calls).toEqual(["saving:tasks", "failed:null", "failed:tasks", "saving:null"]);
+    expect(calls).toEqual(["saving:openspec", "failed:null", "failed:openspec", "saving:null"]);
   });
 
   it("does nothing before the backend can save, then binds the backend call", async () => {

@@ -111,7 +111,7 @@ function ProviderPicker({
   const tip = switching
     ? "Switching provider…"
     : !hasAlternatives
-      ? `${ended ? "Last reported: " : ""}${currentLabel} (Connect another provider on the Providers page to switch)`
+      ? `${ended ? "Last reported: " : ""}${currentLabel}`
       : !editable
         ? `${currentLabel} (Available after this turn)`
         : `${ended ? "Last reported: " : ""}${currentLabel} (Switch provider)`;
@@ -397,7 +397,6 @@ export function SessionInfo({
   sessionId,
   active = true,
   onSaveDefault,
-  sessionRole = "worker",
   providers,
   providerEditable = editable,
   switchingProvider = false,
@@ -416,7 +415,6 @@ export function SessionInfo({
   sessionId: string;
   active?: boolean;
   onSaveDefault?: (() => void) | undefined;
-  sessionRole?: "orchestrator" | "worker";
   providers?: readonly SwitchableProvider[] | undefined;
   providerEditable?: boolean;
   switchingProvider?: boolean;
@@ -486,7 +484,7 @@ export function SessionInfo({
         tip={`${historical}Model: ${model}${settings?.controls.length ? unavailable : " (Not advertised by this connector)"}${changing ? " (Changing session option…)" : ""}`}
         {...{ ended, editable, changing, onMode, sessionId, active }}
         onSave={canSave ? onSaveDefault : undefined}
-        saveLabel={`Save as default for new ${sessionRole} sessions`}
+        saveLabel="Save as default"
       />
       <span
         className="context-donut"

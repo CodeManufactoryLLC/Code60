@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { openSystemPage } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs manual sweep, and records timing", async ({
@@ -13,8 +13,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-heartbeat").click();
+    await openSystemPage(local.page, "Maintenance");
 
     const page = local.page.locator("section.heartbeat-page");
     await expect(page).toBeVisible();
@@ -40,19 +39,13 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
       .getByRole("button", { name: "Run heartbeat" })
       .click();
 
-    // Wait for initiation, termination, and duration to populate.
+    // Wait for the last run to populate.
     const timingValue = (label: string) =>
       page
         .locator(".heartbeat-timing-strip .entity-metadata-field")
         .filter({ has: local.page.locator("dt", { hasText: label }) })
         .locator("dd");
-    const initiated = timingValue("Initiated");
-    const terminated = timingValue("Terminated");
-    const duration = timingValue("Duration");
-    await expect(terminated).not.toHaveText("—", { timeout: 25_000 });
-    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
-    await expect(initiated).not.toHaveText("—");
-    await expect(duration).toHaveText(/\d+\s*(ms|s|m)/);
+    await expect(timingValue("Last run")).not.toHaveText("—", { timeout: 25_000 });
 
     // Assert Sidecar and Relay recovery row completed cleanly without reporting "Memory service is stopping".
     await expect(page).not.toContainText("Memory service is stopping");
@@ -63,8 +56,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     });
 
     // Navigate to Health Check after Sweep 1 and verify Memory service remains operational on granular recheck.
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-health-check").click();
+    await openSystemPage(local.page, "Health Check");
     const healthPage = local.page.locator("section.health-check-page");
     await expect(healthPage).toBeVisible();
     const memoryRow = healthPage.locator('[data-check-id="memory-health"]');
@@ -76,14 +68,13 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     await expect(memoryRow).not.toContainText("Memory service is stopping");
 
     // Return to Heartbeat and execute a second consecutive sweep (KB-GOV-002 TEST-1.2.2).
-    await expandNavigation(local.page, "System");
-    await local.page.locator("#tab-heartbeat").click();
+    await openSystemPage(local.page, "Maintenance");
     await expect(page).toBeVisible();
     await local.page
       .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
-    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
+    await expect(timingValue("Last run")).not.toHaveText("—", { timeout: 25_000 });
     await expect(page).not.toContainText("Memory service is stopping");
 
     // Switch to History tab and verify both recorded sweeps are listed with their Source.
@@ -101,7 +92,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     const policyToggle = page.getByRole("switch", { name: "Scheduled heartbeat", exact: true });
     await expect(policyToggle).toBeEnabled();
     await policyToggle.press("Space");
-    await expect(timingValue("Next scheduled")).toHaveText("Paused", { timeout: 10_000 });
+    await expect(timingValue("Next run")).toHaveText("Paused", { timeout: 10_000 });
 
     await local.page.screenshot({
       path: test.info().outputPath("heartbeat-policy.png"),
