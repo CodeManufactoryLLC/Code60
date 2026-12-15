@@ -27,6 +27,7 @@ export const PROMPT_FIELDS = {
   "worker.updates.project": ["updates"],
   "plan.accepted.project": ["planId"],
   "task.continue": [],
+  "task.continue-after-limit": ["limit"],
   "review.conflict-revision.project": ["conflicts", "project"],
   "utility.chat-title": [],
   "utility.search-overview": [],
@@ -153,6 +154,8 @@ export const DEFAULT_PROMPT_TEMPLATES: Readonly<PromptTemplates> = {
     "Code60: the user accepted plan {{planId}}. Read it with code60_read_plan, inspect any previous work, and execute the remaining tasks. Report each task's progress with inspected evidence and responsible workerIds. Do not repeat completed work.",
   "task.continue":
     "Continue the originating task. Inspect previous evidence and report blockers; do not repeat completed work.",
+  "task.continue-after-limit":
+    "Your last turn stopped at the {{limit}}. Continue the task from where you left off. Do not repeat finished work.",
   "review.conflict-revision.project": [
     "Revise this task so it can be applied to the current project. Preserve the user's current project edits. Read the current project files before revising your worker copies. Conflicting paths and reasons:",
     "{{conflicts}}",

@@ -98,7 +98,8 @@ const taskSchema = z.strictObject({
   checks: z.array(text).max(30).optional(),
   ...workflowTaskPlacementShape,
 });
-const planSchema = z
+/** A workflow plan as started and as saved in workflow state. Exported for schema tests. */
+export const planSchema = z
   .strictObject({
     repository: text,
     provider: providerSchema,
@@ -107,6 +108,8 @@ const planSchema = z
     idempotencyKey: z.string().min(1).max(256),
     repairs: z.number().int().min(0).max(30).default(2),
     retries: z.number().int().min(0).max(30).default(2),
+    /** Automatic continues per task attempt after turns that stop at a limit; 0 is off. */
+    autoContinues: z.number().int().min(0).max(30).default(3),
     autoApprove: z.boolean().default(true),
     /** Nobody answers: a permission the plan does not allow is denied, never asked. */
     unattended: z.boolean().default(false),

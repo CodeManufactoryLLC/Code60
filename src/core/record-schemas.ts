@@ -62,6 +62,8 @@ export const runRecordSchema = z
       .optional(),
     /** Milliseconds this run's turns were running, excluding waits for a person and pauses. */
     activeMs: z.number().int().nonnegative().optional(),
+    /** Automatic continue prompts sent after turns that stopped at a limit. Absent means none. */
+    autoContinues: z.number().int().nonnegative().optional(),
     /** A pause was requested and has not completed yet: the run is pausing. */
     pausing: z.enum(["turnEnd", "now"]).optional(),
     /** Set while the run is `paused`. */
@@ -168,7 +170,10 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     stopReason: stopReasonSchema,
     /** Actual prompt completion, before persistence/cleanup; absent in legacy records. */
     completedAt: z.string().optional(),
-    outcome: z.enum(["finished", "cancelled", "timed_out", "failed", "interrupted"]).optional(),
+    /** `limited`: the turn stopped at an output token or turn request limit. Absent in legacy records. */
+    outcome: z
+      .enum(["finished", "cancelled", "timed_out", "failed", "interrupted", "limited"])
+      .optional(),
   }),
   /** Format 2: one step of the layer that owns a parent run, such as a workflow. */
   z.object({
