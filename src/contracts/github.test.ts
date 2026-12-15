@@ -106,10 +106,12 @@ it("offers the GitHub tools to project chats and never to Relay, with changes ma
   expect(isGithubTool("code60_browser")).toBe(false);
   const project = mcpToolsForRole("project").map((tool) => tool.name);
   const relay = mcpToolsForRole("relay").map((tool) => tool.name);
+  // Every orchestrator gets them (SEC-4.5.7); Relay and Custom Assistants name the project.
   for (const name of names) {
     expect(project).toContain(name);
-    expect(relay).not.toContain(name);
+    expect(relay).toContain(name);
   }
   expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "github")).toHaveLength(7);
-  expect(mcpToolsForRole("assistant").some((tool) => tool.kind === "github")).toBe(false);
+  for (const tool of mcpToolsForRole("assistant").filter((entry) => entry.kind === "github"))
+    expect(tool.inputSchema.required).toContain("project");
 });

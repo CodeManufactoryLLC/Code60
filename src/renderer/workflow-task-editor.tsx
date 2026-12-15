@@ -38,7 +38,7 @@ export { emptyWorkflowTask, type WorkflowTaskDraft } from "./workflow-task-list.
  * instructions, verification criteria, check commands) has its own edit button
  * and its own dialog, so nothing changes until the operator saves.
  *
- * With `stages`, a switch places the tasks in stages (KB-ARCH-017 section 2.1): the list is then
+ * With `stages`, a switch places the tasks in stages: the list is then
  * grouped by stage and every task gains a "Stage and lane" part.
  */
 export function WorkflowTaskEditor({
@@ -267,7 +267,7 @@ export function WorkflowTaskRow({
             disabled={disabled}
             onEdit={row.editInstructions}
           >
-            {instructions || <em>None yet</em>}
+            {instructions}
           </WorkflowTaskSection>
           <WorkflowTaskSection
             label={workflowTaskFields.verify.label}
@@ -275,7 +275,7 @@ export function WorkflowTaskRow({
             disabled={disabled}
             onEdit={row.editVerify}
           >
-            {verify || <em>None yet</em>}
+            {verify}
           </WorkflowTaskSection>
           <WorkflowTaskSection
             label={workflowTaskFields.checks.label}
@@ -285,9 +285,7 @@ export function WorkflowTaskRow({
           >
             {task.checks?.length ? (
               <pre className="workflow-task-commands">{task.checks.join("\n")}</pre>
-            ) : (
-              <em>None</em>
-            )}
+            ) : null}
           </WorkflowTaskSection>
           {place && (
             <WorkflowTaskSection
@@ -296,7 +294,7 @@ export function WorkflowTaskRow({
               disabled={disabled}
               onEdit={row.editPlace}
             >
-              {workflowTaskPlace(task) || <em>None yet</em>}
+              {workflowTaskPlace(task)}
               <br />
               Earlier tasks it needs: {place.needed}
             </WorkflowTaskSection>
@@ -466,26 +464,27 @@ export function WorkflowTaskPlaceDialog({
           ))}
         </CarbonSelect>
       </div>
-      <fieldset className="workflow-task-place-needs">
-        <legend>Earlier tasks it needs</legend>
-        {choices.needs.length === 0 && <p>No task is in an earlier stage.</p>}
-        {choices.needs.map((need) => (
-          <div key={need.id}>
-            <CarbonCheckbox
-              id={`${id}-need-${need.id}`}
-              labelText={need.label}
-              checked={need.checked}
-              onChange={(_event, { checked }) => placement.setNeed(need.id, checked)}
-            />
-            {need.problem && (
-              <p className="workflow-task-needs">
-                <Icon name="warning--alt" aria-hidden="true" />
-                {need.problem}
-              </p>
-            )}
-          </div>
-        ))}
-      </fieldset>
+      {choices.needs.length > 0 && (
+        <fieldset className="workflow-task-place-needs">
+          <legend>Earlier tasks it needs</legend>
+          {choices.needs.map((need) => (
+            <div key={need.id}>
+              <CarbonCheckbox
+                id={`${id}-need-${need.id}`}
+                labelText={need.label}
+                checked={need.checked}
+                onChange={(_event, { checked }) => placement.setNeed(need.id, checked)}
+              />
+              {need.problem && (
+                <p className="workflow-task-needs">
+                  <Icon name="warning--alt" aria-hidden="true" />
+                  {need.problem}
+                </p>
+              )}
+            </div>
+          ))}
+        </fieldset>
+      )}
     </Modal>
   );
 }

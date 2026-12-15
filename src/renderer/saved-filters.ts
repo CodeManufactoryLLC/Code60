@@ -42,8 +42,7 @@ export function parseFilterLibrary(raw: string | null): { library: FilterLibrary
   } catch {
     return {
       library: emptyLibrary(),
-      error:
-        "Saved filters could not be read. Their stored data has been kept. Reset saved filters to replace it.",
+      error: "Saved filters could not be read.",
     };
   }
 }

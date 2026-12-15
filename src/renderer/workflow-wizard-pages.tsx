@@ -30,7 +30,6 @@ import {
   workflowRoleSummary,
   workflowTemplateWizardSteps,
   workflowTimeLimitLabel,
-  workflowVerifierHint,
   workflowWizardSteps,
 } from "./workflow-wizard.js";
 
@@ -62,6 +61,7 @@ export function WorkflowSetupPage({
   formId,
   repositoryLabel,
   repositoryBusy = false,
+  repositoryLocked = false,
   providers,
   selectedProvider,
   title,
@@ -71,6 +71,8 @@ export function WorkflowSetupPage({
   formId: string;
   repositoryLabel: string | undefined;
   repositoryBusy?: boolean;
+  /** The repository is a spec's project and cannot be changed here. */
+  repositoryLocked?: boolean;
   providers: readonly WorkflowProviderOption[];
   selectedProvider: string;
   title: string;
@@ -81,7 +83,14 @@ export function WorkflowSetupPage({
   return (
     <>
       <div className="workflow-actions">
-        {repositoryLabel ? (
+        {repositoryLocked ? (
+          <span className="workflow-repository-selected">
+            <Icon name="source-control" />
+            <span className="workflow-repository-name">
+              {repositoryLabel ?? "The spec's project"}
+            </span>
+          </span>
+        ) : repositoryLabel ? (
           <span className="workflow-repository-selected">
             <Icon name="source-control" />
             <span className="workflow-repository-name">{repositoryLabel}</span>
@@ -113,7 +122,7 @@ export function WorkflowSetupPage({
       </div>
       {repositoryBusy && (
         <p className="workflow-wizard-hint" role="status">
-          Another workflow is active in this repository. This one can start once that one ends.
+          Another workflow is active in this repository.
         </p>
       )}
       <div className="workflow-actions">
@@ -205,7 +214,7 @@ export function WorkflowDescribePage({
         state: "planning",
         label: "Drafting",
         active: true,
-        detail: "Host activity: Drafting",
+        detail: "Drafting",
       },
     });
   return (
@@ -255,7 +264,6 @@ export function WorkflowParametersPage({
   return (
     <section aria-label="Template parameters" className="workflow-template-values">
       {template.description && <p>{template.description}</p>}
-      {!template.parameters.length && <p>This template has no parameters. Choose Next.</p>}
       {template.parameters.map((parameter) => (
         <WorkflowParameterField
           key={parameter.key}
@@ -267,10 +275,7 @@ export function WorkflowParametersPage({
       ))}
       {editsAtRisk && (
         <div className="workflow-template-notice" role="alert">
-          <p>
-            You edited the tasks after filling in this template. Filling it in again replaces those
-            edits.
-          </p>
+          <p>Filling in the template again replaces your task edits.</p>
           <div className="workflow-actions">
             <AppButton type="button" onClick={actions.keepTemplateEdits}>
               Keep my edits
@@ -371,7 +376,6 @@ export function WorkflowStartSummary({
     id === draft.provider || !id
       ? providerLabel
       : (providers.find((provider) => provider.id === id)?.name ?? id);
-  const hint = workflowVerifierHint(draft, providers);
   const stages = workflowStagesLabel(draft.tasks);
   return (
     <section aria-label="Workflow approval" className="workflow-review">
@@ -403,12 +407,6 @@ export function WorkflowStartSummary({
             <dd>{stages}</dd>
           </>
         )}
-        <dt>Execution</dt>
-        <dd>
-          {stages
-            ? "Each lane works in its own copy of the project. Accepted work is merged into one branch for review. Continues while the browser is closed."
-            : "Dedicated worktree; continues while the browser is closed"}
-        </dd>
         <dt>Provider</dt>
         <dd>{providerLabel}</dd>
         {workflowRoleSummary(draft, providerName).map((row) => (
@@ -419,6 +417,8 @@ export function WorkflowStartSummary({
         ))}
         <dt>Automatic permission approvals</dt>
         <dd>{draft.autoApprove ? "Enabled" : "Disabled"}</dd>
+        <dt>When a limit is reached</dt>
+        <dd>{draft.askAtLimits ? "Ask me" : "The workflow decides"}</dd>
         <dt>Repairs / retries</dt>
         <dd>
           {draft.repairs} / {draft.retries}
@@ -428,7 +428,6 @@ export function WorkflowStartSummary({
         <dt>Workflow time limit</dt>
         <dd>{workflowTimeLimitLabel(draft.workflowTimeoutMinutes)}</dd>
       </dl>
-      {hint && <p className="workflow-wizard-hint">{hint}</p>}
       <ol className="workflow-review-tasks">
         {draft.tasks.map((task, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: Reviewed task indices are immutable and task names may repeat.
@@ -560,7 +559,6 @@ export function WorkflowAdvancedSettings({
         <CarbonSelect
           id={`${formId}-verifier`}
           labelText="Verifier"
-          helperText="The provider that checks each task. The workflow's provider does the work."
           value={workflowRoleChoice(draft, "verifier")}
           onChange={actions.setVerifier}
         >
@@ -573,7 +571,6 @@ export function WorkflowAdvancedSettings({
           <CarbonSelect
             id={`${formId}-coordinator`}
             labelText="Coordinator"
-            helperText="Briefs each stage, settles merge conflicts and checks each finished stage."
             value={workflowRoleChoice(draft, "coordinator")}
             onChange={actions.setCoordinator}
           >
@@ -645,6 +642,13 @@ export function WorkflowAdvancedSettings({
           labelText={<>Automatically approve harness permissions</>}
           checked={draft.autoApprove}
           onChange={actions.setAutoApprove}
+        />
+      </div>
+      <div className="workflow-check">
+        <CarbonCheckbox
+          labelText={<>Ask me before raising a limit (retries, running time)</>}
+          checked={draft.askAtLimits === true}
+          onChange={actions.setAskAtLimits}
         />
       </div>
     </Modal>

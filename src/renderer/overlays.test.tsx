@@ -73,7 +73,7 @@ describe("CommandPalette", () => {
 
   it("renders a quiet empty state when no commands are available", () => {
     const html = renderToStaticMarkup(<CommandPalette commands={[]} onClose={() => {}} />);
-    expect(html).toContain("No matching commands.");
+    expect(html).toContain("No results");
     expect(html).not.toContain('role="option"');
   });
 });

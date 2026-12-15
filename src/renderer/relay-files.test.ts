@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { Snapshot } from "../bridge/index.js";
 import { relayFileRoots, relayFileScope } from "./relay-files.js";
+import type { ShownSnapshot } from "./shown-view.js";
 
 const snapshot = {
   chat: { kind: "project", projectId: "project-b" },
@@ -13,7 +14,7 @@ const snapshot = {
     { relay: { conversationId: "another-relay", generation: 2, targetId: "other", cwd: "/other" } },
     { record: { project: "/selected-project" } },
   ],
-} as unknown as Snapshot;
+} as unknown as ShownSnapshot;
 
 it("offers only Relay workspace and unique current-generation owned targets, independent of selection", () => {
   expect(relayFileRoots(snapshot)).toEqual([
@@ -35,7 +36,7 @@ it("offers only Relay workspace and unique current-generation owned targets, ind
     expect(relayFileScope(snapshot, root)).toBeUndefined();
   expect(relayFileRoots(undefined)).toEqual([]);
   expect(relayFileScope(undefined, "workspace")).toBeUndefined();
-  const disconnected = { ...snapshot, chats: [{ kind: "relay" }] } as unknown as Snapshot;
+  const disconnected = { ...snapshot, chats: [{ kind: "relay" }] } as unknown as ShownSnapshot;
   expect(relayFileRoots(disconnected)).toEqual([]);
   expect(relayFileScope(disconnected, "workspace")).toBeUndefined();
 });
@@ -63,7 +64,7 @@ it("binds custom assistant file roots to its own conversation instead of the fir
         },
       },
     ],
-  } as unknown as Snapshot;
+  } as unknown as ShownSnapshot;
   expect(relayFileRoots(state)).toEqual([
     { path: "workspace", label: "Reviewer workspace" },
     { path: "target:custom-target", label: "Target: /custom" },

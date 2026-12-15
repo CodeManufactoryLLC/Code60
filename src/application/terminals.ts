@@ -247,6 +247,14 @@ export class ApplicationTerminals {
     await Promise.allSettled(matching.map((session) => this.disposeSession(session)));
   }
 
+  /** Whether a terminal of the project is open or opening. */
+  ownsProject(projectId: string): boolean {
+    return (
+      [...this.sessions.values()].some((session) => session.projectId === projectId) ||
+      [...this.pendingOpens].some((pending) => pending.target.projectId === projectId)
+    );
+  }
+
   async closeByProject(projectId: string): Promise<void> {
     await this.cancelOpening((target) => target.projectId === projectId);
     const matching = [...this.sessions.values()].filter(

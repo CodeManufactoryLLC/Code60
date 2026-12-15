@@ -1,4 +1,6 @@
 import type {
+  AllSpecs,
+  AllSpecsRequest,
   ApplicationClient,
   ApproveSpecStep,
   LinkSpecRun,
@@ -6,17 +8,26 @@ import type {
   SpecIdentity,
   SpecList,
   SpecRequest,
+  SpecTask,
   WebLink,
   WorkflowRead,
+  WorkflowSpec,
+  WorkflowSpecRequest,
 } from "../../../bridge/index.js";
 
 /** The Specs plugin's methods, plus link opening for rendered markdown. */
 export interface SpecsApi {
   list(request: SpecIdentity): Promise<SpecList>;
+  /** Every known project's specs, each naming its project. */
+  listAll(request: AllSpecsRequest): Promise<AllSpecs>;
   get(request: SpecRequest): Promise<Spec>;
+  /** The spec's task and whether its project's Factory is on. */
+  task(request: SpecRequest): Promise<SpecTask>;
   approve(request: ApproveSpecStep): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
+  /** The spec a workflow builds, or null. */
+  ofWorkflow(request: WorkflowSpecRequest): Promise<WorkflowSpec>;
   /** Asks for confirmation; null when declined. */
   delete(request: SpecRequest): Promise<{ deleted: true } | null>;
   openWebLink(request: WebLink): Promise<boolean>;
@@ -34,9 +45,12 @@ export function specsApi(
   if (!api) {
     api = {
       list: (request) => client.pluginCall("specs", "list", request),
+      listAll: (request) => client.pluginCall("specs", "listAll", request),
       get: (request) => client.pluginCall("specs", "get", request),
+      task: (request) => client.pluginCall("specs", "task", request),
       approve: (request) => client.pluginCall("specs", "approve", request),
       linkRun: (request) => client.pluginCall("specs", "linkRun", request),
+      ofWorkflow: (request) => client.pluginCall("specs", "ofWorkflow", request),
       delete: (request) => client.pluginCall("specs", "delete", request),
       openWebLink: (request) => client.openWebLink(request),
       readWorkflow: (id) => client.workflow({ action: "read", id }) as Promise<WorkflowRead>,

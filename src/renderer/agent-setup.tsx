@@ -18,6 +18,7 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 export function AgentSetupWizard({
   windowControls,
@@ -36,6 +37,7 @@ export function AgentSetupWizard({
   onClose(): void;
 }) {
   const codeForm = useId();
+  const sharingNotice = useId();
   const started = useRef(false);
   const closing = useRef(false);
   const attemptInFlight = useRef(false);
@@ -528,7 +530,11 @@ export function AgentSetupWizard({
               </ClickableTile>
             );
             return (
-              <fieldset className="agent-choices" disabled={!session || saving}>
+              <fieldset
+                className="agent-choices"
+                disabled={!session || saving}
+                aria-describedby={sharingNotice}
+              >
                 <legend className="sr-only">{heading}</legend>
                 {groups.map((group) =>
                   group.title ? (
@@ -547,6 +553,11 @@ export function AgentSetupWizard({
               </fieldset>
             );
           })()}
+        {choosing && (
+          <SharingNotice id={sharingNotice}>
+            Your prompts, code and files go to the provider you choose. Disconnect any time.
+          </SharingNotice>
+        )}
         {!choosing && candidate && (
           <div className="agent-connection">
             {(success || (!starting && session?.detected)) && (
@@ -606,10 +617,6 @@ export function AgentSetupWizard({
                       spellCheck={false}
                       maxLength={512}
                     />
-                    <p>
-                      Code60 keeps the key in your system keychain and passes it only to{" "}
-                      {candidate.name}.
-                    </p>
                   </form>
                 ) : challenge.kind === "code" ? (
                   <form
@@ -629,26 +636,17 @@ export function AgentSetupWizard({
                       spellCheck={false}
                       maxLength={4096}
                     />
-
-                    <p>Sign in on the provider’s page, then paste its authorization code here.</p>
                   </form>
                 ) : challenge.kind === "confirmation" ? (
                   <>
                     <p>
                       {challenge.confirmation === "keep-openrouter-key-in-memory"
-                        ? "The system keychain is unavailable on the computer running Code60. Keep the OpenRouter key in memory until the backend restarts? It is not written to disk, so you will enter it again after a restart."
-                        : "The system keychain is unavailable. Save your Copilot login in a private file on the computer running Code60?"}
+                        ? "Keychain unavailable. Keep the key in memory until restart?"
+                        : "Keychain unavailable. Save your Copilot login in a private file?"}
                     </p>
                   </>
                 ) : (
-                  <section aria-label="Sign-in help">
-                    <p>
-                      {challenge.kind === "device"
-                        ? "Enter this code on the sign-in page. "
-                        : "Complete sign-in on the provider’s page. "}
-                      Keep this dialog open until connected.
-                    </p>
-                  </section>
+                  <p>Waiting for sign-in…</p>
                 )}
               </section>
             )}

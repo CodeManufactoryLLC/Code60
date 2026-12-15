@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runIdSchema } from "./values.js";
 import { workflowRoleSettingsShape } from "./workflow-roles.js";
 import {
   WORKFLOW_STAGE_LIMITS,
@@ -31,33 +32,65 @@ export const workflowOriginSchema = z.discriminatedUnion("kind", [
     executionId: id,
     scheduledFor: z.iso.datetime().nullable(),
   }),
-  /** Started by a project's Factory for a task whose spec a person approved (KB-ARCH-019). */
+  /** Started by a project's Factory for a task whose spec a person approved. */
   z.strictObject({
     kind: z.literal("factory"),
     taskId: id,
     specId: id,
     specRevision: z.number().int().min(1),
   }),
+  /** Started from a draft by the assistant in a project chat; `chatId` is the chat's run ID. */
+  z.strictObject({
+    kind: z.literal("chat"),
+    chatId: runIdSchema,
+    projectId: id,
+  }),
 ]);
 export type WorkflowOrigin = z.infer<typeof workflowOriginSchema>;
+/**
+ * Who asked for a change to a Workflow, when it was not the person on the Workflows page: the
+ * assistant of a project chat, named by the chat's run ID (REQ-6.3).
+ */
+export const workflowActorSchema = z.strictObject({
+  kind: z.literal("chat"),
+  chatId: runIdSchema,
+});
+export type WorkflowActor = z.infer<typeof workflowActorSchema>;
 export const workflowDraftSchema = workflowFieldsSchema.extend({
   repositoryToken: id,
   provider: providerIdSchema.optional(),
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
+  /**
+   * When true, a reached limit (a task's retries, the running time) always asks the person.
+   * Absent, the run decides by its own judgement. Only the person sets this, in the wizard.
+   */
+  askAtLimits: z.boolean().optional(),
   /** Minutes one agent turn may run before a fresh-session retry; 0 or absent means no limit. */
   turnTimeoutMinutes: z.number().int().min(0).max(1_440).optional(),
   /** Minutes of active running time for the whole workflow; 0 or absent means no limit. */
   workflowTimeoutMinutes: z.number().int().min(0).max(10_080).optional(),
-  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  /** Who verifies and coordinates, and how many tasks run at once. */
   ...workflowRoleSettingsShape(providerIdSchema),
   /** The template and values the tasks came from; the backend decides `modified` at review. */
   template: workflowTemplateUseSchema.optional(),
 });
+/**
+ * A Workflow definition saved as a draft in a project: the project gives the repository, and a
+ * draft is not tied to a template.
+ */
+export const workflowDraftDefinitionSchema = workflowDraftSchema.omit({
+  repositoryToken: true,
+  template: true,
+});
 export const workflowDraftReplySchema = z.strictObject({
   message: z.string().trim().min(1).max(16_000),
-  draft: workflowFieldsSchema.optional(),
+  // A model that asks a question sometimes writes "draft": null for the draft it omits.
+  draft: workflowFieldsSchema
+    .nullish()
+    .transform((draft) => draft ?? undefined)
+    .optional(),
 });
 export const workflowVerdictSchema = z.object({
   decision: z.enum(["accept", "reject"]),
@@ -131,11 +164,48 @@ export const workflowSnapshotSchema = z.object({
           .max(32)
           .optional(),
         taskIndex: z.number().int().nonnegative(),
+        /** Whether the task asks for permission or asks a question; absent in older records. */
+        kind: z.enum(["permission", "question"]).optional(),
       }),
     )
     .max(100)
     .optional(),
+  /** How the Workflow pauses or paused: when it was asked to, and whether a turn was cut short. */
+  pause: z
+    .object({
+      /** While pausing: now, or once the running turn ends. */
+      requested: z.enum(["now", "turnEnd"]).optional(),
+      /** When the Workflow paused. */
+      since: z.string().max(100).optional(),
+      turnCutShort: z.boolean().optional(),
+    })
+    .optional(),
   attempts: z.array(z.string().max(65_536)).max(2_000),
+  /**
+   * The run's limits in one list: what each allows now, how much of it is used, and how much of
+   * what it allows was added (by the person, the coordinator or the engine's own rule) after the plan's own limit was reached. `time` counts minutes of
+   * running time; `retries` counts one task's fresh-session retries. Absent in older records.
+   */
+  limits: z
+    .array(
+      z.object({
+        kind: z.enum(["time", "retries"]),
+        taskIndex: z.number().int().nonnegative().optional(),
+        used: z.number().int().nonnegative(),
+        allowed: z.number().int().nonnegative(),
+        added: z.number().int().nonnegative(),
+      }),
+    )
+    .max(101)
+    .optional(),
+  /**
+   * What was done with the run's finished work after its tasks (push, pull request, review,
+   * merge), oldest first, one line per step. Absent for a run nothing was delivered from.
+   */
+  delivery: z
+    .array(z.object({ stage: text, note: text, at: text }))
+    .max(50)
+    .optional(),
   accepted: z
     .array(
       z.object({
@@ -178,7 +248,13 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("pickRepository"), formId: id }),
   z.strictObject({ action: z.literal("review"), ...form, draft: workflowDraftSchema }),
-  z.strictObject({ action: z.literal("start"), ...form, approvalId: id }),
+  z.strictObject({
+    action: z.literal("start"),
+    ...form,
+    approvalId: id,
+    /** The saved draft the wizard was opened from; it is deleted once the Workflow exists. */
+    draftId: id.optional(),
+  }),
   z.strictObject({ action: z.literal("read"), id }),
   z.strictObject({ action: z.literal("events"), id, after: z.number().int().nonnegative() }),
   z.strictObject({ action: z.literal("diff"), id, offset: z.number().int().nonnegative() }),
@@ -190,7 +266,12 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
     /** The index of the task the message is for; absent for every task being worked on. */
     task: z.number().int().nonnegative().max(99).optional(),
   }),
-  z.strictObject({ action: z.literal("pause"), id }),
+  z.strictObject({
+    action: z.literal("pause"),
+    id,
+    /** Pause now, or after the current agent turn ends; absent means now. */
+    at: z.enum(["now", "turnEnd"]).optional(),
+  }),
   z.strictObject({ action: z.literal("resume"), id }),
   z.strictObject({ action: z.literal("cancel"), id }),
   z.strictObject({ action: z.literal("recover"), id }),
@@ -250,9 +331,29 @@ export const workflowRequestSchema = z.discriminatedUnion("action", [
   }),
   /** Reuse the repository a template last started in; the backend holds and rechecks it. */
   z.strictObject({ action: z.literal("templateRepository"), formId: id, templateId: id }),
+  /**
+   * Use a project's repository and keep it for the life of the form (a spec's plan runs in the
+   * spec's project). The project is named as plugin requests name it, by its stored ID with the
+   * database epoch; the backend resolves and checks it.
+   */
+  z.strictObject({
+    action: z.literal("projectRepository"),
+    formId: id,
+    projectId: id,
+    databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  }),
+  /** Use the repository a saved draft belongs to, fixed for the life of the form. */
+  z.strictObject({ action: z.literal("draftRepository"), formId: id, draftId: id }),
+  /** The person deletes a saved draft on the Workflows page, after confirming. */
+  z.strictObject({
+    action: z.literal("deleteDraft"),
+    draftId: id,
+    revision: z.number().int().min(1),
+  }),
 ]);
 export type WorkflowRequest = z.infer<typeof workflowRequestSchema>;
 export type WorkflowDraft = z.infer<typeof workflowDraftSchema>;
+export type WorkflowDraftDefinition = z.infer<typeof workflowDraftDefinitionSchema>;
 export type WorkflowDraftReply = z.infer<typeof workflowDraftReplySchema>;
 export type WorkflowSnapshot = z.infer<typeof workflowSnapshotSchema>;
 export type WorkflowEvent = z.infer<typeof workflowEventsSchema>["events"][number];
@@ -287,8 +388,35 @@ export interface WorkflowRecord {
   updatedAt?: string;
   state: "preparing" | "preparation_failed" | "starting" | "submitted" | "uncertain";
 }
+/** One change to a draft, kept with it until it starts (REQ-6.3). */
+export interface WorkflowDraftHistoryEntry {
+  at: string;
+  action: "create" | "save" | "start" | "delete";
+  /** The chat that made the change; absent when the person made it on the Workflows page. */
+  chatId?: string;
+}
+/**
+ * An unstarted Workflow definition saved in a project, replaced whole at each revision. The
+ * project's repository is fixed when the draft is created.
+ */
+export interface WorkflowDraftRecord {
+  id: string;
+  repository: string;
+  repositoryIdentity: string;
+  definition: WorkflowDraftDefinition;
+  /** The branch the Workflow starts from: the project folder's branch when the draft was made. */
+  baseBranch?: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: WorkflowActor;
+  /** Changes, oldest first, at most 50. */
+  history: WorkflowDraftHistoryEntry[];
+}
 export interface WorkflowList {
   entries: WorkflowRecord[];
+  /** Unstarted drafts of the listed projects, newest first; absent from older backends. */
+  drafts?: WorkflowDraftRecord[];
   providers: WorkflowProviderOption[];
   defaultProvider: string | null;
 }

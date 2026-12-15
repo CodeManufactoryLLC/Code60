@@ -10,10 +10,12 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
+  Tag,
 } from "@carbon/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
+  WorkflowDraftRecord,
   WorkflowEvent,
   WorkflowList,
   WorkflowRead,
@@ -35,6 +37,7 @@ import {
 } from "./workflow-activity.js";
 import { WorkflowForm } from "./workflow-form.js";
 import { statusLabel, WorkflowPlayer } from "./workflow-player.js";
+import { WorkflowSpecLink, type WorkflowSpecs } from "./workflow-spec-link.js";
 import { WorkflowTemplateEditor } from "./workflow-template-editor.js";
 import {
   readWorkflowTemplates,
@@ -53,6 +56,7 @@ export function WorkflowsPage({
   providerReady,
   requestedWorkflow,
   onProvider,
+  specs,
 }: {
   api: ApplicationClient;
   active: boolean;
@@ -60,6 +64,8 @@ export function WorkflowsPage({
   providerReady: boolean;
   requestedWorkflow?: WorkflowPageRequest | null;
   onProvider(): void;
+  /** Opens the spec a workflow builds; absent without a database. */
+  specs?: WorkflowSpecs | undefined;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState(0);
@@ -226,6 +232,10 @@ export function WorkflowsPage({
     setSelected,
     act,
     refresh: () => refresh.current(true),
+    findDraft: async (draftId) => {
+      const listing = (await api.workflow({ action: "list" })) as WorkflowList;
+      return listing.drafts?.find((draft) => draft.id === draftId);
+    },
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: Runs once per request; the actions only call state setters.
   useEffect(() => {
@@ -254,6 +264,7 @@ export function WorkflowsPage({
                   Workflow history
                 </AppButton>
               )}
+              {selected && specs && <WorkflowSpecLink workflowId={selected} specs={specs} />}
               {!creating && !editing && (
                 <RefreshAction
                   lastCheckedAt={lastCheckedAt}
@@ -300,6 +311,8 @@ export function WorkflowsPage({
           <WorkflowForm
             key={seed ? `draft:${seed.nonce}` : (using?.id ?? template?.id ?? "new")}
             initialDefinition={seed?.draft ?? template?.definition}
+            project={seed?.project}
+            draftId={seed?.draftId}
             template={using}
             providers={list?.providers ?? []}
             defaultProvider={list?.defaultProvider ?? null}
@@ -322,26 +335,28 @@ export function WorkflowsPage({
             onSaved={actions.templateSaved}
           />
         ) : record && detail ? (
-          <WorkflowPlayer
-            key={record.id}
-            api={api}
-            record={record}
-            providerLabel={providerName(record.snapshot?.provider ?? record.definition.provider)}
-            roles={workflowRoleSummary(
-              {
-                ...record.definition,
-                provider: record.snapshot?.provider ?? record.definition.provider,
-              },
-              providerName,
-            )}
-            active={active}
-            polling={!paused}
-            connected={!error}
-            actionError={actionError}
-            activity={activity}
-            busy={busy}
-            act={act}
-          />
+          <>
+            <WorkflowPlayer
+              key={record.id}
+              api={api}
+              record={record}
+              providerLabel={providerName(record.snapshot?.provider ?? record.definition.provider)}
+              roles={workflowRoleSummary(
+                {
+                  ...record.definition,
+                  provider: record.snapshot?.provider ?? record.definition.provider,
+                },
+                providerName,
+              )}
+              active={active}
+              polling={!paused}
+              connected={!error}
+              actionError={actionError}
+              activity={activity}
+              busy={busy}
+              act={act}
+            />
+          </>
         ) : (
           !selected && (
             <Tabs selectedIndex={view} onChange={({ selectedIndex }) => setView(selectedIndex)}>
@@ -358,11 +373,7 @@ export function WorkflowsPage({
                     )}
                     {templates && !templates.length && (
                       <section className="workflow-empty">
-                        <h2>No templates yet</h2>
-                        <p>
-                          A template is a workflow you run often, with blanks to fill in each time.
-                          Write one here, or choose Save as template on a past workflow.
-                        </p>
+                        <h2>No templates</h2>
                         <div className="workflow-actions">{newTemplate}</div>
                       </section>
                     )}
@@ -398,10 +409,32 @@ export function WorkflowsPage({
                 <TabPanel>
                   <nav className="workflow-history" aria-label="Workflow history">
                     {!list && !error && <p role="status">Loading workflows…</p>}
+                    {list?.drafts && list.drafts.length > 0 && (
+                      <Table size="md" aria-label="Drafts">
+                        <TableHead>
+                          <TableRow>
+                            <TableHeader>Draft</TableHeader>
+                            <TableHeader>Origin</TableHeader>
+                            <TableHeader>Tasks</TableHeader>
+                            <TableHeader>Updated</TableHeader>
+                            <TableHeader>Action</TableHeader>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {list.drafts.map((draft) => (
+                            <WorkflowDraftRow
+                              key={draft.id}
+                              draft={draft}
+                              busy={!!busy}
+                              row={actions.draft(draft)}
+                            />
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
                     {list && !list.entries.length && (
                       <section className="workflow-empty">
-                        <h2>No workflow executions yet</h2>
-                        <p>Create a workflow to define the tasks and checks for a repository.</p>
+                        <h2>No workflows</h2>
                         {newWorkflow}
                       </section>
                     )}
@@ -491,6 +524,55 @@ export function WorkflowTemplateRow({
   );
 }
 
+/** A draft a chat saved and nobody has started: open it in the wizard, or delete it. */
+export function WorkflowDraftRow({
+  draft,
+  busy,
+  row,
+}: {
+  draft: WorkflowDraftRecord;
+  busy: boolean;
+  row: ReturnType<PageActions["draft"]>;
+}) {
+  const name = draft.definition.name;
+  return (
+    <TableRow>
+      <TableCell>
+        <AppButton variant="quiet" disabled={busy} onClick={row.open}>
+          {name}
+        </AppButton>
+      </TableCell>
+      <TableCell>
+        <Tag size="sm" type="purple">
+          Chat
+        </Tag>
+      </TableCell>
+      <TableCell>{draft.definition.tasks.length}</TableCell>
+      <TableCell>{formatDateTime(draft.updatedAt)}</TableCell>
+      <TableCell>
+        <div className="workflow-actions">
+          <AppButton
+            variant="primary"
+            disabled={busy}
+            aria-label={`Open draft ${name}`}
+            onClick={row.open}
+          >
+            Open draft
+          </AppButton>
+          <AppButton
+            variant="quiet"
+            disabled={busy}
+            aria-label={`Delete draft ${name}`}
+            onClick={row.remove}
+          >
+            Delete
+          </AppButton>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
 export function WorkflowHistoryRow({
   entry,
   busy,
@@ -513,9 +595,7 @@ export function WorkflowHistoryRow({
       <TableCell>{provider}</TableCell>
       <TableCell>{formatDateTime(entry.createdAt)}</TableCell>
       <TableCell>
-        {entry.stopPending
-          ? "Stop acknowledgement pending"
-          : statusLabel(entry.snapshot?.status ?? entry.state)}
+        {entry.stopPending ? "Stopping…" : statusLabel(entry.snapshot?.status ?? entry.state)}
       </TableCell>
       <TableCell>
         <div className="workflow-actions">

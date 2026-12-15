@@ -11,6 +11,7 @@ const root = { path: "/project", source: "nearest" };
 function host(run: CommandRunner, overrides: Partial<PluginHostPorts> = {}) {
   const ports: PluginHostPorts = {
     project: vi.fn(() => "/project"),
+    knownProjects: () => [],
     assertDatabase: vi.fn(),
     write: (_epoch, operation) => operation(),
     storage: () => {

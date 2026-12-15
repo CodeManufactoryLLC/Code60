@@ -369,16 +369,20 @@
   }
 
   // Composer dock. Nothing renders below it.
+  .chat-composer,
+  .chat-changes-tag {
+    --chat-composer-size: min(
+      calc(100% - var(--chat-scrollbar) - 2 * var(--chat-inline)),
+      calc(var(--chat-column-width) - 2 * var(--chat-inline))
+    );
+  }
+
   .chat-composer {
     position: relative;
     box-sizing: border-box;
     display: flex;
     flex: none;
     flex-direction: column;
-    --chat-composer-size: min(
-      calc(100% - var(--chat-scrollbar) - 2 * var(--chat-inline)),
-      calc(var(--chat-column-width) - 2 * var(--chat-inline))
-    );
     inline-size: var(--chat-composer-size);
     margin-block: 0 #{space.$spacing-05};
     margin-inline: calc((100% - var(--chat-scrollbar) - var(--chat-composer-size)) / 2) auto;
@@ -389,6 +393,36 @@
   // Typing is shown by the caret; the frame keeps one steady outline (no focus ring).
   .chat-surface[data-compact] .chat-composer {
     margin-block-end: space.$spacing-03;
+  }
+
+  // The conversation's changes tag sits just above the composer, on its left edge.
+  .chat-changes-tag {
+    box-sizing: border-box;
+    display: flex;
+    flex: none;
+    inline-size: var(--chat-composer-size);
+    margin-block: 0 space.$spacing-02;
+    margin-inline: calc((100% - var(--chat-scrollbar) - var(--chat-composer-size)) / 2) auto;
+  }
+
+  .chat-changes-tag .chat-changes-tag-button {
+    @include type.type-style('label-01');
+    gap: space.$spacing-03;
+    min-block-size: 1.5rem;
+    block-size: 1.5rem;
+    padding-block: 0;
+    padding-inline: space.$spacing-03;
+    border: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-changes-tag-added {
+    color: var(--cds-support-success);
+  }
+
+  .chat-changes-tag-removed {
+    color: var(--cds-support-error);
   }
 
   .chat-composer-tray {
@@ -466,7 +500,9 @@
   }
 
   .chat-composer-send.cds--btn,
-  .chat-composer-stop.cds--btn {
+  .chat-composer-stop.cds--btn,
+  .chat-composer-queue.cds--btn,
+  .chat-composer-send-now.cds--btn {
     flex: none;
     inline-size: 2rem;
     min-inline-size: 2rem;
@@ -478,6 +514,112 @@
     // the start edge; centering the content as well as the items keeps the arrow centered.
     place-content: center;
     place-items: center;
+  }
+
+  // Messages waiting for the running turn, above the draft inside the composer.
+  .queued-messages {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+  }
+
+  .queued-messages-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+  }
+
+  .queued-messages-header > p {
+    flex: 1;
+  }
+
+  .queued-messages ol {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .queued-message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding: space.$spacing-02 space.$spacing-03;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .queued-message[data-state='failed'] {
+    border-color: var(--cds-support-error);
+  }
+
+  .queued-message-text {
+    display: -webkit-box;
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--cds-text-primary);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .queued-message-error {
+    flex-basis: 100%;
+    color: var(--cds-text-error);
+  }
+
+  // Timers the agent set for itself, beside the queued messages: each reaches the chat later.
+  .chat-timers {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // One row per timer. On a narrow screen the time and Cancel wrap together under the note.
+  .chat-timer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding: space.$spacing-02 space.$spacing-03;
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .chat-timer-icon {
+    flex: none;
+    fill: var(--cds-icon-secondary);
+  }
+
+  .chat-timer-note {
+    flex: 1 1 10rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--cds-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-timer-meta {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    margin-inline-start: auto;
+  }
+
+  .chat-timer-when {
+    min-inline-size: 0;
+    color: var(--cds-text-secondary);
+    text-align: end;
   }
 
   .worker-chat-location {

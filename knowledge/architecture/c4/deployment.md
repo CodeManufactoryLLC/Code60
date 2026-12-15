@@ -16,8 +16,6 @@ code_refs:
 related:
   - KB-ARCH-001
   - KB-ARCH-002
-  - KB-ARCH-008
-  - KB-ARCH-011
 tags:
   - c4
   - architecture
@@ -54,4 +52,4 @@ Structurizr view: `deploy-desktop`. Built by `npm run package:desktop` and smoke
 - **Backend:** The same payload tree the Docker image is built from, under `resources/backend`, run by the Node.js shipped under `resources/node` as a separate owned process (`SEC-1.6.4`).
 - **Supervision:** The shell starts the backend, restarts it a bounded number of times, and stops it on Quit. There is no OS service and no container; starting at login is an opt-in login item (`SEC-1.6.7`).
 - **Windows:** x64 and arm64 are built as a per-user installer and taken through install, launch, quit and uninstall by the same workflow.
-- **Not yet:** release signing and notarization, and updates (`KB-ARCH-011`).
+- **Not yet:** release signing and notarization, and updates.

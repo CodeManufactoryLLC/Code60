@@ -30,7 +30,7 @@ export interface StoppableProcess {
 }
 
 /**
- * The host platform port (KB-ARCH-009): every operating-system difference that code outside
+ * The host platform port: every operating-system difference that code outside
  * `src/platform` depends on. One adapter per operating system implements it, an in-memory fake
  * implements it for tests, and the adapter contract suite holds all of them to the same behavior.
  * Code outside this module must ask the port instead of reading `process.platform`, naming a

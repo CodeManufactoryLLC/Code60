@@ -80,7 +80,8 @@ describe("git setup cases", () => {
       for (const text of turns) {
         const [contract, request] = text.split("\n\n--- User request ---\n");
         expect(contract).toContain("immediately call code60_setup_git with action 'inspect'");
-        expect(contract).toContain("never blindly commit secrets");
+        expect(contract).toContain("never commit secrets");
+        expect(contract).toContain("Never write files, even .gitignore");
         expect(request).not.toContain(".env");
       }
     expect(byId("no-git-with-env").turns).toHaveLength(2);

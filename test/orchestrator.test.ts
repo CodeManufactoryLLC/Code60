@@ -65,7 +65,7 @@ async function setup(
   const status = (id: string) => orch.runs().find((r) => r.id === id)?.status;
   return { clock, agents, git, store, processes, orch, status };
 }
-it("isolates failing event, change and warning subscribers from the run and from each other (KB-ARCH-013)", async () => {
+it("isolates failing event, change and warning subscribers from the run and from each other", async () => {
   const { orch, status } = await setup();
   const events: string[] = [];
   const warnings: string[] = [];

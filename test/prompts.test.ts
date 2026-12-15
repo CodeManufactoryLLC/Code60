@@ -36,18 +36,19 @@ import {
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
+  renderWorkflowUnattendedDecision,
   validatePromptTemplate,
 } from "../src/contracts/index.js";
 
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(11);
-    expect(READONLY_PROMPT_IDS).toHaveLength(42);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(53);
-    expect(PROMPT_CATALOG).toHaveLength(53);
+    expect(READONLY_PROMPT_IDS).toHaveLength(45);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(56);
+    expect(PROMPT_CATALOG).toHaveLength(56);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(53);
+    expect(unique.size).toBe(56);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -90,9 +91,13 @@ describe("workflow turns", () => {
       const entry = findPromptCatalogEntry(`workflow.${role}`);
       if (entry?.editable !== false) throw new Error(`workflow.${role} must be read-only`);
       const shown = entry.builtInText
-        .split("\n\nRepair feedback")[0]
+        .split(/\n\n(?:Repair feedback|Guidance after)/)[0]
         ?.replace("{{dataJson}}", data);
       expect(renderWorkflowTurn(role, data)).toBe(shown);
+      // The guidance an agent gets after a question in a run nobody attends (SEC-2.3.3).
+      expect(entry.builtInText.replace("{{question}}", "Which?")).toContain(
+        renderWorkflowUnattendedDecision("Which?"),
+      );
     }
     expect(findPromptCatalogEntry("workflow.verifier")?.description).toContain("repair");
   });

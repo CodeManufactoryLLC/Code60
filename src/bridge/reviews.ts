@@ -124,7 +124,9 @@ export const reviewSchema = z.strictObject({
   reviewed: z.record(key, z.string().max(160)),
   error: z.string().max(2_000).optional(),
   relay: relayProvenanceSchema.optional(),
-  /** The conversation working tree this review's workers merge into; absent means the project. */
+  /** A project chat's exploratory workers: captured for reading, never merged into the project. */
+  exploratory: z.literal(true).optional(),
+  /** Written by earlier builds that merged workers into a separate chat working tree. Ignored. */
   integration: z.strictObject({ id: uuid, path: z.string().min(1).max(32_768) }).optional(),
 });
 export type Review = z.infer<typeof reviewSchema> & ProjectRequestIdentity;
@@ -187,7 +189,14 @@ export interface ReviewContent {
 const identity = { project, reviewId: uuid, ...projectRequestFields };
 const reviewActionSchema = z
   .discriminatedUnion("type", [
-    z.strictObject({ type: z.literal("open-run"), project, runId: run, ...projectRequestFields }),
+    z.strictObject({
+      type: z.literal("open-run"),
+      project,
+      runId: run,
+      /** The conversation the review reports to; by default, the chat that dispatched the worker. */
+      chatId: run.optional(),
+      ...projectRequestFields,
+    }),
     z.strictObject({ type: z.literal("reconnect"), ...identity, chatId: run }),
     z.strictObject({
       type: z.literal("comment"),

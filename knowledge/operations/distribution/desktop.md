@@ -15,9 +15,6 @@ code_refs:
   - .github/workflows/desktop.yml
 related:
   - KB-OPS-007
-  - KB-ARCH-008
-  - KB-ARCH-010
-  - KB-ARCH-011
 tags:
   - distribution
   - desktop
@@ -27,7 +24,7 @@ tags:
 
 # Desktop Packages
 
-Code60's desktop app is an Electron shell around the same backend the Docker image runs (`KB-ARCH-008`). Packages are unsigned. Nothing here signs with a real identity, notarizes, or publishes; the packages from an accepted `desktop.yml` run are attached to a GitHub pre-release by hand, as unsigned previews.
+Code60's desktop app is an Electron shell around the same backend the Docker image runs. Packages are unsigned. Nothing here signs with a real identity, notarizes, or publishes; the packages from an accepted `desktop.yml` run are attached to a GitHub pre-release by hand, as unsigned previews.
 
 ## Run the shell from source
 
@@ -74,7 +71,7 @@ macOS packages carry an ad-hoc signature only, so Apple Silicon will run them. G
 
 Because the debugger fuses are off, the test drives the package by process and address, not through a browser automation channel. On Linux it needs a display (`xvfb-run`) and passes `--no-sandbox`, because an unpacked build has no privileged sandbox helper. Windows has no polite signal for a windowed program, so there the test ends the app outright and checks that the backend's Job Object took the backend with it.
 
-`.github/workflows/desktop.yml` runs build and smoke test for all five targets on native runners, on pushes to `main` and nightly. It is not a required check (`KB-ARCH-010`, layer L2). A run started by hand can name one `target`, and can set `journey` to `update` to skip packaging and the install journey and run only the update test; a narrowed run uploads less or nothing, so a release cannot be made from it.
+`.github/workflows/desktop.yml` runs build and smoke test for all five targets on native runners, on pushes to `main` and nightly. It is not a required check (layer L2). A run started by hand can name one `target`, and can set `journey` to `update` to skip packaging and the install journey and run only the update test; a narrowed run uploads less or nothing, so a release cannot be made from it.
 
 ## Updates
 

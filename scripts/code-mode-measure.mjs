@@ -8,7 +8,7 @@ import {
 } from "./code-mode-scenarios.mjs";
 import { cannedTools, orchestratorTurn } from "./plan-gate.mjs";
 
-// Pure parts of the Code Mode measurement (phase 6 of ad-hoc-plans/code-mode-plan.md): requests
+// Pure parts of the Code Mode measurement: requests
 // run two ways, and the comparison. No provider calls, so the routine suite can test them.
 //
 // The `code-mode` arm gives the session Code60's script server, as a session with Code Mode on

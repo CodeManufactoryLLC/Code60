@@ -11,7 +11,7 @@
 - Run `git` with argument arrays, an explicit working directory, and a timeout. Never build shell strings.
 - Touch only worktrees and `code60/<run-id>` branches that the tool created.
 - Never merge, rebase, or prune, except that `commitWorktree`, `mergeBranch` and `abortMerge`
-  serve staged workflows (`KB-ARCH-017`): each acts only in a worktree whose checked-out branch
+  serve staged workflows: each acts only in a worktree whose checked-out branch
   is the named `code60/*` branch, merges only another `code60/*` branch, and runs without
   hooks or signing. Push only on an explicit user command for that push, only a
   `code60/<run-id>` branch that the tool created, and only to the `origin` remote. The one
@@ -37,7 +37,9 @@
 
 - Codebase indexing reads (`codebase.ts`) use non-mutating `git fetch --no-tags --quiet origin main`
   with `GIT_TERMINAL_PROMPT=0` and stream blobs via `git ls-tree` and `git cat-file --batch` without
-  modifying working files, staging indexes or local branches.
+  modifying working files, staging indexes or local branches. `folderState` reads a folder's `HEAD`,
+  its distance from the fetched remote default branch and its uncommitted entry count with
+  `git --no-optional-locks status`, so it never rewrites the user's index.
 - Windows long paths: on Windows every Code60 `git` command runs with `-c core.longpaths=true`
   (`ownGitArgs`), and worktree creation first runs `git config --local core.longpaths true` in the
   repository (`worktreeConfigCommands`) so an agent's own `git` commands in the worktree can check

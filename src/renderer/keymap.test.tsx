@@ -43,8 +43,9 @@ describe("keymap", () => {
   });
 
   it("labels the first shortcut that works here", () => {
-    expect(shortcutLabel(browser, "palette.open")).toBe("⌘K");
-    expect(shortcutLabel(desktop, "palette.open")).toBe("Ctrl+K");
+    expect(shortcutLabel(browser, "palette.open")).toBe("⇧⌘P");
+    expect(shortcutLabel(desktop, "palette.open")).toBe("Ctrl+Shift+P");
+    expect(shortcutLabel(browser, "ask.toggle")).toBe("⌘K");
     expect(shortcutLabel(browser, "page.chat")).toBe("G then C");
     // Mod+N never reaches a browser page, so the browser shows C instead.
     expect(usableBindings(browser, "session.new").map((binding) => binding.keys)).toEqual(["C"]);
@@ -56,10 +57,12 @@ describe("keymap", () => {
   });
 
   it("names shortcuts for assistive technology and tooltips", () => {
-    expect(shortcutAria(browser, "palette.open")).toBe("Meta+K");
+    expect(shortcutAria(browser, "palette.open")).toBe("Shift+Meta+P");
+    expect(shortcutAria(browser, "ask.toggle")).toBe("Meta+K");
     expect(shortcutAria(desktop, "shortcuts.show")).toBe("Control+/ ?");
     expect(shortcutAria(browser, "page.chat")).toBeUndefined();
-    expect(shortcutTitle(browser, "Commands", "palette.open")).toBe("Commands (⌘K)");
+    expect(shortcutTitle(browser, "Commands", "palette.open")).toBe("Commands (⇧⌘P)");
+    expect(shortcutTitle(browser, "Ask", "ask.toggle")).toBe("Ask (⌘K)");
     expect(shortcutTitle(browser, "Poll", "project.poll")).toBe("Poll");
   });
 
@@ -155,10 +158,12 @@ describe("ShortcutListener", () => {
 
   it("runs a command and consumes only the keys it uses", () => {
     const { listener, run } = setup();
-    const palette = event("k", { metaKey: true });
+    const palette = event("p", { metaKey: true, shiftKey: true });
     listener.keydown(palette);
     expect(run).toHaveBeenCalledWith("palette.open", null);
     expect(palette.preventDefault).toHaveBeenCalled();
+    listener.keydown(event("k", { metaKey: true }));
+    expect(run).toHaveBeenCalledWith("ask.toggle", null);
     const other = event("j", { metaKey: true });
     listener.keydown(other);
     expect(other.preventDefault).not.toHaveBeenCalled();

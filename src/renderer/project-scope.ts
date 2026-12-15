@@ -14,7 +14,7 @@ interface ProjectUi {
   configurationMenu: { id: string; bounds: Rectangle } | undefined;
   worktreeMenu: { id: string; bounds: Rectangle; workspace: string } | undefined;
   pollMenu: { id: string; bounds: Rectangle } | undefined;
-  confirmation: { launchId: string; count: number } | undefined;
+  confirmation: { launchId: string } | undefined;
   menu: { id: string; bounds: Rectangle; contextual?: boolean | undefined } | undefined;
   gitSetupProject: string | undefined;
   workerSelection: { workspace: string; id: string } | undefined;

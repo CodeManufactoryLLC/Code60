@@ -10,40 +10,90 @@ import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
+import { MCP_TIMER_TOOL_DEFINITIONS } from "./timer-tools.js";
+import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
 
 /**
- * The tools each kind of orchestrator is offered. Incident tools go to the built-in Relay alone
- * (`SEC-1.3.8`): a Custom Assistant (`assistant`) gets Relay's other tools, and a project chat
- * gets everything except them. Spec tools need a project, so only project chats get them.
+ * Tool kinds that act on one project. A project chat's calls act on its own project; Relay and
+ * Custom Assistants name the project with a `project` argument, the absolute folder of a known
+ * project, the way their codebase search names a `cwd`.
+ */
+const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set(["spec", "workflow", "github", "table"]);
+
+/** Whether a tool acts on one project, so Relay's call of it names the project. */
+export function isProjectTool(name: string): boolean {
+  return MCP_TOOL_DEFINITIONS.some(
+    (tool) => tool.name === name && PROJECT_TOOL_KINDS.has(tool.kind),
+  );
+}
+
+const projectArgument = {
+  type: "string",
+  minLength: 1,
+  maxLength: 32_768,
+  description:
+    "Absolute folder of the known project this call acts on. Use the project the person is looking at when the message names one; otherwise ask which project, or list them with code60_get_context.",
+} as const;
+
+/**
+ * Splits Relay's `project` argument from a project tool's own arguments, which are then checked
+ * exactly as a project chat's are.
+ */
+export function splitProjectArgument(args: unknown): {
+  project: string;
+  args: Record<string, unknown>;
+} {
+  if (args === null || typeof args !== "object" || Array.isArray(args))
+    throw new Error("Arguments must be an object");
+  const { project, ...rest } = args as Record<string, unknown>;
+  if (typeof project !== "string" || !project.trim() || project.length > 32_768)
+    throw new Error(
+      "Name the project's absolute folder in project. code60_get_context lists the known projects.",
+    );
+  return { project, args: rest };
+}
+
+/**
+ * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
+ * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
+ * `SEC-4.5.7`). They differ only in how a call names its target: a project chat's project tools
+ * act on its own project, while Relay and Custom Assistants name a project folder, dispatch
+ * workers to an explicit `cwd`, and keep plans that name each task's target.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
-  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind !== "incident");
+  if (role === "project") return MCP_TOOL_DEFINITIONS;
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
-  const allowed = new Set([
-    ...MCP_KNOWLEDGE_TOOL_DEFINITIONS.map((tool) => tool.name),
-    ...CODEBASE_SEARCH_TOOL_DEFINITIONS.map((tool) => tool.name),
-    "code60_get_context",
-    "code60_dispatch_agent",
-    "code60_list_agents",
-    "code60_read_agent",
-    "code60_send_agent",
-    "code60_finish_agent",
-    "code60_cancel_agent",
-    "code60_stop_agent",
-    "code60_create_plan",
-    "code60_read_plan",
-    "code60_update_plan",
-    "code60_get_activity_context",
-    "code60_report_activity",
-    "code60_browser",
-    ...MCP_MEMORY_TOOL_DEFINITIONS.map((tool) => tool.name),
-    ...(role === "relay" ? MCP_INCIDENT_TOOL_DEFINITIONS.map((tool) => tool.name) : []),
+  // Control of a project chat's own reviews, commands and Git setup stays with project chats;
+  // Relay keeps its own workers, plans and reviews.
+  const projectChatControl = new Set<string>([
+    "code60_create_command",
+    "code60_setup_git",
+    "code60_resume_agent",
+    "code60_read_review",
+    "code60_address_feedback",
   ]);
+  const allowed = new Set(
+    MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter((name) => !projectChatControl.has(name)),
+  );
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
     const codebaseTool = relayCodebase.get(tool.name as McpCodebaseToolDefinition["name"]);
     if (codebaseTool) return codebaseTool;
+    if (PROJECT_TOOL_KINDS.has(tool.kind)) {
+      const schema = tool.inputSchema as {
+        properties: Record<string, unknown>;
+        required?: readonly string[];
+      };
+      return {
+        ...tool,
+        inputSchema: {
+          ...schema,
+          properties: { project: projectArgument, ...schema.properties },
+          required: ["project", ...(schema.required ?? [])],
+        },
+      } as unknown as typeof tool;
+    }
     if (tool.name === "code60_create_plan" || tool.name === "code60_update_plan") {
       const inputSchema = structuredClone(tool.inputSchema);
       const properties =
@@ -74,7 +124,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
       return {
         ...tool,
         description: tool.description.replaceAll(
-          "in the open project",
+          "in this chat's project",
           "across Relay's execution targets",
         ),
       };
@@ -82,7 +132,7 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     return {
       ...tool,
       description:
-        "Dispatch one Relay-owned worker to an explicit absolute cwd. No open project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically, unless exploratory is true. No fallback or permission bypass.",
+        "Dispatch one Relay-owned worker to an explicit absolute cwd. No project or database is required. Direct edits affect that exact directory; bounded folder snapshots cover message Undo, including concurrent manual edits. Unsupported coverage blocks launch. Worktree requires Git with a valid base and integrates automatically, unless exploratory is true. No fallback or permission bypass.",
       inputSchema: {
         ...tool.inputSchema,
         properties: {
@@ -195,6 +245,8 @@ export type McpToolDefinition =
   | (typeof MCP_INCIDENT_TOOL_DEFINITIONS)[number]
   | (typeof MCP_MEMORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_TIMER_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -364,7 +416,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_create_plan",
     "Create a plan",
-    "Save a structured plan (rendered to Markdown in this conversation's plans folder) and open its review tab. Populate title, a concise goal/scope description, ordered tasks (with optional details and verify criteria), and plan-level outOfScope, assumptions, and verification where applicable. Returns the draft with task IDs and revision. Wait for the human Accept action before executing. Reuse requestId only for an identical request; revise or dismiss an unfinished plan before creating another.",
+    "Save a structured plan (rendered to Markdown in this conversation's plans folder) and open its review tab. Populate title, a concise goal/scope description, ordered tasks (with optional details and verify criteria), and plan-level outOfScope, assumptions, and verification where applicable. Returns the draft with task IDs and revision, plus folder when the project folder is behind its remote or has uncommitted files: tell the user what that means for this plan. Wait for the human Accept action before executing. Reuse requestId only for an identical request; revise or dismiss an unfinished plan before creating another.",
     object({ ...planDraftInput, requestId: { type: "string", minLength: 1, maxLength: 128 } }, [
       "requestId",
       "title",
@@ -447,14 +499,14 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_get_context",
     "Get worker context",
-    "Returns the open project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, and how many of the parallel slots this chat's live workers use.",
+    "Returns this chat's project, the scope token required by worker changes, configured providers, the selected orchestration provider as the default worker provider, the turn timeout, Git readiness (gitReadiness) including missing prerequisites, the project folder's state (folder: its branch and commit, how many commits it is behind the remote default branch as last fetched, its uncommitted file count, and a notice when either is not zero), and how many of the parallel slots this chat's live workers use.",
     object({}),
     true,
   ),
   control(
     "code60_setup_git",
     "Set up Git",
-    "Inspects or initializes Git and creates the initial commit for the open project when it is not yet a committed Git repository. Call action 'inspect' first to see existing non-ignored files, configured Git author identity, and default branch. Exercise due diligence before committing: watch for sensitive files (such as .env, private keys, or credentials) or unwanted build artifacts, and ask the user with concise multiple-choice options and a clear recommended default before committing sensitive files or making major setup decisions (such as Git author identity or committing existing files versus starting with an empty initial commit). Call action 'setup' to initialize Git (defaulting to branch 'main' when unset) and create the initial commit.",
+    "Inspects or initializes Git and creates the initial commit for this chat's project when it is not yet a committed Git repository. Call action 'inspect' first to see existing non-ignored files, configured Git author identity, and default branch. Exercise due diligence before committing: watch for sensitive files (such as .env, private keys, or credentials) or unwanted build artifacts, and ask the user with concise multiple-choice options and a clear recommended default before committing sensitive files or making major setup decisions (such as Git author identity or committing existing files versus starting with an empty initial commit). Call action 'setup' to initialize Git (defaulting to branch 'main' when unset) and create the initial commit.",
     object(
       {
         ...scopeInput,
@@ -517,7 +569,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_dispatch_agent",
     "Dispatch a worker",
-    "Starts one worker agent over ACP in the open project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
+    "Starts one worker agent over ACP in this chat's project with a self-contained task prompt. Returns its run ID as soon as it is accepted, not when the task completes; Code60 sends an automatic update when its turn ends, and merges that turn into the project folder unless exploratory is true. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another worker.",
     object(
       {
         ...scopeInput,
@@ -557,13 +609,19 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           type: "string",
           minLength: 1,
           maxLength: 256,
-          description: "Git revision the worktree starts from. Defaults to HEAD.",
+          description:
+            "Git revision the worktree starts from. Defaults to the project folder's current files, uncommitted ones included. A remote ref such as origin/main gives the worker code the folder does not have; pair it with exploratory: true, because a merge back conflicts wherever the folder lacks the files the worker changed.",
         },
         turnTimeout: {
           type: "string",
           minLength: 1,
           maxLength: 64,
           description: "Per-turn timeout such as 30m or 1h30m. Defaults to the configured timeout.",
+        },
+        exploratory: {
+          type: "boolean",
+          description:
+            "true keeps this worker's changes in its own worktree and a review of its own: Code60 never merges them into the project. Use it when the user asks not to change the project, and for attempts you read but do not keep.",
         },
       },
       ["scope", "requestId", "prompt"],
@@ -573,7 +631,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
   control(
     "code60_list_agents",
     "List workers",
-    "Lists the workers this chat dispatched in the open project, newest first, with status, turns, last stop reason, branch, worktree, and the actions currently available.",
+    "Lists the workers this chat dispatched in this chat's project, newest first, with status, turns, last stop reason, branch, worktree, and the actions currently available.",
     object({}),
     true,
   ),
@@ -769,6 +827,8 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_INCIDENT_TOOL_DEFINITIONS,
   ...MCP_MEMORY_TOOL_DEFINITIONS,
   ...MCP_SPEC_TOOL_DEFINITIONS,
+  ...MCP_TIMER_TOOL_DEFINITIONS,
+  ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

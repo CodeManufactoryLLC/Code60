@@ -1,13 +1,16 @@
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   type ApplicationClient,
   type DesktopRun,
   type OrchestrationChat,
+  type Review,
   type ReviewSummary,
   signInRequiredMessage,
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
+import { ChangedFilesStore, changeSources } from "./changed-files.js";
 import type { ChatAttachment } from "./chat-draft.js";
 import { attachmentFields, ChatPage } from "./chat-page.js";
 
@@ -64,6 +67,7 @@ function render(
   runChanges: Partial<RunView> = {},
   chatChanges: Partial<OrchestrationChat> = {},
   selectionPending = false,
+  changes?: ComponentProps<typeof ChatPage>["changes"],
 ) {
   return renderToStaticMarkup(
     <OpenPageContext.Provider value={shell.openPage}>
@@ -107,6 +111,7 @@ function render(
         runs={runs}
         reviews={reviews}
         notice={<p role="status">Project readiness</p>}
+        changes={changes}
       />
     </OpenPageContext.Provider>,
   );
@@ -137,6 +142,48 @@ const responding = {
 } as const;
 
 describe("orchestration chat contract", () => {
+  it("shows the backend queue in the composer, held and failed, and never as sent bubbles", () => {
+    const queued = [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        text: "QUEUED_FAILED_TEXT",
+        command: "review",
+        files: [{ name: "a.md", text: "x" }],
+        queuedAt: 1,
+        state: "failed" as const,
+        error: "Command $review no longer exists",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000002",
+        text: "QUEUED_HELD_TEXT",
+        queuedAt: 2,
+        state: "held" as const,
+      },
+    ];
+    const html = render("running", [], [], [], [], "/db", 1, {}, { queued, queueHeld: true });
+    const composer = html.slice(html.indexOf('class="chat-composer"'));
+    const tray = composer.slice(0, composer.indexOf("<textarea"));
+    expect(tray).toContain('aria-label="Queued messages"');
+    expect(tray).toContain("2 queued messages, held.");
+    expect(tray).toContain(">Resume queue<");
+    expect(tray).toContain(">Clear all<");
+    expect(tray).toContain(">$review<");
+    expect(tray).toContain(">1 attachment<");
+    expect(tray).toContain(">Held<");
+    expect(tray).toMatch(/role="alert">Not sent: Command \$review no longer exists</);
+    expect(tray).toContain('aria-label="Edit queued message 1"');
+    expect(tray).toContain('aria-label="Send queued message 2 now"');
+    expect(tray.indexOf("QUEUED_FAILED_TEXT")).toBeLessThan(tray.indexOf("QUEUED_HELD_TEXT"));
+    // Queued text appears in the tray only, never in the transcript.
+    expect(html.split("QUEUED_HELD_TEXT")).toHaveLength(2);
+    expect(html.split("QUEUED_FAILED_TEXT")).toHaveLength(2);
+    expect(input(html)).toMatchObject({ disabled: false, canSend: true, canStop: true });
+    expect(composer).toContain('aria-label="Queue"');
+    expect(composer).toContain('aria-label="Send now"');
+    const idle = render("idle", [], [], [], [], "/db", 1, {}, { queued: [] });
+    expect(idle).not.toContain("Queued messages");
+    expect(idle).not.toContain('aria-label="Queue"');
+  });
   it("puts Attach files first at the bottom left and disables it without a session", () => {
     const html = render("idle", [], []);
     const controls = html.slice(html.indexOf('aria-label="Session information"'));
@@ -330,7 +377,7 @@ describe("orchestration chat contract", () => {
     expect(html).not.toContain('aria-label="Relay actions"');
     expect(html).toContain(">Retry connection</button>");
     expect(html).toContain("Connection failed");
-    expect(html).toContain("History isn’t being saved");
+    expect(html).toContain("History not saved");
     expect(html).not.toContain("New session");
     expect(rows(html)).toEqual(["notice", "notice", "notice"]);
     expect(html.indexOf("Retry connection")).toBeLessThan(html.indexOf('class="chat-composer"'));
@@ -387,14 +434,9 @@ describe("orchestration chat contract", () => {
       expect(html).toContain(">Connecting...</span>");
       expect(rows(html).at(-1)).toBe("status");
       expect(html).not.toContain("<img");
-      expect(html).not.toContain("Give Code60 a task.");
     }
     const ready = render("idle", [], [], [], [], "/db", 0);
-    expect(ready).toContain("Give Code60 a task.");
     expect(ready).not.toContain('class="chat-status"');
-    expect(render("idle", [], [], [], [], "/db", 0, { modeChanging: true })).toContain(
-      "Give Code60 a task.",
-    );
   });
 
   it("does not flash the empty prompt before a connected chat snapshot arrives", () => {
@@ -408,7 +450,6 @@ describe("orchestration chat contract", () => {
         runs={[]}
       />,
     );
-    expect(html).not.toContain("Give Code60 a task.");
     expect(html).not.toContain("New session");
   });
 
@@ -636,7 +677,7 @@ describe("orchestration chat contract", () => {
     );
     expect(html).toContain("Plan ready for review: Refactor auth");
     expect(html).toContain(">Accept plan</button>");
-    expect(html).toContain("Undo needs recovery before another request can start.");
+    expect(html).toContain("Undo needs recovery");
     expect(html).toContain(">Resume Undo</button>");
     expect(html.indexOf("Resume Undo")).toBeLessThan(html.indexOf('class="chat-composer"'));
   });
@@ -660,9 +701,9 @@ describe("orchestration chat contract", () => {
       ],
     );
     expect(rows(html)).toEqual(["prompt", "steps", "reply", "note", "note", "notice"]);
-    expect(html).toContain('<span class="sr-only">Provider handoff: </span>');
+    expect(html).toContain('<span class="sr-only">Switched provider: </span>');
     expect(html).toContain("Handed off from Claude to Codex.");
-    expect(html).toContain("<summary>Handoff summary</summary>");
+    expect(html).toContain("<summary>Details</summary>");
     expect(html).toContain("Summary of earlier work: Inspect auth");
     expect(html).toContain("<pre>provider warning</pre>");
     expect(html).not.toContain("Internal activity note");
@@ -685,6 +726,142 @@ describe("orchestration chat contract", () => {
     );
     expect(html.match(/class="[^"]*message-undo/g)).toHaveLength(1);
     expect(html.indexOf("message-undo")).toBeGreaterThan(html.indexOf(">Second</pre>"));
+  });
+
+  it("offers no Apply to project, Undo apply, Recover or resolve actions in the chat", () => {
+    const chatChanges = vi.fn();
+    const html = renderToStaticMarkup(
+      <ChatPage
+        api={{ chatChanges } as unknown as ApplicationClient}
+        chat={
+          {
+            run: run("orchestrator", "idle"),
+            integration: { project: "/project", revision: 1 },
+            workers: [],
+          } as unknown as OrchestrationChat
+        }
+        events={[]}
+        database="/db"
+        active
+        runs={[]}
+      />,
+    );
+    for (const text of ["Apply to project", "Undo apply", ">Recover<", "Ask orchestrator"])
+      expect(html).not.toContain(text);
+    expect(html).not.toMatch(/working tree|project folder/);
+    expect(chatChanges).not.toHaveBeenCalled();
+  });
+
+  describe("changes tag", () => {
+    const reviewId = "00000000-0000-4000-8000-000000000010";
+    const revisionId = "00000000-0000-4000-8000-000000000020";
+    const change = (path: string, counts?: [number, number]) => ({
+      key: `w:${path}`,
+      runId: "w",
+      path,
+      oldPath: path,
+      status: "modified" as const,
+      fingerprint: "f",
+      ...(counts
+        ? { additions: counts[0], deletions: counts[1] }
+        : { lineCountsUnavailable: true }),
+    });
+    const review = {
+      version: 1,
+      format: 1,
+      id: reviewId,
+      project: "/project",
+      title: "Task",
+      originChatId: "orchestrator",
+      chatId: "orchestrator",
+      turn: 1,
+      workers: [{ runId: "w", label: "Claude" }],
+      revisions: [
+        {
+          id: revisionId,
+          at: "2026-12-01T00:00:00Z",
+          files: [change("a.ts", [100, 30]), change("b.ts", [20, 4]), change("c.png")],
+          errors: [],
+        },
+      ],
+      comments: [],
+      submissions: [],
+      reviewed: {},
+    } as Review;
+    const summaries: ReviewSummary[] = [
+      {
+        id: reviewId,
+        version: 1,
+        project: "/project",
+        title: "Task",
+        chatId: "orchestrator",
+        originChatId: "orchestrator",
+        turn: 1,
+        workers: review.workers,
+        submissions: [],
+        revisions: [{ id: revisionId, at: "2026-12-01T00:00:00Z", fileCount: 3 }],
+      },
+    ];
+    async function loaded() {
+      const store = new ChangedFilesStore({ readReview: async () => review });
+      store.sync("/project", changeSources(summaries));
+      await vi.waitFor(() =>
+        expect([...store.snapshot().entries.values()].every((entry) => "review" in entry)).toBe(
+          true,
+        ),
+      );
+      return store;
+    }
+
+    it("sits directly above the composer with the conversation's Changes tab totals", async () => {
+      const store = await loaded();
+      const onOpen = vi.fn();
+      const html = render("idle", [], [], [], summaries, "/db", 1, {}, {}, false, {
+        store,
+        reviews: summaries,
+        project: "/project",
+        onOpen,
+      });
+      expect(html).toContain(
+        'aria-label="View changes: 3 files, 120 lines added, 34 lines removed, line counts unavailable for 1 file"',
+      );
+      expect(html).toContain(">+120</span>");
+      expect(html).toContain(">−34</span>");
+      expect(html.indexOf('class="chat-transcript"')).toBeLessThan(
+        html.indexOf('class="chat-changes-tag"'),
+      );
+      expect(html).toMatch(
+        /class="chat-changes-tag"><button[\s\S]*?<\/button><\/div><section[^>]*class="chat-composer"/,
+      );
+    });
+
+    it("is hidden with no changed files and in Relay", async () => {
+      const store = await loaded();
+      const changes = { store, reviews: summaries, project: "/project", onOpen: () => {} };
+      const empty = new ChangedFilesStore({ readReview: async () => review });
+      expect(
+        render("idle", [], [], [], [], "/db", 1, {}, {}, false, {
+          ...changes,
+          store: empty,
+          reviews: [],
+        }),
+      ).not.toContain("chat-changes-tag");
+      expect(
+        render(
+          "idle",
+          [],
+          [],
+          [],
+          summaries,
+          null,
+          1,
+          {},
+          { kind: "relay", conversationId: "relay" },
+          false,
+          changes,
+        ),
+      ).not.toContain("chat-changes-tag");
+    });
   });
 });
 

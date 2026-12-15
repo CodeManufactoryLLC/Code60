@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { containedPath, hostPlatform } from "../../platform/index.js";
 
 /**
- * K6: the per-checkout writer lock (KB-ARCH-013 section 2.2). One holder at a time writes to a
+ * K6: the per-checkout writer lock. One holder at a time writes to a
  * checkout. A lock on a directory also covers checkouts nested inside it and the ones that
  * contain it. It serializes writers in this process; other processes are kept out by the
  * callers' filesystem locks.

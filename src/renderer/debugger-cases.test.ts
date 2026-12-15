@@ -13,7 +13,7 @@ import {
 } from "./debugger-cases.js";
 
 const NOW = new Date("2026-12-03T11:00:00.000Z");
-const allOn = { runs: true, sidecars: true, disk: true, worktrees: true };
+const allOn = { runs: true, sidecars: true, disk: true, worktrees: true, retries: true };
 const settings: Pick<DebugSnapshot, "autonomy" | "repairing" | "relayEscalation"> = {
   autonomy: allOn,
   repairing: [],
@@ -252,7 +252,7 @@ describe("Debugger case rows", () => {
       "Sign in to Claude again from Providers.",
     );
     expect(debugCaseRow({ ...relayHealth, owner: undefined }, settings, NOW).handled.text).toBe(
-      "Not yet, Code60 places it on its next pass",
+      "Queued",
     );
     const resolved = (resolution: DebugCase["resolution"]) =>
       debugCaseRow({ ...fixedByMaintenance, resolution }, settings, NOW).handled;
@@ -279,7 +279,7 @@ describe("Debugger case rows", () => {
     };
     expect(debugCaseRow(second, settings, NOW).scheduled.text).toBe("Repair attempt 2 of 3");
     expect(debugCaseRow(workflowFailed, settings, NOW).scheduled).toEqual({
-      text: "Relay's time ends, then Relay is asked again",
+      text: "Waiting for Relay",
       at: "2026-12-03T11:05:00.000Z",
       due: "in 5 min",
     });
@@ -287,9 +287,7 @@ describe("Debugger case rows", () => {
       ...workflowFailed,
       relay: { briefs: 2, briefedAt: "2026-12-03T10:45:00.000Z" },
     };
-    expect(debugCaseRow(lastBrief, settings, NOW).scheduled.text).toBe(
-      "Relay's time ends, then it comes to you",
-    );
+    expect(debugCaseRow(lastBrief, settings, NOW).scheduled.text).toBe("Waiting for Relay");
     const queued: DebugCase = {
       ...workflowFailed,
       next: { action: "brief_relay", by: "2026-12-03T10:30:00.000Z" },

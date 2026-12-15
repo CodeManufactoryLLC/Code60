@@ -147,9 +147,7 @@ export function AutomationsPage({
       } while (dirty.current && owner === generation.current);
     } catch {
       if (owner === generation.current) {
-        setError(
-          "Existing schedules and evidence are kept. Check the Scheduling Service on the Services page, then retry.",
-        );
+        setError("Scheduler unavailable.");
       }
     } finally {
       flight.current = false;
@@ -403,7 +401,6 @@ export function AutomationsPage({
                   {!automations.length && !error && !loading && (
                     <section className="carbon-job-empty">
                       <h2>No scheduled jobs.</h2>
-                      <p>Create a scheduled job to run a saved prompt or workflow on a schedule.</p>
                     </section>
                   )}
                 </TableContainer>
@@ -475,7 +472,7 @@ export function AutomationsPage({
       {visible && evidence && (
         <AutomationModal
           returnFocus={changesTrigger.current}
-          title="Read-only execution evidence"
+          title="Changes"
           onClose={() => setEvidence("")}
         >
           <pre className="carbon-job-evidence">{evidence}</pre>

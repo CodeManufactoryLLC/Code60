@@ -33,7 +33,7 @@ export function GitReadinessNotice({
       className="git-readiness"
       text={
         <>
-          <p className="git-readiness-title">Set up Git to enable workers and change review</p>
+          <p className="git-readiness-title">Git is not set up</p>
           <p className="git-readiness-detail">
             {state.status === "missing" ? (
               <>
@@ -264,13 +264,12 @@ export function GitSetupDialog({
       onClose={onClose}
     >
       <div className="git-setup-body">
-        <p>Select files for the initial commit.</p>
         {error && <ErrorNotice message={error} />}
         {busy && (
           <p role="status">{session ? "Creating initial commit…" : "Checking project files…"}</p>
         )}
         {ready ? (
-          <p>Git is ready. Return to Chat to continue.</p>
+          <p>Git is ready.</p>
         ) : (
           <>
             {!busy && (
@@ -336,9 +335,7 @@ export function GitSetupDialog({
                                         }
                                       />
                                       {sensitive && (
-                                        <span className="git-setup-sensitive">
-                                          Possible secret file: unchecked by default
-                                        </span>
+                                        <span className="git-setup-sensitive">Possible secret</span>
                                       )}
                                     </div>
                                     <AppButton
@@ -368,16 +365,11 @@ export function GitSetupDialog({
                             </section>
                           )}
                         </div>
-                        {selected.length === 0 && (
-                          <p className="git-setup-hint">
-                            Select at least one file to create the initial commit.
-                          </p>
-                        )}
                       </>
                     );
                   })()
                 ) : (
-                  <p>No files found yet. Code60 will create an empty initial commit.</p>
+                  <p>No files. An empty commit will be created.</p>
                 )}
                 {session.excluded.length > 0 && (
                   <details>

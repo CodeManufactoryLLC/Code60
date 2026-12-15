@@ -2,16 +2,21 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import {
   type ApplicationClient,
   asSentence,
+  type ChatDelivery,
   type Command,
   type DesktopRun,
   isSignInRequired,
   type OrchestrationChat,
+  type QueuedMessage,
   type ReviewSummary,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
+import { AskPageBar, sentPage } from "./ask-page-bar.js";
+import type { AskPage } from "./ask-store.js";
 import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
-import { useChatChanges } from "./chat-changes.js";
+import type { ChangedFilesStore } from "./changed-files.js";
+import { ChangesTag } from "./changes-tag.js";
 import { ChatComposer } from "./chat-composer.js";
 import {
   attachmentKey,
@@ -31,6 +36,7 @@ import {
   liveStatus,
 } from "./chat-presentation.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
+import { ChatTimerList } from "./chat-timer-list.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
 import { CommandMessage, invokedCommand } from "./command-composer.js";
@@ -39,9 +45,11 @@ import { errorMessage } from "./error-message.js";
 import { useOpenPage } from "./open-page.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 import { usePendingPrompt } from "./pending-prompt.js";
+import { QueuedMessages } from "./queued-messages.js";
 import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
+import { showOpened, useShowChat } from "./shown-view.js";
 import { transcript } from "./transcript.js";
 
 /** Splits draft attachments into the send request's saved references and attached file text. */
@@ -90,6 +98,8 @@ export function ChatPage({
   request,
   selectionPending = false,
   compact = false,
+  changes,
+  page,
   continueTemplate,
 }: {
   api: ApplicationClient;
@@ -110,10 +120,23 @@ export function ChatPage({
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
   request?: OpenChat | undefined;
+  /** In the Ask drawer: the page the person is looking at, sent with each Relay message. */
+  page?: AskPage | undefined;
+  /** The project chat's Changes tab store; its totals show above the composer. */
+  /** The shown conversation's changes tag: its own reviews, read through the Changes tab's store. */
+  changes?:
+    | {
+        store: ChangedFilesStore;
+        reviews: readonly ReviewSummary[];
+        project: string;
+        onOpen(): void;
+      }
+    | undefined;
   /** The effective `task.continue-after-limit` template; the built-in text when absent. */
   continueTemplate?: string | undefined;
 }) {
   const openPage = useOpenPage();
+  const showChat = useShowChat();
   const id = useId();
   const run = chat?.run;
   const relay = chat?.kind === "relay";
@@ -135,6 +158,9 @@ export function ChatPage({
   const [planAccepting, setPlanAccepting] = useState(false);
   const [follow, setFollow] = useState(0);
   const [fileNotices, setFileNotices] = useState<readonly string[]>([]);
+  // The page the person removed from this chat's messages, until they open another page.
+  const [removedPage, setRemovedPage] = useState<string>();
+  const shownPage = relay ? sentPage(page, removedPage) : undefined;
   const lastFocusedKey = useRef("");
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const shown = active && !hidden;
@@ -148,7 +174,6 @@ export function ChatPage({
     active: shown,
     onPreview: onRevisionPreview,
   });
-  const changes = useChatChanges(api, relay ? undefined : chat, shown);
   const working = (run?.status === "running" || run?.status === "waiting") && run.turns > 0;
   const connecting = run?.status === "queued" || (run?.status === "running" && run.turns === 0);
   const ready =
@@ -161,9 +186,10 @@ export function ChatPage({
     !run.stopping &&
     !run.modeChanging;
   const ended = run && !["queued", "running", "waiting", "idle"].includes(run.status);
-  const initialized = Boolean(
-    available && run && (run.turns > 0 || run.status === "idle" || chat?.restored || ended),
-  );
+  // A turn is running: a new message waits in the backend queue or interrupts the turn.
+  const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
+  const queued = chat?.queued ?? [];
+  const timers = chat?.timers ?? [];
   const target = request?.id === run?.id ? request : undefined;
   const blocks = useMemo(() => transcript(events), [events]);
   const blockCount = blocks.length;
@@ -206,7 +232,7 @@ export function ChatPage({
           {
             id: "history",
             tone: "warning" as const,
-            text: "History isn’t being saved. Recent messages may be unavailable after restart.",
+            text: "History not saved",
           },
         ]
       : []),
@@ -215,11 +241,10 @@ export function ChatPage({
           {
             id: "undo",
             tone: "error" as const,
-            text: "Undo needs recovery before another request can start.",
+            text: "Undo needs recovery",
           },
         ]
       : []),
-    ...changes.notices,
     ...(limited ? [{ id: "limit", tone: "info" as const, text: limitNoticeText(limited) }] : []),
     ...(draftPlan && run
       ? [
@@ -313,9 +338,9 @@ export function ChatPage({
     }
     setFileNotices(notices);
   }
-  async function send(submitted: string) {
+  async function send(submitted: string, delivery?: ChatDelivery) {
     if (busy || !run || (!submitted.trim() && !draftState.attachments.length)) return false;
-    if (!ready) {
+    if (!ready && !turnRunning) {
       if (connecting && !chat?.restored) setQueuedSend(submitted);
       return false;
     }
@@ -323,16 +348,22 @@ export function ChatPage({
     const sent = draftState.sent();
     const text = sent.text.trim() === submitted ? sent.text : submitted;
     const command = relay ? undefined : invokedCommand(commands, text);
-    echo.begin(text);
-    setFollow((count) => count + 1);
+    // A queued message is not a prompt yet: it shows in the queue tray, never as a sent bubble.
+    const queueing = turnRunning && delivery !== "interrupt";
+    if (!queueing) {
+      echo.begin(text);
+      setFollow((count) => count + 1);
+    }
     const accepted = await action({
       type: "send",
       id: run.id,
       text,
       ...attachmentFields(sent.attachments),
+      ...(shownPage ? { page: shownPage.page } : {}),
       ...(command ? { command: command.name } : {}),
+      ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
-    echo.settle(accepted);
+    if (!queueing) echo.settle(accepted);
     if (accepted) {
       draftState.clear(sent);
       setFileNotices([]);
@@ -388,10 +419,21 @@ export function ChatPage({
         replacesDraft: !!sent.text || sent.attachments.length > 0,
       },
       (result) => {
+        if (result.type !== "rewound") return;
         if (!draftState.restore(sent, result.text, result.references, result.files))
           setError("Undo finished, but a newer draft was preserved.");
       },
     );
+  }
+  function editQueued(item: QueuedMessage) {
+    if (!run) return;
+    const sent = draftState.sent();
+    void action({ type: "edit-queued", id: run.id, itemId: item.id }, (result) => {
+      if (result.type !== "queue-edited") return;
+      const { text, references, files } = result.item;
+      if (!draftState.restore(sent, text, references, files))
+        setError(`A newer draft was kept. The queued message you took out was: ${text}`);
+    });
   }
   const switchTargetId = run?.id ?? (relay ? chat?.conversationId : undefined);
   const providerEditable =
@@ -412,7 +454,6 @@ export function ChatPage({
       connecting={!!connecting}
       editable={ready && !busy}
       changing={!!run?.modeChanging || pending === "set-mode"}
-      sessionRole="orchestrator"
       providers={providers}
       providerEditable={providerEditable}
       switchingProvider={pending === "switch-provider"}
@@ -431,11 +472,48 @@ export function ChatPage({
       }}
     />
   );
-  const unknownCommand = !relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft);
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
-    queuedSend || draftState.attachments.length > 0 || fileNotices.length > 0 || unknownCommand ? (
+    (relay && page) ||
+    queued.length ||
+    timers.length ||
+    queuedSend ||
+    draftState.attachments.length > 0 ||
+    fileNotices.length > 0 ? (
       <>
+        {relay && page && (
+          <AskPageBar
+            page={page}
+            included={!!shownPage}
+            disabled={busy}
+            onRemove={() => setRemovedPage(JSON.stringify(page.page))}
+            onInclude={() => setRemovedPage(undefined)}
+          />
+        )}
+        {run && (
+          <QueuedMessages
+            items={queued}
+            held={!!chat?.queueHeld}
+            disabled={busy || !available}
+            draftDirty={!!draft.trim() || draftState.attachments.length > 0}
+            onEdit={editQueued}
+            onRemove={(item) => void action({ type: "remove-queued", id: run.id, itemId: item.id })}
+            onSendNow={(item) =>
+              void action({ type: "send-queued-now", id: run.id, itemId: item.id })
+            }
+            onClear={() => void action({ type: "clear-queue", id: run.id })}
+            onResume={() => void action({ type: "resume-queue", id: run.id })}
+          />
+        )}
+        {run && (
+          <ChatTimerList
+            timers={timers}
+            disabled={busy || !available}
+            onCancel={(timer) =>
+              void action({ type: "cancel-timer", id: run.id, timerId: timer.timerId })
+            }
+          />
+        )}
         {queuedSend && (
           <p className="composer-connecting-status" role="status">
             Your message will send once connected.{" "}
@@ -477,16 +555,11 @@ export function ChatPage({
           <Button
             type="button"
             className="chat-attachments-send"
-            disabled={!available || !run || busy || !ready}
-            onClick={() => void send("")}
+            disabled={!available || !run || busy || (!ready && !turnRunning)}
+            onClick={() => void send("", turnRunning ? "queue" : undefined)}
           >
-            Send attachments
+            {turnRunning ? "Queue attachments" : "Send attachments"}
           </Button>
-        )}
-        {unknownCommand && (
-          <p className="command-plain-text muted" role="status">
-            No matching command. This message will be sent as plain text.
-          </p>
         )}
       </>
     ) : undefined;
@@ -513,13 +586,6 @@ export function ChatPage({
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}
           onReachTop={reachTop}
-          empty={
-            initialized && !live ? (
-              <div className="chat-empty">
-                <h2>Give Code60 a task.</h2>
-              </div>
-            ) : undefined
-          }
           openLink={api.openWebLink}
           onCopied={onCopied}
           target={
@@ -599,10 +665,14 @@ export function ChatPage({
                     className="small"
                     disabled={busy}
                     onClick={() =>
-                      void action({
-                        type: "restart",
-                        ...chatTarget(run?.id ?? chat?.conversationId, chat),
-                      })
+                      void action(
+                        {
+                          type: "restart",
+                          ...chatTarget(run?.id ?? chat?.conversationId, chat),
+                        },
+                        // The restarted chat has a new run; keep showing it.
+                        showOpened(showChat),
+                      )
                     }
                   >
                     Retry connection
@@ -617,46 +687,6 @@ export function ChatPage({
                 onClick={() => void undoRequest()}
               >
                 Resume Undo
-              </Button>
-            ) : item.id === "changes-pending" || item.id === "changes-conflict" ? (
-              <>
-                {item.id === "changes-conflict" && (
-                  <Button
-                    type="button"
-                    className="small"
-                    disabled={changes.state.busy || busy || !ready}
-                    onClick={() => void changes.run("resolve")}
-                  >
-                    Ask orchestrator to resolve
-                  </Button>
-                )}
-                <Button
-                  variant={item.id === "changes-pending" ? "primary" : "neutral"}
-                  type="button"
-                  className="small"
-                  disabled={changes.state.busy}
-                  onClick={() => void changes.run("apply")}
-                >
-                  Apply to project
-                </Button>
-              </>
-            ) : item.id === "changes-applied" ? (
-              <Button
-                type="button"
-                className="small"
-                disabled={changes.state.busy}
-                onClick={() => void changes.run("undo")}
-              >
-                Undo apply
-              </Button>
-            ) : item.id === "changes-recover" ? (
-              <Button
-                type="button"
-                className="small"
-                disabled={changes.state.busy}
-                onClick={() => void changes.run("recover")}
-              >
-                Recover
               </Button>
             ) : item.id === "limit" ? (
               <Button
@@ -692,14 +722,29 @@ export function ChatPage({
           }
           follow={follow}
         />
+        {changes && !relay && (
+          <ChangesTag
+            store={changes.store}
+            reviews={changes.reviews}
+            project={changes.project}
+            active={shown}
+            onOpen={changes.onOpen}
+          />
+        )}
         <ChatComposer
           key={session}
           active={shown}
           present={!hidden}
-          label="Message to orchestrator"
+          label="Message"
           draft={draft}
           focus={composerFocus || undefined}
-          canSend={!!available && !!run && !busy && (!!ready || (!!connecting && !chat?.restored))}
+          canSend={
+            !!available &&
+            !!run &&
+            !busy &&
+            (!!ready || turnRunning || (!!connecting && !chat?.restored))
+          }
+          busy={turnRunning}
           disabled={!available || !run || pending === "undo-request"}
           commands={relay ? undefined : commands}
           onEdit={draftState.edit}

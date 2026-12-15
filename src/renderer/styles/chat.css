@@ -102,8 +102,7 @@
   overflow-wrap: anywhere;
 }
 
-.command-picker p,
-.command-plain-text {
+.command-picker p {
   margin: 4px 12px;
 }
 
@@ -410,16 +409,6 @@
   margin: 0;
 }
 
-@keyframes message-copy-depress {
-  0%,
-  100% {
-    transform: none;
-  }
-  35% {
-    transform: translateY(1px) scale(0.9);
-  }
-}
-
 /* Workers use the normal conversation workspace, never a floating surface. */
 .worker-chat-heading {
   justify-content: flex-start;
@@ -684,15 +673,6 @@
   place-items: center;
   width: 16px;
   height: 16px;
-  transition: transform 60ms ease-out;
-}
-
-.message-copy-glyph[data-clicked] {
-  animation: message-copy-depress 150ms ease;
-}
-
-.message-copy button:active .message-copy-glyph {
-  transform: translateY(1px) scale(0.9);
 }
 
 .message-copy button {
@@ -742,4 +722,23 @@
   padding: 0;
   margin: 0;
   gap: 0;
+}
+
+.ask-page,
+.ask-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ask-page {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.ask-page .chat-attachments {
+  margin: 0;
 }

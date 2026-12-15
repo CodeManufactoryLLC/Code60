@@ -28,7 +28,7 @@ it("names the kind and title of an ordinary request", () => {
 
 it("shows a script in full and says the answer covers its tool calls", () => {
   expect(approvalText(script)).toEqual({
-    heading: "Approval needed / script and every tool call it makes",
+    heading: "Approval needed / script",
     body: script.script,
   });
   const html = renderToStaticMarkup(
@@ -36,7 +36,7 @@ it("shows a script in full and says the answer covers its tool calls", () => {
   );
   expect(html).toContain("Approval needed / execute");
   expect(html).toContain("<pre>npm test -- --run</pre>");
-  expect(html).toContain("Approval needed / script and every tool call it makes");
+  expect(html).toContain("Approval needed / script");
   // The script is text: markup in it is shown, never rendered, and its lines are kept.
   expect(html).toContain("&lt;b&gt;refunds&lt;/b&gt;");
   expect(html).toContain("\nreturn page;</pre>");

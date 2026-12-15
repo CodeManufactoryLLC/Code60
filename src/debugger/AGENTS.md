@@ -1,6 +1,6 @@
 # Debugger
 
-`src/debugger` owns the pure logic of the Debugger: debug cases built from observations (`debugger.ts`) and the escalation ladder that decides who owns each open case, what happens next and by when (`supervisor.ts`). It moved out of `src/core` in Phase 8 of the execution kernel (`KB-ARCH-013`). Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
+`src/debugger` owns the pure logic of the Debugger: debug cases built from observations (`debugger.ts`) and the escalation ladder that decides who owns each open case, what happens next and by when (`supervisor.ts`). It moved out of `src/core` in Phase 8 of the execution kernel. Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - Import only `contracts`. `core` never imports this module.
 - Stay pure: no clock reads, filesystem, processes or agents. The application's Debugger and Supervisor services perform the steps and feed the results back in.

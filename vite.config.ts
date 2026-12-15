@@ -1,13 +1,21 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const styleNonce = randomBytes(24).toString("base64");
+// The page compares this with its backend's version when it connects (src/renderer/page-version.ts).
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as {
+  version: string;
+};
 
 export default defineConfig(({ command }) => ({
   // The dev fixture shares node_modules with the checkout. Each source tree needs its own optimized modules.
   cacheDir: fileURLToPath(new URL("./test-results/dev/vite-cache", import.meta.url)),
+  define: { __CODE60_VERSION__: JSON.stringify(version) },
   html: { cspNonce: styleNonce },
   plugins: [
     react(),

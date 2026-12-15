@@ -232,7 +232,7 @@ describe("live status", () => {
     expect(liveStatus({ run: run("waiting") })?.label).toBe("Waiting for approval");
   });
 
-  it("describes attribution, purpose, other operations and delegated work", () => {
+  it("describes delegated work only", () => {
     const status = liveStatus({
       run: run("running"),
       delegated: "2 subagents: working",
@@ -242,9 +242,7 @@ describe("live status", () => {
         declaration: { activityType: "testing", label: "Checking", expiresAt: 1 },
       }),
     });
-    expect(status?.detail).toBe(
-      "Agent-reported activity: Testing, Agent-reported purpose: Checking, 1 other operation, 2 subagents: working",
-    );
+    expect(status?.detail).toBe("2 subagents: working");
     expect(
       liveStatus({
         run: run("idle"),
@@ -253,12 +251,12 @@ describe("live status", () => {
     ).toMatchObject({
       label: "Monitoring subagents",
       active: true,
-      detail: "Host activity: Monitoring subagents",
+      detail: "",
     });
     expect(
       liveStatus({ run: run("running"), activity: snapshot("reading", { otherOperations: 2 }) })
         ?.detail,
-    ).toBe("Observed activity: Reading, 2 other operations");
+    ).toBe("");
   });
 
   it("falls back to the newest event when no activity snapshot exists", () => {

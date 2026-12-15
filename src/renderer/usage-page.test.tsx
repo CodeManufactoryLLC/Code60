@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { UsagePage } from "./usage-page.js";
+import { confidenceLabel, UsagePage } from "./usage-page.js";
 
 describe("UsagePage", () => {
-  it("renders Carbon usage overview, filters, export controls, tabs, and methodology", () => {
+  it("renders Carbon usage overview, filters, export controls and tabs", () => {
     const markup = renderToStaticMarkup(
       <UsagePage
         api={{
@@ -60,7 +60,7 @@ describe("UsagePage", () => {
     expect(markup).not.toContain("Burn rate by provider and model");
     expect(markup).not.toContain(">Summary<");
     expect(markup).toContain("Time window");
-    expect(markup).toContain("Confidence tier");
+    expect(markup).toContain("Confidence");
     expect(markup).toContain("By Provider");
     expect(markup).toContain("By Model");
     expect(markup).toContain("By Surface");
@@ -75,6 +75,18 @@ describe("UsagePage", () => {
     expect(markup).not.toContain("Export Markdown");
     expect(markup).not.toContain("Export JSON");
     expect(markup).not.toContain("Export CSV");
-    expect(markup).toContain("How Code60 estimates tokens");
+    expect(markup).not.toContain("How Code60 estimates tokens");
+  });
+});
+
+describe("confidenceLabel", () => {
+  it("names each measurement confidence in plain words", () => {
+    expect(["all", "exact", "derived", "lower_bound", null].map(confidenceLabel)).toEqual([
+      "All",
+      "Reported",
+      "Estimated",
+      "Minimum",
+      "",
+    ]);
   });
 });

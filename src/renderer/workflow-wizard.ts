@@ -175,17 +175,6 @@ export function workflowRoleSummary(
   ];
 }
 
-/** A suggestion to let a second provider check the work, when one is ready and none is chosen. */
-export function workflowVerifierHint(
-  subject: RoleSubject,
-  providers: readonly WorkflowProviderOption[],
-): string | null {
-  const plan = workflowRolePlan(isStagedWorkflow(subject.tasks), subject.provider, subject);
-  if (plan.agents?.verifier || providers.filter((provider) => provider.ready).length < 2)
-    return null;
-  return "The same provider writes and checks the work. You can choose a different verifier in Advanced settings.";
-}
-
 /** Move focus for a newly shown page: the Describe prompt when it is available, else the wizard itself. */
 export function focusWorkflowWizardPage(
   root: (Pick<ParentNode, "querySelector"> & { focus(): void }) | null,
@@ -221,6 +210,8 @@ export interface WorkflowWizardHost {
   setRepository(repository: WorkflowRepository): void;
   setAdvanced(open: boolean): void;
   onCreated(record: WorkflowRecord): void;
+  /** The saved draft the wizard was opened from; the backend deletes it once the Workflow exists. */
+  draftId?: string | undefined;
   /** Present when the wizard runs a template: fill it into the draft, then show the tasks. */
   fillTemplate?(replace: boolean): void;
 }
@@ -281,6 +272,7 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
           formId,
           revision: host.revision.current,
           approvalId: approval.approvalId,
+          ...(host.draftId ? { draftId: host.draftId } : {}),
         })) as WorkflowRecord;
         if (host.alive.current) host.onCreated(record);
       }),
@@ -313,6 +305,10 @@ export function workflowWizardActions(host: WorkflowWizardHost) {
       host.change({ ...draft, workflowTimeoutMinutes: Number(event.target.value) }),
     setAutoApprove: (event: CheckEvent) =>
       host.change({ ...draft, autoApprove: event.target.checked }),
+    setAskAtLimits: (event: CheckEvent) => {
+      const { askAtLimits: _was, ...rest } = draft;
+      host.change(event.target.checked ? { ...rest, askAtLimits: true } : rest);
+    },
     setVerifier: (event: ValueEvent) =>
       host.change(withWorkflowRole(draft, "verifier", event.target.value)),
     setCoordinator: (event: ValueEvent) =>

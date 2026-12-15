@@ -59,7 +59,7 @@ export interface TimelineInput {
 
 /** Steps are collapsed into their turn's summary; everything else is read in place. */
 function isStep(block: Block): boolean {
-  if (block.type === "note") return block.kind !== "handoff";
+  if (block.type === "note") return block.kind !== "handoff" && block.kind !== "workflow";
   return (
     block.automatic === true ||
     ["thought", "toolCall", "scriptCall", "permission"].includes(block.type)

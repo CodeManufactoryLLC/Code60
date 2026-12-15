@@ -162,7 +162,11 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     type: z.literal("note"),
     text: z.string(),
     detail: z.string().optional(),
-    kind: z.literal("handoff").optional(),
+    /** `handoff`: a provider handoff; `workflow`: a Workflow a chat tool acted on. */
+    kind: z.enum(["handoff", "workflow"]).optional(),
+    /** For a `workflow` note: the Workflow or draft to open on the Workflows page. */
+    workflowId: z.uuid().optional(),
+    draftId: z.uuid().optional(),
   }),
   z.object({
     type: z.literal("turnEnd"),

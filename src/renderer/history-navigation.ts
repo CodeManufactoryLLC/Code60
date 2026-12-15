@@ -1,7 +1,7 @@
-import type { DesktopRun, OrchestrationChatAction, Snapshot } from "../bridge/index.js";
-import { conversationId } from "./chats.js";
+import type { DesktopRun } from "../bridge/index.js";
+import { type ChatRequest, conversationId } from "./chats.js";
 import { errorMessage } from "./error-message.js";
-import { pageAvailable } from "./navigation.js";
+import { openedPage, pageAvailable } from "./navigation.js";
 import type { NavigationActions, NavigationIntent } from "./navigation-actions.js";
 import {
   type Current,
@@ -12,12 +12,13 @@ import {
   useNavigationHistory,
 } from "./navigation-history.js";
 import type { NavigationTarget } from "./navigation-tree.js";
-import type { PageTabs, SettingsSectionId } from "./tabs.js";
+import type { ShownSnapshot } from "./shown-view.js";
+import { type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
 
-export type ChatNavigation = (request: OrchestrationChatAction) => [Settle, Current] | undefined;
+export type ChatNavigation = (request: ChatRequest) => [Settle, Current] | undefined;
 
 interface HistoryDependencies {
-  snapshot: Snapshot | undefined;
+  snapshot: ShownSnapshot | undefined;
   tabs: PageTabs;
   settingsSection: SettingsSectionId | null;
   workerId: string | undefined;
@@ -33,7 +34,7 @@ const currentDestination = ({
   workerId,
 }: HistoryDependencies): Destination =>
   destination(
-    tabs.active,
+    shownPage(tabs),
     settingsSection,
     workerId ?? (snapshot && conversationId(snapshot.chat)),
   );
@@ -91,12 +92,12 @@ export function historyNavigation(recorder: NavigationRecorder, dependencies: Hi
         case "settings":
           return entry.page === "settings" && entry.section === target.id;
         case "page":
-          return entry.page === target.id;
+          return entry.page === openedPage(target.id, database);
       }
     }, passing());
   };
   const expectChat: ChatNavigation = (request) =>
-    request.type === "select"
+    request.type === "show"
       ? expectTarget({ kind: "conversation", id: request.id })
       : request.type === "new"
         ? expectTarget({ kind: "new-conversation" })

@@ -8,7 +8,7 @@ import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /**
- * Windows adapter for the host platform port (KB-ARCH-009).
+ * Windows adapter for the host platform port.
  *
  * It uses tools that ship with Windows and the Code60 host helper (`native/windows`), always
  * with argument arrays and never through a shell string. Ownership and owner-only checks ask the

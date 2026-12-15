@@ -1,17 +1,25 @@
 import { z } from "zod";
-import { parseValue, SPEC_STEPS, specListSchema, specSchema } from "../../contracts/index.js";
+import {
+  allSpecsSchema,
+  parseValue,
+  SPEC_STEPS,
+  specListSchema,
+  specSchema,
+  specTaskSchema,
+} from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 export {
+  ALL_SPECS_LIMIT,
+  type AllSpecs,
   canApproveSpecStep,
   canWriteSpecStep,
   currentSpecStep,
   isSpecTool,
   outdatedSpecSteps,
+  type ProjectSpecSummary,
   parseSpecToolArgs,
-  renderSpecAssistant,
-  renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
@@ -29,6 +37,7 @@ export {
   type SpecStep,
   type SpecSteps,
   type SpecSummary,
+  type SpecTask,
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
@@ -46,42 +55,63 @@ export {
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
-const specRequestSchema = z
-  .strictObject({ ...pluginProjectFields, id })
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+/** A read of every known project's specs names only the database it expects. */
+const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
+const specRequestSchema = z.strictObject({ ...pluginProjectFields, id });
 /** Approves one draft step of the spec at `revision`; a newer revision means the chat changed it. */
-const approveSchema = z
-  .strictObject({ ...pluginProjectFields, id, revision, step: z.enum(SPEC_STEPS) })
-  .refine(validPluginProject, "Invalid project identity");
+const approveSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  step: z.enum(SPEC_STEPS),
+});
 
 /** Saves the workflow a person started from the plan of the spec at `revision`. */
-const linkRunSchema = z
-  .strictObject({ ...pluginProjectFields, id, revision, workflowId: id })
-  .refine(validPluginProject, "Invalid project identity");
+const linkRunSchema = z.strictObject({ ...pluginProjectFields, id, revision, workflowId: id });
+/** Asks which spec a workflow builds; names only the database it expects. */
+const workflowSpecRequestSchema = z.strictObject({
+  databaseEpoch: pluginProjectFields.databaseEpoch,
+  workflowId: id,
+});
+/** The spec a workflow builds, in its project named by stored ID; null when it builds none. */
+const workflowSpecSchema = z.strictObject({ projectId: id, specId: id }).nullable();
 
 export type SpecIdentity = z.infer<typeof identitySchema>;
+export type AllSpecsRequest = z.infer<typeof allSchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;
 export type ApproveSpecStep = z.infer<typeof approveSchema>;
 export type LinkSpecRun = z.infer<typeof linkRunSchema>;
+export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
+export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
+const parseAllSpecsRequest = (value: unknown): AllSpecsRequest => parseValue(allSchema, value);
 const parseSpecRequest = (value: unknown): SpecRequest => parseValue(specRequestSchema, value);
 const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(approveSchema, value);
 const parseLinkSpecRun = (value: unknown): LinkSpecRun => parseValue(linkRunSchema, value);
+const parseWorkflowSpecRequest = (value: unknown): WorkflowSpecRequest =>
+  parseValue(workflowSpecRequestSchema, value);
 
 /** Methods the Specs plugin answers through `plugin-call`. Chats write specs through MCP tools. */
 export const SPECS_METHODS = {
   /** Specs of one open or recent project, newest first. */
   list: pluginMethod(parseSpecIdentity, specListSchema),
+  /** Specs of every project the database knows, newest first, each naming its project. */
+  listAll: pluginMethod(parseAllSpecsRequest, allSpecsSchema),
   /** One spec with every step. */
   get: pluginMethod(parseSpecRequest, specSchema),
+  /** The spec's task and whether its project's Factory is on. */
+  task: pluginMethod(parseSpecRequest, specTaskSchema),
   /** A person approves a draft step; agents have no way to call this. */
   approve: pluginMethod(parseApproveSpecStep, specSchema),
-  /** Saves the workflow that runs the approved plan, so the Plan tab can follow it. */
+  /** Saves the workflow that runs the approved plan, so the spec page can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),
+  /**
+   * The spec a workflow builds: the Factory's current build of it, or the run a person started
+   * from its plan. A known project only; null otherwise.
+   */
+  ofWorkflow: pluginMethod(parseWorkflowSpecRequest, workflowSpecSchema),
   /** Asks for confirmation; null when declined. */
   delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
 } as const;

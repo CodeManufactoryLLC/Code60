@@ -60,7 +60,6 @@ export function AutomationWorkflowRoles({
       <Select
         id={`${id}-verifier`}
         labelText="Verifier"
-        helperText="The provider that checks each task. The job's provider does the work."
         value={workflowRoleChoice(action, "verifier")}
         onChange={(event) => onAction(withWorkflowRole(action, "verifier", event.target.value))}
       >
@@ -72,7 +71,6 @@ export function AutomationWorkflowRoles({
           <Select
             id={`${id}-coordinator`}
             labelText="Coordinator"
-            helperText="Briefs each stage, settles merge conflicts and checks each finished stage."
             value={workflowRoleChoice(action, "coordinator")}
             onChange={(event) =>
               onAction(withWorkflowRole(action, "coordinator", event.target.value))

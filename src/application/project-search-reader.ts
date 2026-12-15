@@ -16,7 +16,7 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStore } from "./chat-store.js";
 import { mergeRagEvents } from "./rag-sources.js";
 import { RAG_LIMITS, readRagFile } from "./rag-store.js";
-import { projectSearchEvidence } from "./search-evidence.js";
+import { type IndexedPaths, projectSearchEvidence } from "./search-evidence.js";
 
 export type SearchEvidence = SearchSummarySource & { at: string };
 export interface SearchLiveHistory {
@@ -104,6 +104,7 @@ export function projectEvidenceReader(
   env: Readonly<Record<string, string | undefined>>,
   database: string,
   live: ReadonlyMap<string, readonly SearchLiveHistory[]>,
+  indexed?: IndexedPaths,
 ): SearchEvidenceReader {
   return async (project, query, includeFiles, signal, add, issue) => {
     let remaining = RAG_LIMITS.sourceBytes;
@@ -280,7 +281,14 @@ export function projectEvidenceReader(
     }
     if (includeFiles) {
       try {
-        for (const source of await projectSearchEvidence(project, query, signal, undefined, issue))
+        for (const source of await projectSearchEvidence(
+          project,
+          query,
+          signal,
+          undefined,
+          issue,
+          indexed,
+        ))
           add({ ...source, at: "" });
       } catch {
         signal.throwIfAborted();

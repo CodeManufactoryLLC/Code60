@@ -1,75 +1,17 @@
 import {
-  canApproveSpecStep,
-  canWriteSpecStep,
-  currentSpecStep,
   SPEC_LANES,
   SPEC_REQUIREMENT_STATE_LABELS,
-  SPEC_STEP_LABELS,
-  SPEC_STEPS,
   type Spec,
   type SpecPlan,
   type SpecPlanTask,
   type SpecRequirement,
   type SpecRequirementState,
   type SpecStep,
-  type SpecSteps,
   specOpenQuestions,
   specRequirementState,
   specStepCoverage,
   type WorkflowRecord,
 } from "../../../bridge/index.js";
-
-/**
- * How one step shows in the tracker: approved steps fill their bar, the current step fills half,
- * and later steps stay empty.
- */
-type TrackerState = "approved" | "current" | "later";
-
-export interface TrackerStep {
-  step: SpecStep;
-  label: string;
-  number: number;
-  state: TrackerState;
-  /** An earlier step was saved after this one was written. */
-  outdated: boolean;
-}
-
-export function trackerSteps(steps: SpecSteps): TrackerStep[] {
-  const current = currentSpecStep(steps);
-  return SPEC_STEPS.map((step, index) => ({
-    step,
-    label: SPEC_STEP_LABELS[step],
-    number: index + 1,
-    state: steps[step].status === "approved" ? "approved" : step === current ? "current" : "later",
-    outdated: steps[step].outdated === true,
-  }));
-}
-
-/** The step the page opens on: the one that waits on the person or the chat. */
-export function openingStep(steps: SpecSteps): SpecStep {
-  return currentSpecStep(steps) ?? "plan";
-}
-
-export type StepNote =
-  | { kind: "approve" }
-  | { kind: "approved" }
-  | { kind: "write" }
-  | { kind: "text"; text: string };
-
-/**
- * What the panel shows beside a step: Approve for a draft, Write for the next step the chat may
- * write, a short note, or nothing for an approved step.
- */
-export function stepNote(steps: SpecSteps, step: SpecStep): StepNote {
-  const state = steps[step];
-  if (state.status === "approved") return { kind: "approved" };
-  if (state.status === "empty")
-    return canWriteSpecStep(steps, step)
-      ? { kind: "write" }
-      : { kind: "text", text: "Approve the earlier steps first." };
-  if (canApproveSpecStep(steps, step)) return { kind: "approve" };
-  return { kind: "text", text: "Approve the earlier steps first." };
-}
 
 /** "REQ-1", "REQ-1 and REQ-2", "REQ-1, REQ-2 and REQ-3". */
 const listed = (items: readonly string[]): string =>
@@ -86,9 +28,7 @@ export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
   if (step === "requirements") {
     const open = specOpenQuestions(spec.requirements);
     return open.length
-      ? [
-          `${listed(open)} ${open.length === 1 ? "is still an open question" : "are still open questions"}. Answer ${open.length === 1 ? "it" : "them"} in the chat before you approve.`,
-        ]
+      ? [`Open ${open.length === 1 ? "question" : "questions"}: ${listed(open)}`]
       : [];
   }
   const coverage = specStepCoverage(spec, step);
@@ -172,27 +112,6 @@ export function planGrid(plan: SpecPlan): PlanGrid {
   };
 }
 
-/** The tracker's arrow-key movement between steps, wrapping at both ends. */
-export function movedStep(step: SpecStep, key: string): SpecStep | undefined {
-  const index = SPEC_STEPS.indexOf(step);
-  const last = SPEC_STEPS.length - 1;
-  const target =
-    key === "ArrowRight"
-      ? index === last
-        ? 0
-        : index + 1
-      : key === "ArrowLeft"
-        ? index === 0
-          ? last
-          : index - 1
-        : key === "Home"
-          ? 0
-          : key === "End"
-            ? last
-            : undefined;
-  return target === undefined ? undefined : SPEC_STEPS[target];
-}
-
 type RunStatus = NonNullable<WorkflowRecord["snapshot"]>["status"];
 type RunTaskState = NonNullable<WorkflowRecord["snapshot"]>["tasks"][number]["state"];
 
@@ -219,7 +138,7 @@ const RUN_TASK_LABELS: Record<RunTaskState, string> = {
   cancelled: "Cancelled",
 };
 
-/** How the workflow that runs a spec's plan stands, for the Plan tab. */
+/** How the workflow that runs a spec's plan stands, for the Plan section. */
 export interface PlanRunView {
   /** The workflow's state in words. */
   status: string;
@@ -249,7 +168,7 @@ export type PlanRunState =
   | { state: "failed"; error: string }
   | { state: "ready"; value: PlanRunView };
 
-/** How often the Plan tab reads a workflow that is still working. */
+/** How often the Plan section reads a workflow that is still working. */
 export const PLAN_RUN_POLL_MS = 3_000;
 
 /**

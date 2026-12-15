@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
-updated: 2026-12-02
+updated: 2026-12-10
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -72,7 +72,7 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 ### 2.2 Composer and prompt controls
 
 - `UX-2.2.1` The composer MUST be the last element of the chat column; attachments and draft hints MUST render inside it, above the text.
-- `UX-2.2.2` Enter MUST send and Shift+Enter MUST break the line, never during input-method composition; Stop MUST replace Send while a turn runs.
+- `UX-2.2.2` Enter MUST send and Shift+Enter MUST break the line, not during IME composition. Mid-turn, Stop, Queue (Enter) and Send now (Cmd/Ctrl+Enter) MUST replace Send.
 
 ## 3. Onboarding, dialogs, and feedback
 

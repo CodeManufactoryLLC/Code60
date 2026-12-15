@@ -1,33 +1,69 @@
 import type {
+  AllFactories,
+  AllFactoriesRequest,
+  AllProjectTasks,
+  AllProjectTasksRequest,
   ApplicationClient,
   Factory,
   FactoryIdentity,
+  ProjectTaskBoard,
+  QueueFactoryTask,
   SaveFactorySettings,
   SetFactoryEnabled,
-  StartedFactorySpec,
-  StartFactorySpec,
+  WorkflowRead,
 } from "../../../bridge/index.js";
 
 /** The Factory plugin's methods, as its page and the Projects page call them. */
 export interface FactoryApi {
   get(request: FactoryIdentity): Promise<Factory>;
+  /** Every known project whose Factory was saved; the rest are off. */
+  listAll(request: AllFactoriesRequest): Promise<AllFactories>;
   setEnabled(request: SetFactoryEnabled): Promise<Factory>;
   saveSettings(request: SaveFactorySettings): Promise<Factory>;
-  /** Creates the task's spec, or finds the one it has, and moves the task to Spec or Queued. */
-  startSpec(request: StartFactorySpec): Promise<StartedFactorySpec>;
+  /** Adds a Ready task to the end of the project's queue; returns the project's tasks. */
+  queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  /** Lets the Factory go on with a task in Needs attention from where it stopped. */
+  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  /** Lets the project's Factory pull from its queue now; returns its Factory. */
+  pullNow(request: FactoryIdentity): Promise<Factory>;
+  /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
+  tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
+  /** Every known project's specs, for the line. */
+  allTasks(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
+  /** Reads one workflow run without changing it; `null` when no run has that id. */
+  readWorkflow(id: string): Promise<WorkflowRead | null>;
 }
+
+/**
+ * The text the backend's workflow service throws for an id it has no record of
+ * (`src/application/workflows.ts`); the gateway passes it on as a sentence.
+ */
+const unknownWorkflow = /^Unknown workflow\.?$/;
 
 const adapters = new WeakMap<object, FactoryApi>();
 
 /** The Factory over `plugin-call`; one adapter per client, so pages keep a stable api. */
-export function factoryApi(client: Pick<ApplicationClient, "pluginCall">): FactoryApi {
+export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workflow">): FactoryApi {
   let api = adapters.get(client);
   if (!api) {
     api = {
       get: (request) => client.pluginCall("factory", "get", request),
+      listAll: (request) => client.pluginCall("factory", "listAll", request),
       setEnabled: (request) => client.pluginCall("factory", "setEnabled", request),
       saveSettings: (request) => client.pluginCall("factory", "saveSettings", request),
-      startSpec: (request) => client.pluginCall("factory", "startSpec", request),
+      queue: (request) => client.pluginCall("factory", "queue", request),
+      resume: (request) => client.pluginCall("factory", "resume", request),
+      pullNow: (request) => client.pluginCall("factory", "pullNow", request),
+      tasks: (request) => client.pluginCall("tasks", "list", request),
+      allTasks: (request) => client.pluginCall("tasks", "listAll", request),
+      readWorkflow: async (id) => {
+        try {
+          return (await client.workflow({ action: "read", id })) as WorkflowRead;
+        } catch (cause) {
+          if (cause instanceof Error && unknownWorkflow.test(cause.message)) return null;
+          throw cause;
+        }
+      },
     };
     adapters.set(client, api);
   }

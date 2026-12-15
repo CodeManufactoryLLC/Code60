@@ -1,6 +1,5 @@
 import { Chat, Close, Copy, Debug, Launch, Renew } from "@carbon/icons-react";
 import {
-  ActionableNotification,
   Button,
   Dropdown,
   IconButton,
@@ -44,10 +43,10 @@ import {
 } from "react";
 import {
   type ApplicationClient,
+  buildMismatchMessage,
   formatHealthBytes,
   formatHealthDuration,
   formatHealthReport,
-  GATEWAY_VERSION,
   HEALTH_CHECK_IDS,
   HEALTH_GROUP_IDS,
   HEALTH_GROUP_LABELS,
@@ -125,33 +124,6 @@ function StatusIndicator({
       size={size}
       className="health-status-indicator"
     />
-  );
-}
-
-interface SummaryMetric {
-  id: "healthy" | "warning" | "error" | "not_checked" | "running";
-  status: HealthStatus;
-  label: string;
-  value: number;
-}
-
-function SummaryMetricStrip({ metrics }: { metrics: readonly SummaryMetric[] }) {
-  return (
-    <dl className="health-summary-metrics" aria-label="Health status breakdown">
-      {metrics.map((metric) => (
-        <div
-          key={metric.id}
-          className="health-summary-metric"
-          data-metric={metric.id}
-          data-active={metric.value > 0 ? "true" : "false"}
-        >
-          <dt>
-            <StatusIndicator status={metric.status} label={metric.label} />
-          </dt>
-          <dd className="health-summary-metric-value">{metric.value}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -505,16 +477,15 @@ function EnvironmentList({
         </StructuredListRow>
         <StructuredListRow>
           <StructuredListCell noWrap className="health-env-property">
-            Code60 &amp; Gateway
+            Code60
           </StructuredListCell>
           <StructuredListCell>
             <EntityMetadataCard
               compact
-              label="Code60 and Gateway versions"
+              label="Code60 versions"
               fields={[
                 { label: "Backend", value: env.code60Version, mono: true },
                 clientVersion ? { label: "Client", value: clientVersion, mono: true } : false,
-                { label: "Gateway", value: `v${env.gatewayVersion}`, mono: true },
                 { label: "Install mode", value: env.installMode },
               ]}
             />
@@ -733,29 +704,19 @@ export function HealthCheckPage({
         };
       }
       if (check.id === "backend-version") {
-        const gatewayMatch = snapshot.environment.gatewayVersion === GATEWAY_VERSION;
-        const versionMismatch =
-          Boolean(clientVersion) && clientVersion !== snapshot.environment.code60Version;
-        if (!gatewayMatch) {
+        const backend = snapshot.environment.code60Version;
+        if (clientVersion && clientVersion !== backend) {
           return {
             ...check,
             status: "error" as const,
-            summary: `Incompatible Gateway protocol: backend v${snapshot.environment.gatewayVersion} vs client v${GATEWAY_VERSION}.`,
-            detail: "Reload the browser tab or run code60 open after updating.",
-          };
-        }
-        if (versionMismatch) {
-          return {
-            ...check,
-            status: "warning" as const,
-            summary: `Backend ${snapshot.environment.code60Version} differs from loaded browser client ${clientVersion}.`,
-            detail: "Refresh the browser tab to load matching client assets.",
+            summary: buildMismatchMessage(clientVersion, backend),
+            detail: "Reload the browser tab, or run code60 open after updating.",
           };
         }
         return {
           ...check,
           status: "healthy" as const,
-          summary: `Compatible: backend ${snapshot.environment.code60Version} (Gateway v${snapshot.environment.gatewayVersion}).`,
+          summary: `Compatible: this page and the backend both run Code60 ${backend}.`,
         };
       }
       return check;
@@ -789,19 +750,7 @@ export function HealthCheckPage({
   }, [effectiveChecks]);
 
   const runningCount = snapshot?.runningCount ?? 0;
-
-  const summaryMetrics = useMemo<SummaryMetric[]>(() => {
-    const base: SummaryMetric[] = [
-      { id: "healthy", status: "healthy", label: "Healthy", value: counts.healthy },
-      { id: "warning", status: "warning", label: "Warnings", value: counts.warning },
-      { id: "error", status: "error", label: "Issues", value: counts.error },
-      { id: "not_checked", status: "not_checked", label: "Not checked", value: counts.notChecked },
-    ];
-    if (runningCount > 0) {
-      base.push({ id: "running", status: "running", label: "Running", value: runningCount });
-    }
-    return base;
-  }, [counts, runningCount]);
+  const issueCount = counts.warning + counts.error;
 
   const progress = useMemo(() => {
     const total = effectiveChecks.length || HEALTH_CHECK_IDS.length;
@@ -848,7 +797,6 @@ export function HealthCheckPage({
       if (!needle) return true;
       const haystack = [
         check.title,
-        check.question,
         check.summary,
         check.detail ?? "",
         HEALTH_GROUP_LABELS[check.group],
@@ -899,7 +847,6 @@ export function HealthCheckPage({
         {
           includeHostContext: includeHostInReport,
           ...(clientVersion ? { clientVersion } : {}),
-          clientGatewayVersion: GATEWAY_VERSION,
           clientOnline,
         },
       );
@@ -963,32 +910,16 @@ export function HealthCheckPage({
         />
       </header>
 
-      <section
-        className="health-progress-section"
-        aria-label="Health check progress"
-        data-running={runningCount > 0 ? "true" : "false"}
-      >
-        <div className="health-progress-header">
-          <span className="health-progress-label">
-            {runningCount > 0 ? "Running health checks…" : "Completed checks"}
-          </span>
-          <div className="health-progress-numbers" role="status">
-            <span className="health-progress-count">
-              <strong>
-                {progress.completed} of {progress.total}
-              </strong>{" "}
-              completed
-            </span>
-            <span className="health-progress-percent">{progress.percent}%</span>
-          </div>
-        </div>
-        <SegmentedProgressBar
-          completed={progress.completed}
-          total={progress.total}
-          percent={progress.percent}
-          segments={progressSegments}
-        />
-      </section>
+      {runningCount > 0 && (
+        <section className="health-progress-section" aria-label="Health check progress">
+          <SegmentedProgressBar
+            completed={progress.completed}
+            total={progress.total}
+            percent={progress.percent}
+            segments={progressSegments}
+          />
+        </section>
+      )}
 
       <Tile className="health-summary-tile" aria-labelledby="health-summary-heading">
         <div className="health-summary-top">
@@ -996,14 +927,17 @@ export function HealthCheckPage({
             <div className="health-summary-title-row">
               <h2 id="health-summary-heading">System health</h2>
               <StatusIndicator status={overallStatus} size={20} />
+              {issueCount > 0 && (
+                <span className="health-summary-issues">
+                  {issueCount} {pluralize(issueCount, "issue", "issues")}
+                </span>
+              )}
             </div>
             <p className="health-summary-last-run" data-testid="health-last-completed">
               Last completed: {formatCompletedTime(latestCompletedIso)}
             </p>
           </div>
         </div>
-
-        <SummaryMetricStrip metrics={summaryMetrics} />
 
         <div className="health-report-bar">
           <div className="health-report-controls">
@@ -1055,7 +989,7 @@ export function HealthCheckPage({
         onChange={({ selectedIndex }) => setSelectedTab(selectedIndex)}
       >
         <TabList aria-label="Health Check sections">
-          <Tab>Checks ({effectiveChecks.length})</Tab>
+          <Tab>Checks</Tab>
           <Tab>Environment</Tab>
         </TabList>
         <TabPanels>
@@ -1293,7 +1227,6 @@ export function HealthCheckPage({
                             {expanded && (
                               <TableExpandedRow id={detailId} colSpan={9}>
                                 <div className="health-expanded-body">
-                                  <p className="health-expanded-question">{check.question}</p>
                                   {check.detail && (
                                     <p className="health-expanded-detail">{check.detail}</p>
                                   )}

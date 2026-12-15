@@ -5,11 +5,17 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
-  expandNavigation,
   openChat,
+  openHome,
   openNavigation,
   openNewChatModal,
+  openPageFromCommands,
+  openSettings,
+  openSettingsPage,
+  openSystem,
+  openSystemPage,
   pickerLabel,
 } from "./fixtures/browser-actions.js";
 import {
@@ -50,7 +56,7 @@ test("browser: skips pairing by default and can require or skip it again without
     await expect(page.getByLabel("Pairing code", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(
       JSON.stringify([
         { message: "Waiting during pairing policy change" },
@@ -97,26 +103,37 @@ async function start(page: Page, directory: string) {
   await expect
     .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
     .toBe(join(directory, "projects.sqlite"));
+  // A connected database opens the Factory; Relay is a Chats row away.
+  await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+  await openChat(page);
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
-async function openFromHome(page: Page, name: string) {
-  await page.getByRole("link", { name: "Code60", exact: true }).click();
-  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+/** Opens Search from its sidebar row. */
+async function openSearch(page: Page) {
+  const nav = await openNavigation(page);
+  await nav
+    .getByRole("tablist", { name: "Primary", exact: true })
+    .getByRole("tab", { name: "Search", exact: true })
+    .click();
 }
-async function app(page: Page, name: string) {
-  await openFromHome(page, "Apps");
-  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+/**
+ * Opens a destination the System or Settings page lists, from that page's sidebar row, or
+ * Scheduled Jobs from its command, which opens the Factory's Schedules tab.
+ */
+async function app(
+  page: Page,
+  name: "Data Viewer" | "Memory" | "Appearance" | "Updates" | "Scheduled Jobs",
+) {
+  if (name === "Scheduled Jobs") await openPageFromCommands(page, name);
+  else if (name === "Data Viewer" || name === "Memory") await openSystemPage(page, name);
+  else await openSettingsPage(page, name);
 }
 /**
  * Turns auto-approve off on Settings → Auto-Approve, so permission requests wait for an answer,
  * then returns to Chat.
  */
 async function turnOffAutoApprove(page: Page) {
-  await expandNavigation(page, "Settings");
-  await page
-    .getByRole("tablist", { name: "Settings", exact: true })
-    .getByRole("tab", { name: "Auto-Approve", exact: true })
-    .click();
+  await openSettingsPage(page, "Auto-Approve");
   const approval = page.getByRole("switch", {
     name: "Auto-approve permission requests",
     exact: true,
@@ -138,11 +155,7 @@ test("browser: Settings → Rules saves global rules and keeps them across a rel
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     const openRules = async () => {
-      await expandNavigation(page, "Settings");
-      await page
-        .getByRole("tablist", { name: "Settings", exact: true })
-        .getByRole("tab", { name: "Rules", exact: true })
-        .click();
+      await openSettingsPage(page, "Rules");
       await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible();
     };
     await openRules();
@@ -179,7 +192,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await start(first.page, fixture.directory);
     await first.page.getByRole("button", { name: "Relay", exact: true }).click();
     const composer = first.page.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await composer.focus();
@@ -262,14 +275,14 @@ test("browser: approved conversation continues with no browser and reattaches wi
     const second = await fixture.open();
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    // A fresh window opens on the Factory; Relay is in Chats.
+    await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     await expect(second.page.locator(".orchestration-chat-page:visible")).toContainText(
       "After tab closed",
     );
     expect(await readdir(fixture.processLog)).toEqual(launches);
-    await expect(
-      second.page.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
-    ).toBeEditable();
+    await expect(second.page.getByRole("textbox", { name: "Message", exact: true })).toBeEditable();
   } finally {
     await writeFile(gate, "release").catch(() => {});
     await fixture.close();
@@ -285,7 +298,7 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await start(first.page, fixture.directory);
     await first.page.getByRole("button", { name: "Relay", exact: true }).click();
     let chat = first.page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(JSON.stringify([{ message: "Reply before restart" }]));
     await composer.press("Enter");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
@@ -313,6 +326,8 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await fixture.restart();
     const second = await fixture.open();
     await expect(second.page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    // A fresh window opens on the Factory; Relay is in Chats.
+    await openChat(second.page);
     await second.page.getByRole("button", { name: "Relay", exact: true }).click();
     chat = second.page.locator(".orchestration-chat-page:visible");
     const saved = chat.locator('.chat-row[data-kind="saved"]');
@@ -333,9 +348,7 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     );
     await expect(saved.nth(1)).toContainText("Reply before restart");
     await expect(saved.first().getByRole("button", { name: /copy/i })).toHaveCount(0);
-    await expect(
-      chat.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
-    ).toBeEditable();
+    await expect(chat.getByRole("textbox", { name: "Message", exact: true })).toBeEditable();
   } finally {
     await fixture.close();
   }
@@ -349,7 +362,7 @@ test("browser: chat links require an explicit decision and open with an isolated
     const { page, context } = await fixture.open();
     await start(page, fixture.directory);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
-    const composer = page.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const url = "https://example.test/fixture?view=modal";
     await context.route(url, (route) =>
       route.fulfill({ contentType: "text/html", body: "Fixture destination" }),
@@ -386,8 +399,8 @@ test("browser: custom assistant, memory settings and manual update information s
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await openNavigation(page);
-    await page.getByRole("tab", { name: "Assistants", exact: true }).click();
+    // Custom Assistants are created from the Chats history.
+    await openChat(page);
     await page.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Browser reviewer");
@@ -413,14 +426,13 @@ test("browser: custom assistant, memory settings and manual update information s
     );
     await page.unroute("**/api/operation");
     await editor.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "Open Browser reviewer", exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Open Browser reviewer", exact: true }).click();
+    const reviewerRow = page.locator('cds-aichat-history-panel-item[name="Browser reviewer"]');
+    await expect(reviewerRow).toBeVisible();
+    await reviewerRow.click();
     const reviewer = page.getByRole("main", { name: "Browser reviewer", exact: true });
     await expect(reviewer).toBeVisible();
     const reviewerInput = reviewer.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await reviewerInput.fill(JSON.stringify([{ message: "Reviewer response" }]));
@@ -440,10 +452,10 @@ test("browser: custom assistant, memory settings and manual update information s
     await page.keyboard.press("Space");
     await expect(memory).toBeChecked();
     await app(page, "Updates");
-    await expect(page.locator(".updates-page, #app-updates").first()).toContainText(
+    await expect(page.locator(".updates-page, #app-updates").first()).not.toContainText(
       "does not check for or install updates",
     );
-    await expect(page.locator("#app-updates")).toContainText("Installed version:");
+    await expect(page.locator("#app-updates")).toContainText("Version");
     await page.setViewportSize({ width: 900, height: 760 });
     await page.screenshot({ path: test.info().outputPath("browser-manual-update.png") });
     expect(await readFile(join(fixture.directory, "projects.sqlite"))).toBeTruthy();
@@ -460,15 +472,15 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const { page } = await fixture.open();
     page.setDefaultTimeout(10_000);
     await start(page, fixture.directory);
-    await openFromHome(page, "Apps");
+    await openSystem(page);
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
-    await expect(page.locator("#panel-apps .navigation-list-row").first()).toBeVisible();
-    await expect(page.locator("#panel-apps [data-slot='card']")).toHaveCount(0);
+    await expect(page.locator("#panel-system .navigation-list-row").first()).toBeVisible();
+    await expect(page.locator("#panel-system [data-slot='card']")).toHaveCount(0);
     // The product navigation is a hamburger overlay at every width and starts closed.
     await expect(page.getByRole("button", { name: "Open product navigation" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
     await page.screenshot({
-      path: test.info().outputPath("carbon-apps-light.png"),
+      path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
     });
     // Measure visible content from the workspace edge across both shell layouts.
@@ -500,75 +512,111 @@ test("browser: Carbon application navigation, appearance controls and retained d
           .toEqual([inset, inset, inset]);
       }
     }
-    await expectPageAlignment("#panel-apps .content-page-title", "#panel-apps .navigation-list");
+    await expectPageAlignment(
+      "#panel-system .content-page-title",
+      "#panel-system .navigation-list",
+    );
     const nav = page.getByRole("navigation", { name: "Product navigation" });
-    const group = (name: string) => nav.getByRole("button", { name, exact: true });
-    await expandNavigation(page, "Integrations");
-    const connect = group("Integrations");
-    const mcp = nav.getByRole("tab", { name: "MCP Servers", exact: true });
-    for (const name of ["Automations", "Experiments"])
-      await expect(group(name)).toHaveAttribute("aria-expanded", "false");
-    const fontSize = (el: Element) => parseFloat(getComputedStyle(el).fontSize);
-    expect(
-      await connect.locator(".cds--side-nav__submenu-title").evaluate(fontSize),
-    ).toBeGreaterThan(await mcp.locator(".page-tab-label").evaluate(fontSize));
+    await openNavigation(page);
+    // System and Settings are rows that open their pages; nothing in the sidebar is a group.
+    await expect(nav.locator("[id^=nav-group-]")).toHaveCount(0);
+    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(0);
+    const settingsRow = nav.getByRole("tab", { name: "Settings", exact: true });
     // Responsive layout can settle before the sidebar's input fence is released.
     await expect(nav).toHaveJSProperty("inert", false);
-    await mcp.press("Escape");
-    await expect(connect).toBeFocused();
-    await expect(connect).toHaveAttribute("aria-expanded", "false");
-    await expect(mcp).toBeHidden();
-    await expect(page.locator("#panel-apps")).toBeVisible();
-    await connect.press("Space");
-    await expect(mcp).toBeVisible();
-    await mcp.click();
+    await settingsRow.press("Escape");
+    await expect(nav).toBeHidden();
+    await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await expect(page.locator("#panel-system")).toBeVisible();
+    await openNavigation(page);
+    await settingsRow.click();
     // Choosing a destination closes the overlay navigation and returns focus to its menu button.
     await expect(nav).toBeHidden();
     await expect(page.locator("#navigation-menu-button")).toBeFocused();
+    await page
+      .locator("#panel-settings")
+      .getByRole("button", { name: "Open MCP Servers", exact: true })
+      .click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
     await openNavigation(page);
-    // MCP Servers has exactly one sidebar row.
-    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(1);
-    await expect(mcp).toHaveAttribute("aria-selected", "true");
-    await openFromHome(page, "Apps");
+    // A page the Settings page lists selects the Settings row.
+    await expect(settingsRow).toHaveAttribute("aria-selected", "true");
+    // Scheduled Jobs keeps its command, and its id opens the Factory's Schedules tab.
+    await openPageFromCommands(page, "Scheduled Jobs");
     await openNavigation(page);
-    await group("Automations").press("Enter");
-    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toBeVisible();
-    await group("Automations").click();
-    await page.locator("#navigation-menu-button").click();
-    await expect(nav).toBeHidden();
-    await page.getByRole("button", { name: "Open Scheduled Jobs", exact: true }).click();
-    await openNavigation(page);
-    await expect(group("Automations")).toHaveAttribute("aria-expanded", "true");
-    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveAttribute(
+    // Scheduled Jobs is the Factory's Schedules tab, so the Factory row is the selected one.
+    await expect(nav.getByRole("tab", { name: "Factory", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveCount(0);
     await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
-    await expect(page.locator("#panel-automations")).toBeFocused();
-    await expectPageAlignment("#jobs-page-heading", "#panel-automations .cds--tabs");
+    await expect(page.locator("#panel-factory")).toBeFocused();
+    await expectPageAlignment("#jobs-page-heading", "#panel-factory .cds--tabs");
     await openNavigation(page);
     const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
     await expect(primary.getByRole("tab")).toHaveText([
-      "Home",
       "Inbox",
+      "Factory",
       "Projects",
+      "Chats",
       "Search",
-      "Chat",
-      "Assistants",
+      "System",
+      "Settings",
     ]);
-    await expandNavigation(page, "Knowledge");
-    const knowledgeNav = nav.getByRole("tablist", { name: "Knowledge", exact: true });
-    await expect(knowledgeNav.getByRole("tab")).toHaveText([
+    await primary.getByRole("tab", { name: "System", exact: true }).click();
+    const systemPage = page.locator("#panel-system");
+    await expect(
+      page.getByRole("heading", { name: "System", level: 1, exact: true }),
+    ).toBeVisible();
+    await expectPageAlignment(
+      "#panel-system .content-page-title",
+      "#panel-system .navigation-list",
+    );
+    await expect(systemPage.locator(".navigation-destination")).toHaveText([
       "Codebase Index",
+      "Data Viewer",
+      "Debugger",
+      "Health Check",
+      "Maintenance",
       "Memory",
       "OpenSpec",
+      "Services",
       "Specs",
+      "Usage",
     ]);
-    await expandNavigation(page, "Prompts");
-    const promptsNav = nav.getByRole("tablist", { name: "Prompts", exact: true });
-    await expect(promptsNav.getByRole("tab")).toHaveText(["Commands", "System Prompts"]);
-    await promptsNav.getByRole("tab", { name: "System Prompts", exact: true }).click();
+    await openSettings(page);
+    const settingsPage = page.locator("#panel-settings");
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
+    ).toBeVisible();
+    await expect(settingsPage.locator(".navigation-destination")).toHaveText([
+      "About",
+      "Appearance",
+      "Auto-Approve",
+      "Auto-Refresh",
+      "Clone Code60",
+      "Commands",
+      "Container Preview",
+      "Decision Model",
+      "GitHub",
+      "Keyboard Shortcuts",
+      "MCP Servers",
+      "Memory Tester",
+      "Mission Control",
+      "Notifications",
+      "Plugins",
+      "Providers",
+      "Remote Access (Beta)",
+      "Retrieval Tests",
+      "Rules",
+      "System Prompts",
+      "Table Defaults",
+      "Text",
+      "TokenVision",
+      "Updates",
+    ]);
+    await settingsPage.getByRole("button", { name: "Open System Prompts", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "System Prompts", level: 1, exact: true }),
     ).toBeVisible();
@@ -620,8 +668,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     );
     await expect(promptPanel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await promptFilter.fill("");
-    await expandNavigation(page, "Prompts");
-    await promptsNav.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     await expect(
       page.getByRole("heading", { name: "Commands", level: 1, exact: true }),
     ).toBeVisible();
@@ -654,7 +701,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const appearance = page.locator("#panel-settings-appearance");
     await expect(appearance.getByRole("switch", { name: "Monochrome" })).toHaveCount(0);
     const picker = appearance.getByLabel("Accent color", { exact: true });
-    const reset = appearance.getByRole("button", { name: "Reset to verdigris" });
+    const reset = appearance.getByRole("button", { name: "Reset", exact: true });
     await expect(picker).toHaveValue("#43b3ae");
     await expect(reset).toBeDisabled();
     const otherTab = await page.context().newPage();
@@ -670,7 +717,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
     await expect(reset).toHaveCSS("color", "rgb(194, 174, 180)");
     await openChat(page);
-    const prompt = page.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const prompt = page.getByRole("textbox", { name: "Message", exact: true });
     await expect(prompt).toHaveCSS("--cds-link-primary", "#c2aeb4");
     await app(page, "Appearance");
     await page.emulateMedia({ forcedColors: "active" });
@@ -684,7 +731,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
       animations: "disabled",
     });
     await appearance.getByRole("combobox", { name: "Theme", exact: true }).selectOption("light");
-    await page.getByRole("tab", { name: "Text", exact: true }).click();
+    await openSettingsPage(page, "Text");
     const size = page
       .locator("#panel-settings-text")
       .getByRole("combobox", { name: "Interface text size", exact: true })
@@ -695,7 +742,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await openChat(page);
     const composer = page
       .locator(".orchestration-chat-page:visible")
-      .getByRole("textbox", { name: "Message to orchestrator", exact: true });
+      .getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toBeEditable();
     await expect
       .poll(() =>
@@ -710,41 +757,28 @@ test("browser: Carbon application navigation, appearance controls and retained d
       )
       .toBe(0);
     await composer.fill("Unsent Carbon migration draft");
-    for (const [groupName, destinations] of [
-      [
-        "Contributor Tools",
-        [
-          ["Memory Tester", "episodic-memory"],
-          ["Retrieval Tests", "rag"],
-        ],
-      ],
-      [
-        "Settings",
-        [
-          ["About", "settings-about"],
-          ["Auto-Approve", "settings-auto-approve"],
-          ["Auto-Refresh", "settings-polling-settings"],
-          ["Plugins", "settings-plugins"],
-          ["Rules", "settings-rules"],
-          ["Table Defaults", "settings-table-defaults"],
-          ["Updates", "settings-updates"],
-        ],
-      ],
-      ["System", [["Data Viewer", "tables"]]],
-      ["Experiments", [["Remote Access (Beta)", "web-server"]]],
+    for (const [label, panelId] of [
+      ["Memory Tester", "episodic-memory"],
+      ["Retrieval Tests", "rag"],
+      ["About", "settings-about"],
+      ["Auto-Approve", "settings-auto-approve"],
+      ["Auto-Refresh", "settings-polling-settings"],
+      ["Plugins", "settings-plugins"],
+      ["Rules", "settings-rules"],
+      ["Table Defaults", "settings-table-defaults"],
+      ["Updates", "settings-updates"],
+      ["Remote Access (Beta)", "web-server"],
     ] as const) {
-      for (const [label, panelId] of destinations) {
-        // Each destination closes the overlay navigation, so reopen it for the next one.
-        await expandNavigation(page, groupName);
-        await nav.getByRole("tab", { name: label, exact: true }).click();
-        await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
-        await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
-      }
+      await openSettingsPage(page, label);
+      await expect(page.locator(`#panel-${panelId}`)).toBeVisible();
+      await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
     }
-    for (const groupName of ["Automations", "Integrations", "Knowledge", "Prompts"] as const)
-      await expandNavigation(page, groupName);
+    await openSystemPage(page, "Data Viewer");
+    await expect(page.locator("#panel-tables")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Data Viewer", exact: true })).toBeVisible();
+    await openNavigation(page);
     await page.setViewportSize({ width: 1600, height: 1280 });
-    await page.screenshot({ path: test.info().outputPath("sidebar-groups.png") });
+    await page.screenshot({ path: test.info().outputPath("sidebar-rows.png") });
     await app(page, "Memory");
     await openChat(page);
     await expect(composer).toHaveValue("Unsent Carbon migration draft");
@@ -794,31 +828,34 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     const first = await fixture.open();
     first.page.setDefaultTimeout(10_000);
     await start(first.page, fixture.directory);
-    await expandNavigation(first.page, "System");
-    // The Services page has its own Services tab, so scope to the sidebar row.
+    await openSystemPage(first.page, "Services");
+    // A page the System page lists selects the System row.
     const appsTab = first.page
       .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "Services", exact: true });
+      .getByRole("tab", { name: "System", exact: true });
     const tabStyles = () =>
       appsTab.evaluate((element) => {
         const style = getComputedStyle(element);
         return { font: style.font, background: style.backgroundColor, border: style.borderRadius };
       });
-    await appsTab.click();
     await openNavigation(first.page);
     await first.page.mouse.move(1590, 10);
     await expect(appsTab).toHaveCSS("background-color", "rgb(224, 224, 224)");
     const shellBefore = await tabStyles();
     await app(first.page, "Scheduled Jobs");
-    const panel = first.page.locator("#panel-automations");
+    const panel = first.page.locator("#panel-factory");
     const pageContent = first.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
     await expect(pageContent.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
-    const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
+    const tab = (page: Page, name: string) =>
+      page
+        .getByRole("tablist", { name: "Scheduled Jobs views" })
+        .getByRole("tab", { name, exact: true });
     const menu = async (page: Page, action: string) => {
       await page.getByRole("button", { name: `Actions for ${jobName}`, exact: true }).click();
       return page.getByRole("menuitem", { name: action, exact: true });
     };
-    await expect(panel.getByRole("heading", { name: "Scheduled Jobs", level: 1 })).toBeVisible();
+    // Held as the Factory's Schedules tab, the page keeps Factory as its title.
+    await expect(panel.getByRole("heading", { name: "Factory", level: 1 })).toBeVisible();
     await tab(first.page, "Execution history").click();
     await expect(pageContent.getByText("No executions yet.", { exact: true })).toBeVisible();
     await tab(first.page, "Schedules").click();
@@ -917,9 +954,11 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     }[];
     expect(history).toHaveLength(1);
     expect(history[0]?.status).toBe("finished");
-    const worker = fixture.gateway.application
-      .snapshot()
-      .runs.find((run) => run.record.id === history[0]?.runId);
+    const current = fixture.gateway.application.snapshot();
+    const worker = [
+      ...current.runs,
+      ...loadedProjects(current).flatMap((project) => project.workerSummaries ?? []),
+    ].find((run) => run.record.id === history[0]?.runId);
     // Scheduled runs belong to the scheduler, rather than interactive application runs.
     expect(worker).toBeUndefined();
     const worktreeLines = git("worktree", "list", "--porcelain")
@@ -956,7 +995,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(transcriptButton).toBeFocused();
     await content.getByRole("button", { name: "Changes", exact: true }).click();
     const changes = second.page.getByRole("dialog", {
-      name: "Read-only execution evidence",
+      name: "Changes",
       exact: true,
     });
     await expect(changes).toContainText("result.txt");
@@ -1015,8 +1054,8 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(
       second.page
         .getByRole("navigation", { name: "Product navigation" })
-        .getByRole("tab", { name: "Scheduled Jobs", exact: true }),
-    ).toBeVisible();
+        .getByRole("tab", { name: "Factory", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await second.page.getByRole("button", { name: "Close product navigation" }).click();
     await second.page.screenshot({
       path: test.info().outputPath("carbon-jobs-mobile.png"),
@@ -1026,7 +1065,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await second.page.evaluate(() => {
       document.documentElement.style.zoom = "2";
     });
-    const secondPanel = second.page.locator("#panel-automations");
+    const secondPanel = second.page.locator("#panel-factory");
     await expect(
       secondPanel.getByRole("button", { name: "New scheduled job", exact: true }),
     ).toBeVisible();
@@ -1064,18 +1103,14 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(content.getByText("No scheduled jobs.", { exact: true })).toBeVisible();
     await tab(second.page, "Execution history").click();
     await expect(table.getByRole("radio")).toHaveCount(2);
-    await expandNavigation(second.page, "System");
-    await second.page
-      .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "Services", exact: true })
-      .click();
+    await openSystemPage(second.page, "Services");
     await openNavigation(second.page);
     await second.page.mouse.move(1590, 10);
     await expect
       .poll(() =>
         second.page
           .getByRole("navigation", { name: "Product navigation" })
-          .getByRole("tab", { name: "Services", exact: true })
+          .getByRole("tab", { name: "System", exact: true })
           .evaluate((element) => {
             const style = getComputedStyle(element);
             return {
@@ -1127,7 +1162,8 @@ test("browser: confirmed Stop Backend closes the runtime and preserves its datab
     await fixture.restart();
     const next = await fixture.open();
     await expect(next.page.getByRole("banner", { name: "Code60" })).toBeVisible();
-    await expect(next.page.getByRole("button", { name: "Relay", exact: true })).toBeVisible();
+    // The preserved database reopens, so a fresh window starts on the Factory.
+    await expect(next.page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
     expect(fixture.gateway.application.snapshot().runs).toHaveLength(0);
   } finally {
     await fixture.close();
@@ -1145,7 +1181,7 @@ test("browser: pending agent permission survives refresh and cancellation preven
     await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(
       JSON.stringify([
         { permission: { id: "browser-deny", title: "Run fixture command", kind: "execute" } },
@@ -1199,10 +1235,12 @@ test("browser: navigation retains two projects and searches their real files", a
     await openProject(page, fixture.directory, "alpha");
     await openProject(page, fixture.directory, "beta");
     const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.openProjects?.map((project) => project.path).sort()).toEqual(
-      repositories.sort(),
-    );
-    await openFromHome(page, "Search");
+    expect(
+      loadedProjects(snapshot)
+        .map((project) => project.path)
+        .sort(),
+    ).toEqual(repositories.sort());
+    await openSearch(page);
     const search = page.getByRole("main", { name: "Search", exact: true });
     await search
       .getByRole("searchbox", { name: "Query", exact: true })
@@ -1217,6 +1255,14 @@ test("browser: navigation retains two projects and searches their real files", a
         "",
       );
     }
+    // Beta opened last; alpha's file result opens alpha's file in this window.
+    await results
+      .getByRole("listitem")
+      .filter({ hasText: "alpha" })
+      .locator(".search-result-title button")
+      .first()
+      .click();
+    await expect(page.getByText("alpha browser search evidence").first()).toBeVisible();
   } finally {
     await fixture.close();
   }
@@ -1232,7 +1278,11 @@ test("browser: resumes a verified destination per database and recovers a remove
     const scope = (name: string) =>
       `code60.resume.${JSON.stringify(join(fixture.directory, name))}`;
     const first = scope("projects.sqlite");
-    await openFromHome(page, "Search");
+    // With a database, the wordmark and a saved Home both open the Factory.
+    await openHome(page);
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await expect(page.locator("#panel-home")).toBeHidden();
+    await openSearch(page);
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), first))
       .toBe(JSON.stringify({ page: "search" }));
@@ -1245,8 +1295,15 @@ test("browser: resumes a verified destination per database and recovers a remove
       first,
     );
     await page.reload();
-    await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
-    await openFromHome(page, "Search");
+    // A saved chat that no longer exists falls back to the Factory once a database is connected.
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await page.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ page: "home" })),
+      first,
+    );
+    await page.reload();
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
+    await openSearch(page);
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     await page.locator(".footer-database-create").click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
@@ -1254,10 +1311,10 @@ test("browser: resumes a verified destination per database and recovers a remove
     await chooser.getByLabel("Database filename", { exact: true }).fill("second.sqlite");
     await chooser.getByRole("button", { name: "Create database", exact: true }).click();
     await expect(chooser).toHaveCount(0);
-    await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
+    await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), scope("second.sqlite")))
-      .toContain('"page":"chat"');
+      .toBe(JSON.stringify({ page: "factory" }));
     expect(await page.evaluate((key) => localStorage.getItem(key), first)).toBe(
       JSON.stringify({ page: "search" }),
     );
@@ -1281,14 +1338,14 @@ test("browser: reads a search result in place under the query and recovers from 
     commitFixture(path);
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await openFromHome(page, "Search");
+    await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page.getByRole("button", { name: "Open project", exact: true }).click();
     // It opens the folder tree directly.
     await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await openProject(page, fixture.directory, project);
-    await openFromHome(page, "Search");
+    await openSearch(page);
     const panel = page.locator("#panel-search");
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
@@ -1336,7 +1393,7 @@ test("browser: concurrent project conversations retain their own streaming respo
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const composer = chat.getByRole("textbox", { name: "Message" });
     const select = async (name: string) => {
       const entry = page
         .locator(
@@ -1349,9 +1406,20 @@ test("browser: concurrent project conversations retain their own streaming respo
       if (!id) throw new Error("Selected conversation is missing its navigation identity.");
       await expect(page.locator("#panel-chat")).toHaveAttribute("aria-labelledby", id);
       await expect(chat).not.toHaveAttribute("inert", "");
+      // The window shows a chat of that project; the backend's selection need not move.
       await expect
-        .poll(() => page.evaluate(async () => (await window.code60.snapshot()).directory))
-        .toBe(join(fixture.directory, name));
+        .poll(async () => {
+          const shown = await chat.getAttribute("data-chat-id");
+          const chats = await page.evaluate(
+            async (path) =>
+              (await window.code60.snapshot()).knownProjects?.find(
+                (entry) => entry.instanceId && entry.loaded && entry.path === path,
+              )?.loaded?.chatIds ?? [],
+            join(fixture.directory, name),
+          );
+          return shown !== null && chats.includes(shown);
+        })
+        .toBe(true);
     };
     for (const name of names) {
       const repo = join(fixture.directory, name);
@@ -1405,6 +1473,93 @@ test("browser: concurrent project conversations retain their own streaming respo
   }
 });
 
+test("browser: chats and workers of different projects open without moving the backend's project", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  const names = ["alpha", "beta"];
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    for (const name of names) {
+      const repo = join(fixture.directory, name);
+      await mkdir(repo);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      await writeFile(join(repo, `${name}-notes.txt`), name);
+      execFileSync("git", ["add", "."], { cwd: repo });
+      commitFixture(repo);
+      await openProject(page, fixture.directory, name);
+      await newProjectSession(page, name);
+    }
+    const beta = join(fixture.directory, "beta");
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message" });
+    const select = async (name: string) => {
+      const entry = page
+        .locator(
+          `cds-aichat-history-panel-menu[data-history-group="${name}"] cds-aichat-history-panel-item`,
+        )
+        .first();
+      await entry.click();
+      await expect(entry).toHaveAttribute("selected", "");
+      await expect(chat).not.toHaveAttribute("inert", "");
+    };
+    // The File Explorer lists the shown chat's own project.
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const files = async (shown: string, hidden: string) => {
+      const toggle = page.getByRole("button", { name: "Toggle files panel", exact: true });
+      const view = page.getByRole("combobox", { name: "Files view", exact: true });
+      if (!(await view.isVisible())) await toggle.click();
+      await view.click();
+      await page.getByRole("option", { name: "File Explorer", exact: true }).click();
+      await expect(tree.getByRole("treeitem", { name: `${shown}-notes.txt` })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: `${hidden}-notes.txt` })).toHaveCount(0);
+    };
+    await select("alpha");
+    await files("alpha", "beta");
+    const alpha = join(fixture.directory, "alpha");
+    await composer.fill(
+      "Relay target: " +
+        JSON.stringify({
+          label: "Alpha worker",
+          prompt: JSON.stringify([{ message: "Alpha worker reporting." }]),
+        }),
+    );
+    await composer.press("Enter");
+    await expect(chat.getByText(/^Dispatched /)).toBeVisible();
+    await select("beta");
+    await files("beta", "alpha");
+    // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
+    await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "Alpha worker reporting.",
+    );
+    // The opened worker belongs to alpha's runtime.
+    const owners = await page.evaluate(async () =>
+      // Loaded projects, as `loadedProjects` derives them, inlined for the page.
+      ((await window.code60.snapshot()).knownProjects ?? []).flatMap((entry) =>
+        entry.instanceId && entry.loaded
+          ? [{ path: entry.path, workers: entry.loaded.workerIds.length }]
+          : [],
+      ),
+    );
+    expect(owners).toEqual(
+      expect.arrayContaining([
+        { path: alpha, workers: 1 },
+        { path: beta, workers: 0 },
+      ]),
+    );
+    // Relay shows in this window too.
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    await select("alpha");
+    await files("alpha", "beta");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: pages retained diagnostic records through the gateway", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
@@ -1422,7 +1577,8 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
     await app(page, "Data Viewer");
     await page.getByRole("button", { name: "Open Logs", exact: true }).click();
     const logs = page.locator("#panel-logs");
-    await logs.getByLabel("Log project scope").selectOption("all");
+    // Logs shows every project's records; with no project known there is nothing to filter on.
+    await expect(logs.getByLabel("Project", { exact: true })).toHaveCount(0);
     const search = logs.getByRole("searchbox", { name: "Search retained logs" });
     await search.fill("Desktop startup completed");
     await search.press("Enter");
@@ -1450,11 +1606,7 @@ test("browser: GitHub page offers write-only token entry while not connected", a
   try {
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Integrations");
-    await page
-      .getByRole("tablist", { name: "Integrations", exact: true })
-      .getByRole("tab", { name: "GitHub", exact: true })
-      .click();
+    await openSettingsPage(page, "GitHub");
     const github = page.getByRole("main", { name: "GitHub", exact: true });
     const form = github.getByRole("form", { name: "GitHub token" });
     const token = form.getByLabel("Personal access token", { exact: true });
@@ -1532,21 +1684,18 @@ test("browser: GitHub page switches between the open projects' repositories", as
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     for (const name of ["alpha", "gamma", "beta"]) await openProject(page, fixture.directory, name);
-    await expandNavigation(page, "Integrations");
-    await page
-      .getByRole("tablist", { name: "Integrations", exact: true })
-      .getByRole("tab", { name: "GitHub", exact: true })
-      .click();
+    await openSettingsPage(page, "GitHub");
     const main = page.getByRole("main", { name: "GitHub", exact: true });
 
-    // The page starts on the sidebar's project (the last one opened) and names the account.
+    // The page starts on the first open repository, whatever chat the window shows, and names
+    // the account; another repository is one pick away.
     const switcher = main.getByRole("combobox", { name: "Repository", exact: true });
-    await expect(switcher).toHaveValue("acme/beta");
+    await expect(switcher).toHaveValue("acme/alpha");
     await expect(switcher.getByRole("option")).toHaveText(["acme/alpha", "acme/beta"]);
+    await switcher.selectOption("acme/beta");
+    await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
-    await expect(
-      main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
-    ).toBeVisible();
+    await expect(main.getByText("Set by environment", { exact: true })).toBeVisible();
     await expect(page.getByText("Last checked:")).toBeVisible();
     // An environment token is read-only: nothing to type, replace or remove.
     await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
@@ -1642,17 +1791,15 @@ test("browser: GitHub page switches between the open projects' repositories", as
       "https://github.com/acme/alpha",
     );
     const read = github.requests.slice(before);
-    // One GraphQL read covers pull requests, their checks and issues.
-    expect(read.map((request) => request.url.pathname)).toEqual(["/graphql"]);
+    // One GraphQL read covers pull requests, their checks and issues. The page read alpha when it
+    // opened, so the backend may answer the switch back from that recent read.
+    expect(read.map((request) => request.url.pathname)).toEqual(read.length ? ["/graphql"] : []);
     // SEC-4.5.3 and SEC-4.5.4: read-only requests to api.github.com, and the token only there.
     for (const request of github.requests) {
       expect(readOnlyRequest(request)).toBe(true);
       expect(request.url.origin).toBe("https://api.github.com");
     }
     expect(await page.content()).not.toContain(token);
-    // The sidebar selection did not move: the page read another project without selecting it.
-    const snapshot = await page.evaluate(() => window.code60.snapshot());
-    expect(snapshot.directory).toBe(join(fixture.directory, "beta"));
   } finally {
     await fixture.close();
   }
@@ -1668,10 +1815,11 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     await fixture.restart();
     const { page } = await fixture.open();
     await onboard(page);
-    await expandNavigation(page, "Integrations");
-    const nav = page.getByRole("tablist", { name: "Integrations", exact: true });
-    await expect(nav.getByRole("tab")).toHaveText(["GitHub", "MCP Servers", "Providers"]);
-    await nav.getByRole("tab", { name: "Providers", exact: true }).click();
+    await openSettings(page);
+    const list = page.locator("#panel-settings");
+    for (const name of ["GitHub", "MCP Servers", "Providers"])
+      await expect(list.getByRole("button", { name: `Open ${name}`, exact: true })).toBeVisible();
+    await list.getByRole("button", { name: "Open Providers", exact: true }).click();
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });
     await expect(names).toHaveText(["Claude (Primary)"]);
@@ -1702,7 +1850,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
   }
 });
 
-test("browser: Commands open, remove and clear recent projects", async ({ browser }) => {
+test("browser: Commands open, forget and forget all projects", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const name = "sample-project-with-a-long-name-for-the-recent-projects-list";
@@ -1720,9 +1868,12 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
       await page.getByRole("button", { name: "Commands", exact: true }).click();
       await palette.getByRole("combobox").fill(query);
     };
-    const directory = async () => (await page.evaluate(() => window.code60.snapshot())).directory;
+    const openPaths = async () =>
+      loadedProjects(await page.evaluate(() => window.code60.snapshot())).map(
+        (project) => project.path,
+      );
     const recentCount = async () =>
-      (await page.evaluate(() => window.code60.snapshot())).projects.length;
+      recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
     // Open project goes straight to the folder tree.
     await search("Open project");
@@ -1731,44 +1882,42 @@ test("browser: Commands open, remove and clear recent projects", async ({ browse
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
     await chooser.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
     await openProject(page, fixture.directory, "second-project");
 
-    // Recent projects are commands, with the full path beside each name.
-    await search("recent");
-    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open recent: ${name}`) });
+    // Stored projects are commands, with the full path beside each name.
+    await search("Open project:");
+    const openRepo = palette.getByRole("option", { name: new RegExp(`^Open project: ${name}`) });
     await expect(openRepo).toContainText(repo);
     await expect(
-      palette.getByRole("option", { name: /^Open recent: second-project/ }),
+      palette.getByRole("option", { name: /^Open project: second-project/ }),
     ).toBeVisible();
     await page.setViewportSize({ width: 375, height: 667 });
     expect(await palette.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await palette.screenshot({ path: test.info().outputPath("recent-375.png") });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openRepo.click();
-    await expect.poll(directory).toBe(repo);
+    await expect.poll(openPaths).toContain(repo);
 
     // Remove one project from the list without touching its folder.
-    await search("Remove from recent");
-    await palette.getByRole("option", { name: /^Remove from recent: second-project/ }).click();
-    await expect(
-      page.getByText("Removed second-project from recent projects.", { exact: true }),
-    ).toBeVisible();
+    await search("Forget project");
+    await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
+    await expect(page.getByText("Forgot second-project.", { exact: true })).toBeVisible();
     await expect.poll(recentCount).toBe(1);
 
     // Clearing asks first, and Cancel keeps the list.
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    const confirm = page.getByRole("dialog", { name: "Clear recent projects?", exact: true });
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Forget all projects?", exact: true });
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);
     expect(await recentCount()).toBe(1);
-    await search("Clear recent");
-    await palette.getByRole("option", { name: /^Clear recent projects/ }).click();
-    await confirm.getByRole("button", { name: "Clear recent projects", exact: true }).click();
+    await search("Forget all");
+    await palette.getByRole("option", { name: /^Forget all projects/ }).click();
+    await confirm.getByRole("button", { name: "Forget all projects", exact: true }).click();
     await expect.poll(recentCount).toBe(0);
     await search("recent");
-    await expect(palette.getByRole("option", { name: /^Open recent/ })).toHaveCount(0);
+    await expect(palette.getByRole("option", { name: /^Open project: / })).toHaveCount(0);
     await page.keyboard.press("Escape");
     for (const path of [repo, second])
       expect(execFileSync("git", ["status", "--porcelain"], { cwd: path, encoding: "utf8" })).toBe(
@@ -1801,8 +1950,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       }),
     );
     await start(page, fixture.directory);
-    await expandNavigation(page, "Prompts");
-    await page.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
     await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
@@ -1824,7 +1972,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await openProject(page, fixture.directory, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
-    const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const input = chat.getByRole("textbox", { name: "Message" });
     await expect(input).toBeEditable();
     const session = chat.getByRole("region", { name: "Session information" });
     const model = session.getByRole("button", { name: "Model", exact: true });
@@ -1977,8 +2125,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
   try {
     const { page } = await fixture.open();
     await start(page, fixture.directory);
-    await expandNavigation(page, "Prompts");
-    await page.getByRole("tab", { name: "Commands", exact: true }).click();
+    await openSettingsPage(page, "Commands");
     const commands = page.locator(".commands-page");
     await commands.getByRole("button", { name: "New command", exact: true }).click();
     await commands.getByLabel("Title", { exact: true }).fill("Review fixture");
@@ -1999,7 +2146,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
     commitFixture(repo);
     await openProject(page, fixture.directory, "picker-project");
     const chat = page.locator(".orchestration-chat-page:visible");
-    const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const input = chat.getByRole("textbox", { name: "Message" });
     await expect(input).toBeEditable();
     const sends: { text: string; command?: string }[] = [];
     await page.route("**/api/operation", async (route) => {
@@ -2069,7 +2216,7 @@ test("browser: the worker prompt line owns its permission decision and follow-up
           { write: { path: "approved.txt", content: "worker approved" } },
         ]),
       });
-    const parentInput = relay.getByRole("textbox", { name: "Message to orchestrator" });
+    const parentInput = relay.getByRole("textbox", { name: "Message" });
     await parentInput.fill(request);
     await parentInput.press("Enter");
     await page.locator('cds-aichat-history-panel-item[name*="Permission worker"]').click();
@@ -2181,13 +2328,16 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
-      await expandNavigation(page, "Settings");
-      const appearanceTab = page.getByRole("tab", { name: "Appearance", exact: true });
-      await appearanceTab.click();
-      await expectNoFocusBorder(`${scheme} sidebar Appearance tab (click)`);
+      const settingsRow = (await openNavigation(page)).getByRole("tab", {
+        name: "Settings",
+        exact: true,
+      });
+      await settingsRow.click();
+      await expectNoFocusBorder(`${scheme} sidebar Settings row (click)`);
       await openNavigation(page);
-      await appearanceTab.focus();
-      await expectNoFocusBorder(`${scheme} sidebar Appearance tab (focus)`);
+      await settingsRow.focus();
+      await expectNoFocusBorder(`${scheme} sidebar Settings row (focus)`);
+      await openSettingsPage(page, "Appearance");
 
       const appearancePanel = page.locator("#panel-settings-appearance");
       await expect(appearancePanel).toBeVisible();
@@ -2251,7 +2401,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
 
       await openChat(page);
       const chat = page.locator(".orchestration-chat-page:visible");
-      const input = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+      const input = chat.getByRole("textbox", { name: "Message", exact: true });
       await input.click();
       await expectNoFocusBorder(`${scheme} AI Chat composer input`);
       await input.fill("Focus check");
@@ -2301,7 +2451,7 @@ test("browser: scheduled workflow branches from baseBranch, runs with autoApprov
     await app(view.page, "Scheduled Jobs");
     const content = view.page.locator(".carbon-scheduled-jobs:not(.carbon-job-modal-host)");
     await view.page
-      .locator("#panel-automations")
+      .locator("#panel-factory")
       .getByRole("button", { name: "New scheduled job", exact: true })
       .click();
     const form = view.page.getByRole("region", { name: "New scheduled job", exact: true });
@@ -2434,15 +2584,15 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     await expect(palette).toBeHidden();
     await expect(page.locator(":root")).toHaveAttribute("data-color-scheme", "dark");
 
-    // Reopen via keyboard shortcut (Meta+K / Control+K).
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    // Reopen via keyboard shortcut (Mod+Shift+P; Mod+K belongs to Ask).
+    await page.keyboard.press("ControlOrMeta+Shift+KeyP");
     await expect(palette).toBeVisible();
     await expect(search).toBeFocused();
 
     // Empty state offers Clear search recovery returning focus to the combobox.
     await search.fill("zzznomatch");
     await expect(count).toHaveText("0 results");
-    await expect(palette.getByText("No matching commands.")).toBeVisible();
+    await expect(palette.getByText("No results")).toBeVisible();
     await palette
       .locator(".command-palette-empty")
       .getByRole("button", { name: "Clear search" })
@@ -2456,6 +2606,54 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     await expect(palette.getByRole("option", { name: /Theme: Light/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
+
+    // Mod+K opens Ask: Relay in a side sheet beside the page, which keeps its own scroll. Escape
+    // closes it and returns focus. Opening it sends nothing to Relay.
+    const chatActions: string[] = [];
+    const recordChatAction = (request: import("@playwright/test").Request) => {
+      const body = request.postData() ?? "";
+      if (request.url().includes("/api/operation") && body.includes("orchestration-chat"))
+        chatActions.push(body);
+    };
+    page.on("request", recordChatAction);
+    const askButton = page.getByRole("button", { name: "Ask", exact: true });
+    await expect(askButton).toHaveAttribute("aria-expanded", "false");
+    await commandsButton.focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    await expect(ask).toBeVisible();
+    await expect(askButton).toHaveAttribute("aria-expanded", "true");
+    await expect(ask.locator(".ask-drawer-heading")).toHaveText("Relay");
+    await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.getElementById("ask-drawer")?.contains(document.activeElement),
+        ),
+      )
+      .toBe(true);
+    const sheet = await page.evaluate(() => {
+      const drawer = document.getElementById("ask-drawer");
+      const grid = document.querySelector<HTMLElement>(".product-page-grid");
+      const transcript = drawer?.querySelector<HTMLElement>(".chat-transcript");
+      return {
+        drawerOverflow: drawer ? getComputedStyle(drawer).overflowY : null,
+        transcriptOverflow: transcript ? getComputedStyle(transcript).overflowY : null,
+        drawerLeft: drawer?.getBoundingClientRect().left ?? 0,
+        drawerRight: drawer?.getBoundingClientRect().right ?? 0,
+        gridRight: grid?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+      };
+    });
+    expect(sheet.drawerOverflow).toBe("hidden");
+    expect(sheet.transcriptOverflow).toBe("auto");
+    expect(sheet.gridRight).toBeLessThanOrEqual(sheet.drawerLeft + 1);
+    expect(sheet.drawerRight).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
+    await page.keyboard.press("Escape");
+    await expect(ask).toBeHidden();
+    await expect(askButton).toHaveAttribute("aria-expanded", "false");
+    await expect(commandsButton).toBeFocused();
+    page.off("request", recordChatAction);
+    expect(chatActions).toEqual([]);
 
     // Restore Light theme via arrow navigation + Enter.
     await commandsButton.click();
@@ -2475,7 +2673,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chat button opens Relay with Carbon Chat History at the page's left edge, Workflows in Automations, and Assistants as a top-level row", async ({
+test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, Workflows as a Factory tab, and Custom Assistants in Chat History", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2490,18 +2688,20 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Home, Inbox, Projects (the task page), Search, Chat and Assistants
-    // rows, no Develop or Chat sections, and no projects tree node.
+    // Left nav has top-level Inbox, Factory, Projects (the task page), Chats, Search, System and
+    // Settings rows, no groups, and no projects tree node.
     await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
-      "Home",
       "Inbox",
+      "Factory",
       "Projects",
+      "Chats",
       "Search",
-      "Chat",
-      "Assistants",
+      "System",
+      "Settings",
     ]);
+    await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(sidebar.locator("#tab-chat")).toBeVisible();
-    await expect(sidebar.locator("#tab-chat")).toHaveText("Chat");
+    await expect(sidebar.locator("#tab-chat")).toHaveText("Chats");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };
     const navVersion = sidebar.locator(".product-navigation-version");
     await expect(navVersion).toBeVisible();
@@ -2527,9 +2727,9 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
     ).toHaveCount(1);
 
-    // Workflows lives under Automations.
-    await expandNavigation(page, "Automations");
-    await expect(sidebar.locator("#nav-group-Automations #tab-workflows")).toBeVisible();
+    // Workflows is the Factory's Templates tab, with no row of its own.
+    await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
+    await expect(sidebar.locator(".product-nav-primary #tab-factory")).toBeVisible();
 
     // The chat history footer offers only Add Project, with no "Projects" word beside it.
     const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
@@ -2537,44 +2737,39 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       projectsBar.getByRole("button", { name: "Add Project", exact: true }),
     ).toBeVisible();
     await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
-    // Assistants is a top-level row without nested conversation children.
+    // Custom Assistants has no row; its page id opens Chats at New Assistant in Chat History.
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
-    await expect(sidebar.locator(".product-nav-primary #tab-custom-agents")).toBeVisible();
+    await expect(sidebar.locator("#tab-custom-agents")).toHaveCount(0);
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
+    await page.locator("#navigation-menu-button").click();
+    await expect(sidebar).toBeHidden();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await page.keyboard.press("ControlOrMeta+Shift+KeyP");
+    await palette.getByRole("combobox").fill("Custom Assistants");
+    await palette.getByRole("option", { name: /^Custom Assistants/ }).click();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const newAssistant = page.getByRole("button", { name: "New Assistant", exact: true });
+    await expect(newAssistant).toBeFocused();
 
-    // Create two Custom Assistants out of alphabetical order to verify flat alpha-sorted listing.
-    await sidebar.locator("#tab-custom-agents").click();
-    // The Active/Archived selector stays within about 4 inches (384 CSS pixels) on a wide page.
-    const viewSwitcher = page.getByRole("tablist", { name: "Custom Assistants view" });
-    await expect(viewSwitcher).toBeVisible();
-    expect(
-      (await viewSwitcher.boundingBox())?.width ?? Number.POSITIVE_INFINITY,
-    ).toBeLessThanOrEqual(384);
-    // New Assistant ends no further right than the 60rem (960px) content area.
-    const newAssistant = await page.getByRole("button", { name: "New Assistant" }).boundingBox();
-    const switcherBox = await viewSwitcher.boundingBox();
-    expect(
-      newAssistant && switcherBox
-        ? newAssistant.x + newAssistant.width - switcherBox.x
-        : Number.NaN,
-    ).toBeLessThanOrEqual(960);
+    // Create two Custom Assistants out of alphabetical order to verify the alpha-sorted listing.
     for (const assistantName of ["Zebra Helper", "Alpha Helper"]) {
-      await page.getByRole("button", { name: "New Assistant", exact: true }).click();
+      await newAssistant.click();
       const editor = page.getByRole("dialog", { name: "New Assistant", exact: true });
       await editor.getByLabel("Name", { exact: true }).fill(assistantName);
       await editor
         .getByLabel("Special instructions", { exact: true })
         .fill(`Help with ${assistantName}.`);
       await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(editor).toBeHidden();
       await expect(
-        page.getByRole("button", { name: `Open ${assistantName}`, exact: true }),
+        page.locator(`cds-aichat-history-panel-item[name="${assistantName}"]`),
       ).toBeVisible();
     }
 
-    // Navigate away to Workflows, then click Chat button to open Relay + Carbon Chat History.
+    // Navigate away to the Factory, then click Chats to open Relay + Carbon Chat History.
     await openNavigation(page);
-    await sidebar.locator("#tab-workflows").click();
-    await expect(page.locator("#panel-workflows")).toBeVisible();
+    await sidebar.locator("#tab-factory").click();
+    await expect(page.locator("#panel-factory")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();
@@ -2626,10 +2821,17 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     await openProject(page, fixture.directory, projectName);
 
     // Project group and its Chat 1 appear inside Carbon's Chat History panel.
-    // Custom Assistants are flat and alphabetically sorted below Relay and above project folders.
-    await expect(
-      page.locator('cds-aichat-history-panel-menu[data-history-group="Custom Assistants"]'),
-    ).toHaveCount(0);
+    // Custom Assistants are a group, alphabetically sorted, below Relay and above project folders.
+    const assistantsMenu = page.locator(
+      'cds-aichat-history-panel-menu[data-history-group="Custom Assistants"]',
+    );
+    await expect
+      .poll(() =>
+        assistantsMenu
+          .locator("cds-aichat-history-panel-item")
+          .evaluateAll((items) => items.map((item) => item.getAttribute("name"))),
+      )
+      .toEqual(["Alpha Helper", "Zebra Helper"]);
     const projectMenu = page.locator(
       `cds-aichat-history-panel-menu[data-history-group="${projectName}"]`,
     );
@@ -2651,8 +2853,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     });
     expect(topLevelOrder).toEqual([
       { tag: "cds-aichat-history-panel-item", label: "Relay" },
-      { tag: "cds-aichat-history-panel-item", label: "Alpha Helper" },
-      { tag: "cds-aichat-history-panel-item", label: "Zebra Helper" },
+      { tag: "cds-aichat-history-panel-menu", label: "Custom Assistants" },
       { tag: "cds-aichat-history-panel-menu", label: projectName },
     ]);
     const projectChatItem = projectMenu.locator("cds-aichat-history-panel-item").first();
@@ -2707,7 +2908,7 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
     // Send a prompt in Chat 1 and confirm user messages omit Carbon's "You <time>" header line.
     const chatMain = page.locator(".orchestration-chat-page:visible");
     const promptInput = chatMain.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await expect(promptInput).toBeEditable();
@@ -2796,28 +2997,26 @@ test("browser: top-level Chat button opens Relay with Carbon Chat History at the
       projectMenu.locator('cds-aichat-history-panel-item[name="Chat 2"]'),
     ).toHaveAttribute("selected", "");
 
-    // Close Project triggers the Stop folder confirmation dialog from New chat modal.
+    // Stop project work asks for its confirmation from the New chat modal.
     const newChat = await openNewChatModal(page);
     await newChat
-      .getByRole("button", { name: `Close Project ${projectName}`, exact: true })
+      .getByRole("button", { name: `Stop project work in ${projectName}`, exact: true })
       .click();
-    const confirmDialog = page.getByRole("dialog", { name: /Stop/ });
+    const confirmDialog = page.getByRole("dialog", { name: "Stop project work?", exact: true });
     await expect(confirmDialog).toBeVisible();
     await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmDialog).toBeHidden();
 
-    // Remove Project asks for its own confirmation; cancelling keeps the project listed.
+    // Forget asks for its own confirmation; cancelling keeps the project listed.
     const removeChat = await openNewChatModal(page);
-    await removeChat
-      .getByRole("button", { name: `Remove Project ${projectName}`, exact: true })
-      .click();
-    const removeDialog = page.getByRole("dialog", { name: "Remove project?" });
+    await removeChat.getByRole("button", { name: `Forget ${projectName}`, exact: true }).click();
+    const removeDialog = page.getByRole("dialog", { name: "Forget project?" });
     await expect(removeDialog).toBeVisible();
     await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(removeDialog).toBeHidden();
     await expect(
       (await openNewChatModal(page)).getByRole("button", {
-        name: `Remove Project ${projectName}`,
+        name: `Forget ${projectName}`,
         exact: true,
       }),
     ).toBeVisible();

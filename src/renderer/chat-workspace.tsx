@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { connectedProviders } from "./ask-drawer-model.js";
 import { Surface as Card } from "./carbon/surfaces.js";
+import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
+import { openChanges } from "./changes-tag.js";
 import { chatDraftKey } from "./chat-draft.js";
+import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
 import {
@@ -11,6 +16,7 @@ import {
   isSelectedConversation,
   workerLabel,
 } from "./chats.js";
+import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
@@ -20,6 +26,7 @@ import { RelayPlansPanel } from "./relay-plans-panel.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
+import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { WorkerChat } from "./worker-chat.js";
 
@@ -92,7 +99,9 @@ export function ChatWorkspace({
   const directory = scope.project;
   const workerViews = [
     ...project.retainedScopes.flatMap((owner) => {
-      const projectId = snapshot?.openProjects?.find((entry) => entry.path === owner.project)?.id;
+      const projectId = loadedProjects(snapshot ?? {})?.find(
+        (entry) => entry.path === owner.project,
+      )?.id;
       const current = owner.viewKey === scope.viewKey;
       const runs = current
         ? snapshot?.runs
@@ -132,6 +141,25 @@ export function ChatWorkspace({
   const recallSource = selectedRecallSource(state, workerId, transcripts, scope.viewKey);
   const terminalSource = selectedTerminalSource(state, workerId);
   const reviewSummaries = snapshot?.reviews ?? [];
+  // The changes tag and the Changes tab both count only the shown conversation's reviews.
+  const allReviews = snapshot?.reviews;
+  const shownRelay = snapshot?.chat.kind === "relay";
+  const shownChatId = snapshot?.chat.run?.id;
+  const changeReviews = useMemo(
+    () => conversationReviews(allReviews ?? [], { relay: shownRelay, chatId: shownChatId }),
+    [allReviews, shownRelay, shownChatId],
+  );
+  const retainedPanelIds = project.retainedScopes.flatMap((owner) =>
+    [...owner.panels.values()].map((panel) => panel.identity),
+  );
+  // The Changes tab and the chat's changes tag read one store per session panel.
+  const changedFilesStores = useMemo(() => new ChangedFilesStores(api), [api]);
+  useEffect(() => () => changedFilesStores.dispose(), [changedFilesStores]);
+  const retainedPanelKey = JSON.stringify([...retainedPanelIds, filePanel.identity]);
+  useEffect(() => {
+    changedFilesStores.retain(JSON.parse(retainedPanelKey) as string[]);
+  }, [changedFilesStores, retainedPanelKey]);
+  const changedFiles = changedFilesStores.get(filePanel.identity);
   const projectFiles =
     showsProjectFiles(snapshot, workerId) ||
     (project.explicitProjectFiles === true && !relayWorkerActive);
@@ -141,7 +169,7 @@ export function ChatWorkspace({
     Boolean(directory) &&
     Boolean(snapshot?.gitReadiness) &&
     snapshot?.gitReadiness?.status !== "ready";
-  const gitProjectId = snapshot?.projectInstanceId ?? undefined;
+  const gitProjectId = snapshot?.projectId ?? undefined;
   const gitDatabaseEpoch = snapshot?.databaseEpoch;
   useEffect(() => {
     if (!needsGitCheck || !directory) return;
@@ -175,8 +203,8 @@ export function ChatWorkspace({
           void api
             .checkGit({
               project: directory,
-              ...(snapshot?.projectInstanceId
-                ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
+              ...(snapshot?.projectId
+                ? { projectId: snapshot.projectId, databaseEpoch: snapshot.databaseEpoch }
                 : {}),
             })
             .catch((cause) => {
@@ -186,15 +214,22 @@ export function ChatWorkspace({
       />
     ) : null;
   const selectedHistoryId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  const connectedProviders = useMemo(() => {
-    const setup = snapshot?.agentSetup;
-    if (!setup?.enabled.length) return [];
-    const byId = new Map(setup.providers.map((provider) => [provider.id, provider]));
-    return setup.enabled.map((id) => {
-      const info = byId.get(id);
-      return { id, name: info?.name ?? id, logo: info?.logo ?? id };
+  const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
+    notify(text, "error"),
+  );
+  // The Custom Assistants and Assistants page ids open Chats on its assistants: the history, at
+  // New Assistant.
+  const assistantsAsked =
+    !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
+  useEffect(() => {
+    if (!assistantsAsked) return;
+    onChatHistoryOpenChange(true);
+    return focusNewAssistant(document, {
+      request: (callback) => requestAnimationFrame(callback),
+      cancel: (frame) => cancelAnimationFrame(frame),
     });
-  }, [snapshot?.agentSetup]);
+  }, [assistantsAsked, onChatHistoryOpenChange]);
+  const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   return (
     <div
       className="chat-workspace-body"
@@ -210,7 +245,7 @@ export function ChatWorkspace({
         conversationVisible={tabs.active === "chat" && !navigation.projectPending}
         chats={snapshot?.chats ?? []}
         runs={navigationRuns}
-        openProjects={snapshot?.openProjects}
+        loadedProjects={loadedProjects(snapshot ?? {})}
         customAgents={snapshot?.customAgents ?? []}
         selectedId={selectedHistoryId}
         database={database}
@@ -219,15 +254,17 @@ export function ChatWorkspace({
         navigation={navigation}
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
+        assistants={assistants}
       />
+      {assistantEditor}
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
-            key={`${snapshot?.projectInstanceId}:${snapshot?.databaseEpoch}`}
+            key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
             api={api}
             project={gitSetupProject}
-            projectId={snapshot?.projectInstanceId ?? undefined}
+            projectId={snapshot?.projectId ?? undefined}
             databaseEpoch={snapshot?.databaseEpoch}
             onClose={() => setGitSetupProject(undefined)}
             onReady={() => {
@@ -254,12 +291,12 @@ export function ChatWorkspace({
             }
             selectionPending={selectionPending}
             events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
-            request={chat?.projectId === snapshot?.projectInstanceId ? chatRequest : undefined}
+            request={chat?.projectId === snapshot?.projectId ? chatRequest : undefined}
             database={chat?.kind === "relay" ? null : database}
             commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
             runs={snapshot?.runs ?? []}
             reviews={reviewSummaries}
-            providers={connectedProviders}
+            providers={providers}
             onReview={openReview}
             onRevisionPreview={(preview) => {
               if (preview.scope.kind === "relay") {
@@ -289,6 +326,16 @@ export function ChatWorkspace({
               isSelectedConversation(chat, snapshot?.chat)
             }
             onCopied={() => notify("Copied.")}
+            changes={
+              chat?.kind !== "relay" && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                ? {
+                    store: changedFiles,
+                    reviews: changeReviews,
+                    project: directory ?? "",
+                    onOpen: () => openChanges(fileAction, setExplorerOpen),
+                  }
+                : undefined
+            }
           />
         ))}
         {workerViews.map(({ id, key, events, run, current }) => {
@@ -323,12 +370,7 @@ export function ChatWorkspace({
         })}
       </Card>
       <section className="project-file-panel-scope" hidden={!projectFiles}>
-        <RetainedProjectPanels
-          id={filePanel.identity}
-          liveIds={project.retainedScopes.flatMap((owner) =>
-            [...owner.panels.values()].map((panel) => panel.identity),
-          )}
-        >
+        <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
           <FilePanel
             disabled={!database}
             plans={plans}
@@ -345,9 +387,11 @@ export function ChatWorkspace({
                 : undefined
             }
             api={api}
+            changedFiles={changedFiles}
             recallSource={recallSource}
             terminalSource={terminalSource}
             reviews={reviewSummaries}
+            changeReviews={changeReviews}
             project={directory ?? ""}
             targetLabel={
               project.explicitProjectFiles && snapshot?.chat.kind === "relay"
@@ -356,10 +400,10 @@ export function ChatWorkspace({
             }
             currentChat={workerId ? undefined : snapshot?.chat.run?.id}
             knowledgeOwner={
-              snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
+              snapshot?.projectId && snapshot.databaseEpoch !== undefined
                 ? {
                     kind: "project",
-                    projectId: snapshot.projectInstanceId,
+                    projectId: snapshot.projectId,
                     databaseEpoch: snapshot.databaseEpoch,
                   }
                 : undefined

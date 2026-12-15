@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   type ApplicationClient,
+  loadedProjects,
   MISSION_CONTROL_WINDOWS,
   type MissionControlWindow,
   type TerminalTarget,
@@ -327,7 +328,6 @@ export function MissionControlPage({
           <InlineNotification
             kind="warning"
             title="Could not read usage history."
-            subtitle="Live CPU and running-agent sampling continues."
             lowContrast
             hideCloseButton
           />
@@ -343,7 +343,7 @@ export function MissionControlPage({
             conversationVisible={active && chatDrawerOpen && !chatContext.navigation.projectPending}
             chats={chatSnapshot?.chats ?? []}
             runs={chatContext.navigationRuns}
-            openProjects={chatSnapshot?.openProjects}
+            loadedProjects={loadedProjects(chatSnapshot ?? {})}
             customAgents={chatSnapshot?.customAgents ?? []}
             selectedId={selectedHistoryId}
             database={chatDatabase}
@@ -386,7 +386,7 @@ export function MissionControlPage({
                   <Icon name="side-panel--open" />
                 </AppButton>
               )}
-              <h1 className="mission-control-heading">MISSION CONTROL</h1>
+              <h1 className="mission-control-heading">Mission Control</h1>
             </div>
             <div className="mission-control-controls">
               <Checkbox

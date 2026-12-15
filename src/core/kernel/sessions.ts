@@ -43,7 +43,7 @@ interface SessionResourceBinding {
 
 export interface OpenSessionOptions {
   clock: Clock;
-  /** Wall-time limit for the agent to start (KB-ARCH-013 section 2.5). */
+  /** Wall-time limit for the agent to start. */
   startTimeoutMs: number;
   /** Cancels the start. */
   signal?: AbortSignal;

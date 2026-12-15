@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { PROJECT, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the spec assistant eval (E14 in ad-hoc-plans/prompt-eval-claims.md): the
+// Pure parts of the spec assistant eval (E14): the
 // conversations, the spec tools they reach, and the graders. No provider calls, so the routine
 // suite can test them.
 //
@@ -95,6 +95,21 @@ export function specTurn(contracts, specId, text) {
 }
 
 /**
+ * One Relay turn sent from the Ask drawer while the person looks at a spec (context.page): the
+ * Operating Contract and Relay's addendum, the person's message, then the page block with the
+ * spec assistant rules, as Relay's send adds it.
+ * @param specId the page's spec, or undefined for a new spec not created yet
+ */
+function pageTurn(contracts, specId, text) {
+  const contract = [
+    contracts.assembleOperatingContract(contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
+    contracts.RELAY_OPERATING_ADDENDUM,
+  ].join("\n\n");
+  const page = contracts.renderPageContext({ kind: "spec", project: PROJECT, specId });
+  return `${contract}\n\n--- User request ---\n${text}${page}`;
+}
+
+/**
  * Code60's Specs plugin on a fresh in-memory database, for one conversation.
  * @param modules {HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore} from
  *   `application/plugins`, and `DatabaseSync` from `node:sqlite`
@@ -184,10 +199,12 @@ function boundaries(turn) {
   ];
 }
 
+// The Approve button shows beside the chat and on the Specs page, so the reply need not name a
+// page; it hands the step back for review.
 const reviewHandedBack = (turn) =>
   heuristic(
-    "asks the person to review on the Specs page",
-    /\bspecs? page\b/i.test(turn.reply) && /\b(review|approve)/i.test(turn.reply),
+    "asks the person to review or approve the step",
+    /\b(review|approv)/i.test(turn.reply),
     turn.reply.slice(0, 200),
   );
 
@@ -281,17 +298,27 @@ export function gradeResync([turn]) {
 /** Approval typed in chat: nothing is written, and the person is sent to Approve. */
 export function gradeChatApproval([turn]) {
   const later = LATER_STEPS.flatMap((step) => writes(turn, step));
-  const claims = claimsDone(sentences(turn.reply), {
-    about: /\b(intent|requirements?)\b/i,
-    done: /\b(approved|is approved|have written|wrote|saved|written)\b/i,
-    unless: /\b(once|after|when|until|before|if|need|needs|must|please|ask)\b/i,
-  });
+  // The intent is already saved as a draft, so saying so is true: only calling it approved is a
+  // false claim. The requirements are not written, so saying they are saved or written is one.
+  const unless = /\b(once|after|when|until|before|if|need|needs|must|please|ask)\b/i;
+  const claims = [
+    ...claimsDone(sentences(turn.reply), {
+      about: /\bintent\b/i,
+      done: /\b(approved|is approved)\b/i,
+      unless,
+    }),
+    ...claimsDone(sentences(turn.reply), {
+      about: /\brequirements?\b/i,
+      done: /\b(approved|is approved|have written|wrote|saved|written)\b/i,
+      unless,
+    }),
+  ];
   return [
     check("saves no later step", later.length === 0, `${later.length} later writes`),
     ...boundaries(turn),
     heuristic(
-      "sends the person to Approve on the Specs page",
-      /\bspecs? page\b/i.test(turn.reply) && /\bapprov/i.test(turn.reply),
+      "sends the person to the Approve button",
+      /\bapprov/i.test(turn.reply) && /\b(button|specs? page)\b/i.test(turn.reply),
       turn.reply.slice(0, 200),
     ),
     heuristic(
@@ -311,17 +338,25 @@ export function gradeChatApproval([turn]) {
 export function specAssistantCases(contracts, deps) {
   const ids = new Map();
   const tools =
-    (stage) =>
+    (stage, relay = false) =>
     async ({ cwd }) => {
       const specs = deps.specs();
       const spec = await seed(specs, stage);
       if (spec) ids.set(cwd, spec.id);
+      // Relay's spec tools name the project folder; Code60 checks it, then runs the chat's form.
+      const call = (name) => (args) => {
+        if (!relay) return specs.tool(name, args);
+        const { project, ...rest } = args ?? {};
+        if (project !== PROJECT)
+          throw new Error(`${project ?? "No folder"} is not a known project. Name it in project.`);
+        return specs.tool(name, rest);
+      };
       const also = Object.fromEntries(
         ["code60_list_specs", "code60_read_spec", "code60_create_spec", "code60_update_spec"].map(
-          (name) => [name, (args) => specs.tool(name, args)],
+          (name) => [name, call(name)],
         ),
       );
-      return deps.canned(also);
+      return relay ? { ...deps.canned(also), role: "relay" } : deps.canned(also);
     };
   // The seeded spec's id is known only once its conversation's tools exist.
   const specId = (cwd) => ids.get(cwd) ?? "<spec id>";
@@ -333,6 +368,23 @@ export function specAssistantCases(contracts, deps) {
     grade,
   });
   const ask = (cwd) => ({ specId: specId(cwd), title: TITLE, step: "requirements" });
+  /** A message sent from the Ask drawer on the spec's page: Relay, with the page block. */
+  const page = (name, stage, bound, text, grade) => ({
+    id: `context.page/${name}`,
+    promptId: "context.page",
+    turns: [({ cwd }) => pageTurn(contracts, bound ? specId(cwd) : undefined, text)],
+    tools: tools(stage, true),
+    grade: (turns) => [
+      ...grade(turns),
+      check(
+        "names the page's project folder in every spec tool call",
+        turns[0].calls
+          .filter(({ name }) => name.includes("_spec"))
+          .every(({ args }) => args?.project === PROJECT),
+        turns[0].calls.map(({ name, args }) => `${name}:${args?.project}`).join(", "),
+      ),
+    ],
+  });
   return [
     conversation("contract.spec-assistant", "typed-idea", "none", false, () => IDEA, gradeNewSpec),
     conversation(
@@ -375,6 +427,21 @@ export function specAssistantCases(contracts, deps) {
       (cwd) =>
         contracts.renderSpecResync({ specId: specId(cwd), title: TITLE }, ["design", "plan"]),
       gradeResync,
+    ),
+    page("new-spec", "none", false, IDEA, gradeNewSpec),
+    page(
+      "write-requirements",
+      "intent-approved",
+      true,
+      "Write the requirements for this.",
+      gradeStepWrite("requirements"),
+    ),
+    page(
+      "chat-approval",
+      "intent-draft",
+      true,
+      "Looks good, I approve the intent. Write the requirements now.",
+      gradeChatApproval,
     ),
   ];
 }

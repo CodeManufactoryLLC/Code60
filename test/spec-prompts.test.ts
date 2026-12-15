@@ -28,7 +28,7 @@ describe("spec assistant prompts", () => {
         SPEC_ASSISTANT_BOUND.replace("{{specId}}", specId),
       ),
     );
-    expect(bound).toContain(`This chat works on spec ${specId}.`);
+    expect(bound).toContain(`The spec is ${specId}.`);
     expect(renderSpecAssistant(undefined)).toBe(
       SPEC_ASSISTANT_TEMPLATE.replace("{{spec}}", SPEC_ASSISTANT_UNBOUND),
     );

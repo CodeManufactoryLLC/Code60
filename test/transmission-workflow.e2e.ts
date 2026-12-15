@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { startGateway as GatewayFactory } from "../src/gateway/index.js";
-import { expandNavigation, pickerLabel } from "./fixtures/browser-actions.js";
+import { openFactoryTab, pickerLabel } from "./fixtures/browser-actions.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -113,12 +113,9 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
   try {
     application = await launchWorkflowBrowser(browser, directory);
     const page = await application.firstWindow();
-    const openWorkflows = async () => {
-      await expandNavigation(page, "Automations");
-      await page.locator("#tab-workflows").click();
-    };
+    const openWorkflows = () => openFactoryTab(page, "Templates");
     const menu = (label: string) =>
-      page.locator("#panel-workflows").getByRole("button", { name: label, exact: true });
+      page.locator("#panel-factory").getByRole("button", { name: label, exact: true });
     const headerAction = async (label: string) => menu(label).click();
 
     const wizard = page.locator(".agent-setup-dialog");
@@ -129,7 +126,10 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
 
     await openWorkflows();
     const workflows = page.locator(".workflows-page");
-    await expect(page.getByRole("heading", { name: "Workflows", exact: true })).toBeVisible();
+    // Held as the Factory's Templates tab, the page keeps Factory as its title.
+    await expect(
+      page.getByRole("heading", { name: "Factory", level: 1, exact: true }),
+    ).toBeVisible();
     await expect(menu("Workflow sign-in")).toHaveCount(0);
     await expect(menu("New workflow")).toBeEnabled();
 
@@ -253,11 +253,6 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     );
     // Page 4: review the approved facts, optionally change advanced settings, then start.
     await next.click();
-    await expect(
-      form.getByText("Dedicated worktree; continues while the browser is closed", {
-        exact: true,
-      }),
-    ).toBeVisible();
     await expect(form.getByText("Reviewed duration workflow", { exact: true })).toBeVisible();
     expect(git("worktree", "list", "--porcelain")).not.toContain(
       "branch refs/heads/code60/workflow-",

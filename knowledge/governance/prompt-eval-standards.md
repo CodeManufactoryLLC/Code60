@@ -18,7 +18,6 @@ code_refs:
 related:
   - KB-OPS-017
   - KB-GOV-002
-  - KB-ARCH-013
 tags:
   - prompts
   - evals

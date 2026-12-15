@@ -106,12 +106,12 @@ for (const direction of ["complete", "roll back", "conflict"] as const) {
         await fs.writeFile(userFile, original + " ");
         await dialog.getByRole("button", { name: "Complete transaction", exact: true }).click();
         await dialog.getByRole("button", { name: "Confirm complete", exact: true }).click();
-        await expect(dialog).toContainText("MCP_RECOVERY_BLOCKED");
+        await expect(dialog).toContainText("Could not recover. Reopen the affected projects");
         await dialog
           .getByRole("button", { name: "Refresh recovery evidence", exact: true })
           .click();
         await dialog.getByRole("button", { name: "Review transaction", exact: true }).click();
-        await expect(dialog).toContainText("MCP_RECOVERY_CONFLICT");
+        await expect(dialog).toContainText("a newer edit differs from both recorded states");
         await expect(
           dialog.getByRole("button", { name: "Complete transaction", exact: true }),
         ).toBeDisabled();
@@ -187,7 +187,7 @@ test("MCP troubleshooting: review/copy allowlisted report and explicit cleanup w
     await cleanup
       .getByRole("button", { name: "Confirm cleanup verification", exact: true })
       .click();
-    await expect(page.locator("#panel-mcp-servers")).toContainText("Owned cleanup verified");
+    await expect(page.locator("#panel-mcp-servers")).toContainText("Cleanup verified.");
     expect(await fs.readFile(file, "utf8")).toBe(original);
     expect(
       (await fs.readdir(join(fixture.directory, "state/code60/mcp-configuration"))).filter((f) =>
@@ -241,7 +241,7 @@ test("MCP troubleshooting: jump to malformed JSON, repair, and preserve draft af
     const next = original.replace("Private definition", "Blocked unsafe write");
     await edit(page, next);
     await jsonModal.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(jsonModal).toContainText("MCP_CONFIG_UNSAFE");
+    await expect(jsonModal).toContainText("storage is unsafe.");
     await expect(jsonModal.locator(".mcp-json-editor")).toContainText("Blocked unsafe write");
     expect(await fs.readFile(file, "utf8")).toBe(original);
     expect((await fs.stat(file)).mode & 0o777).toBe(0o400);
@@ -322,7 +322,7 @@ test("MCP recovery: interrupted combined reset rolls back exact malformed preima
     await expect(dialog).toContainText(
       "Malformed file (rollback restores its exact original bytes)",
     );
-    await expect(dialog).toContainText("Changing User configuration affects other projects");
+    await expect(dialog).toContainText("which other projects inherit");
     await expect(dialog).not.toContainText("PRIVATE_RESET_ORIGINAL");
     await dialog.getByRole("button", { name: "Roll back transaction", exact: true }).click();
     await dialog.getByRole("button", { name: "Confirm roll back", exact: true }).click();
@@ -489,7 +489,7 @@ test("MCP troubleshooting: uncertain HTTP cleanup stays revoked until explicit v
     expect(deletes).toBe(2);
     allowCleanup = true;
     await verify();
-    await expect(page.locator("#panel-mcp-servers")).toContainText("Owned cleanup verified");
+    await expect(page.locator("#panel-mcp-servers")).toContainText("Cleanup verified.");
     expect({ initializes, lists, calls, deletes }).toEqual({
       initializes: 1,
       lists: 1,

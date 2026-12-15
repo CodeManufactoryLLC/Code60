@@ -62,9 +62,10 @@ describe("shortcut rows", () => {
       "palette.open",
     ]);
     expect(filterRows(rows, "", undefined)).toHaveLength(rows.length);
-    expect(filterRows(rows, "ignored", "Mod+K").map((row) => row.command)).toEqual([
+    expect(filterRows(rows, "ignored", "Mod+Shift+P").map((row) => row.command)).toEqual([
       "palette.open",
     ]);
+    expect(filterRows(rows, "ignored", "Mod+K").map((row) => row.command)).toEqual(["ask.toggle"]);
     const g = filterRows(rows, "", "G").map((row) => row.command);
     expect(g).toContain("page.chat");
     expect(g).toContain("page.home");
@@ -140,7 +141,7 @@ describe("conflicts", () => {
       "G would hide G then C for Go to chat.",
     );
     expect(conflictMessage(hides, "page.chat", titles, "mac")).toBe(
-      "Poll project data uses G, which starts G then C.",
+      "Refresh projects uses G, which starts G then C.",
     );
     // Replacing keeps the other command's remaining keys.
     const clash = proposeKeys(keymap, "project.poll", ["?"]);
@@ -172,20 +173,20 @@ describe("import and export", () => {
 });
 
 describe("settings key handling", () => {
-  const row = { command: "project.poll", title: "Poll project data" };
+  const row = { command: "project.poll", title: "Refresh projects" };
 
   it("records, saves and cancels in a row's recorder", () => {
     const step = recorderStep(
       keymap,
       row,
       { chords: [] },
-      press("p", { metaKey: true, shiftKey: true }),
+      press("y", { metaKey: true, shiftKey: true }),
     );
     if (step.type !== "record") throw new Error(step.type);
     expect(recorderStep(keymap, row, step.recording, press("Enter"))).toEqual({
       type: "save",
-      user: { version: 1, bindings: [{ command: "project.poll", keys: ["Mod+Shift+P"] }] },
-      message: "Poll project data is now ⇧⌘P.",
+      user: { version: 1, bindings: [{ command: "project.poll", keys: ["Mod+Shift+Y"] }] },
+      message: "Refresh projects is now ⇧⌘Y.",
     });
     expect(recorderStep(keymap, row, step.recording, press("Escape"))).toEqual({ type: "cancel" });
     expect(recorderStep(keymap, row, step.recording, press("Tab"))).toEqual({ type: "ignore" });

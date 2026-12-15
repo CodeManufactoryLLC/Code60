@@ -17,7 +17,6 @@ code_refs:
 related:
   - KB-OPS-016
   - KB-OPS-013
-  - KB-ARCH-010
 tags:
   - git
   - branching
@@ -63,7 +62,7 @@ This policy governs which branches exist, where each change goes, and how releas
 ### 2.3 Landing a release branch
 
 - `BRANCH-2.3.1` A `next/` branch MUST land on `main` only when its release is ready to ship, and only through the merge queue.
-- `BRANCH-2.3.2` A `next/` branch MUST merge the latest `main` and MUST have a passing packaged desktop smoke run (L2, `KB-ARCH-010`) on its latest commit before its pull request into `main` is opened.
+- `BRANCH-2.3.2` A `next/` branch MUST merge the latest `main` and MUST have a passing packaged desktop smoke run (L2) on its latest commit before its pull request into `main` is opened.
 - `BRANCH-2.3.3` A `next/` branch MUST be deleted after it lands on `main` and MUST NOT be reused.
 
 ## 3. Releases and hotfixes

@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
 import {
+  type AllSpecs,
+  type AllSpecsRequest,
   type ApproveSpecStep,
   canApproveSpecStep,
   canWriteSpecStep,
@@ -15,6 +16,7 @@ import {
   type SpecRequest,
   type SpecStep,
   type SpecSteps,
+  type SpecTask,
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
@@ -24,8 +26,13 @@ import {
   specStepRequirementIds,
   unknownRequirementIds,
   updatedSpecStep,
+  type WorkflowSpec,
+  type WorkflowSpecRequest,
 } from "../../../bridge/index.js";
+import { factoryStore } from "../factory/store.js";
+import type { TaskSpecPairs } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
+import { projectTaskStore } from "../tasks/store.js";
 import { type SpecStore, specStore } from "./store.js";
 
 /** Where a chat's spec tool call applies: the chat's own project and the database it saw. */
@@ -50,39 +57,12 @@ function nextSpecAction(spec: Spec): string {
   if (step === null)
     return spec.run
       ? "Every step is approved and the person has started a workflow that runs the plan. Its progress is on the Plan tab of the Specs page. Do not do the plan's tasks yourself."
-      : "Every step is approved. Tell the person they can start the work with Run plan on the Plan tab of the Specs page, then end your turn. Do not do the plan's tasks yourself.";
+      : "Every step is approved. Tell the person they can start the work from the Plan tab of the Specs page: Add To Factory Queue lets the project's Factory build it, and Run Manually runs the plan as a workflow they start. Then end your turn. Do not do the plan's tasks yourself.";
   if (spec.steps[step].status === "draft")
     return `${label(step)} is a draft waiting for the person to approve it on the Specs page. Tell them, and end your turn. If they ask for changes, write it again with code60_update_spec.${resyncHint(spec)}`;
   const index = SPEC_STEPS.indexOf(step);
   const before = index > 0 ? `${label(SPEC_STEPS[index - 1] as SpecStep)} is approved. ` : "";
   return `${before}Write ${label(step)} next with code60_update_spec, using revision ${spec.revision}.`;
-}
-
-const emptySteps = (): SpecSteps => ({
-  intent: { status: "draft" },
-  requirements: { status: "empty" },
-  design: { status: "empty" },
-  plan: { status: "empty" },
-});
-
-/** A spec as it starts: the intent is a draft and the other steps are empty. */
-export const newSpec = (title: string, intent: string, at: string): Spec => ({
-  id: randomUUID(),
-  title,
-  intent,
-  requirements: [],
-  design: null,
-  plan: null,
-  steps: emptySteps(),
-  revision: 1,
-  createdAt: at,
-  updatedAt: at,
-});
-
-/** Told after a spec is saved or deleted, inside the same write (KB-ARCH-019). */
-export interface SpecHooks {
-  changed(project: string, spec: Spec): void;
-  deleted(project: string, id: string): void;
 }
 
 /**
@@ -124,13 +104,14 @@ function assertReferences(spec: Spec, step: SpecStep): void {
 }
 
 /**
- * Specs keyed by project path (KB-ARCH-016). The Specs page reads, approves and deletes them;
+ * Specs keyed by project path. The Specs page reads, approves and deletes them;
  * a project chat creates and writes them through `tool`. No path here lets an agent approve.
+ * Every spec has one task: `pairs` makes, removes and moves it with the spec.
  */
 export class HostSpecs {
   constructor(
     private readonly ports: PluginHostPorts,
-    private readonly hooks?: SpecHooks,
+    private readonly pairs: TaskSpecPairs,
   ) {}
 
   list(request: SpecIdentity): SpecList {
@@ -138,9 +119,47 @@ export class HostSpecs {
     return { specs: this.specs().list(this.ports.project(request)) };
   }
 
+  /** Every known project's specs, each naming its project by stored ID. */
+  listAll(request: AllSpecsRequest): AllSpecs {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return { specs: this.specs().listAll(known) };
+  }
+
   get(request: SpecRequest): Spec {
     this.ports.assertDatabase(request.databaseEpoch);
     return this.specs().get(this.ports.project(request), request.id);
+  }
+
+  /** The spec's task and whether its project's Factory is on. */
+  /**
+   * The spec a workflow builds: the Factory's build first, then a run a person started from the
+   * plan. Null when it builds none, or its project is not one the database knows.
+   */
+  ofWorkflow(request: WorkflowSpecRequest): WorkflowSpec {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const storage = this.ports.storage();
+    const found =
+      factoryStore(storage).specOfWorkflow(request.workflowId) ??
+      this.specs().ofRun(request.workflowId);
+    if (!found) return null;
+    const projectId = this.ports.knownProjects().find(({ path }) => path === found.project)?.id;
+    return projectId ? { projectId, specId: found.specId } : null;
+  }
+
+  task(request: SpecRequest): SpecTask {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const project = this.ports.project(request);
+    const storage = this.ports.storage();
+    const task = projectTaskStore(storage).projectTaskOfSpec(project, request.id);
+    if (!task) throw new Error("This spec has no task");
+    return {
+      id: task.id,
+      specId: task.specId,
+      status: task.status,
+      revision: task.revision,
+      factoryOn: factoryStore(storage).state(project).enabled,
+    };
   }
 
   /** A person approves one draft step. The revision guards against a chat edit in between. */
@@ -162,14 +181,14 @@ export class HostSpecs {
         updatedAt: at,
       };
       specs.save(project, next);
-      this.hooks?.changed(project, next);
+      this.pairs.specSaved(project, next, at);
       this.ports.changed();
       return next;
     });
   }
 
   /**
-   * Saves the workflow a person started from the approved plan. The workflow itself was reviewed
+   * Saves the workflow a person started from the approved plan, and shows its task as Running. The workflow itself was reviewed
    * and started on the Workflows page; this only lets the Plan tab follow it.
    */
   linkRun(request: LinkSpecRun): Promise<Spec> {
@@ -190,6 +209,7 @@ export class HostSpecs {
         updatedAt: at,
       };
       specs.save(project, next);
+      this.pairs.runStarted(project, next, at);
       this.ports.changed();
       return next;
     });
@@ -201,13 +221,13 @@ export class HostSpecs {
       if (
         !(await this.ports.confirm(
           "delete-spec",
-          `Delete the spec "${spec.title}"? This cannot be undone.`,
+          `Delete the spec "${spec.title}" and its task? This cannot be undone.`,
         ))
       )
         return null;
       // The project may have closed while the confirmation was open.
       const project = this.ports.project(request);
-      if (this.specs().delete(project, request.id)) this.hooks?.deleted(project, request.id);
+      await this.pairs.delete(project, { specId: request.id });
       this.ports.changed();
       return { deleted: true };
     });
@@ -241,8 +261,11 @@ export class HostSpecs {
     scope: SpecToolScope,
   ): Promise<SpecToolResult> {
     return this.ports.write(scope.epoch, async () => {
-      const spec = newSpec(request.title, request.intent, this.ports.now());
-      this.specs().create(scope.project, spec);
+      const { spec } = this.pairs.create(
+        scope.project,
+        { name: request.title, intent: request.intent },
+        this.ports.now(),
+      );
       this.ports.changed();
       return { spec, next: nextSpecAction(spec) };
     });
@@ -293,7 +316,7 @@ export class HostSpecs {
       // Only the written step must be consistent now; approval checks later drafts again.
       assertReferences(next, step);
       specs.save(scope.project, next);
-      this.hooks?.changed(scope.project, next);
+      this.pairs.specSaved(scope.project, next, at);
       this.ports.changed();
       const resync = resyncHint(next);
       return {

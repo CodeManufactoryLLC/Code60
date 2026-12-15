@@ -342,7 +342,7 @@ describe("git", () => {
     expect(git(repo, "branch", "--list", "code60/r2").trim()).toBe("");
   });
 
-  describe("staged workflow commits and merges (KB-ARCH-017)", () => {
+  describe("staged workflow commits and merges", () => {
     const lane = async (name: string) => {
       const path = join(dir, name);
       await g.addWorktree({ repoDir: repo, path, branch: `code60/${name}`, base: "HEAD" });

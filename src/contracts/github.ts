@@ -5,6 +5,10 @@ export const GITHUB_LIMITS = {
   token: 255,
   /** Open pull requests or issues returned by one read. */
   list: 30,
+  /** Recently merged pull requests returned for one project. */
+  merged: 20,
+  /** Known projects one read across projects may name. */
+  projects: 32,
   /** Check runs returned for one ref. */
   checkRuns: 100,
   title: 300,
@@ -47,7 +51,12 @@ export type GithubProblem =
   | "network"
   | "invalid-response"
   /** GitHub refused a write because of the item's state, such as a pull request it cannot merge. */
-  | "conflict";
+  | "conflict"
+  /**
+   * GitHub refused a change made through a GitHub App sign-in, and the Code60 GitHub App is not
+   * installed on the repository. Reads of a public repository work without it; changes do not.
+   */
+  | "app-not-installed";
 
 export interface GithubAccount {
   login: string;
@@ -94,6 +103,9 @@ export const GITHUB_APP: { clientId: string; slug: string } | null = {
   clientId: "Iv23liADXurbv05usY9O",
   slug: "code60-github-plugin",
 };
+/** Where the user picks the repositories the Code60 GitHub App, and so Code60, can change. */
+export const githubAppInstallUrl = (slug: string): string =>
+  `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
 /** Where the user enters a sign-in code. Fixed: never a URL from a GitHub response. */
 export const GITHUB_DEVICE_URL = "https://github.com/login/device";
 
@@ -137,6 +149,31 @@ export interface GithubOverview {
   checkedAt: number;
 }
 
+/** A pull request GitHub reports merged. */
+export interface GithubMergedPullRequest {
+  number: number;
+  title: string;
+  author: string | null;
+  branch: string;
+  base: string;
+  mergedAt: string;
+}
+/**
+ * One known project's GitHub repository, read by its stored ID (SEC-4.5.15). `state` uses the
+ * vocabulary of `GithubOverview`; `no-project` means the database does not know the ID, and
+ * nothing was read for it.
+ */
+export interface GithubProjectOverview extends GithubOverview {
+  projectId: string;
+  /** Newest merge first, at most `GITHUB_LIMITS.merged`. */
+  mergedPullRequests: GithubMergedPullRequest[];
+}
+/** The repositories of several known projects, one entry per requested ID, in request order. */
+export interface GithubProjects {
+  databaseEpoch: number;
+  projects: GithubProjectOverview[];
+}
+
 /**
  * Names one open project by its opaque instance identity (SEC-4.5.8). The browser never sends a
  * path, URL, owner or repository name.
@@ -146,11 +183,48 @@ const overviewRequest = z.strictObject({
   databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
-/** Absent: the selected project. Present: one open project by opaque identity. */
+/** Absent: no project, only whether GitHub is connected. Present: one open project by opaque identity. */
 export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
   value == null ? null : overviewRequest.parse(value);
 
+/**
+ * Names several known projects by their stored IDs, with the database epoch (SEC-4.5.15). The
+ * projects need not be open. The browser never sends a path, URL, owner or repository name.
+ */
+const projectsRequest = z.strictObject({
+  projectIds: z
+    .array(z.string().uuid())
+    .min(1)
+    .max(GITHUB_LIMITS.projects)
+    .refine((ids) => new Set(ids).size === ids.length, "Each project may be named once."),
+  databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type GithubProjectsRequest = z.infer<typeof projectsRequest>;
+export const parseGithubProjectsRequest = (value: unknown): GithubProjectsRequest =>
+  projectsRequest.parse(value);
+
 const itemNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Names one issue of an open project's repository by number, the project by its opaque identity
+ * (SEC-4.5.8). The browser never sends a path, URL, owner or repository name.
+ */
+const issueRequest = overviewRequest.extend({ number: itemNumber });
+export type GithubIssueRequest = z.infer<typeof issueRequest>;
+export const parseGithubIssueRequest = (value: unknown): GithubIssueRequest =>
+  issueRequest.parse(value);
+
+/**
+ * One issue's title and body, as Make spec seeds a spec from it. Both are written by GitHub users:
+ * untrusted data. The body holds at most `GITHUB_LIMITS.body` characters.
+ */
+export interface GithubIssueText {
+  number: number;
+  title: string;
+  body: string;
+  bodyTruncated: boolean;
+}
+
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /**
  * The only changes Code60 makes on GitHub (SEC-4.5.4). Each names its item by number in the
@@ -328,21 +402,21 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
   {
     name: "code60_github_pull_requests" as const,
     title: "Read GitHub pull requests",
-    description: `List the open pull requests of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open pull requests of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body, head commit and check summary. Read-only: to comment, merge, close or rerun failed checks use the other code60_github_ tools; nothing can create pull requests or push. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: numberInput("pull request"),
     required: [] as string[],
   },
   {
     name: "code60_github_issues" as const,
     title: "Read GitHub issues",
-    description: `List the open issues of the open project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `List the open issues of this chat's project's GitHub repository (the origin remote), newest first, or read one by number with its body. Read-only: to comment on or close an issue use code60_github_comment or code60_github_set_state; nothing can create issues. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: numberInput("issue"),
     required: [] as string[],
   },
   {
     name: "code60_github_checks" as const,
     title: "Read GitHub checks",
-    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of the open project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Integrations → GitHub. ${UNTRUSTED}`,
+    description: `Read the CI check runs GitHub reports for a branch, tag or commit SHA of this chat's project's GitHub repository. Read-only, and returns no logs: to rerun failed GitHub Actions runs use code60_github_rerun_failed. Requires a GitHub connection made by the user on Settings → GitHub. ${UNTRUSTED}`,
     properties: {
       ref: {
         type: "string",
@@ -375,7 +449,7 @@ export const MCP_GITHUB_TOOL_DEFINITIONS = [
 
 function githubWriteToolSpecs() {
   const asks =
-    "Code60 asks the user in this chat to allow each change, unless they turned on Settings → Auto-Approve → Auto-approve GitHub changes by agents; a change the user does not allow fails. Sent once and never retried: when the outcome is unknown, read the item again before trying again. Requires a GitHub connection made by the user on Integrations → GitHub, and a token with write access.";
+    "Code60 asks the user in this chat to allow each change, unless they turned on Settings → Auto-Approve → Auto-approve GitHub changes by agents; a change the user does not allow fails. Sent once and never retried: when the outcome is unknown, read the item again before trying again. Requires a GitHub connection made by the user on Settings → GitHub, and a token with write access.";
   const target = {
     type: "string",
     enum: ["pull", "issue"],
@@ -396,7 +470,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_comment" as const,
       title: "Comment on GitHub",
-      description: `Post a comment on a pull request or issue of the open project's GitHub repository, as the user's connected GitHub account. ${asks}`,
+      description: `Post a comment on a pull request or issue of this chat's project's GitHub repository, as the user's connected GitHub account. ${asks}`,
       properties: {
         target,
         number: item("pull request or issue"),
@@ -413,7 +487,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_merge" as const,
       title: "Merge a GitHub pull request",
-      description: `Merge a pull request of the open project's GitHub repository, only while its head is the given commit. ${asks}`,
+      description: `Merge a pull request of this chat's project's GitHub repository, only while its head is the given commit. ${asks}`,
       properties: {
         number: item("pull request"),
         method: {
@@ -430,7 +504,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_set_state" as const,
       title: "Close or reopen on GitHub",
-      description: `Close or reopen a pull request or issue of the open project's GitHub repository. ${asks}`,
+      description: `Close or reopen a pull request or issue of this chat's project's GitHub repository. ${asks}`,
       properties: {
         target,
         number: item("pull request or issue"),
@@ -443,7 +517,7 @@ function githubWriteToolSpecs() {
     {
       name: "code60_github_rerun_failed" as const,
       title: "Rerun failed GitHub checks",
-      description: `Start the failed GitHub Actions workflow runs of a pull request's head commit again, in the open project's GitHub repository. Other CI systems' checks are not rerun. ${asks}`,
+      description: `Start the failed GitHub Actions workflow runs of a pull request's head commit again, in this chat's project's GitHub repository. Other CI systems' checks are not rerun. ${asks}`,
       properties: { number: item("pull request"), head },
       required: ["number", "head"],
       readOnly: false,

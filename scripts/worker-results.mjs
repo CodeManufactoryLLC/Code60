@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the worker results eval (E8 in ad-hoc-plans/prompt-eval-claims.md): the turns,
+// Pure parts of the worker results eval (E8): the turns,
 // the workers that already exist, and the graders. No provider calls, so the routine suite can
 // test them.
 //

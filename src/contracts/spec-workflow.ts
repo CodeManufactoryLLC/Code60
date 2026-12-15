@@ -9,7 +9,7 @@ import { workflowStageProblems } from "./workflow-stages.js";
 import type { WorkflowDraft } from "./workflows.js";
 
 /**
- * Running a spec's plan (KB-ARCH-017 section 2.8): an approved plan becomes the tasks of a
+ * Running a spec's plan: an approved plan becomes the tasks of a
  * workflow with stages and lanes. Pure: the Specs page builds the draft and the workflow wizard
  * reviews and starts it like any other.
  */

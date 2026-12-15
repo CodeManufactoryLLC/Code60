@@ -39,10 +39,7 @@ export function AutomationTranscriptModal({
           setError("");
         } while (dirty && !disposed);
       } catch {
-        if (!disposed)
-          setError(
-            "Transcript unavailable. Received content is kept; retry or reopen to reconnect.",
-          );
+        if (!disposed) setError("Transcript unavailable");
       } finally {
         reading = false;
         if (dirty && !disposed) void refresh();
@@ -96,14 +93,13 @@ export function AutomationTranscriptModal({
               ))}
             </details>
           )}
-          {value.truncated && <p>Showing a partial transcript. Original source remains on disk.</p>}
+          {value.truncated && <p>Partial transcript</p>}
         </>
       ) : (
         !error && <p role="status">Loading transcript…</p>
       )}
       {error && (
         <ErrorNotice
-          title="Could not load the transcript."
           message={error}
           action={{ label: "Retry transcript", onClick: () => refreshLatest.current() }}
         />

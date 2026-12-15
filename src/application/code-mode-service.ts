@@ -48,7 +48,7 @@ interface CodeModeServiceOptions {
   /**
    * Whether a provider's sessions get Code Mode. Defaults to the compatibility matrix: on for a
    * provider with a recorded passing smoke run, direct servers for every other one, including a
-   * harness that has a Code Mode of its own (`KB-ARCH-018`).
+   * harness that has a Code Mode of its own.
    */
   readonly applies?: (provider: string) => boolean;
 }
@@ -176,7 +176,7 @@ const DEFINITIONS = CODE_MODE_TOOL_DEFINITIONS.map((tool) => ({
 }));
 
 /**
- * Code Mode for one backend (`KB-ARCH-018`, `SEC-4.6.1` to `SEC-4.6.7`). A session's resource
+ * Code Mode for one backend (`SEC-4.6.1` to `SEC-4.6.7`). A session's resource
  * factories hand their servers to `exposeFor` in place of the capability broker, and `wrap`
  * gives the session one server with a tool that finds those servers' tools and a tool that runs
  * a script against them. The servers keep their own turn, revocation and health checks, because

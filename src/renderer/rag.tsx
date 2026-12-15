@@ -128,18 +128,8 @@ export function RagPage({
       <SettingsCard>
         <dl className="rag-summary">
           <div>
-            <dt>Bundled model</dt>
-            <dd>{status?.model ?? "Jina Embeddings v2 Base Code (INT8, CPU)"}</dd>
-          </div>
-          <div>
-            <dt>Last successful build</dt>
+            <dt>Last built</dt>
             <dd>{status?.index ? formatDateTime(status.index.builtAt) : "Not indexed"}</dd>
-          </div>
-          <div>
-            <dt>Conversations / chunks</dt>
-            <dd>
-              {status?.index ? `${status.index.conversations} / ${status.index.chunks}` : "0 / 0"}
-            </dd>
           </div>
         </dl>
         <div role="status">

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-05
+updated: 2026-12-13
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.13` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-12`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -43,15 +43,19 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 
 - **Normal lifecycle events:** Finishing, cancelling, or stopping a run leaves existing worktrees intact. Closing the browser, stopping or restarting **Code60 Gateway**, or updating Code60 also keeps them on disk.
 - **Heartbeat clean-worktree pruning:** Under **System → Maintenance**, Heartbeat removes inactive `code60/*` worktrees with zero diff against their base branch after 24 hours by default. It skips active runs, live processes, workflows, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
-- **Manual removal:** For an inactive run, open its actions menu (for example, in **Apps → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
+- **Manual removal:** For an inactive run, open its actions menu (for example, in **System → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
 
 ### Where do the tasks on the Projects page live?
 
 Each task belongs to one project folder. Code60 saves tasks in the connected database, not in your repository, so adding a task never changes repository files.
 
-- **Which projects you can use:** The **Projects** page shows tasks for open projects and for recent projects that are not open. You do not need to open a recent project to edit its tasks.
-- **Closing or removing a project:** Tasks stay when you close a project or remove it from recent projects. A removed project's tasks come back when you open that folder again.
+- **Which projects you can use:** The **Projects** page shows tasks for every project Code60 knows, whether or not it is open. You do not need to open a project to edit its tasks.
+- **Seeing every project at once:** The list shows all projects' tasks together, with a **Project** column. Use **Project** to filter to one project.
+- **Tasks and specs:** Every task has exactly one spec, and every spec has exactly one task. A new task creates its spec, a spec written on the **Specs** page creates its task, and deleting either deletes both.
+- **Statuses:** A task's status follows its spec and the work on it: Spec, Ready, Queued, Building, In review, Deploying, Running, Needs attention, and Done. When every step of the spec is approved, the task is Ready, and you choose **Add to Factory queue** or **Run manually**. An upgrade puts tasks from Backlog in Spec.
+- **Adding a task from the full list:** The task dialog asks which project the task belongs to.
+- **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
 
 ## Data and Storage

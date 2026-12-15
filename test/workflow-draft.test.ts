@@ -63,3 +63,28 @@ it("bounds context before starting the provider", async () => {
   ).rejects.toThrow("context");
   expect(agents.specs).toEqual([]);
 });
+it("may search the chosen repository's code, and nothing else", async () => {
+  const answers: unknown[] = [];
+  const agents = new FakeAgents((_, session) => {
+    answers.push(
+      session.requestPermission({
+        toolCallId: "search",
+        title: "Search",
+        kind: "other",
+        mcp: { server: "code60-codebase", tool: "code60_search_codebase" },
+      }),
+      session.requestPermission({ toolCallId: "edit", title: "Edit", kind: "edit" }),
+    );
+    session.update({ type: "message", text: JSON.stringify({ message: "Which module?" }) });
+    return "end_turn";
+  });
+  const server = { name: "code60-codebase", command: "search", args: [], env: [] };
+  const close = vi.fn(async () => {});
+  const search = async () => ({ servers: [server], beginTurn() {}, endTurn() {}, close });
+  expect(await draftWorkflow(agents, spec, "{}", new AbortController().signal, search)).toEqual({
+    message: "Which module?",
+  });
+  expect(await Promise.all(answers)).toEqual(["allow", "deny"]);
+  expect(agents.specs[0]?.mcpServers).toEqual([server]);
+  await vi.waitFor(() => expect(close).toHaveBeenCalled());
+});

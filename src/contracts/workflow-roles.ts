@@ -2,7 +2,7 @@ import { z } from "zod";
 
 z.config({ jitless: true });
 
-/** Most tasks of one workflow worked on at the same time (KB-ARCH-017 section 2.5). */
+/** Most tasks of one workflow worked on at the same time. */
 export const WORKFLOW_PARALLEL_LIMIT = 4;
 
 /**

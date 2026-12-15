@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CODEBASE_SEARCH_LIMITS,
   CODEBASE_SEARCH_TOOL_DEFINITIONS,
+  codebaseFolderNotice,
   codebaseSearchToolsForRole,
   isCodebaseRelativePrefix,
   isCodebaseSearchTool,
@@ -88,5 +89,30 @@ describe("codebase-search contracts", () => {
     const projectMcp = mcpToolsForRole("project").find((t) => t.name === "code60_search_codebase");
     expect(projectMcp?.inputSchema.required).toEqual(["query"]);
     expect(projectMcp?.inputSchema.properties).not.toHaveProperty("cwd");
+  });
+
+  it("says what a folder behind its remote or with uncommitted files hides from search and workers", () => {
+    expect(
+      codebaseFolderNotice({ upstream: "origin/main", behind: 0, uncommittedFiles: 0 }),
+    ).toBeUndefined();
+    // Without a remote there is nothing to be behind.
+    expect(
+      codebaseFolderNotice({ upstream: null, behind: 3, uncommittedFiles: 0 }),
+    ).toBeUndefined();
+    expect(
+      codebaseFolderNotice({ upstream: "origin/main", behind: 34, uncommittedFiles: 60 }),
+    ).toBe(
+      "The project folder is 34 commits behind origin/main. Search and workers use the folder's files, so code that exists only on origin/main is not found here and workers do not have it. 60 uncommitted files in the folder are not searched. Workers start with them.",
+    );
+    expect(codebaseFolderNotice({ upstream: "origin/trunk", behind: 1, uncommittedFiles: 1 })).toBe(
+      "The project folder is 1 commit behind origin/trunk. Search and workers use the folder's files, so code that exists only on origin/trunk is not found here and workers do not have it. 1 uncommitted file in the folder is not searched. Workers start with it.",
+    );
+  });
+
+  it("describes search as covering the folder, never the remote", () => {
+    const search = CODEBASE_SEARCH_TOOL_DEFINITIONS[0]?.description ?? "";
+    expect(search).toContain("the same files workers start from");
+    expect(search).toContain("Never searches the remote");
+    expect(search).not.toContain("latest main branch");
   });
 });
