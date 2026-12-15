@@ -194,32 +194,21 @@ describe("browser capability catalog", () => {
     expect(settings?.agentAccess).toBe("human-only");
     expect(SETTINGS_CAPABILITIES.text).toBe("settings");
   });
-  it("names Scheduled Jobs while preserving its stable identity and availability", () => {
+  it("keeps Scheduled Jobs' stable identity, and says no person reaches it now", () => {
     expect(pages.find((page) => page.id === "automations")).toMatchObject({
       label: "Scheduled Jobs",
       database: false,
+      internal: true,
     });
-    expect(
-      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
-    ).toMatchObject({
+    const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
+    expect(jobs).toMatchObject({
       label: "Scheduled Jobs",
-      access: "Factory → Schedules tab (also Commands → Scheduled Jobs, which opens it)",
+      access: expect.stringContaining("the Scheduled Jobs page was removed"),
       prerequisite: "none",
       agentAccess: "human-only",
-      confirmation: expect.stringContaining("Human installation and schedule consent."),
     });
-    expect(
-      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations")?.confirmation,
-    ).toContain("only Git repository roots");
-  });
-  it("describes scheduled-job controls independently from recurring enablement", () => {
-    const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
-    expect(jobs?.purpose).toContain("Run/Stop applies to one job");
-    expect(jobs?.purpose).toContain("New scheduled job and Refresh are in the schedules toolbar");
-    expect(jobs?.purpose).toContain("current-page search");
-    expect(jobs?.purpose).toContain("Legacy saved grid preferences stay stored");
-    expect(jobs?.purpose).toContain("View history opens an explicit schedule filter");
-    expect(jobs?.limitations).toContain("Delete requires browser confirmation");
+    expect(jobs?.purpose).toContain("workflows start only from the Factory");
+    expect(jobs?.limitations).toContain("keep their schedule and run in the backend");
   });
   it("uses the Custom Assistants name with the existing stable capability ID", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "relay")?.purpose).not.toContain(
@@ -416,16 +405,6 @@ describe("browser capability catalog", () => {
     expect(mcpToolsForRole("relay").map((tool) => tool.name)).not.toContain(
       "code60_create_command",
     );
-  });
-
-  it("describes human-opened live automation transcripts without database prerequisites", () => {
-    expect(
-      APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations"),
-    ).toMatchObject({
-      prerequisite: "none",
-      purpose: expect.stringContaining("live, assembled execution transcripts"),
-      limitations: expect.stringContaining("bounded evidence with execution status"),
-    });
   });
 
   it("describes the current creation cards, folder confirmation and dollar commands", () => {

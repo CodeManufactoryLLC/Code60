@@ -13,10 +13,10 @@ export function useOpenPage() {
   return useContext(OpenPageContext);
 }
 
-/** Where on the Workflows page to go: one Workflow, or a saved draft opened in the wizard. */
-export type WorkflowTarget = { workflowId: string } | { draftId: string };
+/** The workflow to show, on the Workflow tab of the spec it builds. */
+export type WorkflowTarget = { workflowId: string };
 
-/** Opens the Workflows page at one Workflow or draft; absent outside the app shell. */
+/** Opens the spec a workflow builds, on its Workflow tab; absent outside the app shell. */
 export const OpenWorkflowContext = createContext<((target: WorkflowTarget) => void) | undefined>(
   undefined,
 );

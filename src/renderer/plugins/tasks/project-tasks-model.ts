@@ -1,5 +1,4 @@
 import {
-  canRunManually,
   PROJECT_TASK_DESCRIPTION_MAX,
   PROJECT_TASK_MOVE_LABELS,
   PROJECT_TASK_NAME_MAX,
@@ -261,7 +260,7 @@ export interface TaskMenuItem {
   label: string;
   danger?: boolean;
   disabled?: boolean;
-  kind: "edit" | "spec" | "queue" | "run" | "move" | "reorder" | "delete";
+  kind: "edit" | "spec" | "queue" | "move" | "reorder" | "delete";
   move?: ProjectTaskMove;
   index?: number;
 }
@@ -279,13 +278,10 @@ export interface TaskMenuOptions {
   spec?: boolean;
   /** Add to Factory queue: the Factory plugin is on. */
   queue?: boolean;
-  /** Run manually: the Specs page's workflow wizard can be reached. */
-  run?: boolean;
 }
 
 /**
- * Grouped menu items: [Edit, Open spec], [Add to Factory queue, Run manually, Back to Ready,
- * Mark done] as the task's status allows, [Move up, Move down, Move to top, Move to bottom] for
+ * Grouped menu items: [Edit, Open spec], [Add to Factory queue, Back to Ready, Mark done] as the task's status allows, [Move up, Move down, Move to top, Move to bottom] for
  * a queued task, given the queue, and [Delete]. Reorder items that can't apply are disabled.
  */
 export function taskMenuItems(
@@ -302,9 +298,6 @@ export function taskMenuItems(
             kind: "queue" as const,
           },
         ]
-      : []),
-    ...(options.run && canRunManually(task.status)
-      ? [{ id: `project-task-run-${task.id}`, label: "Run manually", kind: "run" as const }]
       : []),
     ...projectTaskMoves(task.status).map(
       (move): TaskMenuItem => ({
@@ -350,8 +343,6 @@ export interface TaskActionHandlers {
   spec?(task: ProjectTask): void;
   /** Add to Factory queue; absent while the Factory plugin is off. */
   queue?(task: ProjectTask): void;
-  /** Run manually; absent where no workflow wizard can be opened. */
-  run?(task: ProjectTask): void;
 }
 
 /** A menu action; `places` marks the ones that move the task, so the list can keep its focus. */
@@ -374,7 +365,6 @@ export function taskActions(
   return taskMenuItems(task, queue, {
     spec: !!handlers.spec,
     queue: !!handlers.queue,
-    run: !!handlers.run,
   })
     .filter((group) => group.length > 0)
     .map((group) =>
@@ -392,7 +382,6 @@ export function taskActions(
           else if (item.kind === "delete") handlers.remove(task);
           else if (item.kind === "spec") handlers.spec?.(task);
           else if (item.kind === "queue") handlers.queue?.(task);
-          else if (item.kind === "run") handlers.run?.(task);
           else if (item.kind === "move" && item.move) handlers.move(task, item.move);
           else if (item.kind === "reorder" && item.index !== undefined)
             handlers.reorder(task, item.index);

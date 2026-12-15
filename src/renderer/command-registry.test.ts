@@ -41,7 +41,10 @@ describe("command registry", () => {
     const keys = (command: string) => definitionMap(commandDefinitions).get(command)?.keys;
     expect(keys("page.chat")).toEqual(["G C"]);
     expect(definitionMap(commandDefinitions).get("page.chat")?.group).toBe("Chat");
-    expect(keys("page.automations")).toEqual(["G J"]);
+    expect(keys("page.projects")).toEqual(["G P"]);
+    // Workflows and Scheduled Jobs are retired, so no sequence opens them.
+    expect(keys("page.automations")).toBeUndefined();
+    expect(keys("page.workflows")).toBeUndefined();
     expect(keys("page.settings")).toEqual(["Mod+,"]);
     expect(keys("page.logs")).toEqual([]);
     expect(pageCommandId("chat")).toBe("page.chat");

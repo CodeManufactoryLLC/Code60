@@ -25,7 +25,6 @@ import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
 import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
-import type { AppPagesProps } from "./app-page-props.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
@@ -62,6 +61,7 @@ import {
 import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
+import { workflowSpec } from "./plugins/index.js";
 import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
@@ -92,14 +92,18 @@ import {
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
-import { openSpecAlert, type SpecRequest, specAlertActions } from "./spec-alert.js";
+import {
+  openSpecAlert,
+  openWorkflowSpec,
+  type SpecRequest,
+  specAlertActions,
+} from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
-import type { WorkflowPageRequest } from "./workflow-template-form.js";
 
 export function App({
   api: transport,
@@ -160,7 +164,6 @@ export function App({
   const providerManagement = useProviderManagement(api, snapshot);
 
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
-  const [requestedWorkflow, setRequestedWorkflow] = useState<WorkflowPageRequest | null>(null);
   const [requestedSpec, setRequestedSpec] = useState<SpecRequest>();
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
@@ -364,13 +367,7 @@ export function App({
     // A Settings section, like any destination without a sidebar row, focuses its page.
     const id =
       settingsSection !== null && tabs.active === "settings" ? "" : sidebarPageElementId(shown);
-    return focusNavigation(
-      shown === "automations"
-        ? "jobs-page-heading"
-        : id && document.getElementById(id)
-          ? id
-          : `panel-${tabs.active}`,
-    );
+    return focusNavigation(id && document.getElementById(id) ? id : `panel-${tabs.active}`);
   }, [tabs.active, shown, settingsSection, splash]);
 
   // The keymap is shared by every window; reading it again on focus picks up another window's
@@ -512,15 +509,17 @@ export function App({
     if (!(await navigation.open({ kind: "conversation", id })))
       throw new Error("Could not open Relay. Try again shortly.");
   };
-  const openWorkflow = (workflowId: string) => {
-    setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
-    void navigation.open({ kind: "page", id: "workflows" });
-  };
-  const openWorkflowTarget = (target: WorkflowTarget) => {
-    if ("workflowId" in target) return openWorkflow(target.workflowId);
-    setRequestedWorkflow({ draftId: target.draftId, nonce: Date.now() });
-    void navigation.open({ kind: "page", id: "workflows" });
-  };
+  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
+  // A workflow is shown on the Workflow tab of the spec it builds.
+  const openWorkflow = (workflowId: string) =>
+    void openWorkflowSpec(
+      workflowId,
+      database,
+      snapshot?.databaseEpoch,
+      (epoch, id) => workflowSpec(api, epoch, id),
+      specAlerts,
+    );
+  const openWorkflowTarget = (target: WorkflowTarget) => openWorkflow(target.workflowId);
   const openConversation = (id: string) => {
     setChatHistoryOpen(true);
     const matchedChat = snapshot?.chats.find(
@@ -541,10 +540,6 @@ export function App({
   const latestOpenChat = useRef(openConversation);
   latestOpenChat.current = openConversation;
   const openChatContext = useCallback((id: string) => latestOpenChat.current(id), []);
-  const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created, project) => {
-    setRequestedWorkflow({ draft, created, project, nonce: Date.now() });
-    void navigation.open({ kind: "page", id: "workflows" });
-  };
   const openPageNow = (page: RenderedPageId) => {
     if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
     else notify("Connect to a database first.", "error");
@@ -554,7 +549,6 @@ export function App({
   const latestOpenPage = useRef(openPageNow);
   latestOpenPage.current = openPageNow;
   const openPage = useCallback((page: RenderedPageId) => latestOpenPage.current(page), []);
-  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;
@@ -751,10 +745,8 @@ export function App({
           showProject={showProject}
           openReview={openReview}
           openRelay={openRelay}
-          requestedWorkflow={requestedWorkflow}
           requestedSpec={requestedSpec}
           onOpenWorkflow={openWorkflow}
-          onDraftWorkflow={draftWorkflow}
           chatHistoryOpen={chatHistoryOpen}
           onChatHistoryOpenChange={setChatHistoryOpen}
           act={act}

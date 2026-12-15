@@ -204,7 +204,7 @@ describe("project task model", () => {
 });
 
 describe("project task menu", () => {
-  const all = { spec: true, queue: true, run: true };
+  const all = { spec: true, queue: true };
 
   it("offers what each status allows", () => {
     expect(labels(taskMenuItems(projectTask(), [], all))).toEqual([
@@ -215,15 +215,14 @@ describe("project task menu", () => {
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "ready" }), [], all))).toEqual([
       ["Edit", "Open spec"],
-      ["Add to Factory queue", "Run manually", "Mark done"],
+      ["Add to Factory queue", "Mark done"],
       [],
       ["Delete"],
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "factory-attention" }), [], all))[1]).toEqual(
-      ["Run manually", "Back to Ready", "Mark done"],
+      ["Back to Ready", "Mark done"],
     );
     expect(labels(taskMenuItems(projectTask({ status: "done" }), [], all))[1]).toEqual([
-      "Run manually",
       "Back to Ready",
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "running" }), [], all))[1]).toEqual([
@@ -275,7 +274,6 @@ describe("project task menu", () => {
       remove: () => calls.push("remove"),
       spec: () => calls.push("spec"),
       queue: () => calls.push("queue"),
-      run: () => calls.push("run"),
     };
     const actions = taskActions(queue[0] as ProjectTask, false, handlers, queue);
     for (const action of actions.flat()) action.run();
@@ -312,7 +310,6 @@ describe("project task menu", () => {
       "edit Write docs",
       "spec",
       "queue",
-      "run",
       "move done",
       "remove",
     ]);

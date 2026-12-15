@@ -8,14 +8,10 @@ import {
 } from "../contracts/index.js";
 
 export type {
-  AutomationActionType,
-  AutomationTranscript,
   RendererAutomationActionDraft,
-  RendererAutomationDraft,
   SchedulerStatus,
   ServiceStatus,
 } from "../contracts/index.js";
-export { TOOL_KINDS } from "../contracts/index.js";
 
 const id = z.uuid();
 const revision = z.number().int().positive();
@@ -54,7 +50,7 @@ const schema = z.discriminatedUnion("action", [
 export type AutomationUiRequest = z.infer<typeof schema>;
 export const parseAutomationUiRequest = (value: unknown): AutomationUiRequest =>
   parseValue(schema, value);
-export interface AutomationSummary {
+interface AutomationSummary {
   id: string;
   revision: number;
   name: string;
@@ -66,7 +62,7 @@ export interface AutomationSummary {
   running?: boolean;
   taskCount?: number;
 }
-export interface AutomationHistoryEntry {
+interface AutomationHistoryEntry {
   id: string;
   sequence: number;
   automationId: string;

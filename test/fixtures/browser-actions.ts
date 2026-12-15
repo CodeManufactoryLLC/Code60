@@ -54,17 +54,14 @@ export async function openPageFromCommands(page: Page, label: string) {
   await runCommand(page, label, new RegExp(`^${label}(\\s|$)`));
 }
 
-/** Opens the Factory from its sidebar row, on one of its tabs. */
-export async function openFactoryTab(page: Page, tab: "Line" | "Templates" | "Schedules") {
+/** Opens the Factory's line from its sidebar row. */
+export async function openFactory(page: Page) {
   const nav = await openNavigation(page);
   await nav
     .getByRole("tablist", { name: "Primary", exact: true })
     .getByRole("tab", { name: "Factory", exact: true })
     .click();
-  await page
-    .getByRole("main", { name: "Factory", exact: true })
-    .getByRole("tab", { name: tab, exact: true })
-    .click();
+  await expect(page.getByRole("main", { name: "Factory", exact: true })).toBeVisible();
 }
 
 /** Opens the System or Settings page, on its list of destinations, from its sidebar row. */

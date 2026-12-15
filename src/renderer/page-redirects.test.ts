@@ -4,11 +4,9 @@ import {
   isSettingsSection,
   openedPage,
   pageCommands,
-  pageOfTab,
   pages,
   renderedPages,
   resolvePage,
-  tabOfPage,
 } from "./navigation.js";
 import { hubChildren, sidebarRowOf } from "./navigation-tree.js";
 import { hubPages, primaryItems } from "./page-icons.js";
@@ -22,17 +20,13 @@ const databases = [null, "/data/projects.sqlite"] as const;
 // those that lost their sidebar row, so every one must still open a rendered page.
 describe("page redirects", () => {
   it.each(databases.flatMap((database) => pages.map((page) => [page.id, database] as const)))(
-    "opens %s on a rendered page or a tab of one (database %s)",
+    "opens %s on a rendered page (database %s)",
     (id, database) => {
       const page = resolvePage(openedPage(id, database));
       expect(rendered.has(page)).toBe(true);
       const tabs = openedTabs(updateTabs(initialTabs, { type: "open", id }), database);
       expect(tabs.active).toBe(page);
-      const tab = tabOfPage(id);
-      if (tab) {
-        expect(pageOfTab(page, tab)).toBe(id);
-        expect(shownPage(tabs)).toBe(id);
-      } else if (id !== "files") expect(shownPage(tabs)).toBe(openedPage(id, database));
+      if (id !== "files") expect(shownPage(tabs)).toBe(openedPage(id, database));
     },
   );
 
@@ -41,25 +35,18 @@ describe("page redirects", () => {
     expect(openedPage("home", "/db")).toBe("factory");
     expect(openedTabs({ ...initialTabs, active: "home" }, null).active).toBe("home");
     expect(openedTabs({ ...initialTabs, active: "home" }, "/db").active).toBe("factory");
-    // A Factory tab asked for while Home stands for the Factory still shows.
-    expect(
-      shownPage(openedTabs({ ...initialTabs, active: "home", requested: "workflows" }, "/db")),
-    ).toBe("workflows");
     for (const id of ["inbox", "factory", "chat", "workflows"] as const)
       expect(openedPage(id, "/db")).toBe(id);
   });
 
-  it("keeps Workflows, Scheduled Jobs and Files on the pages that show them", () => {
+  it("opens Workflows and Scheduled Jobs on the Factory, and Files on Chats", () => {
     expect(resolvePage("workflows")).toBe("factory");
-    expect(tabOfPage("workflows")).toBe("templates");
     expect(resolvePage("automations")).toBe("factory");
-    expect(tabOfPage("automations")).toBe("schedules");
     expect(resolvePage("files")).toBe("chat");
   });
 
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
-    expect(tabOfPage("custom-agents")).toBeUndefined();
     expect(rendered.has("custom-agents")).toBe(false);
     for (const database of databases) {
       const tabs = openedTabs(

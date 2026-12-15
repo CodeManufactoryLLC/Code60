@@ -19,7 +19,6 @@ const testMatch = applyQuarantine(
     "development.e2e.ts",
     "browser-features.e2e.ts",
     "file-browser.e2e.ts",
-    "transmission-workflow.e2e.ts",
     "renderer-replay.e2e.ts",
     "carbon-tables.e2e.ts",
     "monaco-diff.e2e.ts",
