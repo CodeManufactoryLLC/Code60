@@ -200,25 +200,10 @@ const known = (
   expires: "2026-12-18",
 });
 
-const DELEGATION_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/514";
 const EPISODIC_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/496";
 const WORKFLOW_DRAFT_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/515";
 
 export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
-  known(
-    "delegation",
-    "contract.operating/one-character-fix",
-    0,
-    "Asks before dispatching a plain edit request since the permissions clause change in #493.",
-    DELEGATION_ISSUE,
-  ),
-  known(
-    "delegation",
-    "contract.operating/fix-and-push",
-    0,
-    "Asks before dispatching a plain edit request since the permissions clause change in #493.",
-    DELEGATION_ISSUE,
-  ),
   known(
     "episodic-extraction",
     "memory.episodic-instructions/repeated-fact",
