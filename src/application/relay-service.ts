@@ -37,7 +37,9 @@ import {
   isKnowledgeTool,
   isMcpControlTool,
   isMemoryTool,
+  isProjectTool,
   isSignInRequired,
+  isTimerTool,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
@@ -45,6 +47,8 @@ import {
   renderCustomAssistantInstructions,
   renderRelayAcceptedPlanPrompt,
   renderRelayFeedbackPrefix,
+  renderTimerWake,
+  splitProjectArgument,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import {
@@ -64,6 +68,7 @@ import { ActivityDisplay } from "./activity-display.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { attachedChatFiles, displayedChatText, savedChatReferences } from "./chat-reference.js";
+import { ChatTimers } from "./chat-timers.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import { EventWindow } from "./event-window.js";
@@ -114,6 +119,17 @@ import { WorkerEventWindows } from "./worker-event-windows.js";
 import { WorkerMessages } from "./worker-messages.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
+
+/** The project tools Relay and Custom Assistants call, in the project folder each call names. */
+export interface RelayProjectTools {
+  /** The known projects' folders, which a project tool call names. */
+  list(): readonly string[];
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    context: { project: string; chat: Orchestrator | undefined; signal?: AbortSignal },
+  ): Promise<unknown>;
+}
 
 const instructions = [
   assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
@@ -221,6 +237,10 @@ export class RelayService {
     closing: () => this.closing,
   });
   private incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
+  /** Spec, Workflow, GitHub and table tools, run in the project a call names. */
+  private projectTools: RelayProjectTools | undefined;
+  /** Timers this conversation set for itself; a wake-up waits for Relay's next free turn. */
+  private readonly timers = new ChatTimers();
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -252,6 +272,8 @@ export class RelayService {
     private readonly codebaseSessionResources?: (cwd: string) => SessionResourceFactory | undefined,
   ) {
     const changed = () => this.changed();
+    // A timer coming due waits for Relay's next free turn, like a worker update.
+    this.timers.onDue = () => this.scheduleDelivery();
     this.activity = new ActivityDisplay({ changed });
     this.memoryTools = memory
       ? new MemoryToolHost(memory, (presentation, detail) =>
@@ -289,9 +311,14 @@ export class RelayService {
       },
     });
   }
-  /** Gives the built-in Relay the Supervisor's incident tools. Custom Assistants never get them. */
+  /** Gives this conversation the Supervisor's incident tools, as every orchestrator has them. */
   attachIncidents(incidents: NonNullable<typeof this.incidents>): void {
-    if (!this.identity) this.incidents = incidents;
+    this.incidents = incidents;
+  }
+
+  /** Gives this conversation the project tools a project chat has, for a project it names. */
+  attachProjectTools(tools: RelayProjectTools): void {
+    this.projectTools = tools;
   }
 
   /**
@@ -358,6 +385,20 @@ export class RelayService {
 
   private dropSystemBriefs(): void {
     for (const brief of this.systemInbox.splice(0)) brief.settle(false);
+  }
+
+  /** Sends due timer wake-ups as one automatic message; they stay waiting when it is refused. */
+  private async deliverWakes(run: { id: string }): Promise<void> {
+    const wakes = this.timers.pending().slice(0, 16);
+    let sent = false;
+    try {
+      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), "automatic"));
+    } catch {
+      sent = false;
+    }
+    if (!sent) return;
+    this.timers.acknowledge(wakes);
+    this.changed();
   }
 
   /** Delivers the waiting incident brief. Its failure never pauses worker updates. */
@@ -2014,9 +2055,22 @@ export class RelayService {
       return this.codebase.callTool("relay", name, args, undefined, signal);
     }
     if (isIncidentTool(name)) {
-      // Offered to the built-in Relay alone; a Custom Assistant that names one is refused.
-      if (!this.incidents || this.identity) throw new Error("Incident tools are unavailable");
+      if (!this.incidents) throw new Error("Incident tools are unavailable");
       return this.incidents.call(name, args);
+    }
+    if (isProjectTool(name)) {
+      if (!this.projectTools) throw new Error("Project tools are unavailable");
+      const call = splitProjectArgument(args);
+      return this.projectTools.call(name, call.args, {
+        project: call.project,
+        chat: this.chat,
+        ...(signal ? { signal } : {}),
+      });
+    }
+    if (isTimerTool(name)) {
+      const result = this.timers.call(name, args, undefined);
+      this.changed();
+      return result;
     }
     if (isKnowledgeTool(name)) {
       if (!this.knowledge) throw new Error("Code60 awareness is unavailable");
@@ -2033,7 +2087,7 @@ export class RelayService {
       }
       return this.activity.report(args);
     }
-    if (!isMcpControlTool(name)) throw new Error("Database tools are not available in Relay.");
+    if (!isMcpControlTool(name)) throw new Error(`Unknown Code60 tool ${name}`);
     if (name === "code60_get_context") {
       parseControlArgs(name, args);
       return {
@@ -2050,6 +2104,8 @@ export class RelayService {
         maxParallel: this.config?.maxParallel,
         liveWorkers: this.task ? this.execution.liveCount(this.task) : 0,
         project: null,
+        // Project tools name one of these folders in their `project` argument.
+        projects: this.projectTools?.list() ?? [],
         explicitTargetRequired: true,
         plans: this.plans?.list() ?? [],
         ...(this.knowledge ? { knowledge: this.knowledgeHint() } : {}),
@@ -2276,6 +2332,7 @@ export class RelayService {
       !this.paused &&
       (this.inbox.length > 0 ||
         this.feedback.length > 0 ||
+        this.timers.pending().length > 0 ||
         this.plans?.active()?.state === "queued");
     const humanLane =
       this.messages.queue.length > 0 && !this.messages.queueHeld && !this.messages.interrupting;
@@ -2320,7 +2377,8 @@ export class RelayService {
         // Worker lanes wait for a human request; the system lane does not.
         if (this.paused) return this.deliverSystem(run);
         const pending = this.plans?.pending();
-        if (!pending && !this.feedback.length && !this.inbox.length) return this.deliverSystem(run);
+        if (!pending && !this.feedback.length && !this.inbox.length)
+          return this.timers.pending().length ? this.deliverWakes(run) : this.deliverSystem(run);
         // Human work goes first; the Supervisor offers its brief again on its next pass.
         this.dropSystemBriefs();
         if (pending) {
@@ -2453,6 +2511,7 @@ export class RelayService {
   }
   async shutdown(force = false): Promise<void> {
     this.closing = true;
+    this.timers.disarm();
     const results = await Promise.allSettled([
       this.stopChat(force),
       this.execution.shutdown(force),

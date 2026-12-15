@@ -14,39 +14,86 @@ import { MCP_TIMER_TOOL_DEFINITIONS } from "./timer-tools.js";
 import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
 
 /**
- * The tools each kind of orchestrator is offered. Incident tools go to the built-in Relay alone
- * (`SEC-1.3.8`): a Custom Assistant (`assistant`) gets Relay's other tools, and a project chat
- * gets everything except them. Spec, timer and Workflow tools need a project chat, so only project chats get
- * them.
+ * Tool kinds that act on one project. A project chat's calls act on its own project; Relay and
+ * Custom Assistants name the project with a `project` argument, the absolute folder of a known
+ * project, the way their codebase search names a `cwd`.
+ */
+const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set(["spec", "workflow", "github", "table"]);
+
+/** Whether a tool acts on one project, so Relay's call of it names the project. */
+export function isProjectTool(name: string): boolean {
+  return MCP_TOOL_DEFINITIONS.some(
+    (tool) => tool.name === name && PROJECT_TOOL_KINDS.has(tool.kind),
+  );
+}
+
+const projectArgument = {
+  type: "string",
+  minLength: 1,
+  maxLength: 32_768,
+  description:
+    "Absolute folder of the known project this call acts on. Use the project the person is looking at when the message names one; otherwise ask which project, or list them with code60_get_context.",
+} as const;
+
+/**
+ * Splits Relay's `project` argument from a project tool's own arguments, which are then checked
+ * exactly as a project chat's are.
+ */
+export function splitProjectArgument(args: unknown): {
+  project: string;
+  args: Record<string, unknown>;
+} {
+  if (args === null || typeof args !== "object" || Array.isArray(args))
+    throw new Error("Arguments must be an object");
+  const { project, ...rest } = args as Record<string, unknown>;
+  if (typeof project !== "string" || !project.trim() || project.length > 32_768)
+    throw new Error(
+      "Name the project's absolute folder in project. code60_get_context lists the known projects.",
+    );
+  return { project, args: rest };
+}
+
+/**
+ * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
+ * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
+ * `SEC-4.5.7`). They differ only in how a call names its target: a project chat's project tools
+ * act on its own project, while Relay and Custom Assistants name a project folder, dispatch
+ * workers to an explicit `cwd`, and keep plans that name each task's target.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
-  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind !== "incident");
+  if (role === "project") return MCP_TOOL_DEFINITIONS;
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
-  const allowed = new Set([
-    ...MCP_KNOWLEDGE_TOOL_DEFINITIONS.map((tool) => tool.name),
-    ...CODEBASE_SEARCH_TOOL_DEFINITIONS.map((tool) => tool.name),
-    "code60_get_context",
-    "code60_dispatch_agent",
-    "code60_list_agents",
-    "code60_read_agent",
-    "code60_send_agent",
-    "code60_finish_agent",
-    "code60_cancel_agent",
-    "code60_stop_agent",
-    "code60_create_plan",
-    "code60_read_plan",
-    "code60_update_plan",
-    "code60_get_activity_context",
-    "code60_report_activity",
-    "code60_browser",
-    ...MCP_MEMORY_TOOL_DEFINITIONS.map((tool) => tool.name),
-    ...(role === "relay" ? MCP_INCIDENT_TOOL_DEFINITIONS.map((tool) => tool.name) : []),
+  // Control of a project chat's own reviews, commands and Git setup stays with project chats;
+  // Relay keeps its own workers, plans and reviews.
+  const projectChatControl = new Set<string>([
+    "code60_create_command",
+    "code60_setup_git",
+    "code60_resume_agent",
+    "code60_read_review",
+    "code60_address_feedback",
   ]);
+  const allowed = new Set(
+    MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter((name) => !projectChatControl.has(name)),
+  );
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
     const codebaseTool = relayCodebase.get(tool.name as McpCodebaseToolDefinition["name"]);
     if (codebaseTool) return codebaseTool;
+    if (PROJECT_TOOL_KINDS.has(tool.kind)) {
+      const schema = tool.inputSchema as {
+        properties: Record<string, unknown>;
+        required?: readonly string[];
+      };
+      return {
+        ...tool,
+        inputSchema: {
+          ...schema,
+          properties: { project: projectArgument, ...schema.properties },
+          required: ["project", ...(schema.required ?? [])],
+        },
+      } as unknown as typeof tool;
+    }
     if (tool.name === "code60_create_plan" || tool.name === "code60_update_plan") {
       const inputSchema = structuredClone(tool.inputSchema);
       const properties =

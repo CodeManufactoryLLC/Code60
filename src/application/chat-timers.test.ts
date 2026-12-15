@@ -55,14 +55,12 @@ function timers() {
 afterEach(() => vi.useRealTimers());
 
 describe("chat timers", () => {
-  it("offers the timer tools to project chats only (SEC-1.3.11)", () => {
+  it("offers the timer tools to every orchestrator (SEC-1.3.11)", () => {
     const names = (role: "relay" | "assistant" | "project") =>
       mcpToolsForRole(role).map((tool) => tool.name as string);
-    for (const tool of TIMER_TOOLS) {
-      expect(names("project")).toContain(tool);
-      expect(names("relay")).not.toContain(tool);
-      expect(names("assistant")).not.toContain(tool);
-    }
+    for (const tool of TIMER_TOOLS)
+      for (const role of ["project", "relay", "assistant"] as const)
+        expect(names(role)).toContain(tool);
   });
 
   it("wakes once for a one-time timer and then forgets it", () => {

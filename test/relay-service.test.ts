@@ -1510,7 +1510,7 @@ it("does not start an incident turn while Relay is working, and holds the lane a
   expect(relay.systemReady()).toBe(false);
   expect(await relay.systemBrief("Incident brief after stop all")).toBe(false);
 });
-it("refuses incident tools and incident turns for a Custom Assistant", async () => {
+it("gives a Custom Assistant the incident tools but never an incident turn", async () => {
   const deps = defaultDeps();
   const assistant = new RelayService(
     { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
@@ -1534,8 +1534,36 @@ it("refuses incident tools and incident turns for a Custom Assistant", async () 
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
   expect(env).toContainEqual({ name: "CODE60_MCP_ROLE", value: "assistant" });
-  await expect(tool("code60_incident_list")).rejects.toThrow("Incident tools are unavailable");
-  expect(call).not.toHaveBeenCalled();
+  // One tool set for every orchestrator; the Supervisor's briefs still go to the built-in Relay.
+  expect(await tool("code60_incident_list")).toEqual({ outcome: "ok" });
+  expect(call).toHaveBeenCalledWith("code60_incident_list", {});
+});
+it("runs project tools in the project folder a call names, and lists the known projects", async () => {
+  const call = vi.fn(async () => ({ workflows: [] }));
+  relay.attachProjectTools({ list: () => ["/work/app"], call });
+  await connect();
+  expect(await tool("code60_get_context")).toMatchObject({ projects: ["/work/app"] });
+  expect(await tool("code60_list_workflows", { project: "/work/app" })).toEqual({ workflows: [] });
+  expect(call).toHaveBeenCalledWith(
+    "code60_list_workflows",
+    {},
+    expect.objectContaining({ project: "/work/app" }),
+  );
+  await expect(tool("code60_list_specs", {})).rejects.toThrow("Name the project's absolute folder");
+  expect(call).toHaveBeenCalledTimes(1);
+});
+it("keeps its own timers", async () => {
+  await connect();
+  const set = (await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 })) as {
+    timerId: string;
+  };
+  expect(set.timerId).toMatch(/^timer-/);
+  expect(await tool("code60_list_timers")).toMatchObject({
+    timers: [expect.objectContaining({ timerId: set.timerId, note: "Check the deploy" })],
+  });
+  expect(await tool("code60_cancel_timer", { timerId: set.timerId })).toEqual({
+    cancelled: set.timerId,
+  });
 });
 
 /** Relay with human turns containing HANG held open until the test ends them. */
