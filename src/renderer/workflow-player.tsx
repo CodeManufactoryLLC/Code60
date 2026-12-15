@@ -362,6 +362,7 @@ export function WorkflowPlayer({
   polling,
   connected,
   actionError,
+  recordNote,
   activity,
   busy,
   act,
@@ -375,6 +376,8 @@ export function WorkflowPlayer({
   polling: boolean;
   connected: boolean;
   actionError: string;
+  /** Why this workflow's record could not be saved, while it is held at its last saved copy. */
+  recordNote?: string | undefined;
   activity: Activity;
   busy: string;
   act(request: WorkflowRequest): Promise<boolean>;
@@ -406,6 +409,7 @@ export function WorkflowPlayer({
   return (
     <section aria-label="Workflow status">
       {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
+      {recordNote && <ErrorNotice message={recordNote} />}
       {!snapshot && ["starting", "uncertain"].includes(record.state) && (
         <AppButton type="button" disabled={!!busy} onClick={() => void command("recover")}>
           Recover same start request
