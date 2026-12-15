@@ -76,6 +76,8 @@ it("isolates failing event, change and warning subscribers from the run and from
   orch.onChange(() => {
     throw new Error("change subscriber failed");
   });
+  let changes = 0;
+  orch.onChange(() => changes++);
   orch.onWarning(() => {
     throw new Error("warning subscriber failed");
   });
@@ -84,6 +86,7 @@ it("isolates failing event, change and warning subscribers from the run and from
   await orch.done;
   expect(status("r1")).toBe("finished");
   expect(events).toContain("turnEnd");
+  expect(changes).toBeGreaterThan(0);
   expect(warnings).toEqual(["An event subscriber failed."]);
 });
 
