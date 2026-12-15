@@ -8,6 +8,7 @@ import {
   type WorkflowSnapshot,
 } from "../bridge/index.js";
 import {
+  ALERT_PREFIXES,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
   collectFailedPlanAlerts,
@@ -18,6 +19,7 @@ import {
   collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
+  collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   NO_FINISHED_TURNS,
 } from "./alert-producers.js";
@@ -302,6 +304,20 @@ describe("alert producers", () => {
       }),
     ]);
     expect(collectWorkflowFailureAlert(wfId, "Release", needsInput)).toBeNull();
+    // A record that could not be saved has its own key, so live workflow syncs leave it alone.
+    const [recordAlert] = collectWorkflowRecordAlerts(wfId, "Release", "name: Too long");
+    expect(recordAlert).toMatchObject({
+      source: "workflow",
+      severity: "error",
+      title: "Workflow record not saved: Release",
+      detail: "This workflow's record could not be saved: name: Too long",
+      target: { kind: "workflow", id: wfId },
+    });
+    expect(recordAlert?.dedupeKey?.startsWith(ALERT_PREFIXES.workflowRecordPrefix(wfId))).toBe(
+      true,
+    );
+    expect(recordAlert?.dedupeKey?.startsWith(ALERT_PREFIXES.workflowPrefix(wfId))).toBe(false);
+    expect(collectWorkflowRecordAlerts(wfId, "Release", null)).toEqual([]);
     expect(
       collectWorkflowFailureAlert(wfId, "Release", {
         ...needsInput,

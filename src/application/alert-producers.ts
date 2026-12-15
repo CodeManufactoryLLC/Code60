@@ -26,6 +26,9 @@ export const ALERT_PREFIXES = {
   health: "live:health:",
   signIn: "live:sign-in:",
   workflowPrefix: (recordId: string) => `live:workflow:${recordId}:`,
+  // Its own prefix: syncing a workflow's live alerts must not clear its record alert.
+  workflowRecord: "live:workflow-record:",
+  workflowRecordPrefix: (recordId: string) => `live:workflow-record:${recordId}:`,
 } as const;
 
 function chatIdentifier(chat: OrchestrationChat): string | undefined {
@@ -285,6 +288,25 @@ export function collectWorkflowLiveAlerts(
       severity: "warning",
       title: `Workflow needs input: ${name}`,
       ...(snapshot.decision?.text ? { detail: snapshot.decision.text } : {}),
+      target: { kind: "workflow", id: recordId },
+    },
+  ];
+}
+
+/** The Inbox alert for a workflow whose record could not be saved; none once it saves again. */
+export function collectWorkflowRecordAlerts(
+  recordId: string,
+  name: string,
+  issue: string | null,
+): AlertInput[] {
+  if (issue === null) return [];
+  return [
+    {
+      dedupeKey: `${ALERT_PREFIXES.workflowRecordPrefix(recordId)}not-saved`,
+      source: "workflow",
+      severity: "error",
+      title: `Workflow record not saved: ${name}`,
+      detail: `This workflow's record could not be saved: ${issue}`,
       target: { kind: "workflow", id: recordId },
     },
   ];

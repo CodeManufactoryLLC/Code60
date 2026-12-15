@@ -338,6 +338,7 @@ export function WorkflowsPage({
             polling={!paused}
             connected={!error}
             actionError={actionError}
+            recordNote={detail.note}
             activity={activity}
             busy={busy}
             act={act}

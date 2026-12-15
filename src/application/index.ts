@@ -10,6 +10,7 @@ export {
   collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
+  collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   NO_FINISHED_TURNS,
   type SchedulerExecutionNotice,
