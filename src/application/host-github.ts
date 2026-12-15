@@ -44,7 +44,7 @@ export interface HostGithubPorts {
   projects: Projects;
   /** Every project the connected database knows: its stored ID and canonical folder. */
   knownProjects(): readonly { id: string; path: string }[];
-  /** Only the Factory's push uses Git here (SEC-4.5.11); the integration itself never pushes. */
+  /** Only the Factory's push uses Git here (SEC-4.5.11), with the sign-in's token. */
   git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch">;
 }
 
@@ -194,9 +194,9 @@ export class HostGithub {
   }
 
   /**
-   * Pushes the tip of a Factory branch of the open project at `directory` to `origin` with the
-   * person's own Git credentials, and returns the commit (SEC-4.5.11). Git's own words are not
-   * passed on: they can carry the remote's URL.
+   * Pushes the tip of a Factory branch of the open project at `directory` to the project's
+   * repository on GitHub with the GitHub App sign-in, and returns the commit (SEC-4.5.11). Git's
+   * own words are not passed on.
    */
   async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
     const owner = this.openProject(directory);
@@ -205,11 +205,13 @@ export class HostGithub {
     const push = git.pushFactoryBranch;
     return this.ports.projects.run(owner, async () => {
       const commit = await git.resolveCommit(directory, `refs/heads/${branch}`);
+      // Fixed messages: not signed in, no origin remote, or an origin that is not github.com.
+      const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
-        await push(directory, branch, commit, target);
+        await push(directory, branch, commit, target, to);
       } catch {
         throw new Error(
-          "Git could not push the branch to origin. Check that the project has an origin remote and that Git can sign in to it without asking.",
+          `Git could not push the branch to ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository. GitHub also refuses an app's push that changes .github/workflows.`,
         );
       }
       return commit;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   GITHUB_FACTORY_COMMIT_QUERY,
   GITHUB_FACTORY_PULL_QUERY,
@@ -25,6 +26,37 @@ export function fakeKeychain(status: "available" | "unavailable" | "locked" = "a
   const secret = () =>
     [...secrets].find(([key]) => key.startsWith("code60.integration.github:"))?.[1] ?? null;
   return { port, secret, secrets, state };
+}
+
+/** The keychain key of the GitHub sign-in (SEC-4.5.1). */
+export const GITHUB_KEYCHAIN_KEY = `code60.integration.github:${createHash("sha256")
+  .update("code60.integration.github.token")
+  .digest("hex")}`;
+
+/** A GitHub App sign-in as the keychain stores it, with `token` as its access token. */
+export function storedSignIn(
+  token: string,
+  extra: {
+    expiresAt?: number | null;
+    refreshToken?: string | null;
+    refreshExpiresAt?: number | null;
+  } = {},
+): string {
+  return `code60-app ${JSON.stringify({
+    kind: "app",
+    accessToken: token,
+    expiresAt: null,
+    refreshToken: null,
+    refreshExpiresAt: null,
+    ...extra,
+  })}`;
+}
+
+/** A keychain that already holds a GitHub App sign-in whose access token is `token`. */
+export function signedInKeychain(token: string, extra: Parameters<typeof storedSignIn>[1] = {}) {
+  const keychain = fakeKeychain();
+  keychain.secrets.set(GITHUB_KEYCHAIN_KEY, storedSignIn(token, extra));
+  return keychain;
 }
 
 type Route = (request: { url: URL; token: string | null }) => Response | Promise<Response>;

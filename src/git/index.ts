@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { type HostPlatform, hostPlatform, samePath } from "../platform/index.js";
@@ -16,6 +16,14 @@ export type {
 } from "./codebase.js";
 export type { GitReadiness, GitSetupFile, GitSetupOps } from "./setup.js";
 export type { TaskEntry, TaskGit } from "./tasks.js";
+
+/** Where the Factory's push goes and what it signs in with (SEC-4.5.11). */
+interface FactoryPushTarget {
+  /** A github.com repository, already checked against GitHub's owner and name rules. */
+  repository: { owner: string; name: string };
+  /** The GitHub App sign-in's token. Only this push's Git process receives it (SEC-4.5.3). */
+  token: string;
+}
 
 interface RepoInfo {
   /** Top-level directory of the working tree the command ran in. */
@@ -90,15 +98,16 @@ export interface Git {
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
   /**
    * The Factory's push (SEC-4.5.11): sends `commit`, which must be the tip of the local branch
-   * `branch`, to the branch `target` on `origin` (the same name unless a repair is sent to its
-   * task's branch). Both are `code60/factory-*` branches; never a force push, a deletion or a
-   * tag. Git uses the person's own credentials and never prompts.
+   * `branch`, to the branch `target` of the GitHub repository `to` (the same name unless a repair
+   * is sent to its task's branch). Both are `code60/factory-*` branches; never a force push, a
+   * deletion or a tag. Git signs in with the GitHub App sign-in's token and never prompts.
    */
   pushFactoryBranch?(
     repoDir: string,
     branch: string,
     commit: string,
-    target?: string,
+    target: string,
+    to: FactoryPushTarget,
     signal?: AbortSignal,
   ): Promise<void>;
   /**
@@ -129,12 +138,40 @@ const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
 const COMMIT_RE = /^[0-9a-f]{40,64}$/;
 const PUSH_TIMEOUT_MS = 120_000;
-/** Git must fail instead of asking, and must not see Code60's own GitHub token (SEC-4.5.3). */
-const PUSH_ENV: Readonly<Record<string, string>> = {
-  GIT_TERMINAL_PROMPT: "0",
-  GCM_INTERACTIVE: "never",
-  CODE60_GITHUB_TOKEN: "",
-};
+const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const GITHUB_NAME_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const PUSH_TOKEN_RE = /^[\x21-\x7e]{1,255}$/;
+/** The only place the Factory pushes to: the project's repository on github.com, over HTTPS. */
+const githubPushUrl = ({ owner, name }: FactoryPushTarget["repository"]): string =>
+  `https://github.com/${owner}/${name}.git`;
+
+/**
+ * The environment of the Factory's push (SEC-4.5.3, SEC-4.5.11). Git fails instead of asking. It
+ * reads no system or global configuration: `global` is an empty file of the push's own. The token
+ * reaches Git only as an `Authorization` header for `https://github.com/`, so a URL rewrite sends
+ * it nowhere else, and Git follows no redirect with it.
+ */
+function pushEnvironment(gitDir: string, global: string, token?: string): Record<string, string> {
+  const own = {
+    GIT_DIR: gitDir,
+    GIT_TERMINAL_PROMPT: "0",
+    GCM_INTERACTIVE: "never",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: global,
+    GIT_CONFIG_PARAMETERS: "",
+    GIT_CONFIG_COUNT: "0",
+  };
+  if (token === undefined) return own;
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return {
+    ...own,
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+    GIT_CONFIG_KEY_1: "http.followRedirects",
+    GIT_CONFIG_VALUE_1: "false",
+  };
+}
 
 function assertOwnBranch(branch: string): void {
   if (!BRANCH_RE.test(branch)) throw new Error(`refusing to touch branch '${branch}'`);
@@ -332,7 +369,13 @@ export function worktreeConfigCommands(host: HostPlatform = hostPlatform()): str
   return host.os === "win32" ? [["config", "--local", "core.longpaths", "true"]] : [];
 }
 
-export function createGit(): Git {
+export interface CreateGitOptions {
+  /** The URL the Factory's push sends to; tests point it at a local repository. */
+  pushUrl?: (repository: FactoryPushTarget["repository"]) => string;
+}
+
+export function createGit(options: CreateGitOptions = {}): Git {
+  const pushUrl = options.pushUrl ?? githubPushUrl;
   return {
     setup: gitSetup,
     tasks: taskGit,
@@ -534,20 +577,55 @@ export function createGit(): Git {
       return (await runGit(["rev-parse", "HEAD"], worktree)).trim();
     },
 
-    async pushFactoryBranch(repoDir, branch, commit, target = branch, signal) {
+    async pushFactoryBranch(repoDir, branch, commit, target, to, signal) {
       for (const name of [branch, target])
         if (!FACTORY_BRANCH_RE.test(name)) throw new Error(`refusing to push branch '${name}'`);
       if (!COMMIT_RE.test(commit)) throw new Error("refusing to push: not a full commit hash");
+      const { owner, name } = to.repository;
+      if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_NAME_RE.test(name) || /^\.\.?$/.test(name))
+        throw new Error("refusing to push: not a GitHub repository");
+      if (!PUSH_TOKEN_RE.test(to.token)) throw new Error("refusing to push: not a GitHub token");
       const tip = (
         await runGit(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], repoDir)
       ).trim();
       if (tip !== commit) throw new Error(`refusing to push: '${branch}' is not at that commit`);
-      // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
-      await runGit(
-        ["push", "--quiet", "--no-follow-tags", "origin", `${commit}:refs/heads/${target}`],
-        repoDir,
-        { env: PUSH_ENV, timeoutMs: PUSH_TIMEOUT_MS, signal },
-      );
+      const common = (
+        await runGit(["rev-parse", "--path-format=absolute", "--git-common-dir"], repoDir)
+      ).trim();
+      // The push runs from an empty repository of its own that borrows the project's objects, so
+      // the project's configuration and hooks, which its agents can write, never see the token.
+      const temporary = await mkdtemp(join(tmpdir(), "code60-factory-push-"));
+      try {
+        const global = join(temporary, "config");
+        const gitDir = join(temporary, "push.git");
+        await writeFile(global, "");
+        await runGit(["init", "--quiet", "--bare", "--template="], temporary, {
+          env: pushEnvironment(gitDir, global),
+          signal,
+        });
+        await mkdir(join(gitDir, "objects", "info"), { recursive: true });
+        await writeFile(
+          join(gitDir, "objects", "info", "alternates"),
+          `${join(normalize(common), "objects")}\n`,
+        );
+        // A plain refspec: Git refuses it unless the remote branch is new or an ancestor.
+        await runGit(
+          [
+            "-c",
+            `core.hooksPath=${hostPlatform().nullDevice}`,
+            "push",
+            "--quiet",
+            "--no-verify",
+            "--no-follow-tags",
+            pushUrl(to.repository),
+            `${commit}:refs/heads/${target}`,
+          ],
+          temporary,
+          { env: pushEnvironment(gitDir, global, to.token), timeoutMs: PUSH_TIMEOUT_MS, signal },
+        );
+      } finally {
+        await rm(temporary, { recursive: true, force: true });
+      }
     },
 
     async mergeBranch(worktree, into, from, message) {

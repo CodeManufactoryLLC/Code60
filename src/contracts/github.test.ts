@@ -9,22 +9,23 @@ import {
 } from "./github.js";
 import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 
-it("accepts only the fixed connection actions with a bounded printable token", () => {
+it("accepts only the fixed connection actions, and no token (SEC-4.5.2)", () => {
   expect(parseGithubConnectionAction({ action: "status" })).toEqual({ action: "status" });
   expect(parseGithubConnectionAction({ action: "disconnect" })).toEqual({ action: "disconnect" });
-  expect(parseGithubConnectionAction({ action: "connect", token: "abc", temporary: true })).toEqual(
-    { action: "connect", token: "abc", temporary: true },
-  );
+  expect(parseGithubConnectionAction({ action: "sign-in", temporary: true })).toEqual({
+    action: "sign-in",
+    temporary: true,
+  });
+  expect(parseGithubConnectionAction({ action: "cancel-sign-in" })).toEqual({
+    action: "cancel-sign-in",
+  });
   for (const value of [
     undefined,
     { action: "read" },
     { action: "status", token: "abc" },
-    { action: "connect" },
-    { action: "connect", token: "" },
-    { action: "connect", token: "has space" },
-    { action: "connect", token: "line\nbreak" },
-    { action: "connect", token: "x".repeat(256) },
-    { action: "connect", token: "abc", host: "github.example" },
+    { action: "sign-in", token: "abc" },
+    { action: "connect", token: "abc" },
+    { action: "connect", token: "abc", temporary: true },
   ])
     expect(() => parseGithubConnectionAction(value)).toThrow();
 });

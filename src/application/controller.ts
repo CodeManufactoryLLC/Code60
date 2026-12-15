@@ -75,7 +75,7 @@ import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
 import type { GitSetup } from "./git-setup.js";
-import { type GithubEnvironmentToken, GithubService } from "./github.js";
+import { GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
 import { HostChatChanges } from "./host-chat-changes.js";
 import { HostChatTools } from "./host-chat-tools.js";
@@ -143,8 +143,6 @@ export interface DesktopStorage {
   openRouterEnvironmentKey?: string | null;
   /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
   githubFetch?: typeof fetch;
-  /** GitHub token taken from the backend environment at startup; read-only and never stored. */
-  githubEnvironmentToken?: GithubEnvironmentToken | null;
   ragModelRoot?: string;
   ragExecutor?: RagExecutor;
   decisionExecutor?: DecisionExecutor;
@@ -590,7 +588,6 @@ export class ApplicationHost {
       : undefined;
     this.githubService = new GithubService({
       ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
-      environmentToken: storage.githubEnvironmentToken ?? null,
       fetch:
         storage.githubFetch ??
         guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),

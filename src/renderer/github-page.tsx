@@ -34,7 +34,7 @@ import {
 } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { DropdownMenu } from "./carbon/dropdown-menu.js";
-import { Select, TextInput } from "./carbon/fields.js";
+import { Select } from "./carbon/fields.js";
 import { Textarea } from "./carbon/textarea.js";
 import type { PageAction } from "./content-page-header.js";
 import { formatDateTime } from "./date-format.js";
@@ -49,7 +49,6 @@ import {
   githubNeedsMemory,
   githubPollIntervalMs,
   githubProblemText,
-  githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
   githubSignInPollMs,
@@ -75,27 +74,18 @@ export type GithubItemDialog =
       base: string;
     }
   | { kind: "close"; target: "pull" | "issue"; number: number; title: string };
-/** Which dialog is open: the stored token's two, or a change to one item on GitHub. */
-export type GithubDialog = "replace" | "disconnect" | GithubItemDialog | null;
+/** Which dialog is open: Disconnect, or a change to one item on GitHub. */
+export type GithubDialog = "disconnect" | GithubItemDialog | null;
 /** Sends one change and resolves the notice the page showed for it. */
 type OnWrite = (write: GithubWrite) => Promise<GithubWriteNotice | null>;
 
 const storageText: Partial<Record<GithubConnectionState["status"], string>> = {
   connected: "Saved in the system keychain",
   temporary: "Kept in memory until the backend restarts",
-  environment: "Set by environment",
 };
 const memoryText: Partial<Record<GithubConnectionState["status"], string>> = {
-  locked: "Keychain locked. The token is kept in memory until restart.",
-  unavailable: "Keychain unavailable. The token is kept in memory until restart.",
-};
-/** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
-export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
-const tokenKindText = {
-  "fine-grained": "Fine-grained",
-  classic: "Classic",
-  app: "GitHub sign-in",
-  other: undefined,
+  locked: "Keychain locked. The sign-in is kept in memory until restart.",
+  unavailable: "Keychain unavailable. The sign-in is kept in memory until restart.",
 };
 
 export { githubAppInstallUrl };
@@ -164,7 +154,8 @@ function SignIn({
   onCancelSignIn?: (() => void) | undefined;
 }) {
   const { app, signIn } = state;
-  if (!app || !onSignIn) return null;
+  if (!app || !onSignIn)
+    return button ? <Alert title="This build of Code60 cannot sign in to GitHub" /> : null;
   if (signIn?.state === "waiting")
     return (
       <section className="github-sign-in" aria-label="GitHub sign-in">
@@ -199,8 +190,12 @@ function SignIn({
       {button && (
         <section className="github-sign-in" aria-label="GitHub sign-in">
           <Button type="button" variant="primary" disabled={view.pending} onClick={onSignIn}>
-            Sign In with GitHub
+            {githubNeedsMemory(view.connection) ? "Sign In Until Restart" : "Sign In with GitHub"}
           </Button>
+          {memoryText[state.status] && (
+            <p className="github-token-help">{memoryText[state.status]}</p>
+          )}
+          {view.changeError && <Alert title={view.changeError} />}
           <p className="github-token-help">
             <a href={githubAppInstallUrl(app.slug)} {...githubExternal}>
               Install the Code60 app
@@ -209,66 +204,6 @@ function SignIn({
         </section>
       )}
     </>
-  );
-}
-
-/** Token entry. The token is write-only: it is never shown again and the field is cleared. */
-function TokenForm({
-  formId,
-  view,
-  button,
-  onConnect,
-  onConnected,
-}: {
-  formId: string;
-  view: GithubView;
-  /** The in-page form carries its own submit; a dialog submits from its footer. */
-  button: boolean;
-  onConnect(token: string): Promise<boolean>;
-  onConnected?(): void;
-}) {
-  const [token, setToken] = useState("");
-  const status = typeof view.connection === "object" ? view.connection.status : "missing";
-  return (
-    <form
-      id={formId}
-      className="github-token-form"
-      aria-label="GitHub token"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const submitted = token;
-        // Never keep a submitted token in the page, whether or not the backend accepts it.
-        setToken("");
-        void onConnect(submitted).then((accepted) => {
-          if (accepted) onConnected?.();
-        });
-      }}
-    >
-      <TextInput
-        labelText="Personal access token"
-        type="password"
-        autoComplete="new-password"
-        spellCheck={false}
-        maxLength={GITHUB_LIMITS.token}
-        value={token}
-        placeholder="github_pat_…"
-        helperText={memoryText[status]}
-        invalid={Boolean(view.changeError)}
-        invalidText={view.changeError}
-        disabled={view.pending}
-        onChange={(event) => setToken(event.target.value)}
-      />
-      <p className="github-token-help">
-        <a href={githubFineGrainedTokenUrl} {...githubExternal}>
-          Create a fine-grained token
-        </a>
-      </p>
-      {button && (
-        <Button type="submit" variant="primary" disabled={view.pending || !token.trim()}>
-          {githubNeedsMemory(view.connection) ? "Keep until restart" : "Connect"}
-        </Button>
-      )}
-    </form>
   );
 }
 
@@ -793,7 +728,6 @@ export function GithubContent({
   view,
   now = Date.now(),
   dialog = null,
-  onConnect,
   onDisconnect,
   onSignIn,
   onCancelSignIn,
@@ -804,12 +738,11 @@ export function GithubContent({
   onDismissNotice,
 }: {
   view: GithubView;
-  /** The time the token's expiry is compared with; a test passes a fixed one. */
+  /** The time the sign-in's end is compared with; a test passes a fixed one. */
   now?: number;
   dialog?: GithubDialog;
-  onConnect(token: string): Promise<boolean>;
   onDisconnect(): void;
-  /** Absent when the backend cannot sign in: only a token connects. */
+  /** Absent when the backend cannot sign in. */
   onSignIn?: (() => void) | undefined;
   onCancelSignIn?: (() => void) | undefined;
   onRefresh(): void;
@@ -819,11 +752,8 @@ export function GithubContent({
   onWrite?: OnWrite | undefined;
   onDismissNotice?: (() => void) | undefined;
 }) {
-  const pageForm = useId();
-  const replaceForm = useId();
   const { connection } = view;
   const stored = githubHasToken(connection);
-  const readOnly = githubReadOnly(connection);
   const state = typeof connection === "object" ? connection : null;
   return (
     <main className="github-page" aria-label="GitHub">
@@ -842,14 +772,8 @@ export function GithubContent({
             ) : undefined
           }
           actions={
-            stored && !readOnly
+            stored
               ? [
-                  {
-                    id: "github-replace-token",
-                    label: "Replace Token",
-                    disabled: view.pending,
-                    run: () => onDialog("replace"),
-                  },
                   {
                     id: "github-disconnect",
                     label: "Disconnect",
@@ -871,11 +795,10 @@ export function GithubContent({
           state={state}
           view={view}
           button={!stored}
-          onSignIn={readOnly ? undefined : onSignIn}
+          onSignIn={onSignIn}
           onCancelSignIn={onCancelSignIn}
         />
       )}
-      {state && !stored && <TokenForm formId={pageForm} view={view} button onConnect={onConnect} />}
       {state && !stored && (
         <SharingNotice>
           Code60 reads your pull requests, issues and checks from GitHub and sends it the comments
@@ -890,13 +813,10 @@ export function GithubContent({
             label="GitHub connection"
             fields={[
               accountText(state) ? { label: "Account", value: accountText(state) } : null,
-              { label: "Token", value: storageText[state.status] },
-              state.token && tokenKindText[state.token.kind]
-                ? { label: "Token type", value: tokenKindText[state.token.kind] }
-                : null,
+              { label: "Sign-in", value: storageText[state.status] },
               state.token
                 ? {
-                    label: "Expires",
+                    label: "Ends",
                     value: state.token.expiresAt
                       ? formatDateTime(state.token.expiresAt, { invalid: "Unknown" })
                       : "Never",
@@ -904,58 +824,26 @@ export function GithubContent({
                 : null,
             ]}
           />
-          {state.token?.kind === "app" && state.app && (
+          {state.token && state.app && (
             <p className="github-token-help">
               <a href={githubAppInstallUrl(state.app.slug)} {...githubExternal}>
                 Choose repositories
               </a>
             </p>
           )}
-          {state.token?.kind === "app" && githubTokenExpiring(connection, now) && onSignIn && (
+          {state.token && githubTokenExpiring(connection, now) && onSignIn && (
             <Alert
               title={`The GitHub sign-in ends ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
               action="Sign In Again"
               onAction={onSignIn}
             />
           )}
-          {state.token && state.token.kind !== "app" && githubTokenExpiring(connection, now) && (
+          {state.problem === "unauthorized" && (
             <Alert
-              title={`The GitHub token expires ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
-              {...(readOnly ? { subtitle: "Set by environment" } : {})}
-              {...(readOnly
-                ? {}
-                : { action: "Replace Token", onAction: () => onDialog("replace") })}
+              title={githubProblemText.unauthorized}
+              {...(state.app && onSignIn ? { action: "Sign In Again", onAction: onSignIn } : {})}
             />
           )}
-          {state.token?.kind === "classic" && (
-            <InlineNotification
-              className="github-write-notice"
-              kind="info"
-              lowContrast
-              hideCloseButton
-              title="A classic token can reach every repository this account can"
-            >
-              <p className="github-token-help">
-                <a href={githubFineGrainedTokenUrl} {...githubExternal}>
-                  Use a fine-grained token
-                </a>
-              </p>
-            </InlineNotification>
-          )}
-          {state.problem === "unauthorized" &&
-            (readOnly ? (
-              <Alert
-                title={githubProblemText.unauthorized}
-                subtitle="Update CODE60_GITHUB_TOKEN, then restart."
-              />
-            ) : (
-              <Alert
-                title={githubProblemText.unauthorized}
-                {...(state.app && onSignIn
-                  ? { action: "Sign In Again", onAction: onSignIn }
-                  : { action: "Replace Token", onAction: () => onDialog("replace") })}
-              />
-            ))}
           {state.problem && state.problem !== "unauthorized" && (
             <Alert title={githubProblemText[state.problem]} action="Retry" onAction={onRefresh} />
           )}
@@ -973,37 +861,6 @@ export function GithubContent({
             />
           )}
         </>
-      )}
-      {dialog === "replace" && (
-        <Modal
-          size="sm"
-          title="Replace Token"
-          busy={view.pending}
-          onClose={() => onDialog(null)}
-          footer={
-            <>
-              <Button
-                variant="secondary"
-                type="button"
-                disabled={view.pending}
-                onClick={() => onDialog(null)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" form={replaceForm} disabled={view.pending}>
-                {githubNeedsMemory(connection) ? "Keep until restart" : "Replace"}
-              </Button>
-            </>
-          }
-        >
-          <TokenForm
-            formId={replaceForm}
-            view={view}
-            button={false}
-            onConnect={onConnect}
-            onConnected={() => onDialog(null)}
-          />
-        </Modal>
       )}
       {dialog === "disconnect" && (
         <Modal
@@ -1202,7 +1059,6 @@ export function GithubPage({
     <GithubContent
       view={view}
       dialog={dialog}
-      onConnect={model.connect}
       onDisconnect={() => void model.disconnect()}
       onSignIn={() => void model.signIn()}
       onCancelSignIn={() => void model.cancelSignIn()}

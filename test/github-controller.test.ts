@@ -11,14 +11,19 @@ import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import {
   fakeGithub,
   fakeKeychain,
+  GITHUB_KEYCHAIN_KEY,
   issueFixture,
   json,
   pullFixture,
   readOnlyRequest,
+  signedInKeychain,
+  storedSignIn,
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-const TOKEN = syntheticSecret("github", "pat", "controller", "fixture");
+const TOKEN = syntheticSecret("github", "sign-in", "controller", "fixture");
+/** A personal access token an earlier release stored in the keychain. */
+const LEGACY = syntheticSecret("github", "pat", "controller", "legacy");
 const directories: string[] = [];
 const controllers: ApplicationHost[] = [];
 afterEach(async () => {
@@ -28,7 +33,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(keychain = fakeKeychain(), environmentToken: string | null = null) {
+async function fixture(keychain = fakeKeychain()) {
   const dir = await fs.mkdtemp(join(tmpdir(), "code60-github-controller-"));
   directories.push(dir);
   const github = fakeGithub(TOKEN, { "/user": () => json({ login: "octo", name: "Octo" }) });
@@ -50,7 +55,6 @@ async function fixture(keychain = fakeKeychain(), environmentToken: string | nul
       detectAgent: vi.fn(async () => {}),
       providerCredentials: keychain.port,
       githubFetch: github.network,
-      ...(environmentToken ? { githubEnvironmentToken: { token: environmentToken } } : {}),
     },
   );
   controllers.push(controller);
@@ -58,7 +62,7 @@ async function fixture(keychain = fakeKeychain(), environmentToken: string | nul
   return { controller, agents, github, keychain };
 }
 
-it("connects GitHub write-only and keeps the token out of snapshots and agent processes", async () => {
+it("keeps the GitHub sign-in write-only and out of snapshots and agent processes", async () => {
   const { controller, agents, github, keychain } = await fixture();
   expect(await controller.githubPage.github({ action: "status" })).toEqual({
     status: "missing",
@@ -68,15 +72,17 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
     app: { slug: "code60-github-plugin" },
   });
   expect((await controller.githubPage.githubOverview()).state).toBe("not-connected");
-  const connected = await controller.githubPage.github({ action: "connect", token: TOKEN });
+  // A finished sign-in, as the device flow stores it (covered in github-sign-in.test.ts).
+  keychain.secrets.set(GITHUB_KEYCHAIN_KEY, storedSignIn(TOKEN));
+  const connected = await controller.githubPage.github({ action: "status" });
   expect(connected).toEqual({
     status: "connected",
     account: { login: "octo", name: "Octo" },
     problem: null,
-    token: { kind: "other", expiresAt: null },
+    token: { expiresAt: null },
     app: { slug: "code60-github-plugin" },
   });
-  expect(keychain.secret()).toBe(TOKEN);
+  expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
   expect(JSON.stringify(connected)).not.toContain(TOKEN);
   expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
   // Without an open project there is no repository, and nothing more is requested.
@@ -92,44 +98,32 @@ it("connects GitHub write-only and keeps the token out of snapshots and agent pr
   expect(agents.specs.length).toBeGreaterThan(0);
   expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
 
-  // The OpenRouter key and the GitHub token share one keychain port but not one address.
+  // The OpenRouter key and the GitHub sign-in share one keychain port but not one address.
   expect(await controller.openRouterKey({ action: "status" })).toEqual({ status: "missing" });
-  expect([...keychain.secrets.keys()]).toHaveLength(1);
+  expect([...keychain.secrets.keys()]).toEqual([GITHUB_KEYCHAIN_KEY]);
   expect((await controller.githubPage.github({ action: "disconnect" })).status).toBe("missing");
   expect(keychain.secret()).toBeNull();
 });
 
-it("uses a token from the backend environment read-only and keeps it from snapshots, agents and the keychain", async () => {
-  const { controller, agents, github, keychain } = await fixture(fakeKeychain(), TOKEN);
+it("never sends a personal access token an earlier release stored, and asks to sign in again", async () => {
+  const keychain = fakeKeychain();
+  keychain.secrets.set(GITHUB_KEYCHAIN_KEY, LEGACY);
+  const { controller, github } = await fixture(keychain);
   const state = await controller.githubPage.github({ action: "status" });
   expect(state).toEqual({
-    status: "environment",
-    account: { login: "octo", name: "Octo" },
-    problem: null,
-    token: { kind: "other", expiresAt: null },
+    status: "connected",
+    account: null,
+    problem: "unauthorized",
+    app: { slug: "code60-github-plugin" },
   });
-  expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
-  await expect(
-    controller.githubPage.github({ action: "connect", token: "replacement" }),
-  ).rejects.toThrow("CODE60_GITHUB_TOKEN");
-  await expect(controller.githubPage.github({ action: "disconnect" })).rejects.toThrow(
-    "CODE60_GITHUB_TOKEN",
-  );
-  expect((await controller.githubPage.github({ action: "status" })).status).toBe("environment");
-  expect((await controller.githubPage.githubOverview()).state).toBe("no-project");
-
-  // SEC-4.5.1: held in backend memory only. SEC-4.5.2: no snapshot carries it.
-  expect([...keychain.secrets.keys()]).toHaveLength(0);
-  expect(JSON.stringify(state)).not.toContain(TOKEN);
-  expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
-
-  // SEC-4.5.3: no agent process receives it in its environment or arguments.
-  await controller.providers.beginAgentSetup({ mode: "primary" });
-  const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
-  await controller.providers.attemptAgentSetup({ sessionId, provider: "code60" }).catch(() => {});
-  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
-  expect(agents.specs.length).toBeGreaterThan(0);
-  expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
+  expect((await controller.githubPage.githubOverview()).state).toBe("not-connected");
+  expect(github.requests).toEqual([]);
+  // SEC-4.5.2: no snapshot carries it.
+  expect(JSON.stringify(state)).not.toContain(LEGACY);
+  expect(JSON.stringify(controller.snapshot())).not.toContain(LEGACY);
+  // Disconnecting removes it from the keychain.
+  expect((await controller.githubPage.github({ action: "disconnect" })).status).toBe("missing");
+  expect(keychain.secret()).toBeNull();
 });
 
 /** A multi-project host: the real project registry, with only Git's origin read and GitHub faked. */
@@ -178,9 +172,8 @@ async function projectsFixture() {
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),
-      providerCredentials: fakeKeychain().port,
+      providerCredentials: signedInKeychain(TOKEN).port,
       githubFetch: github.network,
-      githubEnvironmentToken: { token: TOKEN },
     },
   );
   controllers.push(controller);

@@ -6,6 +6,7 @@ import { factoryBuilds } from "../src/gateway/factory-builds.js";
 const COMMIT = "c".repeat(40);
 const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
 const PULL = { head: BRANCH, base: "main", title: "Inbox alerts", body: "## Intent" };
+const SIGNED_IN = { token: "ghu_factory_delivery", repository: { owner: "acme", name: "widgets" } };
 const CHECKS = { state: "success", total: 2, failed: 0, pending: 0 } as const;
 const STATE = {
   id: "PR_1",
@@ -33,6 +34,7 @@ function facade(open = true) {
     pushFactoryBranch: vi.fn(async () => {}),
   };
   const service = {
+    factoryPushCredential: vi.fn(async () => SIGNED_IN),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     factoryPull: vi.fn(async () => STATE),
     factoryCommitChecks: vi.fn(async () => CHECKS),
@@ -55,12 +57,28 @@ function facade(open = true) {
 }
 
 describe("Factory delivery through the application", () => {
-  it("pushes the tip of the branch of an open project (SEC-4.5.11)", async () => {
-    const { page, git, run } = facade();
+  it("pushes the tip of the branch of an open project with the GitHub sign-in (SEC-4.5.11)", async () => {
+    const { page, git, service, run } = facade();
     expect(await page.pushFactoryBranch("/repo", BRANCH)).toBe(COMMIT);
     expect(git.resolveCommit).toHaveBeenCalledExactlyOnceWith("/repo", `refs/heads/${BRANCH}`);
-    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith("/repo", BRANCH, COMMIT, BRANCH);
+    expect(service.factoryPushCredential).toHaveBeenCalledExactlyOnceWith("/repo");
+    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      BRANCH,
+      COMMIT,
+      BRANCH,
+      SIGNED_IN,
+    );
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("does not push without a GitHub sign-in, and says so", async () => {
+    const { page, git, service } = facade();
+    service.factoryPushCredential.mockRejectedValueOnce(
+      new Error("GitHub is not connected. Ask the user to connect it on Settings → GitHub."),
+    );
+    await expect(page.pushFactoryBranch("/repo", BRANCH)).rejects.toThrow("not connected");
+    expect(git.pushFactoryBranch).not.toHaveBeenCalled();
   });
 
   it("does not pass on what Git said: it can carry the remote's address", async () => {
@@ -69,7 +87,9 @@ describe("Factory delivery through the application", () => {
       new Error("fatal: unable to access 'https://user:SECRET@github.com/acme/widgets'"),
     );
     const error = await page.pushFactoryBranch("/repo", BRANCH).catch((cause: unknown) => cause);
-    expect((error as Error).message).toMatch(/^Git could not push the branch to origin\./);
+    expect((error as Error).message).toMatch(
+      /^Git could not push the branch to acme\/widgets on GitHub\./,
+    );
     expect((error as Error).message).not.toContain("SECRET");
   });
 
@@ -121,7 +141,13 @@ describe("Factory delivery through the application", () => {
     const { page, git } = facade();
     const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
     await page.pushFactoryBranch("/repo", repair, BRANCH);
-    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith("/repo", repair, COMMIT, BRANCH);
+    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      repair,
+      COMMIT,
+      BRANCH,
+      SIGNED_IN,
+    );
     const write = vi.fn(async () => ({ done: true, problem: null, uncertain: false }));
     const commenting = new HostGithub({
       githubService: { write } as unknown as GithubService,

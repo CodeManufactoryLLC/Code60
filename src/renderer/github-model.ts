@@ -61,9 +61,9 @@ export const initialGithubView: GithubView = {
 };
 
 export const githubProblemText: Record<GithubProblem, string> = {
-  unauthorized: "GitHub rejected the token",
-  forbidden: "The token does not have permission",
-  "not-found": "Repository not found, or the token cannot read it",
+  unauthorized: "GitHub no longer accepts this sign-in",
+  forbidden: "This sign-in does not have permission",
+  "not-found": "Repository not found, or this sign-in cannot read it",
   "rate-limited": "GitHub rate limit reached",
   network: "Could not reach GitHub",
   "invalid-response": "GitHub sent an unexpected response",
@@ -71,10 +71,10 @@ export const githubProblemText: Record<GithubProblem, string> = {
   "app-not-installed": "The Code60 GitHub App is not installed on this repository",
 };
 
-/** How long before a token expires the page starts warning about it. */
+/** How long before the sign-in ends the page starts warning about it. */
 const githubExpiryWarningMs = 7 * 24 * 60 * 60 * 1000;
 
-/** True when the working token expires within `githubExpiryWarningMs` of `now`. */
+/** True when the working sign-in ends within `githubExpiryWarningMs` of `now`. */
 export function githubTokenExpiring(connection: GithubView["connection"], now: number): boolean {
   const expiresAt = typeof connection === "object" ? connection.token?.expiresAt : null;
   if (!expiresAt) return false;
@@ -82,22 +82,16 @@ export function githubTokenExpiring(connection: GithubView["connection"], now: n
   return !Number.isNaN(time) && time - now <= githubExpiryWarningMs;
 }
 
-/** True when the backend holds a token, so it can be replaced, removed or rechecked. */
+/** True when the backend holds a sign-in, so it can be removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
-  (connection.status === "connected" ||
-    connection.status === "temporary" ||
-    connection.status === "environment");
+  (connection.status === "connected" || connection.status === "temporary");
 
-/** True when the held token works, so repository data can be read. */
+/** True when the held sign-in works, so repository data can be read. */
 export const githubCanRead = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" && githubHasToken(connection) && connection.problem === null;
 
-/** True when the operator owns the token through the backend environment: nothing to type or press. */
-export const githubReadOnly = (connection: GithubView["connection"]): boolean =>
-  typeof connection === "object" && connection.status === "environment";
-
-/** True when the keychain cannot store a token, so Connect is the consent to keep it in RAM. */
+/** True when the keychain cannot store the sign-in, so Sign In is the consent to keep it in RAM. */
 export const githubNeedsMemory = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
   (connection.status === "locked" ||
@@ -313,13 +307,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
 
   const change = async (action: Parameters<NonNullable<Api["github"]>>[0]): Promise<boolean> => {
     // Never send a change before the backend has answered, two at once, or one it will refuse.
-    if (
-      !api.github ||
-      view.pending ||
-      typeof view.connection !== "object" ||
-      githubReadOnly(view.connection)
-    )
-      return false;
+    if (!api.github || view.pending || typeof view.connection !== "object") return false;
     const token = ++sequence;
     set({ pending: true, changeError: "", refreshing: false });
     try {
@@ -405,16 +393,6 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       const token = ++sequence;
       set({ selected: key, overview: null, refreshing: true, error: "" });
       await overview(token, repositories, true);
-    },
-    /** Connect with trimmed text. Resolves true once the backend accepted the token. */
-    connect: (text: string): Promise<boolean> => {
-      const value = text.trim();
-      if (!value) return Promise.resolve(false);
-      return change({
-        action: "connect",
-        token: value,
-        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
-      });
     },
     disconnect: () => change({ action: "disconnect" }),
     /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */

@@ -16,7 +16,6 @@ import {
   githubCanRead,
   githubHasToken,
   githubNeedsMemory,
-  githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
   githubTokenExpiring,
@@ -85,16 +84,11 @@ function backend(
     /** Answers for the next writes, before success; an Error is thrown, a function gates. */
     writes: [] as (GithubWriteResult | Error | (() => Promise<GithubWriteResult>))[],
   };
-  const stored = () =>
-    world.status === "connected" || world.status === "temporary" || world.status === "environment";
+  const stored = () => world.status === "connected" || world.status === "temporary";
   const api = {
     github: async (action: GithubConnectionAction) => {
       calls.push(action);
       if (fail.connection) throw new Error(fail.connection);
-      if (action.action === "connect") {
-        world.status = action.temporary ? "temporary" : "connected";
-        world.problem = null;
-      }
       if (action.action === "disconnect")
         world.status = options.status === "unavailable" ? "unavailable" : "missing";
       if (action.action === "sign-in")
@@ -170,14 +164,14 @@ const gate = <Value>(value: Value) => {
   return { reply: () => held, release: () => release() };
 };
 
-it("knows which states hold a token, which can read, and which need memory consent", () => {
+it("knows which states hold a sign-in, which can read, and which need memory consent", () => {
   expect(githubHasToken("loading")).toBe(false);
   expect(githubHasToken("failed")).toBe(false);
   expect(githubHasToken(state("missing"))).toBe(false);
-  for (const status of ["connected", "temporary", "environment"] as const) {
+  for (const status of ["connected", "temporary"] as const) {
     expect(githubHasToken(state(status))).toBe(true);
     expect(githubCanRead(state(status))).toBe(true);
-    // A rejected token is still stored, so it can be replaced or removed, but nothing is read.
+    // A rejected sign-in is still stored, so it can be removed or signed in again, but nothing is read.
     expect(githubHasToken(state(status, null, "unauthorized"))).toBe(true);
     expect(githubCanRead(state(status, null, "unauthorized"))).toBe(false);
   }
@@ -185,13 +179,9 @@ it("knows which states hold a token, which can read, and which need memory conse
   expect(githubCanRead("loading")).toBe(false);
   expect(githubNeedsMemory(state("connected"))).toBe(false);
   expect(githubNeedsMemory(state("missing"))).toBe(false);
-  expect(githubNeedsMemory(state("environment"))).toBe(false);
   expect(githubNeedsMemory("loading")).toBe(false);
   for (const status of ["locked", "unavailable", "temporary"] as const)
     expect(githubNeedsMemory(state(status))).toBe(true);
-  expect(githubReadOnly(state("environment"))).toBe(true);
-  for (const other of ["loading", "failed", state("connected"), state("missing")] as const)
-    expect(githubReadOnly(other)).toBe(false);
 });
 
 it("names a repository's projects only when that adds something", () => {
@@ -446,16 +436,10 @@ it("shows why the open projects could not be listed, and lists again on Refresh"
   });
 });
 
-it("connects with a trimmed token, reads the repository, then disconnects and clears it", async () => {
-  const { model, calls, last } = backend({ status: "missing" });
+it("reads the repository when signed in, then disconnects and clears it", async () => {
+  const { model, calls, last } = backend();
   await model.load();
-  expect(await model.connect("   ")).toBe(false);
-  expect(await model.connect("  token-text ")).toBe(true);
-  expect(calls.slice(1)).toEqual([
-    { action: "connect", token: "token-text" },
-    "repositories",
-    { overview: WIDGETS, epoch: 3 },
-  ]);
+  expect(calls).toEqual([{ action: "status" }, "repositories", { overview: WIDGETS, epoch: 3 }]);
   expect(last()).toMatchObject({
     connection: { status: "connected", account: { login: "octo" } },
     selected: "acme/widgets",
@@ -474,55 +458,44 @@ it("connects with a trimmed token, reads the repository, then disconnects and cl
   });
 });
 
-it("sends memory consent only when the backend reported no usable keychain", async () => {
-  const { model, calls, last } = backend({ status: "unavailable" });
-  await model.load();
-  expect(await model.connect("token-text")).toBe(true);
-  expect(calls[1]).toEqual({ action: "connect", token: "token-text", temporary: true });
-  expect(last().connection).toMatchObject({ status: "temporary" });
+it("sends memory consent with a sign-in only when the backend reported no usable keychain", async () => {
+  const kept = backend({ status: "unavailable" });
+  await kept.model.load();
+  expect(await kept.model.signIn()).toBe(true);
+  expect(kept.calls[1]).toEqual({ action: "sign-in", temporary: true });
+  const stored = backend({ status: "missing" });
+  await stored.model.load();
+  expect(await stored.model.signIn()).toBe(true);
+  expect(stored.calls[1]).toEqual({ action: "sign-in" });
 });
 
 it("keeps the connection and reports the backend's message when a change fails", async () => {
   const { model, fail, last } = backend();
   await model.load();
-  fail.connection = "GitHub rejected the token.";
-  expect(await model.connect("replacement")).toBe(false);
+  fail.connection = "GitHub no longer accepts this sign-in.";
+  expect(await model.signIn()).toBe(false);
   expect(last()).toMatchObject({
     connection: { status: "connected" },
     overview: { state: "ready" },
-    changeError: "GitHub rejected the token.",
+    changeError: "GitHub no longer accepts this sign-in.",
     pending: false,
   });
   // The next change clears the message; the page is still live.
   fail.connection = "";
-  expect(await model.connect("replacement")).toBe(true);
+  expect(await model.signIn()).toBe(true);
   expect(last()).toMatchObject({ changeError: "", overview: { state: "ready" } });
-});
-
-it("reads the repository with an environment token but never sends a change the backend refuses", async () => {
-  const { model, calls, last } = backend({ status: "environment" });
-  await model.load();
-  const loaded = [{ action: "status" }, "repositories", { overview: WIDGETS, epoch: 3 }];
-  expect(calls).toEqual(loaded);
-  expect(await model.connect("typed-anyway")).toBe(false);
-  expect(await model.disconnect()).toBe(false);
-  expect(calls).toEqual(loaded);
-  expect(last()).toMatchObject({ connection: { status: "environment" }, pending: false });
-  // Still live: a refresh reads the repository again.
-  await model.refresh();
-  expect(calls.at(-1)).toEqual({ overview: WIDGETS, epoch: 3 });
 });
 
 it("never sends a change before the status is known, or two at once", async () => {
   const { model, calls } = backend({ status: "missing" });
-  expect(await model.connect("early")).toBe(false);
+  expect(await model.signIn()).toBe(false);
   expect(calls).toEqual([]);
   await model.load();
-  const [first, second] = await Promise.all([model.connect("one"), model.connect("two")]);
+  const [first, second] = await Promise.all([model.signIn(), model.signIn()]);
   expect([first, second]).toEqual([true, false]);
   expect(
     calls.filter((call) => typeof call === "object" && call !== null && "action" in call),
-  ).toEqual([{ action: "status" }, { action: "connect", token: "one" }]);
+  ).toEqual([{ action: "status" }, { action: "sign-in" }]);
 });
 
 it("reports a failed status request and an API without GitHub as failed, and retries on Refresh", async () => {

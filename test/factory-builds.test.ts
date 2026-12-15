@@ -222,7 +222,13 @@ describe("Factory builds as workflows", () => {
     execFileSync("git", ["init", "-q", "--bare", origin]);
     git("remote", "add", "origin", origin);
     const tip = git("rev-parse", `refs/heads/${build.branch}`);
-    await createGit().pushFactoryBranch?.(repo, build.branch, tip);
+    await createGit({ pushUrl: () => origin }).pushFactoryBranch?.(
+      repo,
+      build.branch,
+      tip,
+      build.branch,
+      { repository: { owner: "acme", name: "widgets" }, token: "ghu_factory_builds" },
+    );
     expect(
       execFileSync("git", ["-C", origin, "rev-parse", `refs/heads/${build.branch}`])
         .toString()

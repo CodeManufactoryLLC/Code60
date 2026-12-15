@@ -28,10 +28,12 @@ import {
 import { commitFixture } from "./fixtures/git-repository.js";
 import {
   fakeGithub,
+  fakeKeychain,
   issueFixture,
   json,
   pullFixture,
   readOnlyRequest,
+  signedInKeychain,
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -1235,22 +1237,31 @@ test("browser: pages retained diagnostic records through the gateway", async ({ 
   }
 });
 
-test("browser: GitHub page offers write-only token entry while not connected", async ({
-  browser,
-}) => {
-  const fixture = await browserApp(browser);
+test("browser: GitHub page offers only GitHub sign-in while not connected", async ({ browser }) => {
+  // An empty in-memory keychain: nothing is signed in, and the real keychain is never read.
+  const fixture = await browserApp(
+    browser,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {},
+    {
+      credentials: fakeKeychain().port,
+    },
+  );
   try {
     const { page } = await fixture.open();
     await onboard(page);
     await openSettingsPage(page, "GitHub");
     const github = page.getByRole("main", { name: "GitHub", exact: true });
-    const form = github.getByRole("form", { name: "GitHub token" });
-    const token = form.getByLabel("Personal access token", { exact: true });
-    await expect(token).toHaveAttribute("type", "password");
-    const submit = form.getByRole("button");
-    await expect(submit).toHaveText(/^(Connect|Keep until restart)$/);
-    await expect(submit).toBeDisabled();
-    // Nothing to refresh, replace or remove, and no repository data, before a token is stored.
+    await expect(
+      github.getByRole("button", { name: "Sign In with GitHub", exact: true }),
+    ).toBeVisible();
+    // No token is ever typed into the page (SEC-4.5.2).
+    await expect(github.getByRole("form")).toHaveCount(0);
+    await expect(github.locator('input[type="password"]')).toHaveCount(0);
+    // Nothing to refresh or remove, and no repository data, before a sign-in is stored.
     await expect(page.getByText("Last checked:")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
     await expect(github.getByRole("tab")).toHaveCount(0);
@@ -1263,9 +1274,9 @@ test("browser: GitHub page offers write-only token entry while not connected", a
 test("browser: GitHub page switches between the open projects' repositories", async ({
   browser,
 }) => {
-  // The token is synthetic and arrives through the backend environment, so nothing reaches a
-  // keychain; the GitHub network is the only replaced boundary (TEST-1.1.1).
-  const token = syntheticSecret("github", "pat", "browser", "fixture");
+  // The sign-in is synthetic and sits in an in-memory keychain, so the real one is never touched;
+  // the keychain and the GitHub network are the only replaced boundaries (TEST-1.1.1).
+  const token = syntheticSecret("github", "app", "browser", "fixture");
   const repository = (name: string, pulls: number[], issues: number[]) => ({
     [`/repos/acme/${name}/pulls`]: () =>
       json(pulls.map((number) => pullFixture(number, { title: `${name} pull ${number}` }))),
@@ -1300,8 +1311,8 @@ test("browser: GitHub page switches between the open projects' repositories", as
     undefined,
     undefined,
     undefined,
-    { CODE60_GITHUB_TOKEN: token },
-    { githubFetch: github.network },
+    {},
+    { githubFetch: github.network, credentials: signedInKeychain(token).port },
   );
   for (const name of ["alpha", "beta", "gamma"]) {
     const repo = join(fixture.directory, name);
@@ -1331,10 +1342,10 @@ test("browser: GitHub page switches between the open projects' repositories", as
     await switcher.selectOption("acme/beta");
     await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
-    await expect(main.getByText("Set by environment", { exact: true })).toBeVisible();
+    await expect(main.getByText("Saved in the system keychain", { exact: true })).toBeVisible();
     await expect(page.getByText("Last checked:")).toBeVisible();
-    // An environment token is read-only: nothing to type, replace or remove.
-    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
+    // The sign-in can only be removed: no token is ever typed into the page (SEC-4.5.2).
+    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(1);
     await expect(main.locator('input[type="password"]')).toHaveCount(0);
 
     await expect(main.getByRole("tab", { name: "Pull Requests (1)", exact: true })).toBeVisible();

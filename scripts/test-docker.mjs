@@ -194,10 +194,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     // 2. Start the real container with a remapped loopback host port and custom CODE60_ORIGIN.
     // The operator-supplied OpenRouter key is random per run and never written to the repository.
     const openRouterKey = syntheticSecret("sk", "or", "v1", randomBytes(24).toString("hex"));
-    // Likewise an operator-supplied GitHub token (SEC-4.5.1). GitHub rejects it; only its
-    // handling inside the container is under test.
-    const githubToken = syntheticSecret("github", "pat", randomBytes(24).toString("hex"));
-    const operatorSecrets = [openRouterKey, githubToken];
+    const operatorSecrets = [openRouterKey];
     const redact = (text) =>
       operatorSecrets.reduce((clean, secret) => clean.replaceAll(secret, "[redacted]"), text);
     const scanMarker = `code60-scan-${randomBytes(12).toString("hex")}`;
@@ -225,8 +222,6 @@ export async function runDockerAcceptance(options, { signal } = {}) {
         "CODE60_WORKSPACE_ROOTS=/workspaces",
         "-e",
         `OPENROUTER_API_KEY=${openRouterKey}`,
-        "-e",
-        `CODE60_GITHUB_TOKEN=${githubToken}`,
         "-v",
         `${homeVolume}:/home/node`,
         "-v",
@@ -431,17 +426,14 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     assert.ok(pairOutput.includes(`Open ${expectedOrigin}`));
     assert.match(pairOutput, /Pairing code \(valid for 60 seconds\): \S+/);
 
-    // 5b. An operator-supplied OpenRouter key and GitHub token reach the container (SEC-4.2.18,
-    // SEC-4.5.1) but are never written to disk, logged or returned to a browser.
-    for (const [variable, secret] of [
-      ["OPENROUTER_API_KEY", openRouterKey],
-      ["CODE60_GITHUB_TOKEN", githubToken],
-    ])
-      assert.equal(
-        (await docker(["exec", containerName, "printenv", variable], { signal })).trim().length,
-        secret.length,
-        `The container did not receive ${variable}.`,
-      );
+    // 5b. An operator-supplied OpenRouter key reaches the container (SEC-4.2.18) but is never
+    // written to disk, logged or returned to a browser.
+    assert.equal(
+      (await docker(["exec", containerName, "printenv", "OPENROUTER_API_KEY"], { signal })).trim()
+        .length,
+      openRouterKey.length,
+      "The container did not receive OPENROUTER_API_KEY.",
+    );
     await assertKeyNotOnDisk(
       containerName,
       "An operator-supplied secret was written to a file in the container.",
@@ -461,7 +453,7 @@ export async function runDockerAcceptance(options, { signal } = {}) {
     const plantedScript = [
       "#!/bin/sh",
       // Records only that a secret arrived, never the secret itself.
-      `[ -z "\${OPENROUTER_API_KEY:-}\${CODE60_GITHUB_TOKEN:-}" ] || : > ${plantedLeak}`,
+      `[ -z "\${OPENROUTER_API_KEY:-}" ] || : > ${plantedLeak}`,
       "exit 0",
     ].join("\n");
     await docker(

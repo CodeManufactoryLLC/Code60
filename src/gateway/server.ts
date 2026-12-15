@@ -29,6 +29,7 @@ import {
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
+  dropRetiredGithubToken,
   factoryAttentionReader,
   filePreferences,
   HealthCheckService,
@@ -44,7 +45,6 @@ import {
   type SchedulerExecutionNotice,
   schedulerExecutionAlertKey,
   takeEnvironmentKey,
-  takeGithubEnvironmentToken,
   WorkflowChatTools,
 } from "../application/index.js";
 import { startSchedulerRuntime } from "../automation/index.js";
@@ -77,6 +77,7 @@ import {
 import { CODE60_VERSION, type CoreDeps, defaultDeps, stateHome } from "../core/index.js";
 import {
   type BackendConnection,
+  type CredentialStorePort,
   code60Paths,
   currentProcessLockOwner,
   devTelemetry,
@@ -145,6 +146,8 @@ export interface GatewayOptions {
   providerFetch?: typeof fetch;
   /** Network boundary of the GitHub integration; tests replace the guarded fetch. */
   githubFetch?: typeof fetch;
+  /** Test seam: the OS credential store, so a test never reads or writes the real keychain. */
+  credentials?: CredentialStorePort;
   providerDownload?: typeof import("../application/index.js").ProviderDownload;
   /** Trusted host composition only; browser/CLI requests cannot select a PATH. */
   refreshPath?: (signal: AbortSignal) => Promise<void>;
@@ -253,9 +256,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent (SEC-4.2.18, SEC-4.2.20).
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
-  // Likewise an operator-supplied GitHub token: held only by the GitHub integration, which sends
-  // it nowhere but api.github.com (SEC-4.5.1, SEC-4.5.3).
-  const githubEnvironmentToken = takeGithubEnvironmentToken(sourceEnvironment);
+  // A GitHub token an old container still sets is unused; it leaves too, so nothing inherits it.
+  dropRetiredGithubToken(sourceEnvironment);
   const env = await prepareCodexEnvironment(sourceEnvironment);
   // `env` is a copy of the host environment. After the host refreshes its PATH, rebuild this copy's
   // PATH from it too, so provider detection and agent launches search the same directories.
@@ -406,7 +408,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       () => {},
     );
   };
-  const credentials = nativeCredentialStore(env);
+  const credentials = options.credentials ?? nativeCredentialStore(env);
   const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
   const application = new ApplicationHost(
     options.deps ??
@@ -428,7 +430,6 @@ export async function startGateway(options: GatewayOptions = {}) {
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,
-      githubEnvironmentToken,
       ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
       mcpRuntime: {
         connect: connectMcpUpstream,
