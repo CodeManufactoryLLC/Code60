@@ -435,13 +435,14 @@ export class HostSnapshots {
         return summary ? summarizeRun(result) : result;
       }),
       liveIds: [...views.keys()],
+      // Only live runs' events: a finished run's transcript is read from its saved log, and the
+      // project keeps every event since it loaded, which soon outgrows one response (#615).
       events: summary
         ? []
-        : [
-            ...(allEvents
-              ? this.ports.projects.current.state.events
-              : this.ports.projects.current.state.pending),
-          ],
+        : (allEvents
+            ? this.ports.projects.current.state.events
+            : this.ports.projects.current.state.pending
+          ).filter((entry) => views.has(entry.event.runId)),
       files: summary ? null : this.ports.projects.current.state.files,
       worktrees: summary ? null : structuredClone(this.ports.projects.current.state.worktrees),
       reviews:
