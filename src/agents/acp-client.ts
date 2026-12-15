@@ -391,9 +391,12 @@ async function connectSession(
         // A new session may report state before its ID is returned. Retain only bounded
         // state notifications, and only apply them after matching the response's ID.
         if (
-          ["usage_update", "config_option_update", "current_mode_update"].includes(
-            params.update.sessionUpdate,
-          )
+          [
+            "usage_update",
+            "config_option_update",
+            "current_mode_update",
+            "session_info_update",
+          ].includes(params.update.sessionUpdate)
         ) {
           const bytes = new TextEncoder().encode(JSON.stringify(params)).length;
           if (early.length < 128 && earlyBytes + bytes <= RAW_UPDATE_LIMIT) {

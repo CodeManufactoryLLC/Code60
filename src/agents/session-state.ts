@@ -32,11 +32,21 @@ const legacy = z.object({
     .refine((modes) => new Set(modes.map((mode) => mode.id)).size === modes.length),
 });
 const usage = sessionStateSchema.shape.usage.unwrap().omit({ reportedAt: true });
+const info = z.object({
+  title: z.string().max(1024).nullish(),
+  updatedAt: z
+    .string()
+    .max(64)
+    .refine((value) => !Number.isNaN(Date.parse(value)))
+    .nullish(),
+});
 
 /** Only normalized, bounded protocol fields become display/control state. */
 export class SessionStateTracker {
   state: SessionState = emptySessionState();
   private configPreferred = false;
+  /** Time of the newest applied session info update, so replayed or late ones are dropped. */
+  private lastInfoAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly now = () => new Date().toISOString()) {}
 
@@ -91,6 +101,22 @@ export class SessionStateTracker {
       const result = sessionValueSchema.safeParse(update.currentModeId);
       if (result.success) this.confirmLegacy(result.data);
     }
+    if (update.sessionUpdate === "session_info_update") this.info(update);
+  }
+
+  private info(update: unknown): void {
+    const result = info.safeParse(update);
+    if (!result.success) return;
+    // An update without a time is never treated as older.
+    const at = result.data.updatedAt == null ? undefined : Date.parse(result.data.updatedAt);
+    if (at !== undefined && at < this.lastInfoAt) return;
+    if (at !== undefined) this.lastInfoAt = at;
+    const previous = this.state.info;
+    // A null or missing title is "no title from the agent": the current one stays.
+    const title = result.data.title ?? previous?.title ?? null;
+    const updatedAt = result.data.updatedAt ?? previous?.updatedAt ?? null;
+    if (title === (previous?.title ?? null) && updatedAt === (previous?.updatedAt ?? null)) return;
+    this.state = { ...this.state, info: { title, updatedAt, reportedAt: this.now() } };
   }
 
   confirmLegacy(value: string): void {

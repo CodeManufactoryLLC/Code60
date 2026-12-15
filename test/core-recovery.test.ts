@@ -427,6 +427,7 @@ describe("session information on recovery", () => {
       model: null,
       usage: null,
       modes: null,
+      info: null,
     });
     await orchestrator.shutdown();
   });
