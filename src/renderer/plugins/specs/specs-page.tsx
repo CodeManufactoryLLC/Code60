@@ -114,18 +114,31 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 }
 
 /**
- * What the Specs page asks of the application's chats, for an open project. The chat bar is the
- * spec's assistant, which shows in the Ask drawer; Write with assistant opens it and sends it
- * requests.
+ * What the Specs page asks of the one assistant, for a project named by its folder. The bar
+ * offers the open spec, and the steps only the person may take on it, to the Ask drawer; Write
+ * with assistant opens the drawer and sends the assistant requests.
  */
+/** A step only the person may take on the spec, such as Approve, offered beside the chat. */
+interface SpecPersonAction {
+  id: string;
+  label: string;
+  disabled?: boolean | undefined;
+  reason?: string | undefined;
+  run(): void;
+}
+
 export interface SpecChat {
-  /** The spec assistant, which shows in the Ask drawer rather than where it is rendered. */
-  bar(projectId: string, specId: string | undefined): ReactNode;
-  /** Whether the spec's chat can take a request now: it has none, it is busy, or it is ready. */
-  status(projectId: string, specId: string | undefined): SpecChatStatus;
-  /** Starts the spec's chat when it has none, and shows it in the Ask drawer. */
-  start(projectId: string, specId: string | undefined): Promise<void>;
-  send(projectId: string, specId: string | undefined, text: string): Promise<void>;
+  /** Offers the spec to the Ask drawer; nothing renders where it is placed. */
+  bar(
+    project: string,
+    specId: string | undefined,
+    view: { title: string | undefined; actions: readonly SpecPersonAction[] },
+  ): ReactNode;
+  /** Whether the assistant can take a request now: not connected, busy, or ready. */
+  status(project: string, specId: string | undefined): SpecChatStatus;
+  /** Shows the assistant in the Ask drawer. */
+  start(project: string, specId: string | undefined): Promise<void>;
+  send(project: string, specId: string | undefined, text: string): Promise<void>;
 }
 
 export type SpecChatStatus = "none" | "busy" | "ready";
@@ -280,8 +293,8 @@ export function SpecsPage({
   const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
-  // Spec chats run in a loaded project, named by its runtime; an unloaded one has none yet.
-  const chatProject = chat ? loadedProjectId(loadedProjects(snapshot), project?.id) : undefined;
+  // The assistant names the spec's project by its folder; the project need not be loaded.
+  const chatProject = chat ? project?.path : undefined;
   // A step Generate asked for while the spec's chat was starting; it is sent once the chat is ready.
   const [pendingWrite, setPendingWrite] = useState<{ specId: string; step: SpecStep }>();
   const pendingStatus =
@@ -533,6 +546,9 @@ export function SpecsPage({
       if (deleted) setSelectedId(undefined);
     });
   const primary = actions?.primary;
+  const personActions = [actions?.primary, ...(actions?.menu ?? [])].filter(
+    (action): action is "approve" | "queue" => action === "approve" || action === "queue",
+  );
   const name = projectLabel(project.path);
   const follow = (event: MouseEvent, target?: string) => {
     event.preventDefault();
@@ -541,8 +557,20 @@ export function SpecsPage({
 
   return (
     <main className="specs-page specs-page--scroll" aria-label="Specs">
-      {/* The spec assistant shows in the Ask drawer; nothing of it renders here. */}
-      {chat && chatProject && chat.bar(chatProject, selected.id)}
+      {/* The assistant shows in the Ask drawer; nothing of it renders here. */}
+      {chat &&
+        chatProject &&
+        chat.bar(chatProject, selected.id, {
+          title: selected.title,
+          // The steps only the person may take on the spec, offered beside the chat as well.
+          actions: personActions.map((action) => ({
+            id: `specs-${action}`,
+            label: actionLabel(action, next),
+            disabled: perform[action].disabled,
+            reason: perform[action].reason,
+            run: perform[action].run,
+          })),
+        })}
       <div className="specs-main">
         <header className="table-controls">
           <PageTitle

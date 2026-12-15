@@ -1,25 +1,42 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
+import type { ChatPage } from "../bridge/index.js";
 
-/** What the Ask drawer shows: the page's own assistant, or Relay. */
-export type AskView = "assistant" | "relay";
+/**
+ * A step only the person may take, offered beside the chat by the page they are looking at, such
+ * as Approve or Add to Factory queue. Clicking it runs the page's own action.
+ */
+export interface AskAction {
+  id: string;
+  label: string;
+  disabled?: boolean | undefined;
+  /** Why it is disabled, shown as its tooltip. */
+  reason?: string | undefined;
+  run(): void;
+}
+
+/** What the shown page tells the one assistant: what the person is looking at, and its actions. */
+export interface AskPage {
+  /** Shown above the composer, such as "Spec: JSON output". */
+  label: string;
+  /** Sent with each message, so the assistant knows what "this" means. */
+  page: ChatPage;
+  actions: readonly AskAction[];
+}
 
 export interface AskState {
   open: boolean;
-  view: AskView;
-  /** The assistant the shown page offers, such as "Spec assistant"; undefined when none. */
-  assistant: string | undefined;
-  /** Where the page's assistant renders, once the drawer shows it. */
-  slot: HTMLElement | null;
+  /** The page the person is looking at, while that page offers one. */
+  page: AskPage | undefined;
 }
 
 /**
- * The Ask drawer's state, shared by the header, the shortcut, the drawer and the pages that offer
- * an assistant in it. A page offers its assistant while it shows; the drawer opens on that
- * assistant, and the person can switch to Relay.
+ * The Ask drawer's state, shared by the header, the shortcut, the drawer and the pages. The
+ * drawer always shows the one assistant; a page offers what the person is looking at and the
+ * steps only they may take there, and the latest offer shows.
  */
 export class AskStore {
-  private state: AskState = { open: false, view: "relay", assistant: undefined, slot: null };
-  private readonly offers: { id: number; label: string }[] = [];
+  private state: AskState = { open: false, page: undefined };
+  private readonly offers: { id: number; page: AskPage }[] = [];
   private nextOffer = 0;
   private readonly listeners = new Set<() => void>();
 
@@ -32,41 +49,24 @@ export class AskStore {
 
   readonly snapshot = () => this.state;
 
-  /** Opens the drawer on the offered assistant, else on Relay; closing keeps nothing. */
   setOpen(open: boolean): void {
-    if (open === this.state.open) return;
-    this.update({ open, view: this.state.assistant ? "assistant" : "relay" });
+    if (open !== this.state.open) this.update({ open });
   }
 
   toggle(): void {
     this.setOpen(!this.state.open);
   }
 
-  /** Opens the drawer on the offered assistant, as a page does when it starts one. */
-  showAssistant(): void {
-    this.update({ open: true, view: "assistant" });
-  }
-
-  setView(view: AskView): void {
-    if (view !== this.state.view) this.update({ view });
-  }
-
-  /** The drawer's ref callback for its slot; one function, so React calls it only on changes. */
-  readonly setSlot = (slot: HTMLElement | null): void => {
-    if (slot !== this.state.slot) this.update({ slot });
-  };
-
-  /** Offers an assistant until the returned function withdraws it. The latest offer shows. */
-  offer(label: string): () => void {
+  /** Offers a page until the returned function withdraws it. The latest offer shows. */
+  offer(page: AskPage): () => void {
     const id = this.nextOffer++;
-    this.offers.push({ id, label });
-    this.update({ assistant: label });
+    this.offers.push({ id, page });
+    this.update({ page });
     return () => {
       const index = this.offers.findIndex((entry) => entry.id === id);
       if (index < 0) return;
       this.offers.splice(index, 1);
-      const assistant = this.offers.at(-1)?.label;
-      this.update(assistant ? { assistant } : { assistant: undefined, view: "relay" });
+      this.update({ page: this.offers.at(-1)?.page });
     };
   }
 
@@ -76,11 +76,36 @@ export class AskStore {
   }
 }
 
-/** Where a page's assistant renders: the drawer's slot while the drawer shows it, else nowhere. */
-export function assistantSlot(state: AskState, label: string, active: boolean): HTMLElement | null {
-  return active && state.open && state.view === "assistant" && state.assistant === label
-    ? state.slot
-    : null;
+/** What identifies an offer: a changed label, page or action state offers it again. */
+export function askPageKey(page: AskPage): string {
+  return JSON.stringify([
+    page.label,
+    page.page,
+    page.actions.map((action) => [action.id, action.label, !!action.disabled, action.reason]),
+  ]);
+}
+
+/**
+ * Offers `page` to the Ask drawer while `active`. Actions run the latest handlers the page
+ * rendered, so an offer is made again only when what it shows changes.
+ */
+export function useAskPage(page: AskPage | undefined, active: boolean): void {
+  const store = useAskStore();
+  const latest = useRef(page);
+  latest.current = page;
+  const key = page && active ? askPageKey(page) : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the page it describes.
+  useEffect(() => {
+    const current = latest.current;
+    if (!store || !key || !current) return;
+    return store.offer({
+      ...current,
+      actions: current.actions.map((action) => ({
+        ...action,
+        run: () => latest.current?.actions.find((entry) => entry.id === action.id)?.run(),
+      })),
+    });
+  }, [store, key]);
 }
 
 export const AskStoreContext = createContext<AskStore | undefined>(undefined);
@@ -88,7 +113,7 @@ export const AskStoreContext = createContext<AskStore | undefined>(undefined);
 /** The app's Ask store; undefined outside the app shell. */
 export const useAskStore = () => useContext(AskStoreContext);
 
-const closed: AskState = { open: false, view: "relay", assistant: undefined, slot: null };
+const closed: AskState = { open: false, page: undefined };
 const noStore = () => () => {};
 
 /** The Ask drawer's state, read again whenever it changes. */

@@ -32,12 +32,14 @@ describe("utility output cases", () => {
     expect(prompt).not.toMatch(/\{\{\s*[A-Za-z]/);
   });
 
-  it("drafts with the text Code60 sends, which is written out a second time in core", () => {
+  it("drafts with the text Code60 sends, built in contracts", () => {
     const template = contracts.findPromptCatalogEntry("utility.workflow-draft").builtInText;
-    const instructions = template.slice(0, template.indexOf("\n{{input}}"));
-    expect(instructions.endsWith("Input:")).toBe(true);
+    expect(template).toBe(contracts.WORKFLOW_DRAFT_TEMPLATE);
+    expect(contracts.renderWorkflowDraftPrompt('{"fields":{}}')).toBe(
+      template.replace("{{input}}", '{"fields":{}}'),
+    );
     const source = readFileSync(new URL("../src/core/workflow-draft.ts", import.meta.url), "utf8");
-    expect(source).toContain(instructions);
+    expect(source).toContain("renderWorkflowDraftPrompt(input)");
   });
 });
 

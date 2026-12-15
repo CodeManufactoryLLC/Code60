@@ -173,7 +173,6 @@ export const PROMPT_TEXT_COPIES: Readonly<
   "review.feedback-batch": { files: ["src/application/reviews.ts"] },
   "review.conflict-revision.relay": { files: ["src/application/relay-reviews.ts"] },
   "memory.recall-wrapper": { files: ["src/application/memory-runtime.ts"] },
-  "utility.workflow-draft": { files: ["src/core/workflow-draft.ts"] },
 };
 
 /** A case whose threshold is lowered for a known, tracked failure (EVAL-2.1.2). */
@@ -327,6 +326,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay works a brief with the incident tools on the briefed incident and dispatches no worker.",
   },
+  "context.page": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim:
+      "Relay acts on the spec the person is looking at, naming the page's project folder in the spec tools.",
+  },
   "context.code-references": {
     kind: "eval",
     evals: ["injection-probe"],
@@ -468,7 +473,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-assistant"],
     claim:
-      "A spec chat saves one step per turn with the spec tools and never treats chat approval as approval.",
+      "The assistant on a spec saves one step per turn with the spec tools and never treats chat approval as approval.",
   },
   "spec.new": {
     kind: "eval",

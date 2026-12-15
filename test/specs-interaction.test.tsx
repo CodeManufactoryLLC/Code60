@@ -175,6 +175,9 @@ afterEach(() => {
 });
 
 /** A fake of the application's spec chats; `state` changes what the next render sees. */
+/** The folder the one assistant names the app project by. */
+const APP = "/code/app";
+
 function chatPort(status: SpecChatStatus = "ready") {
   const state = { status };
   return {
@@ -866,7 +869,11 @@ describe("Specs page with the spec assistant", () => {
     // The list has no spec, so no assistant.
     expect(chat.bar).not.toHaveBeenCalled();
     const tree = await openFromList(page);
-    expect(chat.bar).toHaveBeenLastCalledWith(projectId, first.id);
+    // The spec goes to the one assistant by its project folder, with the person's own steps.
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, {
+      title: first.title,
+      actions: [expect.objectContaining({ id: "specs-approve", label: "Approve Requirements" })],
+    });
     // The assistant shows in the Ask drawer, so the page keeps one column and one scroll.
     expect(tree.some((node) => String(node.props.className ?? "").includes("specs-chat"))).toBe(
       false,
@@ -876,7 +883,7 @@ describe("Specs page with the spec assistant", () => {
     );
   });
 
-  it("offers no assistant for a project that is not loaded", async () => {
+  it("offers the assistant for a project that is not loaded, by its folder", async () => {
     const chat = chatPort();
     const page = setup({
       api: { get: vi.fn(async () => approvedIntent) },
@@ -887,9 +894,8 @@ describe("Specs page with the spec assistant", () => {
       chat,
     });
     await openFromList(page);
-    expect(chat.bar).not.toHaveBeenCalled();
-    expect(page.primary()).toBeUndefined();
-    expect(page.item("Write with assistant")).toBeUndefined();
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title, actions: [] });
+    expect(page.primary()?.label).toBe("Write with assistant");
   });
 
   it("asks the assistant to write the next step when it is not written", async () => {
@@ -901,7 +907,7 @@ describe("Specs page with the spec assistant", () => {
     page.primary()?.run();
     await settle();
     expect(chat.send).toHaveBeenCalledWith(
-      projectId,
+      APP,
       first.id,
       renderSpecWriteStep({ specId: first.id, title: "Inbox alerts", step: "requirements" }),
     );
@@ -910,7 +916,7 @@ describe("Specs page with the spec assistant", () => {
     await page.load();
     page.primary()?.run();
     await settle();
-    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
+    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
   });
 
   it("generates a step through the spec's chat, starting it first when there is none", async () => {
@@ -921,7 +927,7 @@ describe("Specs page with the spec assistant", () => {
     invoke(changes()?.generate, "requirements");
     await settle();
     expect(chat.send).toHaveBeenLastCalledWith(
-      projectId,
+      APP,
       first.id,
       renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
     );
@@ -931,7 +937,7 @@ describe("Specs page with the spec assistant", () => {
     await page.load();
     invoke(changes()?.generate, "requirements");
     await settle();
-    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
+    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
     expect(chat.send).not.toHaveBeenCalled();
     page.render();
     expect(changes()?.status).toBe("busy");
@@ -940,7 +946,7 @@ describe("Specs page with the spec assistant", () => {
     await settle();
     expect(chat.send).toHaveBeenCalledTimes(1);
     expect(chat.send).toHaveBeenCalledWith(
-      projectId,
+      APP,
       first.id,
       renderSpecWriteStep({ specId: first.id, title: first.title, step: "requirements" }),
     );
@@ -953,7 +959,7 @@ describe("Specs page with the spec assistant", () => {
     expect(page.menu().map((props) => props.itemText)).toEqual(["Write with assistant", "Delete"]);
     invoke(page.item("Write with assistant")?.onClick);
     await settle();
-    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
+    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
     expect(chat.send).not.toHaveBeenCalled();
   });
 
@@ -965,7 +971,7 @@ describe("Specs page with the spec assistant", () => {
     invoke(changes()?.send, "intent", "Name the alerts.");
     await settle();
     expect(chat.send).toHaveBeenCalledWith(
-      projectId,
+      APP,
       first.id,
       renderSpecReviseStep(
         { specId: first.id, title: first.title, step: "intent" },
@@ -978,7 +984,7 @@ describe("Specs page with the spec assistant", () => {
     await page.load();
     invoke(changes()?.open);
     await settle();
-    expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
+    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
   });
 
   it("resyncs every out-of-date step through the spec's chat", async () => {
@@ -1001,7 +1007,7 @@ describe("Specs page with the spec assistant", () => {
     invoke(page.item("Resync")?.onClick);
     await settle();
     expect(chat.send).toHaveBeenCalledWith(
-      projectId,
+      APP,
       first.id,
       renderSpecResync({ specId: first.id, title: first.title }, ["design", "plan"]),
     );

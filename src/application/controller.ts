@@ -55,6 +55,7 @@ import {
   code60Paths,
   diagnosticMessage,
   guardedFetch,
+  samePath,
   setEnvironmentPath,
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
@@ -252,6 +253,7 @@ export class ApplicationHost {
   readonly escalation = {
     attach: (tools: Parameters<ApplicationAgents["attachIncidents"]>[0]): void => {
       this.relay.attachIncidents(tools);
+      this.chatTools.attachIncidents(tools);
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     brief: (text: string): Promise<boolean> =>
@@ -1026,6 +1028,31 @@ export class ApplicationHost {
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
       changed: () => this.changed(),
     });
+    // Relay and Custom Assistants call the project tools a project chat has, in the known project
+    // whose folder the call names, loaded on demand and held for the call.
+    this.relay.attachProjectTools({
+      list: () => this.knownProjects.map((entry) => entry.path),
+      call: async (name, args, { project, chat, signal }) => {
+        let known: ProjectEntry | undefined;
+        for (const entry of this.knownProjects)
+          if (await samePath(entry.path, project).catch(() => false)) {
+            known = entry;
+            break;
+          }
+        if (!known)
+          throw new Error(
+            `${project} is not a known project. Name a folder from code60_get_context's projects, or add the folder as a project first.`,
+          );
+        const path = known.path;
+        return this.onDemand.lease(known.id, async () => {
+          const owner = this.projectHost.find(path);
+          if (!owner) throw new Error("This project could not be opened");
+          return this.projectHost.run(owner, () =>
+            this.chatTools.callProjectTool(name, args, chat, signal),
+          );
+        });
+      },
+    });
     const host = this;
     this.runs = new HostRuns({
       deps: this.deps,
@@ -1205,7 +1232,8 @@ export class ApplicationHost {
     };
   }
 
-  async draftWorkflow(input: string, signal: AbortSignal) {
+  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
+  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
     const provider = this.agentSetup.record?.primary;
     this.requireEnabled(provider ?? "");
     const agent = provider ? this.config?.agents[provider] : undefined;
@@ -1218,6 +1246,7 @@ export class ApplicationHost {
       { name: provider, command: agent.command, cwd },
       input,
       signal,
+      repository ? this.codebaseSessionResources(repository) : undefined,
     );
     this.requireEnabled(provider);
     if (

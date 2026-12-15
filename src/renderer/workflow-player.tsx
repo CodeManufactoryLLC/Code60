@@ -9,7 +9,7 @@ import {
   type WorkflowRequest,
   workflowActions,
 } from "../bridge/index.js";
-import { useAskStore } from "./ask-store.js";
+import { useAskPage, useAskStore } from "./ask-store.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -28,6 +28,7 @@ import {
   workflowDeliveryRows,
   workflowLimitRows,
   workflowOpenDecisions,
+  workflowPermissionActions,
   workflowTaskIsCurrent,
   workflowTaskPlace,
 } from "./workflow-task-list.js";
@@ -403,13 +404,26 @@ export function WorkflowPlayer({
   act(request: WorkflowRequest): Promise<boolean>;
 }) {
   const openPage = useOpenPage();
-  // The workflow's assistant shows in the Ask drawer, when the page offers one.
+  // The one assistant shows in the Ask drawer, told which workflow the person is looking at.
   const ask = useAskStore();
   const [modal, setModal] = useState<WorkflowModal | null>(null);
   const [message, setMessage] = useState("");
   const [replies, setReplies] = useState<Record<string, string>>({});
   const snapshot = record.snapshot;
   const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
+  // Only the person answers a permission request: its choices show beside the chat as well.
+  useAskPage(
+    {
+      label: `Workflow: ${record.definition.name}`,
+      page: { kind: "workflow", project: record.repository, workflowId: record.id },
+      actions: workflowPermissionActions(
+        decisions,
+        connected && !busy,
+        (questionId, answer) => void act({ action: "answer", id: record.id, questionId, answer }),
+      ),
+    },
+    active,
+  );
   const status = snapshot?.status;
   const terminal = status === "completed" || status === "failed" || status === "cancelled";
   // The chat tools allow the same actions (workflowActions), so both always agree.
@@ -599,8 +613,8 @@ export function WorkflowPlayer({
               </AppButton>
             )}
             {ask && (
-              <AppButton variant="quiet" type="button" onClick={() => ask.showAssistant()}>
-                Ask the workflow assistant
+              <AppButton variant="quiet" type="button" onClick={() => ask.setOpen(true)}>
+                Ask about this
               </AppButton>
             )}
           </form>

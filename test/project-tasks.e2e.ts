@@ -126,21 +126,23 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
       specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
     ).toBeVisible();
 
-    // The spec assistant is in the Ask drawer, not a column of the page, and Relay is one switch
-    // away. Opening it with the keyboard sends nothing.
+    // The one assistant, Relay, is in the Ask drawer, not a column of the page, and there is no
+    // assistant to switch to. The spec goes with each message as a chip the person can remove.
+    // Opening it with the keyboard sends nothing.
     await expect(specsPage(page).locator(".specs-chat")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
-    const askViews = ask.getByRole("tablist", { name: "Ask view", exact: true });
-    await expect(
-      askViews.getByRole("tab", { name: "Spec assistant", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
-    await expect(ask.getByRole("button", { name: "Start spec chat", exact: true })).toBeVisible();
-    await askViews.getByRole("tab", { name: "Relay", exact: true }).click();
+    await expect(ask.getByRole("tablist", { name: "Ask view", exact: true })).toHaveCount(0);
     await expect(
       ask.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
     ).toBeVisible();
-    await expect(ask.getByRole("button", { name: "Start spec chat", exact: true })).toHaveCount(0);
+    const shown = ask.getByRole("group", { name: "Page", exact: true });
+    await expect(shown).toContainText("Spec: Write docs");
+    await shown.getByRole("button", { name: "Remove Spec: Write docs", exact: true }).click();
+    await shown.getByRole("button", { name: "Add Spec: Write docs", exact: true }).click();
+    await expect(
+      shown.getByRole("button", { name: "Remove Spec: Write docs", exact: true }),
+    ).toBeVisible();
     await ask.getByRole("button", { name: "Close", exact: true }).click();
     await expect(ask).toBeHidden();
 

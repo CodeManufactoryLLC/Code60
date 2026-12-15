@@ -87,7 +87,6 @@ import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
-import { WorkflowAssistant } from "./workflow-chat.js";
 import { WorkflowsPage } from "./workflows.js";
 import { WorktreesPage, worktreesView } from "./worktrees.js";
 
@@ -607,21 +606,7 @@ export function AppPages(props: AppPagesProps) {
           onOpenProjectsPage={onOpenProjectsPage}
           workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
           work={specWork(api)}
-          chat={specChat(
-            {
-              api,
-              state,
-              project,
-              navigation,
-              splash,
-              notify,
-              openReview: props.openReview,
-              onOpenFullChat: () =>
-                setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
-              ask,
-            },
-            !splash && tabs.active === "specs",
-          )}
+          chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
         />
       ) : (
         <section className="welcome">
@@ -649,24 +634,6 @@ export function AppPages(props: AppPagesProps) {
             requestedWorkflow={requestedWorkflow}
             onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
             specs={workflowSpecs(api, database ? snapshot?.databaseEpoch : undefined, openSpec)}
-            assistant={(workflow) => (
-              <WorkflowAssistant
-                key={workflow.id}
-                context={{
-                  api,
-                  state,
-                  project,
-                  navigation,
-                  splash,
-                  notify,
-                  openReview: props.openReview,
-                  onOpenFullChat: () =>
-                    setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
-                }}
-                workflow={workflow}
-                active={!splash && tabs.active === "factory" && factoryView === "templates"}
-              />
-            )}
           />
         }
         schedules={
