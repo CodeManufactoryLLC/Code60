@@ -407,9 +407,11 @@ describe("Specs page", () => {
 
   it("approves a step at the revision the person saw, and offers nothing beside the chat", async () => {
     const chat = chatPort();
-    const page = setup({ chat });
-    await openFromList(page);
+    const page = setup({ chat, work: { resume: vi.fn() } });
+    const tree = await openFromList(page);
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
+    // Continue is only for a spec in Needs attention.
+    expect(tree.some((node) => text(node) === "Continue" && "onClick" in node.props)).toBe(false);
     invoke(page.find(SpecView)?.onApprove, "requirements");
     await settle();
     expect(page.api.approve).toHaveBeenCalledWith({
@@ -437,7 +439,7 @@ describe("Specs page", () => {
     });
   });
 
-  it("offers Continue on the page for a spec in Needs attention, and only then", async () => {
+  it("offers Continue on the page for a spec in Needs attention", async () => {
     const resume = vi.fn(async () => ({}));
     const page = setup({
       api: { task: vi.fn(taskIn("factory-attention", true)) },
@@ -448,10 +450,6 @@ describe("Specs page", () => {
     invoke(button?.props.onClick);
     await settle();
     expect(resume).toHaveBeenCalledWith({ ...identity, taskId, revision: 1 });
-
-    const drafting = setup({ work: { resume } });
-    const shown = await openFromList(drafting);
-    expect(shown.some((node) => text(node) === "Continue" && "onClick" in node.props)).toBe(false);
   });
 
   it("offers no actions in the spec's header", async () => {

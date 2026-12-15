@@ -445,7 +445,7 @@ describe("DesktopKnowledge", () => {
     const automations = result(
       await knowledge.call(
         "code60_get_capabilities",
-        { query: "live, assembled execution transcripts" },
+        { query: "recurring single-prompt and workflow jobs" },
         project,
       ),
     );
