@@ -937,11 +937,10 @@ describe("specs and the Factory from the list", () => {
   const ready = task();
   const specs = () => ({
     open: vi.fn(),
-    run: vi.fn(async () => undefined),
     queue: vi.fn(async () => ({ tasks: [] })),
   });
 
-  it("offers Open spec, Add to Factory queue and Run manually on a Ready task", async () => {
+  it("offers Open spec and Add to Factory queue on a Ready task, and no Run manually", async () => {
     const plugins = specs();
     const page = onePage([ready], plugins);
     await page.load();
@@ -949,7 +948,6 @@ describe("specs and the Factory from the list", () => {
       "Edit",
       "Open spec",
       "Add to Factory queue",
-      "Run manually",
       "Mark done",
       "Delete",
     ]);
@@ -977,20 +975,9 @@ describe("specs and the Factory from the list", () => {
     expect(page.api.projectTasks).toHaveBeenCalledTimes(2);
   });
 
-  it("runs a task manually through its plan's workflow", async () => {
-    const plugins = specs();
-    const page = onePage([ready], plugins);
-    await page.load();
-    page.action(ready, "Run manually").run();
-    expect(plugins.run).toHaveBeenCalledWith(identity, ready.specId);
-    await settle();
-    expect(page.api.projectTasks).toHaveBeenCalledTimes(2);
-  });
-
-  it("names why a task could not be queued or run", async () => {
+  it("names why a task could not be queued", async () => {
     const plugins = specs();
     plugins.queue.mockRejectedValue(new Error("Approve every step of the spec first."));
-    plugins.run.mockRejectedValue(new Error("The plan has no tasks."));
     const page = onePage([ready], plugins);
     await page.load();
     page.action(ready, "Add to Factory queue").run();
@@ -998,12 +985,6 @@ describe("specs and the Factory from the list", () => {
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
       message: "Could not add the spec to the Factory queue. Approve every step of the spec first.",
-    });
-    page.action(ready, "Run manually").run();
-    await settle();
-    page.render();
-    expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not open the plan's workflow. The plan has no tasks.",
     });
   });
 

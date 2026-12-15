@@ -42,8 +42,6 @@ const pageSequences: Partial<Record<(typeof pages)[number]["id"], string>> = {
   search: "G S",
   projects: "G P",
   "mission-control": "G M",
-  workflows: "G W",
-  automations: "G J",
   usage: "G U",
   settings: "Mod+,",
 };

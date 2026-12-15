@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectSpecSummary, SpecSteps } from "../../../bridge/index.js";
-import {
-  type SpecActionInput,
-  specActions,
-  specListRows,
-  specState,
-  specStatuses,
-} from "./spec-state.js";
+import { specListRows, specState, specStatuses } from "./spec-state.js";
 
 type Status = SpecSteps["intent"]["status"];
 const steps = (
@@ -45,99 +39,6 @@ describe("specState", () => {
     expect(specState(approved, "factory-attention")).toBe("Needs attention");
     expect(specState(approved, "running")).toBe("Running");
     expect(specState(approved, "done")).toBe("Done");
-  });
-});
-
-describe("specActions", () => {
-  const input = (over: Partial<SpecActionInput> = {}): SpecActionInput => ({
-    steps: steps("approved", "empty"),
-    status: "spec",
-    factoryOn: false,
-    assistant: true,
-    queue: true,
-    run: true,
-    back: true,
-    resync: false,
-    workflowId: undefined,
-    ...over,
-  });
-
-  it("writes the next unwritten step with the assistant", () => {
-    expect(specActions(input())).toEqual({ primary: "write", menu: [] });
-    // Without an assistant there is nothing to do yet.
-    expect(specActions(input({ assistant: false }))).toEqual({ primary: undefined, menu: [] });
-  });
-
-  it("approves the next written step, with the assistant in the menu", () => {
-    expect(specActions(input({ steps: steps("draft") }))).toEqual({
-      primary: "approve",
-      menu: ["write"],
-    });
-    expect(specActions(input({ steps: steps("draft"), status: undefined })).primary).toBe(
-      "approve",
-    );
-  });
-
-  it("adds a Ready spec to the Factory queue when the Factory is on, else runs it by hand", () => {
-    expect(specActions(input({ steps: approved, status: "ready", factoryOn: true }))).toEqual({
-      primary: "queue",
-      menu: ["run", "write"],
-    });
-    expect(specActions(input({ steps: approved, status: "ready" }))).toEqual({
-      primary: "run",
-      menu: ["queue", "write"],
-    });
-    expect(
-      specActions(input({ steps: approved, status: "ready", run: false, assistant: false })),
-    ).toEqual({ primary: "queue", menu: [] });
-    expect(
-      specActions(
-        input({ steps: approved, status: "ready", run: false, queue: false, assistant: false }),
-      ),
-    ).toEqual({ primary: undefined, menu: [] });
-  });
-
-  it("opens the workflow while the spec builds, and offers Back to Ready", () => {
-    const workflowId = "01900000-0000-4000-8000-000000000077";
-    expect(specActions(input({ steps: approved, status: "factory-building", workflowId }))).toEqual(
-      { primary: "open-workflow", menu: ["back", "write"] },
-    );
-    expect(specActions(input({ steps: approved, status: "running", workflowId })).primary).toBe(
-      "open-workflow",
-    );
-    expect(specActions(input({ steps: approved, status: "factory-building" })).primary).toBe(
-      undefined,
-    );
-    expect(specActions(input({ steps: approved, status: "factory-queued" }))).toEqual({
-      primary: undefined,
-      menu: ["back", "write"],
-    });
-  });
-
-  it("continues a spec in Needs attention from where it stopped", () => {
-    expect(
-      specActions(input({ steps: approved, status: "factory-attention", resume: true })),
-    ).toEqual({ primary: "continue", menu: ["back", "run", "write"] });
-    expect(
-      specActions(input({ steps: approved, status: "factory-review", resume: true })).primary,
-    ).toBe(undefined);
-  });
-
-  it("runs a stopped or finished spec again by hand from the menu", () => {
-    expect(specActions(input({ steps: approved, status: "factory-attention" }))).toEqual({
-      primary: undefined,
-      menu: ["back", "run", "write"],
-    });
-    expect(
-      specActions(input({ steps: approved, status: "done", back: false, assistant: false })),
-    ).toEqual({ primary: undefined, menu: ["run"] });
-  });
-
-  it("puts Resync first in the menu when steps are out of date", () => {
-    expect(specActions(input({ steps: steps("draft"), resync: true })).menu).toEqual([
-      "resync",
-      "write",
-    ]);
   });
 });
 

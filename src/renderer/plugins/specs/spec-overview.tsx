@@ -1,7 +1,7 @@
 import { Link, Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import type { MouseEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, SpecTask } from "../../../bridge/index.js";
-import { Button as AppButton, formatDateTime } from "../../kit.js";
+import { formatDateTime } from "../../kit.js";
 import {
   attentionAnswers,
   mergeWords,
@@ -12,7 +12,6 @@ import {
   specActivity,
 } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
-import type { PlanRunState } from "./specs-model.js";
 
 /** Opens `url` in the person's browser, as every link on the Specs page does. */
 function webLink(url: string, openLink: SpecsApi["openWebLink"], text: ReactNode) {
@@ -30,49 +29,29 @@ function webLink(url: string, openLink: SpecsApi["openWebLink"], text: ReactNode
   );
 }
 
-/** The Build tab: the workflow building the spec, and its plan's tasks as that workflow runs. */
-export function SpecBuild({
-  workflowId,
-  view,
+/**
+ * The Workflow tab: the Factory's facts about the build, over the full view of the workflow
+ * building the spec, where it is followed and controlled.
+ */
+export function SpecWorkflow({
   factory,
   item,
-  plan,
-  onOpen,
+  view,
 }: {
-  workflowId: string | undefined;
-  view: PlanRunState | undefined;
   factory: Factory | undefined;
   item: FactoryItem | undefined;
-  /** The plan, with each task's state in this workflow. */
-  plan: ReactNode;
-  onOpen?: ((workflowId: string) => void) | undefined;
+  /** The workflow's full view; absent while no workflow builds the spec. */
+  view: ReactNode;
 }) {
-  if (!workflowId) return null;
-  const status =
-    view?.state === "ready"
-      ? view.value.status
-      : view?.state === "failed"
-        ? `Could not read the workflow. ${view.error}`
-        : "Reading the workflow…";
+  if (!view) return null;
+  const facts = [
+    item?.startedAt && `Started ${formatDateTime(item.startedAt)}`,
+    factory && item?.attempts ? `Build ${item.attempts} of ${factory.settings.maxAttempts}` : "",
+  ].filter(Boolean);
   return (
-    <div className="spec-build">
-      <div className="specs-panel-head">
-        <p role="status">
-          {status}
-          {item?.startedAt && ` · Started ${formatDateTime(item.startedAt)}`}
-          {factory && item?.attempts
-            ? ` · Build ${item.attempts} of ${factory.settings.maxAttempts}`
-            : ""}
-        </p>
-        {onOpen && (
-          <div className="specs-panel-actions">
-            <AppButton variant="secondary" onClick={() => onOpen(workflowId)}>
-              Open workflow
-            </AppButton>
-          </div>
-        )}
-      </div>
-      {plan}
+    <div className="spec-workflow">
+      {facts.length > 0 && <p className="spec-workflow-facts">{facts.join(" · ")}</p>}
+      {view}
     </div>
   );
 }

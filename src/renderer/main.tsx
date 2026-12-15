@@ -14,7 +14,6 @@ import "./fonts/oxanium/oxanium.css";
 import "./style.css";
 import "./carbon/application.scss";
 import "./carbon/chat.scss";
-import "./carbon/scheduled-jobs.scss";
 import "./carbon/health-check.scss";
 import "./carbon/github.scss";
 import "./carbon/heartbeat.scss";

@@ -20,7 +20,6 @@ export {
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
-  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   SPEC_LANES,

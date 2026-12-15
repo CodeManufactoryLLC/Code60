@@ -72,7 +72,7 @@ import {
   factoryStages,
   nextPullText,
 } from "../src/renderer/plugins/factory/factory-model.js";
-import { FactoryPage, type FactoryView } from "../src/renderer/plugins/factory/factory-page.js";
+import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
   type FactoryRead,
   FactorySettingsForm,
@@ -174,11 +174,6 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
   const tasks = {} as ProjectTasksApi;
   const specs = { open: vi.fn() };
   let tree: Node[] = [];
-  // The tab another page asked for: the app keeps Templates and Schedules, never Line.
-  let view: FactoryView | undefined;
-  const onView = vi.fn((next: FactoryView) => {
-    view = next === "line" ? undefined : next;
-  });
   const render = () => {
     tree = elements(
       harness().render(() =>
@@ -188,10 +183,6 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
           specs,
           snapshot,
           onOpenProject,
-          view,
-          onView,
-          templates: "Workflows page",
-          schedules: "Scheduled Jobs page",
         }),
       ),
     );
@@ -214,11 +205,6 @@ function setup(result: Partial<FactoryApi> = {}, open = true) {
     api,
     tasks,
     specs,
-    onView,
-    /** Another page asks for a Factory tab, or none. */
-    ask: (next: FactoryView | undefined) => {
-      view = next;
-    },
     onOpenProject,
     raise,
     render,
@@ -233,14 +219,11 @@ describe("Factory page", () => {
     expect(page.onOpenProject).toHaveBeenCalledOnce();
   });
 
-  it("has no Factories tab, cards or New Factory, and reads no Factory", async () => {
+  it("has no tabs, cards or New Factory, and reads no Factory", async () => {
     const page = setup();
     const tree = await page.load();
-    expect(
-      tree
-        .filter((node) => (node.type as { displayName?: string }).displayName === "Tab")
-        .map(text),
-    ).toEqual(["Line", "Templates", "Schedules"]);
+    // The line is the whole page: no Templates or Schedules tab.
+    expect(tree.some((node) => node.type === Tabs)).toBe(false);
     expect(button(tree, "New Factory")).toBeUndefined();
     expect(page.api.listAll).not.toHaveBeenCalled();
     expect(page.api.get).not.toHaveBeenCalled();
@@ -532,27 +515,6 @@ describe("New Factory from a project", () => {
     expect(page.onCreated).not.toHaveBeenCalled();
     page.wizard().onClose();
     expect(page.onClose).toHaveBeenCalledOnce();
-  });
-});
-
-describe("Factory tabs", () => {
-  type TabsProps = { selectedIndex: number; onChange(state: { selectedIndex: number }): void };
-  const tabs = (tree: Node[]) => tree.find((node) => node.type === Tabs)?.props as TabsProps;
-
-  it("opens on Line and follows Templates and Schedules", async () => {
-    const page = setup();
-    expect(tabs(await page.load()).selectedIndex).toBe(0);
-    // Schedules is the Scheduled Jobs page, so the app holds it, and Line comes back after.
-    tabs(page.render()).onChange({ selectedIndex: 2 });
-    expect(page.onView).toHaveBeenLastCalledWith("schedules");
-    expect(tabs(page.render()).selectedIndex).toBe(2);
-    tabs(page.render()).onChange({ selectedIndex: 0 });
-    expect(page.onView).toHaveBeenLastCalledWith("line");
-    expect(tabs(page.render()).selectedIndex).toBe(0);
-    page.ask("templates");
-    expect(tabs(page.render()).selectedIndex).toBe(1);
-    page.ask(undefined);
-    expect(tabs(page.render()).selectedIndex).toBe(0);
   });
 });
 
@@ -885,7 +847,6 @@ describe("Actions and New spec on the line", () => {
     };
     const specs = {
       open: vi.fn(),
-      run: vi.fn(async () => undefined),
       queue: vi.fn(async () => ({ tasks: [] as ProjectTask[] })),
     };
     let tree: Node[] = [];
@@ -931,7 +892,6 @@ describe("Actions and New spec on the line", () => {
       "Edit",
       "Open spec",
       "Add to Factory queue",
-      "Run manually",
       "Mark done",
       "Delete",
     ]);
@@ -947,10 +907,6 @@ describe("Actions and New spec on the line", () => {
       taskId: ready.id,
       revision: 1,
     });
-    await settle();
-    line.render();
-    line.action(ready, "Run manually").run();
-    expect(line.specs.run).toHaveBeenCalledWith(identity, ready.specId);
     await settle();
     line.render();
     line.action(ready, "Mark done").run();

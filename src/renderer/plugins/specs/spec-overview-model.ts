@@ -3,11 +3,11 @@ import type { Factory, FactoryItem, ProjectTask } from "../../../bridge/index.js
 type Status = ProjectTask["status"];
 
 /** The tabs of an open spec, in order. */
-export const SPEC_TABS = ["spec", "build", "pull-request", "activity"] as const;
+export const SPEC_TABS = ["spec", "workflow", "pull-request", "activity"] as const;
 export type SpecTab = (typeof SPEC_TABS)[number];
 export const SPEC_TAB_LABELS: Readonly<Record<SpecTab, string>> = {
   spec: "Spec",
-  build: "Build",
+  workflow: "Workflow",
   "pull-request": "Pull request",
   activity: "Activity",
 };
@@ -17,7 +17,7 @@ export function defaultSpecTab(status: Status | undefined): SpecTab {
   switch (status) {
     case "factory-building":
     case "running":
-      return "build";
+      return "workflow";
     case "factory-review":
     case "factory-deploying":
     case "done":
@@ -30,12 +30,12 @@ export function defaultSpecTab(status: Status | undefined): SpecTab {
 }
 
 /**
- * The tabs an open spec shows: Spec and Activity always, Build once a workflow builds it, and Pull
- * request once the Factory opened one.
+ * The tabs an open spec shows: Spec and Activity always, Workflow once a workflow builds it, and
+ * Pull request once the Factory opened one.
  */
-export function shownSpecTabs(has: { build: boolean; pullRequest: boolean }): SpecTab[] {
+export function shownSpecTabs(has: { workflow: boolean; pullRequest: boolean }): SpecTab[] {
   return SPEC_TABS.filter(
-    (tab) => (tab !== "build" || has.build) && (tab !== "pull-request" || has.pullRequest),
+    (tab) => (tab !== "workflow" || has.workflow) && (tab !== "pull-request" || has.pullRequest),
   );
 }
 
