@@ -35,7 +35,11 @@ export const DEFAULT_CONFIG: Config = {
   permissions: DEFAULT_PERMISSIONS,
   agents: DEFAULT_AGENTS,
   prompts: DEFAULT_PROMPT_TEMPLATES,
+  autoContinue: 3,
 };
+
+/** Upper bound for `autoContinue`, the automatic continues per headless run. */
+const AUTO_CONTINUE_MAX = 20;
 
 /** Parses the same duration grammar used by saved run configurations. */
 export function parseDuration(text: string): number {
@@ -77,6 +81,7 @@ const configSchema = z.strictObject({
     .record(z.string(), z.strictObject({ command: z.tuple([z.string().min(1)], z.string()) }))
     .optional(),
   prompts: promptTemplatesSchema.optional(),
+  autoContinue: z.number().int().min(0).max(AUTO_CONTINUE_MAX).optional(),
 });
 
 /** Keep CLI diagnostics concise and independent of Zod's internal error format. */
@@ -98,6 +103,8 @@ function configError(issue: z.core.$ZodIssue): string {
       return "maxParallel must be a positive integer";
     case "turnTimeout":
       return 'turnTimeout must be a string such as "30m"';
+    case "autoContinue":
+      return `autoContinue must be a whole number from 0 to ${AUTO_CONTINUE_MAX} (0 turns automatic continue off)`;
     case "worktreeDir":
       return "worktreeDir must be null or a non-empty path";
     case "permissions":
@@ -152,6 +159,7 @@ export function parseConfig(raw: unknown, source = "config"): Config {
       ),
     },
     prompts: withPromptDefaults(value.prompts),
+    autoContinue: value.autoContinue ?? DEFAULT_CONFIG.autoContinue,
   };
   if (!Object.hasOwn(config.agents, config.defaultAgent)) {
     throw new UsageError(

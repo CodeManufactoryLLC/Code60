@@ -372,7 +372,10 @@ export class HostReviews {
                 (run) => run.record.id === worker.runId,
               )?.record.turns;
             const status =
-              (view?.status === "idle" ? (view.lastOutcome ?? view.status) : view?.status) ??
+              (view?.status === "idle"
+                ? // A turn stopped at a limit leaves the run idle and resumable, not ended.
+                  ((view.lastOutcome === "limited" ? undefined : view.lastOutcome) ?? view.status)
+                : view?.status) ??
               this.ports.projects.current.state.history.find(
                 (run) => run.record.id === worker.runId,
               )?.record.status;
