@@ -151,6 +151,20 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(command.file).not.toContain(url);
     });
 
+    it("runs a saved command line through its script shell as one argument", async () => {
+      const { host, run } = use();
+      const line = "npm run check && echo done";
+      const command = host.shellCommand(line);
+      expect(command[0]).toBe(host.scriptShell);
+      expect(command.at(-1)).toBe(line);
+      expect(command.filter((argument) => argument.includes("npm"))).toHaveLength(1);
+      for (const blank of ["", "  "]) expect(() => host.shellCommand(blank)).toThrow();
+      expect(() => host.shellCommand("a\0b")).toThrow();
+      if (!run) return;
+      const [shell, ...args] = host.shellCommand("exit 3");
+      expect(await run(shell, args)).toBe(3);
+    });
+
     it("prints the search path between its markers and names no relative tool", () => {
       const { host } = use();
       const probe = host.searchPathProbe("CODE60_MARK");

@@ -57,6 +57,12 @@ export interface HostPlatform {
   terminalShellArgs(shellName: string): readonly string[];
   /** Shell given to package-manager scripts. */
   readonly scriptShell: string;
+  /**
+   * The program and arguments that run `line`, a command line a person saved (such as a
+   * project's check command), through `scriptShell`, with the whole line as one argument. Throws
+   * for a blank line and for one this host's shell cannot be handed intact.
+   */
+  shellCommand(line: string): readonly [string, ...string[]];
   /** An executable that does nothing and succeeds. */
   readonly noopExecutable: string;
   /**

@@ -39,6 +39,7 @@ function probe(target: number): boolean {
 }
 
 const currentUser = () => process.getuid?.();
+const SCRIPT_SHELL = "/bin/sh";
 
 /** Shared implementation for macOS and Linux: POSIX signals, process groups, modes and user IDs. */
 export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
@@ -48,7 +49,12 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     target: `${spec.os}-${arch}`,
     nullDevice: "/dev/null",
     permissionModes: true,
-    scriptShell: "/bin/sh",
+    scriptShell: SCRIPT_SHELL,
+    shellCommand(line) {
+      if (line.trim() === "" || line.includes("\0"))
+        throw new Error("A command line must not be blank or contain a NUL character.");
+      return [SCRIPT_SHELL, "-c", line];
+    },
     noopExecutable: "/usr/bin/true",
     searchPathProbe: (marker) =>
       `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`,

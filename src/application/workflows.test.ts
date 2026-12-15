@@ -182,7 +182,18 @@ async function fixture(options?: { failStart?: boolean }) {
   });
 
   const base = defaultDeps();
-  const deps: CoreDeps = { ...base, agents: { start: startAgent } };
+  const deps: CoreDeps = {
+    ...base,
+    agents: { start: startAgent },
+    // The engine runs the task's check itself; here it passes without running anything.
+    workflowChecks: async () => ({
+      exitCode: 0,
+      durationMs: 1,
+      timedOut: false,
+      cancelled: false,
+      output: "",
+    }),
+  };
   const generate = vi.fn(
     async (_input: string, _signal: AbortSignal): Promise<WorkflowDraftReply> => ({
       message: "Prepared",
