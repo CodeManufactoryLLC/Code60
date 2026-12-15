@@ -2217,7 +2217,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
   }
 });
 
-test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, Workflows as a Factory tab, and Custom Assistants in Chat History", async ({
+test("browser: top-level Chats button opens Relay with Carbon Chat History at the page's left edge, no Workflows row, and Custom Assistants in Chat History", async ({
   browser,
 }) => {
   test.setTimeout(90_000);
@@ -2271,7 +2271,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
     ).toHaveCount(1);
 
-    // Workflows is the Factory's Templates tab, with no row of its own.
+    // Workflows has no row of its own; a workflow shows on the spec it builds.
     await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
     await expect(sidebar.locator(".product-nav-primary #tab-factory")).toBeVisible();
 
