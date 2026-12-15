@@ -3274,7 +3274,7 @@ describe("WorkflowEngine", () => {
       const reason = "Agent stopped at the output token limit after 2 automatic continue(s).";
       const done = engine.status(run.runId);
       expect(done.attempts).toEqual([reason, reason]);
-      expect(done.decision?.text).toContain(`Task used up its fresh-session retries. ${reason}`);
+      expect(done.decision?.text).toContain(`Task did not finish after 2 tries.\nWhy: ${reason}`);
       // Two fresh sessions, each with its first turn and two continues.
       expect([...sessions.values()]).toEqual([3, 3]);
       expect(
