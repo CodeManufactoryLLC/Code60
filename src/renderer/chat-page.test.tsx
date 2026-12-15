@@ -687,3 +687,44 @@ describe("orchestration chat contract", () => {
     expect(html.indexOf("message-undo")).toBeGreaterThan(html.indexOf(">Second</pre>"));
   });
 });
+
+describe("limit stops", () => {
+  const limitText = "Turn 1 stopped at the output token limit. The session is still open.";
+  const turn = (outcome?: string) => [
+    event({ type: "prompt", turn: 1, text: "Write it all" }),
+    event({ type: "message", text: "Partial answer" }),
+    event({
+      type: "turnEnd",
+      turn: 1,
+      stopReason: "max_tokens",
+      ...(outcome ? { outcome } : {}),
+    }),
+  ];
+
+  it("shows the limit as neutral information with Continue, never as a failure", () => {
+    const html = render("idle", [], [], turn("limited"));
+    const notice = html.slice(
+      html.lastIndexOf('<div class="chat-notice"', html.indexOf(limitText)),
+      html.indexOf(limitText),
+    );
+    expect(html).toContain(limitText);
+    expect(notice).toContain('data-tone="info"');
+    expect(notice).not.toContain('role="alert"');
+    expect(html).toContain(">Continue</button>");
+    expect(html).toContain("(Stopped at a limit)");
+    expect(html).not.toContain('data-tone="error"');
+  });
+
+  it("withholds Continue while the run is not idle", () => {
+    expect(render("running", [], [], turn("limited"))).not.toContain(limitText);
+  });
+
+  it("renders a legacy limit turn as it did before", () => {
+    for (const legacy of [turn(), turn("failed")]) {
+      const html = render("idle", [], [], legacy);
+      expect(html).not.toContain("stopped at the");
+      expect(html).not.toContain(">Continue</button>");
+      expect(html).toContain("(failed)");
+    }
+  });
+});
