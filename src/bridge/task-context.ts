@@ -45,6 +45,8 @@ export const savedChatSchema = z.strictObject({
   provider: z.string().min(1).max(128),
   commandHash: z.string().regex(/^[a-f0-9]{64}$/),
   title: z.string().max(120).optional(),
+  /** Who set `title`. Absent in chats saved before titles recorded their source. */
+  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
   archived: z.boolean(),
   selectedAt: z.number().nonnegative(),
   tactic: legacy,
