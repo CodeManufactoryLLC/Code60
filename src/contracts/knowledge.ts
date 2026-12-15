@@ -606,7 +606,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "debugger",
     "Debugger",
-    "One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows and agent runs, and from Factory specs in Needs attention, one case per spec that opens the spec and clears when it leaves that column. Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.",
+    "One Problems table lists every case, open and resolved, with five answers each: what was detected and by which check, who it was escalated to (Code60, then Relay, then you), whether it was handled, what is scheduled next, and the repairs and Relay briefs used and left. Filter by status; expand a case for its fix, runbook and timeline. Code60 repairs what its catalog covers; what it cannot repair goes to Relay; only what neither can fix reaches you. Cases come from Health Check, Maintenance, failed jobs, workflows, agent runs and Factory specs in Needs attention (one per spec, also for a failed build; it clears when the spec leaves). Diagnose everything runs the passive Health Check probes; each open case's menu offers Check again, Ask Relay and Repair now.",
     "System → Debugger",
     "none",
     "existing-tools",

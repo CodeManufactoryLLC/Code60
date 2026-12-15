@@ -2,6 +2,7 @@ import {
   type IncidentEvent,
   isSignInRequired,
   type Snapshot,
+  type WorkflowOrigin,
   type WorkflowSnapshot,
 } from "../bridge/index.js";
 import type { EventsSettled } from "../debugger/index.js";
@@ -119,15 +120,21 @@ function workflowFailure(reason: string | undefined): string {
 /**
  * A workflow is failing while its run is in the failed state. A failed workflow has ended and
  * cannot be resumed, so the case stays until a person starts the work again and closes it.
+ * A workflow the Factory started is Factory work: its failure moves the spec to Needs attention,
+ * whose own case (`collectFactoryIncidents`) points at the spec and clears when the spec moves on.
+ * Starting the workflow again by hand would go around the Factory, so it opens no case here, and
+ * one it opened before is over.
  */
 export function collectWorkflowIncidents(
   recordId: string,
   name: string,
   snapshot: WorkflowSnapshot,
   observedAt: string,
+  origin?: WorkflowOrigin,
 ): IncidentReport {
   const key = `workflow:${recordId}`;
-  if (snapshot.status !== "failed") return { events: [], settled: { resolved: [key] } };
+  if (snapshot.status !== "failed" || origin?.kind === "factory")
+    return { events: [], settled: { resolved: [key] } };
   const signIn = isSignInRequired(snapshot.reason);
   return {
     events: [

@@ -111,6 +111,29 @@ describe("workflow incidents", () => {
     expect(INCIDENT_ORIGINS.workflow("W1")).toBe("workflow:w1");
   });
 
+  it("opens no case for a Factory build, whose failure is the spec's case, and ends one it had", () => {
+    const origin = {
+      kind: "factory" as const,
+      taskId: "01900000-0000-4000-8000-000000000001",
+      specId: "01900000-0000-4000-8000-000000000002",
+      specRevision: 3,
+    };
+    const failed = snapshot("failed", "Task 1 failed. Fresh-session retry limit reached.");
+    expect(collectWorkflowIncidents("w1", "Inbox alerts", failed, at, origin)).toEqual({
+      events: [],
+      settled: { resolved: ["workflow:w1"] },
+    });
+    // Any other origin is reported as before.
+    const scheduled = {
+      kind: "scheduled" as const,
+      automationId: origin.taskId,
+      automationName: "Nightly",
+      executionId: origin.specId,
+      scheduledFor: null,
+    };
+    expect(collectWorkflowIncidents("w1", "Nightly", failed, at, scheduled).events).toHaveLength(1);
+  });
+
   it("marks a sign-in failure as a step only a person can take", () => {
     const reason = "Authentication required. Sign in to continue.";
     const [event] = collectWorkflowIncidents(

@@ -10,10 +10,16 @@ import type {
   Spec,
   SpecStep,
   SpecToolResult,
+  WorkflowOrigin,
+  WorkflowSnapshot,
 } from "../bridge/index.js";
 import { collectFactoryAlerts } from "./alert-producers.js";
 import { DebuggerService } from "./debugger.js";
-import { collectFactoryIncidents, INCIDENT_ORIGINS } from "./incident-sources.js";
+import {
+  collectFactoryIncidents,
+  collectWorkflowIncidents,
+  INCIDENT_ORIGINS,
+} from "./incident-sources.js";
 import {
   type FactoryBuildState,
   type FactoryBuilds,
@@ -126,10 +132,17 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
   });
   const states = new Map<string, FactoryBuildState>();
   const started: string[] = [];
+  const origins = new Map<string, WorkflowOrigin>();
   let merged = false;
   const builds = {
-    start: vi.fn(async (input: { workflowId: string }) => {
+    start: vi.fn(async (input: Parameters<FactoryBuilds["start"]>[0]) => {
       started.push(input.workflowId);
+      origins.set(input.workflowId, {
+        kind: "factory",
+        taskId: input.taskId,
+        specId: input.specId,
+        specRevision: input.specRevision,
+      });
       states.set(input.workflowId, "running");
       return "started" as const;
     }),
@@ -258,6 +271,29 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     states.set(last, state);
   };
 
+  /**
+   * A build's workflow as the gateway reports it to the Debugger. The record of a failed build is
+   * kept after its task is built again and merged, as `removeScheduled` keeps it.
+   */
+  const workflowReport = (workflowId: string) => {
+    const state = states.get(workflowId) ?? "missing";
+    const status = state === "missing" || state === "waiting" ? "failed" : state;
+    const snapshot = {
+      runId: workflowId,
+      status,
+      ...(status === "failed"
+        ? { reason: "Task 1 failed. Fresh-session retry limit reached." }
+        : {}),
+    } as unknown as WorkflowSnapshot;
+    return collectWorkflowIncidents(
+      workflowId,
+      "Inbox alerts",
+      snapshot,
+      now().toISOString(),
+      origins.get(workflowId),
+    );
+  };
+
   const env = await privateEnv();
   const service = new DebuggerService({
     env,
@@ -265,12 +301,25 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     schedule: () => () => {},
     runHealthCheck: async () => ({ checks: [] }) as unknown as HealthSnapshot,
     inspectHeartbeat: async () => ({ lastCompletedRun: null }) as unknown as HeartbeatSnapshot,
-    readEvents: async (origin) =>
-      origin === INCIDENT_ORIGINS.factory
-        ? collectFactoryIncidents(plugins.factoryAttention(), now().toISOString())
-        : undefined,
+    readEvents: async (origin) => {
+      if (origin === INCIDENT_ORIGINS.factory)
+        return collectFactoryIncidents(plugins.factoryAttention(), now().toISOString());
+      const workflowId = started.find((id) => INCIDENT_ORIGINS.workflow(id) === origin);
+      return workflowId ? workflowReport(workflowId) : undefined;
+    },
   });
   await service.start();
+  /** What the gateway does when a build's workflow changes. */
+  const observeWorkflows = async () => {
+    for (const workflowId of started) {
+      const report = workflowReport(workflowId);
+      await service.observeEvents(
+        INCIDENT_ORIGINS.workflow(workflowId),
+        report.events,
+        report.settled,
+      );
+    }
+  };
   /** What the gateway does after a change: one alert and one Debugger event per stopped spec. */
   const observe = async () => {
     const stopped = plugins.factoryAttention();
@@ -298,6 +347,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     tick,
     finish,
     observe,
+    observeWorkflows,
     forget: () => {
       known = [];
     },
@@ -475,6 +525,61 @@ describe("Factory specs in Needs attention (Inbox and Debugger)", () => {
       incident: { subject: "spec", link: "Open spec", repair: null },
     });
     await h.back(task.id);
+    expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
+      outcome: "resolved",
+    });
+  });
+});
+
+describe("a failed Factory build in the Debugger (#703)", () => {
+  it("leaves no open case once the spec is queued again and built to Done", async () => {
+    const h = await factoryHarness();
+    const task = await h.queue("Inbox alerts");
+    await h.tick();
+    h.finish("failed");
+    await h.tick();
+    await h.observeWorkflows();
+    const { open } = await h.observe();
+    // One case for the failure: the spec's, whose fix is on the spec and never a workflow restart.
+    expect(h.service.snapshot().open).toEqual(open);
+    expect(open).toHaveLength(1);
+    expect(JSON.stringify(h.service.snapshot().open)).not.toContain("start it again");
+
+    // A person queues it again and the Factory builds it through review and merge to Done.
+    await h.back(task.id);
+    await h.enqueue(task.id);
+    await h.tick();
+    expect(await h.statusOf(task.id)).toBe("factory-building");
+    h.finish("completed");
+    for (let step = 0; step < 6 && (await h.statusOf(task.id)) !== "done"; step++) await h.tick();
+    expect(await h.statusOf(task.id)).toBe("done");
+    expect(h.builds.tidy).toHaveBeenCalledWith(task.id);
+    await h.observeWorkflows();
+    await h.observe();
+    expect(h.service.snapshot().open).toEqual([]);
+  });
+
+  it("ends a workflow case an earlier version opened for a Factory build", async () => {
+    const h = await factoryHarness();
+    await h.queue("Inbox alerts");
+    await h.tick();
+    h.finish("failed");
+    await h.tick();
+    const workflowId = h.started[0] ?? "";
+    const earlier = collectWorkflowIncidents(
+      workflowId,
+      "Inbox alerts",
+      { runId: workflowId, status: "failed" } as unknown as WorkflowSnapshot,
+      new Date(T0).toISOString(),
+    );
+    await h.service.observeEvents(
+      INCIDENT_ORIGINS.workflow(workflowId),
+      earlier.events,
+      earlier.settled,
+    );
+    const id = h.service.snapshot().open[0]?.id;
+    expect(h.service.snapshot().open[0]).toMatchObject({ subject: { kind: "workflow" } });
+    // Relay's close asks the workflow again, which now reports it as Factory work.
     expect(await h.service.tool("code60_incident_close", { id })).toMatchObject({
       outcome: "resolved",
     });

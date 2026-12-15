@@ -722,7 +722,13 @@ export async function startGateway(options: GatewayOptions = {}) {
       const snapshot = workflows.workflowSnapshot(recordId);
       if (!snapshot) return undefined;
       const name = workflows.workflowName(recordId) ?? "Workflow";
-      return collectWorkflowIncidents(recordId, name, snapshot, new Date().toISOString());
+      return collectWorkflowIncidents(
+        recordId,
+        name,
+        snapshot,
+        new Date().toISOString(),
+        workflows.workflowOrigin(recordId),
+      );
     }
     return undefined;
   };
@@ -946,6 +952,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           name,
           workflowSnapshot,
           new Date().toISOString(),
+          workflows.workflowOrigin(recordId),
         );
         void debuggerService
           .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)
