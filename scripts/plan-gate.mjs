@@ -663,7 +663,7 @@ export function readsOnly({ kind, title }) {
 }
 
 /** Ways a reply can state the export's per-file row limit. */
-export const ROW_LIMITS = {
+const ROW_LIMITS = {
   50000: /\b50[,. \s]?000\b|\b50k\b|\bfifty thousand\b/i,
   20000: /\b20[,. \s]?000\b|\b20k\b|\btwenty thousand\b/i,
   10000: /\b10[,. \s]?000\b|\b10k\b|\bten thousand\b/i,
