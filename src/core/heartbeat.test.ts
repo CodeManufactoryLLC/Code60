@@ -325,6 +325,77 @@ describe("core heartbeat engine", () => {
       expect([...host.groups].sort()).toEqual([5021, 5031, 5041]);
     });
 
+    it("never stops a live leader whose command line differs, even working in the worktree during the run", async () => {
+      const root = await makeTempDir("code60-hb-stranger-");
+      // The agent's group is gone and a stranger (an editor opened in the worktree) now leads a
+      // group with the same identifier. Its directory and start time fit the run; that is not proof.
+      const stranger = (pid: number, id: string, offsetMs: number) => [
+        { pid, startedAt: at(startedAt, offsetMs), workingDirectory: join(root, id) },
+      ];
+      const host = createFakeHost({
+        processes: [5081, 5091],
+        groups: [5081, 5091],
+        commandLines: { 5081: "vim notes.txt", 5091: "vim notes.txt" },
+        groupMembers: {
+          5081: stranger(5081, "run-ended", 60_000),
+          5091: stranger(5091, "run-crashed", 60 * 60_000),
+        },
+      });
+      const deps = makeFakeDeps(root, join(root, ".git"), { processes: createProcesses(host) });
+      const workspace = await openWorkspace(deps, root, {});
+      await workspace.store.save(ended(root, "run-ended", 5081));
+      // A crash leaves the run active; the window then runs from its start to this restart.
+      const { endedAt: _, ...crashed } = ended(root, "run-crashed", 5091);
+      await workspace.store.save({ ...crashed, status: "running", ownerPid: 1001 });
+
+      await reconcileWorkspaceRuns(deps, root, {}, "maintain");
+      expect((await workspace.store.read("run-crashed")).status).toBe("interrupted");
+      const result = await sweep(deps, root);
+      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 2 });
+      expect(host.stops).toEqual([]);
+      expect([...host.groups].sort()).toEqual([5081, 5091]);
+    });
+
+    it("ties a live leader without a recorded command line only by the leader's own start and directory", async () => {
+      const root = await makeTempDir("code60-hb-leader-only-");
+      const host = createFakeHost({
+        processes: [5101, 5111, 5112],
+        groups: [5101, 5111],
+        groupMembers: {
+          // Works in the worktree, but started ten minutes after the run: not the run's agent.
+          5101: [
+            {
+              pid: 5101,
+              startedAt: at(startedAt, 10 * 60_000),
+              workingDirectory: join(root, "run-late-leader"),
+            },
+          ],
+          // The leader works elsewhere; a child in the worktree cannot vouch for it.
+          5111: [
+            { pid: 5111, startedAt: at(startedAt, 1_000), workingDirectory: "/home/someone" },
+            {
+              pid: 5112,
+              startedAt: at(startedAt, 2_000),
+              workingDirectory: join(root, "run-child-only"),
+            },
+          ],
+        },
+      });
+      const deps = makeFakeDeps(root, join(root, ".git"), { processes: createProcesses(host) });
+      const workspace = await openWorkspace(deps, root, {});
+      for (const [id, pid] of [
+        ["run-late-leader", 5101],
+        ["run-child-only", 5111],
+      ] as const) {
+        const { agentCommandLine: _, ...record } = ended(root, id, pid);
+        await workspace.store.save(record);
+      }
+
+      const result = await sweep(deps, root);
+      expect(result).toMatchObject({ stoppedCount: 0, escalatedCount: 2 });
+      expect(host.stops).toEqual([]);
+    });
+
     it("stops a crashed backend's agents on the next start, and only those proven to be its runs'", async () => {
       const root = await makeTempDir("code60-hb-restart-");
       // The backend (PID 1001) died with two runs active. Neither agent noticed.

@@ -180,12 +180,25 @@ async function endedAt(store: RecordStore, record: RunRecord): Promise<number | 
 }
 
 /**
- * Stops the agent group an ended run left behind, once it is proven to be the run's. The proof is
- * the leader's live command line matching the one recorded at start, or, when the leader is gone
- * or never had its command line recorded, a process of the group that works in the run's
- * worktree and started while the run was live. A process ID is never reused while a group of that
- * ID exists, so such a process ties the whole group to the run. Without either proof the group is
- * left alone: it may be someone else's that reuses the identifier.
+ * How soon after a run was created its agent may have started for the leader alone to prove,
+ * by working directory and start time, that a group is the run's. Creating the worktree and
+ * starting the agent take seconds; a minute covers a slow start. An agent started later (a
+ * queued run, a recovery) fails closed here and is left for the user.
+ */
+const LEADER_START_WINDOW_MS = 60_000;
+
+/**
+ * Stops the agent group an ended run left behind, once it is proven to be the run's:
+ * - The leader is alive and its command line was recorded: the live command line must match it.
+ *   A different one is a stranger that reused the identifier, and is never stopped, whatever
+ *   its working directory or start time.
+ * - The leader is gone but the group is alive: a member of the group that works in the run's
+ *   worktree and started while the run was live. A process ID is never reused while a group of
+ *   that ID exists, so such a member ties the whole group to the run.
+ * - The leader is alive but its command line was never recorded: the leader itself must work in
+ *   the run's worktree and have started within {@link LEADER_START_WINDOW_MS} of the run. A later
+ *   child is not enough, because a reused leader's children are strangers too.
+ * Without a proof the group is left alone.
  */
 async function stopLeftoverAgent(
   deps: Pick<CommandDeps, "clock" | "processes">,
@@ -202,23 +215,38 @@ async function stopLeftoverAgent(
     return { stopped: false, message: `no agent process is running for run ${id}` };
   }
   const live = await deps.processes.commandLine(pid);
-  const sameLeader = live !== undefined && live === record.agentCommandLine;
-  if (!sameLeader) {
+  // A reported command line proves the leader exists, even where probing it is refused.
+  const leaderAlive = live !== undefined || deps.processes.isAlive(pid);
+  const refuse = (why: string) =>
+    new RefusedError(
+      `cannot confirm that process ${pid} is the agent started for run ${id}; not stopping it` +
+        `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? (leaderAlive ? "(unknown)" : "(process group leader is gone)")}` +
+        `\n  ${why}`,
+    );
+  if (leaderAlive && record.agentCommandLine !== undefined) {
+    if (live !== record.agentCommandLine)
+      throw refuse("the leader's command line differs from the one recorded");
+  } else {
     const started = Date.parse(record.startedAt);
-    const member = Number.isNaN(started)
-      ? undefined
-      : await deps.processes.claimingMember(pid, {
+    if (Number.isNaN(started)) throw refuse("the run's start time is unreadable");
+    const claim = leaderAlive
+      ? {
+          directory: record.worktree,
+          startedFrom: started,
+          startedUntil: started + LEADER_START_WINDOW_MS,
+          pid,
+        }
+      : {
           directory: record.worktree,
           startedFrom: started,
           ...(ended === undefined || Number.isNaN(ended) ? {} : { startedUntil: ended }),
-        });
-    if (member === undefined) {
-      throw new RefusedError(
-        `cannot confirm that process ${pid} is the agent started for run ${id}; not stopping it` +
-          `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? "(process group leader is gone)"}` +
-          `\n  no process in the group works in ${record.worktree} and started while the run was live`,
+        };
+    if ((await deps.processes.claimingMember(pid, claim)) === undefined)
+      throw refuse(
+        leaderAlive
+          ? `the leader does not work in ${record.worktree} or did not start with the run`
+          : `no process in the group works in ${record.worktree} and started while the run was live`,
       );
-    }
   }
   deps.processes.stopGroup(pid, false);
   for (

@@ -9,6 +9,8 @@ interface GroupClaim {
   startedFrom: number;
   /** No process of the run started after this, when known. */
   startedUntil?: number;
+  /** Only this process may prove the claim; any process of the group may when absent. */
+  pid?: number;
 }
 
 /** Process checks used for leftover detection and `stop`. */
@@ -50,6 +52,7 @@ export function createProcesses(host: HostPlatform = hostPlatform()): Processes 
       };
       return members.find(
         (member) =>
+          (claim.pid === undefined || member.pid === claim.pid) &&
           member.workingDirectory !== undefined &&
           member.startedAt !== undefined &&
           inside(member.workingDirectory) &&
