@@ -75,7 +75,7 @@ describe("the Specs page's one assistant", () => {
 
   it("renders nothing in the page: the spec shows in the drawer", () => {
     const shown = context(relayChat());
-    const bar = specChat(shown.context, true).bar("/repo", SPEC, { title: "T", actions: [] });
+    const bar = specChat(shown.context, true).bar("/repo", SPEC, { title: "T" });
     expect(renderToStaticMarkup(<>{bar}</>)).toBe("");
   });
 });

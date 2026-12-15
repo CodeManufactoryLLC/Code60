@@ -57,6 +57,11 @@ type WorkEvent =
   | { type: "reply_unreadable"; slot: TaskSlot; feedback: string }
   /** A reply could be read. */
   | { type: "reply_read"; slot: TaskSlot }
+  /**
+   * A turn stopped at a limit of the agent. Result: `continue` (the same session is told to go
+   * on) or `spent` when the attempt has used its automatic continues.
+   */
+  | { type: "turn_limited"; slot: TaskSlot }
   /** Nobody attends and an agent asked. Result: `decide` (it decides itself) or `spent`. */
   | { type: "decided_unattended"; slot: TaskSlot; limit: number }
   /** A task asks the person a question or for a permission. */
@@ -113,6 +118,8 @@ type ControlEvent =
     }
   /** Sets `running` or `needs_input` from the tasks. Result: whether the status changed. */
   | { type: "settled" }
+  /** The coordinator is asked for a decision; each is its own attempt for automatic continues. */
+  | { type: "decision_started"; slot: TaskSlot }
   | { type: "pause_requested"; at: PauseAt }
   /** The agents are stopped. `baselines` holds each paused task's snapshot, when one was taken. */
   | { type: "paused"; turnCutShort: boolean; baselines: ReadonlyMap<TaskSlot, string | undefined> }
@@ -149,6 +156,7 @@ interface Reloaded {
 
 interface Results {
   reply_unreadable: "again" | "spent";
+  turn_limited: "continue" | "spent";
   decided_unattended: "decide" | "spent";
   repair: "repair" | "spent";
   attempt_ended: "retry" | "asked";
@@ -167,6 +175,7 @@ const WORK: ReadonlySet<WorkflowTransition["type"]> = new Set<WorkEvent["type"]>
   "task_started",
   "reply_unreadable",
   "reply_read",
+  "turn_limited",
   "decided_unattended",
   "asked",
   "permission_withdrawn",
@@ -292,6 +301,15 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       edit(event.slot).formatErrors = 0;
       return undefined;
     }
+    case "turn_limited": {
+      if (event.slot.autoContinues >= run.plan.autoContinues) return "spent";
+      edit(event.slot).autoContinues++;
+      return "continue";
+    }
+    case "decision_started": {
+      edit(event.slot).autoContinues = 0;
+      return undefined;
+    }
     case "decided_unattended": {
       const asked = (event.slot.unattendedQuestions ?? 0) + 1;
       edit(event.slot).unattendedQuestions = asked;
@@ -353,6 +371,7 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
       draft.attempts = [...run.attempts, event.reason];
       retire(event.slot);
       slot.repairsUsed = 0;
+      slot.autoContinues = 0;
       delete slot.question;
       delete slot.questionKind;
       delete slot.retryQuestion;
@@ -361,16 +380,17 @@ function apply(run: StoredRun, event: WorkflowTransition, ctx: TransitionContext
         // No workflow fails over a limit: the task asks the person for more retries.
         const more = retryStep(run.plan);
         const name = run.plan.tasks[run.slots.indexOf(event.slot)]?.name ?? "A task";
+        const tries = (count: number) => `${count} ${count === 1 ? "try" : "tries"}`;
+        // One line each: what happened, why, the coordinator's view, and what an answer does.
         slot.question = {
           id: event.questionId,
           text: [
+            `${name} did not finish after ${tries(slot.generation + 1)}.`,
             // The reason may be as long as a snapshot text allows; the question keeps its start.
-            `${name} used up its fresh-session retries. ${event.reason.slice(0, 4_096)}`,
-            ...(event.proposal === undefined
-              ? []
-              : [`The coordinator proposes: ${event.proposal}`]),
-            `Answer to allow ${more} more ${more === 1 ? "retry" : "retries"}, or stop the workflow.`,
-          ].join(" "),
+            `Why: ${event.reason.slice(0, 4_096)}`,
+            ...(event.proposal === undefined ? [] : [`Coordinator: ${event.proposal}`]),
+            `Answer to give it ${more} more ${more === 1 ? "try" : "tries"}, or stop the workflow.`,
+          ].join("\n"),
         };
         slot.retryQuestion = event.questionId;
         settle(run, ctx);

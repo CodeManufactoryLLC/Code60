@@ -182,16 +182,7 @@ async function fixture(options?: { failStart?: boolean }) {
   });
 
   const base = defaultDeps();
-  // The real runner would start `npm test`; this one records the call and passes the check.
-  const checksRun: { command: string; cwd: string }[] = [];
-  const deps: CoreDeps = {
-    ...base,
-    agents: { start: startAgent },
-    runCheck: async ({ command, cwd }) => {
-      checksRun.push({ command, cwd });
-      return { exitCode: 0, output: "", timedOut: false, durationMs: 1 };
-    },
-  };
+  const deps: CoreDeps = { ...base, agents: { start: startAgent } };
   const generate = vi.fn(
     async (_input: string, _signal: AbortSignal): Promise<WorkflowDraftReply> => ({
       message: "Prepared",
@@ -275,7 +266,6 @@ async function fixture(options?: { failStart?: boolean }) {
     startAgent,
     startedSpecs,
     coordinatorPoints,
-    checksRun,
     draft,
     formId,
     choice,
@@ -375,11 +365,6 @@ it("streams events, completes with accepted diff, supports pause/resume, and can
   expect(Buffer.from(diff.content, "base64").toString("utf8")).toContain("+updated");
   expect(diff.nextOffset).toBeNull();
   expect(await readFile(join(record.worktree, "file.txt"), "utf8")).toBe("updated\n");
-  // The task's check ran once, in the workflow's own checkout, before the work was accepted.
-  expect(f.checksRun).toEqual([{ command: "npm test", cwd: record.worktree }]);
-  const accepted = ((await f.service.request({ action: "read", id: record.id })) as WorkflowRead)
-    .record.snapshot?.accepted[0];
-  expect(accepted?.verdict.ran).toEqual([{ command: "npm test", exitCode: 0, durationMs: 1 }]);
 });
 
 /** A staged run makes a lane worktree, two merges and two coordinator turns with real Git. */

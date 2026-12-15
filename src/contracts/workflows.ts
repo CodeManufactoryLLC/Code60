@@ -100,8 +100,9 @@ export const workflowVerdictSchema = z.object({
     .max(30)
     .optional(),
   /**
-   * The check commands Code60 ran itself after the verifier accepted, each with its exit code
-   * and how long it took. Absent when the verifier's own report of the checks was what counted.
+   * The check commands the engine ran itself after the verifier accepted, in order, each with its
+   * exit code (null when it was stopped or did not start) and how long it took. Absent in older
+   * records and for a task without check commands.
    */
   ran: z
     .array(
@@ -109,6 +110,7 @@ export const workflowVerdictSchema = z.object({
         command: text,
         exitCode: z.number().int().nullable(),
         durationMs: z.number().int().nonnegative(),
+        timedOut: z.boolean().optional(),
       }),
     )
     .max(30)

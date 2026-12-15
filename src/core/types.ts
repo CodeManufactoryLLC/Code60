@@ -1,6 +1,7 @@
 import type { StopReason, ToolKind } from "../agents/index.js";
 import type { PermissionRule, PromptTemplates } from "../contracts/index.js";
 import type { RunStatus } from "./record-schemas.js";
+import type { TurnOutcome } from "./stop-reasons.js";
 
 export type { ModeChange, PermissionRule, SessionState } from "../contracts/index.js";
 export type { RunEvent, RunEventBody, RunRecord, RunStatus } from "./record-schemas.js";
@@ -42,6 +43,8 @@ export interface Config {
   agents: Readonly<Record<string, AgentConfig>>;
   /** Built-in prompt templates with the user's overrides applied. */
   prompts: Readonly<PromptTemplates>;
+  /** Automatic continues a headless run may send after turns that stop at a limit; 0 is off. */
+  autoContinue: number;
 }
 
 /** A permission request waiting for the user (desktop app only). */
@@ -66,7 +69,9 @@ export interface RunView {
   worktree: string;
   lastStopReason?: StopReason;
   /** Actual last completed interactive turn outcome, independent of the idle session status. */
-  lastOutcome?: FinalRunStatus;
+  lastOutcome?: TurnOutcome;
+  /** Automatic continue prompts sent after turns that stopped at a limit. */
+  autoContinues?: number;
   pending: readonly PendingPermission[];
   /** The run is ending and its agent is being stopped. */
   stopping: boolean;
@@ -88,6 +93,8 @@ export interface RunResult {
   worktree: string;
   /** Null when the worktree was never created or could not be read. */
   changedFiles: number | null;
+  /** Automatic continue prompts sent after turns that stopped at a limit. */
+  autoContinues?: number;
 }
 
 /** Invalid usage or configuration (exit code 2). */

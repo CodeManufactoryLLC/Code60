@@ -28,7 +28,6 @@ import {
   renderEpisodicMemoryPrompt,
   renderMemoryGenerationPrompt,
   renderWorkflowBarrierRepair,
-  renderWorkflowCheckFailure,
   renderWorkflowConflictResolved,
   renderWorkflowMergeConflict,
   renderWorkflowUnattendedDecision,
@@ -428,6 +427,13 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent automatically when the user explicitly continues a stopped or paused project task.",
     "Project chats",
   ),
+  editableEntry(
+    "task.continue-after-limit",
+    "task",
+    "Continue after a limit",
+    "Sent automatically to the same session when a headless run's or workflow worker's turn stops at the output token limit or the turn request limit.",
+    "Headless runs & workflows",
+  ),
 
   readOnlyEntry(
     "task.timer-wake",
@@ -685,11 +691,11 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "workflow.worker",
     "workflow",
     "Workflow worker turn",
-    "Sent to the implementing agent for each Transmission workflow task, followed by the task data as JSON. In a run nobody attends, a question the coordinator did not settle comes back in the task data's guidance for the agent to decide. When the verifier accepted the work but a check command failed as Code60 ran it, the failure comes back as feedback.",
+    "Sent to the implementing agent for each Transmission workflow task, followed by the task data as JSON. In a run nobody attends, a question the coordinator did not settle comes back in the task data's guidance for the agent to decide.",
     "Factory → Templates",
     SCHEMA_REASON,
-    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}\n\nFeedback after a check that Code60 ran itself failed: ${renderWorkflowCheckFailure("{{command}}", "{{outcome}}", "{{output}}")}`,
-    ["dataJson", "question", "command", "outcome", "output"],
+    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}`,
+    ["dataJson", "question"],
   ),
   readOnlyEntry(
     "workflow.verifier",

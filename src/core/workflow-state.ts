@@ -26,6 +26,7 @@ export const taskSchema = z.strictObject({
   checks: z.array(text).max(30).optional(),
   ...workflowTaskPlacementShape,
 });
+/** A workflow plan as started and as saved in workflow state. */
 export const planSchema = z
   .strictObject({
     repository: text,
@@ -35,6 +36,8 @@ export const planSchema = z
     idempotencyKey: z.string().min(1).max(256),
     repairs: z.number().int().min(0).max(30).default(2),
     retries: z.number().int().min(0).max(30).default(2),
+    /** Automatic continues per task attempt after turns that stop at a limit; 0 is off. */
+    autoContinues: z.number().int().min(0).max(30).default(3),
     autoApprove: z.boolean().default(true),
     /** Nobody answers: a permission the plan does not allow is denied, never asked. */
     unattended: z.boolean().default(false),
@@ -94,6 +97,8 @@ export const planSchema = z
         message: "A provider for the coordinator needs a plan with a coordinator.",
       });
   });
+/** Check commands a person saved, as the backend hands them to a start. */
+export const trustedChecksSchema = z.array(text).max(30);
 export type WorkflowEnginePlan = z.output<typeof planSchema>;
 export type WorkflowEnginePlanInput = z.input<typeof planSchema>;
 export type PlanTask = WorkflowEnginePlan["tasks"][number];
@@ -172,6 +177,8 @@ const sharedShape = {
     .optional(),
   /** Minutes of active running time the person allowed beyond the plan's workflow time limit. */
   extraMinutes: z.number().int().min(0).optional(),
+  /** Check commands a person saved, which the engine runs itself; never taken from the plan. */
+  trustedChecks: z.array(text).max(30).optional(),
   /**
    * Why the engine paused the workflow for the person, and its question: the workflow reached
    * its time limit, or a provider could not be used.
@@ -202,6 +209,8 @@ const slotSchema = z.object({
   pauseBaseline: z.string().optional(),
   /** What the coordinator told this task's worker when its stage started. */
   briefing: z.string().optional(),
+  /** Automatic continues after a limited turn used in this attempt; absent in older records. */
+  autoContinues: z.number().int().min(0).default(0),
   /** Fresh-session retries the person allowed this task beyond the plan's. */
   extraRetries: z.number().int().min(0).optional(),
   /** The id of this task's question that asks the person for more retries. */
@@ -240,6 +249,7 @@ export const newSlot = (): TaskSlot => ({
   messages: [],
   guidance: [],
   formatErrors: 0,
+  autoContinues: 0,
 });
 
 /** Reads saved workflow fields; a single-cursor workflow becomes one slot per task. */
@@ -275,6 +285,7 @@ export function parseStored(value: unknown): z.infer<typeof storedSchema> | unde
     messages,
     guidance,
     formatErrors,
+    autoContinues: 0,
     ...(worker === undefined ? {} : { worker }),
     ...(verifier === undefined ? {} : { verifier }),
     ...(childRuns === undefined ? {} : { childRuns }),
@@ -314,6 +325,12 @@ export interface StoredRun {
   readonly checked?: readonly number[];
   readonly barrier?: { stage: number; repairs: number; question?: Question };
   readonly extraMinutes?: number;
+  /**
+   * Check commands a person saved (the Factory's check command), given by the backend when the
+   * run started. The engine runs these itself after a verifier accepts; nothing in the plan, which
+   * agents may write or extend, ever adds to them or is run.
+   */
+  readonly trustedChecks?: readonly string[];
   readonly hold?: { kind: "time" | "provider" | "delivery"; question: Question };
   delivery?: { stage: string; note: string; at: string }[];
   deliveryTries?: Record<string, number>;

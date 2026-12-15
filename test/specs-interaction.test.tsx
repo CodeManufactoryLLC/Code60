@@ -869,11 +869,8 @@ describe("Specs page with the spec assistant", () => {
     // The list has no spec, so no assistant.
     expect(chat.bar).not.toHaveBeenCalled();
     const tree = await openFromList(page);
-    // The spec goes to the one assistant by its project folder, with the person's own steps.
-    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, {
-      title: first.title,
-      actions: [expect.objectContaining({ id: "specs-approve", label: "Approve Requirements" })],
-    });
+    // The spec goes to the one assistant by its project folder.
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
     // The assistant shows in the Ask drawer, so the page keeps one column and one scroll.
     expect(tree.some((node) => String(node.props.className ?? "").includes("specs-chat"))).toBe(
       false,
@@ -894,7 +891,7 @@ describe("Specs page with the spec assistant", () => {
       chat,
     });
     await openFromList(page);
-    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title, actions: [] });
+    expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title });
     expect(page.primary()?.label).toBe("Write");
   });
 

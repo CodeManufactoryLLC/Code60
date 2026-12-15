@@ -1,6 +1,11 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
-import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS, codeModeScriptKey } from "../contracts/index.js";
+import {
+  ACP_PROTOCOL_VERSIONS,
+  AGENT_NOTICE_LIMITS,
+  CODE_MODE_LIMITS,
+  codeModeScriptKey,
+} from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -321,6 +326,133 @@ describe("MCP tool attribution", () => {
   });
 });
 
+describe("session notices", () => {
+  const notice = (extra: Record<string, unknown>): SessionUpdate =>
+    ({ sessionUpdate: "notice", severity: "warning", title: "Budget", ...extra }) as SessionUpdate;
+
+  it("maps a notice to its own update, never to message text", () => {
+    expect(mapUpdate(notice({ description: "Context is 90% full" }), new Map())).toEqual({
+      type: "notice",
+      severity: "warning",
+      title: "Budget",
+      description: "Context is 90% full",
+    });
+  });
+
+  it("reads an unknown severity as info and drops a notice without a title", () => {
+    expect(mapUpdate(notice({ severity: "critical" }), new Map())).toMatchObject({
+      severity: "info",
+    });
+    expect(mapUpdate(notice({ title: "  " }), new Map())).toBeUndefined();
+    expect(mapUpdate(notice({ description: null }), new Map())).not.toHaveProperty("description");
+  });
+
+  it("clips untrusted notice text and keeps markup as plain text", () => {
+    const mapped = mapUpdate(
+      notice({
+        title: `<img src=x onerror=alert(1)>${"t".repeat(AGENT_NOTICE_LIMITS.title)}`,
+        description: "d".repeat(AGENT_NOTICE_LIMITS.description + 10),
+      }),
+      new Map(),
+    );
+    expect(mapped).toMatchObject({ type: "notice" });
+    if (mapped?.type !== "notice") return;
+    expect(mapped.title.startsWith("<img src=x onerror=alert(1)>")).toBe(true);
+    expect(mapped.title).toHaveLength(AGENT_NOTICE_LIMITS.title);
+    expect(mapped.description).toHaveLength(AGENT_NOTICE_LIMITS.description);
+  });
+});
+
+describe("context compaction", () => {
+  const update = (extra: Record<string, unknown>): SessionUpdate =>
+    ({ sessionUpdate: "compaction_update", compactionId: "c1", ...extra }) as SessionUpdate;
+  const chunk = (text: string, compactionId = "c1"): SessionUpdate => ({
+    sessionUpdate: "compaction_summary_chunk",
+    compactionId,
+    content: { type: "text", text },
+  });
+
+  it("follows a compaction from in progress to completed with its summary", () => {
+    const compactions = new Map();
+    expect(mapUpdate(update({ status: "in_progress" }), new Map(), compactions)).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "in_progress",
+    });
+    // Chunks extend the summary quietly; the next status carries it.
+    expect(mapUpdate(chunk("first "), new Map(), compactions)).toBeUndefined();
+    expect(mapUpdate(chunk("second"), new Map(), compactions)).toBeUndefined();
+    expect(mapUpdate(update({ status: "completed" }), new Map(), compactions)).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "completed",
+      summary: "first second",
+    });
+  });
+
+  it("applies summary and error as patches", () => {
+    const compactions = new Map();
+    mapUpdate(
+      update({ status: "in_progress", summary: [{ type: "text", text: "draft" }] }),
+      new Map(),
+      compactions,
+    );
+    expect(
+      mapUpdate(update({ status: "failed", error: "model refused" }), new Map(), compactions),
+    ).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "failed",
+      summary: "draft",
+      error: "model refused",
+    });
+    expect(
+      mapUpdate(update({ status: "failed", summary: null, error: null }), new Map(), compactions),
+    ).toEqual({ type: "compaction", compactionId: "c1", status: "failed" });
+  });
+
+  it("starts an in-progress compaction from a first-seen summary chunk", () => {
+    expect(mapUpdate(chunk("hello", "c2"), new Map(), new Map())).toEqual({
+      type: "compaction",
+      compactionId: "c2",
+      status: "in_progress",
+      summary: "hello",
+    });
+  });
+
+  it("reads an unknown status as in progress", () => {
+    expect(mapUpdate(update({ status: "paused" }), new Map(), new Map())).toMatchObject({
+      status: "in_progress",
+    });
+  });
+
+  it("delivers notices and compactions through the real ACP transport", async () => {
+    const agent = fakeAgent({});
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    const updates: AgentUpdate[] = [];
+    session.onUpdate((update) => updates.push(update));
+    try {
+      await agent.toolUpdate({
+        sessionUpdate: "notice",
+        severity: "error",
+        title: "Out of credit",
+      });
+      await agent.toolUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+      });
+      await expect
+        .poll(() => updates.filter((entry) => entry.type !== "acp").map((entry) => entry.type))
+        .toEqual(["notice", "compaction"]);
+      expect(updates.some((entry) => entry.type === "message")).toBe(false);
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+});
+
 describe("TailBuffer", () => {
   it("keeps only the last bytes", () => {
     const tail = new TailBuffer(5);
@@ -389,7 +521,7 @@ describe("ACP session restoration", () => {
       {
         protocolVersion: ACP_PROTOCOL_VERSION,
         clientInfo: { name: "code60", version: "0.2.3-test" },
-        clientCapabilities: {},
+        clientCapabilities: { session: { notices: {}, compaction: {} } },
       },
     );
     session.close();

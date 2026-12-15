@@ -1117,7 +1117,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 122,
-      "bytes": 9926,
+      "bytes": 9979,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1251,7 +1251,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10082,
+      "bytes": 10207,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1489,8 +1489,8 @@
       "summary": "Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
-      "lines": 112,
-      "bytes": 9246,
+      "lines": 114,
+      "bytes": 9479,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/core/workflow-machine.ts",
@@ -1622,7 +1622,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs-and-factory.md",
       "lines": 53,
-      "bytes": 10116,
+      "bytes": 10201,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1668,7 +1668,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
-      "bytes": 9570,
+      "bytes": 9485,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -168,12 +168,20 @@ export interface ScheduledWorkflowStartInput {
   /** The template the scheduled job's tasks were filled in from, as saved with the job. */
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
+  /**
+   * Check commands a person saved (the Factory's check command), which the engine runs itself
+   * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
+   * engine keeps it in its run record.
+   */
+  trustedChecks?: readonly string[];
 }
 
 /** Human-approved ordered workflows running natively in-process through Code60's ACP agents. */
 export class DesktopWorkflows {
   readonly root: string;
   private engine: WorkflowEngine | undefined;
+  /** Trusted check commands of starts not yet confirmed by the engine, by workflow ID. */
+  private readonly trustedChecks = new Map<string, readonly string[]>();
   private unwatchEngine: (() => void) | undefined;
   private readonly workflowObservers = new Map<string, Set<(snapshot: WorkflowSnapshot) => void>>();
   private readonly globalObservers = new Set<
@@ -267,9 +275,8 @@ export class DesktopWorkflows {
         {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
-          // With it the engine tests a verifier's accept itself, in plans that approve unasked.
-          ...(this.deps.runCheck ? { runCheck: this.deps.runCheck } : {}),
           git: this.deps.git,
+          ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
         },
@@ -405,6 +412,11 @@ export class DesktopWorkflows {
     return this.entries.map((entry) => entry.id);
   }
 
+  /** What started a workflow (a schedule, the Factory, a chat), when that was recorded. */
+  workflowOrigin(recordId: string): WorkflowOrigin | undefined {
+    return this.entries.find((entry) => entry.id === recordId)?.origin;
+  }
+
   /** The last snapshot saved for a workflow, or undefined when it has none or is gone. */
   workflowSnapshot(recordId: string): WorkflowSnapshot | undefined {
     return this.entries.find((entry) => entry.id === recordId)?.snapshot;
@@ -503,9 +515,15 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
-      const submitted = await this.submit(record);
-      if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
-      return submitted;
+      if (input.trustedChecks?.length) this.trustedChecks.set(record.id, [...input.trustedChecks]);
+      try {
+        const submitted = await this.submit(record);
+        if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
+        return submitted;
+      } finally {
+        // Once the engine holds the run, its record keeps the list.
+        this.trustedChecks.delete(record.id);
+      }
     });
   }
 
@@ -580,12 +598,17 @@ export class DesktopWorkflows {
         throw new WorkflowCheckoutBusyError();
       await this.target(record);
       const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
-      // The record lists the tasks as the run now holds them, each at the stage the run gave it.
+      // The record lists the tasks as the run now holds them, each where the run placed it.
       record.definition.tasks = [
         ...record.definition.tasks,
         ...tasks.map((task, index) => {
-          const stage = next.tasks.at(index - tasks.length)?.stage;
-          return { ...task, ...(stage === undefined ? {} : { stage }) };
+          const placed = next.tasks.at(index - tasks.length);
+          return {
+            ...task,
+            ...(placed?.stage === undefined ? {} : { stage: placed.stage }),
+            ...(placed?.id === undefined ? {} : { id: placed.id }),
+            ...(placed?.lane === undefined ? {} : { lane: placed.lane }),
+          };
         }),
       ];
       this.snapshot(record, next);
@@ -1019,7 +1042,10 @@ export class DesktopWorkflows {
           ...(roles.agents ? { agents: roles.agents } : {}),
           ...(roles.maxParallel === undefined ? {} : { maxParallel: roles.maxParallel }),
         },
-        record.origin ? { origin: record.origin } : {},
+        {
+          ...(record.origin ? { origin: record.origin } : {}),
+          trustedChecks: this.trustedChecks.get(record.id) ?? [],
+        },
       );
       this.snapshot(record, result);
       await this.save();

@@ -45,6 +45,40 @@ it.each(["bad-json", "authority", "incomplete", "oversized", "empty"])(
     expect(agents.sessions[0]?.stops).toEqual([1000]);
   },
 );
+it("asks once more when a reply is not JSON, and uses the second reply", async () => {
+  const replies = ['{"message": "Which file?', JSON.stringify({ message: "Which file?" })];
+  const agents = new FakeAgents((_, session) => {
+    session.update({ type: "message", text: replies.shift() ?? "" });
+    return "end_turn";
+  });
+  expect(await draftWorkflow(agents, spec, "{}", new AbortController().signal)).toEqual({
+    message: "Which file?",
+  });
+  expect(agents.sessions.map(({ stops }) => stops)).toEqual([[1000], [1000]]);
+});
+it("fails after a second reply that is not JSON either", async () => {
+  const agents = new FakeAgents((_, session) => {
+    session.update({ type: "message", text: '{"message": "Cut short' });
+    return "end_turn";
+  });
+  await expect(draftWorkflow(agents, spec, "{}", new AbortController().signal)).rejects.toThrow(
+    "invalid workflow draft",
+  );
+  expect(agents.sessions).toHaveLength(2);
+});
+it("does not ask again when a reply parses but breaks the reply schema", async () => {
+  const agents = new FakeAgents((_, session) => {
+    session.update({
+      type: "message",
+      text: JSON.stringify({ message: "Draft", autoApprove: true }),
+    });
+    return "end_turn";
+  });
+  await expect(draftWorkflow(agents, spec, "{}", new AbortController().signal)).rejects.toThrow(
+    "invalid workflow draft",
+  );
+  expect(agents.sessions).toHaveLength(1);
+});
 it.each(["cancel", "exit"])("settles hanging generation on %s", async (mode) => {
   const agents = new FakeAgents(() => "hang");
   const abort = new AbortController();

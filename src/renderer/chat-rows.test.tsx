@@ -270,6 +270,45 @@ describe("transcript", () => {
     expect(render({ onAnswer: undefined })).not.toContain("Allow once");
   });
 
+  it("shows agent notices and compactions in the one notice style, as plain text", () => {
+    const html = render({
+      target: undefined,
+      items: [
+        {
+          kind: "note",
+          id: "t1:m0",
+          index: 1,
+          block: {
+            key: "1",
+            type: "notice",
+            text: "<b>Budget</b>",
+            tone: "warning",
+            detail: "Context is 90% full",
+          },
+        },
+        {
+          kind: "note",
+          id: "t1:m1",
+          index: 2,
+          block: {
+            key: "2",
+            type: "compaction",
+            text: "Could not compact the conversation context",
+            tone: "error",
+            detail: "refused",
+          },
+        },
+      ],
+    });
+    expect(html).toContain('class="chat-notice" data-tone="warning" data-event-index="1"');
+    expect(html).toContain("Agent notice: </span>");
+    expect(html).toContain("&lt;b&gt;Budget&lt;/b&gt;");
+    expect(html).not.toContain("<b>Budget</b>");
+    expect(html).toContain("<pre>Context is 90% full</pre>");
+    expect(html).toContain('data-tone="error" data-event-index="2" role="alert"');
+    expect(html).toContain("Context compaction: </span>");
+  });
+
   it("lets a recorded prompt be replaced, as by review feedback", () => {
     const html = render({
       promptReplacement: (item) => (item.turn === 1 ? <p>Feedback on Task</p> : undefined),

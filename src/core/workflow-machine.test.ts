@@ -243,6 +243,31 @@ describe("workflow state machine", () => {
       expect(run.status).toBe("running");
     });
 
+    it("continues a turn that stopped at a limit until the attempt's continues are used", () => {
+      const run = workflow([task("one")], { autoContinues: 2 });
+      const slot = slotOf(run);
+      given(slot, { state: "active" });
+      expect(send(run, { type: "turn_limited", slot })).toBe("continue");
+      expect(send(run, { type: "turn_limited", slot })).toBe("continue");
+      expect(slot.autoContinues).toBe(2);
+      expect(send(run, { type: "turn_limited", slot })).toBe("spent");
+      expect(slot.autoContinues).toBe(2);
+
+      // A fresh attempt, and each decision of the coordinator, starts the count again.
+      send(run, { type: "attempt_ended", slot, reason: "It stopped.", questionId: "q" });
+      expect(slot.autoContinues).toBe(0);
+      send(run, { type: "turn_limited", slot });
+      send(run, { type: "decision_started", slot });
+      expect(slot.autoContinues).toBe(0);
+    });
+
+    it("continues no limited turn when the plan turns automatic continues off", () => {
+      const run = workflow([task("one")], { autoContinues: 0 });
+      const slot = slotOf(run);
+      given(slot, { state: "active" });
+      expect(send(run, { type: "turn_limited", slot })).toBe("spent");
+    });
+
     it("asks the person for more retries instead of failing, and waits", () => {
       const run = workflow([task("one")], { retries: 1 });
       const slot = slotOf(run);
@@ -258,7 +283,12 @@ describe("workflow state machine", () => {
       expect(slot.generation).toBe(1);
       expect(slot.retryQuestion).toBe("more");
       expect(slot.question?.text).toBe(
-        "one used up its fresh-session retries. It crashed. The coordinator proposes: Split the task. Answer to allow 1 more retry, or stop the workflow.",
+        [
+          "one did not finish after 2 tries.",
+          "Why: It crashed.",
+          "Coordinator: Split the task.",
+          "Answer to give it 1 more try, or stop the workflow.",
+        ].join("\n"),
       );
       expect(run.status).toBe("needs_input");
       expect(taskState(run, run.status, 0)).toBe("needs_input");

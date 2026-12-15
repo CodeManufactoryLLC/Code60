@@ -151,6 +151,8 @@ export function factoryBuilds(
           retries: ATTEMPTS,
           autoApprove: input.autoApprove,
           workflowTimeoutMinutes: input.maxMinutes,
+          // Only the command the person saved is run by the engine; the plan's checks never are.
+          ...(input.checkCommand ? { trustedChecks: [input.checkCommand] } : {}),
           origin: {
             kind: "factory",
             taskId: input.taskId,

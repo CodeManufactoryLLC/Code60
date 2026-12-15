@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { DetailPayload, DetailRequest } from "../bridge/index.js";
-import { DetailSubscriptions } from "./detail-subscriptions.js";
+import type { DetailPayload, DetailRequest, OrchestrationChat } from "../bridge/index.js";
+import { GATEWAY_LIMITS } from "../bridge/index.js";
+import {
+  DETAIL_READ_EVENT_BYTES,
+  DetailSubscriptions,
+  newestEvents,
+} from "./detail-subscriptions.js";
 
 const request = (): DetailRequest => ({
   subscriptionId: randomUUID(),
@@ -239,5 +244,51 @@ describe("detail subscription ownership", () => {
       emit() {},
     });
     expect(() => details.read(address, 3)).toThrow("closed during read");
+  });
+
+  describe("a full read past the gateway's response cap (#615)", () => {
+    // One mebibyte per event; twenty of them are more than the 16 MiB a response may carry.
+    const text = "x".repeat(1024 * 1024);
+    const large = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        revision: index + 1,
+        event: { type: "message" as const, runId: "run", at: "", text: `${index}:${text}` },
+      }));
+    const read = (body: DetailPayload) => {
+      const details = new DetailSubscriptions();
+      const subscription = request();
+      details.subscribe(subscription, 1, { valid() {}, read: () => body, emit() {} });
+      return details.read(subscription, 2);
+    };
+    const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+    it("sends a target's newest events within the cap instead of failing", () => {
+      const events = large(20);
+      expect(bytes(events)).toBeGreaterThan(GATEWAY_LIMITS.responseBytes);
+      const frame = read({ kind: "target", targetId: randomUUID(), cwd: "A", runs: [], events });
+      expect(bytes(frame)).toBeLessThan(GATEWAY_LIMITS.responseBytes);
+      if (frame.closed || frame.payload.kind !== "target") throw new Error("Not a target frame");
+      const kept = frame.payload.events.map((entry) => entry.revision);
+      expect(kept.length).toBeGreaterThan(0);
+      expect(kept).toEqual(events.slice(-kept.length).map((entry) => entry.revision));
+    });
+
+    it("cuts a long conversation from its oldest events", () => {
+      const events = large(20);
+      const chat = { kind: "project", events } as unknown as OrchestrationChat;
+      const frame = read({ kind: "conversation", chat });
+      expect(bytes(frame)).toBeLessThan(GATEWAY_LIMITS.responseBytes);
+      if (frame.closed || frame.payload.kind !== "conversation") throw new Error("Not a chat");
+      expect(frame.payload.chat.events.at(-1)).toBe(events.at(-1));
+      expect(frame.payload.chat.events.length).toBeLessThan(events.length);
+    });
+
+    it("keeps every event, as sent, when they fit", () => {
+      const events = large(2);
+      expect(newestEvents(events)).toEqual(events);
+      expect(newestEvents(events, bytes(events.at(-1)) + 1)).toEqual(events.slice(-1));
+      expect(newestEvents(events, 10)).toEqual([]);
+      expect(DETAIL_READ_EVENT_BYTES).toBeLessThan(GATEWAY_LIMITS.responseBytes);
+    });
   });
 });

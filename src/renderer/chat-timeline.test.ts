@@ -153,6 +153,48 @@ describe("chat timeline order", () => {
     expect(stepsContaining(items, 2)).toBeUndefined();
   });
 
+  it("reads agent notices and compactions in place, apart from the reply", () => {
+    const events = [
+      prompt(1, "Fill the context"),
+      message("Done."),
+      event({ type: "notice", severity: "warning", title: "Budget", description: "90% full" }),
+      event({ type: "compaction", compactionId: "c1", status: "in_progress" }),
+      message(" More."),
+      event({ type: "compaction", compactionId: "c1", status: "completed", summary: "Short." }),
+      event({ type: "compaction", compactionId: "c2", status: "failed", error: "refused" }),
+      end(1),
+    ];
+    const { items } = chatTimeline({ events, status: "idle" });
+    expect(shape(items)).toEqual([
+      "prompt:t1:p",
+      "steps:t1:s",
+      "reply:t1:m0",
+      "note:t1:m1",
+      "note:t1:m2",
+      "reply:t1:m3",
+      "note:t1:m4",
+    ]);
+    const notes = items.flatMap((item) => (item.kind === "note" ? [item.block] : []));
+    expect(notes.map(({ type, text, tone, detail }) => ({ type, text, tone, detail }))).toEqual([
+      { type: "notice", text: "Budget", tone: "warning", detail: "90% full" },
+      // The later state of a compaction replaces its row where it first appeared.
+      {
+        type: "compaction",
+        text: "Compacted the conversation context",
+        tone: "info",
+        detail: "Short.",
+      },
+      {
+        type: "compaction",
+        text: "Could not compact the conversation context",
+        tone: "error",
+        detail: "refused",
+      },
+    ]);
+    const replies = items.flatMap((item) => (item.kind === "reply" ? [item.block.text] : []));
+    expect(replies.join("")).not.toContain("Budget");
+  });
+
   it("gives a reused turn number its own identity", () => {
     const events = [prompt(1, "Before handoff"), end(1), prompt(1, "After handoff")];
     expect(shape(chatTimeline({ events, status: "idle" }).items)).toEqual([

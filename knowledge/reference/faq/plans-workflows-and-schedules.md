@@ -96,6 +96,8 @@ Not by default. **Scheduled Jobs** never retry occurrences that fail, time out, 
 
 The **Retry failed work** switch on the **Debugger** page lets **Relay** run a failed job again, once for each failure. The switch starts off because each retry uses the provider behind **Relay**. A job that could not start never gets a retry.
 
+The same switch lets **Relay** put a spec from **Needs attention** back in the **Factory** queue, once for each stop. It uses the revision you approved. It is refused when the spec changed after your approval or used up its builds.
+
 Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout. Code60 records every outcome in **Execution history** so a user can review results and click **Run** manually when ready.
 
 A job that fails also opens a **Debugger** case.

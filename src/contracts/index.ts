@@ -77,6 +77,7 @@ export const promptTemplatesSchema = z.strictObject({
   "worker.updates.project": promptTemplateSchema("worker.updates.project").optional(),
   "plan.accepted.project": promptTemplateSchema("plan.accepted.project").optional(),
   "task.continue": promptTemplateSchema("task.continue").optional(),
+  "task.continue-after-limit": promptTemplateSchema("task.continue-after-limit").optional(),
   "review.conflict-revision.project": promptTemplateSchema(
     "review.conflict-revision.project",
   ).optional(),

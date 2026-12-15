@@ -1,77 +1,125 @@
-import { hostPlatform } from "./host.js";
-import { spawnOwnedProcess } from "./process.js";
+import { once } from "node:events";
+import { performance } from "node:perf_hooks";
+import { DiagnosticTail, diagnosticMessage } from "./diagnostics.js";
+import { type HostPlatform, hostPlatform } from "./host.js";
+import { type OwnedProcess, spawnOwnedProcess } from "./process.js";
 
-export interface ShellCommandResult {
-  /** The command's exit code; null when it was stopped or a signal ended it. */
-  exitCode: number | null;
-  /** The end of what it printed: standard output and standard error, as they arrived. */
-  output: string;
-  /** True when it ran past its time limit and was stopped. */
-  timedOut: boolean;
-  durationMs: number;
-}
+/** Most bytes kept from the end of each of stdout and stderr of one command line. */
+export const SHELL_OUTPUT_BYTES = 4 * 1024;
+/** How long output may still arrive after the shell itself exited, before the rest is stopped. */
+const DRAIN_MS = 2_000;
+/** Grace a stopped command gets before its process tree is forced to end. */
+const STOP_GRACE_MS = 1_000;
 
 export interface ShellCommandOptions {
   cwd: string;
-  /** The command and everything it started are stopped once it has run this long. */
+  /** The time limit: a command still running after this long is stopped and counts as failed. */
   timeoutMs: number;
-  /** Stops the command and everything it started when it aborts. */
+  /** Stops the command, for example when its workflow pauses or Code60 stops. */
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
-  /** Characters of output kept, counted from the end; 16 384 when absent. */
-  outputLimit?: number;
+  /** Tests replace the host and the process start. */
+  host?: Pick<HostPlatform, "shellCommand">;
+  spawn?: typeof spawnOwnedProcess;
 }
 
-/** How long a stopped command may take to end before its process tree is killed. */
-const STOP_GRACE_MS = 2_000;
+export interface ShellCommandResult {
+  /** The shell's exit code; null when it did not start, was stopped or ended by a signal. */
+  exitCode: number | null;
+  /** Milliseconds from the start to the end of the command. */
+  durationMs: number;
+  /** It ran past its time limit and was stopped. */
+  timedOut: boolean;
+  /** `signal` stopped it before it ended. */
+  cancelled: boolean;
+  /**
+   * The end of what it wrote, stdout then stderr, or why it could not start. Credentials are
+   * redacted on a best-effort basis; the text is still the command's own and must be handled as
+   * untrusted data.
+   */
+  output: string;
+}
 
 /**
- * Runs one command line through the host's script shell, as a process tree this process owns.
- * The command gets no input. It ends by itself, at its time limit or when `signal` aborts, and
- * in each case the whole tree is gone before the result is returned. Rejects only when the
- * shell could not be started or its tree could not be stopped.
+ * Runs one saved command line (such as a project's check command) through the host's script shell
+ * in `cwd`, as an owned process tree with its input closed, and stops the whole tree when it runs
+ * past `timeoutMs` or `signal` aborts. It never throws: a command that cannot start is reported
+ * with a null exit code and the reason as its output.
  */
 export async function runShellCommand(
-  commandLine: string,
+  line: string,
   options: ShellCommandOptions,
 ): Promise<ShellCommandResult> {
-  const host = hostPlatform();
-  const limit = options.outputLimit ?? 16_384;
   const started = performance.now();
-  const child = await spawnOwnedProcess(
-    [host.scriptShell, ...host.scriptShellArgs(commandLine)],
-    options.cwd,
-    options.env ?? process.env,
-  );
-  child.stdin.end();
-  let output = "";
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding("utf8");
-    stream.on("data", (text: string) => {
-      output = (output + text).slice(-limit);
-    });
-  }
-  let timedOut = false;
-  // A failed stop is reported by the stop below, which every path reaches.
-  const stop = () => void child.stop(STOP_GRACE_MS).catch(() => {});
-  const timer = setTimeout(() => {
-    timedOut = true;
-    stop();
-  }, options.timeoutMs);
-  options.signal?.addEventListener("abort", stop, { once: true });
-  if (options.signal?.aborted) stop();
+  const elapsed = () => Math.max(0, Math.round(performance.now() - started));
+  const ended = (fields: Partial<ShellCommandResult>): ShellCommandResult => ({
+    exitCode: null,
+    durationMs: elapsed(),
+    timedOut: false,
+    cancelled: false,
+    output: "",
+    ...fields,
+  });
+  if (options.signal?.aborted) return ended({ cancelled: true });
+  let child: OwnedProcess;
   try {
-    const exit = await child.exited;
-    return {
-      exitCode: timedOut ? null : exit.code,
-      output,
-      timedOut,
-      durationMs: Math.round(performance.now() - started),
-    };
+    const command = (options.host ?? hostPlatform()).shellCommand(line);
+    child = await (options.spawn ?? spawnOwnedProcess)(
+      command,
+      options.cwd,
+      options.env ?? process.env,
+    );
+  } catch (error) {
+    return ended({ output: `The command could not start: ${diagnosticMessage(error)}` });
+  }
+  child.stdin.end();
+  const stdout = new DiagnosticTail(SHELL_OUTPUT_BYTES);
+  const stderr = new DiagnosticTail(SHELL_OUTPUT_BYTES);
+  child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+  child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+  // Listened for from the start, so an end that comes before the exit is not missed.
+  const streamsEnded = Promise.all(
+    [child.stdout, child.stderr].map((stream) =>
+      stream.readableEnded ? undefined : once(stream, "end").catch(() => {}),
+    ),
+  ).then(() => true);
+  const output = () =>
+    [stdout.toString(), stderr.toString()]
+      .map((text) => text.trimEnd())
+      .filter(Boolean)
+      .join("\n");
+
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const after = <T>(ms: number, value: T) =>
+    new Promise<T>((resolve) => {
+      timers.push(setTimeout(() => resolve(value), Math.max(0, ms)));
+    });
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<"cancelled">((resolve) => {
+    onAbort = () => resolve("cancelled");
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const outcome = await Promise.race([
+      child.exited,
+      after(options.timeoutMs, "timeout" as const),
+      aborted,
+    ]);
+    if (outcome === "timeout" || outcome === "cancelled") {
+      await child.stop(STOP_GRACE_MS).catch(() => {});
+      return ended({
+        timedOut: outcome === "timeout",
+        cancelled: outcome === "cancelled",
+        output: output(),
+      });
+    }
+    // Something the shell started may still hold its output open; it is given a moment, then
+    // stopped with the rest of the tree.
+    const drained = await Promise.race([streamsEnded, after(DRAIN_MS, false)]);
+    if (!drained) await child.stop(0).catch(() => {});
+    return ended({ exitCode: outcome.code, output: output() });
   } finally {
-    clearTimeout(timer);
-    options.signal?.removeEventListener("abort", stop);
-    // Ends whatever the command left running, and waits until its tree is gone.
-    await child.stop(STOP_GRACE_MS);
+    for (const timer of timers) clearTimeout(timer);
+    if (onAbort) options.signal?.removeEventListener("abort", onAbort);
   }
 }
