@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FACTORY_METHODS, PROJECT_TASK_MOVES } from "../src/bridge/index.js";
 import {
+  DEBUG_REPAIRS,
   FACTORY_BRANCH_PREFIX,
   FACTORY_DEFAULT_SETTINGS,
   FACTORY_LIMITS,
@@ -17,6 +18,7 @@ import {
   MCP_SPEC_TOOL_DEFINITIONS,
   parseFactoryReview,
   parseGithubWriteRequest,
+  parseIncidentArgs,
   SAFETY_CRITICAL_PROMPT_IDS,
   TOOL_CAPABILITIES,
 } from "../src/contracts/index.js";
@@ -63,6 +65,24 @@ describe("Project Factory rules", () => {
       "resume",
       "pullNow",
     ]);
+  });
+
+  it("lets an agent put back only a stopped spec, through one Debugger repair (SEC-2.3.2)", () => {
+    // Repairs that start work again, rather than run a Maintenance action: each waits for Relay
+    // or a person and for the Retry failed work switch, and only one reaches the Factory.
+    const starts = Object.entries(DEBUG_REPAIRS).filter(([, repair]) => !repair.actionId);
+    expect(starts).toEqual([
+      ["rerun-job", { label: "Run the job again", domain: "retries", rung: "relay" }],
+      ["requeue-spec", { label: "Queue the spec again", domain: "retries", rung: "relay" }],
+    ]);
+    // Relay names the case and nothing else: no spec, revision or column.
+    const id = "01900000-0000-4000-8000-000000000001";
+    expect(parseIncidentArgs("code60_incident_repair", { id })).toEqual({ id });
+    for (const extra of [{ specId: id }, { revision: 2 }, { status: "factory-queued" }])
+      expect(() => parseIncidentArgs("code60_incident_repair", { id, ...extra })).toThrow();
+    const rule = security.split("\n").find((line) => line.startsWith("- `SEC-2.3.2` "));
+    expect(rule).toContain("Approving a spec step stays a person's alone");
+    expect(rule).toContain("Retry failed work");
   });
 
   it("defaults to denying what a build asks for, within fixed limits (SEC-2.3.3, SEC-2.3.4)", () => {

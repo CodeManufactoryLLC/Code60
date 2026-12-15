@@ -427,6 +427,13 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent automatically when the user explicitly continues a stopped or paused project task.",
     "Project chats",
   ),
+  editableEntry(
+    "task.continue-after-limit",
+    "task",
+    "Continue after a limit",
+    "Sent automatically to the same session when a headless run's or workflow worker's turn stops at the output token limit or the turn request limit.",
+    "Headless runs & workflows",
+  ),
 
   readOnlyEntry(
     "task.timer-wake",

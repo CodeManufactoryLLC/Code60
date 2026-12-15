@@ -12,8 +12,16 @@ import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
+import type { Block } from "./transcript.js";
 
 type PromptItem = Extract<TimelineItem, { kind: "prompt" }>;
+
+/** Names an inline notice for assistive technology. */
+function noteLabel(block: Block): string {
+  if (block.type === "notice") return "Agent notice";
+  if (block.type === "compaction") return "Context compaction";
+  return block.kind === "handoff" ? "Switched provider" : "Session";
+}
 /** Rows that are the conversation itself, as opposed to its current state. */
 const conversation = new Set<TimelineItem["kind"]>([
   "prompt",
@@ -241,8 +249,8 @@ export function ChatTranscript({
           />
         ) : (
           <ChatNotice
-            tone="info"
-            label={item.block.kind === "handoff" ? "Switched provider" : "Session"}
+            tone={item.block.tone ?? "info"}
+            label={noteLabel(item.block)}
             text={item.block.text}
             detail={item.block.detail}
             eventIndex={item.index}

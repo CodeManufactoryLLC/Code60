@@ -57,6 +57,15 @@ export function workflowPermissionActions(
 }
 
 /**
+ * A question's text as the lines it shows: one per line of the text, the first led by the name of
+ * the task that asked it unless the text already starts with that name.
+ */
+export function workflowQuestionLines(decision: { task: string; text: string }): string[] {
+  const { task, text } = decision;
+  return (task && !text.startsWith(task) ? `${task}: ${text}` : text).split("\n");
+}
+
+/**
  * Every question that waits for an answer, each with the name of the task that asked it when
  * more than one task could have. A workflow saved before questions were listed has one.
  */

@@ -216,6 +216,18 @@ describe("the Windows adapter", () => {
     expect(win32Host("arm64", {}).target).toBe("win32-arm64");
   });
 
+  it("hands cmd.exe a saved command line it can read intact, and refuses the rest", () => {
+    expect(host.shellCommand("npm test & echo %PATH%")).toEqual([
+      "D:\\WinNT\\System32\\cmd.exe",
+      "/d",
+      "/s",
+      "/c",
+      "npm test & echo %PATH%",
+    ]);
+    for (const line of ['npm test -- "a b"', "npm test\r\nformat c:", "dir C:\\work\\"])
+      expect(() => host.shellCommand(line), line).toThrow("On Windows a command line");
+  });
+
   it("compares paths without regard to case or separator", () => {
     expect(host.pathKey("C:/Work/Repo")).toBe(host.pathKey("c:\\work\\repo"));
     expect(host.pathKey("C:\\Work\\Other")).not.toBe(host.pathKey("C:\\Work\\Repo"));

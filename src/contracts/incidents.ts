@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   DEBUG_LIMITS,
+  type DebugDeepLink,
   type DebugEventCode,
   type DebugOwner,
   type DebugRepairId,
@@ -186,5 +187,5 @@ export interface IncidentEvent {
   summary: string;
   observedAt: string;
   howToFix?: string;
-  link?: { kind: "page" | "settings" | "relay"; id: string; label: string };
+  link?: DebugDeepLink;
 }

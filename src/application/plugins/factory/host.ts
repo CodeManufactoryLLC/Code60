@@ -115,7 +115,7 @@ const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
  * page reaches `setEnabled`, `saveSettings` and `queue`; no agent tool leads here (SEC-2.3.1,
- * SEC-2.3.2).
+ * SEC-2.3.2). `requeue` is reached only by the Debugger's catalog repair for a spec's case.
  */
 export class HostFactory {
   private ticking = false;
@@ -1137,6 +1137,7 @@ export class HostFactory {
           tasks,
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
+          ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
         });
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
@@ -1271,34 +1272,71 @@ export class HostFactory {
       const spec = this.specOf(project, task.specId);
       if (!spec || !approved(spec))
         throw new Error("Approve every step of the spec before you queue it.");
-      const at = this.ports.now();
-      const factory = this.factory();
-      const linked = factory.itemOfTask(project, task.id);
-      factory.saveItem(
-        project,
-        {
-          taskId: task.id,
-          specId: spec.id,
-          approvedRevision: spec.revision,
-          // Builds of this revision still count toward the limit (SEC-2.3.4).
-          ...(linked?.builtRevision === spec.revision
-            ? { builtRevision: linked.builtRevision, attempts: linked.attempts }
-            : {}),
-          // What was sent for the task stays on record (SEC-2.3.8).
-          ...(linked?.sent ? { sent: linked.sent } : {}),
-        },
-        at,
-      );
-      const tasks = this.tasks();
-      tasks.placeProjectTask(
-        project,
-        { id: task.id, revision: task.revision, status: QUEUE_STATUS, index: PROJECT_TASK_LIMIT },
-        at,
-      );
-      this.notices.tasks();
-      this.ports.changed();
-      return { tasks: tasks.projectTasks(project) };
+      this.enqueue(project, task, spec);
+      return { tasks: this.tasks().projectTasks(project) };
     });
+  }
+
+  /**
+   * The Debugger's one Factory repair, which Relay or a person starts for a spec's case: queue a
+   * spec in Needs attention again, as Back to Ready and Add to Factory queue do, at the revision a
+   * person approved and with no new approval (SEC-2.3.2). The spec comes only from the case, and
+   * the build counts toward its limit (SEC-2.3.4). Resolves with the reason when the spec may not
+   * be queued again, and changes nothing then.
+   */
+  requeue(specId: string, epoch: number | undefined): Promise<string | undefined> {
+    return this.ports.write(epoch, async () => {
+      const known = new Set(this.ports.knownProjects().map(({ path }) => path));
+      const stopped = this.tasks()
+        .tasksWithStatus("factory-attention")
+        .find(({ project, task }) => task.specId === specId && known.has(project));
+      if (!stopped) return "This spec is no longer in Needs attention.";
+      const { project, task } = stopped;
+      const item = this.factory().itemOfTask(project, task.id);
+      const spec = this.specOf(project, specId);
+      if (
+        !item?.approvedRevision ||
+        !spec ||
+        !approved(spec) ||
+        spec.revision !== item.approvedRevision
+      )
+        return "The spec changed after it was approved, so a person approves it and queues it again.";
+      const attempts = item.builtRevision === spec.revision ? (item.attempts ?? 0) : 0;
+      const limit = this.factory().state(project).settings.maxAttempts;
+      if (attempts >= limit)
+        return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
+      this.enqueue(project, task, spec);
+      return undefined;
+    });
+  }
+
+  /** Puts a task last in Queued at its spec's current revision. Runs inside the caller's write. */
+  private enqueue(project: string, task: ProjectTask, spec: Spec): void {
+    const at = this.ports.now();
+    const factory = this.factory();
+    const linked = factory.itemOfTask(project, task.id);
+    factory.saveItem(
+      project,
+      {
+        taskId: task.id,
+        specId: spec.id,
+        approvedRevision: spec.revision,
+        // Builds of this revision still count toward the limit (SEC-2.3.4).
+        ...(linked?.builtRevision === spec.revision
+          ? { builtRevision: linked.builtRevision, attempts: linked.attempts }
+          : {}),
+        // What was sent for the task stays on record (SEC-2.3.8).
+        ...(linked?.sent ? { sent: linked.sent } : {}),
+      },
+      at,
+    );
+    this.tasks().placeProjectTask(
+      project,
+      { id: task.id, revision: task.revision, status: QUEUE_STATUS, index: PROJECT_TASK_LIMIT },
+      at,
+    );
+    this.notices.tasks();
+    this.ports.changed();
   }
 
   /**

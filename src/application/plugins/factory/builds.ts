@@ -33,6 +33,11 @@ export interface FactoryBuildStart {
   autoApprove: boolean;
   /** Minutes of running time before the workflow pauses and asks for more (SEC-2.3.4). */
   maxMinutes: number;
+  /**
+   * The check command a person saved in the Factory's settings, which the workflow engine runs
+   * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
+   */
+  checkCommand?: string;
 }
 
 /** A repair: more tasks for the run that built the task. */

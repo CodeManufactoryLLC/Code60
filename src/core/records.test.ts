@@ -326,6 +326,35 @@ describe("shared record-store coordination", () => {
     await expect(store.eventsAfter("missing", 0)).rejects.toThrow("Could not read the history");
   });
 
+  it("loads a run saved before limit stops existed, unchanged (REQ-4.3)", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    // A finished headless run as an older build wrote it: no autoContinues on the record, a
+    // max_tokens turn saved as failed, and an early turnEnd without any outcome.
+    const saved = { ...record(), status: "failed", turns: 2, reason: "turn 2 ended: max_tokens" };
+    await fs.writeFile(join(root, "r1", "run.json"), JSON.stringify(saved));
+    const line = (value: object) => `${JSON.stringify({ runId: "r1", at: "t", ...value })}\n`;
+    await fs.appendFile(
+      join(root, "r1", "events.jsonl"),
+      [
+        line({ seq: 1, type: "prompt", turn: 1, text: "do it" }),
+        line({ seq: 2, type: "turnEnd", turn: 1, stopReason: "end_turn" }),
+        line({ seq: 3, type: "prompt", turn: 2, text: "more" }),
+        line({ seq: 4, type: "turnEnd", turn: 2, stopReason: "max_tokens", outcome: "failed" }),
+      ].join(""),
+    );
+
+    const loaded = await store.read("r1");
+    expect(loaded).toMatchObject({ status: "failed", reason: "turn 2 ended: max_tokens" });
+    expect(loaded).not.toHaveProperty("autoContinues");
+    const turnEnds = (await store.readEvents("r1")).filter((event) => event.type === "turnEnd");
+    expect(turnEnds).toEqual([
+      expect.not.objectContaining({ outcome: expect.anything() }),
+      expect.objectContaining({ stopReason: "max_tokens", outcome: "failed" }),
+    ]);
+    expect(await store.list(true)).toEqual([loaded]);
+  });
+
   it("coalesces queued event appends without moving them across run.json saves", async () => {
     const fs = memoryFs();
     const store = createRecordStore(fs, root);
