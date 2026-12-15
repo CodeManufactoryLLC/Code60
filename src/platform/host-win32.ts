@@ -248,6 +248,8 @@ export function win32Host(
     terminalShells: [powershell, cmd],
     terminalShellArgs: (name) => (/^(?:powershell|pwsh)(?:\.exe)?$/i.test(name) ? ["-NoLogo"] : []),
     scriptShell: cmd,
+    // No AutoRun commands (/d); /s keeps the command line as it is between its outer quotes.
+    scriptShellArgs: (commandLine) => ["/d", "/s", "/c", commandLine],
     // doskey with an argument defines a console macro and exits successfully without output.
     noopExecutable: win32.join(system32, "doskey.exe"),
     searchPathProbe: (marker) => `echo ${marker}_BEGIN& echo %PATH%& echo ${marker}_END`,

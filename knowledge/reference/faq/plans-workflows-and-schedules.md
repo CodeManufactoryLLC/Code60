@@ -5,9 +5,11 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-14
+updated: 2026-12-15
 code_refs:
   - src/core/workflow-engine.ts
+  - src/core/workflow-machine.ts
+  - src/core/workflow-state.ts
   - src/application/workflow-chat-tools.ts
   - src/application/plans.ts
   - src/automation/scheduler.ts

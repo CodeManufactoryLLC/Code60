@@ -267,6 +267,8 @@ export class DesktopWorkflows {
         {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
+          // With it the engine tests a verifier's accept itself, in plans that approve unasked.
+          ...(this.deps.runCheck ? { runCheck: this.deps.runCheck } : {}),
           git: this.deps.git,
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),

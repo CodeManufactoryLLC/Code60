@@ -276,6 +276,18 @@ export function renderWorkflowBarrierRepair(reason: string): string {
   return `Your task was accepted and merged, but the check of the whole stage failed afterwards. Repair it in your worktree, which holds the merged work, then resubmit. The failure: ${reason}`;
 }
 
+/**
+ * Feedback to a worker whose work its verifier accepted, when a check command of the task
+ * failed as Code60 ran it. `outcome` says how it ended, and `output` is the end of what it printed.
+ */
+export function renderWorkflowCheckFailure(
+  command: string,
+  outcome: string,
+  output: string,
+): string {
+  return `The verifier accepted your work, but Code60 then ran the check \`${command}\` itself and it ${outcome}. Find the cause, fix it, run the check yourself until it passes, then submit again. The end of its output:\n${output.slice(-4_000).trim() || "(the check printed nothing)"}`;
+}
+
 /** One workflow turn as sent to the agent: role instructions, the question suffix, then the data. */
 export function renderWorkflowTurn(
   role: "worker" | "verifier" | "coordinator",

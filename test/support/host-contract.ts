@@ -142,6 +142,14 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(Array.isArray(host.terminalShellArgs("sh"))).toBe(true);
     });
 
+    it("hands the script shell a command line as one argument", () => {
+      const { host } = use();
+      const line = "npm test && echo 'a b' \"c\"";
+      const args = host.scriptShellArgs(line);
+      expect(args.filter((argument) => argument === line)).toHaveLength(1);
+      expect(args.at(-1)).toBe(line);
+    });
+
     it("opens a URL as one argument, never through a shell string", () => {
       const { host } = use();
       const url = "http://127.0.0.1:6060/?a=1&b=$(id);c";

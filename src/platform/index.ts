@@ -136,6 +136,11 @@ export { type OwnedProcess, spawnOwnedProcess } from "./process.js";
 export { runtimeProcessExists } from "./process-identity.js";
 export { type OwnedPty, type SpawnPtyOptions, spawnOwnedPty } from "./pty.js";
 export {
+  runShellCommand,
+  type ShellCommandOptions,
+  type ShellCommandResult,
+} from "./shell-command.js";
+export {
   appendPrivateFile,
   atomicReplace,
   createPrivateDirectory,

@@ -25,9 +25,12 @@ import {
 import { renderGlobalRules } from "../contracts/index.js";
 import { createGit } from "../git/index.js";
 import { checkoutLocks } from "./kernel/index.js";
+import { createRecordStore, privateRecordFs, type RecordStore } from "./records.js";
 import { RUN_RECORD_FORMAT } from "./version.js";
 import {
   parseWorkflowAgentJson,
+  type WorkflowCheckResult,
+  type WorkflowCheckRunner,
   WorkflowEngine,
   WorkflowProviderError,
 } from "./workflow-engine.js";
@@ -2355,8 +2358,12 @@ describe("WorkflowEngine", () => {
           release = resolve;
         });
         let hold = true;
+        let secondStarted = false;
         const { agents } = createStubAgents(async ({ prompt, emit }) => {
-          if (hold && prompt.includes("Second")) await held;
+          if (hold && prompt.includes("Second")) {
+            secondStarted = true;
+            await held;
+          }
           reply(emit, prompt);
         });
         const twoTasks = plan("single-cursor", {
@@ -2368,6 +2375,8 @@ describe("WorkflowEngine", () => {
         engine = new WorkflowEngine(stateDir, agents, resolveProvider);
         const run = await engine.start(twoTasks);
         await until(() => expect(engine?.status(run.runId).activeTaskIndex).toBe(1));
+        // Paused between two tasks, the second would still be pending: wait until it is worked on.
+        await until(() => expect(secondStarted).toBe(true));
         await engine.pause(run.runId);
         await engine.close();
         hold = false;
@@ -3034,6 +3043,401 @@ describe("WorkflowEngine", () => {
 
       engine = new WorkflowEngine(stateDir, agents, resolveProvider);
       expect((await engine.start(plan)).runId).toBe(run.runId);
+    });
+  });
+
+  describe("when something goes wrong underneath it", () => {
+    const say = (emit: TurnContext["emit"], value: object | string) =>
+      emit({ type: "message", text: typeof value === "string" ? value : JSON.stringify(value) });
+    const isWorker = (prompt: string) => prompt.includes("Implement the assigned task");
+    const reply = (emit: TurnContext["emit"], prompt: string) =>
+      say(
+        emit,
+        isWorker(prompt)
+          ? { kind: "result", summary: "ok" }
+          : { kind: "verdict", decision: "accept", reason: "good" },
+      );
+    const plan = (key: string, extra: object = {}) => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      idempotencyKey: key,
+      tasks: [{ name: "Task", instructions: "I", verify: "V" }],
+      ...extra,
+    });
+    const readRecord = (id: string) =>
+      JSON.parse(readFileSync(join(stateDir, "runs", id, "run.json"), "utf8"));
+    const kindsOf = async (id: string) =>
+      ((await engine?.events(id, 0)) ?? []).map((event) => event.kind);
+
+    /** The real store, with the writes of a workflow's own record failing while `refuse` says so. */
+    const flakyStore = (refuse: () => boolean) => {
+      const real = createRecordStore(privateRecordFs(), join(stateDir, "runs"));
+      const store: RecordStore = {
+        ...real,
+        save: (record) =>
+          "workflow" in record && refuse()
+            ? Promise.reject(new Error("disk is full"))
+            : real.save(record),
+      };
+      return store;
+    };
+
+    it("writes a workflow's record again when a write fails, and says nothing", async () => {
+      let failures = 2;
+      const warnings: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        store: flakyStore(() => failures-- > 0),
+        warn: (message) => warnings.push(message),
+      });
+      const run = await engine.start(plan("save-retry"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+      expect(failures).toBeLessThan(0);
+      expect(warnings).toEqual([]);
+      expect(readRecord(run.runId).status).toBe("finished");
+    });
+
+    it("warns when a record cannot be written, goes on, and writes it when it closes", async () => {
+      let broken = false;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const warnings: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (isWorker(prompt)) await held;
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        store: flakyStore(() => broken),
+        warn: (message) => warnings.push(message),
+      });
+      const run = await engine.start(plan("save-lost"));
+      await until(() => expect(readRecord(run.runId).status).toBe("running"));
+      broken = true;
+      release();
+      // The workflow does not stop for a record it could not write.
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() =>
+        expect(warnings).toContain(`could not save workflow ${run.runId}: disk is full`),
+      );
+      expect(readRecord(run.runId).status).toBe("running");
+
+      broken = false;
+      await engine.close();
+      expect(readRecord(run.runId).status).toBe("finished");
+    });
+
+    it("does not spend a repair on a worker reply in the wrong form", async () => {
+      let workerTurns = 0;
+      let verdicts = 0;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (isWorker(prompt)) {
+          workerTurns++;
+          return void say(
+            emit,
+            workerTurns === 1 ? "I am done." : { kind: "result", summary: "ok" },
+          );
+        }
+        verdicts++;
+        say(emit, {
+          kind: "verdict",
+          decision: verdicts === 1 ? "reject" : "accept",
+          reason: verdicts === 1 ? "Not yet." : "good",
+        });
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      // One repair: the reply that was not JSON must leave it for the verifier's rejection.
+      const run = await engine.start(plan("format-error", { repairs: 1, retries: 0 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(workerTurns).toBe(3);
+      expect(engine.status(run.runId).attempts).toEqual(["Not yet."]);
+      const kinds = await kindsOf(run.runId);
+      expect(kinds.filter((kind) => kind === "invalid_reply")).toHaveLength(1);
+      expect(kinds).not.toContain("needs_input");
+    });
+
+    it("says that the worker returned no valid result when it never does", async () => {
+      let workerTurns = 0;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (isWorker(prompt)) workerTurns++;
+        say(emit, "Still thinking.");
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(
+        plan("format-spent", { repairs: 1, retries: 0, askAtLimits: true }),
+      );
+      await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
+      expect(workerTurns).toBe(2);
+      expect(engine.status(run.runId).decision?.text).toContain(
+        "The worker did not return a valid result.",
+      );
+      expect(engine.status(run.runId).attempts).toEqual([
+        "The worker did not return a valid result.",
+      ]);
+    });
+
+    it("reports a fault of its own as an internal error, never as the agent's", async () => {
+      let faults = 1;
+      const warnings: string[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        globalRules: () => {
+          if (faults-- > 0) throw new TypeError("rules.map is not a function");
+          return "";
+        },
+        warn: (message) => warnings.push(message),
+      });
+      const run = await engine.start(plan("defect", { retries: 1 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(engine.status(run.runId).attempts).toEqual([
+        "Code60 internal error: rules.map is not a function",
+      ]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(`workflow ${run.runId} hit an internal error: TypeError`);
+      // The warning says where it happened.
+      expect(warnings[0]).toMatch(/\n\s+at /);
+    });
+
+    it("keeps the count of questions an agent decided itself across a restart", async () => {
+      let asked = false;
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (!isWorker(prompt)) return void reply(emit, prompt);
+        if (!prompt.includes("No person is available"))
+          return void say(emit, { kind: "question", question: "Which file?" });
+        asked = true;
+        await new Promise<never>(() => {});
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("unattended-count", { unattended: true }));
+      await until(() => expect(asked).toBe(true));
+      await engine.close();
+      expect(readRecord(run.runId).workflow.slots[0].unattendedQuestions).toBe(1);
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      expect(engine.status(run.runId).status).not.toBe("failed");
+    });
+
+    it("stays cancelled when it is cancelled while an accepted task is being merged", async () => {
+      const git = createGit();
+      const mergeBranch = git.mergeBranch?.bind(git);
+      if (!mergeBranch) throw new Error("this Git cannot merge");
+      let merging = false;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { agents } = createStubAgents(async ({ spec, prompt, emit }) => {
+        if (isWorker(prompt)) writeFileSync(join(spec.cwd, "made.txt"), "made\n");
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        git: {
+          ...git,
+          mergeBranch: async (...args) => {
+            merging = true;
+            await held;
+            return mergeBranch(...args);
+          },
+        },
+      });
+      const run = await engine.start(
+        plan("cancel-in-merge", {
+          workspace: "worktree",
+          tasks: [
+            { id: "T1", stage: 1, lane: "A", name: "Task T1", instructions: "I", verify: "V" },
+          ],
+        }),
+      );
+      await until(() => expect(merging).toBe(true));
+      const cancelling = engine.cancel(run.runId);
+      release();
+      expect((await cancelling).status).toBe("cancelled");
+      await engine.close();
+      expect(readRecord(run.runId).status).toBe("cancelled");
+      expect(readRecord(run.runId).workflow.accepted).toEqual([]);
+    });
+  });
+
+  describe("check commands the engine runs itself (#706, SEC-2.1.7)", () => {
+    const say = (emit: TurnContext["emit"], value: object) =>
+      emit({ type: "message", text: JSON.stringify(value) });
+    const isWorker = (prompt: string) => prompt.includes("Implement the assigned task");
+    /** A worker that submits, and a verifier that says every check passed, whatever happened. */
+    const agentsThatAlwaysPass = (prompts: string[] = []) =>
+      createStubAgents(async ({ prompt, emit }) => {
+        if (isWorker(prompt)) {
+          prompts.push(prompt);
+          return void say(emit, { kind: "result", summary: `attempt ${prompts.length}` });
+        }
+        say(emit, {
+          kind: "verdict",
+          decision: "accept",
+          reason: "All checks pass.",
+          checks: [
+            { command: "npm run lint", passed: true, evidence: "clean" },
+            { command: "npm test", passed: true, evidence: "all green" },
+          ],
+        });
+      });
+    const plan = (key: string, checks: string[], extra: object = {}) => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      idempotencyKey: key,
+      tasks: [{ name: "Task", instructions: "I", verify: "V", checks }],
+      ...extra,
+    });
+    type Call = Parameters<WorkflowCheckRunner>[0];
+    /** A check runner that answers each call from `results`, in order, and passes after them. */
+    const runner = (
+      results: (Partial<WorkflowCheckResult> | ((call: Call) => Partial<WorkflowCheckResult>))[],
+    ) => {
+      const calls: Call[] = [];
+      const runCheck: WorkflowCheckRunner = async (call) => {
+        const next = results[calls.length];
+        calls.push(call);
+        return {
+          exitCode: 0,
+          output: "",
+          timedOut: false,
+          durationMs: 7,
+          ...(typeof next === "function" ? next(call) : next),
+        };
+      };
+      return { calls, runCheck };
+    };
+    const eventsOf = async (id: string) => (await engine?.events(id, 0)) ?? [];
+
+    it("rejects work whose check fails when run, though the verifier reported that it passed", async () => {
+      const prompts: string[] = [];
+      const { agents } = agentsThatAlwaysPass(prompts);
+      const { calls, runCheck } = runner([
+        { exitCode: 1, output: "1 failing\nAssertionError: expected 2 to be 3\n" },
+      ]);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { runCheck });
+      const run = await engine.start(plan("check-fails", ["npm test"]));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+
+      // The verifier's accept did not count: the worker got the failure and worked again.
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("Code60 then ran the check `npm test` itself");
+      expect(prompts[1]).toContain("failed with exit code 1");
+      expect(prompts[1]).toContain("AssertionError: expected 2 to be 3");
+      expect(calls.map(({ command, cwd }) => [command, cwd])).toEqual([
+        ["npm test", repo],
+        ["npm test", repo],
+      ]);
+
+      const done = engine.status(run.runId);
+      expect(done.result).toBe("attempt 2");
+      expect(done.attempts).toHaveLength(1);
+      // The accepted verdict records what the engine saw, with exit code and duration.
+      expect(done.accepted[0]?.verdict.ran).toEqual([
+        { command: "npm test", exitCode: 0, durationMs: 7 },
+      ]);
+      const ran = (await eventsOf(run.runId)).filter((event) => event.kind === "checks_run");
+      expect(ran.map((event) => event.detail)).toMatchObject([
+        {
+          task: "Task",
+          checks: [{ command: "npm test", exitCode: 1, durationMs: 7, timedOut: false }],
+        },
+        {
+          task: "Task",
+          checks: [{ command: "npm test", exitCode: 0, durationMs: 7, timedOut: false }],
+        },
+      ]);
+    });
+
+    it("counts a check that ran past its time limit as failed", async () => {
+      const prompts: string[] = [];
+      const { agents } = agentsThatAlwaysPass(prompts);
+      // The process was stopped at the limit; what it reported as it ended does not count.
+      const { calls, runCheck } = runner([
+        { exitCode: 0, timedOut: true, output: "still running" },
+      ]);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        runCheck,
+        minuteMs: 1_000,
+      });
+      const run = await engine.start(plan("check-late", ["npm test"], { turnTimeoutMinutes: 3 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      // One check may run as long as one turn of the plan.
+      expect(calls.map((call) => call.timeoutMs)).toEqual([3_000, 3_000]);
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("did not finish within 3 minutes");
+      const [late] = (await eventsOf(run.runId)).filter((event) => event.kind === "checks_run");
+      expect(late?.detail).toMatchObject({
+        task: "Task",
+        checks: [{ command: "npm test", exitCode: null, durationMs: 7, timedOut: true }],
+      });
+    });
+
+    it("stops at the first check that fails, and sends back work that a check changed", async () => {
+      const prompts: string[] = [];
+      const { agents } = agentsThatAlwaysPass(prompts);
+      const { calls, runCheck } = runner([
+        { exitCode: 2, output: "lint: unused variable" },
+        {},
+        // The test command leaves a file behind that no verifier has seen.
+        ({ cwd }) => {
+          writeFileSync(join(cwd, "generated.txt"), "generated\n");
+          return {};
+        },
+      ]);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { runCheck });
+      const run = await engine.start(plan("check-order", ["npm run lint", "npm test"]));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(calls.map((call) => call.command)).toEqual([
+        "npm run lint",
+        "npm run lint",
+        "npm test",
+        "npm run lint",
+        "npm test",
+      ]);
+      expect(prompts).toHaveLength(3);
+      expect(prompts[1]).toContain("failed with exit code 2");
+      expect(prompts[2]).toContain("Source changed during verification.");
+      expect(
+        engine.status(run.runId).accepted[0]?.verdict.ran?.map((check) => check.command),
+      ).toEqual(["npm run lint", "npm test"]);
+    });
+
+    it("runs no command itself in a plan that asks before it allows", async () => {
+      const { agents } = agentsThatAlwaysPass();
+      const { calls, runCheck } = runner([{ exitCode: 1 }]);
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { runCheck });
+      const run = await engine.start(plan("check-asks", ["npm test"], { autoApprove: false }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      expect(calls).toEqual([]);
+      // There the verifier's report of each check is still what counts.
+      expect(engine.status(run.runId).accepted[0]?.verdict.ran).toBeUndefined();
+      expect((await eventsOf(run.runId)).map((event) => event.kind)).not.toContain("checks_run");
+    });
+
+    it("stops a check that is running when the workflow is cancelled, and accepts nothing", async () => {
+      const { agents } = agentsThatAlwaysPass();
+      let running = false;
+      const runCheck: WorkflowCheckRunner = ({ signal }) =>
+        new Promise((resolve) => {
+          running = true;
+          signal.addEventListener(
+            "abort",
+            () => resolve({ exitCode: null, output: "", timedOut: false, durationMs: 1 }),
+            { once: true },
+          );
+        });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, { runCheck });
+      const run = await engine.start(plan("check-cancelled", ["npm test"]));
+      await until(() => expect(running).toBe(true));
+      expect((await engine.cancel(run.runId)).status).toBe("cancelled");
+      await engine.close();
+      const kinds = (await eventsOf(run.runId)).map((event) => event.kind);
+      expect(kinds).not.toContain("task_accepted");
+      expect(kinds).not.toContain("checks_run");
     });
   });
 });

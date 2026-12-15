@@ -8,7 +8,7 @@ import type {
   UsageSink,
 } from "../contracts/index.js";
 import { createGit, type Git } from "../git/index.js";
-import { PRIVATE_DIRECTORY_MODE, userHome, xdgHome } from "../platform/index.js";
+import { PRIVATE_DIRECTORY_MODE, runShellCommand, userHome, xdgHome } from "../platform/index.js";
 import { type Clock, systemClock } from "./clock.js";
 import { type CommandDeps, markInterrupted } from "./commands.js";
 import { type ConfigFs, loadConfig, parseDuration } from "./config.js";
@@ -109,6 +109,11 @@ export interface CoreDeps {
   fs: RecordFs & ConfigFs;
   clock: Clock;
   processes: Processes;
+  /**
+   * Runs one check command of a workflow task as a process tree of its own. Absent in tests and
+   * wherever no command may be run: a workflow then goes by its verifier's report of the checks.
+   */
+  runCheck?: import("./workflow-engine.js").WorkflowCheckRunner;
   /** PID recorded as each run's owner. */
   ownerPid: number;
 }
@@ -131,6 +136,8 @@ export function defaultDeps(
     fs: privateRecordFs() as unknown as RecordFs & ConfigFs,
     clock: systemClock,
     processes: createProcesses(),
+    runCheck: ({ command, cwd, timeoutMs, signal }) =>
+      runShellCommand(command, { cwd, timeoutMs, signal }),
     ownerPid: process.pid,
   };
 }

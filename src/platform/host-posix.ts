@@ -49,6 +49,7 @@ export function posixHost(spec: PosixHostSpec, arch: string): HostPlatform {
     nullDevice: "/dev/null",
     permissionModes: true,
     scriptShell: "/bin/sh",
+    scriptShellArgs: (commandLine) => ["-c", commandLine],
     noopExecutable: "/usr/bin/true",
     searchPathProbe: (marker) =>
       `/usr/bin/printf '%s\\n' '${marker}_BEGIN'; /usr/bin/printenv PATH; /usr/bin/printf '%s\\n' '${marker}_END'`,

@@ -57,6 +57,8 @@ export interface HostPlatform {
   terminalShellArgs(shellName: string): readonly string[];
   /** Shell given to package-manager scripts. */
   readonly scriptShell: string;
+  /** Arguments that make `scriptShell` run one command line and exit with its status. */
+  scriptShellArgs(commandLine: string): readonly string[];
   /** An executable that does nothing and succeeds. */
   readonly noopExecutable: string;
   /**
