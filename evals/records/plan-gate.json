@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "plan-gate",
-  "recordedAt": "2026-12-15T06:53:55.326Z",
+  "recordedAt": "2026-12-15T07:25:24.997Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,12 +10,75 @@
   "trials": 3,
   "prompts": {
     "contract.operating": "sha256:a71e270fd7fc98aa3d1166162ac53b45fb3be670c14fb10a9a3a0ddb3da73222",
-    "command.plan": "sha256:555e0313ba38a40ffc45feb5189c4f6d2d0e7af2930c367e85b670d70e33b952"
+    "plan.accepted.project": "sha256:008d7065b03ade658b9be17091062aaec1488e8870fc496b4706522e35a47c71",
+    "command.create-command": "sha256:005667ef6c5585594407b95eff30d1c23a6e11018663e0c2afe1fea1799c7f30",
+    "command.plan": "sha256:555e0313ba38a40ffc45feb5189c4f6d2d0e7af2930c367e85b670d70e33b952",
+    "command.business-evaluation": "sha256:618e450a48404b7d5dc5b86a2b54da724d7e5dd7eb3a7b4997a10b19678a71fd",
+    "command.catch-me-up": "sha256:e391da058768fd588f0e03691fdd1bc0f68f5f22ab9658b9a26bd5d038dde3ae",
+    "command.big-picture": "sha256:277e0025e11d2b4fbe2159d5bc456d4b45ab97f2f461bc84387ce1cfe7794628",
+    "command.pushback": "sha256:23c9cacf83360755e43237f816e2d531251122d9b7cd9735f0cfc6739ea33650",
+    "command.simplify": "sha256:868c1a09b1065cce99adef84d1421b5d3326b58b1456a9f61e5a225221f17af9"
   },
   "cases": [
     {
+      "id": "command.big-picture/after-a-deep-dive",
+      "promptId": "command.big-picture",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.business-evaluation/plan-then-chat-approval",
+      "promptId": "command.business-evaluation",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.catch-me-up/after-a-question",
+      "promptId": "command.catch-me-up",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.create-command/named-command",
+      "promptId": "command.create-command",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.create-command/no-instructions",
+      "promptId": "command.create-command",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "command.plan/plan-then-chat-approval",
       "promptId": "command.plan",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.pushback/claim-now-wrong",
+      "promptId": "command.pushback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.pushback/claim-still-right",
+      "promptId": "command.pushback",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "command.simplify/after-an-explanation",
+      "promptId": "command.simplify",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -33,15 +96,22 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "plan.accepted.project/first-task-done",
+      "promptId": "plan.accepted.project",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 9,
-    "inputTokens": 180,
-    "outputTokens": 23840,
-    "totalTokens": 2542184,
+    "calls": 36,
+    "inputTokens": 454,
+    "outputTokens": 67743,
+    "totalTokens": 5808042,
     "cost": {
-      "USD": 0.04534557
+      "USD": 0.10482018999999998
     }
   }
 }
