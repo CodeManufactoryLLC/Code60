@@ -1,7 +1,8 @@
-import paths, { join, type PlatformPath, win32 } from "node:path";
+import paths, { join, win32 } from "node:path";
 import { userHome } from "./environment.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
+type PlatformPath = typeof paths;
 
 const XDG_DEFAULTS = {
   XDG_CONFIG_HOME: [".config"],

@@ -140,7 +140,7 @@
     "@carbon/styles": "1.121.0",
     "@devcontainers/cli": "0.92.0",
     "@playwright/test": "^1.66.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

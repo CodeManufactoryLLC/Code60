@@ -1,5 +1,7 @@
 import { homedir } from "node:os";
-import paths, { type PlatformPath } from "node:path";
+import paths from "node:path";
+
+type PlatformPath = typeof paths;
 
 export function environmentValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return env[name];
