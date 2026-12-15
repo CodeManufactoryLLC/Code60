@@ -45,6 +45,8 @@ import {
 import { SessionUsageCollector } from "./usage-collector.js";
 
 const AUTH_REQUIRED = -32000;
+/** JSON-RPC "resource not found"; on restore it means the agent no longer has the session. */
+const RESOURCE_NOT_FOUND = -32002;
 /** Still unstable in ACP, so the stable SDK entry point types neither the method nor its capability. */
 const AUTH_STATUS = "auth/status";
 
@@ -55,6 +57,8 @@ function advertisesAuthStatus(capabilities: unknown): boolean {
 
 export interface AcpSession {
   readonly restoreSupported: boolean;
+  /** Whether the agent advertises ACP `sessionCapabilities.close`. */
+  readonly closeSupported: boolean;
   readonly sessionId: string;
   readonly sessionState: SessionState;
   setMode(change: ModeChange): Promise<void>;
@@ -62,6 +66,12 @@ export interface AcpSession {
   prompt(text: string): Promise<StopReason>;
   cancel(): Promise<void>;
   close(): void;
+  /**
+   * Best-effort ACP `session/close`, bounded by `timeoutMs`. Skipped when the agent does not
+   * advertise close, a turn or mode change is running, `timeoutMs <= 0`, or the transport has
+   * ended. Never throws.
+   */
+  shutdown(timeoutMs: number): Promise<void>;
   onUpdate(listener: (update: AgentUpdate) => void): () => void;
   onPermission(handler: PermissionHandler): void;
 }
@@ -639,7 +649,10 @@ async function connectSession(
     );
   });
   // Callers only see this through races below; keep it from surfacing as unhandled.
-  terminated.catch(() => {});
+  let transportEnded = false;
+  terminated.catch(() => {
+    transportEnded = true;
+  });
 
   const call = async <T>(promise: Promise<T>): Promise<T> => {
     try {
@@ -665,6 +678,15 @@ async function connectSession(
   };
 
   let restoreSupported = false;
+  let closeSupported = false;
+  // Only the fixed error code is read; the provider's message can hold private paths.
+  const restoreGone = (error: unknown): never => {
+    if (error instanceof RequestError && error.code === RESOURCE_NOT_FOUND)
+      throw new AcpRestoreUnavailableError(
+        `agent '${options.agentName}' no longer has this session`,
+      );
+    throw error;
+  };
   try {
     const init = await call(
       request(methods.agent.initialize, {
@@ -689,6 +711,8 @@ async function connectSession(
       );
     }
     restoreSupported = restoreMethod(init.agentCapabilities ?? {}) !== undefined;
+    // `{}` advertises support; null or omitted does not.
+    closeSupported = init.agentCapabilities?.sessionCapabilities?.close != null;
     for (const server of options.mcpServers ?? []) {
       if (
         (server.type === "http" || server.type === "sse") &&
@@ -737,7 +761,7 @@ async function connectSession(
             sessionId: restoreId,
             cwd: options.cwd,
             mcpServers: acpMcpServers(options.mcpServers),
-          }),
+          }).catch(restoreGone),
         );
         state.setup(response);
       } else {
@@ -750,7 +774,7 @@ async function connectSession(
               sessionId: restoreId,
               cwd: options.cwd,
               mcpServers: acpMcpServers(options.mcpServers),
-            }),
+            }).catch(restoreGone),
           );
           state.setup(response);
         } finally {
@@ -767,6 +791,7 @@ async function connectSession(
   return {
     sessionId: id,
     restoreSupported,
+    closeSupported,
     get sessionState() {
       return state.state;
     },
@@ -880,6 +905,30 @@ async function connectSession(
     close() {
       modeRequest?.abort();
       connection.close();
+    },
+    async shutdown(timeoutMs) {
+      if (!closeSupported || busy || modeRequest || !(timeoutMs > 0) || transportEnded) return;
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve();
+        }, timeoutMs);
+      });
+      try {
+        const closing = request(
+          methods.agent.session.close,
+          { sessionId: id },
+          { cancellationSignal: controller.signal, stopWaitingOnCancel: true },
+        );
+        closing.catch(() => {});
+        await Promise.race([closing, timeout, terminated]);
+      } catch {
+        // Close is best effort; the caller stops the process regardless.
+      } finally {
+        clearTimeout(timer);
+      }
     },
     onUpdate(listener) {
       listeners.add(listener);
