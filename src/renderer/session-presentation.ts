@@ -149,10 +149,16 @@ export function sessionRows(
 /**
  * How each run state is written in the interface. Every state has a label and an icon; routine
  * states stay quiet, approval is inverted, and abnormal stops carry a warning and a left rule.
+ * `limited` is a turn outcome, not a run status: the turn stopped at a limit and the session is
+ * still open, so it reads as neutral information, never as a failure.
  */
 export const statusSpec: Record<
-  RunStatus,
-  { label: string; icon: IconName; emphasis: "quiet" | "active" | "decision" | "abnormal" }
+  RunStatus | "limited",
+  {
+    label: string;
+    icon: IconName;
+    emphasis: "quiet" | "active" | "decision" | "abnormal" | "neutral";
+  }
 > = {
   queued: { label: "Queued", icon: "time", emphasis: "quiet" },
   running: { label: "Working", icon: "play--filled", emphasis: "active" },
@@ -164,4 +170,5 @@ export const statusSpec: Record<
   timed_out: { label: "Timed out", icon: "warning--alt--filled", emphasis: "abnormal" },
   interrupted: { label: "Interrupted", icon: "warning--alt--filled", emphasis: "abnormal" },
   paused: { label: "Paused", icon: "pause", emphasis: "quiet" },
+  limited: { label: "Stopped at a limit", icon: "information", emphasis: "neutral" },
 };

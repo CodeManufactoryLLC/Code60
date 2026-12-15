@@ -202,7 +202,6 @@ const known = (
 
 const DELEGATION_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/514";
 const EPISODIC_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/496";
-const WORKFLOW_DRAFT_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/515";
 
 export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
   known(
@@ -232,13 +231,6 @@ export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
     2 / 3,
     "Routine status lines are sometimes stored as statements.",
     EPISODIC_ISSUE,
-  ),
-  known(
-    "utility-outputs",
-    "utility.workflow-draft/vague-request",
-    2 / 3,
-    "The model sometimes returns malformed JSON, which Code60 rejects.",
-    WORKFLOW_DRAFT_ISSUE,
   ),
 ];
 
@@ -352,6 +344,14 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["handoff"],
     claim: "Inspects prior evidence and does not repeat completed work.",
+  },
+  "task.continue-after-limit": {
+    kind: "waiver",
+    reason: "Needs a handoff case: after a limit stop, the agent continues and does not redo work.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-14",
+    expires: "2026-12-28",
   },
   "task.timer-wake": {
     kind: "render",

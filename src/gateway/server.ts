@@ -11,6 +11,8 @@ import {
   CloneCode60Service,
   collectApprovalAlerts,
   collectDraftPlanAlerts,
+  collectFactoryAlerts,
+  collectFactoryIncidents,
   collectFailedPlanAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
@@ -27,7 +29,7 @@ import {
   DesktopAutomations,
   DesktopLogStore,
   DesktopWorkflows,
-  factoryAlertReader,
+  factoryAttentionReader,
   filePreferences,
   HealthCheckService,
   HeartbeatService,
@@ -678,10 +680,19 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
     readEvents: (origin) => readIncidents(origin),
     runDirectRepair: async (repairId, subject) => {
+      // The spec comes only from the case: Relay names a case, never a spec or a column.
+      if (repairId === "requeue-spec" && subject.kind === "spec" && subject.id) {
+        if (lifecycle.stopping) throw new Error("Code60 is stopping.");
+        return application.plugins.factoryRequeue(
+          subject.id,
+          application.snapshot(true, true).databaseEpoch,
+        );
+      }
       if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
         throw new Error("Code60 cannot start this work again.");
       if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");
       await scheduler.request({ action: "runNow", id: subject.id });
+      return undefined;
     },
   });
   application.escalation.attach({ call: (name, args) => debuggerService.tool(name, args) });
@@ -704,12 +715,29 @@ export async function startGateway(options: GatewayOptions = {}) {
     if (origin === INCIDENT_ORIGINS.scheduler) return (await schedulerIncidents())?.report;
     if (origin === INCIDENT_ORIGINS.runs)
       return collectRunIncidents(application.snapshot(false, true), supervisorStartedAt);
+    if (origin === INCIDENT_ORIGINS.factory) {
+      try {
+        return collectFactoryIncidents(
+          application.plugins.factoryAttention(),
+          new Date().toISOString(),
+        );
+      } catch {
+        // No database can be read: the cases stay as they are.
+        return undefined;
+      }
+    }
     for (const recordId of workflows.workflowIds()) {
       if (INCIDENT_ORIGINS.workflow(recordId) !== origin) continue;
       const snapshot = workflows.workflowSnapshot(recordId);
       if (!snapshot) return undefined;
       const name = workflows.workflowName(recordId) ?? "Workflow";
-      return collectWorkflowIncidents(recordId, name, snapshot, new Date().toISOString());
+      return collectWorkflowIncidents(
+        recordId,
+        name,
+        snapshot,
+        new Date().toISOString(),
+        workflows.workflowOrigin(recordId),
+      );
     }
     return undefined;
   };
@@ -807,7 +835,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   let appAlertSyncInFlight = false;
   let finishedTurns = NO_FINISHED_TURNS;
-  const readFactoryAlerts = factoryAlertReader(application.plugins);
+  const readFactoryAttention = factoryAttentionReader(application.plugins);
   let pendingAppAlertSnapshot: ReturnType<ApplicationHost["snapshot"]> | undefined;
   const syncApplicationAlerts = (snapshot: ReturnType<ApplicationHost["snapshot"]>) => {
     if (lifecycle.stopping) return;
@@ -823,8 +851,15 @@ export async function startGateway(options: GatewayOptions = {}) {
           await alerts.syncSource(ALERT_PREFIXES.planDraft, collectDraftPlanAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
-          const factoryAlerts = readFactoryAlerts(current.databaseEpoch);
-          if (factoryAlerts) await alerts.syncSource(ALERT_PREFIXES.factory, factoryAlerts);
+          const stopped = readFactoryAttention(current.databaseEpoch);
+          if (stopped) {
+            await alerts.syncSource(ALERT_PREFIXES.factory, collectFactoryAlerts(stopped));
+            // Not awaited, like the run incidents below.
+            const report = collectFactoryIncidents(stopped, new Date().toISOString());
+            void debuggerService
+              .observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled)
+              .catch(devTelemetry().swallowed("gateway.factory_incidents"));
+          }
           const finished = collectFinishedAlerts(finishedTurns, current);
           finishedTurns = finished.state;
           await alerts.syncSource(
@@ -926,6 +961,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           name,
           workflowSnapshot,
           new Date().toISOString(),
+          workflows.workflowOrigin(recordId),
         );
         void debuggerService
           .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)

@@ -360,6 +360,170 @@ describe("orchestrator chat flows", () => {
     }));
 });
 
+describe("chat limit stops", () => {
+  const limited = (runId: string) => [
+    event({ type: "prompt", turn: 1, text: "First" }, runId),
+    event({ type: "turnEnd", turn: 1, stopReason: "max_tokens", outcome: "limited" }, runId),
+  ];
+  const continueText =
+    "Your last turn stopped at the output token limit. Continue the task from where you left off. Do not repeat finished work.";
+  const limitNotice = (items: readonly TimelineItem[]) =>
+    items.find((item) => item.kind === "notice" && item.notice.id === "limit");
+
+  function orchestrator() {
+    let fail: (cause: Error) => void = () => {};
+    let finish: () => void = () => {};
+    const action = vi.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => resolve(undefined);
+          fail = reject;
+        }),
+    );
+    const api = { orchestrationChatAction: action, openWebLink: vi.fn() } as unknown;
+    const state = { events: limited("chat") };
+    const chat = {
+      run: view("chat", "idle"),
+      directory: "/project",
+      error: null,
+      events: [],
+      workers: [],
+      updates: { paused: false, pending: 0 },
+    } as OrchestrationChat;
+    const render = () =>
+      surfaces(
+        harness().render(() =>
+          ChatPage({
+            api: api as ApplicationClient,
+            chat,
+            events: state.events,
+            database: "/db",
+            active: true,
+            runs: [],
+          }),
+        ),
+      );
+    render();
+    return { action, state, render, fail: (e: Error) => fail(e), finish: () => finish() };
+  }
+
+  it("shows a neutral notice and continues an orchestrator chat once, even on a double click", async () => {
+    const page = orchestrator();
+    const { transcript } = page.render();
+    const notice = limitNotice(transcript.items);
+    expect(notice).toMatchObject({
+      notice: {
+        tone: "info",
+        text: "Turn 1 stopped at the output token limit. The session is still open.",
+      },
+    });
+    expect(
+      transcript.items.some((item) => item.kind === "notice" && item.notice.tone === "error"),
+    ).toBe(false);
+    if (notice?.kind !== "notice") throw new Error("Missing limit notice");
+    const control = button(transcript.noticeActions?.(notice.notice), "Continue");
+    void click(control);
+    void click(control);
+    expect(page.action).toHaveBeenCalledOnce();
+    expect(page.action).toHaveBeenCalledWith({ type: "send", id: "chat", text: continueText });
+    const sending = page.render().transcript;
+    expect(button(sending.noticeActions?.(notice.notice), "Continue")?.props.disabled).toBe(true);
+    // Refused: the error reads as usual and Continue comes back.
+    page.fail(new Error("Send unavailable."));
+    await settle();
+    page.render();
+    const refused = page.render().transcript;
+    expect(
+      refused.items.some(
+        (item) => item.kind === "notice" && item.notice.text === "Send unavailable.",
+      ),
+    ).toBe(true);
+    expect(limitNotice(refused.items)).toBeDefined();
+    expect(button(refused.noticeActions?.(notice.notice), "Continue")?.props.disabled).toBe(false);
+    // Any new turn withdraws Continue.
+    page.state.events = [...page.state.events, event({ type: "prompt", turn: 2, text: "Next" })];
+    expect(limitNotice(page.render().transcript.items)).toBeUndefined();
+  });
+
+  it("shows no limit notice for a legacy max_tokens turn", () => {
+    const page = orchestrator();
+    page.state.events = [
+      event({ type: "prompt", turn: 1, text: "First" }),
+      event({ type: "turnEnd", turn: 1, stopReason: "max_tokens", outcome: "failed" }),
+    ];
+    expect(limitNotice(page.render().transcript.items)).toBeUndefined();
+  });
+
+  it("continues a worker once with a reply, and restores Continue if it is refused", async () => {
+    let fail: (cause: Error) => void = () => {};
+    const action = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const api = { action, openWebLink: vi.fn() } as unknown as ApplicationClient;
+    const run = {
+      record: {
+        id: "worker",
+        agent: "fake",
+        status: "idle",
+        turns: 1,
+        worktree: "/w",
+        branch: "b",
+      },
+      view: view("worker", "idle"),
+    } as unknown as DesktopRun;
+    const state = { events: limited("worker") };
+    const render = () =>
+      surfaces(
+        harness().render(() =>
+          WorkerChat({
+            api,
+            run,
+            orchestrated: true,
+            events: state.events,
+            active: true,
+            request: undefined,
+            loading: false,
+            historyError: undefined,
+            onRetry() {},
+            continueTemplate: "Hit the {{limit}}; go on.",
+          }),
+        ),
+      );
+    render();
+    const { transcript } = render();
+    const notice = limitNotice(transcript.items);
+    expect(notice).toMatchObject({ notice: { tone: "info" } });
+    if (notice?.kind !== "notice") throw new Error("Missing limit notice");
+    const control = button(transcript.noticeActions?.(notice.notice), "Continue");
+    void click(control);
+    void click(control);
+    expect(action).toHaveBeenCalledOnce();
+    expect(action).toHaveBeenCalledWith({
+      type: "reply",
+      id: "worker",
+      text: "Hit the output token limit; go on.",
+    });
+    expect(
+      button(render().transcript.noticeActions?.(notice.notice), "Continue")?.props.disabled,
+    ).toBe(true);
+    fail(new Error("Worker unavailable."));
+    await settle();
+    render();
+    const refused = render().transcript;
+    expect(
+      refused.items.some(
+        (item) => item.kind === "notice" && item.notice.text === "Worker unavailable.",
+      ),
+    ).toBe(true);
+    expect(button(refused.noticeActions?.(notice.notice), "Continue")?.props.disabled).toBe(false);
+    state.events = [...state.events, event({ type: "prompt", turn: 2, text: "Next" }, "worker")];
+    expect(limitNotice(render().transcript.items)).toBeUndefined();
+  });
+});
+
 describe("worker chat flows", () => {
   function setup(
     status: RunStatus = "idle",

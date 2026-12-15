@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot, WorkflowSnapshot } from "../bridge/index.js";
 import {
+  collectFactoryIncidents,
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
@@ -110,6 +111,29 @@ describe("workflow incidents", () => {
     expect(INCIDENT_ORIGINS.workflow("W1")).toBe("workflow:w1");
   });
 
+  it("opens no case for a Factory build, whose failure is the spec's case, and ends one it had", () => {
+    const origin = {
+      kind: "factory" as const,
+      taskId: "01900000-0000-4000-8000-000000000001",
+      specId: "01900000-0000-4000-8000-000000000002",
+      specRevision: 3,
+    };
+    const failed = snapshot("failed", "Task 1 failed. Fresh-session retry limit reached.");
+    expect(collectWorkflowIncidents("w1", "Inbox alerts", failed, at, origin)).toEqual({
+      events: [],
+      settled: { resolved: ["workflow:w1"] },
+    });
+    // Any other origin is reported as before.
+    const scheduled = {
+      kind: "scheduled" as const,
+      automationId: origin.taskId,
+      automationName: "Nightly",
+      executionId: origin.specId,
+      scheduledFor: null,
+    };
+    expect(collectWorkflowIncidents("w1", "Nightly", failed, at, scheduled).events).toHaveLength(1);
+  });
+
   it("marks a sign-in failure as a step only a person can take", () => {
     const reason = "Authentication required. Sign in to continue.";
     const [event] = collectWorkflowIncidents(
@@ -124,6 +148,36 @@ describe("workflow incidents", () => {
       expect(event.howToFix).toBe(
         "Sign in to the provider on Providers, then start the workflow again.",
       );
+  });
+});
+
+describe("Factory incidents", () => {
+  const projectId = "01900000-0000-4000-8000-000000000001";
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const at = "2026-12-14T10:00:00.000Z";
+
+  it("reports one case per spec in Needs attention, with fixed wording and a link to the spec", () => {
+    const report = collectFactoryIncidents([{ projectId, specId, title: "Inbox alerts" }], at);
+    expect(INCIDENT_ORIGINS.factory).toBe("factory");
+    expect(report.events).toEqual([
+      {
+        key: `spec:${specId}`,
+        subject: { kind: "spec", id: specId },
+        code: "factory_attention",
+        title: "Spec needs attention: Inbox alerts",
+        summary: "The Factory stopped on this spec and moved it to Needs attention.",
+        observedAt: at,
+        howToFix:
+          "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
+        link: { kind: "spec", id: specId, projectId, label: "Open spec" },
+      },
+    ]);
+    // The column is the whole list: a case about any spec not in it is over.
+    expect(report.settled).toEqual({ resolved: [], subjects: new Set([specId]) });
+    expect(collectFactoryIncidents([], at)).toEqual({
+      events: [],
+      settled: { resolved: [], subjects: new Set() },
+    });
   });
 });
 

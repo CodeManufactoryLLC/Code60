@@ -23,6 +23,7 @@ import {
   type StopReason,
 } from "../agents/index.js";
 import {
+  DEFAULT_PROMPT_TEMPLATES,
   isStagedWorkflow,
   renderGlobalRules,
   renderResumeNotice,
@@ -69,6 +70,7 @@ import {
 import type { RunEventBody } from "./record-schemas.js";
 import { createRecordStore, privateRecordFs, type RecordStore } from "./records.js";
 import type { SessionResourceFactory } from "./session-resources.js";
+import { classifyStop, isLimitStop, limitName, renderContinue } from "./stop-reasons.js";
 import type { RunEvent, RunRecord, RunStatus } from "./types.js";
 import {
   type LegacyWorkflow,
@@ -84,6 +86,9 @@ import {
 } from "./workflow-repository.js";
 
 z.config({ jitless: true });
+
+/** A limited turn not continued because the workflow is stopping or pausing at a turn's end. */
+class TurnInterrupted extends Error {}
 
 export class WorkflowProviderError extends Error {
   constructor(message: string) {
@@ -101,7 +106,8 @@ const taskSchema = z.strictObject({
   checks: z.array(text).max(30).optional(),
   ...workflowTaskPlacementShape,
 });
-const planSchema = z
+/** A workflow plan as started and as saved in workflow state. Exported for schema tests. */
+export const planSchema = z
   .strictObject({
     repository: text,
     provider: providerSchema,
@@ -110,6 +116,8 @@ const planSchema = z
     idempotencyKey: z.string().min(1).max(256),
     repairs: z.number().int().min(0).max(30).default(2),
     retries: z.number().int().min(0).max(30).default(2),
+    /** Automatic continues per task attempt after turns that stop at a limit; 0 is off. */
+    autoContinues: z.number().int().min(0).max(30).default(3),
     autoApprove: z.boolean().default(true),
     /** Nobody answers: a permission the plan does not allow is denied, never asked. */
     unattended: z.boolean().default(false),
@@ -359,6 +367,8 @@ const slotSchema = z.object({
   pauseBaseline: z.string().optional(),
   /** What the coordinator told this task's worker when its stage started. */
   briefing: z.string().optional(),
+  /** Automatic continues after a limited turn used in this attempt; absent in older records. */
+  autoContinues: z.number().int().min(0).default(0),
   /** Fresh-session retries the person allowed this task beyond the plan's. */
   extraRetries: z.number().int().min(0).optional(),
   /** The id of this task's question that asks the person for more retries. */
@@ -389,6 +399,7 @@ const newSlot = (): TaskSlot => ({
   messages: [],
   guidance: [],
   formatErrors: 0,
+  autoContinues: 0,
 });
 
 /** Reads saved workflow fields; a single-cursor workflow becomes one slot per task. */
@@ -424,6 +435,7 @@ function parseStored(value: unknown): z.infer<typeof storedSchema> | undefined {
     messages,
     guidance,
     formatErrors,
+    autoContinues: 0,
     ...(worker === undefined ? {} : { worker }),
     ...(verifier === undefined ? {} : { verifier }),
     ...(childRuns === undefined ? {} : { childRuns }),
@@ -2213,7 +2225,9 @@ export class WorkflowEngine {
   private restart(r: StoredRun, slot: TaskSlot, reason: string, proposal?: string): void {
     r.attempts.push(reason);
     this.retireSlot(slot);
+    const autoContinuesUsed = slot.autoContinues;
     slot.repairsUsed = 0;
+    slot.autoContinues = 0;
     delete slot.question;
     delete slot.questionKind;
     delete slot.retryQuestion;
@@ -2237,6 +2251,7 @@ export class WorkflowEngine {
         reason,
         next: r.status,
         retriesUsed: slot.generation,
+        autoContinuesUsed,
       });
       void this.save(r, "needs_input", question);
       return;
@@ -2248,6 +2263,7 @@ export class WorkflowEngine {
       reason,
       next: r.status,
       retriesUsed: slot.generation,
+      autoContinuesUsed,
     });
   }
 
@@ -2669,7 +2685,11 @@ export class WorkflowEngine {
     return managed;
   }
 
-  /** One turn (K2), under the per-turn deadline on active time (section 2.5). */
+  /**
+   * One turn (K2), under the per-turn deadline on active time (section 2.5). A turn that stops at
+   * a limit is continued on the same session, each continue a new turn with its own deadline,
+   * until a turn ends or the attempt's automatic continue budget is used up.
+   */
   private async runTurn(
     r: StoredRun,
     slot: TaskSlot,
@@ -2679,6 +2699,51 @@ export class WorkflowEngine {
   ): Promise<string> {
     const rules = this.globalRules?.() ?? "";
     if (rules.trim() !== "") promptText = `${renderGlobalRules(rules)}\n\n${promptText}`;
+    // Output of earlier limited turns: a reply split across a limit is read as one.
+    let carried = "";
+    for (;;) {
+      const stopReason = await this.promptOnce(r, slot, managed, promptText, limitMinutes);
+      const output = (carried + managed.output).slice(-256 * 1024);
+      if (stopReason === "end_turn") {
+        managed.output = output;
+        return output;
+      }
+      if (!isLimitStop(stopReason)) throw new Error(`Agent stopped: ${stopReason}`);
+      const limit = limitName(stopReason);
+      if (this.halted(r) || r.pauseAt !== undefined || this.budgetReached(r))
+        throw new TurnInterrupted(`Agent stopped at the ${limit}; the workflow is stopping.`);
+      const used = slot.autoContinues;
+      if (used >= r.plan.autoContinues)
+        throw new Error(`Agent stopped at the ${limit} after ${used} automatic continue(s).`);
+      slot.autoContinues = used + 1;
+      const index = r.slots.indexOf(slot);
+      void this.save(r, "auto_continued", {
+        task: index >= 0 ? (r.plan.tasks[index]?.name ?? "") : "coordinator",
+        stopReason,
+        used: slot.autoContinues,
+        limit: r.plan.autoContinues,
+      });
+      carried = output;
+      promptText = renderContinue(stopReason, DEFAULT_PROMPT_TEMPLATES);
+    }
+  }
+
+  /** True once the workflow's active time has reached its whole-workflow limit. */
+  private budgetReached(r: StoredRun): boolean {
+    const limit = r.plan.workflowTimeoutMinutes * this.minuteMs;
+    if (limit <= 0 || this.clock(r).elapsed < limit) return false;
+    this.budgetSpent(r);
+    return true;
+  }
+
+  /** Sends one prompt to the session and resolves with the turn's stop reason. */
+  private async promptOnce(
+    r: StoredRun,
+    slot: TaskSlot,
+    managed: ManagedSession,
+    promptText: string,
+    limitMinutes?: number,
+  ): Promise<StopReason> {
     managed.output = "";
     managed.messageId = undefined;
     managed.sawToolCall = false;
@@ -2714,10 +2779,7 @@ export class WorkflowEngine {
       stopReason = await promptTurn(session, promptText, controller.signal, {
         exitError: () => new Error("Agent process exited unexpectedly."),
       });
-      if (stopReason !== "end_turn") {
-        throw new Error(`Agent stopped: ${stopReason}`);
-      }
-      return managed.output;
+      return stopReason;
     } finally {
       turn.deadline?.clear();
       controller.signal.removeEventListener("abort", onAbort);
@@ -2732,11 +2794,11 @@ export class WorkflowEngine {
         completedAt: this.now(),
         outcome: timedOut
           ? "timed_out"
-          : stopReason === "end_turn"
-            ? "finished"
-            : stopReason === undefined && !controller.signal.aborted
-              ? "failed"
-              : "cancelled",
+          : stopReason !== undefined
+            ? classifyStop(stopReason, number).status
+            : controller.signal.aborted
+              ? "cancelled"
+              : "failed",
       });
       if (!child.over && child.record.status !== "paused") child.set("idle");
       else child.save();
@@ -2817,6 +2879,7 @@ export class WorkflowEngine {
         reason: r.failure,
         next: r.status,
         retriesUsed: failed.generation,
+        autoContinuesUsed: failed.autoContinues,
       });
       await this.dispose(r, "failed");
     }
@@ -3074,6 +3137,8 @@ export class WorkflowEngine {
       if (this.closing || isTerminal(r.status) || r.status === "pausing" || r.status === "paused") {
         return;
       }
+      // A limited turn left for a pause at the turn's end: the same step runs again on resume.
+      if (error instanceof TurnInterrupted) return;
       if (
         error instanceof WorkflowProviderError ||
         (error instanceof AgentStartError && error.authRequired)
@@ -3133,6 +3198,8 @@ export class WorkflowEngine {
         point,
       });
       const limit = r.plan.turnTimeoutMinutes;
+      // Each decision is its own attempt for the automatic continue budget.
+      slot.autoContinues = 0;
       const raw = await this.runTurn(
         r,
         slot,

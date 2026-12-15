@@ -29,8 +29,11 @@ import {
 import { readChatFiles } from "./chat-files.js";
 import {
   chatFailureReason,
+  continueAfterLimitText,
   delegatedActivity,
   latestActivityEvent,
+  limitNoticeText,
+  limitStop,
   liveStatus,
 } from "./chat-presentation.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
@@ -98,6 +101,7 @@ export function ChatPage({
   compact = false,
   changes,
   page,
+  continueTemplate,
 }: {
   api: ApplicationClient;
   chat: OrchestrationChat | undefined;
@@ -129,6 +133,8 @@ export function ChatPage({
         onOpen(): void;
       }
     | undefined;
+  /** The effective `task.continue-after-limit` template; the built-in text when absent. */
+  continueTemplate?: string | undefined;
 }) {
   const openPage = useOpenPage();
   const showChat = useShowChat();
@@ -206,6 +212,9 @@ export function ChatPage({
   const failure = asSentence(
     chatFailureReason(run?.status, chat?.error || (failed ? run.reason : undefined)) ?? "",
   );
+  // Derived from events, so any later prompt withdraws Continue without a flag to clear.
+  const limited = run?.status === "idle" ? limitStop(events) : undefined;
+  const continuing = useRef(false);
   const draftPlan = !relay ? chat?.plans?.find((plan) => plan.state === "draft") : undefined;
   const undoing = chat?.checkpoint?.phase === "undoing";
   const live = liveStatus({
@@ -237,6 +246,7 @@ export function ChatPage({
           },
         ]
       : []),
+    ...(limited ? [{ id: "limit", tone: "info" as const, text: limitNoticeText(limited) }] : []),
     ...(draftPlan && run
       ? [
           {
@@ -369,6 +379,18 @@ export function ChatPage({
     setQueuedSend(null);
     void sendRef.current(next);
   }, [ready, busy, queuedSend, run]);
+  async function continueAfterLimit() {
+    if (!limited || !run || busy || !ready || continuing.current) return;
+    continuing.current = true;
+    try {
+      const text = continueAfterLimitText(limited, continueTemplate);
+      echo.begin(text);
+      setFollow((count) => count + 1);
+      echo.settle(await action({ type: "send", id: run.id, text }));
+    } finally {
+      continuing.current = false;
+    }
+  }
   async function acceptDraftPlan() {
     if (!draftPlan || planAccepting) return;
     setPlanAccepting(true);
@@ -667,6 +689,15 @@ export function ChatPage({
                 onClick={() => void undoRequest()}
               >
                 Resume Undo
+              </Button>
+            ) : item.id === "limit" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={busy || !ready}
+                onClick={() => void continueAfterLimit()}
+              >
+                Continue
               </Button>
             ) : item.id === "plan" ? (
               <Button

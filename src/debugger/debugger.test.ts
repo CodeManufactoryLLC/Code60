@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEBUG_LIMITS,
+  DEBUG_REPAIRS,
   DEBUG_STATE_FORMAT,
   DEFAULT_HEARTBEAT_POLICY,
   type DebugCase,
@@ -591,6 +592,56 @@ describe("repairs", () => {
     };
     // Once for a failure, however long ago: the hourly budget does not bring it back.
     expect(debugRepairAvailability(tried, on, T0)).toMatchObject({
+      available: false,
+      reason: "Code60 already tried this once for this failure.",
+    });
+  });
+
+  it("offers to queue a stopped Factory spec again, once per stop, behind the same switch", () => {
+    const stopped: DebugCase = {
+      ...relayCase(),
+      subject: { kind: "spec", id: "01900000-0000-4000-8000-000000000002" },
+      symptoms: [
+        {
+          source: "event",
+          origin: "factory",
+          code: "factory_attention",
+          summary: "The Factory stopped on this spec and moved it to Needs attention.",
+          observedAt: T0.toISOString(),
+        },
+      ],
+    };
+    expect(debugRepairFor(stopped)).toBe("requeue-spec");
+    expect(DEBUG_REPAIRS["requeue-spec"]).toEqual({
+      label: "Queue the spec again",
+      domain: "retries",
+      rung: "relay",
+    });
+    const on = { ...allOn, retries: true };
+    expect(debugRepairAvailability(stopped, allOn, T0)).toMatchObject({
+      available: false,
+      reason: "Turn on Retry failed work to let Code60 repair this.",
+    });
+    expect(debugRepairAvailability(stopped, null, T0).available).toBe(false);
+    const attempt = (outcome: "refused" | "failed") => ({
+      repairId: "requeue-spec" as const,
+      trigger: "relay" as const,
+      startedAt: at(-60).toISOString(),
+      endedAt: at(-60).toISOString(),
+      outcome,
+      summary: "Queue the spec again.",
+    });
+    // A refusal changed nothing, so the one try is still there; any other attempt uses it.
+    expect(debugRepairAvailability({ ...stopped, attempts: [attempt("refused")] }, on, T0)).toEqual(
+      { available: true, repairId: "requeue-spec" },
+    );
+    expect(
+      debugRepairAvailability(
+        { ...stopped, attempts: [attempt("failed"), attempt("refused")] },
+        on,
+        T0,
+      ),
+    ).toMatchObject({
       available: false,
       reason: "Code60 already tried this once for this failure.",
     });

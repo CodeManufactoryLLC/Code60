@@ -142,7 +142,11 @@ export class ActivityDisplay {
       return;
     }
     if (event.type === "turnEnd") {
-      this.outcome = event.outcome && event.outcome !== "finished" ? event.outcome : undefined;
+      // A turn stopped at a limit is neither finished nor failed; it shows no end state.
+      this.outcome =
+        event.outcome && event.outcome !== "finished" && event.outcome !== "limited"
+          ? event.outcome
+          : undefined;
       this.invalidate();
       return;
     }
