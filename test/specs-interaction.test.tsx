@@ -3,7 +3,6 @@ import {
   type AllProjectTasks,
   type AllSpecs,
   FACTORY_DEFAULT_SETTINGS,
-  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Spec,
@@ -23,13 +22,13 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import { Link, OverflowMenuItem, ProgressIndicator } from "@carbon/react";
+import { Link, ProgressIndicator } from "@carbon/react";
 import { ErrorNotice } from "../src/renderer/error-notice.js";
 import { PageTitle } from "../src/renderer/page-title.js";
 import {
-  SpecBuild,
   SpecPullRequest,
   SpecTabs,
+  SpecWorkflow,
 } from "../src/renderer/plugins/specs/spec-overview.js";
 import { type SpecsApi, specsApi } from "../src/renderer/plugins/specs/specs-api.js";
 import {
@@ -38,7 +37,7 @@ import {
   SpecsPage,
   SpecView,
   type SpecWork,
-  type SpecWorkflows,
+  type SpecWorkflowView,
 } from "../src/renderer/plugins/specs/specs-page.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
@@ -195,7 +194,7 @@ interface Setup {
   snapshot?: Partial<ShownSnapshot>;
   chat?: ReturnType<typeof chatPort>;
   focus?: { project: string; specId: string };
-  workflows?: SpecWorkflows;
+  workflow?: SpecWorkflowView;
   work?: SpecWork;
 }
 
@@ -231,7 +230,7 @@ function setup({ api: result = {}, open = true, snapshot: fields = {}, ...props 
           onOpenProject,
           onOpenProjectsPage,
           chat: props.chat,
-          workflows: props.workflows,
+          workflow: props.workflow,
           work: props.work,
         }),
       ),
@@ -249,16 +248,6 @@ function setup({ api: result = {}, open = true, snapshot: fields = {}, ...props 
   const find = (type: unknown) => tree.find((node) => node.type === type)?.props;
   /** The page header: its title, breadcrumb, state and actions. */
   const title = () => find(PageTitle);
-  const primary = () =>
-    title()?.primaryAction as
-      | { label: string; disabled?: boolean; reason?: string; run(): void }
-      | undefined;
-  /** The overflow menu's items by their text. */
-  const menu = () =>
-    elements(title()?.actionBarItems)
-      .filter((node) => node.type === OverflowMenuItem)
-      .map((node) => node.props);
-  const item = (label: string) => menu().find((props) => props.itemText === label);
   const crumbs = () =>
     elements(title()?.breadcrumb)
       .filter((node) => node.type === Link)
@@ -274,9 +263,6 @@ function setup({ api: result = {}, open = true, snapshot: fields = {}, ...props 
     load,
     find,
     title,
-    primary,
-    menu,
-    item,
     crumbs,
     list,
   };
@@ -419,11 +405,19 @@ describe("Specs page", () => {
     expect(page.title()?.state).toBe("Requirements needs approval");
   });
 
-  it("approves the next step at the revision the person saw", async () => {
-    const page = setup();
+  it("approves the next step beside the chat at the revision the person saw", async () => {
+    const chat = chatPort();
+    const page = setup({ chat });
     await openFromList(page);
-    expect(page.primary()?.label).toBe("Approve Requirements");
-    page.primary()?.run();
+    const [, , view] = chat.bar.mock.lastCall as unknown as [
+      string,
+      string,
+      { actions: { id: string; label: string; run(): void }[] },
+    ];
+    expect(view.actions.map(({ id, label }) => ({ id, label }))).toEqual([
+      { id: "specs-approve", label: "Approve Requirements" },
+    ]);
+    view.actions[0]?.run();
     await settle();
     expect(page.api.approve).toHaveBeenCalledWith({
       ...identity,
@@ -446,7 +440,7 @@ describe("Specs page", () => {
       },
     });
     await openFromList(page);
-    page.primary()?.run();
+    invoke(page.find(SpecView)?.onApprove, "requirements");
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
@@ -454,113 +448,31 @@ describe("Specs page", () => {
     });
   });
 
-  it("deletes the open spec from the end of the menu, then shows the list", async () => {
-    const page = setup();
+  it("offers Continue beside the chat for a spec in Needs attention", async () => {
+    const chat = chatPort();
+    const resume = vi.fn(async () => ({}));
+    const page = setup({
+      api: { task: vi.fn(taskIn("factory-attention", true)) },
+      chat,
+      work: { resume },
+    });
     await openFromList(page);
-    expect(page.menu().map((props) => props.itemText)).toEqual(["Delete"]);
-    const remove = page.item("Delete");
-    expect(remove?.isDelete).toBe(true);
-    expect(remove?.hasDivider).toBe(false);
-    invoke(remove?.onClick);
+    const [, , view] = chat.bar.mock.lastCall as unknown as [
+      string,
+      string,
+      { actions: { id: string; label: string; run(): void }[] },
+    ];
+    expect(view.actions.map(({ label }) => label)).toEqual(["Continue"]);
+    view.actions[0]?.run();
     await settle();
-    expect(page.api.delete).toHaveBeenCalledWith({ ...identity, id: first.id });
-    await page.load();
-    expect(page.find(SpecView)).toBeUndefined();
-    expect(page.list()).toBeDefined();
+    expect(resume).toHaveBeenCalledWith({ ...identity, taskId, revision: 1 });
   });
 
-  it("keeps the spec open when the person declines to delete it", async () => {
-    const page = setup({ api: { delete: vi.fn(async () => null) } });
+  it("offers no actions in the spec's header", async () => {
+    const page = setup({ chat: chatPort() });
     await openFromList(page);
-    invoke(page.item("Delete")?.onClick);
-    await settle();
-    await page.load();
-    expect(page.find(SpecView)).toBeDefined();
-  });
-
-  it("runs a Ready spec by hand in its own project while the Factory is off (#613)", async () => {
-    const workflows = { open: vi.fn(), start: vi.fn<SpecWorkflows["start"]>() };
-    const queue = vi.fn(async () => ({}));
-    const page = setup({
-      api: {
-        listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(runnable)] })),
-        get: vi.fn(async () => runnable),
-        linkRun: vi.fn(async () => runnable),
-        task: vi.fn(taskIn("ready")),
-      },
-      snapshot: twoProjects,
-      focus: { project: projectId, specId: runnable.id },
-      workflows,
-      work: { queue },
-    });
-    await page.load();
-    expect(page.title()?.state).toBe("Ready");
-    expect(page.primary()?.label).toBe("Run manually");
-    expect(page.menu().map((props) => props.itemText)).toEqual(["Add to Factory queue", "Delete"]);
-    expect(page.item("Delete")?.hasDivider).toBe(true);
-    page.primary()?.run();
-    expect(workflows.start).toHaveBeenCalledWith(
-      expect.objectContaining({ name: runnable.title }),
-      expect.any(Function),
-      identity,
-    );
-    // The spec records the workflow that started, in its own project.
-    const workflowId = "33333333-3333-4333-8333-333333333333";
-    await workflows.start.mock.calls[0]?.[1]({ id: workflowId } as WorkflowRecord);
-    expect(page.api.linkRun).toHaveBeenCalledWith({
-      ...identity,
-      id: runnable.id,
-      revision: runnable.revision,
-      workflowId,
-    });
-    // Add to Factory queue stays in the menu.
-    invoke(page.item("Add to Factory queue")?.onClick);
-    await settle();
-    expect(queue).toHaveBeenCalledWith({ ...identity, taskId, revision: 1 });
-  });
-
-  it("adds a Ready spec to the Factory queue while the Factory is on", async () => {
-    const queue = vi.fn(async () => {
-      throw new Error("The queue is full.");
-    });
-    const page = setup({
-      api: {
-        listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(runnable)] })),
-        get: vi.fn(async () => runnable),
-        task: vi.fn(taskIn("ready", true)),
-      },
-      focus: { project: projectId, specId: runnable.id },
-      workflows: { open: vi.fn(), start: vi.fn() },
-      work: { queue },
-    });
-    await page.load();
-    expect(page.primary()?.label).toBe("Add to Factory queue");
-    expect(page.item("Run manually")).toBeDefined();
-    page.primary()?.run();
-    await settle();
-    page.render();
-    expect(page.find(ErrorNotice)).toMatchObject({
-      message: "Could not add the spec to the Factory queue. The queue is full.",
-    });
-  });
-
-  it("takes a queued spec back to Ready from the menu", async () => {
-    const move = vi.fn(async () => ({}));
-    const page = setup({
-      api: {
-        listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(runnable)] })),
-        get: vi.fn(async () => runnable),
-        task: vi.fn(taskIn("factory-queued", true)),
-      },
-      focus: { project: projectId, specId: runnable.id },
-      work: { move },
-    });
-    await page.load();
-    expect(page.title()?.state).toBe("Queued");
-    expect(page.primary()).toBeUndefined();
-    invoke(page.item("Back to Ready")?.onClick);
-    await settle();
-    expect(move).toHaveBeenCalledWith({ ...identity, id: taskId, revision: 1, to: "ready" });
+    expect(page.title()?.primaryAction).toBeUndefined();
+    expect(page.title()?.actionBarItems).toBeUndefined();
   });
 
   it("shows why the list could not be read", async () => {
@@ -606,7 +518,7 @@ describe("Spec page tabs", () => {
         },
       ],
     }));
-    const workflows = { open: vi.fn(), start: vi.fn() };
+    const workflow = vi.fn((id: string, shown: boolean) => `workflow ${id} ${shown}`);
     const page = setup({
       api: {
         listAll: vi.fn(async (): Promise<AllSpecs> => ({ specs: [summary(runnable)] })),
@@ -615,10 +527,10 @@ describe("Spec page tabs", () => {
         readWorkflow: vi.fn(async () => ({ record })),
       },
       focus: { project: projectId, specId: runnable.id },
-      workflows,
-      work: { factory, queue: vi.fn(async () => ({})) },
+      workflow,
+      work: { factory },
     });
-    return { page, factory, workflows };
+    return { page, factory, workflow };
   };
 
   it("opens a spec in review on its pull request", async () => {
@@ -628,36 +540,40 @@ describe("Spec page tabs", () => {
     expect(page.title()?.state).toBe("In review");
     expect(page.find(SpecTabs)).toMatchObject({
       tab: "pull-request",
-      shown: ["spec", "build", "pull-request", "activity"],
+      shown: ["spec", "workflow", "pull-request", "activity"],
     });
     expect(page.find(SpecPullRequest)).toMatchObject({ item: { pull: 8 } });
   });
 
-  it("follows the build's workflow on the Build tab the person chooses", async () => {
-    const { page } = withFactory("factory-review", 8);
+  it("shows the workflow's full view on the Workflow tab the person chooses", async () => {
+    const { page, workflow } = withFactory("factory-review", 8);
     await page.load();
-    expect(page.api.readWorkflow).not.toHaveBeenCalled();
-    invoke(page.find(SpecTabs)?.onTab, "build");
+    invoke(page.find(SpecTabs)?.onTab, "workflow");
     await page.load();
-    expect(page.find(SpecTabs)?.tab).toBe("build");
-    expect(page.api.readWorkflow).toHaveBeenCalledWith(workflowId);
-    expect(page.find(SpecBuild)).toMatchObject({
-      workflowId,
-      view: { state: "ready", value: { status: "Running" } },
+    expect(page.find(SpecTabs)?.tab).toBe("workflow");
+    expect(workflow).toHaveBeenLastCalledWith(workflowId, true);
+    expect(page.find(SpecWorkflow)).toMatchObject({
+      item: { workflowId, attempts: 1 },
+      view: `workflow ${workflowId} true`,
     });
   });
 
-  it("opens the workflow while the spec builds", async () => {
-    const { page, workflows } = withFactory("factory-building");
+  it("opens on the Workflow tab while the spec builds, with no header action", async () => {
+    const { page } = withFactory("factory-building");
     await page.load();
     expect(page.title()?.state).toBe("Building");
     expect(page.find(SpecTabs)).toMatchObject({
-      tab: "build",
-      shown: ["spec", "build", "activity"],
+      tab: "workflow",
+      shown: ["spec", "workflow", "activity"],
     });
-    expect(page.primary()?.label).toBe("Open workflow");
-    page.primary()?.run();
-    expect(workflows.open).toHaveBeenCalledWith(workflowId);
+    expect(page.title()?.primaryAction).toBeUndefined();
+  });
+
+  it("opens on the tab a workflow link asks for", async () => {
+    const { page } = withFactory("factory-review", 8);
+    page.view.focus = { project: projectId, specId: runnable.id, tab: "workflow" } as never;
+    await page.load();
+    expect(page.find(SpecTabs)?.tab).toBe("workflow");
   });
 
   it("shows a draft's Spec and Activity only, keeping the tab the person chose", async () => {
@@ -668,7 +584,7 @@ describe("Spec page tabs", () => {
     await page.load();
     expect(page.find(SpecTabs)?.tab).toBe("activity");
     // A tab that is not shown falls back to Spec.
-    invoke(page.find(SpecTabs)?.onTab, "build");
+    invoke(page.find(SpecTabs)?.onTab, "workflow");
     await page.load();
     expect(page.find(SpecTabs)?.tab).toBe("spec");
   });
@@ -713,7 +629,7 @@ describe("Spec view", () => {
     invoke(asks()[0]?.props.onClick);
     const area = view().find((node) => node.props.labelText === "Changes to intent");
     expect(area).toBeDefined();
-    const send = () => view().find((node) => text(node) === "Send to assistant");
+    const send = () => view().find((node) => text(node) === "Submit");
     expect(send()?.props.disabled).toBe(true);
     invoke(area?.props.onChange, { target: { value: "Name the alerts." } });
     expect(send()?.props.disabled).toBe(false);
@@ -895,28 +811,6 @@ describe("Specs page with the spec assistant", () => {
     });
     await openFromList(page);
     expect(chat.bar).toHaveBeenLastCalledWith(APP, first.id, { title: first.title, actions: [] });
-    expect(page.primary()?.label).toBe("Write");
-  });
-
-  it("asks the assistant to write the next step when it is not written", async () => {
-    const chat = chatPort();
-    const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat });
-    await openFromList(page);
-    expect(page.title()?.state).toBe("Requirements not written");
-    expect(page.primary()?.label).toBe("Write");
-    page.primary()?.run();
-    await settle();
-    expect(chat.send).toHaveBeenCalledWith(
-      APP,
-      first.id,
-      renderSpecWriteStep({ specId: first.id, title: "Inbox alerts", step: "requirements" }),
-    );
-    // A spec with no chat yet starts one, which opens in the Ask drawer.
-    chat.state.status = "none";
-    await page.load();
-    page.primary()?.run();
-    await settle();
-    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
   });
 
   it("generates a step through the spec's chat, starting it first when there is none", async () => {
@@ -952,17 +846,6 @@ describe("Specs page with the spec assistant", () => {
     );
   });
 
-  it("opens the assistant from the menu while a step waits for approval", async () => {
-    const chat = chatPort();
-    const page = setup({ chat });
-    await openFromList(page);
-    expect(page.menu().map((props) => props.itemText)).toEqual(["Write", "Delete"]);
-    invoke(page.item("Write")?.onClick);
-    await settle();
-    expect(chat.start).toHaveBeenCalledWith(APP, first.id);
-    expect(chat.send).not.toHaveBeenCalled();
-  });
-
   it("asks for changes to a written step", async () => {
     const chat = chatPort();
     const page = setup({ chat });
@@ -987,63 +870,22 @@ describe("Specs page with the spec assistant", () => {
     expect(chat.start).toHaveBeenCalledWith(APP, first.id);
   });
 
-  it("resyncs every out-of-date step through the spec's chat", async () => {
-    const stale: Spec = {
-      ...first,
-      steps: {
-        ...first.steps,
-        design: { status: "draft", outdated: true },
-        plan: { status: "draft", outdated: true },
-      },
-    };
-    const chat = chatPort();
-    const page = setup({ api: { get: vi.fn(async () => stale) }, chat });
-    await openFromList(page);
-    expect(page.menu().map((props) => props.itemText)).toEqual(["Resync", "Write", "Delete"]);
-    invoke(page.item("Resync")?.onClick);
-    await settle();
-    expect(chat.send).toHaveBeenCalledWith(
-      APP,
-      first.id,
-      renderSpecResync({ specId: first.id, title: first.title }, ["design", "plan"]),
-    );
-    // Resync waits while the chat works.
-    chat.state.status = "busy";
-    await page.load();
-    expect(page.item("Resync")?.disabled).toBe(true);
-  });
-
-  it("offers Resync only when a step is out of date and the spec has a chat", async () => {
-    const page = setup({ chat: chatPort() });
-    await openFromList(page);
-    expect(page.item("Resync")).toBeUndefined();
-    const stale: Spec = {
-      ...first,
-      steps: { ...first.steps, requirements: { status: "draft", outdated: true } },
-    };
-    // A second page needs a fresh hook runtime.
-    harness().unmount();
-    const without = setup({ api: { get: vi.fn(async () => stale) } });
-    await openFromList(without);
-    expect(without.item("Resync")).toBeUndefined();
-    expect(without.item("Delete")).toBeDefined();
-  });
-
   it("names the failure when the chat cannot take a request", async () => {
     const chat = chatPort();
     chat.send.mockRejectedValue(new Error("The spec chat is busy."));
     chat.start.mockRejectedValue(new Error("Code60 could not start the chat."));
     const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat });
     await openFromList(page);
-    page.primary()?.run();
+    const changes = () => page.find(SpecView)?.changes as Parameters<typeof SpecView>[0]["changes"];
+    invoke(changes()?.generate, "requirements");
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
       message: "Could not send the request to the chat. The spec chat is busy.",
     });
-    chat.state.status = "busy";
+    chat.state.status = "none";
     await page.load();
-    page.primary()?.run();
+    invoke(changes()?.open);
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({

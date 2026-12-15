@@ -963,7 +963,7 @@
       overflow-wrap: break-word;
     }
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
-    .home-content,.settings-section,.workflow-content {margin-inline:0; align-items:flex-start;}
+    .home-content,.settings-section {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
     .prompt-editor-body, .rag-page, .decision-model-page, .web-server-page, .container-preview-page {
       padding: 0 0 space.$spacing-07;
@@ -994,9 +994,7 @@
     .changed-file .cds--accordion__title { min-width: 0; margin-inline-end: 0; }
     .settings-card {margin-inline:0; width:min(100%,46rem); border:0; background:transparent; padding-inline:0;}
     .settings-card-title { @include type.type-style('heading-03'); }
-    .workflows-page {padding:0 0 space.$spacing-07;}
-    .workflow-content {max-width:72rem;}
-    .workflow-form,.workflow-player {max-width:46rem;}
+    .workflow-player {max-width:46rem;}
     // Text actions without a variant read as links, never outlined (tertiary) buttons: flush with
     // their neighbours, accent text, no border or fill, underline on hover and keyboard focus.
     .carbon-link-button.cds--btn--ghost,
@@ -1093,7 +1091,8 @@
       .chat-history-error {
         margin: space.$spacing-03;
       }
-      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys.
+      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys. Only
+      // the cursor marks it under the pointer; keyboard focus still shows it.
       .chat-history-resize {
         position: absolute;
         inset-block: 0;
@@ -1102,14 +1101,13 @@
         inline-size: 6px;
         cursor: col-resize;
         touch-action: none;
-        &:is(:hover, :focus-visible) {
+        &:focus-visible {
           background: var(--cds-border-interactive);
           outline: 0;
         }
       }
       &[data-resizing] {
         user-select: none;
-        .chat-history-resize { background: var(--cds-border-interactive); }
       }
     }
     .chat-conversations {

@@ -25,7 +25,7 @@ export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from
 export { Icon, type IconName } from "./icons.js";
 export { isWorkflowInProgress, WorkflowStagesBar } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";
-export { PageTitle, PageTitleTextContext } from "./page-title.js";
+export { PageTitle } from "./page-title.js";
 export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";

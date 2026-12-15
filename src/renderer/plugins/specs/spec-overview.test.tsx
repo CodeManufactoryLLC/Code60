@@ -6,7 +6,7 @@ import {
   type FactoryItem,
   type SpecTask,
 } from "../../../bridge/index.js";
-import { SpecActivity, SpecBuild, SpecPullRequest, SpecTabs } from "./spec-overview.js";
+import { SpecActivity, SpecPullRequest, SpecTabs, SpecWorkflow } from "./spec-overview.js";
 import {
   attentionAnswers,
   defaultSpecTab,
@@ -49,8 +49,8 @@ describe("defaultSpecTab", () => {
     expect(defaultSpecTab("spec")).toBe("spec");
     expect(defaultSpecTab("ready")).toBe("spec");
     expect(defaultSpecTab("factory-queued")).toBe("spec");
-    expect(defaultSpecTab("factory-building")).toBe("build");
-    expect(defaultSpecTab("running")).toBe("build");
+    expect(defaultSpecTab("factory-building")).toBe("workflow");
+    expect(defaultSpecTab("running")).toBe("workflow");
     expect(defaultSpecTab("factory-review")).toBe("pull-request");
     expect(defaultSpecTab("factory-deploying")).toBe("pull-request");
     expect(defaultSpecTab("done")).toBe("pull-request");
@@ -59,20 +59,20 @@ describe("defaultSpecTab", () => {
 });
 
 describe("shownSpecTabs", () => {
-  it("shows Spec and Activity always, Build once a workflow builds it, Pull request once one exists", () => {
-    expect(shownSpecTabs({ build: false, pullRequest: false })).toEqual(["spec", "activity"]);
-    expect(shownSpecTabs({ build: true, pullRequest: false })).toEqual([
+  it("shows Spec and Activity always, Workflow once a workflow builds it, Pull request once one exists", () => {
+    expect(shownSpecTabs({ workflow: false, pullRequest: false })).toEqual(["spec", "activity"]);
+    expect(shownSpecTabs({ workflow: true, pullRequest: false })).toEqual([
       "spec",
-      "build",
+      "workflow",
       "activity",
     ]);
-    expect(shownSpecTabs({ build: true, pullRequest: true })).toEqual([...SPEC_TABS]);
+    expect(shownSpecTabs({ workflow: true, pullRequest: true })).toEqual([...SPEC_TABS]);
   });
 
   it("falls back to Spec when the chosen tab is not shown", () => {
-    const shown = shownSpecTabs({ build: false, pullRequest: false });
+    const shown = shownSpecTabs({ workflow: false, pullRequest: false });
     expect(shownSpecTab("activity", shown)).toBe("activity");
-    expect(shownSpecTab("build", shown)).toBe("spec");
+    expect(shownSpecTab("workflow", shown)).toBe("spec");
     expect(shownSpecTab("pull-request", shown)).toBe("spec");
   });
   it("leaves out a pull request with no repository", () => {
@@ -199,48 +199,27 @@ describe("attentionAnswers", () => {
 });
 
 describe("spec page parts", () => {
-  it("shows a build's workflow, its start and its attempt, with Open workflow", () => {
+  it("shows the build's start and attempt over the workflow's full view", () => {
     expect(
-      renderToStaticMarkup(
-        <SpecBuild
-          workflowId={undefined}
-          view={undefined}
-          factory={undefined}
-          item={undefined}
-          plan={null}
-        />,
-      ),
+      renderToStaticMarkup(<SpecWorkflow factory={undefined} item={undefined} view={undefined} />),
     ).toBe("");
     const html = renderToStaticMarkup(
-      <SpecBuild
-        workflowId={uuid(5)}
-        view={{ state: "ready", value: { status: "Running", ended: false, tasks: new Map() } }}
+      <SpecWorkflow
         factory={factory()}
         item={item({ attempts: 1, startedAt: "2026-12-01T10:00:00.000Z" })}
-        plan={<p>plan grid</p>}
-        onOpen={() => undefined}
+        view={<p>workflow view</p>}
       />,
     );
-    expect(html).toContain("Running");
     expect(html).toContain("Build 1 of 3");
-    expect(html).not.toContain("Workflow:");
-    expect(html).toContain("Open workflow");
-    expect(html).toContain("plan grid");
-    for (const [view, text] of [
-      [{ state: "failed", error: "It may have been deleted." }, "Could not read the workflow."],
-      [{ state: "loading" }, "Reading the workflow…"],
-    ] as const)
-      expect(
-        renderToStaticMarkup(
-          <SpecBuild
-            workflowId={uuid(5)}
-            view={view}
-            factory={undefined}
-            item={undefined}
-            plan={null}
-          />,
-        ),
-      ).toContain(text);
+    expect(html).toContain("Started ");
+    expect(html).toContain("workflow view");
+    expect(html).not.toContain("Open workflow");
+    // A workflow started outside the Factory shows its view alone.
+    expect(
+      renderToStaticMarkup(
+        <SpecWorkflow factory={undefined} item={undefined} view={<p>workflow view</p>} />,
+      ),
+    ).not.toContain("spec-workflow-facts");
   });
 
   it("shows the pull request, its stage, approval, merge and the last review", () => {
@@ -311,11 +290,11 @@ describe("spec page parts", () => {
   });
 
   it("renders only the shown tabs, and only the chosen panel", () => {
-    const panels = { spec: "S", build: "B", "pull-request": "PR panel", activity: "A" };
+    const panels = { spec: "S", workflow: "B", "pull-request": "PR panel", activity: "A" };
     const html = renderToStaticMarkup(
       <SpecTabs tab="pull-request" shown={SPEC_TABS} onTab={() => undefined} panels={panels} />,
     );
-    for (const label of ["Spec", "Build", "Pull request", "Activity"])
+    for (const label of ["Spec", "Workflow", "Pull request", "Activity"])
       expect(html).toContain(`>${label}<`);
     expect(html).toContain("PR panel");
     expect(html).not.toContain(">B<");
@@ -324,7 +303,7 @@ describe("spec page parts", () => {
     );
     expect(draft).toContain(">Spec<");
     expect(draft).toContain(">Activity<");
-    expect(draft).not.toContain(">Build<");
+    expect(draft).not.toContain(">Workflow<");
     expect(draft).not.toContain(">Pull request<");
   });
 });

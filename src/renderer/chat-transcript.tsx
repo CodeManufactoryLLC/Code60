@@ -345,8 +345,9 @@ export function ChatTranscript({
 }
 
 /**
- * The Workflow or draft a chat's Workflow tool acted on, with a way to open it on the Workflows
- * page (REQ-7.2). Failed calls write no note, so nothing shows for them.
+ * The Workflow or draft a chat's Workflow tool acted on, with a way to open a workflow on the
+ * Workflow tab of the spec it builds (REQ-7.2). Failed calls write no note, so nothing shows for
+ * them.
  */
 export function WorkflowNotice({
   name,
@@ -362,11 +363,7 @@ export function WorkflowNotice({
   tabIndex?: number | undefined;
 }) {
   const openWorkflow = useOpenWorkflow();
-  const destination = target?.workflowId
-    ? { workflowId: target.workflowId }
-    : target?.draftId
-      ? { draftId: target.draftId }
-      : undefined;
+  const workflowId = target?.workflowId;
   return (
     <ChatNotice
       tone="info"
@@ -376,9 +373,9 @@ export function WorkflowNotice({
       className={className ?? ""}
       tabIndex={tabIndex}
     >
-      {openWorkflow && destination && (
-        <Button type="button" onClick={() => openWorkflow(destination)}>
-          Open in Workflows
+      {openWorkflow && workflowId && (
+        <Button type="button" onClick={() => openWorkflow({ workflowId })}>
+          Open workflow
         </Button>
       )}
     </ChatNotice>

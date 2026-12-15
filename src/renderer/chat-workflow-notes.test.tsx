@@ -29,7 +29,7 @@ describe("Workflow notes in a chat", () => {
     expect(items.map((item) => item.kind)).toEqual(["steps", "note", "note"]);
   });
 
-  it("offers Open in Workflows inside the app and nothing outside it", () => {
+  it("offers Open workflow inside the app, not for a draft, and nothing outside it", () => {
     const opened = renderToStaticMarkup(
       createElement(
         OpenWorkflowContext.Provider,
@@ -38,7 +38,7 @@ describe("Workflow notes in a chat", () => {
       ),
     );
     expect(opened).toContain("Workflow: Fix the parser");
-    expect(opened).toContain("Open in Workflows");
+    expect(opened).toContain("Open workflow");
     const draft = renderToStaticMarkup(
       createElement(
         OpenWorkflowContext.Provider,
@@ -47,9 +47,11 @@ describe("Workflow notes in a chat", () => {
       ),
     );
     expect(draft).toContain("Workflow draft: Fix the parser");
+    // A draft is started by the assistant that wrote it, so it has nothing to open.
+    expect(draft).not.toContain("Open workflow");
     const outside = renderToStaticMarkup(
       createElement(WorkflowNotice, { name: "Fix the parser", target: { workflowId: WORKFLOW } }),
     );
-    expect(outside).not.toContain("Open in Workflows");
+    expect(outside).not.toContain("Open workflow");
   });
 });

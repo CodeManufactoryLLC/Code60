@@ -5,14 +5,12 @@ import {
   pageCommands,
   pageDefinitions,
   pageHidden,
-  pageOfTab,
   pages,
   renderedPages,
   resolvePage,
   settingsIcons,
   showPlugins,
   startPage,
-  tabOfPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
 
@@ -54,14 +52,10 @@ describe("navigation registry", () => {
     expect(resolvePage("files")).toBe("chat");
     // Custom Assistants are managed in the Chats history.
     expect(resolvePage("custom-agents")).toBe("chat");
-    // Workflows and Scheduled Jobs are the Factory's Templates and Schedules tabs.
+    // Workflows and Scheduled Jobs are gone: the Factory and agents start workflows now.
     expect(resolvePage("workflows")).toBe("factory");
     expect(resolvePage("automations")).toBe("factory");
     expect(resolvePage("specs")).toBe("specs");
-    expect([tabOfPage("workflows"), tabOfPage("automations")]).toEqual(["templates", "schedules"]);
-    expect([tabOfPage("factory"), tabOfPage(undefined)]).toEqual([undefined, undefined]);
-    expect(pageOfTab("factory", "schedules")).toBe("automations");
-    expect(pageOfTab("factory", "line")).toBeUndefined();
     // The retired hubs open Settings, and Assistants opens Chats, at its assistants.
     expect(retired.map(resolvePage)).toEqual([
       "chat",
@@ -82,9 +76,9 @@ describe("navigation registry", () => {
     for (const database of [null, "/db"]) {
       const navigate = vi.fn();
       const commands = pageCommands("chat", database, navigate);
-      expect(commands.find((command) => command.id === "page.automations")?.label).toBe(
-        "Scheduled Jobs",
-      );
+      // Workflows and Scheduled Jobs are retired: no command opens them.
+      expect(commands.find((command) => command.id === "page.automations")).toBeUndefined();
+      expect(commands.find((command) => command.id === "page.workflows")).toBeUndefined();
       for (const command of commands) {
         const id = command.id.slice("page.".length) as keyof typeof pageDefinitions;
         expect(command.disabled).toBe(!pageAvailable(id, database));
@@ -128,7 +122,6 @@ describe("navigation registry", () => {
     const icon = (id: string) => commands.find((command) => command.id === pageCommandId(id))?.icon;
     expect(icon("home")).toBe("home");
     expect(icon("factory")).toBe("industry");
-    expect(icon("workflows")).toBe("flow");
     expect(icon("mcp-servers")).toBe("settings");
     expect(icon("debugger")).toBe("chip");
     expect(icon("system")).toBe("chip");

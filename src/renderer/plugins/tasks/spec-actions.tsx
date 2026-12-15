@@ -23,8 +23,6 @@ import type { ProjectTasksSession } from "./project-tasks-session.js";
 export interface TaskSpecs {
   /** Shows the spec on the Specs page, in its project named by stored ID. */
   open?(spec: { project: string; specId: string }): void;
-  /** Opens the Workflows wizard with the spec's plan, as Run Manually on the Specs page does. */
-  run?(project: PluginProjectRequest, specId: string): Promise<void>;
   /** Adds a Ready task to the end of the project's Factory queue. */
   queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
 }
@@ -82,16 +80,6 @@ export function useSpecActions({
               () =>
                 specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
                 Promise.resolve(),
-            ),
-        }
-      : {}),
-    ...(specs.run
-      ? {
-          run: (task: ProjectTask) =>
-            void session.act(
-              at(identity),
-              "Could not open the plan's workflow.",
-              () => specs.run?.(identity, task.specId) ?? Promise.resolve(),
             ),
         }
       : {}),

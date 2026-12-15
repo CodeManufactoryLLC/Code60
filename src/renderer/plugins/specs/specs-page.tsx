@@ -4,8 +4,6 @@ import {
   Button,
   ButtonSet,
   Link,
-  OverflowMenu,
-  OverflowMenuItem,
   ProgressIndicator,
   ProgressStep,
   Table,
@@ -22,16 +20,11 @@ import {
   type AllProjectTasksRequest,
   type AllSpecs,
   canApproveSpecStep,
-  currentSpecStep,
   type Factory,
   type FactoryIdentity,
   loadedProjects,
-  type MoveProjectTask,
-  outdatedSpecSteps,
-  type PluginProjectRequest,
   type QueueFactoryTask,
   recentProjects,
-  renderSpecResync,
   renderSpecReviseStep,
   renderSpecWriteStep,
   type Snapshot,
@@ -41,9 +34,6 @@ import {
   type SpecStep,
   type SpecTask,
   specPlanRunProblems,
-  specPlanWorkflow,
-  type WorkflowDraft,
-  type WorkflowRecord,
 } from "../../../bridge/index.js";
 import {
   Button as AppButton,
@@ -56,13 +46,12 @@ import {
   Textarea,
 } from "../../kit.js";
 import {
-  loadedProjectId,
   pluginProjectIdentity,
   pluginProjects,
   projectLabel,
   selectedPluginProject,
 } from "../projects.js";
-import { SpecActivity, SpecBuild, SpecPullRequest, SpecTabs } from "./spec-overview.js";
+import { SpecActivity, SpecPullRequest, SpecTabs, SpecWorkflow } from "./spec-overview.js";
 import {
   defaultSpecTab,
   pullRequestUrl,
@@ -71,9 +60,8 @@ import {
   shownSpecTabs,
 } from "./spec-overview-model.js";
 import {
-  type SpecAction,
+  approvableStep,
   type SpecListRow,
-  specActions,
   specListRows,
   specState,
   specStatuses,
@@ -143,52 +131,25 @@ export interface SpecChat {
 
 export type SpecChatStatus = "none" | "busy" | "ready";
 
-/** The Workflows page, as the Specs page uses it. */
-export interface SpecWorkflows {
-  open(workflowId: string): void;
-  /**
-   * Opens the workflow wizard with these tasks, its repository fixed to the spec's `project`;
-   * `created` hears which workflow was started.
-   */
-  start(
-    draft: Pick<WorkflowDraft, "name" | "tasks">,
-    created: (record: WorkflowRecord) => Promise<unknown>,
-    project: PluginProjectRequest,
-  ): void;
-}
+/**
+ * The full view of a workflow: its tasks, activity, questions, and controls such as pause, resume
+ * and stop. The Workflow tab shows the one building the open spec.
+ */
+export type SpecWorkflowView = (workflowId: string, active: boolean) => ReactNode;
 
-/** What the Specs page can do with a spec's status. */
+/** What the Specs page reads about a spec's status. */
 export interface SpecWork {
-  /** Add to Factory queue. */
-  queue?(request: QueueFactoryTask): Promise<unknown>;
   /** Continue: the Factory goes on with a spec in Needs attention from where it stopped. */
   resume?(request: QueueFactoryTask): Promise<unknown>;
   /** Reads the project's Factory: the open spec's pull request, build and activity. */
   factory?(request: FactoryIdentity): Promise<Factory>;
-  /** Back to Ready. */
-  move?(request: MoveProjectTask): Promise<unknown>;
   /** Every project's tasks, for the state of each spec in the list. */
   statuses?(request: AllProjectTasksRequest): Promise<AllProjectTasks>;
 }
 
-const ACTION_LABELS: Readonly<Record<Exclude<SpecAction, "approve">, string>> = {
-  write: "Write",
-  queue: "Add to Factory queue",
-  run: "Run manually",
-  "open-workflow": "Open workflow",
-  continue: "Continue",
-  resync: "Resync",
-  back: "Back to Ready",
-};
-
-const actionLabel = (action: SpecAction, next: SpecStep | undefined) =>
-  action === "approve"
-    ? `Approve ${next ? SPEC_STEP_LABELS[next] : ""}`.trim()
-    : ACTION_LABELS[action];
-
 /**
- * System → Specs: one spec as a document of four steps, with its one state and one primary action,
- * or the list of every project's specs when none is chosen. The spec's assistant shows in the Ask
+ * System → Specs: one spec as a document of four steps with its one state, or the list of every
+ * project's specs when none is chosen. The spec's assistant shows in the Ask
  * drawer.
  */
 export function SpecsPage({
@@ -198,7 +159,7 @@ export function SpecsPage({
   focus,
   onOpenProject,
   onOpenProjectsPage,
-  workflows,
+  workflow,
   work,
   chat,
 }: {
@@ -207,20 +168,25 @@ export function SpecsPage({
   snapshot: Snapshot & { projectId: string | null };
   /** The page is shown. Leaving it forgets the open spec, so System → Specs opens on the list. */
   active: boolean;
-  /** A spec another page asks for: each new request opens it. */
-  focus?: { project: string; specId: string } | undefined;
+  /** A spec another page asks for, on `tab` when named: each new request opens it. */
+  focus?: { project: string; specId: string; tab?: SpecTab | undefined } | undefined;
   onOpenProject(): void;
   /** Opens the Projects page, on the Specs tab of `projectId` when it is named. */
   onOpenProjectsPage?: ((projectId?: string) => void) | undefined;
-  /** The Workflows page: where a plan is reviewed and started, and where its run is shown. */
-  workflows?: SpecWorkflows | undefined;
+  /** The full view of the workflow building the spec, shown on its Workflow tab. */
+  workflow?: SpecWorkflowView | undefined;
   /** What the page does with the spec's status. */
   work?: SpecWork | undefined;
   chat?: SpecChat | undefined;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
+  // The person's tab holds for the spec they chose it on; another spec opens where its work is.
+  const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
   useEffect(() => {
-    if (focus) setSelectedId(focus.specId);
+    if (!focus) return;
+    setSelectedId(focus.specId);
+    const tab = focus.tab;
+    if (tab) setTabChoice({ specId: focus.specId, tab });
   }, [focus]);
   // Leaving the page forgets the open spec; a link or an alert that opens one names it again.
   const wasActive = useRef(active);
@@ -289,8 +255,6 @@ export function SpecsPage({
         : Promise.reject(new Error("Open a project")),
     "Could not read the project's Factory.",
   );
-  // The person's tab holds for the spec they chose it on; another spec opens where its work is.
-  const [tabChoice, setTabChoice] = useState<{ specId: string; tab: SpecTab }>();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   // The assistant names the spec's project by its folder; the project need not be loaded.
@@ -321,12 +285,11 @@ export function SpecsPage({
   const projectFactory = factory.state === "ready" ? factory.value : undefined;
   const item = spec ? projectFactory?.items.find((entry) => entry.specId === spec.id) : undefined;
   const buildId = item?.workflowId ?? spec?.run?.workflowId;
-  const tabs = shownSpecTabs({ build: !!buildId, pullRequest: !!pullRequestUrl(item) });
+  const tabs = shownSpecTabs({ workflow: !!buildId, pullRequest: !!pullRequestUrl(item) });
   const tab = shownSpecTab(
     spec && tabChoice?.specId === spec.id ? tabChoice.tab : defaultSpecTab(specTask?.status),
     tabs,
   );
-  const build = usePlanRun(buildId, api.readWorkflow, active && tab === "build");
 
   async function act(failure: string, action: () => Promise<void>) {
     if (busy) return;
@@ -382,44 +345,12 @@ export function SpecsPage({
       </main>
     );
 
-  const next = (spec && currentSpecStep(spec.steps)) ?? undefined;
-  const outdated = spec ? outdatedSpecSteps(spec.steps) : [];
   const chatStatus = chatProject && chat ? chat.status(chatProject, selected.id) : "none";
-  const problem = spec && !next ? specPlanRunProblems(spec)[0] : undefined;
-  const actions =
-    spec &&
-    specActions({
-      steps: spec.steps,
-      status: specTask?.status,
-      factoryOn: specTask?.factoryOn ?? false,
-      assistant: !!chatProject,
-      queue: !!(work?.queue && identity),
-      run: !!(workflows && identity),
-      back: !!(work?.move && identity),
-      resume: !!(work?.resume && identity),
-      resync: outdated.length > 0 && !!chatProject,
-      workflowId: buildId,
-    });
-
   const approve = (step: SpecStep) =>
     void act(`Could not approve ${SPEC_STEP_LABELS[step].toLowerCase()}.`, async () => {
       if (!identity || !spec) return;
       await api.approve({ ...identity, id: spec.id, revision: spec.revision, step });
     });
-  /** Opens the spec's assistant, and asks it to write the next step when that is not written. */
-  const writeWithAssistant = () => {
-    if (!chat || !chatProject || !spec) return;
-    if (next && spec.steps[next].status === "empty" && chatStatus === "ready") {
-      const step = SPEC_STEP_LABELS[next].toLowerCase();
-      void act("Could not send the request to the chat.", () =>
-        chat.send(
-          chatProject,
-          spec.id,
-          renderSpecWriteStep({ specId: spec.id, title: spec.title, step }),
-        ),
-      );
-    } else void act("Could not open the assistant.", () => chat.start(chatProject, spec.id));
-  };
   /**
    * Asks the spec's assistant to write one step from the spec so far. With no chat yet, it starts
    * one and asks once that chat is ready.
@@ -457,97 +388,35 @@ export function SpecsPage({
         ),
       );
     });
-  /** What each header action does, and whether it can now. */
-  const perform: Record<
-    SpecAction,
-    { disabled: boolean; reason?: string | undefined; run(): void }
-  > = {
-    write: { disabled: busy, run: writeWithAssistant },
-    approve: { disabled: busy, run: () => next && approve(next) },
-    queue: {
-      disabled: busy || !specTask || !!problem,
-      reason: problem,
-      run: () =>
-        void act("Could not add the spec to the Factory queue.", async () => {
-          if (!identity || !specTask) return;
-          await work?.queue?.({
-            ...identity,
-            taskId: specTask.id,
-            revision: specTask.revision,
-          });
-        }),
-    },
-    continue: {
-      disabled: busy || !specTask,
-      run: () =>
-        void act("Could not continue the spec.", async () => {
-          if (!identity || !specTask) return;
-          await work?.resume?.({
-            ...identity,
-            taskId: specTask.id,
-            revision: specTask.revision,
-          });
-        }),
-    },
-    run: {
-      disabled: busy || !!problem,
-      reason: problem,
-      run: () => {
-        if (!spec || !identity || !workflows) return;
-        workflows.start(
-          specPlanWorkflow(spec),
-          (record) =>
-            api.linkRun({
-              ...identity,
-              id: spec.id,
-              revision: spec.revision,
-              workflowId: record.id,
-            }),
-          // The plan runs in the spec's own project, whatever else is shown.
-          identity,
-        );
-      },
-    },
-    "open-workflow": { disabled: false, run: () => buildId && workflows?.open(buildId) },
-    resync: {
-      disabled: busy || chatStatus !== "ready",
-      run: () =>
-        void act("Could not send the request to the chat.", async () => {
-          if (!chat || !chatProject || !spec) return;
-          await chat.send(
-            chatProject,
-            spec.id,
-            renderSpecResync(
-              { specId: spec.id, title: spec.title },
-              outdated.map((step) => SPEC_STEP_LABELS[step].toLowerCase()),
-            ),
-          );
-        }),
-    },
-    back: {
-      disabled: busy || !specTask,
-      run: () =>
-        void act("Could not move the spec back to Ready.", async () => {
-          if (!identity || !specTask) return;
-          await work?.move?.({
-            ...identity,
-            id: specTask.id,
-            revision: specTask.revision,
-            to: "ready",
-          });
-        }),
-    },
-  };
-  const remove = () =>
-    void act(`Could not delete ${selected.title}.`, async () => {
-      if (!identity) return;
-      const deleted = await api.delete({ ...identity, id: selected.id });
-      if (deleted) setSelectedId(undefined);
-    });
-  const primary = actions?.primary;
-  const personActions = [actions?.primary, ...(actions?.menu ?? [])].filter(
-    (action): action is "approve" | "queue" => action === "approve" || action === "queue",
-  );
+  // Beside the chat the spec offers only what the person alone may do: Approve the next step, as
+  // on each step, and Continue for a spec in Needs attention.
+  const approvable = spec ? approvableStep(spec.steps, specTask?.status) : undefined;
+  const resume = work?.resume;
+  const personActions = [
+    ...(approvable
+      ? [
+          {
+            id: "specs-approve",
+            label: `Approve ${SPEC_STEP_LABELS[approvable]}`,
+            disabled: busy,
+            run: () => approve(approvable),
+          },
+        ]
+      : []),
+    ...(specTask?.status === "factory-attention" && resume && identity
+      ? [
+          {
+            id: "specs-continue",
+            label: "Continue",
+            disabled: busy,
+            run: () =>
+              void act("Could not continue the spec.", async () => {
+                await resume({ ...identity, taskId: specTask.id, revision: specTask.revision });
+              }),
+          },
+        ]
+      : []),
+  ];
   const name = projectLabel(project.path);
   const follow = (event: MouseEvent, target?: string) => {
     event.preventDefault();
@@ -561,14 +430,7 @@ export function SpecsPage({
         chatProject &&
         chat.bar(chatProject, selected.id, {
           title: selected.title,
-          // The steps only the person may take on the spec, offered beside the chat as well.
-          actions: personActions.map((action) => ({
-            id: `specs-${action}`,
-            label: actionLabel(action, next),
-            disabled: perform[action].disabled,
-            reason: perform[action].reason,
-            run: perform[action].run,
-          })),
+          actions: personActions,
         })}
       <div className="specs-main">
         <header className="table-controls">
@@ -590,40 +452,6 @@ export function SpecsPage({
               </Breadcrumb>
             }
             state={spec ? specState(spec.steps, specTask?.status) : undefined}
-            primaryAction={
-              primary && {
-                id: `specs-${primary}`,
-                label: actionLabel(primary, next),
-                disabled: perform[primary].disabled,
-                reason: perform[primary].reason,
-                run: perform[primary].run,
-              }
-            }
-            actionBarItems={
-              <OverflowMenu
-                key={String(active)}
-                aria-label="Actions"
-                iconDescription="Actions"
-                flipped
-                size="md"
-              >
-                {(actions?.menu ?? []).map((action) => (
-                  <OverflowMenuItem
-                    key={action}
-                    itemText={actionLabel(action, next)}
-                    disabled={perform[action].disabled}
-                    onClick={perform[action].run}
-                  />
-                ))}
-                <OverflowMenuItem
-                  itemText="Delete"
-                  isDelete
-                  hasDivider={(actions?.menu.length ?? 0) > 0}
-                  disabled={busy}
-                  onClick={remove}
-                />
-              </OverflowMenu>
-            }
           >
             {selected.title}
           </PageTitle>
@@ -639,21 +467,11 @@ export function SpecsPage({
               shown={tabs}
               onTab={(choice) => setTabChoice({ specId: spec.id, tab: choice })}
               panels={{
-                build: (
-                  <SpecBuild
-                    workflowId={buildId}
-                    view={build}
+                workflow: (
+                  <SpecWorkflow
                     factory={projectFactory}
                     item={item}
-                    onOpen={workflows?.open}
-                    plan={
-                      spec.plan && (
-                        <PlanGrid
-                          plan={spec.plan}
-                          tasks={build?.state === "ready" ? build.value.tasks : undefined}
-                        />
-                      )
-                    }
+                    view={buildId && workflow?.(buildId, active && tab === "workflow")}
                   />
                 ),
                 "pull-request": (
@@ -671,7 +489,7 @@ export function SpecsPage({
                     busy={busy}
                     active={active}
                     openLink={api.openWebLink}
-                    readRun={workflows ? api.readWorkflow : undefined}
+                    readRun={api.readWorkflow}
                     onApprove={approve}
                     changes={
                       chat && chatProject
@@ -930,7 +748,7 @@ export function SpecView({
                       setChanges(null);
                     }}
                   >
-                    Send to assistant
+                    Submit
                   </Button>
                 </div>
               </div>

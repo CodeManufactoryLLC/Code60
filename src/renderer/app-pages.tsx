@@ -6,7 +6,6 @@ import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { useAskStore } from "./ask-store.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
-import { AutomationsPage } from "./automations.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
@@ -36,11 +35,9 @@ import { MissionControlPage } from "./mission-control-page.js";
 import {
   isSettingsSection,
   pageDefinitions,
-  pageOfTab,
   type RenderedPageId,
   renderedPages,
   settingsLabels,
-  tabOfPage,
 } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
@@ -64,7 +61,6 @@ import {
   specsApi,
   specWork,
   taskSpecs,
-  workflowSpecs,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
@@ -78,16 +74,17 @@ import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
+import type { SpecRequest } from "./spec-alert.js";
 import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { SystemPage } from "./system-page.js";
-import { updateTabs, withRequested } from "./tabs.js";
+import { updateTabs } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
-import { WorkflowsPage } from "./workflows.js";
+import { WorkflowView } from "./workflow-view.js";
 import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 export function AppPages(props: AppPagesProps) {
@@ -118,10 +115,8 @@ export function AppPages(props: AppPagesProps) {
     fileAction,
     accept,
     onChatHistoryOpenChange,
-    requestedWorkflow,
     requestedSpec,
     onOpenWorkflow,
-    onDraftWorkflow,
   } = props;
   const snapshot = state?.snapshot;
   // Opens a chat as the chat history does, for the Projects page's Chats tab.
@@ -148,7 +143,6 @@ export function AppPages(props: AppPagesProps) {
   } = project;
   const database = scope.database;
   const directory = scope.project;
-  const workspace = scope.workspace;
   const databaseKey = JSON.stringify([database, state?.databaseGeneration ?? 0]);
   const {
     theme,
@@ -196,11 +190,9 @@ export function AppPages(props: AppPagesProps) {
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
-  // Templates and Schedules are the Workflows and Scheduled Jobs pages, so the tabs name them.
-  const factoryView = tabOfPage(tabs.requested);
 
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
-  const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
+  const [specFocus, setSpecFocus] = useState<SpecRequest>();
   // Opens a spec on the Specs page, from any page that names one.
   const openSpec = (project: string, specId: string) => {
     setSpecFocus({ project, specId });
@@ -601,7 +593,14 @@ export function AppPages(props: AppPagesProps) {
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
           onOpenProjectsPage={onOpenProjectsPage}
-          workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
+          workflow={(workflowId, shown) => (
+            <WorkflowView
+              api={api}
+              workflowId={workflowId}
+              active={shown}
+              paused={snapshot.polling.paused}
+            />
+          )}
           work={specWork(api)}
           chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
         />
@@ -613,31 +612,10 @@ export function AppPages(props: AppPagesProps) {
         key={databaseKey}
         api={factoryApi(api)}
         tasks={projectTasksApi(api)}
-        specs={taskSpecs(api, openSpec, onDraftWorkflow)}
+        specs={taskSpecs(api, openSpec)}
         runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
         snapshot={snapshot}
         onOpenProject={() => void openProjectFolder()}
-        view={factoryView}
-        onView={(view) => setTabs((tabs) => withRequested(tabs, pageOfTab("factory", view)))}
-        templates={
-          <WorkflowsPage
-            api={api}
-            active={!splash && tabs.active === "factory" && factoryView === "templates"}
-            paused={snapshot?.polling.paused ?? false}
-            providerReady={snapshot?.agentSetup?.complete ?? false}
-            requestedWorkflow={requestedWorkflow}
-            onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
-            specs={workflowSpecs(api, database ? snapshot?.databaseEpoch : undefined, openSpec)}
-          />
-        }
-        schedules={
-          <AutomationsPage
-            api={api}
-            active={!splash && tabs.active === "factory" && factoryView === "schedules"}
-            agents={snapshot?.agents ?? []}
-            onOpenWorkflow={onOpenWorkflow}
-          />
-        }
         connect={database ? undefined : noDatabase}
       />
     ) : null,
@@ -649,7 +627,7 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           focus={projectFocus}
-          specs={taskSpecs(api, openSpec, onDraftWorkflow)}
+          specs={taskSpecs(api, openSpec)}
           factory={{ api: factoryApi(api), onOpenWorkflow }}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, openConversation)}
