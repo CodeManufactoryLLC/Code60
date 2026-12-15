@@ -92,7 +92,7 @@ async function run(work: RagWork) {
 
 process.once("message", (work: RagWork) => {
   void run(work).then(
-    (result) => process.send?.({ result }, () => process.disconnect()),
+    (result) => process.send?.({ result }, () => process.disconnect?.()),
     (error: unknown) => {
       // Only our fixed validation errors cross IPC; never forward model/runtime/source payloads.
       const text =
@@ -102,7 +102,7 @@ process.once("message", (work: RagWork) => {
         )
           ? error.message
           : "Could not update the retrieval index. Check that the bundled model files and chat histories are readable, then rebuild.";
-      process.send?.({ error: text }, () => process.disconnect());
+      process.send?.({ error: text }, () => process.disconnect?.());
     },
   );
 });
