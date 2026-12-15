@@ -598,12 +598,17 @@ export class DesktopWorkflows {
         throw new WorkflowCheckoutBusyError();
       await this.target(record);
       const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
-      // The record lists the tasks as the run now holds them, each at the stage the run gave it.
+      // The record lists the tasks as the run now holds them, each where the run placed it.
       record.definition.tasks = [
         ...record.definition.tasks,
         ...tasks.map((task, index) => {
-          const stage = next.tasks.at(index - tasks.length)?.stage;
-          return { ...task, ...(stage === undefined ? {} : { stage }) };
+          const placed = next.tasks.at(index - tasks.length);
+          return {
+            ...task,
+            ...(placed?.stage === undefined ? {} : { stage: placed.stage }),
+            ...(placed?.id === undefined ? {} : { id: placed.id }),
+            ...(placed?.lane === undefined ? {} : { lane: placed.lane }),
+          };
         }),
       ];
       this.snapshot(record, next);

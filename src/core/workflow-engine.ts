@@ -32,12 +32,14 @@ import {
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
   renderWorkflowUnattendedDecision,
+  WORKFLOW_LANES,
   WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowActor,
   type WorkflowEvent,
   type WorkflowOrigin,
   type WorkflowSnapshot,
+  type WorkflowTaskPlacement,
   workflowStageProblems,
   workflowTaskPlacementShape,
 } from "../contracts/index.js";
@@ -710,6 +712,49 @@ export function parseWorkflowAgentJson(raw: string): unknown {
 const stagedGitMessage =
   "Workflows with stages need Git that can commit, merge and remove their own worktrees.";
 const stageOf = (task: { stage?: number | undefined } | undefined): number => task?.stage ?? 0;
+
+/**
+ * Gives each of `added` that has no id or lane one: an id no task of the plan uses, and the lane
+ * of the plan's last task. Runs saved before an added task was placed this way are placed when
+ * they load, so their next attempt works in a lane.
+ */
+function placeTasks(
+  plan: readonly { id?: string | undefined; lane?: string | undefined }[],
+  added: { id?: string | undefined; lane?: string | undefined }[],
+): void {
+  const used = new Set(plan.flatMap((task) => (task.id ? [task.id] : [])));
+  const lane = plan.findLast((task) => task.lane !== undefined)?.lane ?? WORKFLOW_LANES[0];
+  let number = 1;
+  for (const task of added) {
+    if (!task.id) {
+      while (used.has(`R${number}`)) number++;
+      task.id = `R${number}`;
+    }
+    used.add(task.id);
+    task.lane ??= lane;
+  }
+}
+
+/**
+ * A saved run whose staged plan holds a task with no id or lane, as an earlier version extended
+ * it, with those tasks placed; any other value as it is. The plan would not parse otherwise.
+ */
+function placeSaved(value: unknown): unknown {
+  const tasks = (value as { plan?: { tasks?: unknown } } | null)?.plan?.tasks;
+  if (!Array.isArray(tasks) || !tasks.every((task) => typeof task === "object" && task !== null))
+    return value;
+  const copied = (tasks as WorkflowTaskPlacement[]).map((task) => ({ ...task }));
+  if (!isStagedWorkflow(copied)) return value;
+  const unplaced = copied.filter((task) => !task.id || task.lane === undefined);
+  if (unplaced.length === 0) return value;
+  placeTasks(copied, unplaced);
+  const run = value as { plan: object };
+  return { ...run, plan: { ...run.plan, tasks: copied } };
+}
+
+/** The text of a staged task that cannot be merged because it has no lane. */
+const laneMissing = (name: string) =>
+  `${name} has no lane, so Code60 cannot merge its work. This is a fault in Code60, not in Git or this machine.`;
 const gitUnavailableMessage = "Worktree workflows need Git, which this engine was not given.";
 const gitUnavailable = async (): Promise<never> => {
   throw new Error(gitUnavailableMessage);
@@ -1069,7 +1114,7 @@ export class WorkflowEngine {
   }
 
   private fromRecord(record: RunRecord): StoredRun | undefined {
-    const parsed = parseStored(record.workflow);
+    const parsed = parseStored(placeSaved(record.workflow));
     if (!parsed) return undefined;
     return {
       ...(parsed as unknown as StoredRun),
@@ -1430,6 +1475,9 @@ export class WorkflowEngine {
         { jitless: true },
       ),
     );
+    // In a staged run every task works in a lane and is merged from it; an added task the caller
+    // did not place (the Factory's repair) gets an id and the lane of the run's last task.
+    if (staged) placeTasks(r.plan.tasks, added);
     if (added.length === 0 || r.plan.tasks.length + added.length > 100)
       throw new Error("A workflow holds at most 100 tasks.");
     // A repeated start with the run's key still finds the plan it was started with.
@@ -2284,14 +2332,17 @@ export class WorkflowEngine {
     if (slot.generation >= this.retriesAllowed(r, slot)) {
       const more = retryStep(r.plan);
       const name = r.plan.tasks[r.slots.indexOf(slot)]?.name ?? "A task";
+      const tries = (count: number) => `${count} ${count === 1 ? "try" : "tries"}`;
+      // One line each: what happened, why, the coordinator's view, and what an answer does.
       const question: Question = {
         id: randomUUID(),
         text: [
+          `${name} did not finish after ${tries(slot.generation + 1)}.`,
           // The reason may be as long as a snapshot text allows; the question keeps its start.
-          `${name} used up its fresh-session retries. ${reason.slice(0, RETRY_REASON_LENGTH)}`,
-          ...(proposal === undefined ? [] : [`The coordinator proposes: ${proposal}`]),
-          `Answer to allow ${more} more ${more === 1 ? "retry" : "retries"}, or stop the workflow.`,
-        ].join(" "),
+          `Why: ${reason.slice(0, RETRY_REASON_LENGTH)}`,
+          ...(proposal === undefined ? [] : [`Coordinator: ${proposal}`]),
+          `Answer to give it ${more} more ${more === 1 ? "try" : "tries"}, or stop the workflow.`,
+        ].join("\n"),
       };
       slot.feedback = `${reason} Inspect existing work before continuing.`;
       slot.question = question;
@@ -2407,7 +2458,8 @@ export class WorkflowEngine {
     const lane = task.lane === undefined ? undefined : r.lanes?.[task.lane];
     const git = this.git;
     const into = this.integrationBranch(r);
-    if (!lane || !git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !into)
+    if (!lane) throw new Error(laneMissing(task.name));
+    if (!git?.commitWorktree || !git.mergeBranch || !git.abortMerge || !into)
       throw new Error(stagedGitMessage);
     // A name that already starts with the task's id (a spec's plan writes "T1: ...") is used as it is.
     const label = task.id && !task.name.startsWith(task.id) ? `${task.id} ${task.name}` : task.name;
