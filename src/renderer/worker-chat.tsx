@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -11,7 +11,10 @@ import { ChatComposer } from "./chat-composer.js";
 import { useChatDraft } from "./chat-draft.js";
 import {
   chatFailureReason,
+  continueAfterLimitText,
   latestActivityEvent,
+  limitNoticeText,
+  limitStop,
   liveStatus,
   sessionStatus,
 } from "./chat-presentation.js";
@@ -45,6 +48,7 @@ export function WorkerChat({
   notice,
   elementId,
   compact = false,
+  continueTemplate,
 }: {
   api: ApplicationClient;
   run: DesktopRun;
@@ -63,6 +67,8 @@ export function WorkerChat({
   notice?: ReactNode;
   elementId?: string | undefined;
   compact?: boolean;
+  /** The effective `task.continue-after-limit` template; the built-in text when absent. */
+  continueTemplate?: string | undefined;
 }) {
   const id = run.record.id;
   const titleId = useId();
@@ -101,6 +107,9 @@ export function WorkerChat({
     ? asSentence(chatFailureReason(status, run.record.reason) ?? "")
     : "";
   const actionError = error || draftState.storageError;
+  // Derived from events, so any later prompt withdraws Continue without a flag to clear.
+  const limited = run.view?.status === "idle" ? limitStop(events) : undefined;
+  const continuing = useRef(false);
   const target = request?.id === id ? request : undefined;
 
   const blockCount = blocks.length;
@@ -126,6 +135,21 @@ export function WorkerChat({
     if (accepted) draftState.clear(sent);
     return accepted;
   }
+  async function continueAfterLimit() {
+    if (!limited || !editable || blocker || busy || continuing.current) return;
+    continuing.current = true;
+    try {
+      const text = continueAfterLimitText(limited, continueTemplate);
+      echo.begin(text);
+      setFollow((count) => count + 1);
+      setRequest("reply");
+      const accepted = await act({ type: "reply", id, text });
+      setRequest(null);
+      echo.settle(accepted);
+    } finally {
+      continuing.current = false;
+    }
+  }
   const live = active
     ? liveStatus({
         run: run.view,
@@ -138,6 +162,7 @@ export function WorkerChat({
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
     ...(historyError ? [{ id: "history-error", tone: "error" as const, text: historyError }] : []),
     ...(actionError ? [{ id: "action-error", tone: "error" as const, text: actionError }] : []),
+    ...(limited ? [{ id: "limit", tone: "info" as const, text: limitNoticeText(limited) }] : []),
     ...(run.record.branch === null
       ? [
           {
@@ -261,6 +286,15 @@ export function WorkerChat({
             item.id === "history-error" ? (
               <Button type="button" className="small" onClick={onRetry}>
                 Retry reads
+              </Button>
+            ) : item.id === "limit" ? (
+              <Button
+                type="button"
+                className="small"
+                disabled={busy || !editable || !!blocker}
+                onClick={() => void continueAfterLimit()}
+              >
+                Continue
               </Button>
             ) : item.id === "failure" && isSignInRequired(item.text) && openPage ? (
               <Button type="button" className="small" onClick={() => openPage("providers")}>
