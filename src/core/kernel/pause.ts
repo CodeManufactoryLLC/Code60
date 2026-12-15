@@ -7,7 +7,7 @@ import { closeSession, type OpenSessionOptions, openSession } from "./sessions.j
 export type PauseAt = "turnEnd" | "now";
 
 /**
- * K-pause (KB-ARCH-013 section 2.8): takes a session out of execution without ending its run.
+ * K-pause: takes a session out of execution without ending its run.
  * In order: withdraws pending asks, stops the active clock, then stops the agent's whole process
  * group. The workspace is untouched. Rejects when the stop could not be verified; the asks are
  * withdrawn and the clock is stopped either way.

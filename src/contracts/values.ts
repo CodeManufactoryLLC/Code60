@@ -55,6 +55,14 @@ export const stopReasonSchema = z.enum([
   "cancelled",
 ]);
 export type StopReason = z.infer<typeof stopReasonSchema>;
+/** How an agent's session notice reads; an unknown severity from the agent is shown as `info`. */
+export const noticeSeveritySchema = z.enum(["info", "warning", "error"]);
+export type NoticeSeverity = z.infer<typeof noticeSeveritySchema>;
+/** Where an agent's context compaction stands; an unknown status from the agent is `in_progress`. */
+export const compactionStatusSchema = z.enum(["in_progress", "completed", "failed", "cancelled"]);
+export type CompactionStatus = z.infer<typeof compactionStatusSchema>;
+/** Upper bounds, in characters, on agent-written notice and compaction text kept with a run. */
+export const AGENT_NOTICE_LIMITS = { title: 512, description: 4096, summary: 16_384 } as const;
 export const runIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 export const runStatusSchema = z.enum([
   "queued",

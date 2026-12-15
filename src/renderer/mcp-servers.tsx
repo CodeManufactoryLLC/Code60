@@ -1,4 +1,4 @@
-import { Accordion, AccordionItem, InlineNotification, Tag } from "@carbon/react";
+import { InlineNotification, Tag } from "@carbon/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
@@ -24,34 +24,19 @@ import { Modal } from "./modal.js";
 import { RefreshAction } from "./refresh-action.js";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const message = (cause: unknown) => {
-  const explain = (code: string, detail: string) =>
-    `MCP_CONFIG_${code}: ${detail} Other application features and available tools remain usable.`;
+/** A short message for a failed MCP configuration read or write. */
+function message(cause: unknown): string {
   const text = cause instanceof Error ? cause.message : "";
-  if (text.includes("conflict"))
-    return explain("CONFLICT", "Configuration or project changed. Reset before saving.");
-  if (text.includes("recovery-required"))
-    return explain("RECOVERY_REQUIRED", "Configuration recovery is required.");
-  if (text.includes("storage-limit"))
-    return explain(
-      "STORAGE_LIMIT",
-      "Configuration storage limit reached. Inspect retained recovery evidence.",
-    );
-  if (text.includes("invalid"))
-    return explain(
-      "INVALID",
-      "Configuration is invalid or exceeds its limits. Review the fields and reload if the saved file changed.",
-    );
-  if (text.includes("unsafe"))
-    return explain(
-      "UNSAFE",
-      "Configuration storage identity or permissions are unsafe. Review the recovery guidance.",
-    );
-  return explain(
-    "UNAVAILABLE",
-    "MCP configuration is unavailable. Inspect storage, then reload or retry the same action.",
-  );
-};
+  if (text.includes("conflict")) return "Configuration or project changed. Reset before saving.";
+  if (text.includes("recovery-required")) return "Configuration recovery is required.";
+  if (text.includes("storage-limit")) return "Configuration storage limit reached.";
+  if (text.includes("invalid")) return "Configuration is invalid. Review the fields.";
+  if (text.includes("unsafe")) return "Configuration storage is unsafe.";
+  return "MCP configuration is unavailable.";
+}
+
+export { message as mcpServersFailure };
+
 const columns = [
   { key: "label", title: "Label", width: 180, filter: "text" },
   { key: "enabled", title: "Enabled", width: 90, filter: "category" },
@@ -264,10 +249,7 @@ export function McpServersPage({
     <section className="mcp-servers-page">
       {error && !editor && !remove && !move && <ErrorNotice message={error} />}
       {targets?.unavailableProjects ? (
-        <p role="status">
-          Some project configurations are unavailable because their storage identity or permissions
-          could not be verified.
-        </p>
+        <p role="status">Some project configurations are unavailable.</p>
       ) : null}
       {read && (!read.document || read.pendingRecovery.length > 0) && (
         <div>
@@ -278,8 +260,8 @@ export function McpServersPage({
             title={read.document ? "Recovery required" : "Invalid configuration"}
             subtitle={
               read.document
-                ? "Pending configuration recovery blocks writes to this configuration."
-                : "Guided changes and new connections are blocked. Repair the file in the JSON view."
+                ? "Recovery blocks writes to this configuration."
+                : "Repair the file in the JSON view."
             }
           />
           {read.issues.map((issue) => (
@@ -287,23 +269,9 @@ export function McpServersPage({
               {issue.message} Line {issue.line}, column {issue.column}.
             </p>
           ))}
-          <Accordion>
-            <AccordionItem title="Recovery guidance">
-              <p>
-                Preserve configuration files, private backups and transaction evidence. Do not
-                delete writer locks or replay uncertain actions. Follow the MCP configuration
-                recovery runbook or review the affected transaction from the MCP Servers actions
-                menu.
-              </p>
-            </AccordionItem>
-          </Accordion>
         </div>
       )}
-      {read && !read.inheritanceComplete && (
-        <p role="status">
-          User configuration is invalid. Inherited definitions cannot be shown completely.
-        </p>
-      )}
+      {read && !read.inheritanceComplete && <p role="status">User configuration is invalid.</p>}
       <DataTable
         {...table}
         tableId="mcp-servers"
@@ -314,7 +282,7 @@ export function McpServersPage({
         configurable={false}
         emptyMessage={
           read?.document && !blocked
-            ? "No servers configured. Choose Add server to create the first one."
+            ? "No servers."
             : read
               ? "No server definitions to display."
               : error
@@ -491,11 +459,7 @@ export function McpServersPage({
                     (editor.originalId && !Object.hasOwn(value.document.servers, editor.originalId))
                   ) {
                     setEditor(undefined);
-                    setError(
-                      value.document
-                        ? "The server no longer exists. Use Add server to create a new definition."
-                        : "",
-                    );
+                    setError(value.document ? "Server removed." : "");
                     return;
                   }
                   setError("");
@@ -619,8 +583,7 @@ export function McpServersPage({
           }}
         >
           <p>
-            Move {move.source.document?.servers[move.serverId]?.label} from {move.target.label}. The
-            server ID is preserved.
+            {move.source.document?.servers[move.serverId]?.label} from {move.target.label}
           </p>
           <Select
             labelText="Destination"
@@ -653,16 +616,7 @@ export function McpServersPage({
                 Potentially affected open projects:{" "}
                 {move.preview.affectedProjects.join(", ") || "None"}.
               </p>
-              {move.preview.userScopeAffected && (
-                <p>
-                  User definitions affect projects without matching overrides. Closed project
-                  configurations are not inspected.
-                </p>
-              )}
-              <p>
-                {move.preview.credentialReferences} credential references remain unverified. No
-                credentials or approvals are moved.
-              </p>
+              {move.preview.userScopeAffected && <p>Affects projects without overrides.</p>}
             </div>
           )}
           {error && <ErrorNotice message={error} />}

@@ -67,7 +67,7 @@ describe("OpenSpec details", () => {
         markdown={markdown}
       />,
     );
-    expect(html).toContain("This change has no proposal, design, tasks or spec changes yet.");
+    expect(html).toContain("Empty.");
   });
 
   it("shows a spec's requirements and scenarios", () => {

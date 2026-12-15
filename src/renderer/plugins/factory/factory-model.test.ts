@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { FACTORY_DEFAULT_SETTINGS, type Factory } from "../../../bridge/index.js";
+import { FACTORY_DEFAULT_SETTINGS, type Factory, type ProjectTask } from "../../../bridge/index.js";
 import { factoryApi } from "./factory-api.js";
 import {
   draftSettings,
-  FACTORY_STEPS,
   factoryNotes,
-  factorySummary,
+  factoryStages,
+  SETTINGS_GROUPS,
   settingsDraft,
+  settingsGroup,
+  WORKFLOW_STAGES,
 } from "./factory-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -18,41 +20,6 @@ const factory = (fields: Partial<Factory> = {}): Factory => ({
   ...fields,
 });
 
-describe("factory summary", () => {
-  it("says what turning it on does", () => {
-    expect(factorySummary(factory({ revision: 2 }))).toEqual({
-      state: "The Factory is off for this project.",
-      detail:
-        "Turning it on adds the columns Spec, Queued, Building, In review, Deploying and Needs attention to this project's board, or locks them again if they are there. While it is off they are ordinary columns.",
-      action: "Turn on",
-      enable: true,
-    });
-  });
-
-  it("counts specs in progress and approved specs while it is on", () => {
-    const summary = factorySummary(
-      factory({
-        enabled: true,
-        revision: 1,
-        items: [
-          { taskId: uuid(1), specId: uuid(2) },
-          { taskId: uuid(3), specId: uuid(4), approvedRevision: 9 },
-          { taskId: uuid(5), specId: uuid(6), approvedRevision: 4 },
-        ],
-      }),
-    );
-    expect(summary).toMatchObject({
-      state: "The Factory is on for this project.",
-      action: "Turn off",
-      enable: false,
-    });
-    expect(summary.detail).toContain(
-      "1 task with a spec in progress, 2 tasks with an approved spec and 0 tasks building.",
-    );
-    expect(FACTORY_STEPS).toHaveLength(11);
-  });
-});
-
 describe("factoryApi", () => {
   it("sends each request through plugin-call and keeps one adapter per client", async () => {
     const client = { pluginCall: vi.fn(async () => factory()) };
@@ -60,13 +27,15 @@ describe("factoryApi", () => {
     expect(factoryApi(client as never)).toBe(api);
     const identity = { projectId: uuid(9), databaseEpoch: 1 };
     await api.get(identity);
+    await api.listAll({ databaseEpoch: 1 });
     await api.setEnabled({ ...identity, enabled: true, revision: 0 });
-    await api.startSpec({ ...identity, taskId: uuid(1) });
+    await api.queue({ ...identity, taskId: uuid(1), revision: 2 });
     const calls = client.pluginCall.mock.calls as unknown as [string, string][];
     expect(calls.map(([plugin, method]) => [plugin, method])).toEqual([
       ["factory", "get"],
+      ["factory", "listAll"],
       ["factory", "setEnabled"],
-      ["factory", "startSpec"],
+      ["factory", "queue"],
     ]);
   });
 });
@@ -106,26 +75,20 @@ describe("factory settings draft", () => {
     });
   });
 
-  it("names the first thing wrong", () => {
-    for (const [fields, problem] of [
-      [{ baseBranch: "  " }, "Enter the branch each build starts from."],
-      [{ baseBranch: "b".repeat(201) }, "The branch name can have at most 200 characters."],
-      [{ checkCommand: "c".repeat(2001) }, "The check command can have at most 2000 characters."],
-      [{ everyMinutes: "0" }, "Minutes between builds must be a whole number from 1 to 1440."],
-      [{ maxMinutes: "1.5" }, "Minutes for one build must be a whole number from 1 to 10080."],
-      [{ maxAttempts: "11" }, "Builds for one task must be a whole number from 1 to 10."],
-      [{ maxReviews: "0" }, "Reviews for one task must be a whole number from 1 to 10."],
-      [
-        { reviewNotes: "n".repeat(2001) },
-        "The notes for the reviewer can have at most 2000 characters.",
-      ],
-      [{ mergeMethod: "fast-forward" }, "The merge method must be squash, merge or rebase."],
-      [
-        { protectedPaths: "p".repeat(2001) },
-        "The protected paths can have at most 2000 characters.",
-      ],
+  it("names the first field that is wrong and what to fix", () => {
+    for (const [fields, field, message] of [
+      [{ baseBranch: "  " }, "baseBranch", "Enter a branch name."],
+      [{ baseBranch: "b".repeat(201) }, "baseBranch", "Use at most 200 characters."],
+      [{ checkCommand: "c".repeat(2001) }, "checkCommand", "Use at most 2000 characters."],
+      [{ everyMinutes: "0" }, "everyMinutes", "Enter a whole number from 1 to 1440."],
+      [{ maxMinutes: "1.5" }, "maxMinutes", "Enter a whole number from 1 to 10080."],
+      [{ maxAttempts: "11" }, "maxAttempts", "Enter a whole number from 1 to 10."],
+      [{ maxReviews: "0" }, "maxReviews", "Enter a whole number from 1 to 10."],
+      [{ reviewNotes: "n".repeat(2001) }, "reviewNotes", "Use at most 2000 characters."],
+      [{ mergeMethod: "fast-forward" }, "mergeMethod", "Choose squash, merge or rebase."],
+      [{ protectedPaths: "p".repeat(2001) }, "protectedPaths", "Use at most 2000 characters."],
     ] as const)
-      expect(draftSettings({ ...draft, ...fields })).toBe(problem);
+      expect(draftSettings({ ...draft, ...fields })).toEqual({ field, message });
   });
 });
 
@@ -143,7 +106,104 @@ describe("factory notes", () => {
       ),
     ).toEqual([
       { taskId: uuid(3), name: "Inbox", note: "The build failed." },
-      { taskId: uuid(5), name: "A deleted task", note: "The build was cancelled." },
+      { taskId: uuid(5), name: "A task that no longer exists", note: "The build was cancelled." },
     ]);
+  });
+});
+
+describe("Factory settings groups", () => {
+  it("puts every field in the group that shows it", () => {
+    expect(SETTINGS_GROUPS).toEqual(["build", "review", "merge"]);
+    expect(settingsGroup("maxAttempts")).toBe("build");
+    expect(settingsGroup("reviewNotes")).toBe("review");
+    expect(settingsGroup("protectedPaths")).toBe("merge");
+    for (const field of Object.keys(settingsDraft(FACTORY_DEFAULT_SETTINGS)))
+      expect(SETTINGS_GROUPS).toContain(settingsGroup(field as "baseBranch"));
+  });
+});
+
+describe("the workflow each Factory stage row opens", () => {
+  const task = (n: number, status: ProjectTask["status"]): ProjectTask => ({
+    id: uuid(n),
+    specId: uuid(100 + n),
+    name: `Task ${n}`,
+    tags: [],
+    status,
+    position: n,
+    revision: 1,
+    createdAt: "2026-12-10T08:00:00.000Z",
+    updatedAt: "2026-12-10T08:00:00.000Z",
+  });
+  const workflow = (n: number) => uuid(200 + n);
+  const rows = (tasks: ProjectTask[], items: Factory["items"]) =>
+    Object.fromEntries(
+      factoryStages(tasks, factory({ items })).map((stage) => [
+        stage.id,
+        stage.specs.map((spec) => spec.workflowId),
+      ]),
+    );
+  const statuses = [
+    "spec",
+    "ready",
+    "factory-queued",
+    "factory-building",
+    "factory-review",
+    "factory-deploying",
+    "done",
+    "factory-attention",
+  ] as const;
+
+  it("gives a workflow only from Building on, even when an earlier build left one", () => {
+    const tasks = statuses.map((status, n) => task(n + 1, status));
+    const items = tasks.map((entry, n) => ({
+      taskId: entry.id,
+      specId: entry.specId,
+      workflowId: workflow(n + 1),
+    }));
+    expect(rows(tasks, items)).toEqual({
+      drafting: [undefined, undefined],
+      "factory-queued": [undefined],
+      "factory-building": [workflow(4)],
+      "factory-review": [workflow(5)],
+      "factory-deploying": [workflow(6)],
+      done: [workflow(7)],
+      "factory-attention": [workflow(8)],
+    });
+    expect([...WORKFLOW_STAGES].sort()).toEqual([
+      "done",
+      "factory-attention",
+      "factory-building",
+      "factory-deploying",
+      "factory-review",
+    ]);
+  });
+
+  it("gives none in Needs attention when the Factory never started a workflow", () => {
+    const stuck = task(1, "factory-attention");
+    expect(
+      rows([stuck], [{ taskId: stuck.id, specId: stuck.specId, note: "The plan has no steps." }])[
+        "factory-attention"
+      ],
+    ).toEqual([undefined]);
+    // Nor for a task the Factory holds no item for.
+    expect(rows([stuck], [])["factory-attention"]).toEqual([undefined]);
+  });
+
+  it("gives the latest workflow after a repair, not the first build", () => {
+    const repaired = task(1, "factory-review");
+    expect(
+      rows(
+        [repaired],
+        [
+          {
+            taskId: repaired.id,
+            specId: repaired.specId,
+            workflowId: workflow(2),
+            buildWorkflowId: workflow(1),
+            stage: "review",
+          },
+        ],
+      )["factory-review"],
+    ).toEqual([workflow(2)]);
   });
 });

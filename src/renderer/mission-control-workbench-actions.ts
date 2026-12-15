@@ -109,7 +109,6 @@ export function addPanelActions(
     return {
       id: `add-${kind}`,
       label: open ? `Show ${info.title}` : info.title,
-      reason: info.description,
       run: () => add(kind),
     };
   });

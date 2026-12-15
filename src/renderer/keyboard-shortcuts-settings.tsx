@@ -407,10 +407,7 @@ export function KeyboardShortcutsSettings() {
             </>
           }
         >
-          <p>
-            Every command goes back to its default keys. Export first to keep a copy of your
-            changes.
-          </p>
+          {null}
         </Modal>
       )}
     </section>

@@ -39,8 +39,7 @@ export function quitRequested(argv: readonly string[]): boolean {
 }
 
 /**
- * A package carries its own pinned Node.js and backend tree beside the shell (KB-ARCH-008 section
- * 2.2). A source checkout runs the built backend with the Node.js named by `CODE60_SHELL_NODE`,
+ * A package carries its own pinned Node.js and backend tree beside the shell. A source checkout runs the built backend with the Node.js named by `CODE60_SHELL_NODE`,
  * which the development launcher sets; there is no search of the user's path.
  */
 export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {

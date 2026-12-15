@@ -7,6 +7,7 @@ import {
   WorkflowCheckoutBusyError,
 } from "../application/index.js";
 import {
+  FACTORY_CHECK_MS,
   FACTORY_REVIEW_DIFF_LIMIT,
   type GithubChecks,
   type GithubFactoryPullState,
@@ -24,6 +25,7 @@ export interface FactoryDelivery {
   review: FactoryBuilds["review"];
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
   factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks>;
+  factoryStageLabel: FactoryBuilds["label"];
   factoryMerge(
     directory: string,
     merge: Parameters<FactoryBuilds["merge"]>[1],
@@ -38,8 +40,9 @@ export interface FactoryDelivery {
 const ATTEMPTS = 2;
 
 /**
- * Runs Factory builds as workflows (KB-ARCH-019). Every value comes from the Factory's saved
- * state; the origin marks the record so the engine never waits for a person (SEC-2.3.3).
+ * Runs Factory builds as workflows. Every value comes from the Factory's saved
+ * state; the origin marks the record so the engine denies what a build may not do instead of asking
+ * (SEC-2.3.3).
  */
 export function factoryBuilds(
   workflows: Pick<
@@ -51,6 +54,9 @@ export function factoryBuilds(
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
     | "removeScheduled"
+    | "extendScheduled"
+    | "reportScheduled"
+    | "stoppedScheduled"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
@@ -79,6 +85,18 @@ export function factoryBuilds(
         mergeCommit: pull.mergeCommit,
         checks: pull.checks.state,
       };
+    },
+    label: async (repository, number, label) => {
+      try {
+        await delivery.factoryStageLabel(repository, number, label);
+      } catch (error) {
+        // Fixed words only (SEC-4.5.7); a change that may have reached GitHub stays marked.
+        const reason = error instanceof Error ? error.message : "GitHub could not be asked.";
+        const uncertain = (error as { uncertain?: unknown } | null)?.uncertain === true;
+        throw Object.assign(new Error(`Could not set the stage label on #${number}. ${reason}`), {
+          uncertain,
+        });
+      }
     },
     checks: async (repository, commit) =>
       (await delivery.factoryCommitChecks(repository, commit)).state,
@@ -133,6 +151,8 @@ export function factoryBuilds(
           retries: ATTEMPTS,
           autoApprove: input.autoApprove,
           workflowTimeoutMinutes: input.maxMinutes,
+          // Only the command the person saved is run by the engine; the plan's checks never are.
+          ...(input.checkCommand ? { trustedChecks: [input.checkCommand] } : {}),
           origin: {
             kind: "factory",
             taskId: input.taskId,
@@ -157,21 +177,37 @@ export function factoryBuilds(
       if (record.state === "preparation_failed") return "failed";
       const status = record.snapshot?.status;
       if (status === "completed" || status === "failed" || status === "cancelled") return status;
-      return status === "needs_input" ? "waiting" : "running";
+      // A workflow the engine paused for a question waits as one that needs input does.
+      const held = status === "paused" && record.snapshot?.decision !== undefined;
+      return status === "needs_input" || held ? "waiting" : "running";
     },
     cancel: async (workflowId) => {
       await workflows.cancelScheduled(workflowId);
     },
+    repair: async ({ workflowId, tasks }) => {
+      try {
+        await workflows.extendScheduled(workflowId, tasks);
+      } catch (error) {
+        if (error instanceof WorkflowCheckoutBusyError) return "busy";
+        throw error;
+      }
+      return "started";
+    },
+    report: async (workflowId, stage, note) => {
+      await workflows.reportScheduled(workflowId, stage, note).catch(() => {});
+    },
+    stopped: (workflowId, stage, reason) =>
+      workflows.stoppedScheduled(workflowId, stage, reason).catch(() => "unavailable" as const),
   };
 }
 
-/** How often the gateway gives each Factory a step. A Factory's own schedule decides starts. */
-const FACTORY_TICK_MS = 30_000;
-
-/** Ticks until stopped. A tick that fails is tried again at the next one. */
+/**
+ * Ticks every `FACTORY_CHECK_MS` until stopped; a Factory's own schedule decides starts. A tick that
+ * fails is tried again at the next one.
+ */
 export function startFactoryLoop(
   tick: () => Promise<void>,
-  intervalMs: number = FACTORY_TICK_MS,
+  intervalMs: number = FACTORY_CHECK_MS,
 ): () => void {
   const timer = setInterval(() => {
     void tick().catch(() => {});

@@ -1,0 +1,143 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProjectTask, WorkflowRecord, WorkflowSpec } from "../src/bridge/index.js";
+
+const runtime = vi.hoisted(() => ({
+  current: undefined as
+    | ReturnType<typeof import("./support/hook-harness.js").createHookHarness>
+    | undefined,
+}));
+vi.mock("react", async (original) => {
+  const actual = await original<typeof import("react")>();
+  const { createHookHarness } = await import("./support/hook-harness.js");
+  runtime.current = createHookHarness();
+  return { ...actual, ...runtime.current.hooks };
+});
+
+import type { LineGroup, LineRow } from "../src/renderer/plugins/factory/factory-line.js";
+import {
+  lineHasRuns,
+  runsBySpec,
+  useLineRuns,
+  withRuns,
+} from "../src/renderer/plugins/factory/factory-line-runs.js";
+
+const harness = () => {
+  if (!runtime.current) throw new Error("The hook harness is not ready.");
+  return runtime.current;
+};
+
+const SPEC_A = "11111111-1111-4111-8111-111111111111";
+const SPEC_B = "22222222-2222-4222-8222-222222222222";
+
+const record = (
+  id: string,
+  createdAt: string,
+  patch: Partial<WorkflowRecord> = {},
+): WorkflowRecord => ({
+  id,
+  name: id,
+  repository: "/repo",
+  worktree: "/repo-wt",
+  branch: `wf/${id}`,
+  baseline: "abc",
+  repositoryIdentity: "repo-id",
+  repositoryGitIdentity: "git-id",
+  worktreeIdentity: "wt-id",
+  definition: {
+    name: id,
+    tasks: [{ name: "Build", instructions: "build", verify: "check", checks: [] }],
+    repairs: 1,
+    retries: 1,
+    autoApprove: false,
+  },
+  key: id,
+  createdAt,
+  state: "starting",
+  ...patch,
+});
+const factoryBuild = (id: string, createdAt: string, specId: string) =>
+  record(id, createdAt, {
+    origin: { kind: "factory", taskId: id.padEnd(36, "0"), specId, specRevision: 1 },
+  });
+
+const row = (specId: string): LineRow => ({
+  projectId: "p",
+  project: "api",
+  specId,
+  title: specId,
+  updatedAt: "2026-12-14T00:00:00.000Z",
+  task: {} as ProjectTask,
+});
+
+afterEach(() => {
+  harness().unmount();
+  vi.useRealTimers();
+});
+
+describe("the line's runs", () => {
+  it("finds each spec's latest workflow, by its Factory origin or by lookup", () => {
+    const old = factoryBuild("wf-old", "2026-12-14T01:00:00.000Z", SPEC_A);
+    const repair = factoryBuild("wf-repair", "2026-12-14T02:00:00.000Z", SPEC_A);
+    const manual = record("wf-manual", "2026-12-14T03:00:00.000Z");
+    const other = record("wf-other", "2026-12-14T04:00:00.000Z");
+    const specs = new Map<string, WorkflowSpec>([
+      ["wf-manual", { projectId: "p", specId: SPEC_B }],
+      ["wf-other", null],
+    ]);
+    const runs = runsBySpec([repair, old, manual, other], specs);
+    expect([...runs.entries()].map(([spec, run]) => [spec, run.id])).toEqual([
+      [SPEC_A, "wf-repair"],
+      [SPEC_B, "wf-manual"],
+    ]);
+  });
+
+  it("attaches runs only to building and running specs", () => {
+    const groups: LineGroup[] = [
+      { stage: "spec", name: "Draft", rows: [row(SPEC_A)] },
+      { stage: "factory-building", name: "Building", rows: [row(SPEC_A)] },
+      { stage: "running", name: "Running", rows: [row(SPEC_B)] },
+    ];
+    const run = factoryBuild("wf", "2026-12-14T01:00:00.000Z", SPEC_A);
+    const shown = withRuns(groups, new Map([[SPEC_A, run]]));
+    expect(shown.map((group) => group.rows.map((entry) => entry.run?.id))).toEqual([
+      [undefined],
+      ["wf"],
+      [undefined],
+    ]);
+    expect(lineHasRuns(groups)).toBe(true);
+    expect(lineHasRuns(groups.slice(0, 1))).toBe(false);
+    expect(lineHasRuns(undefined)).toBe(false);
+  });
+
+  it("reads while wanted, looks each manual run up once, and stops when not wanted", async () => {
+    vi.useFakeTimers();
+    const manual = record("wf-manual", "2026-12-14T03:00:00.000Z");
+    const build = factoryBuild("wf-build", "2026-12-14T02:00:00.000Z", SPEC_A);
+    const done = record("wf-done", "2026-12-14T01:00:00.000Z", { state: "preparation_failed" });
+    const list = vi.fn(async () => [manual, build, done]);
+    const specOf = vi.fn(async (): Promise<WorkflowSpec> => ({ projectId: "p", specId: SPEC_B }));
+    let found = harness().render(() => useLineRuns({ list, specOf }, true, 1));
+    expect(found.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(0);
+    found = harness().render(() => useLineRuns({ list, specOf }, true, 1));
+    expect(found.get(SPEC_A)?.id).toBe("wf-build");
+    expect(found.get(SPEC_B)?.id).toBe("wf-manual");
+    // Only the manual run still in progress is looked up, and only once.
+    expect(specOf.mock.calls).toEqual([["wf-manual"]]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(specOf).toHaveBeenCalledOnce();
+    // A failed read keeps the last progress.
+    list.mockRejectedValueOnce(new Error("offline"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    found = harness().render(() => useLineRuns({ list, specOf }, true, 1));
+    expect(found.get(SPEC_A)?.id).toBe("wf-build");
+    // Not wanted, the reads stop.
+    harness().render(() => useLineRuns({ list, specOf }, false, 1));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(list).toHaveBeenCalledTimes(3);
+    // Without a way to read runs, there is nothing to read.
+    harness().unmount();
+    expect(harness().render(() => useLineRuns(undefined, true, 1)).size).toBe(0);
+  });
+});

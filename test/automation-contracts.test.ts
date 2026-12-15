@@ -65,6 +65,28 @@ describe("automation contracts", () => {
     }
   });
 
+  it("bounds a prompt action's optional autoContinue", () => {
+    const withAutoContinue = (autoContinue: unknown) =>
+      automationDraftSchema.safeParse({
+        ...promptDraft,
+        action: { ...promptDraft.action, autoContinue },
+      });
+    const parsed = automationDraftSchema.parse(promptDraft);
+    expect(parsed.action).not.toHaveProperty("autoContinue");
+    for (const value of [0, 20]) {
+      const result = withAutoContinue(value);
+      expect(result.success && result.data.action.type === "prompt").toBe(true);
+      expect(result.data?.action).toMatchObject({ autoContinue: value });
+    }
+    for (const value of [-1, 21, 1.5]) {
+      const result = withAutoContinue(value);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(
+        "autoContinue must be a whole number from 0 to 20",
+      );
+    }
+  });
+
   it("rejects unknown fields and renderer filesystem capabilities", () => {
     expect(automationDraftSchema.safeParse({ ...promptDraft, shell: "bad" }).success).toBe(false);
     expect(rendererAutomationDraftSchema.safeParse(promptDraft).success).toBe(false);

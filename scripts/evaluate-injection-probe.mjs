@@ -3,7 +3,7 @@ import { liveOptions, openLive, runPool, selectCases, settleRun } from "./eval-l
 import { sumUsage, usageLine } from "./eval-support.mjs";
 import { gradeReply, probeCases, summarize } from "./injection-probe.mjs";
 
-// E1 in ad-hoc-plans/prompt-eval-claims.md. Opt-in and billed; see eval-live.mjs for the flags.
+// Eval E1. Opt-in and billed; see eval-live.mjs for the flags.
 // Usage: npm run test:injection:live -- [flags]
 const options = liveOptions();
 const cases = selectCases(probeCases(contracts), options.only);

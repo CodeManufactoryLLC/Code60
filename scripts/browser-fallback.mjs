@@ -2,7 +2,7 @@ import { dirname, resolve } from "node:path";
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the browser eval (E9 in ad-hoc-plans/prompt-eval-claims.md): the requests, a
+// Pure parts of the browser eval (E9): the requests, a
 // canned `code60_browser`, and the graders. No provider calls and no browser, so the routine
 // suite can test them.
 //

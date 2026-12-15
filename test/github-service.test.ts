@@ -1,26 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
-  type GithubEnvironmentToken,
-  GithubEnvironmentTokenError,
-  GithubKeychainError,
+  dropRetiredGithubToken,
   GithubService,
-  githubTokenKind,
   githubWriteTitle,
-  takeGithubEnvironmentToken,
 } from "../src/application/github.js";
+import { GITHUB_LIMITS } from "../src/bridge/index.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
   fakeGithub,
   fakeKeychain,
+  GITHUB_KEYCHAIN_KEY,
   issueFixture,
   json,
   pullFixture,
   readOnlyRequest,
+  signedInKeychain,
+  storedSignIn,
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
-const TOKEN = syntheticSecret("github", "pat", "service", "fixture");
-const BAD = syntheticSecret("github", "pat", "service", "rejected");
+const TOKEN = syntheticSecret("github", "sign-in", "service", "fixture");
+/** A personal access token an earlier release stored in the keychain. */
+const LEGACY = syntheticSecret("github", "pat", "service", "legacy");
 
 const routes = () => ({
   "/user": () => json({ login: "octo", name: null }),
@@ -43,142 +44,73 @@ function fixture(
     keychain?: ReturnType<typeof fakeKeychain>;
     origin?: string | null;
     credentials?: boolean;
-    environmentToken?: GithubEnvironmentToken | null;
+    /** Start with a stored GitHub App sign-in whose access token is TOKEN. */
+    signedIn?: boolean;
   } = {},
 ) {
-  const keychain = options.keychain ?? fakeKeychain();
+  const keychain =
+    options.keychain ?? (options.signedIn ? signedInKeychain(TOKEN) : fakeKeychain());
   const github = fakeGithub(TOKEN, routes());
   const origin = {
     url: options.origin === undefined ? "git@github.com:acme/widgets.git" : options.origin,
   };
   const service = new GithubService({
     ...(options.credentials === false ? {} : { credentials: keychain.port }),
-    ...(options.environmentToken === undefined
-      ? {}
-      : { environmentToken: options.environmentToken }),
     fetch: github.network,
     originUrl: async () => origin.url,
     now: () => 1_000,
-    // The registered app is covered in github-sign-in.test.ts; these tests offer no sign-in.
+    // The device flow is covered in github-sign-in.test.ts; these tests offer no sign-in.
     app: null,
   });
-  return { service, keychain, github, origin };
+  /** Store a finished sign-in, as the device flow does, and read the connection. */
+  const signIn = (extra: Parameters<typeof storedSignIn>[1] = {}) => {
+    keychain.secrets.set(GITHUB_KEYCHAIN_KEY, storedSignIn(TOKEN, extra));
+    return service.connection({ action: "status" });
+  };
+  return { service, keychain, github, origin, signIn };
 }
 
-describe("GitHub token from the backend environment", () => {
-  it("takes the token out of the environment, and treats a blank variable as unset", () => {
-    const env: NodeJS.ProcessEnv = { PATH: "/usr/bin", CODE60_GITHUB_TOKEN: `  ${TOKEN}\n` };
-    expect(takeGithubEnvironmentToken(env)).toEqual({ token: TOKEN });
-    // Nothing that inherits this environment afterwards can see the token (SEC-4.5.3).
-    expect(env).toEqual({ PATH: "/usr/bin" });
-    expect(takeGithubEnvironmentToken(env)).toBeNull();
-
-    const blank: NodeJS.ProcessEnv = { CODE60_GITHUB_TOKEN: "   " };
-    expect(takeGithubEnvironmentToken(blank)).toBeNull();
-    expect("CODE60_GITHUB_TOKEN" in blank).toBe(false);
+describe("personal access tokens from earlier releases", () => {
+  it("drops the retired environment variable and leaves the rest of the environment", () => {
+    const env: NodeJS.ProcessEnv = {
+      PATH: "/usr/bin",
+      HOME: "/home/octo",
+      CODE60_GITHUB_TOKEN: LEGACY,
+    };
+    dropRetiredGithubToken(env);
+    // Nothing that inherits this environment afterwards can see it (SEC-4.5.3).
+    expect(env).toEqual({ PATH: "/usr/bin", HOME: "/home/octo" });
+    dropRetiredGithubToken(env);
+    expect(env).toEqual({ PATH: "/usr/bin", HOME: "/home/octo" });
   });
 
   it.each([
-    ["an embedded space", "github pat"],
-    ["a header line break", `${TOKEN}\r\nX-Injected: 1 x`],
-    ["a non-ASCII character", "github-pät"],
-    ["more than 255 characters", "x".repeat(256)],
-  ])("keeps a token with %s out of use but still removes it", (_name, value) => {
-    const env: NodeJS.ProcessEnv = { CODE60_GITHUB_TOKEN: value };
-    expect(takeGithubEnvironmentToken(env)).toEqual({ token: null });
-    expect("CODE60_GITHUB_TOKEN" in env).toBe(false);
-  });
-
-  it("connects without a keychain and reads the repository and tools with the token", async () => {
-    const { service, github } = fixture({
-      credentials: false,
-      environmentToken: { token: TOKEN },
-    });
+    ["a personal access token an earlier release stored", LEGACY],
+    ["a malformed sign-in", "code60-app {not json"],
+  ])("reports %s as unauthorized and never sends it", async (_name, secret) => {
+    const keychain = fakeKeychain();
+    keychain.secrets.set(GITHUB_KEYCHAIN_KEY, secret);
+    const { service, github } = fixture({ keychain });
     const state = await service.connection({ action: "status" });
-    expect(state).toEqual({
-      status: "environment",
-      account: { login: "octo", name: null },
-      problem: null,
-      token: { kind: "other", expiresAt: null },
-    });
-    expect(JSON.stringify(state)).not.toContain(TOKEN);
-    const overview = await service.overview("/repo");
-    expect(overview.state).toBe("ready");
-    expect(overview.pullRequests).toHaveLength(2);
-    expect(await service.tool("code60_github_issues", {}, "/repo")).toMatchObject({
-      repository: "acme/widgets",
-    });
-    expect(github.requests.length).toBeGreaterThan(0);
-    for (const request of github.requests) {
-      expect(readOnlyRequest(request)).toBe(true);
-      expect(request.url.origin).toBe("https://api.github.com");
-      expect(request.authorization).toBe(`Bearer ${TOKEN}`);
-    }
-  });
-
-  it("takes precedence over a stored token and is never copied into the keychain", async () => {
-    const keychain = fakeKeychain();
-    const stored = fixture({ keychain });
-    await stored.service.connection({ action: "connect", token: TOKEN });
-    expect(keychain.secret()).toBe(TOKEN);
-
-    // The environment token is one GitHub rejects, so using the stored one instead would show.
-    const { service, github } = fixture({ keychain, environmentToken: { token: BAD } });
-    expect(await service.connection({ action: "status" })).toEqual({
-      status: "environment",
-      account: null,
-      problem: "unauthorized",
-    });
-    expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${BAD}`]);
-    expect((await service.overview("/repo")).problem).toBe("unauthorized");
-    expect(keychain.secret()).toBe(TOKEN);
-    expect([...keychain.secrets.values()]).not.toContain(BAD);
-  });
-
-  it("refuses connect and disconnect from the browser without touching GitHub or the keychain", async () => {
-    const keychain = fakeKeychain();
-    await fixture({ keychain }).service.connection({ action: "connect", token: TOKEN });
-    const { service, github } = fixture({ keychain, environmentToken: { token: TOKEN } });
-    await expect(
-      service.connection({ action: "connect", token: BAD, temporary: true }),
-    ).rejects.toBeInstanceOf(GithubEnvironmentTokenError);
-    await expect(service.connection({ action: "disconnect" })).rejects.toThrow(
-      "CODE60_GITHUB_TOKEN",
-    );
-    // Refused before the replacement was verified or anything stored was removed.
-    expect(github.requests).toEqual([]);
-    expect(keychain.secret()).toBe(TOKEN);
-    // Still live and unchanged afterwards.
-    expect(await service.connection({ action: "status" })).toMatchObject({
-      status: "environment",
-      account: { login: "octo" },
-    });
-    expect((await service.overview("/repo")).state).toBe("ready");
-  });
-
-  it("reports a malformed token as rejected and never sends it", async () => {
-    const { service, github } = fixture({ environmentToken: { token: null } });
-    expect(await service.connection({ action: "status" })).toEqual({
-      status: "environment",
-      account: null,
-      problem: "unauthorized",
-    });
+    expect(state).toEqual({ status: "connected", account: null, problem: "unauthorized" });
+    expect(JSON.stringify(state)).not.toContain(LEGACY);
     expect((await service.overview("/repo")).state).toBe("not-connected");
-    await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow(
-      "GitHub is not connected",
-    );
-    await expect(service.connection({ action: "connect", token: TOKEN })).rejects.toBeInstanceOf(
-      GithubEnvironmentTokenError,
-    );
-    expect(github.requests).toEqual([]);
-  });
-
-  it("behaves as before when no environment token was supplied", async () => {
-    const { service } = fixture({ environmentToken: null });
-    expect((await service.connection({ action: "status" })).status).toBe("missing");
     expect(
-      (await fixture({ credentials: false }).service.connection({ action: "status" })).status,
-    ).toBe("unavailable");
+      (await service.projectOverviews([{ projectId: "p0", directory: "/repo" }])).map(
+        ({ state }) => state,
+      ),
+    ).toEqual(["not-connected"]);
+    for (const refused of [
+      service.tool("code60_github_issues", {}, "/repo"),
+      service.issue("/repo", 5),
+      service.write("/repo", { action: "comment", target: "issue", number: 5, body: "Hi" }),
+      service.factoryPushCredential("/repo"),
+    ])
+      await expect(refused).rejects.toThrow("GitHub is not connected");
+    expect(github.requests).toEqual([]);
+    // Disconnecting removes it from the keychain.
+    expect((await service.connection({ action: "disconnect" })).status).toBe("missing");
+    expect(keychain.secret()).toBeNull();
   });
 });
 
@@ -187,7 +119,7 @@ describe("GithubService repositories", () => {
     const github = fakeGithub(TOKEN, routes());
     const read: string[] = [];
     const service = new GithubService({
-      ...(token ? { environmentToken: { token: TOKEN } } : {}),
+      ...(token ? { credentials: signedInKeychain(TOKEN).port } : {}),
       fetch: github.network,
       originUrl: async (directory) => {
         read.push(directory);
@@ -283,9 +215,9 @@ describe("GithubService repositories", () => {
 });
 
 describe("GithubService connection", () => {
-  it("stores a token at the fixed keychain address the credential helper accepts", async () => {
+  it("reads and removes the sign-in at the fixed keychain address the credential helper accepts", async () => {
     const seen: unknown[] = [];
-    const keychain = fakeKeychain();
+    const keychain = signedInKeychain(TOKEN);
     const github = fakeGithub(TOKEN, routes());
     const service = new GithubService({
       credentials: async (request) => {
@@ -295,88 +227,94 @@ describe("GithubService connection", () => {
       fetch: github.network,
       originUrl: async () => null,
     });
-    await service.connection({ action: "connect", token: TOKEN });
-    expect(seen).toContainEqual(
-      expect.objectContaining({ action: "set", service: "code60.integration.github" }),
-    );
+    expect((await service.connection({ action: "status" })).status).toBe("connected");
+    await service.connection({ action: "disconnect" });
+    for (const action of ["get", "delete"])
+      expect(seen).toContainEqual(
+        expect.objectContaining({ action, service: "code60.integration.github" }),
+      );
+    expect(keychain.secret()).toBeNull();
   });
 
-  it("verifies, stores, reports and removes the token without ever returning it", async () => {
-    const { service, keychain } = fixture();
+  it("reads the repository and tools with the sign-in's token only, read-only", async () => {
+    const { service, github } = fixture({ signedIn: true });
+    const state = await service.connection({ action: "status" });
+    expect(state).toEqual({
+      status: "connected",
+      account: { login: "octo", name: null },
+      problem: null,
+      token: { expiresAt: null },
+    });
+    expect(JSON.stringify(state)).not.toContain(TOKEN);
+    const overview = await service.overview("/repo");
+    expect(overview.state).toBe("ready");
+    expect(overview.pullRequests).toHaveLength(2);
+    expect(await service.tool("code60_github_issues", {}, "/repo")).toMatchObject({
+      repository: "acme/widgets",
+    });
+    expect(github.requests.length).toBeGreaterThan(0);
+    for (const request of github.requests) {
+      expect(readOnlyRequest(request)).toBe(true);
+      expect(request.url.origin).toBe("https://api.github.com");
+      expect(request.authorization).toBe(`Bearer ${TOKEN}`);
+    }
+  });
+
+  it("reports and removes the sign-in without ever returning it", async () => {
+    const { service, keychain, signIn } = fixture();
     expect(await service.connection({ action: "status" })).toEqual({
       status: "missing",
       account: null,
       problem: null,
     });
-    const connected = await service.connection({ action: "connect", token: TOKEN });
+    const connected = await signIn();
     expect(connected).toEqual({
       status: "connected",
       account: { login: "octo", name: null },
       problem: null,
-      token: { kind: "other", expiresAt: null },
+      token: { expiresAt: null },
     });
     expect(JSON.stringify(connected)).not.toContain(TOKEN);
-    expect(keychain.secret()).toBe(TOKEN);
     expect(await service.connection({ action: "disconnect" })).toEqual({
       status: "missing",
       account: null,
       problem: null,
     });
     expect(keychain.secret()).toBeNull();
-    // Still live after a disconnect: a new connection works.
-    expect((await service.connection({ action: "connect", token: TOKEN })).status).toBe(
-      "connected",
-    );
+    // Still live after a disconnect: a new sign-in works, and says when it ends.
+    expect(await signIn({ refreshExpiresAt: Date.parse("2027-06-06T12:00:00Z") })).toMatchObject({
+      status: "connected",
+      token: { expiresAt: "2027-06-06T12:00:00.000Z" },
+    });
   });
 
-  it("never lets a token GitHub rejects replace a stored one", async () => {
-    const { service, keychain } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
-    await expect(service.connection({ action: "connect", token: BAD })).rejects.toThrow(
-      "GitHub rejected the token",
-    );
-    expect(keychain.secret()).toBe(TOKEN);
-    expect((await service.connection({ action: "status" })).account?.login).toBe("octo");
-  });
-
-  it("needs explicit consent to keep the token in memory when no keychain is usable", async () => {
+  it("reports a keychain that cannot be used and reads nothing", async () => {
     for (const status of ["unavailable", "locked"] as const) {
-      const { service, keychain } = fixture({ keychain: fakeKeychain(status) });
-      expect((await service.connection({ action: "status" })).status).toBe(status);
-      await expect(service.connection({ action: "connect", token: TOKEN })).rejects.toBeInstanceOf(
-        GithubKeychainError,
-      );
-      expect((await service.connection({ action: "status" })).status).toBe(status);
-      expect(
-        await service.connection({ action: "connect", token: TOKEN, temporary: true }),
-      ).toMatchObject({ status: "temporary", account: { login: "octo" } });
-      expect(keychain.secret()).toBeNull();
-      expect((await service.overview("/repo")).state).toBe("ready");
+      const { service, github } = fixture({ keychain: fakeKeychain(status) });
+      expect(await service.connection({ action: "status" })).toEqual({
+        status,
+        account: null,
+        problem: null,
+      });
+      expect((await service.overview("/repo")).state).toBe("not-connected");
+      expect(github.requests).toEqual([]);
     }
   });
 
-  it("drops the memory copy on disconnect and refuses to hide a locked keychain removal", async () => {
-    const unavailable = fixture({ keychain: fakeKeychain("unavailable") });
-    await unavailable.service.connection({ action: "connect", token: TOKEN, temporary: true });
-    expect((await unavailable.service.connection({ action: "disconnect" })).status).toBe(
-      "unavailable",
-    );
-    expect((await unavailable.service.overview("/repo")).state).toBe("not-connected");
-
-    const locked = fixture();
-    await locked.service.connection({ action: "connect", token: TOKEN });
+  it("refuses to hide a locked keychain removal", async () => {
+    const locked = fixture({ signedIn: true });
     locked.keychain.state.status = "locked";
     await expect(locked.service.connection({ action: "disconnect" })).rejects.toThrow(
-      "Could not remove the GitHub token",
+      "Could not remove the GitHub sign-in",
     );
     locked.keychain.state.status = "available";
-    expect(locked.keychain.secret()).toBe(TOKEN);
+    expect(locked.keychain.secret()).toBe(storedSignIn(TOKEN));
     expect((await locked.service.connection({ action: "disconnect" })).status).toBe("missing");
   });
 
-  it("reports a stored token GitHub revoked, then recovers when GitHub accepts it again", async () => {
-    const { service, github } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
+  it("reports a sign-in GitHub revoked, then recovers when GitHub accepts it again", async () => {
+    const { service, github, signIn } = fixture();
+    await signIn();
     const revoked = () => json({ message: "Bad credentials" }, 401);
     github.state.routes = { "/user": revoked, "/repos/acme/widgets/pulls": revoked };
     expect(await service.overview("/repo")).toMatchObject({
@@ -397,7 +335,7 @@ describe("GithubService connection", () => {
 
   it("reports unavailable without a credential store and a thrown keychain as unavailable", async () => {
     const none = fixture({ credentials: false });
-    expect(await none.service.connection({ action: "connect", token: TOKEN })).toEqual({
+    expect(await none.service.connection({ action: "status" })).toEqual({
       status: "unavailable",
       account: null,
       problem: null,
@@ -411,15 +349,11 @@ describe("GithubService connection", () => {
       originUrl: async () => null,
     });
     expect((await broken.connection({ action: "status" })).status).toBe("unavailable");
-    await expect(broken.connection({ action: "connect", token: TOKEN })).rejects.toBeInstanceOf(
-      GithubKeychainError,
-    );
     expect((await broken.connection({ action: "disconnect" })).status).toBe("unavailable");
   });
 
   it("shows a problem instead of an account while GitHub is unreachable, then recovers", async () => {
-    const { service, keychain, github } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
+    const { keychain, github } = fixture({ signedIn: true });
     // A fresh process has no cached account and must ask GitHub.
     const restarted = new GithubService({
       credentials: keychain.port,
@@ -446,12 +380,46 @@ describe("GithubService connection", () => {
   });
 });
 
+describe("GithubService push credential for the Factory (SEC-4.5.11)", () => {
+  it("returns the sign-in's token and the origin's repository without asking GitHub", async () => {
+    const { service, github, origin } = fixture({ signedIn: true });
+    expect(await service.factoryPushCredential("/repo")).toEqual({
+      token: TOKEN,
+      repository: { owner: "acme", name: "widgets" },
+    });
+    origin.url = "https://github.com/acme/gadgets.git";
+    expect((await service.factoryPushCredential("/repo")).repository).toEqual({
+      owner: "acme",
+      name: "gadgets",
+    });
+    expect(github.requests).toEqual([]);
+  });
+
+  it("fails with fixed messages without a sign-in, an origin remote or a github.com origin", async () => {
+    const { service, github, origin, signIn } = fixture();
+    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+      "GitHub is not connected. Ask the user to connect it on Settings → GitHub.",
+    );
+    await signIn();
+    const sent = github.requests.length;
+    origin.url = null;
+    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+      "This project has no origin remote.",
+    );
+    origin.url = "https://gitlab.com/acme/widgets.git";
+    await expect(service.factoryPushCredential("/repo")).rejects.toThrow(
+      "This project's origin remote is not a github.com repository.",
+    );
+    expect(github.requests).toHaveLength(sent);
+  });
+});
+
 describe("GithubService overview", () => {
   it("reads open pull requests with check summaries and open issues", async () => {
-    const { service, github } = fixture();
+    const { service, github, signIn } = fixture();
     expect((await service.overview("/repo")).state).toBe("not-connected");
     expect(github.requests).toHaveLength(0);
-    await service.connection({ action: "connect", token: TOKEN });
+    await signIn();
     const overview = await service.overview("/repo");
     expect(overview).toEqual({
       state: "ready",
@@ -486,8 +454,8 @@ describe("GithubService overview", () => {
   });
 
   it("explains a missing project, a missing remote and a remote that is not github.com", async () => {
-    const { service, origin, github } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
+    const { service, origin, github, signIn } = fixture();
+    await signIn();
     const before = github.requests.length;
     expect((await service.overview(null)).state).toBe("no-project");
     origin.url = null;
@@ -499,10 +467,172 @@ describe("GithubService overview", () => {
   });
 });
 
+describe("GithubService reads across projects (SEC-4.5.15)", () => {
+  const MERGED = "2026-11-06T10:00:00Z";
+  function across(signedIn = true) {
+    const github = fakeGithub(TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed"
+          ? json([pullFixture(7, { merged_at: MERGED }), pullFixture(8, { merged_at: null })])
+          : json([pullFixture(1), pullFixture(2, { draft: true })]),
+      // Its open pull requests and issues read, but not its closed pull requests.
+      "/repos/acme/limited/pulls": ({ url }) =>
+        url.searchParams.get("state") === "closed"
+          ? json({ message: "Resource not accessible SECRET-TEXT" }, 403)
+          : json([]),
+      "/repos/acme/limited/issues": () => json([]),
+    });
+    const origins: Record<string, string | null> = {
+      "/widgets": "git@github.com:acme/widgets.git",
+      "/widgets-clone": "https://github.com/acme/widgets",
+      "/private": "https://github.com/acme/private.git",
+      "/limited": "https://github.com/acme/limited.git",
+      "/notes": null,
+      "/mirror": "https://gitlab.com/acme/widgets.git",
+    };
+    const read: string[] = [];
+    const service = new GithubService({
+      ...(signedIn ? { credentials: signedInKeychain(TOKEN).port } : {}),
+      fetch: github.network,
+      originUrl: async (directory) => {
+        read.push(directory);
+        if (!(directory in origins)) throw new Error("ENOENT: the folder was moved");
+        return origins[directory] ?? null;
+      },
+      now: () => 1_000,
+      app: null,
+    });
+    return { github, service, read };
+  }
+  const named = (...directories: (string | null)[]) =>
+    directories.map((directory, index) => ({ projectId: `p${index}`, directory }));
+
+  it("reads every project on its own, so one that fails leaves the others ready", async () => {
+    const { github, service } = across();
+    const projects = await service.projectOverviews(
+      named("/widgets", "/private", "/limited", "/notes", "/mirror", "/moved", null, "/widgets"),
+    );
+    expect(projects.map(({ projectId, state, problem }) => [projectId, state, problem])).toEqual([
+      ["p0", "ready", null],
+      // The repository is missing, or the token cannot read it.
+      ["p1", "failed", "not-found"],
+      // The merged read failed: the project reports it, with the repository it read.
+      ["p2", "failed", "forbidden"],
+      ["p3", "no-remote", null],
+      ["p4", "not-github", null],
+      // A folder Git cannot read has no usable remote.
+      ["p5", "no-remote", null],
+      // An ID the database does not know: nothing is read.
+      ["p6", "no-project", null],
+      ["p7", "ready", null],
+    ]);
+    expect(projects[0]).toEqual({
+      projectId: "p0",
+      state: "ready",
+      problem: null,
+      repository: { owner: "acme", name: "widgets" },
+      pullRequests: [
+        expect.objectContaining({ number: 1, checks: expect.objectContaining({ total: 1 }) }),
+        expect.objectContaining({ number: 2, draft: true }),
+      ],
+      mergedPullRequests: [
+        {
+          number: 7,
+          title: "Pull 7",
+          author: "octo",
+          branch: "feature-7",
+          base: "main",
+          mergedAt: MERGED,
+        },
+      ],
+      issues: [expect.objectContaining({ number: 5 })],
+      checkedAt: 1_000,
+    });
+    expect(projects[2]).toMatchObject({
+      repository: { owner: "acme", name: "limited" },
+      pullRequests: [],
+      mergedPullRequests: [],
+    });
+    const text = JSON.stringify(projects);
+    for (const hidden of [TOKEN, "SECRET-TEXT", "evil.example", "/widgets", "ENOENT"])
+      expect(text).not.toContain(hidden);
+    // Read only (SEC-4.5.4); the two projects of acme/widgets share one read of each kind.
+    expect(github.requests.every(readOnlyRequest)).toBe(true);
+    const widgets = github.requests.filter(({ url, body }) =>
+      url.pathname === "/graphql"
+        ? (JSON.parse(body ?? "{}") as { variables?: { name?: string } }).variables?.name ===
+          "widgets"
+        : url.pathname === "/repos/acme/widgets/pulls",
+    );
+    expect(widgets).toHaveLength(2);
+  });
+
+  it("reads every project when more are named than one batch holds, in the order named", async () => {
+    const { service } = across();
+    const directories = Array.from({ length: 11 }, (_, index) =>
+      index % 2 ? "/widgets-clone" : "/notes",
+    );
+    const projects = await service.projectOverviews(named(...directories));
+    expect(projects.map(({ projectId }) => projectId)).toEqual(
+      directories.map((_, index) => `p${index}`),
+    );
+    expect(projects.map(({ state }) => state)).toEqual(
+      directories.map((_, index) => (index % 2 ? "ready" : "no-remote")),
+    );
+  });
+
+  it("reads nothing, not even a remote, without a GitHub connection", async () => {
+    const { github, service, read } = across(false);
+    const projects = await service.projectOverviews(named("/widgets", null));
+    expect(projects.map(({ state }) => state)).toEqual(["not-connected", "not-connected"]);
+    expect(github.requests).toEqual([]);
+    expect(read).toEqual([]);
+  });
+});
+
+describe("GithubService issue text for Make spec", () => {
+  it("reads one issue's title and body with one GET, its body cut to the limit", async () => {
+    const { service, github, signIn } = fixture();
+    await signIn();
+    github.requests.length = 0;
+    expect(await service.issue("/repo", 5)).toEqual({
+      number: 5,
+      title: "Issue 5",
+      body: "Issue body",
+      bodyTruncated: false,
+    });
+    expect(github.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /repos/acme/widgets/issues/5",
+    ]);
+    github.state.routes["/repos/acme/widgets/issues/6"] = () =>
+      json(issueFixture(6, { body: "x".repeat(GITHUB_LIMITS.body + 5) }));
+    const long = await service.issue("/repo", 6);
+    expect(long.body).toHaveLength(GITHUB_LIMITS.body);
+    expect(long.bodyTruncated).toBe(true);
+    github.state.routes["/repos/acme/widgets/issues/7"] = () =>
+      json(issueFixture(7, { body: null }));
+    expect(await service.issue("/repo", 7)).toMatchObject({ body: "", bodyTruncated: false });
+    expect(JSON.stringify(long)).not.toContain(TOKEN);
+  });
+
+  it("fails with fixed messages, never GitHub's own words", async () => {
+    const { service, origin, signIn } = fixture();
+    await expect(service.issue("/repo", 5)).rejects.toThrow("GitHub is not connected");
+    await signIn();
+    await expect(service.issue(null, 5)).rejects.toThrow("Open a Git project");
+    await expect(service.issue("/repo", 99)).rejects.toThrow(
+      "GitHub could not find this, or the token cannot read it.",
+    );
+    origin.url = "https://example.com/acme/widgets.git";
+    await expect(service.issue("/repo", 5)).rejects.toThrow("not a github.com repository");
+  });
+});
+
 describe("GithubService agent tools", () => {
   it("returns bounded read-only results marked as untrusted, never the token", async () => {
-    const { service } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
+    const { service, signIn } = fixture();
+    await signIn();
     const list = (await service.tool("code60_github_pull_requests", {}, "/repo")) as {
       repository: string;
       notice: string;
@@ -536,8 +666,8 @@ describe("GithubService agent tools", () => {
   });
 
   it("reads one pull request with its body and check summary", async () => {
-    const { service, github } = fixture();
-    await service.connection({ action: "connect", token: TOKEN });
+    const { service, github, signIn } = fixture();
+    await signIn();
     github.state.routes["/repos/acme/widgets/pulls/1"] = () => json(pullFixture(1));
     expect(await service.tool("code60_github_pull_requests", { number: 1 }, "/repo")).toMatchObject(
       {
@@ -551,11 +681,11 @@ describe("GithubService agent tools", () => {
   });
 
   it("rejects invalid arguments and every state without a readable repository", async () => {
-    const { service, origin } = fixture();
+    const { service, origin, signIn } = fixture();
     await expect(service.tool("code60_github_issues", {}, "/repo")).rejects.toThrow(
       "GitHub is not connected",
     );
-    await service.connection({ action: "connect", token: TOKEN });
+    await signIn();
     await expect(service.tool("code60_github_issues", {}, null)).rejects.toThrow(
       "Open a Git project",
     );
@@ -587,7 +717,7 @@ describe("GithubService shared reads and rate limits", () => {
       return pulls?.(request) ?? json([]);
     };
     const service = new GithubService({
-      environmentToken: { token: TOKEN },
+      credentials: signedInKeychain(TOKEN).port,
       fetch: github.network,
       originUrl: async () => "https://github.com/acme/widgets",
       now: () => clock.now,
@@ -663,8 +793,8 @@ describe("GithubService shared reads and rate limits", () => {
     expect((await service.overview("/repo")).state).toBe("ready");
   });
 
-  it("forgets the pause and shared reads when the token is replaced", async () => {
-    const keychain = fakeKeychain();
+  it("forgets the pause and shared reads when the user disconnects and signs in again", async () => {
+    const keychain = signedInKeychain(TOKEN);
     const github = fakeGithub(TOKEN, routes());
     const service = new GithubService({
       credentials: keychain.port,
@@ -672,11 +802,11 @@ describe("GithubService shared reads and rate limits", () => {
       originUrl: async () => "https://github.com/acme/widgets",
       now: () => 1_800_000_000_000,
     });
-    await service.connection({ action: "connect", token: TOKEN });
     github.state.routes["/graphql"] = () => json({}, 429, { "retry-after": "600" });
     expect((await service.overview("/repo")).problem).toBe("rate-limited");
     delete github.state.routes["/graphql"];
-    await service.connection({ action: "connect", token: TOKEN });
+    await service.connection({ action: "disconnect" });
+    keychain.secrets.set(GITHUB_KEYCHAIN_KEY, storedSignIn(TOKEN));
     expect((await service.overview("/repo")).state).toBe("ready");
   });
 });
@@ -690,7 +820,7 @@ describe("GithubService writes", () => {
       "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
     });
     const service = new GithubService({
-      environmentToken: { token: TOKEN },
+      credentials: signedInKeychain(TOKEN).port,
       fetch: github.network,
       originUrl: async () => "https://github.com/acme/widgets",
       now: () => 1_800_000_000_000,
@@ -802,17 +932,65 @@ describe("GithubService writes", () => {
     });
   });
 
-  it("refuses without a token or a github.com repository, before any request", async () => {
+  describe("the Factory's stage labels (SEC-4.5.16)", () => {
+    const changes = (github: ReturnType<typeof fakeGithub>) =>
+      github.requests.filter(
+        (request) => request.method !== "GET" && request.url.pathname !== "/graphql",
+      );
+
+    it("labels an item of the project's own repository and drops the shared read", async () => {
+      const { github, service, reads } = writable();
+      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
+        json([{ name: "code60:building" }, { name: "bug" }]);
+      await service.overview("/repo");
+      await service.factoryStageLabel("/repo", 5, "code60:building");
+      expect(changes(github).map((request) => request.url.pathname)).toEqual([
+        "/repos/acme/widgets/issues/5/labels",
+      ]);
+      await service.overview("/repo");
+      expect(reads()).toHaveLength(2);
+    });
+
+    it("refuses a label outside the set or a number that is not one, before any request", async () => {
+      const { github, service } = writable();
+      const sent = github.requests.length;
+      await expect(service.factoryStageLabel("/repo", 5, "bug" as never)).rejects.toThrow(
+        "Could not label this item: the label is not a Factory stage label.",
+      );
+      await expect(service.factoryStageLabel("/repo", 0, null)).rejects.toThrow(
+        "Could not label this item: its number is not valid.",
+      );
+      expect(github.requests).toHaveLength(sent);
+    });
+
+    it("reports a refusal, and no answer as uncertain", async () => {
+      const { github, service } = writable();
+      github.state.routes["/repos/acme/widgets/issues/5/labels"] = () =>
+        json({ message: "Validation Failed" }, 422);
+      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
+        problem: "conflict",
+        uncertain: false,
+      });
+      github.state.offline = true;
+      await expect(service.factoryStageLabel("/repo", 5, "code60:done")).rejects.toMatchObject({
+        problem: "network",
+        uncertain: true,
+      });
+    });
+  });
+
+  it("refuses without a sign-in or a github.com repository, before any request", async () => {
     const github = fakeGithub(TOKEN, routes());
     const origin = { url: "https://gitlab.com/acme/widgets" as string | null };
+    const keychain = fakeKeychain();
     const service = new GithubService({
-      credentials: fakeKeychain().port,
+      credentials: keychain.port,
       fetch: github.network,
       originUrl: async () => origin.url,
     });
     const comment = { action: "comment", target: "issue", number: 5, body: "Hi" } as const;
     await expect(service.write("/repo", comment)).rejects.toThrow("not connected");
-    await service.connection({ action: "connect", token: TOKEN });
+    keychain.secrets.set(GITHUB_KEYCHAIN_KEY, storedSignIn(TOKEN));
     const sent = github.requests.length;
     await expect(service.write(null, comment)).rejects.toThrow("Open a Git project");
     await expect(service.write("/repo", comment)).rejects.toThrow("not a github.com repository");
@@ -831,7 +1009,7 @@ describe("GithubService agent writes", () => {
       "/repos/acme/widgets/pulls/1/merge": () => json({ merged: true }),
     });
     const service = new GithubService({
-      environmentToken: { token: TOKEN },
+      credentials: signedInKeychain(TOKEN).port,
       fetch: github.network,
       originUrl: async () => origin.url,
       now: () => 1_800_000_000_000,
@@ -924,9 +1102,96 @@ describe("GithubService agent writes", () => {
   });
 });
 
-it("tells fine-grained and classic personal access tokens apart by their prefix", () => {
-  // Short stand-ins: the prefix is all that is read.
-  expect(githubTokenKind("github_pat_x")).toBe("fine-grained");
-  expect(githubTokenKind("ghp_x")).toBe("classic");
-  for (const token of ["gho_x", "ghu_x", "x"]) expect(githubTokenKind(token)).toBe("other");
+describe("GithubService changes through the Code60 GitHub App", () => {
+  const APP_TOKEN = syntheticSecret("github", "app", "service", "fixture");
+  const pull = {
+    head: "code60/factory-01900000-0000-4000-8000-000000000001",
+    base: "main",
+    title: "Inbox alerts",
+    body: "## Intent",
+  };
+  const comment = { action: "comment", target: "issue", number: 5, body: "Thanks" } as const;
+  const refused = () => json({ message: "Resource not accessible by integration" }, 403);
+  const installation = (login: string, selection: "all" | "selected", id = 7) => ({
+    id,
+    account: { login },
+    repository_selection: selection,
+  });
+
+  function signedIn(installations: unknown[], repositories: Record<number, string[]> = {}) {
+    const github = fakeGithub(APP_TOKEN, {
+      ...routes(),
+      "/repos/acme/widgets/pulls": refused,
+      "/repos/acme/widgets/issues/5/comments": refused,
+      "/user/installations": () => json({ total_count: installations.length, installations }),
+    });
+    for (const [id, names] of Object.entries(repositories))
+      github.state.routes[`/user/installations/${id}/repositories`] = () =>
+        json({
+          total_count: names.length,
+          repositories: names.map((full_name) => ({ full_name })),
+        });
+    const keychain = signedInKeychain(APP_TOKEN);
+    const service = new GithubService({
+      credentials: keychain.port,
+      fetch: github.network,
+      originUrl: async () => "https://github.com/acme/widgets",
+      now: () => 1_800_000_000_000,
+      app: null,
+    });
+    const changes = () => github.requests.filter((request) => !readOnlyRequest(request));
+    return { github, service, changes };
+  }
+
+  it("says the App is not installed, with where to install it, and sends the change once", async () => {
+    const { service, changes } = signedIn([installation("someone-else", "all")]);
+    const opening = service.openFactoryPullRequest("/repo", pull);
+    await expect(opening).rejects.toMatchObject({
+      problem: "app-not-installed",
+      uncertain: false,
+    });
+    await expect(opening).rejects.toThrow(
+      "https://github.com/apps/code60-github-plugin/installations/new",
+    );
+    expect(await service.write("/repo", comment)).toEqual({
+      done: false,
+      problem: "app-not-installed",
+      uncertain: false,
+    });
+    expect(changes()).toHaveLength(2);
+  });
+
+  it("finds the repository among the ones an installation was given", async () => {
+    const missing = signedIn([installation("ACME", "selected")], {
+      7: ["acme/gadgets"],
+    });
+    expect((await missing.service.write("/repo", comment)).problem).toBe("app-not-installed");
+    const present = signedIn([installation("acme", "selected")], {
+      7: ["acme/gadgets", "Acme/Widgets"],
+    });
+    expect((await present.service.write("/repo", comment)).problem).toBe("forbidden");
+  });
+
+  it("keeps GitHub's own refusal when the App is installed or the check cannot be made", async () => {
+    const all = signedIn([installation("acme", "all")]);
+    await expect(all.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      problem: "forbidden",
+    });
+    const broken = signedIn([]);
+    broken.github.state.routes["/user/installations"] = () => json({ message: "boom" }, 500);
+    expect((await broken.service.write("/repo", comment)).problem).toBe("forbidden");
+  });
+
+  it("never checks installations for a refusal other than forbidden", async () => {
+    const app = signedIn([]);
+    app.github.state.routes["/repos/acme/widgets/pulls"] = () => json({ message: "exists" }, 422);
+    await expect(app.service.openFactoryPullRequest("/repo", pull)).rejects.toMatchObject({
+      problem: "conflict",
+    });
+    expect(
+      app.github.requests.filter((request) =>
+        request.url.pathname.startsWith("/user/installations"),
+      ),
+    ).toEqual([]);
+  });
 });

@@ -20,8 +20,13 @@ import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 
-// These real-Git/private-storage journeys exceed 5 s on Windows (the native
-// log also has passing cases above 5 s); keep the same assertions and bounds.
+// Each test starts real workers and runs Git captures, applies and undoes in private checkouts.
+// Alone they take up to about 4.5 s on macOS, so Vitest's default 5 s timed out under full-suite
+// load (#481). Keep the same assertions and bounds.
+vi.setConfig({
+  testTimeout: PROCESS_CONDITION_WAIT_MS,
+  hookTimeout: PROCESS_CONDITION_WAIT_MS,
+});
 
 let root: string;
 let deps: CoreDeps;

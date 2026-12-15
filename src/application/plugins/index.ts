@@ -10,22 +10,27 @@ import {
   parseValue,
   pluginMethodOf,
   pluginStates,
+  pluginSwitchable,
   type SpecTool,
 } from "../../bridge/index.js";
 import type { FactoryBuilds } from "./factory/builds.js";
-import { HostFactory } from "./factory/host.js";
+import { type FactoryAttention, HostFactory } from "./factory/host.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
 import { HostOpenSpec } from "./openspec/host.js";
+import { PAIRING_MIGRATIONS, TaskSpecPairs } from "./pairs.js";
 import type { PluginHostPorts } from "./ports.js";
 import { HostSpecs, type SpecToolScope } from "./specs/host.js";
 import { SPECS_MIGRATIONS } from "./specs/store.js";
 import type { PluginMigrations } from "./store.js";
-import { HostProjectTasks, type ProjectTaskGuard } from "./tasks/host.js";
+import { HostProjectTasks } from "./tasks/host.js";
 import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
+export type { FactoryAttention } from "./factory/host.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
+export { readProjectText } from "./project-text.js";
 export type { SpecToolScope } from "./specs/host.js";
+export { specStore } from "./specs/store.js";
 export {
   migratePlugins,
   type PluginMigrations,
@@ -40,6 +45,8 @@ export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
   TASKS_MIGRATIONS,
   SPECS_MIGRATIONS,
   FACTORY_MIGRATIONS,
+  // Last: it reads and fills the tables of all three.
+  PAIRING_MIGRATIONS,
 ];
 
 type Handlers<P extends PluginId> = {
@@ -48,16 +55,14 @@ type Handlers<P extends PluginId> = {
   ) => PluginResult<P, M> | Promise<PluginResult<P, M>>;
 };
 
-function tasksHandlers(ports: PluginHostPorts, guard: ProjectTaskGuard): Handlers<"tasks"> {
-  const host = new HostProjectTasks(ports, guard);
+function tasksHandlers(host: HostProjectTasks): Handlers<"tasks"> {
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     save: (input) => host.save(input),
-    place: (input) => host.place(input),
+    move: (input) => host.move(input),
+    reorder: (input) => host.reorder(input),
     delete: (input) => host.delete(input),
-    saveColumn: (input) => host.saveColumn(input),
-    placeColumn: (input) => host.placeColumn(input),
-    deleteColumn: (input) => host.deleteColumn(input),
   };
 }
 
@@ -77,9 +82,16 @@ function openSpecHandlers(ports: PluginHostPorts): Handlers<"openspec"> {
 function specsHandlers(host: HostSpecs): Handlers<"specs"> {
   return {
     list: (input) => host.list(input),
+    listAll: (input) => host.listAll(input),
     get: (input) => host.get(input),
+    task: (input) => host.task(input),
     approve: (input) => host.approve(input),
     linkRun: (input) => host.linkRun(input),
+    ofWorkflow: (input) => host.ofWorkflow(input),
+    addContext: (input) => host.addContext(input),
+    updateContext: (input) => host.updateContext(input),
+    refreshContext: (input) => host.refreshContext(input),
+    removeContext: (input) => host.removeContext(input),
     delete: (input) => host.delete(input),
   };
 }
@@ -87,9 +99,12 @@ function specsHandlers(host: HostSpecs): Handlers<"specs"> {
 function factoryHandlers(host: HostFactory): Handlers<"factory"> {
   return {
     get: (input) => host.get(input),
+    listAll: (input) => host.listAll(input),
     setEnabled: (input) => host.setEnabled(input),
     saveSettings: (input) => host.saveSettings(input),
-    startSpec: (input) => host.startSpec(input),
+    queue: (input) => host.queue(input),
+    resume: (input) => host.resume(input),
+    pullNow: (input) => host.pullNow(input),
   };
 }
 
@@ -114,17 +129,19 @@ export function preferenceSwitches(preferences: {
 }
 
 /**
- * Routes `plugin-call` to plugin hosts (KB-ARCH-016). Input is parsed with the method's bridge
+ * Routes `plugin-call` to plugin hosts. Input is parsed with the method's bridge
  * schema before a host sees it, and results are checked before they leave the backend.
  */
 export class HostPlugins {
   readonly #revisions: Partial<Record<PluginId, number>> = {};
   readonly #handlers: { [P in PluginId]: Handlers<P> };
   readonly #specs: HostSpecs;
+  readonly #tasks: HostProjectTasks;
   readonly #factory: HostFactory;
   #builds: FactoryBuilds | undefined;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
+  readonly #project: PluginHostPorts["project"];
   #saved: PluginSwitches = {};
   /** Settles once saved switches are read; calls wait for it so a switched-off plugin never runs. */
   readonly #loaded: Promise<void>;
@@ -138,6 +155,7 @@ export class HostPlugins {
   constructor({ switches, ...ports }: PluginHostPorts & { switches: PluginSwitchesStore }) {
     this.#switches = switches;
     this.#changed = () => ports.changed();
+    this.#project = ports.project;
     // Unreadable preferences leave every plugin at its default; Settings shows the same state.
     this.#loaded = switches.read().then(
       (saved) => {
@@ -157,32 +175,36 @@ export class HostPlugins {
     const specs = scoped("specs");
     const factory = new HostFactory(
       scoped("factory"),
-      { tasks: () => tasks.changed(), specs: () => specs.changed() },
+      { tasks: () => tasks.changed() },
       () => this.#builds,
     );
     this.#factory = factory;
-    // The Factory acts only while its plugin is on. A failure in it must not undo a spec write
-    // that is already saved: Write spec on the task settles the task again.
-    const whileOn = (act: () => void) => {
-      if (!this.states().factory) return;
-      try {
-        act();
-      } catch {
-        // The task stays where it is.
-      }
-    };
-    this.#specs = new HostSpecs(specs, {
-      changed: (project, spec) => whileOn(() => factory.specChanged(project, spec)),
-      deleted: (project, id) => whileOn(() => factory.specDeleted(project, id)),
+    // A task and its spec are made, moved and removed together whichever plugins are on;
+    // only stopping a build needs the Factory.
+    const pairs = new TaskSpecPairs(
+      () => ports.storage(),
+      { tasks: () => tasks.changed(), specs: () => specs.changed() },
+      (_project, item) => factory.stopWork(item),
+    );
+    this.#specs = new HostSpecs(specs, pairs);
+    this.#tasks = new HostProjectTasks(tasks, pairs, {
+      release: (project, taskId, note) => factory.release(project, taskId, note),
     });
     this.#handlers = {
-      tasks: tasksHandlers(tasks, {
-        locked: (project) => (this.states().factory ? factory.lockedColumns(project) : []),
-      }),
+      tasks: tasksHandlers(this.#tasks),
       openspec: openSpecHandlers(scoped("openspec")),
       specs: specsHandlers(this.#specs),
       factory: factoryHandlers(factory),
     };
+  }
+
+  /**
+   * The canonical folder of a project a plugin page names, checked as plugin requests are: a
+   * known project by its stored ID, with the database epoch.
+   * A spec's plan uses it to run its workflow in the spec's project (#613).
+   */
+  projectFolder(identity: Parameters<PluginHostPorts["project"]>[0]): string {
+    return this.#project(identity);
   }
 
   /** The gateway provides the workflows the Factory builds with once they exist. */
@@ -191,11 +213,27 @@ export class HostPlugins {
   }
 
   /**
-   * One Factory step for each open project, against the database of `databaseEpoch`; does nothing
-   * while the Factory plugin is off.
+   * One Factory step for each open project, against the database of `databaseEpoch`, then each
+   * manual run is followed. Factory and Projects are always on.
    */
-  async factoryTick(openProjects: readonly string[], databaseEpoch?: number): Promise<void> {
-    if (this.states().factory) await this.#factory.tick(openProjects, databaseEpoch);
+  async factoryTick(loadedPaths: readonly string[], databaseEpoch?: number): Promise<void> {
+    await this.#factory.tick(loadedPaths, databaseEpoch);
+    const builds = this.#builds;
+    if (builds)
+      await this.#tasks.followRuns((workflowId) => builds.state(workflowId), databaseEpoch);
+  }
+
+  /**
+   * The Debugger's repair for a spec in Needs attention: queue it again at the revision a person
+   * approved (SEC-2.3.2). Resolves with the reason when it may not be queued again.
+   */
+  factoryRequeue(specId: string, databaseEpoch: number | undefined): Promise<string | undefined> {
+    return this.#factory.requeue(specId, databaseEpoch);
+  }
+
+  /** Every spec in the Factory's Needs attention, for the Inbox; throws without a database. */
+  factoryAttention(): FactoryAttention[] {
+    return this.#factory.needingAttention();
   }
 
   /** One counter per plugin that has written since the application started. */
@@ -208,7 +246,16 @@ export class HostPlugins {
     return pluginStates(this.#saved);
   }
 
+  /**
+   * Saves a Settings → Plugins switch. Projects, Specs and Factory are always on: turning one on
+   * does nothing, and turning one off is refused.
+   */
   setEnabled({ plugin, enabled }: PluginEnabled): Promise<void> {
+    if (!pluginSwitchable(plugin)) {
+      if (enabled) return Promise.resolve();
+      const label = PLUGINS.find((entry) => entry.id === plugin)?.label ?? plugin;
+      return Promise.reject(new Error(`Could not turn off ${label}. It is part of Code60.`));
+    }
     const write = this.#writes.then(async () => {
       await this.#loaded;
       const next = { ...this.#saved, [plugin]: enabled };
@@ -237,13 +284,10 @@ export class HostPlugins {
   }
 
   /**
-   * A project chat's spec tool call (KB-ARCH-016 Specs). The chat names no project: `scope` is
+   * A project chat's spec tool call (Specs plugin). The chat names no project: `scope` is
    * the chat's own project and the database epoch it runs against.
    */
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
-    await this.#loaded;
-    if (!this.states().specs)
-      throw new Error("Specs is turned off. Ask the person to turn it on in Settings → Plugins.");
     return this.#specs.tool(name, args, scope);
   }
 

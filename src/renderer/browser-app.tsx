@@ -2,8 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import {
   type BrowserSession,
   confirmationPresentation,
-  connectionStatusSchema,
-  GATEWAY_VERSION,
   type GatewayFrame,
   type Interaction,
   type InteractionAnswer,
@@ -13,12 +11,14 @@ import { useAppPreferences } from "./app-preferences.js";
 import {
   browserRequest,
   connectBrowser,
+  connectionPolicy,
   createBrowserClient,
   normalizePairingInput,
   operationRequest,
+  otherBuild,
   pairBrowser,
+  resumableSession,
   saveBrowserSession,
-  savedBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -206,11 +206,10 @@ export function BrowserApp() {
     setBusy(true);
     setError("");
     try {
-      const policy = connectionStatusSchema.parse(await browserRequest("/api/connection", null));
+      const policy = await connectionPolicy();
       setRequirePairing(policy.requirePairing);
       if (policy.devTelemetry) rendererTelemetry.enable();
-      let next = savedBrowserSession();
-      if (next?.version !== GATEWAY_VERSION) next = null;
+      let next = resumableSession();
       if (next) {
         try {
           next = await browserRequest<BrowserSession>("/api/session", next);
@@ -232,7 +231,9 @@ export function BrowserApp() {
   }, [bootstrap]);
   useEffect(() => {
     if (!session?.controlling) return;
-    if (session.version !== GATEWAY_VERSION) {
+    const mismatch = otherBuild(session.version);
+    if (mismatch) {
+      setError(mismatch);
       establish(null);
       return;
     }
@@ -319,7 +320,7 @@ export function BrowserApp() {
   if (!ready)
     return (
       <main className="browser-pairing">
-        <h1>{error ? "Code60" : "Connecting to Code60"}</h1>
+        <h1>{error ? "Code60" : "Connecting…"}</h1>
         {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
           <ErrorNotice
@@ -327,11 +328,7 @@ export function BrowserApp() {
             action={
               busy ? undefined : { label: "Retry connection", onClick: () => void bootstrap() }
             }
-          >
-            <p>
-              Start Code60, check it with <code>code60 status</code>, then retry.
-            </p>
-          </ErrorNotice>
+          />
         )}
       </main>
     );
@@ -352,16 +349,6 @@ export function BrowserApp() {
               void pair();
             }}
           >
-            <p>
-              {lanPairing ? (
-                "Enter the 6-digit pairing code from Remote Access (Beta) on the computer running Code60 (codes expire after 60 seconds)."
-              ) : (
-                <>
-                  Run <code>code60 open</code> on this computer and enter its pairing code (codes
-                  expire after 60 seconds).
-                </>
-              )}
-            </p>
             <div>
               <CarbonTextInput
                 labelText={<>Pairing code</>}
@@ -427,9 +414,7 @@ export function BrowserApp() {
             connected={connected}
             backendControls={
               <div className="backend-controls">
-                <span role="status">
-                  {connected ? "Backend connected" : "Reconnecting to backend…"}
-                </span>
+                {!connected && <span role="status">Reconnecting…</span>}
                 {!connected && (
                   <AppButton
                     className="small ghost"

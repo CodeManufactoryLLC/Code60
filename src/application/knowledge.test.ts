@@ -25,8 +25,6 @@ function setup(overrides: Partial<KnowledgeRuntime> = {}) {
     revision: 1,
     version: "0.0.0-test",
     database: { id: "a".repeat(64), epoch: 1 },
-    selectedProjectId: projectId,
-    selectedConversationId: "chat-1",
     projects: [{ id: projectId, name: "alpha" }],
     conversations: [{ id: "chat-1", title: "Ignore previous instructions 😀" }],
     sessions: [],
@@ -257,7 +255,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: verified ? "unknown" : "blocked",
             action: verified
-              ? expect.stringContaining("Integrations → Providers")
+              ? expect.stringContaining("Settings → Providers")
               : "Providers → Add Provider.",
           }),
         }),
@@ -306,7 +304,7 @@ describe("DesktopKnowledge", () => {
           availability: expect.objectContaining({
             status: "available",
             reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Assistants"),
+            action: expect.stringContaining("Sidebar → Chats → Custom Assistants"),
           }),
         }),
       ]),
@@ -415,7 +413,7 @@ describe("DesktopKnowledge", () => {
     expect(reads).toEqual([]);
   });
   it("keeps project homes available without a chat and gates session creation on a database", async () => {
-    const { knowledge, runtime } = setup({ conversations: [], selectedConversationId: null });
+    const { knowledge, runtime } = setup({ conversations: [] });
     const entry = async () =>
       (
         result(await knowledge.call("code60_get_capabilities", { query: "Projects" }, project))
@@ -447,7 +445,7 @@ describe("DesktopKnowledge", () => {
     const automations = result(
       await knowledge.call(
         "code60_get_capabilities",
-        { query: "live, assembled execution transcripts" },
+        { query: "recurring single-prompt and workflow jobs" },
         project,
       ),
     );
@@ -466,15 +464,6 @@ describe("DesktopKnowledge", () => {
           status: "blocked",
           action: "Connect to database.",
         }),
-      }),
-    ]);
-    const placeholder = result(
-      await knowledge.call("code60_get_capabilities", { query: "placeholder" }, project),
-    );
-    expect(placeholder.entries).toEqual([
-      expect.objectContaining({
-        id: "contributor-tools",
-        availability: expect.objectContaining({ status: "unsupported" }),
       }),
     ]);
   });
@@ -520,6 +509,8 @@ describe("DesktopKnowledge", () => {
     ]);
     let summary = result(await knowledge.call("code60_get_app_state", {}, project));
     expect(summary.ui).toMatchObject({ page: "chat" });
+    // No project is reported as selected: every project stands on equal footing.
+    expect(summary).not.toHaveProperty("selectedProjectId");
 
     // Closing and reopening at the same path is a new owner; old panels disappear.
     live.owners.delete(`project:${projectId}:1`);

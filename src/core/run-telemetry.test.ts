@@ -122,3 +122,34 @@ it("records every run event and derives turn, tool and permission spans", async 
     ["cancelled", "undefined"],
   ]);
 });
+
+it("records limited turns as ok and keeps refusals and legacy failures as failed", async () => {
+  handle = startDevTelemetry({
+    env: { CODE60_DEV_TELEMETRY: "1" },
+    directory: join(directory, "t"),
+    proc: "test",
+  });
+  const run = new RunTelemetry("run-1", "claude");
+  const turn = (n: number, stopReason: string, outcome: string) => {
+    run.observe(event({ type: "prompt", turn: n, text: `Turn ${n}` }));
+    run.observe(event({ type: "turnEnd", turn: n, stopReason, outcome }));
+  };
+  turn(1, "max_tokens", "limited");
+  turn(2, "max_turn_requests", "limited");
+  turn(3, "refusal", "failed");
+  turn(4, "max_tokens", "failed");
+  const turns = (await written()).filter((record) => record.name === "run.turn");
+  expect(
+    turns.map((item) => [
+      item.attrs?.turn,
+      item.outcome,
+      item.attrs?.runOutcome,
+      item.attrs?.stopReason,
+    ]),
+  ).toEqual([
+    [1, "ok", "limited", "max_tokens"],
+    [2, "ok", "limited", "max_turn_requests"],
+    [3, "failed", "failed", "refusal"],
+    [4, "failed", "failed", "max_tokens"],
+  ]);
+});

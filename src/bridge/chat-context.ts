@@ -47,3 +47,52 @@ export const chatFileSchema = z.strictObject({
     .refine((text) => !text.includes("\0"), "Attached files must be text"),
 });
 export type ChatFile = z.infer<typeof chatFileSchema>;
+
+const pageFolder = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: A folder is one line of text.
+    (folder) => !/[\u0000-\u001f\u007f]/.test(folder),
+    "A project folder is one line of text",
+  );
+
+/**
+ * The page the person was looking at when they sent a message from the Ask drawer, so the one
+ * assistant knows what "this" means. Code60 renders it with a catalogued template
+ * (`context.page`); it names a project folder and an id, never text a person or agent wrote.
+ */
+export const chatPageSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("project"), project: pageFolder }),
+  z.strictObject({
+    kind: z.literal("spec"),
+    project: pageFolder,
+    specId: z.string().uuid().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("workflow"),
+    project: pageFolder,
+    workflowId: z.string().uuid(),
+  }),
+]);
+export type ChatPage = z.infer<typeof chatPageSchema>;
+
+/**
+ * How a message sent while a turn runs is delivered: `queue` waits for the turn to end, and
+ * `interrupt` cancels the turn first. Ignored while the chat is idle; a busy chat defaults to
+ * `queue`.
+ */
+export const chatDeliverySchema = z.enum(["queue", "interrupt"]);
+export type ChatDelivery = z.infer<typeof chatDeliverySchema>;
+
+/** Actions on a chat's queued messages, shared by project chats, Relay and worker replies. */
+export const CHAT_QUEUE_ITEM_ACTIONS = ["remove-queued", "edit-queued", "send-queued-now"] as const;
+const CHAT_QUEUE_ACTIONS = [...CHAT_QUEUE_ITEM_ACTIONS, "clear-queue", "resume-queue"] as const;
+export type ChatQueueActionType = (typeof CHAT_QUEUE_ACTIONS)[number];
+
+export function isChatQueueAction<T extends { type: string }>(
+  request: T,
+): request is Extract<T, { type: ChatQueueActionType }> {
+  return (CHAT_QUEUE_ACTIONS as readonly string[]).includes(request.type);
+}

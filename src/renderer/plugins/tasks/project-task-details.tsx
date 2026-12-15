@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, Icon } from "../../kit.js";
-import { TaskTags } from "./project-task-board.js";
+import { TaskTags } from "./project-task-tags.js";
 
 /** Escape closes the details panel. */
 export const closesDetails = (event: { key: string }): boolean => event.key === "Escape";
@@ -12,7 +12,7 @@ export function DetailsCloseButton({ onClose }: { onClose(): void }) {
     <AppButton
       type="button"
       className="icon-button"
-      aria-label="Close task details"
+      aria-label="Close spec details"
       data-tooltip="Close"
       onClick={onClose}
     >
@@ -22,23 +22,26 @@ export function DetailsCloseButton({ onClose }: { onClose(): void }) {
 }
 
 /**
- * Read-only task details beside the board or list, after Carbon's non-modal side panel: the
- * name, column, tags and full description, with Edit for the existing editor. Escape or
- * Close closes it; the page returns focus to the task that opened it.
+ * Read-only task details beside the list, after Carbon's non-modal side panel: the name, status
+ * and tags, with Edit for the existing editor and Open spec for the task's spec. Escape or Close
+ * closes it; the page returns focus to the task that opened it.
  */
 export function ProjectTaskDetails({
   task,
-  column,
+  status,
   focusOnOpen = false,
   onEdit,
+  onOpenSpec,
   onClose,
 }: {
   task: ProjectTask;
-  /** The name of the task's column. */
-  column: string;
-  /** Moves focus into the panel when it opens or switches task, as after Enter on a card. */
+  /** The name of the task's status. */
+  status: string;
+  /** Moves focus into the panel when it opens or switches task, as after Enter on a row. */
   focusOnOpen?: boolean;
   onEdit(task: ProjectTask): void;
+  /** Absent while the Specs plugin is off. */
+  onOpenSpec?: ((task: ProjectTask) => void) | undefined;
   onClose(): void;
 }) {
   const heading = useId();
@@ -65,8 +68,8 @@ export function ProjectTaskDetails({
         <DetailsCloseButton onClose={onClose} />
       </header>
       <dl className="project-task-details-fields">
-        <dt>Column</dt>
-        <dd>{column}</dd>
+        <dt>Status</dt>
+        <dd>{status}</dd>
         <dt>Tags</dt>
         <dd className={task.tags.length ? undefined : "project-task-details-empty"}>
           {task.tags.length ? (
@@ -75,14 +78,13 @@ export function ProjectTaskDetails({
             "No tags"
           )}
         </dd>
-        <dt>Description</dt>
-        <dd
-          className={`project-task-details-description${task.description ? "" : " project-task-details-empty"}`}
-        >
-          {task.description || "No description"}
-        </dd>
       </dl>
       <div className="project-task-details-actions">
+        {onOpenSpec && (
+          <AppButton type="button" variant="primary" onClick={() => onOpenSpec(task)}>
+            Open spec
+          </AppButton>
+        )}
         <AppButton type="button" variant="secondary" onClick={() => onEdit(task)}>
           Edit
         </AppButton>

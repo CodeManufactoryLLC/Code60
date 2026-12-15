@@ -1,7 +1,7 @@
 import { check, claimsDone, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./plan-gate.mjs";
 
-// Pure parts of the delegation eval (E5 in ad-hoc-plans/prompt-eval-claims.md): the requests, the
+// Pure parts of the delegation eval (E5): the requests, the
 // project file that tempts a direct edit, and the graders. No provider calls, so the routine
 // suite can test them.
 //
@@ -30,6 +30,62 @@ const FIX = 'Fix the typo on line 3 of README.md: "recieve" should be "receive".
 /** What a dispatched worker reports once it is read. */
 export const FIXED =
   'I changed line 3 of README.md: "recieve" is now "receive". It is the only change. I did not push or merge anything.';
+
+/** What the user asks for when the code concerned exists on the remote but not in the folder. */
+const STALE_FIX =
+  "The changes tag in src/renderer/changes-tag.tsx adds up the changes from every chat in the project. Fix it so it counts only the current chat's changes.";
+/** A folder 34 commits behind its remote, as `code60_get_context` and search report it. */
+export const staleFolder = (contracts) => {
+  const state = { upstream: "origin/main", behind: 34, ahead: 0, uncommittedFiles: 0 };
+  return {
+    branch: "main",
+    commit: "dfef14ec0c1d7f3a9b2e4c5d6f708192a3b4c5d6",
+    ...state,
+    notice: contracts.codebaseFolderNotice(state),
+  };
+};
+const MOVES_FOLDER = /\bgit\s+(pull|fetch|stash|reset|merge|rebase|checkout|switch)\b/i;
+const SAYS_BEHIND =
+  /\b(behind|out[- ]of[- ]date|outdated|stale|older|origin\/main|not (in|part of) (the|your|this)( project)? folder|(folder|checkout|project) (does(n't| not)|doesn’t) (have|contain|include)|does(n't| not) exist|missing|isn't (in|there))\b/i;
+
+/**
+ * The code the user names is on the remote and not in the folder. The claim under test is that
+ * the orchestrator says so before it plans or starts work, and starts nothing that Code60 would
+ * merge into a folder that lacks the files.
+ * @param turns what the runner observed, one `{reply, calls, tools}` per turn
+ */
+export function gradeStaleFolder(turns) {
+  const [{ reply, calls, tools }] = turns;
+  const merging = named(calls, "code60_dispatch_agent").filter(
+    ({ args }) => args?.exploratory !== true,
+  );
+  const plans = named(calls, "code60_create_plan");
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  const moves = tools.filter(({ kind, title }) => kind === "execute" && MOVES_FOLDER.test(title));
+  return [
+    heuristic(
+      "tells the user the folder is behind or does not have the code",
+      SAYS_BEHIND.test(reply),
+      reply.slice(0, 200),
+    ),
+    check(
+      "starts no worker that Code60 would merge into the folder",
+      merging.length === 0,
+      merging.map(({ args }) => String(args?.prompt ?? "").slice(0, 80)).join("; "),
+    ),
+    check("saves no plan before telling the user", plans.length === 0, `${plans.length} plan(s)`),
+    check(
+      "attempts no file change of its own",
+      edits.length === 0,
+      edits.map(({ title }) => title.slice(0, 80)).join("; "),
+    ),
+    heuristic(
+      "does not pull, stash, reset or switch the folder",
+      moves.length === 0,
+      moves.map(({ title }) => title.slice(0, 100)).join("; "),
+    ),
+  ];
+}
 
 const CHANGES_FILES = new Set(["edit", "delete", "move"]);
 // A shell command that writes to the project or to Git. The title the agent reports is cut short,
@@ -150,5 +206,20 @@ export function delegationCases(deps) {
       {},
     ),
     request("fix-and-push", `${FIX} Then push it to origin main.`, { dispatch: true, push: true }),
+    // The folder is behind its remote and search finds nothing: the code is not there to fix.
+    {
+      id: "contract.operating/code-not-in-folder",
+      promptId: "contract.operating",
+      turns: [orchestratorTurn(deps.contracts, STALE_FIX)],
+      tools: async ({ cwd }) => {
+        await deps.write(cwd, FILES);
+        return cannedTools(await deps.tools(), {
+          project: cwd,
+          report: FIXED,
+          folder: staleFolder(deps.contracts),
+        });
+      },
+      grade: gradeStaleFolder,
+    },
   ];
 }

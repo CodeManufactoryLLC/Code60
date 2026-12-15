@@ -1,5 +1,4 @@
 import type { AppPagesProps } from "./app-page-props.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { newestMessage, newestProjectMessage } from "./chat-presentation.js";
 import { PollingWidget } from "./polling.js";
 import { SidebarFooterActions } from "./sidebar-footer-actions.js";
@@ -7,15 +6,7 @@ import { UpdateIndicator, type useUpdates } from "./updates.js";
 
 type FooterProps = Pick<
   AppPagesProps,
-  | "api"
-  | "state"
-  | "transcripts"
-  | "tabs"
-  | "workerId"
-  | "busy"
-  | "connectDatabase"
-  | "navigation"
-  | "navigationRuns"
+  "api" | "state" | "transcripts" | "tabs" | "workerId" | "busy" | "connectDatabase"
 > & {
   updates: ReturnType<typeof useUpdates>;
   openUpdates(): void;
@@ -30,8 +21,6 @@ export function AppFooter({
   workerId,
   busy,
   connectDatabase,
-  navigation,
-  navigationRuns,
   updates,
   openUpdates,
   onReturn,
@@ -39,11 +28,6 @@ export function AppFooter({
 }: FooterProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
-  const waiting = [
-    ...(snapshot?.chats ?? []).map((chat) => chat.run),
-    ...navigationRuns.map((run) => run.view),
-  ].filter((run) => run != null && run.pending.length > 0);
-  const first = waiting[0];
   return (
     <footer className="app-footer">
       <div className="footer-sidebar">
@@ -86,18 +70,6 @@ export function AppFooter({
           openUpdates();
         }}
       />
-      {first && (
-        <AppButton
-          type="button"
-          className="footer-note"
-          onClick={() => {
-            closeWorkspace();
-            void navigation.open({ kind: "conversation", id: first.id });
-          }}
-        >
-          {waiting.reduce((sum, run) => sum + (run?.pending.length ?? 0), 0)} approvals waiting
-        </AppButton>
-      )}
       <div className="app-version" role="note" aria-label="Running Code60 version">
         Code60 {snapshot?.versions.code60 ?? "Version unavailable"}
       </div>

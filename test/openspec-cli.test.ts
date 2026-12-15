@@ -36,6 +36,7 @@ process.stdout.write(JSON.stringify({ items: [{ id: "a", type: "change", valid: 
     const openspec = new HostOpenSpec(
       {
         project: () => project,
+        knownProjects: () => [],
         assertDatabase: () => undefined,
         write: (_epoch, operation) => operation(),
         storage: () => {
@@ -43,6 +44,7 @@ process.stdout.write(JSON.stringify({ items: [{ id: "a", type: "change", valid: 
         },
         confirm: async () => true,
         now: () => "",
+        readProjectText: () => Promise.reject(new Error("Not used here")),
         changed: () => undefined,
       },
       { env: hermetic.env },

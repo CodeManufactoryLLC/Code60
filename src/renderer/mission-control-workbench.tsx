@@ -304,7 +304,7 @@ function GroupHeader({
                 aria-selected={selected}
                 aria-controls={panelHostId(panelId)}
                 tabIndex={selected ? 0 : -1}
-                title={`${title} (double-click to ${maximized ? "restore" : "maximize"}; Alt+Left/Right to move; Delete to close)`}
+                title={title}
                 onClick={() => apply(activatePanel(layout, panelId))}
                 onDoubleClick={() => apply(toggleMaximize(layout, group.id))}
                 onKeyDown={(event) => {

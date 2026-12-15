@@ -42,10 +42,14 @@ export class RunTelemetry {
         );
         return;
       case "turnEnd": {
+        // A turn that stopped at a limit is not a failure (REQ-4.2): it ends ok, and
+        // runOutcome "limited" plus stopReason keep it distinguishable.
         const outcome =
           event.outcome === "failed" || event.stopReason === "refusal"
             ? "failed"
-            : event.outcome === undefined || event.outcome === "finished"
+            : event.outcome === undefined ||
+                event.outcome === "finished" ||
+                event.outcome === "limited"
               ? "ok"
               : "cancelled";
         this.turn?.end({ stopReason: event.stopReason, runOutcome: event.outcome }, outcome);

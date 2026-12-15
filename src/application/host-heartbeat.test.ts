@@ -14,6 +14,21 @@ const run = (
   agentAlive: false,
 });
 
+/** A project loaded at `path`, unsaved, with `workerSummaries` as its workers when given. */
+const loaded = (path: string, workerSummaries?: unknown[]) => ({
+  id: `runtime${path}`,
+  instanceId: `runtime${path}`,
+  unsaved: true,
+  path,
+  openedAt: "",
+  loaded: {
+    active: false,
+    chatIds: [],
+    workerIds: [],
+    ...(workerSummaries ? { workerSummaries } : {}),
+  },
+});
+
 /** Snapshot fields under test; the rest of the snapshot is irrelevant to these ports. */
 function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHeartbeatPorts> = {}) {
   const memory = {
@@ -21,10 +36,10 @@ function heartbeat(snapshot: Record<string, unknown>, overrides: Partial<HostHea
     retireSidecar: vi.fn(async () => {}),
   };
   const ports: HostHeartbeatPorts = {
-    summary: () =>
-      ({ liveIds: [], runs: [], chat: { kind: "project" }, ...snapshot }) as unknown as Snapshot,
+    summary: () => ({ liveIds: [], runs: [], chats: [], ...snapshot }) as unknown as Snapshot,
     stopRun: vi.fn(async () => {}),
     isClosing: () => false,
+    reconnectRelay: vi.fn(async () => false),
     memory: memory as unknown as MemoryService,
     ...overrides,
   };
@@ -35,7 +50,7 @@ describe("HostHeartbeat", () => {
   it("lists open project and current directory paths once each", () => {
     const { host } = heartbeat({
       directory: "/repo/a",
-      openProjects: [{ path: "/repo/a" }, { path: "/repo/b" }],
+      knownProjects: [loaded("/repo/a"), loaded("/repo/b")],
     });
     expect(host.repoPaths()).toEqual(["/repo/a", "/repo/b"]);
   });
@@ -48,6 +63,18 @@ describe("HostHeartbeat", () => {
     const pins = host.pinnedWorktreesAndRuns();
     expect([...pins.runIds].sort()).toEqual(["busy", "live"]);
     expect([...pins.worktrees]).toEqual(["/wt/busy"]);
+  });
+
+  it("pins and inspects every open project's workers, not only Relay's", () => {
+    const stuck = { ...run("stuck", "/wt/s", "running", { stopping: true }), agentAlive: true };
+    const { host } = heartbeat({
+      knownProjects: [loaded("/repo/a", [run("busy", "/wt/busy", "running")])],
+      runs: [stuck] as never,
+    });
+    const pins = host.pinnedWorktreesAndRuns();
+    expect([...pins.runIds].sort()).toEqual(["busy", "stuck"]);
+    expect([...pins.worktrees].sort()).toEqual(["/wt/busy", "/wt/s"]);
+    expect(host.inspectWedgedRuns().map((entry) => entry.runId)).toEqual(["stuck"]);
   });
 
   it("reports runs stuck stopping with a live agent", () => {
@@ -71,7 +98,7 @@ describe("HostHeartbeat", () => {
   });
 
   it("retires an unresponsive memory sidecar only in maintain mode", async () => {
-    const { host, memory } = heartbeat({ chat: { kind: "relay", error: "offline" } as never });
+    const { host, memory } = heartbeat({ chats: [{ kind: "relay", error: "offline" }] as never });
     memory.snapshot.mockRejectedValueOnce(new Error("no reply"));
     await expect(host.healRuntime({ canRestartSidecar: true, mode: "maintain" })).resolves.toEqual({
       restartedSidecars: 1,
@@ -86,6 +113,67 @@ describe("HostHeartbeat", () => {
     expect(inspected.restartedSidecars).toBe(0);
     expect(inspected.sidecarIssues).toEqual(["Memory sidecar did not respond to health check."]);
     expect(memory.retireSidecar).toHaveBeenCalledOnce();
+  });
+
+  it("reconnects a Relay that is down, in maintain mode, at most three times an hour", async () => {
+    let error: string | null = "Relay could not connect.";
+    let clock = 0;
+    const reconnectRelay = vi.fn(async () => {
+      error = null;
+      return true;
+    });
+    const down = (overrides: Partial<HostHeartbeatPorts> = {}) =>
+      heartbeat(
+        {},
+        {
+          summary: () =>
+            ({ liveIds: [], runs: [], chats: [{ kind: "relay", run: null, error }] }) as never,
+          reconnectRelay,
+          now: () => clock,
+          ...overrides,
+        },
+      );
+    const { host } = down();
+    // Inspecting reports the error and changes nothing.
+    expect(await host.healRuntime({ canRestartSidecar: true, mode: "inspect" })).toMatchObject({
+      relayReconnected: false,
+      relayError: "Relay could not connect.",
+    });
+    expect(reconnectRelay).not.toHaveBeenCalled();
+    expect(await host.healRuntime({ canRestartSidecar: true, mode: "maintain" })).toMatchObject({
+      relayReconnected: true,
+      relayError: null,
+    });
+    // A connected Relay with no error is left alone.
+    await host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(reconnectRelay).toHaveBeenCalledOnce();
+
+    // A reconnect that keeps failing is tried three times in an hour, then rests.
+    const failing = vi.fn(async () => Promise.reject(new Error("still down")));
+    const stuck = heartbeat(
+      { chats: [{ kind: "relay", run: { status: "failed" }, error: null }] as never },
+      { reconnectRelay: failing, now: () => clock },
+    );
+    for (let attempt = 0; attempt < 5; attempt++)
+      expect(
+        (await stuck.host.healRuntime({ canRestartSidecar: true, mode: "maintain" }))
+          .relayReconnected,
+      ).toBe(false);
+    expect(failing).toHaveBeenCalledTimes(3);
+    clock += 61 * 60_000;
+    await stuck.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(failing).toHaveBeenCalledTimes(4);
+
+    // A Custom Assistant is never reconnected, and nothing is while Code60 is closing.
+    const other = heartbeat(
+      { chats: [{ kind: "relay", customAgentId: "a", run: null, error: "x" }] as never },
+      { reconnectRelay },
+    );
+    await other.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    const closing = down({ isClosing: () => true });
+    error = "Relay could not connect.";
+    await closing.host.healRuntime({ canRestartSidecar: true, mode: "maintain" });
+    expect(reconnectRelay).toHaveBeenCalledOnce();
   });
 
   it("reports sidecar warnings, a failed restart, and skips memory while closing", async () => {

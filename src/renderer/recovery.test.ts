@@ -34,7 +34,7 @@ describe("recoverable run statuses", () => {
     "does not offer recovery for %s runs",
     (status) => {
       expect(canRecoverRun(status)).toBe(false);
-      expect(continueBlocker(run({ status }))).toBe("This run cannot be resumed");
+      expect(continueBlocker(run({ status }))).toBe("Cannot resume");
     },
   );
 });
@@ -42,7 +42,7 @@ describe("recoverable run statuses", () => {
 describe("continuing a chat by sending a message", () => {
   it("prefers the live view's status over the record", () => {
     const live = { ...run(), view: { status: "idle" } } as unknown as DesktopRun;
-    expect(continueBlocker(live)).toBe("This run cannot be resumed");
+    expect(continueBlocker(live)).toBe("Cannot resume");
   });
 
   it("is unavailable after the worktree is deleted", () => {

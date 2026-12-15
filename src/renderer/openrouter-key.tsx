@@ -15,11 +15,10 @@ import {
 const statusText: Record<OpenRouterKeyState["status"], string> = {
   configured: "Saved in your system keychain",
   temporary: "Kept in memory until the backend restarts",
-  environment:
-    "Set in OPENROUTER_API_KEY; recreate the container (or restart a native backend) after changing it",
+  environment: "Set by environment",
   missing: "Not set",
-  locked: "System keychain is locked; you can keep a key in memory until restart",
-  unavailable: "System keychain is unavailable; you can keep a key in memory until restart",
+  locked: "System keychain is locked",
+  unavailable: "System keychain is unavailable",
 };
 
 const readOnlyText: Partial<Record<KeyRowState, string>> = {

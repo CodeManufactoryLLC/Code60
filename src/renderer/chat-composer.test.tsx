@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Command } from "../bridge/index.js";
-import { ChatComposer, composerKey, insertCommand, matchingCommands } from "./chat-composer.js";
+import {
+  ChatComposer,
+  composerKey,
+  insertCommand,
+  matchingCommands,
+  sendNowShortcut,
+} from "./chat-composer.js";
 
 const commands = [
   { id: "1", name: "review", title: "Review changes", content: "x", enabled: true },
@@ -35,6 +41,29 @@ describe("composer keys", () => {
   });
 });
 
+describe("composer keys while a turn runs", () => {
+  it("queues on Enter and sends now on Cmd/Ctrl+Enter, keeping Shift+Enter a line break", () => {
+    expect(key("Enter", 0, { busy: true })).toEqual({ type: "send", delivery: "queue" });
+    expect(key("Enter", 0, { busy: true, modifier: true })).toEqual({
+      type: "send",
+      delivery: "interrupt",
+    });
+    expect(key("Enter", 0, { busy: true, shiftKey: true })).toBeNull();
+    expect(key("Enter", 0, { busy: true, composing: true })).toBeNull();
+  });
+
+  it("leaves idle sending unchanged and lets an open command list take Enter first", () => {
+    expect(key("Enter", 0, { modifier: true })).toEqual({ type: "send" });
+    expect(key("Enter", 2, { busy: true })).toEqual({ type: "insert" });
+    expect(key("Enter", 2, { busy: true, modifier: true })).toEqual({ type: "insert" });
+  });
+
+  it("names the Send now shortcut for the platform", () => {
+    expect(sendNowShortcut("mac")).toBe("⌘Enter");
+    expect(sendNowShortcut("other")).toBe("Ctrl+Enter");
+  });
+});
+
 describe("composer commands", () => {
   it("offers commands only while the caret is in a leading slash or dollar token", () => {
     // Built-in commands follow the project's own.
@@ -65,7 +94,7 @@ describe("composer dock", () => {
     renderToStaticMarkup(
       <ChatComposer
         active
-        label="Message to orchestrator"
+        label="Message"
         draft=""
         disabled={false}
         canSend
@@ -89,10 +118,10 @@ describe("composer dock", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(html).toMatch(/<\/button><\/div><\/section>$/);
-    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).toContain('aria-label="Message"');
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).not.toContain('role="combobox"');
-    expect(html).toContain('placeholder="Message… (type / for commands)"');
+    expect(html).toContain('placeholder="Message"');
     expect(html).toContain('spellCheck="false"');
     expect(html).toContain(">Hello</textarea>");
     expect(html).toContain('data-can-send="true"');
@@ -112,6 +141,22 @@ describe("composer dock", () => {
     expect(working).toContain('aria-label="Stop"');
     expect(working).not.toContain('aria-label="Send"');
     expect(render({ disabled: true })).toMatch(/<textarea[^>]*disabled=""/);
+  });
+
+  it("keeps the field editable during a turn and offers Stop, Queue and Send now", () => {
+    const html = render({ draft: "Next", busy: true, stop: vi.fn() });
+    expect(html).not.toMatch(/<textarea[^>]*disabled=""/);
+    const buttons = [...html.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]);
+    expect(buttons.slice(-3)).toEqual(["Stop", "Queue", "Send now"]);
+    expect(html).not.toContain('aria-label="Send"');
+    expect(html).toContain('data-tooltip="Queue"');
+    expect(html).toMatch(/data-tooltip="Send now \((⌘Enter|Ctrl\+Enter)\)"/);
+    const queue = html.match(/<button[^>]*aria-label="Queue"[^>]*>/)?.[0] ?? "";
+    expect(queue).not.toContain("disabled");
+    // Nothing to queue yet: both stay disabled until there is text.
+    const empty = render({ busy: true });
+    expect(empty.match(/<button[^>]*aria-label="Queue"[^>]*>/)?.[0]).toContain('disabled=""');
+    expect(empty.match(/<button[^>]*aria-label="Send now"[^>]*>/)?.[0]).toContain('disabled=""');
   });
 
   it("uses the label as the placeholder without commands and can hide text entry", () => {

@@ -32,6 +32,8 @@ export class ApplicationAgents {
   private provider: Parameters<RelayService["sync"]>[0];
   private config: Parameters<RelayService["sync"]>[1];
   private knowledge: Parameters<RelayService["attachKnowledge"]>[0] | undefined;
+  private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
+  private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
   private closing = false;
   private providerTransition = false;
   private pendingSends = 0;
@@ -130,12 +132,24 @@ export class ApplicationAgents {
       this.providerTransition = false;
     };
   }
-  /** The Supervisor's link to the built-in Relay: its incident tools and its system lane. */
+  /** The Supervisor's incident tools, for Relay and every Custom Assistant. */
   attachIncidents(incidents: Parameters<RelayService["attachIncidents"]>[0]) {
-    this.relay.attachIncidents(incidents);
+    this.incidents = incidents;
+    for (const agent of this.all()) agent.attachIncidents(incidents);
+  }
+  /** The project tools, for Relay and every Custom Assistant. */
+  attachProjectTools(tools: Parameters<RelayService["attachProjectTools"]>[0]) {
+    this.projectTools = tools;
+    for (const agent of this.all()) agent.attachProjectTools(tools);
   }
   incidentRelayReady(): boolean {
     return !this.closing && !this.suspended.has(this.relay) && this.relay.systemReady();
+  }
+  /** Maintenance: reconnect the built-in Relay when it is down. True once it is connected. */
+  reconnectRelay(): Promise<boolean> {
+    return this.closing || this.providerTransition || this.suspended.has(this.relay)
+      ? Promise.resolve(false)
+      : this.relay.reconnectIfDown();
   }
   briefRelay(text: string): Promise<boolean> {
     return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
@@ -243,6 +257,8 @@ export class ApplicationAgents {
             this.codebaseSessionResources,
           );
           if (this.knowledge) runtime.attachKnowledge(this.knowledge);
+          if (this.incidents) runtime.attachIncidents(this.incidents);
+          if (this.projectTools) runtime.attachProjectTools(this.projectTools);
           this.agents.set(request.id, runtime);
         }
         await runtime.sync(this.provider, this.config);
@@ -271,7 +287,7 @@ export class ApplicationAgents {
     };
   }
   action(request: Request<"action">) {
-    if (this.providerTransition && !["select", "history", "stop", "cancel"].includes(request.type))
+    if (this.providerTransition && !["history", "stop", "cancel"].includes(request.type))
       throw new Error("Wait for the provider change to finish");
     const owner =
       request.type === "new"
@@ -280,7 +296,6 @@ export class ApplicationAgents {
           ? this.selected
           : this.require(request.id);
     if (this.suspended.has(owner) || this.closing) throw new Error("Agent is unavailable");
-    if (request.type === "select") this.selected = owner;
     if (request.type !== "send") return owner.action(request);
     this.pendingSends++;
     this.notify();

@@ -138,6 +138,14 @@ const workflowTasksSchema = z
     "Workflow tasks exceed the scheduled job size limit",
   );
 
+/** Automatic continues after turns that stop at a limit; overrides the config. 0 is off. */
+const autoContinueSchema = z
+  .number({ error: "autoContinue must be a whole number from 0 to 20" })
+  .int("autoContinue must be a whole number from 0 to 20")
+  .min(0, "autoContinue must be a whole number from 0 to 20")
+  .max(20, "autoContinue must be a whole number from 0 to 20")
+  .optional();
+
 const promptActionCommon = {
   type: z.literal("prompt"),
   prompt: bounded("prompt", 1, 32_000),
@@ -146,6 +154,7 @@ const promptActionCommon = {
   /** Tool-call kinds allowed without asking. Every other kind is denied. */
   allow: allowSchema,
   turnTimeout: timeoutSchema,
+  autoContinue: autoContinueSchema,
 };
 
 const workflowActionCommon = {
@@ -156,7 +165,7 @@ const workflowActionCommon = {
   repairs: z.number().int().min(0).max(30),
   retries: z.number().int().min(0).max(30),
   autoApprove: z.boolean(),
-  /** Who verifies and coordinates, and how many tasks run at once (KB-ARCH-017). */
+  /** Who verifies and coordinates, and how many tasks run at once. */
   ...workflowRoleSettingsShape(agentNameSchema),
   /** The template and values the tasks were filled in from. Evidence only. */
   template: workflowTemplateUseSchema.optional(),
@@ -185,6 +194,7 @@ const automationActionSchema = z.discriminatedUnion("type", [
     baseBranch: branchNameSchema,
     allow: allowSchema,
     turnTimeout: z.string().max(32),
+    autoContinue: autoContinueSchema,
   }),
   z.strictObject({
     type: z.literal("workflow"),
@@ -476,6 +486,12 @@ export interface ServiceStatus {
   startedAt: string;
   revision: number;
   pausedAll: boolean;
+  /**
+   * Set while jobs are paused because the scheduler itself ran out of disk space, so Maintenance
+   * may resume them once space is back. Absent for a person's pause. Not saved: after a restart
+   * the pause stays until a person resumes.
+   */
+  pausedFor?: "low_disk";
   block: z.infer<typeof serviceBlockSchema> | null;
   activeExecutionId: string | null;
   activeExecutionIds?: string[];

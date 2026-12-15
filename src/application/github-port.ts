@@ -1,23 +1,30 @@
-import type {
-  GithubAccount,
-  GithubChecks,
-  GithubFactoryPull,
-  GithubFactoryPullState,
-  GithubIssue,
-  GithubProblem,
-  GithubPullRequest,
-  GithubRepository,
-  GithubWrite,
+import {
+  type FactoryStageLabel,
+  GITHUB_APP,
+  type GithubAccount,
+  type GithubChecks,
+  type GithubFactoryPull,
+  type GithubFactoryPullState,
+  type GithubIssue,
+  type GithubMergedPullRequest,
+  type GithubProblem,
+  type GithubPullRequest,
+  type GithubRepository,
+  type GithubWrite,
+  githubAppInstallUrl,
 } from "../bridge/index.js";
 
 const MESSAGES: Record<GithubProblem, string> = {
-  unauthorized: "GitHub rejected the token. Connect again with a valid token.",
+  unauthorized: "GitHub no longer accepts this sign-in. Sign in with GitHub again.",
   forbidden: "The GitHub token does not have permission for this request.",
   "not-found": "GitHub could not find this, or the token cannot read it.",
   "rate-limited": "GitHub rate limit reached. Try again later.",
   network: "Could not reach GitHub.",
   "invalid-response": "GitHub sent an unexpected response.",
   conflict: "GitHub refused this change in the item's current state.",
+  "app-not-installed": GITHUB_APP
+    ? `The Code60 GitHub App is not installed on this repository, so Code60 cannot change it. Install it at ${githubAppInstallUrl(GITHUB_APP.slug)}, then try again.`
+    : "The Code60 GitHub App is not installed on this repository, so Code60 cannot change it. Install it on GitHub, then try again.",
 };
 
 /**
@@ -81,7 +88,7 @@ export function summarizeChecks(runs: readonly GithubCheckRun[], total: number):
 }
 
 /**
- * What Code60 does on GitHub, named for Code60 rather than for the API (KB-ARCH-015). Results
+ * What Code60 does on GitHub, named for Code60 rather than for the API. Results
  * are bounded Code60 shapes; failures are `GithubError`, except that a caller's cancellation
  * passes through. Only the adapter knows HTTP or the library behind it.
  */
@@ -103,6 +110,15 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubPullRequestDetail>;
+  /**
+   * Recently merged pull requests, newest merge first, at most `GITHUB_LIMITS.merged`: a REST
+   * read of the most recently updated closed pull requests, keeping those GitHub reports merged.
+   */
+  mergedPullRequests(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<GithubMergedPullRequest[]>;
   /** Open issues, most recently updated first. GitHub lists pull requests as issues too; those are left out. */
   issues(token: string, repository: GithubRepository, signal?: AbortSignal): Promise<GithubIssue[]>;
   issue(
@@ -147,6 +163,18 @@ export interface GithubPort {
     pull: GithubFactoryPull,
     signal?: AbortSignal,
   ): Promise<{ number: number }>;
+  /**
+   * Puts the Factory's stage label `label` on issue or pull request `number` and removes the other
+   * labels of the fixed set, or removes them all when `label` is null (SEC-4.5.16). Labels outside
+   * the set are never touched. A failure that may have reached GitHub is marked `uncertain`.
+   */
+  stageLabel(
+    token: string,
+    repository: GithubRepository,
+    number: number,
+    label: FactoryStageLabel | null,
+    signal?: AbortSignal,
+  ): Promise<void>;
   /** One pull request as the Factory needs it before and after a merge: a fixed GraphQL read. */
   factoryPull(
     token: string,
@@ -166,6 +194,11 @@ export interface GithubPort {
    * Code60 sends (SEC-4.5.4), sent once and never retried.
    */
   enqueue(token: string, pullId: string, head: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Whether the Code60 GitHub App is installed on `repository` for the signed-in user: a fixed
+   * REST read of the user's installations. Only meaningful for a GitHub App sign-in.
+   */
+  appInstalled(token: string, repository: GithubRepository, signal?: AbortSignal): Promise<boolean>;
   /** Drop every answer remembered for conditional requests, as when the token changes. */
   forget(): void;
 }

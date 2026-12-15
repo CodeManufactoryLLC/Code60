@@ -6,6 +6,7 @@ import { factoryBuilds } from "../src/gateway/factory-builds.js";
 const COMMIT = "c".repeat(40);
 const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
 const PULL = { head: BRANCH, base: "main", title: "Inbox alerts", body: "## Intent" };
+const SIGNED_IN = { token: "ghu_factory_delivery", repository: { owner: "acme", name: "widgets" } };
 const CHECKS = { state: "success", total: 2, failed: 0, pending: 0 } as const;
 const STATE = {
   id: "PR_1",
@@ -20,6 +21,7 @@ const STATE = {
 } as const;
 /** The merge half of the delivery, for tests about the other half. */
 const merging = {
+  factoryStageLabel: async () => {},
   factoryPull: async () => STATE,
   factoryCommitChecks: async () => CHECKS,
   factoryMerge: async () => ({ done: true, problem: null, uncertain: false, queued: false }),
@@ -32,9 +34,11 @@ function facade(open = true) {
     pushFactoryBranch: vi.fn(async () => {}),
   };
   const service = {
+    factoryPushCredential: vi.fn(async () => SIGNED_IN),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     factoryPull: vi.fn(async () => STATE),
     factoryCommitChecks: vi.fn(async () => CHECKS),
+    factoryStageLabel: vi.fn(async () => {}),
     factoryMerge: vi.fn(async () => ({
       done: true,
       problem: null,
@@ -46,18 +50,35 @@ function facade(open = true) {
   const page = new HostGithub({
     githubService: service as unknown as GithubService,
     projects: { all: () => [owner], run } as unknown as HostGithubPorts["projects"],
+    knownProjects: () => [],
     git,
   });
   return { page, git, service, run };
 }
 
 describe("Factory delivery through the application", () => {
-  it("pushes the tip of the branch of an open project (SEC-4.5.11)", async () => {
-    const { page, git, run } = facade();
+  it("pushes the tip of the branch of an open project with the GitHub sign-in (SEC-4.5.11)", async () => {
+    const { page, git, service, run } = facade();
     expect(await page.pushFactoryBranch("/repo", BRANCH)).toBe(COMMIT);
     expect(git.resolveCommit).toHaveBeenCalledExactlyOnceWith("/repo", `refs/heads/${BRANCH}`);
-    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith("/repo", BRANCH, COMMIT, BRANCH);
+    expect(service.factoryPushCredential).toHaveBeenCalledExactlyOnceWith("/repo");
+    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      BRANCH,
+      COMMIT,
+      BRANCH,
+      SIGNED_IN,
+    );
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("does not push without a GitHub sign-in, and says so", async () => {
+    const { page, git, service } = facade();
+    service.factoryPushCredential.mockRejectedValueOnce(
+      new Error("GitHub is not connected. Ask the user to connect it on Settings → GitHub."),
+    );
+    await expect(page.pushFactoryBranch("/repo", BRANCH)).rejects.toThrow("not connected");
+    expect(git.pushFactoryBranch).not.toHaveBeenCalled();
   });
 
   it("does not pass on what Git said: it can carry the remote's address", async () => {
@@ -66,7 +87,9 @@ describe("Factory delivery through the application", () => {
       new Error("fatal: unable to access 'https://user:SECRET@github.com/acme/widgets'"),
     );
     const error = await page.pushFactoryBranch("/repo", BRANCH).catch((cause: unknown) => cause);
-    expect((error as Error).message).toMatch(/^Git could not push the branch to origin\./);
+    expect((error as Error).message).toMatch(
+      /^Git could not push the branch to acme\/widgets on GitHub\./,
+    );
     expect((error as Error).message).not.toContain("SECRET");
   });
 
@@ -106,6 +129,7 @@ describe("Factory delivery through the application", () => {
   it("cannot push in a build without the Factory's push", async () => {
     const page = new HostGithub({
       githubService: {} as GithubService,
+      knownProjects: () => [],
       projects: {
         all: () => [{ key: "/repo", closed: false, state: { workspace: { dir: "/repo" } } }],
       } as unknown as HostGithubPorts["projects"],
@@ -117,10 +141,17 @@ describe("Factory delivery through the application", () => {
     const { page, git } = facade();
     const repair = "code60/factory-01900000-0000-4000-8000-000000000002";
     await page.pushFactoryBranch("/repo", repair, BRANCH);
-    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith("/repo", repair, COMMIT, BRANCH);
+    expect(git.pushFactoryBranch).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      repair,
+      COMMIT,
+      BRANCH,
+      SIGNED_IN,
+    );
     const write = vi.fn(async () => ({ done: true, problem: null, uncertain: false }));
     const commenting = new HostGithub({
       githubService: { write } as unknown as GithubService,
+      knownProjects: () => [],
       projects: {
         all: () => [{ key: "/repo", closed: false, state: { workspace: { dir: "/repo" } } }],
         run: (_owner: unknown, act: () => unknown) => act(),
@@ -138,6 +169,20 @@ describe("Factory delivery through the application", () => {
     await expect(commenting.commentFactoryPullRequest("/other", 12, "x")).rejects.toThrow(
       "no longer open",
     );
+  });
+
+  it("labels only for an open project (SEC-4.5.16)", async () => {
+    const { page, service, run } = facade();
+    await page.factoryStageLabel("/repo", 5, "code60:building");
+    expect(service.factoryStageLabel).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      5,
+      "code60:building",
+    );
+    expect(run).toHaveBeenCalledOnce();
+    const closed = facade(false);
+    await expect(closed.page.factoryStageLabel("/repo", 5, null)).rejects.toThrow("no longer open");
+    expect(closed.service.factoryStageLabel).not.toHaveBeenCalled();
   });
 
   it("opens the pull request of an open project", async () => {
@@ -260,6 +305,43 @@ describe("Factory delivery as the Factory sees it", () => {
       outcome: "failed",
       reason: "GitHub could not be asked.",
     });
+  });
+});
+
+describe("Factory stage labels through the gateway", () => {
+  const port = (factoryStageLabel: () => Promise<void>) =>
+    factoryBuilds({} as Parameters<typeof factoryBuilds>[0], () => "claude", {
+      pushFactoryBranch: async () => COMMIT,
+      openFactoryPullRequest: async () => ({ repository: "acme/widgets", number: 12 }),
+      commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
+      review: async () => ({ decision: "approve", summary: "", findings: [] }),
+      ...merging,
+      factoryStageLabel,
+    });
+
+  it("passes a label through, and says whether a failure may have reached GitHub", async () => {
+    const delivered = vi.fn(async () => {});
+    await port(delivered).label("/repo", 5, "code60:queued");
+    expect(delivered).toHaveBeenCalledExactlyOnceWith("/repo", 5, "code60:queued");
+    for (const [thrown, uncertain, words] of [
+      [new Error("GitHub refused this change."), false, "GitHub refused this change."],
+      [
+        Object.assign(new Error("Could not reach GitHub."), { uncertain: true }),
+        true,
+        "Could not reach GitHub.",
+      ],
+      ["odd", false, "GitHub could not be asked."],
+    ] as const) {
+      const error = await port(async () => {
+        throw thrown;
+      })
+        .label("/repo", 5, null)
+        .catch((cause: unknown) => cause);
+      expect(error).toMatchObject({
+        message: `Could not set the stage label on #5. ${words}`,
+        uncertain,
+      });
+    }
   });
 });
 

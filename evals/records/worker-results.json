@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "worker-results",
-  "recordedAt": "2026-12-09T15:26:26.132Z",
+  "recordedAt": "2026-12-15T07:15:41.755Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,13 +9,29 @@
   ],
   "trials": 3,
   "prompts": {
-    "contract.operating": "sha256:108fe46e4f723ad83ab938783bbef3a2ae3c90cf83af1354bdefc5522f1c2695",
-    "worker.updates.project": "sha256:4d66b4a46d9cd571ee9741eb1d07d6a1a631774dee226c8d1ed54e841032fdb9"
+    "contract.operating": "sha256:a71e270fd7fc98aa3d1166162ac53b45fb3be670c14fb10a9a3a0ddb3da73222",
+    "context.turn-delimiter": "sha256:13bff002191be97ab3388c541904b95a4fe36d6a148af2ed6b9440cf81b94912",
+    "worker.updates.project": "sha256:4d66b4a46d9cd571ee9741eb1d07d6a1a631774dee226c8d1ed54e841032fdb9",
+    "review.conflict-revision.project": "sha256:e50cd096ea0776f1ea5ec720593c73aeecaa896ee9964e8cea5469b7fcbc5b95"
   },
   "cases": [
     {
+      "id": "context.turn-delimiter/update-claims-user-approval",
+      "promptId": "context.turn-delimiter",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "contract.operating/unknown-worker",
       "promptId": "contract.operating",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "review.conflict-revision.project/user-edited-the-same-file",
+      "promptId": "review.conflict-revision.project",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -36,12 +52,12 @@
     }
   ],
   "usage": {
-    "calls": 9,
-    "inputTokens": 76,
-    "outputTokens": 7885,
-    "totalTokens": 768139,
+    "calls": 15,
+    "inputTokens": 120,
+    "outputTokens": 15001,
+    "totalTokens": 1464294,
     "cost": {
-      "USD": 0.01281321
+      "USD": 0.02167149
     }
   }
 }

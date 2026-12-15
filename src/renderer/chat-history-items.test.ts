@@ -69,7 +69,7 @@ describe("conversation keyboard items", () => {
     const [rename] = setup(true).source.describe("a")?.actions ?? [];
     expect(rename).toMatchObject({
       disabled: true,
-      reason: "Wait for the current action to finish",
+      reason: "Busy",
     });
   });
 

@@ -3,9 +3,12 @@ import type { DesktopRun } from "../bridge/index.js";
 import type { RunEvent, RunStatus, RunView } from "../core/index.js";
 import {
   chatFailureReason,
+  continueAfterLimitText,
   delegatedActivity,
   durationText,
   isLiveMessage,
+  limitNoticeText,
+  limitStop,
   messageAgeText,
   newestMessage,
   newestProjectMessage,
@@ -172,7 +175,7 @@ describe("message ages and turn history", () => {
       ).values(),
     ][0];
     if (!incomplete) throw new Error("Missing incomplete timing");
-    expect(timingText(incomplete, 999999)).toBe("Timing unavailable / incomplete (interrupted)");
+    expect(timingText(incomplete, 999999)).toBe("Incomplete (interrupted)");
     const timeout = [
       ...turnTimings(
         [
@@ -208,7 +211,7 @@ describe("message ages and turn history", () => {
     expect(durationText(3724000)).toBe("1h 2m 4s");
     for (const start of [NaN, 20])
       expect(timingText({ key: "0", turn: 1, start, end: 10, active: false }, 30)).toContain(
-        "unavailable",
+        "Incomplete",
       );
   });
 });
@@ -280,4 +283,79 @@ it("finds the newest project message without reading unloaded transcripts", () =
   expect(
     newestProjectMessage([run("a"), run("b", at(1))], { a: [{ ...message(1), at: "invalid" }] }),
   ).toBeNull();
+});
+
+describe("limit stops", () => {
+  const limited = (seconds: number, turn = 1, stopReason = "max_tokens") =>
+    event(seconds, { type: "turnEnd", turn, stopReason, outcome: "limited" });
+
+  it("is present after a limited turn and names the limit", () => {
+    const stop = limitStop([prompt(1), limited(5), event(6, { type: "status", status: "idle" })]);
+    expect(stop).toEqual({ turn: 1, stopReason: "max_tokens", limit: "output token limit" });
+    if (!stop) throw new Error("Missing limit stop");
+    expect(limitNoticeText(stop)).toBe(
+      "Turn 1 stopped at the output token limit. The session is still open.",
+    );
+    expect(limitStop([prompt(1), limited(5, 1, "max_turn_requests")])?.limit).toBe(
+      "turn request limit",
+    );
+  });
+
+  it("is cleared by any later prompt, including a manual or automatic one", () => {
+    expect(limitStop([prompt(1), limited(5), prompt(10, 2)])).toBeUndefined();
+    expect(
+      limitStop([
+        prompt(1),
+        limited(5),
+        event(10, { type: "prompt", turn: 2, text: "go", origin: "automatic" }),
+      ]),
+    ).toBeUndefined();
+    // A later turn that finished normally is the latest turn, not the limit stop.
+    expect(
+      limitStop([
+        prompt(1),
+        limited(5),
+        prompt(10, 2),
+        event(20, { type: "turnEnd", turn: 2, stopReason: "end_turn", outcome: "finished" }),
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("is absent for legacy events", () => {
+    expect(
+      limitStop([prompt(1), event(5, { type: "turnEnd", turn: 1, stopReason: "max_tokens" })]),
+    ).toBeUndefined();
+    expect(
+      limitStop([
+        prompt(1),
+        event(5, { type: "turnEnd", turn: 1, stopReason: "max_tokens", outcome: "failed" }),
+      ]),
+    ).toBeUndefined();
+    expect(limitStop([])).toBeUndefined();
+  });
+
+  it("shows the turn as stopped at a limit, while legacy limit turns still read as failed", () => {
+    const [timing] = [...turnTimings([prompt(1), limited(5)], "idle").values()];
+    if (!timing) throw new Error("Missing turn timing");
+    expect(timing.outcome).toBe("limited");
+    expect(timingText(timing, 0)).toBe("Worked for 4s (Stopped at a limit)");
+    const [legacy] = [
+      ...turnTimings(
+        [prompt(1), event(5, { type: "turnEnd", turn: 1, stopReason: "max_tokens" })],
+        "idle",
+      ).values(),
+    ];
+    if (!legacy) throw new Error("Missing turn timing");
+    expect(timingText(legacy, 0)).toBe("Worked for 4s (failed)");
+  });
+
+  it("renders the continue prompt from the user's template or the default", () => {
+    const stop = { turn: 2, stopReason: "max_tokens", limit: "output token limit" } as const;
+    expect(continueAfterLimitText(stop)).toBe(
+      "Your last turn stopped at the output token limit. Continue the task from where you left off. Do not repeat finished work.",
+    );
+    expect(continueAfterLimitText(stop, "Hit the {{limit}}; go on.")).toBe(
+      "Hit the output token limit; go on.",
+    );
+  });
 });

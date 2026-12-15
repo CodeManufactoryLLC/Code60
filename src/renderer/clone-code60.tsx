@@ -101,7 +101,7 @@ export function CloneCode60Controls({
           Destination: <code>{status.destination}</code>
         </p>
       )}
-      {status?.message && <p>{status.message}</p>}
+      {state === "failed" && status?.message && <p>{status.message}</p>}
       {error && <ErrorNotice message={error} />}
       {(state === "ready" || state === "failed" || busy) && (
         <div>

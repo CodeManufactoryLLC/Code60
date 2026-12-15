@@ -1,112 +1,98 @@
 import { z } from "zod";
 import {
-  PROJECT_TASK_COLUMN_LIMIT,
+  allProjectTasksSchema,
   PROJECT_TASK_LIMIT,
+  PROJECT_TASK_MOVES,
   type ProjectTaskBoard,
   parseValue,
   projectTaskBoardSchema,
-  projectTaskColumnNameSchema,
   projectTaskFieldsSchema,
-  projectTaskStatusSchema,
+  projectTaskIssueSchema,
 } from "../../contracts/index.js";
 import { pluginMethod } from "./method.js";
-import { pluginProjectFields, validPluginProject } from "./project.js";
+import { pluginProjectFields } from "./project.js";
 
 const id = z.string().uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-const identitySchema = z
-  .strictObject(pluginProjectFields)
-  .refine(validPluginProject, "Invalid project identity");
+const identitySchema = z.strictObject(pluginProjectFields);
+/** A read of every known project's tasks names only the database it expects. */
+const allSchema = z.strictObject({ databaseEpoch: pluginProjectFields.databaseEpoch });
 const saveSchema = z
   .strictObject({
     ...pluginProjectFields,
     ...projectTaskFieldsSchema.shape,
     id: id.optional(),
     revision: revision.optional(),
+    /** Make spec: the issue a new task is made from. An edit keeps the saved link. */
+    issue: projectTaskIssueSchema.optional(),
   })
-  .refine(validPluginProject, "Invalid project identity")
   .refine(
     (value) => (value.id === undefined) === (value.revision === undefined),
     "Edits need the task revision",
+  )
+  .refine(
+    (value) => value.id === undefined || value.issue === undefined,
+    "Only a new spec can be linked to an issue",
   );
-/** Puts a task at `index` of the `status` column: a reorder, a column change, or both. */
-const placeSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id,
-    status: projectTaskStatusSchema,
-    revision,
-    // A column never holds more than the project's task limit; a larger index lands at the end.
-    index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const deleteSchema = z
-  .strictObject({ ...pluginProjectFields, id })
-  .refine(validPluginProject, "Invalid project identity");
-/** Adds a column at the end of the board (no id) or renames one. */
-const saveColumnSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id: projectTaskStatusSchema.optional(),
-    name: projectTaskColumnNameSchema,
-  })
-  .refine(validPluginProject, "Invalid project identity");
-/** Puts a column at `index` of the board, clamped to its end. */
-const placeColumnSchema = z
-  .strictObject({
-    ...pluginProjectFields,
-    id: projectTaskStatusSchema,
-    index: z.number().int().min(0).max(PROJECT_TASK_COLUMN_LIMIT),
-  })
-  .refine(validPluginProject, "Invalid project identity");
-const deleteColumnSchema = z
-  .strictObject({ ...pluginProjectFields, id: projectTaskStatusSchema })
-  .refine(validPluginProject, "Invalid project identity");
+/** A move a person makes: Back to Ready or Mark done (`PROJECT_TASK_MOVES`). */
+const moveSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  to: z.enum(Object.keys(PROJECT_TASK_MOVES) as [keyof typeof PROJECT_TASK_MOVES]),
+});
+/** Puts a queued task at `index` of the Factory's queue. */
+const reorderSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  // The queue never holds more than the project's task limit; a larger index lands at the end.
+  index: z.number().int().min(0).max(PROJECT_TASK_LIMIT),
+});
+const deleteSchema = z.strictObject({ ...pluginProjectFields, id });
 
 export type ProjectTaskIdentity = z.infer<typeof identitySchema>;
+export type AllProjectTasksRequest = z.infer<typeof allSchema>;
 export type SaveProjectTask = z.input<typeof saveSchema>;
 export type ParsedSaveProjectTask = z.output<typeof saveSchema>;
-export type PlaceProjectTask = z.infer<typeof placeSchema>;
+export type MoveProjectTask = z.infer<typeof moveSchema>;
+export type ReorderProjectTask = z.infer<typeof reorderSchema>;
 export type DeleteProjectTask = z.infer<typeof deleteSchema>;
-export type SaveProjectTaskColumn = z.infer<typeof saveColumnSchema>;
-export type PlaceProjectTaskColumn = z.infer<typeof placeColumnSchema>;
-export type DeleteProjectTaskColumn = z.infer<typeof deleteColumnSchema>;
 
 export const parseProjectTaskIdentity = (value: unknown): ProjectTaskIdentity =>
   parseValue(identitySchema, value);
+const parseAllProjectTasksRequest = (value: unknown): AllProjectTasksRequest =>
+  parseValue(allSchema, value);
 export const parseSaveProjectTask = (value: unknown): ParsedSaveProjectTask =>
   parseValue(saveSchema, value);
-export const parsePlaceProjectTask = (value: unknown): PlaceProjectTask =>
-  parseValue(placeSchema, value);
+export const parseMoveProjectTask = (value: unknown): MoveProjectTask =>
+  parseValue(moveSchema, value);
+export const parseReorderProjectTask = (value: unknown): ReorderProjectTask =>
+  parseValue(reorderSchema, value);
 export const parseDeleteProjectTask = (value: unknown): DeleteProjectTask =>
   parseValue(deleteSchema, value);
-export const parseSaveProjectTaskColumn = (value: unknown): SaveProjectTaskColumn =>
-  parseValue(saveColumnSchema, value);
-export const parsePlaceProjectTaskColumn = (value: unknown): PlaceProjectTaskColumn =>
-  parseValue(placeColumnSchema, value);
-export const parseDeleteProjectTaskColumn = (value: unknown): DeleteProjectTaskColumn =>
-  parseValue(deleteColumnSchema, value);
 
 const board = projectTaskBoardSchema;
 
-/** Methods the Project Tasks plugin answers through `plugin-call`; each returns the board. */
+/** Methods the Projects plugin answers through `plugin-call`; each returns the board. */
 export const TASKS_METHODS = {
-  /** Columns and tasks of one open or recent project, in board order. */
+  /** Tasks of one open or recent project, in board order. */
   list: pluginMethod(parseProjectTaskIdentity, board),
-  /** Creates a task (no id) or edits one (id and current revision). */
+  /** Boards of every known project with tasks, each naming its project by stored ID. */
+  listAll: pluginMethod(parseAllProjectTasksRequest, allProjectTasksSchema),
+  /**
+   * Creates a task and its spec, at the top of Spec (no id), or edits a task's name and tags (id
+   * and current revision). A new task's description becomes its spec's intent.
+   */
   save: pluginMethod<ParsedSaveProjectTask, ProjectTaskBoard, SaveProjectTask>(
     parseSaveProjectTask,
     board,
   ),
-  /** Puts a task at an exact position in a column. */
-  place: pluginMethod(parsePlaceProjectTask, board),
-  /** Asks for confirmation; null when declined. */
+  /** Back to Ready or Mark done. */
+  move: pluginMethod(parseMoveProjectTask, board),
+  /** Puts a queued task at an exact position in the Factory's queue. */
+  reorder: pluginMethod(parseReorderProjectTask, board),
+  /** Deletes the task and its spec after confirmation; null when declined. */
   delete: pluginMethod(parseDeleteProjectTask, board.nullable()),
-  /** Adds a column at the end (no id) or renames one. */
-  saveColumn: pluginMethod(parseSaveProjectTaskColumn, board),
-  /** Moves a column to an exact position on the board. */
-  placeColumn: pluginMethod(parsePlaceProjectTaskColumn, board),
-  /** Asks for confirmation, then moves the column's tasks to a neighbour; null when declined. */
-  deleteColumn: pluginMethod(parseDeleteProjectTaskColumn, board.nullable()),
 } as const;

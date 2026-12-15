@@ -27,6 +27,7 @@ type ChartRow = SessionRow & {
   history: string;
 };
 type Key =
+  | "project"
   | "agent"
   | "statusLabel"
   | "turns"
@@ -49,6 +50,7 @@ const columns: {
   width: number;
   filter?: "category" | "date" | "number";
 }[] = [
+  { key: "project", title: "Project", width: 140, filter: "category" },
   { key: "agent", title: "Agent", width: 95, filter: "category" },
   { key: "statusLabel", title: "Status", width: 148, filter: "category" },
   { key: "turns", title: "Turns", width: 70, filter: "number" },
@@ -76,6 +78,8 @@ function display(row: ChartRow, key: Key): string {
       return String(row.turns);
     case "pid":
       return row.pid === null ? "" : String(row.pid);
+    case "project":
+      return row.project;
     default:
       return row[key];
   }

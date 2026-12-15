@@ -1,12 +1,11 @@
 import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
+import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
-import { AppsPage } from "./apps-page.js";
+import { useAskStore } from "./ask-store.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
-import { AutomationsPage } from "./automations.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
@@ -16,11 +15,10 @@ import { CommandsPage } from "./commands-page.js";
 import { ConfigurationsTable } from "./configurations.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
-import { CustomAgentsPage } from "./custom-agents.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
 import { DecisionModelPage } from "./decision-model-page.js";
-import { EpisodicMemoryPage } from "./episodic-memory.js";
+import { EpisodicMemoryPage, memoryTesterView } from "./episodic-memory.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -44,39 +42,50 @@ import {
 import { NavigationHomePage } from "./navigation-home-page.js";
 import { staticChildren } from "./navigation-tree.js";
 import { NotificationSettingsSection } from "./notification-settings.js";
+import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
-import { PageTitle, PageTitleNavigationContext } from "./page-title.js";
-import { usePageTransition } from "./page-transition.js";
+import { PageTitleNavigationContext } from "./page-title.js";
+import { PAGE_VERSION } from "./page-version.js";
 import {
+  ALL_PROJECTS,
   FactoryPage,
   factoryApi,
+  lineRuns,
   OpenSpecPage,
   openSpecApi,
+  ProjectFilter,
   ProjectTasksPage,
+  projectGithubApi,
   projectTasksApi,
   SpecsPage,
   specsApi,
+  specWork,
+  taskSpecs,
 } from "./plugins/index.js";
 import { pluginSaver } from "./plugins-settings.js";
-import { PollingControls, PollingPage } from "./polling.js";
+import { PollingControls, PollingPage, pollingView } from "./polling.js";
+import { projectChatsApi } from "./project-chats.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { RagPage } from "./rag.js";
+import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
-import { sessionRows } from "./session-presentation.js";
+import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
+import type { SpecRequest } from "./spec-alert.js";
 import { specChat } from "./spec-chat.js";
 import { SystemManagerPage } from "./system-manager.js";
+import { SystemPage } from "./system-page.js";
 import { updateTabs } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
-import { WorkflowsPage } from "./workflows.js";
-import { WorktreesPage } from "./worktrees.js";
+import { WorkflowView } from "./workflow-view.js";
+import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 export function AppPages(props: AppPagesProps) {
   const { updates } = props;
@@ -102,33 +111,22 @@ export function AppPages(props: AppPagesProps) {
     attempt,
     notify,
     openChat,
+    showProject,
     fileAction,
     accept,
     onChatHistoryOpenChange,
-    requestedWorkflow,
+    requestedSpec,
     onOpenWorkflow,
-    onDraftWorkflow,
   } = props;
   const snapshot = state?.snapshot;
-  usePageTransition(
-    tabs.active,
-    tabs.active === "settings"
-      ? settingsSection
-      : tabs.active === "chat"
-        ? (props.workerId ?? (snapshot && conversationId(snapshot.chat)))
-        : undefined,
-    !splash,
-  );
+  // Opens a chat as the chat history does, for the Projects page's Chats tab.
+  const openConversation = useOpenChat();
   const titleNavigation = useMemo(
     () => ({
       selectionPending: navigation.projectPending || navigation.conversationPending,
       header: !splash,
     }),
     [navigation.projectPending, navigation.conversationPending, splash],
-  );
-  const projectRuns = useMemo(
-    () => snapshot?.runs.filter((run) => !run.relay) ?? [],
-    [snapshot?.runs],
   );
   const {
     scope,
@@ -145,7 +143,6 @@ export function AppPages(props: AppPagesProps) {
   } = project;
   const database = scope.database;
   const directory = scope.project;
-  const workspace = scope.workspace;
   const databaseKey = JSON.stringify([database, state?.databaseGeneration ?? 0]);
   const {
     theme,
@@ -171,29 +168,55 @@ export function AppPages(props: AppPagesProps) {
     chartTickMs,
     setChartTickMs,
   } = preferences;
-  const rows = useMemo(() => sessionRows(snapshot?.runs ?? []), [snapshot?.runs]);
-  const parentHome = (page: "tables" | "advanced" | "experiments") => (
-    <NavigationHomePage
-      page={page}
-      cards={staticChildren(page, database)}
-      onOpen={({ target }) => void navigation.open(target)}
-    />
+  // Sessions lists every loaded project's runs, and Relay's, whatever chat the window shows.
+  const ask = useAskStore();
+  const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
+  const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
+  // The Memory Tester extracts from any loaded project, the window's own until one is chosen.
+  const [memoryProject, setMemoryProject] = useState<string>();
+  const memoryTester = useMemo(
+    () => memoryTesterView(state, memoryProject),
+    [state, memoryProject],
   );
+  // Polling lists the shared sources and every loaded project's own sources.
+  const [pollingFilter, setPollingFilter] = useState(ALL_PROJECTS);
+  const polling = useMemo(() => pollingView(snapshot, pollingFilter), [snapshot, pollingFilter]);
+  // Events and Messages list the history of every loaded project, and Relay's, with one filter.
+  const [historyFilter, setHistoryFilter] = useState(ALL_PROJECTS);
+  const history = useMemo(() => historyView(state, historyFilter), [state, historyFilter]);
+  // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
+  const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
+  const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
   const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
+
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
-  const [specFocus, setSpecFocus] = useState<{ project: string; specId: string }>();
+  const [specFocus, setSpecFocus] = useState<SpecRequest>();
+  // Opens a spec on the Specs page, from any page that names one.
+  const openSpec = (project: string, specId: string) => {
+    setSpecFocus({ project, specId });
+    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
+  };
   useEffect(() => {
-    if (!searchTarget) return;
-    if (snapshot?.databaseEpoch !== searchTarget.databaseEpoch) {
-      setSearchTarget(null);
-      return;
-    }
+    if (requestedSpec) setSpecFocus(requestedSpec);
+  }, [requestedSpec]);
+  // The project the Projects page opens on, from a spec's breadcrumb.
+  const [projectFocus, setProjectFocus] = useState<{ project: string }>();
+  const onOpenProjectsPage = (projectId?: string) => {
+    if (projectId) setProjectFocus({ project: projectId });
+    setTabs((current) => updateTabs(current, { type: "open", id: "projects" }));
+  };
+  // The result whose chat this window was asked to show, so it asks only once.
+  const searchShown = useRef<ProjectSearchOpened | null>(null);
+  useEffect(() => {
     if (
-      snapshot.projectInstanceId !== searchTarget.projectId ||
-      directory !== searchTarget.source.project.path ||
-      snapshot.revision < searchTarget.revision
+      !searchTarget ||
+      !searchResultReady(searchTarget, snapshot, directory, searchShown, {
+        showProject,
+        setError,
+        setTarget: setSearchTarget,
+      })
     )
       return;
     setSearchTarget(null);
@@ -210,18 +233,22 @@ export function AppPages(props: AppPagesProps) {
       const id = projectChat && conversationId(projectChat);
       onChatHistoryOpenChange(true);
       if (id) void navigation.open({ kind: "conversation", id });
-      else setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
+      else {
+        setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
+        showProject(searchTarget.projectId).catch((cause: unknown) =>
+          setError(errorMessage(cause)),
+        );
+      }
     } else if (source.runId) {
       setSelected(source.runId);
       openChat(source.runId, false, source.eventIndex);
     }
   }, [
     searchTarget,
-    snapshot?.databaseEpoch,
-    snapshot?.projectInstanceId,
-    snapshot?.revision,
-    snapshot?.chats,
+    snapshot,
     directory,
+    showProject,
+    setError,
     fileAction,
     fileBrowser,
     setExplorerOpen,
@@ -234,8 +261,14 @@ export function AppPages(props: AppPagesProps) {
   // Pages that read per-project data reload when a project opens or closes or the database changes.
   const projectsKey = JSON.stringify([
     snapshot?.databaseEpoch,
-    snapshot?.openProjects?.map((p) => p.id),
+    loadedProjects(snapshot ?? {})?.map((p) => p.id),
   ]);
+  const noDatabase = (
+    <section className="welcome">
+      <p>No database connected</p>
+      <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+    </section>
+  );
   const views = {
     "mcp-servers": (
       <McpWorkspace
@@ -246,24 +279,6 @@ export function AppPages(props: AppPagesProps) {
         density={density}
         fit={fit}
         textStyles={textStyles}
-      />
-    ),
-    assistants: (
-      <HomePage
-        page="assistants"
-        database={database}
-        relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
-        onOpenRelay={props.openRelay}
-        onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-      />
-    ),
-    "custom-agents": (
-      <CustomAgentsPage
-        storageError={snapshot?.customAgentError}
-        api={api}
-        agents={snapshot?.customAgents ?? []}
-        active={!splash && tabs.active === "custom-agents"}
-        onOpen={(id) => navigation.open({ kind: "custom-agent", id })}
       />
     ),
     providers: (
@@ -279,21 +294,14 @@ export function AppPages(props: AppPagesProps) {
         api={api}
         active={!splash && tabs.active === "github"}
         contextKey={projectsKey}
-        selectedProjectId={snapshot?.projectInstanceId ?? null}
         pollingPaused={snapshot?.polling.paused ?? false}
       />
     ),
-    tables: parentHome("tables"),
-    advanced: parentHome("advanced"),
-    experiments: parentHome("experiments"),
-    workflows: (
-      <WorkflowsPage
-        api={api}
-        active={!splash && tabs.active === "workflows"}
-        paused={snapshot?.polling.paused ?? false}
-        providerReady={snapshot?.agentSetup?.complete ?? false}
-        requestedWorkflow={requestedWorkflow}
-        onProvider={() => void navigation.open({ kind: "page", id: "providers" })}
+    tables: (
+      <NavigationHomePage
+        page="tables"
+        cards={staticChildren("tables", database)}
+        onOpen={({ target }) => void navigation.open(target)}
       />
     ),
     "system-manager": (
@@ -324,7 +332,7 @@ export function AppPages(props: AppPagesProps) {
             }
           })();
         }}
-        {...(snapshot?.versions?.code60 ? { clientVersion: snapshot.versions.code60 } : {})}
+        clientVersion={PAGE_VERSION}
         onNotify={notify}
         onAskChat={(prompt) => {
           prefillChatDraft("code60.orchestrationDraft:relay", prompt);
@@ -380,6 +388,7 @@ export function AppPages(props: AppPagesProps) {
         onNavigate={(link) => {
           if (link.kind === "relay")
             void props.openRelay().catch(() => void navigation.open({ kind: "page", id: "chat" }));
+          else if (link.kind === "spec") openSpec(link.projectId, link.id);
           else if (link.kind === "settings" && isSettingsSection(link.id))
             void navigation.open({ kind: "settings", id: link.id });
           else if (link.kind === "page")
@@ -395,14 +404,6 @@ export function AppPages(props: AppPagesProps) {
         onNotify={notify}
       />
     ),
-    automations: (
-      <AutomationsPage
-        api={api}
-        active={!splash && tabs.active === "automations"}
-        agents={snapshot?.agents ?? []}
-        onOpenWorkflow={onOpenWorkflow}
-      />
-    ),
     memories: (
       <MemoriesPage
         api={api}
@@ -413,8 +414,8 @@ export function AppPages(props: AppPagesProps) {
         textStyles={textStyles}
       />
     ),
-    apps: (
-      <AppsPage
+    system: (
+      <SystemPage
         database={database}
         onOpen={(id) =>
           void navigation.open(
@@ -519,9 +520,9 @@ export function AppPages(props: AppPagesProps) {
         {database && snapshot ? (
           <main className="sessions" aria-label="Configurations" data-heading-lines={lines.heading}>
             <ConfigurationsTable
-              key={scope.viewKey}
+              key={databaseKey}
               tableId="configurations"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setConfigurationEditor("new");
@@ -541,10 +542,7 @@ export function AppPages(props: AppPagesProps) {
             />
           </main>
         ) : (
-          <section className="welcome">
-            <p>Connect to a database to manage run configurations.</p>
-            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-          </section>
+          noDatabase
         )}
       </>
     ),
@@ -570,10 +568,7 @@ export function AppPages(props: AppPagesProps) {
             }}
           />
         ) : (
-          <section className="welcome">
-            <p>Connect to a database to edit prompt templates.</p>
-            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-          </section>
+          noDatabase
         )}
       </>
     ),
@@ -587,10 +582,7 @@ export function AppPages(props: AppPagesProps) {
           onOpenProject={() => void openProjectFolder()}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to browse OpenSpec in your projects.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
     specs:
       database && snapshot ? (
@@ -601,42 +593,33 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "specs"}
           focus={specFocus}
           onOpenProject={() => void openProjectFolder()}
-          workflows={{ open: onOpenWorkflow, start: onDraftWorkflow }}
-          chat={specChat(
-            {
-              api,
-              state,
-              project,
-              navigation,
-              splash,
-              notify,
-              openReview: props.openReview,
-              onOpenFullChat: () =>
-                setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
-            },
-            !splash && tabs.active === "specs",
+          onOpenProjectsPage={onOpenProjectsPage}
+          workflow={(workflowId, shown) => (
+            <WorkflowView
+              api={api}
+              workflowId={workflowId}
+              active={shown}
+              paused={snapshot.polling.paused}
+            />
           )}
+          work={specWork(api)}
+          chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to see specs in your projects.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
-    factory:
-      database && snapshot ? (
-        <FactoryPage
-          key={databaseKey}
-          api={factoryApi(api)}
-          snapshot={snapshot}
-          onOpenProject={() => void openProjectFolder()}
-        />
-      ) : (
-        <section className="welcome">
-          <p>Connect to a database to set up a project's Factory.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
-      ),
+    factory: snapshot ? (
+      <FactoryPage
+        key={databaseKey}
+        api={factoryApi(api)}
+        tasks={projectTasksApi(api)}
+        specs={taskSpecs(api, openSpec)}
+        runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
+        snapshot={snapshot}
+        onOpenProject={() => void openProjectFolder()}
+        connect={database ? undefined : noDatabase}
+      />
+    ) : null,
     projects:
       database && snapshot ? (
         <ProjectTasksPage
@@ -644,17 +627,11 @@ export function AppPages(props: AppPagesProps) {
           api={projectTasksApi(api)}
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
-          factory={
-            snapshot.plugins?.factory
-              ? {
-                  startSpec: (request) => factoryApi(api).startSpec(request),
-                  openSpecs: (spec) => {
-                    setSpecFocus(spec);
-                    setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
-                  },
-                }
-              : undefined
-          }
+          focus={projectFocus}
+          specs={taskSpecs(api, openSpec)}
+          factory={{ api: factoryApi(api), onOpenWorkflow }}
+          github={projectGithubApi(api)}
+          chats={projectChatsApi(snapshot, openConversation)}
           onOpenProject={() => void openProjectFolder()}
           lines={lines}
           density={density}
@@ -662,10 +639,7 @@ export function AppPages(props: AppPagesProps) {
           textStyles={textStyles}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to track project tasks.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
     commands: (
       <>
@@ -684,7 +658,7 @@ export function AppPages(props: AppPagesProps) {
         <LogsPage
           api={api}
           active={tabs.active === "logs"}
-          project={directory ?? null}
+          projects={sessions.projects}
           lines={lines}
           density={density}
           fit={fit}
@@ -696,9 +670,10 @@ export function AppPages(props: AppPagesProps) {
       <>
         {snapshot && (
           <PollingPage
-            key={scope.viewKey}
+            key={databaseKey}
             workspace={database ?? "none"}
-            polling={snapshot.polling}
+            view={polling}
+            onFilter={setPollingFilter}
             chartTickMs={chartTickMs}
             visible={tabs.active === "polling"}
             lines={lines}
@@ -716,12 +691,11 @@ export function AppPages(props: AppPagesProps) {
       <>
         {
           <WorktreesPage
-            key={scope.viewKey}
-            workspace={workspace}
-            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace })}
-            listing={snapshot?.worktrees ?? null}
-            pollState={snapshot?.polling.sources.find((source) => source.key === "worktrees")}
-            directory={directory ?? null}
+            key={databaseKey}
+            workspace={database ?? undefined}
+            view={worktrees}
+            onFilter={setWorktreeFilter}
+            onActions={(id, bounds) => setWorktreeMenu({ id, bounds, workspace: database ?? "" })}
             lines={lines}
             density={density}
             fit={fit}
@@ -733,11 +707,13 @@ export function AppPages(props: AppPagesProps) {
     messages: (
       <>
         <MessagesPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}
@@ -784,26 +760,13 @@ export function AppPages(props: AppPagesProps) {
         }}
       />
     ),
-    "contributor-tools": (
-      <>
-        <main className="contributor-tools">
-          <PageTitle page="contributor-tools" />
-          <p>No contributor tools yet.</p>
-        </main>
-      </>
-    ),
     "episodic-memory": (
       <>
         <EpisodicMemoryPage
-          key={scope.viewKey}
+          key={databaseKey}
           api={api}
-          project={
-            snapshot?.projectInstanceId && snapshot.databaseEpoch !== undefined
-              ? { projectId: snapshot.projectInstanceId, databaseEpoch: snapshot.databaseEpoch }
-              : undefined
-          }
-          directory={directory ?? null}
-          runs={projectRuns}
+          view={memoryTester}
+          onChoose={setMemoryProject}
           data={transcripts}
           provider={orchestratorConfigured ? (snapshot?.orchestration.provider ?? null) : null}
           defaultPrompt={
@@ -819,11 +782,13 @@ export function AppPages(props: AppPagesProps) {
     events: (
       <>
         <EventsPage
-          key={scope.viewKey}
+          key={databaseKey}
           data={transcripts}
-          workspace={workspace}
-          runs={snapshot?.runs ?? []}
-          directory={directory ?? null}
+          workspace={database ?? ""}
+          runs={history.runs}
+          projects={history.projects}
+          filter={history.filter}
+          onFilter={setHistoryFilter}
           lines={lines}
           density={density}
           fit={fit}
@@ -852,7 +817,7 @@ export function AppPages(props: AppPagesProps) {
           provider={snapshot?.orchestration.provider ?? null}
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
-          hasProjects={Boolean(snapshot?.projects.length)}
+          hasProjects={recentProjects(snapshot ?? {}).length > 0}
           onProjects={openProjectFolder}
           onOpen={setSearchTarget}
           onOpenSettings={(section) => {
@@ -877,7 +842,14 @@ export function AppPages(props: AppPagesProps) {
         {database ? (
           <main className="sessions" aria-label="Sessions" data-heading-lines={lines.heading}>
             <SessionsTable
-              key={scope.viewKey}
+              key={databaseKey}
+              pageActionBar={
+                <ProjectFilter
+                  projects={sessions.projects}
+                  value={sessions.filter}
+                  onChoose={setSessionFilter}
+                />
+              }
               pageActions={[
                 ...(snapshot?.active
                   ? [
@@ -892,14 +864,14 @@ export function AppPages(props: AppPagesProps) {
                   : []),
               ]}
               tableId="sessions"
-              workspace={`${database}:${directory}`}
+              workspace={database}
               onAdd={() => {
                 setError("");
                 setSetup(true);
               }}
-              addDisabled={!directory || busy}
-              rows={rows}
-              events={state?.events ?? {}}
+              addDisabled={!sessions.projects.length || busy}
+              rows={sessions.rows}
+              events={sessions.events}
               charts={charts}
               chartTickMs={chartTickMs}
               visible={tabs.active === "sessions"}

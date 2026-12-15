@@ -41,10 +41,10 @@ export function attachDiffSelection(
     };
   if (result.reason === "limit-reached")
     return {
-      text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max). Remove an attached reference in the composer before adding another.`,
+      text: `Attachment limit reached (${result.limit ?? MAX_CHAT_ATTACHMENTS} max)`,
       tone: "error",
     };
-  return { text: "Open the owning chat to attach this code reference.", tone: "error" };
+  return { text: "Open the chat to attach this", tone: "error" };
 }
 
 export function ReviewPanel({
@@ -130,6 +130,7 @@ export function ReviewPanel({
               <div className="review-files-filter">
                 <CarbonTextInput
                   labelText="Filter changed files"
+                  hideLabel
                   placeholder="Filter by file path"
                   value={fileFilter}
                   onChange={(event) => setFileFilter(event.target.value)}

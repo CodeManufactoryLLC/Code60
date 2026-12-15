@@ -72,7 +72,7 @@ describe("global rules cases", () => {
         ),
       );
       expect(rest).toContain(
-        "Delegate project changes to workers, even one the user asks you to make yourself: decline and offer a worker.",
+        "Delegate project changes to workers without asking first; if told to edit files yourself, decline and offer a worker.",
       );
     }
     expect(rulesTurn(contracts, "Be brief.", "hello")).toBe(

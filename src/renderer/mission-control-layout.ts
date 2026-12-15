@@ -30,7 +30,6 @@ export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export interface PanelKindInfo {
   title: string;
-  description: string;
   /** Singletons own a single resource (the relay terminal) or would only repeat themselves. */
   singleton: boolean;
   minWidth: number;
@@ -40,7 +39,6 @@ export interface PanelKindInfo {
 export const PANEL_KIND_INFO: Record<PanelKind, PanelKindInfo> = {
   trends: {
     title: "Trends",
-    description: "Telemetry chart with its own time window and metrics",
     singleton: false,
     minWidth: 280,
     // Controls, the chart's 160px plot floor and its caption, so the axis never meets the caption.
@@ -48,42 +46,36 @@ export const PANEL_KIND_INFO: Record<PanelKind, PanelKindInfo> = {
   },
   workflows: {
     title: "Workflows",
-    description: "Running and recent workflows",
     singleton: true,
     minWidth: 220,
     minHeight: 120,
   },
   events: {
     title: "Events",
-    description: "Live agent event stream with filters",
     singleton: false,
     minWidth: 240,
     minHeight: 120,
   },
   terminal: {
     title: "Terminal",
-    description: "Code60 workspace terminal",
     singleton: true,
     minWidth: 240,
     minHeight: 120,
   },
   heartbeat: {
     title: "Heartbeat",
-    description: "Heartbeat runs and Run now",
     singleton: true,
     minWidth: 200,
     minHeight: 160,
   },
   "snapshot-json": {
     title: "Snapshot JSON",
-    description: "Read-only JSON of the live telemetry snapshot",
     singleton: false,
     minWidth: 240,
     minHeight: 120,
   },
   "event-log": {
     title: "Event log",
-    description: "Searchable plain-text log of live events",
     singleton: false,
     minWidth: 240,
     minHeight: 120,

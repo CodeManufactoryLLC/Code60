@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isSettingsSection, type PageId, pageDefinitions } from "./navigation.js";
+import { isSettingsSection, type PageId, pageDefinitions, startPage } from "./navigation.js";
 import type { Destination } from "./navigation-history.js";
 
 /** Persist only route identities. Browser storage is untrusted and can be unavailable. */
@@ -35,6 +35,18 @@ export function readResume(storage: Storage, key: string): Destination | undefin
   }
 }
 
+/**
+ * Where a window opens without a saved destination: the Factory once a database is connected
+ * (`startPage`), and Relay before that.
+ */
+export function resumeFallback(
+  database: string | null,
+  relay: string | undefined,
+): Destination | undefined {
+  if (startPage(database) === "factory") return { page: "factory" };
+  return relay ? { page: "chat", chat: relay } : undefined;
+}
+
 export function useResumeDestination(
   key: string | undefined,
   history: {
@@ -43,7 +55,7 @@ export function useResumeDestination(
     available(entry: Destination): boolean;
     restore(entry: Destination): Promise<void>;
   },
-  relay: string | undefined,
+  fallback: Destination | undefined,
   onError: (message: string) => void,
 ) {
   const owner = useRef<{ key: string; restoring: boolean; saved?: string } | undefined>(undefined);
@@ -57,12 +69,7 @@ export function useResumeDestination(
       const entry = { key, restoring: true };
       owner.current = entry;
       const saved = readResume(localStorage, key);
-      const target =
-        saved && history.available(saved)
-          ? saved
-          : relay
-            ? { page: "chat" as const, chat: relay }
-            : undefined;
+      const target = saved && history.available(saved) ? saved : fallback;
       if (!target) {
         owner.current = undefined;
         return;

@@ -12,6 +12,7 @@ import { Select, TextInput } from "./carbon/fields.js";
 import { Textarea } from "./carbon/textarea.js";
 import { ErrorNotice } from "./error-notice.js";
 import { ModalActions } from "./modal.js";
+import { SharingNotice } from "./sharing-notice.js";
 
 type Binding = {
   key: string;
@@ -269,6 +270,9 @@ export function McpForm({
       <fieldset disabled={busy}>
         {!originalId && (
           <>
+            <SharingNotice>
+              Agents can send this server your prompts, code and files. Remove it any time.
+            </SharingNotice>
             <Select
               labelText="Starting definition"
               aria-label="Starting definition"
@@ -309,9 +313,7 @@ export function McpForm({
                       setPasteOpen(false);
                       setPaste("");
                     } catch {
-                      setError(
-                        "Invalid MCP server definition. Paste one version-one server object with label, enabled and transport fields.",
-                      );
+                      setError("Invalid server JSON.");
                     }
                   }}
                 >

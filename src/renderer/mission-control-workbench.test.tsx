@@ -381,7 +381,7 @@ describe("Trends panel", () => {
     expect(html).toContain('data-customized="true"');
     expect(html).toContain("<svg");
     expect(html).toContain("CPU utilization (30.0%)");
-    expect(html).toContain("Live host and agent sampling began at");
+    expect(html).not.toContain("Live host and agent sampling began at");
   });
 
   it("shows loading, empty and no-metric states", () => {

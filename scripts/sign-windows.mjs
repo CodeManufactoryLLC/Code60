@@ -1,4 +1,4 @@
-// Authenticode signing for the Windows desktop package (KB-ARCH-011). The signer is chosen by the
+// Authenticode signing for the Windows desktop package. The signer is chosen by the
 // environment, so the build is the same whether it signs with a throwaway certificate in CI, a
 // certificate file, or a hosted signing service, and an unsigned build needs no configuration.
 //

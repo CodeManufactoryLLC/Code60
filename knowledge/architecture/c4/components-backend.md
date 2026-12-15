@@ -12,8 +12,6 @@ code_refs:
 related:
   - KB-ARCH-002
   - KB-ARCH-004
-  - KB-ARCH-008
-  - KB-ARCH-009
 tags:
   - c4
   - architecture
@@ -52,8 +50,8 @@ Structurizr view: `code60-gateway-components` ([components-gateway.dsl](../../..
 
 - **Transport isolation:** `application` never imports `agents` directly; `gateway` composes upstream MCP transport connectors from `agents` and injects them into `application`.
 - **Browser-safe contracts:** `contracts`, `bridge`, and `renderer` cannot import `node:*` built-ins; `renderer` and `bridge` may import `core` types only.
-- **Slim core:** RAG and codebase search (`search`), usage accounting (`usage`) and the debugger (`debugger`) sit beside `core` and `core` never imports them (`KB-ARCH-013`, Phase 8).
-- **Kernel isolation:** `src/core/kernel/` (`KB-ARCH-013`) imports only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of `core` imports it only through `core/kernel/index.js`.
-- **Plugin isolation:** first-party plugin hosts in `src/application/plugins/` (`KB-ARCH-016`) import only `bridge`, `platform`, Node.js built-ins and their own files, and reach the application only through `PluginHostPorts`; the rest of `application` imports them only through `application/plugins/index.js`. Plugin views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `renderer/kit.ts`.
+- **Slim core:** RAG and codebase search (`search`), usage accounting (`usage`) and the debugger (`debugger`) sit beside `core` and `core` never imports them.
+- **Kernel isolation:** `src/core/kernel/` imports only `agents`, `git`, `contracts`, `platform` and other kernel files; the rest of `core` imports it only through `core/kernel/index.js`.
+- **Plugin isolation:** first-party plugin hosts in `src/application/plugins/` import only `bridge`, `platform`, Node.js built-ins and their own files, and reach the application only through `PluginHostPorts`; the rest of `application` imports them only through `application/plugins/index.js`. Plugin views in `src/renderer/plugins/` import only `bridge`, type-only `core`, React, Carbon and `renderer/kit.ts`.
 - **Zero Electron:** Importing `electron` or `electron-updater` anywhere in `src/` fails `test/boundaries.test.ts`.
 - **C4 model parity:** `npm run c4:check` verifies every directory in `src/` maps 1:1 to a `src_module` property in `architecture/structurizr/model/`.

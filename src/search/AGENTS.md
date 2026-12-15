@@ -1,6 +1,6 @@
 # Search
 
-`src/search` owns retrieval logic that needs no model and no database: RAG chunking and ranking, and codebase search chunking and ranking. It moved out of `src/core` in Phase 8 of the execution kernel (`KB-ARCH-013`). Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
+`src/search` owns retrieval logic that needs no model and no database: RAG chunking and ranking, and codebase search chunking and ranking. It moved out of `src/core` in Phase 8 of the execution kernel. Read [ARCHITECTURE.md](../../ARCHITECTURE.md) before changing it.
 
 - Import only `core`, `agents` and `contracts`, and only their types and schemas. `core` never imports this module.
 - RAG (`rag.ts`) owns exact-span tokenizer-aware chunking, streamed-message reconstruction and stable cosine ranking through injected query and document embedding operations.

@@ -95,6 +95,7 @@ const controlSchemas = {
       .refine((value) => value.trim() === value && !value.startsWith("-"), "is not a revision")
       .optional(),
     turnTimeout: z.string().min(1).max(64).optional(),
+    exploratory: z.boolean().optional(),
   }),
   code60_list_agents: z.strictObject({}),
   code60_read_agent: z.strictObject({

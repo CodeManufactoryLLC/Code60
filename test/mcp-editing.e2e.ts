@@ -137,7 +137,7 @@ test("MCP JSON: external conflict, reset and reviewed backup restoration", async
     await edit(page, text("Unsaved"));
     await writeFile(config(fixture.directory), text("External"));
     await jsonDialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(jsonDialog).toContainText("MCP_CONFIG_CONFLICT");
+    await expect(jsonDialog).toContainText("changed. Reset");
     expect(await readFile(config(fixture.directory), "utf8")).toBe(text("External"));
     await jsonDialog.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(jsonDialog.locator(".mcp-json-editor")).toContainText("External");
@@ -159,7 +159,7 @@ test("MCP JSON: external conflict, reset and reviewed backup restoration", async
     await expect(dialog.locator("pre")).toContainText("First");
     await writeFile(config(fixture.directory), text("Newer"));
     await dialog.getByRole("button", { name: "Confirm restore", exact: true }).click();
-    await expect(dialog).toContainText("MCP_CONFIG_CONFLICT");
+    await expect(dialog).toContainText("changed. Reset");
     expect(await readFile(config(fixture.directory), "utf8")).toBe(text("Newer"));
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await mcpAction(page, "Restore backup");
@@ -169,7 +169,7 @@ test("MCP JSON: external conflict, reset and reviewed backup restoration", async
     expect(await readFile(config(fixture.directory), "utf8")).toBe(text("First"));
     await mcpAction(page, "Restore backup");
     await choices.selectOption({ index: 3 });
-    await expect(dialog).toContainText("Restore removes this dedicated file");
+    await expect(dialog).toContainText("The file was absent. Restore removes it.");
     await dialog.getByRole("button", { name: "Confirm restore", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(stat(config(fixture.directory))).rejects.toThrow();
@@ -213,7 +213,7 @@ test("MCP reset: project inheritance, cancellation, guarded empty target and com
     expect(JSON.parse(await readFile(file, "utf8")).servers).toEqual({});
     const identity = (await stat(file)).ino;
     await mcpAction(page, "Reset User and this project");
-    await expect(dialog).toContainText("also affects other projects");
+    await expect(dialog).toContainText("which other projects use");
     await dialog.getByRole("button", { name: "Confirm reset", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(JSON.parse(await readFile(config(fixture.directory), "utf8")).servers).toEqual({});
@@ -252,7 +252,7 @@ test("MCP JSON: malformed repair and confirmed malformed reset retain private ev
     await writeFile(config(fixture.directory), malformed);
     await mcpAction(page, "Reset this configuration");
     const reset = page.getByRole("dialog", { name: "Reset MCP configuration?", exact: true });
-    await expect(reset).toContainText("Malformed originals will be preserved");
+    await expect(reset).not.toContainText("Malformed originals will be preserved");
     await reset.getByRole("button", { name: "Confirm reset", exact: true }).click();
     await expect(reset).toHaveCount(0);
     expect(JSON.parse(await readFile(config(fixture.directory), "utf8")).servers).toEqual({});
@@ -372,7 +372,7 @@ test("MCP JSON: invalid UTF-8 stays non-editable and a replaced project cannot r
     await jsonDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await mcpAction(page, "Reset this configuration");
     const reset = page.getByRole("dialog", { name: "Reset MCP configuration?", exact: true });
-    await expect(reset).toContainText("Malformed originals will be preserved");
+    await expect(reset).not.toContainText("Malformed originals will be preserved");
     await reset.getByRole("button", { name: "Confirm reset", exact: true }).click();
     await expect(reset).toHaveCount(0);
     await page.getByRole("tab", { name: "Project", exact: true }).click();
@@ -383,7 +383,7 @@ test("MCP JSON: invalid UTF-8 stays non-editable and a replaced project cannot r
     await rename(project, `${project}-old`);
     await mkdir(project);
     await jsonDialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(jsonDialog).toContainText("configuration owner is unavailable");
+    await expect(jsonDialog).toContainText("Reopen the project to continue.");
     await expect(jsonDialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await expect(stat(file)).rejects.toThrow();
     expect(await readFile(join(`${project}-old`, ".code60/mcp.json"), "utf8")).toBe(

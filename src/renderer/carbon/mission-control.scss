@@ -133,8 +133,6 @@
       @include type.type-style('heading-compact-01');
       margin: 0;
       color: var(--cds-text-primary);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
       white-space: nowrap;
     }
 
@@ -273,65 +271,19 @@
       min-inline-size: 0;
     }
 
+    .mission-control-workflow-meta .cds--tag {
+      flex: 0 0 auto;
+      margin-block: 0;
+    }
+
     .mission-control-workflow-time {
       @include type.type-style('label-01');
       color: var(--cds-text-secondary);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       flex: 0 0 auto;
-    }
-
-    .mission-control-workflow-stages {
-      display: flex;
-      align-items: stretch;
-      gap: 2px;
-      inline-size: 100%;
-      block-size: 0.375rem;
-    }
-
-    .mission-control-workflow-stage {
-      flex: 1 1 0;
-      min-inline-size: 4px;
-      border-radius: 1px;
-      background: var(--cds-layer-accent-01, #e0e0e0);
-
-      &[data-stage-status='accepted'] {
-        background: var(--cds-support-success, #24a148);
-      }
-
-      &[data-stage-status='active'] {
-        background: var(--cds-interactive, #0f62fe);
-        animation: mc-workflow-stage-pulse 1.4s ease-in-out infinite;
-      }
-
-      &[data-stage-status='paused'] {
-        background: var(--cds-support-warning, #f1c21b);
-      }
-
-      &[data-stage-status='failed'] {
-        background: var(--cds-support-error, #da1e28);
-      }
-
-      &[data-stage-status='cancelled'] {
-        background: var(--cds-text-disabled, #8d8d8d);
-      }
-    }
-
-    @keyframes mc-workflow-stage-pulse {
-      0%,
-      100% {
-        opacity: 1;
-      }
-
-      50% {
-        opacity: 0.45;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .mission-control-workflow-stage[data-stage-status='active'] {
-        animation: none;
-      }
+      // The origin tag stays beside the name; the time keeps to the end of the row.
+      margin-inline-start: auto;
     }
 
     .mission-control-events-pane {
@@ -1019,14 +971,6 @@
       text-align: center;
     }
 
-    .mission-control-chart-footer {
-      padding: space.$spacing-02 space.$spacing-04;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
-      @include type.type-style('helper-text-01');
-      color: var(--cds-text-secondary);
-      flex: 0 0 auto;
-    }
-
     .mission-control-sidebar {
       block-size: 100%;
       min-block-size: 0;
@@ -1436,6 +1380,63 @@
       --mc-series-acp-payloads: #ee5396;
       --mc-series-turns-started: #009d9a;
       --mc-series-turns-ended: #f1c21b;
+    }
+  }
+}
+
+// A workflow's progress bar, shown on Mission Control's Workflows list and on the Factory's spec
+// cards, so it is not tied to Mission Control's page.
+@layer carbon-app {
+  .mission-control-workflow-stages {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    inline-size: 100%;
+    block-size: 0.375rem;
+  }
+
+  .mission-control-workflow-stage {
+    flex: 1 1 0;
+    min-inline-size: 4px;
+    border-radius: 1px;
+    background: var(--cds-layer-accent-01, #e0e0e0);
+
+    &[data-stage-status='accepted'] {
+      background: var(--cds-support-success, #24a148);
+    }
+
+    &[data-stage-status='active'] {
+      background: var(--cds-interactive, #0f62fe);
+      animation: mc-workflow-stage-pulse 1.4s ease-in-out infinite;
+    }
+
+    &[data-stage-status='paused'] {
+      background: var(--cds-support-warning, #f1c21b);
+    }
+
+    &[data-stage-status='failed'] {
+      background: var(--cds-support-error, #da1e28);
+    }
+
+    &[data-stage-status='cancelled'] {
+      background: var(--cds-text-disabled, #8d8d8d);
+    }
+  }
+
+  @keyframes mc-workflow-stage-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mission-control-workflow-stage[data-stage-status='active'] {
+      animation: none;
     }
   }
 }

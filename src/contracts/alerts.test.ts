@@ -60,6 +60,11 @@ describe("alert contracts", () => {
       alertTargetSchema.safeParse({ kind: "workflow", id: validId }, { jitless: true }).success,
     ).toBe(true);
     expect(alertTargetSchema.safeParse({ kind: "relay" }, { jitless: true }).success).toBe(true);
+    const spec = { kind: "spec", projectId: validId, specId: validId };
+    expect(alertTargetSchema.safeParse(spec, { jitless: true }).success).toBe(true);
+    expect(
+      alertTargetSchema.safeParse({ ...spec, specId: "not-a-spec" }, { jitless: true }).success,
+    ).toBe(false);
 
     expect(
       alertTargetSchema.safeParse({ kind: "page", id: "nonexistent" }, { jitless: true }).success,
@@ -99,6 +104,17 @@ describe("alert contracts", () => {
         { jitless: true },
       ).success,
     ).toBe(true);
+    // Format 1 files, written before the spec target, still load; unknown formats do not.
+    for (const [format, loads] of [
+      [1, true],
+      [3, false],
+    ] as const)
+      expect(
+        alertStateFileSchema.safeParse(
+          { format, dismissedKeys: [], alerts: [record] },
+          { jitless: true },
+        ).success,
+      ).toBe(loads);
     expect(
       alertRecordSchema.safeParse({ ...record, source: "Bad Source!" }, { jitless: true }).success,
     ).toBe(false);
@@ -169,9 +185,9 @@ describe("alert contracts", () => {
         detail: "kind",
       });
       expect(kind.notices).toEqual([
-        { id: id(1), category: "needs-you", title: "An agent needs you" },
-        { id: id(2), category: "finished", title: "An agent finished" },
-        { id: id(3), category: "problem", title: "Something needs attention" },
+        { id: id(1), category: "needs-you", title: "Needs you" },
+        { id: id(2), category: "finished", title: "Finished" },
+        { id: id(3), category: "problem", title: "Problem" },
       ]);
       const count = attentionSummary(alerts, {
         needsYou: true,
@@ -179,9 +195,7 @@ describe("alert contracts", () => {
         problems: false,
         detail: "count",
       });
-      expect(count.notices).toEqual([
-        { id: id(1), category: "needs-you", title: "New alert in Code60" },
-      ]);
+      expect(count.notices).toEqual([{ id: id(1), category: "needs-you", title: "New alert" }]);
       expect(JSON.stringify(count)).not.toContain("Detail");
     });
 

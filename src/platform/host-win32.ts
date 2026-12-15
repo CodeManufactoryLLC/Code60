@@ -8,7 +8,7 @@ import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /**
- * Windows adapter for the host platform port (KB-ARCH-009).
+ * Windows adapter for the host platform port.
  *
  * It uses tools that ship with Windows and the Code60 host helper (`native/windows`), always
  * with argument arrays and never through a shell string. Ownership and owner-only checks ask the
@@ -248,6 +248,16 @@ export function win32Host(
     terminalShells: [powershell, cmd],
     terminalShellArgs: (name) => (/^(?:powershell|pwsh)(?:\.exe)?$/i.test(name) ? ["-NoLogo"] : []),
     scriptShell: cmd,
+    // cmd.exe parses the rest of its own command line, not the C runtime's quoting the helper
+    // writes: an inner double quote would arrive escaped, a line break would end the command
+    // early and a trailing backslash would arrive doubled. Such a line is refused, never mangled.
+    shellCommand(line) {
+      if (line.trim() === "" || /["\0\r\n]|\\$/.test(line))
+        throw new Error(
+          "On Windows a command line must not be blank, contain a double quote or a line break, or end in a backslash.",
+        );
+      return [cmd, "/d", "/s", "/c", line];
+    },
     // doskey with an argument defines a console macro and exits successfully without output.
     noopExecutable: win32.join(system32, "doskey.exe"),
     searchPathProbe: (marker) => `echo ${marker}_BEGIN& echo %PATH%& echo ${marker}_END`,
@@ -325,6 +335,8 @@ export function win32Host(
       if (child.pid !== undefined && isAgentRoot(child.pid)) system.stopTree(child.pid);
       child.kill();
     },
+    // No process groups: the helper's Job Object ends an agent's whole tree with its root.
+    processGroupMembers: async () => [],
     async processCreated(pid) {
       // Only a real process ID reaches the helper; anything else names no running process.
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { expandNavigation } from "./fixtures/browser-actions.js";
+import { openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp, onboard } from "./fixtures/browser-app.js";
 import {
   DECISION_MODEL_JOURNEY_BUDGET_MS,
@@ -21,8 +21,7 @@ test("browser: the Decision Model page says the model is not installed", async (
     const { page } = await fixture.open();
     page.on("pageerror", (error) => errors.push(error.message));
     await onboard(page);
-    await expandNavigation(page, "Experiments");
-    await page.locator("#tab-decision-model").click();
+    await openSettingsPage(page, "Decision Model");
     const main = page.getByRole("main", { name: "Decision Model", exact: true });
     await expect(main.locator(".decision-summary").first()).toContainText(
       "Not installed. In a source checkout, run npm run prepare:decision-model.",
@@ -44,8 +43,7 @@ test("browser: the Decision Model page answers a question with the real model", 
     const { page } = await fixture.open();
     page.on("pageerror", (error) => errors.push(error.message));
     await onboard(page);
-    await expandNavigation(page, "Experiments");
-    await page.locator("#tab-decision-model").click();
+    await openSettingsPage(page, "Decision Model");
     const main = page.getByRole("main", { name: "Decision Model", exact: true });
     await expect(page.getByRole("heading", { name: "Decision Model", exact: true })).toBeVisible();
     await expect(main.locator(".decision-summary").first()).toContainText(

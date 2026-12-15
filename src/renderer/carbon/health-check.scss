@@ -24,41 +24,6 @@
       margin-block-end: space.$spacing-05;
     }
 
-    .health-progress-header {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: space.$spacing-03 space.$spacing-05;
-      margin-block-end: space.$spacing-03;
-    }
-
-    .health-progress-label {
-      @include type.type-style('label-01');
-      color: var(--cds-text-primary);
-    }
-
-    .health-progress-numbers {
-      display: flex;
-      align-items: baseline;
-      gap: space.$spacing-04;
-      @include type.type-style('label-01');
-      color: var(--cds-text-secondary);
-      font-variant-numeric: tabular-nums;
-
-      strong {
-        color: var(--cds-text-primary);
-        font-weight: 600;
-      }
-    }
-
-    .health-progress-percent {
-      @include type.type-style('heading-compact-01');
-      color: var(--cds-text-primary);
-      padding-inline-start: space.$spacing-04;
-      border-inline-start: 1px solid var(--cds-border-subtle-01);
-    }
-
     .health-segmented-progress {
       display: flex;
       inline-size: 100%;
@@ -123,6 +88,11 @@
       }
     }
 
+    .health-summary-issues {
+      @include type.type-style('body-compact-01');
+      color: var(--cds-text-secondary);
+    }
+
     .health-summary-last-run {
       @include type.type-style('helper-text-01');
       margin: space.$spacing-02 0 0;
@@ -135,44 +105,6 @@
       align-items: center;
       flex-wrap: wrap;
       gap: space.$spacing-03;
-    }
-
-    .health-summary-metrics {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-      margin: space.$spacing-05 0 0;
-      padding-block-start: space.$spacing-04;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
-    }
-
-    .health-summary-metric {
-      display: flex;
-      flex-direction: column;
-      gap: space.$spacing-02;
-      padding-inline: space.$spacing-05;
-
-      &:first-child {
-        padding-inline-start: 0;
-      }
-
-      &:not(:first-child) {
-        border-inline-start: 1px solid var(--cds-border-subtle-01);
-      }
-
-      dt {
-        margin: 0;
-      }
-    }
-
-    .health-summary-metric-value {
-      @include type.type-style('heading-04');
-      margin: 0;
-      color: var(--cds-text-primary);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .health-summary-metric[data-active='false'] .health-summary-metric-value {
-      color: var(--cds-text-secondary);
     }
 
     .health-report-bar {
@@ -333,12 +265,6 @@
       gap: space.$spacing-03;
     }
 
-    .health-expanded-question {
-      @include type.type-style('heading-compact-01');
-      margin: 0;
-      color: var(--cds-text-primary);
-    }
-
     .health-expanded-detail {
       @include type.type-style('body-compact-01');
       margin: 0;
@@ -446,18 +372,6 @@
       forced-color-adjust: none;
       background-color: Highlight;
       border-inline-end: 1px solid Canvas;
-    }
-  }
-
-  @media (max-width: 42rem) {
-    .health-check-page .health-summary-metric {
-      padding-inline: 0;
-      padding-block: space.$spacing-03;
-
-      &:not(:first-child) {
-        border-inline-start: 0;
-        border-block-start: 1px solid var(--cds-border-subtle-01);
-      }
     }
   }
 }

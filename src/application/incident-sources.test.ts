@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot, WorkflowSnapshot } from "../bridge/index.js";
 import {
+  collectFactoryIncidents,
   collectRunIncidents,
   collectSchedulerIncidents,
   collectWorkflowIncidents,
@@ -23,7 +24,7 @@ const entry = (
 
 describe("scheduler incidents", () => {
   it("judges each job by its latest run that tried to start", () => {
-    const events = collectSchedulerIncidents([
+    const report = collectSchedulerIncidents([
       // Newest first. A running claim and an idle skip decide nothing about job a.
       entry("a", "running"),
       entry("a", "skipped", "paused"),
@@ -37,7 +38,12 @@ describe("scheduler incidents", () => {
       entry("e", "interrupted", "service_restarted"),
       entry("f", "cancelled", "cancelled_by_user"),
       { ...entry("g", "failed", "Not A Code"), endedAt: null },
+      // Refused before it started: the job could not start, whatever status records it.
+      entry("h", "failed", "provider_changed"),
     ]);
+    const events = report.events;
+    // Only a later run that went well ends a failure; a cancelled run decides nothing.
+    expect(report.settled).toEqual({ resolved: ["job:b"] });
     expect(events.map((event) => [event.key, event.code, event.summary])).toEqual([
       ["job:a", "job_failed", "The last run of this scheduled job failed. Reason: agent_failed."],
       ["job:c", "job_blocked", "This scheduled job could not start. Reason: provider_missing."],
@@ -52,6 +58,7 @@ describe("scheduler incidents", () => {
         "The last run of this scheduled job was interrupted. Reason: service_restarted.",
       ],
       ["job:g", "job_failed", "The last run of this scheduled job failed."],
+      ["job:h", "job_blocked", "This scheduled job could not start. Reason: provider_changed."],
     ]);
     expect(events[0]).toMatchObject({
       subject: { kind: "job", id: "a" },
@@ -59,8 +66,10 @@ describe("scheduler incidents", () => {
       observedAt: "2026-12-03T10:00:00.000Z",
       link: { kind: "page", id: "automations", label: "Scheduled Jobs" },
     });
-    expect(events.at(-1)?.observedAt).toBe("2026-12-03T09:59:00.000Z");
-    expect(collectSchedulerIncidents([])).toEqual([]);
+    expect(events.at(-2)?.observedAt).toBe("2026-12-03T09:59:00.000Z");
+    expect(collectSchedulerIncidents([])).toEqual({ events: [], settled: { resolved: [] } });
+    // Jobs that still exist are passed on, so a case about a deleted job can end.
+    expect(collectSchedulerIncidents([], new Set(["a"])).settled.subjects).toEqual(new Set(["a"]));
   });
 });
 
@@ -70,33 +79,105 @@ describe("workflow incidents", () => {
     ({ status, reason }) as unknown as WorkflowSnapshot;
 
   it("reports a failed workflow with fixed wording and never its reason text", () => {
-    expect(collectWorkflowIncidents("W1", "Ship it", snapshot("running"), at)).toEqual([]);
-    const [failed] = collectWorkflowIncidents(
+    expect(collectWorkflowIncidents("W1", "Ship it", snapshot("running"), at)).toEqual({
+      events: [],
+      settled: { resolved: ["workflow:W1"] },
+    });
+    const report = collectWorkflowIncidents(
       "W1",
       "Ship it",
       snapshot("failed", "Verifier said: rm -rf /Users/someone"),
       at,
     );
+    const [failed] = report.events;
+    expect(report.settled).toEqual({ resolved: [] });
     expect(failed).toMatchObject({
       key: "workflow:W1",
       subject: { kind: "workflow" },
       code: "workflow_failed",
       title: "Workflow: Ship it",
-      summary: "The workflow stopped after a task used up its repairs and retries.",
+      summary: "The workflow stopped because of a failure it could not retry.",
+      howToFix: "Open the workflow to read why it stopped, then start it again.",
     });
+    const summary = (reason: string) =>
+      collectWorkflowIncidents("W1", "Ship it", snapshot("failed", reason), at).events[0]?.summary;
+    expect(summary("Checks failed. Fresh-session retry limit reached.")).toBe(
+      "The workflow stopped after a task used up its repairs and retries.",
+    );
+    expect(summary("Workflow time limit of 30 minutes reached.")).toBe(
+      "The workflow stopped because it reached its time limit.",
+    );
     expect(JSON.stringify(failed)).not.toContain("someone");
     expect(INCIDENT_ORIGINS.workflow("W1")).toBe("workflow:w1");
   });
 
+  it("opens no case for a Factory build, whose failure is the spec's case, and ends one it had", () => {
+    const origin = {
+      kind: "factory" as const,
+      taskId: "01900000-0000-4000-8000-000000000001",
+      specId: "01900000-0000-4000-8000-000000000002",
+      specRevision: 3,
+    };
+    const failed = snapshot("failed", "Task 1 failed. Fresh-session retry limit reached.");
+    expect(collectWorkflowIncidents("w1", "Inbox alerts", failed, at, origin)).toEqual({
+      events: [],
+      settled: { resolved: ["workflow:w1"] },
+    });
+    // Any other origin is reported as before.
+    const scheduled = {
+      kind: "scheduled" as const,
+      automationId: origin.taskId,
+      automationName: "Nightly",
+      executionId: origin.specId,
+      scheduledFor: null,
+    };
+    expect(collectWorkflowIncidents("w1", "Nightly", failed, at, scheduled).events).toHaveLength(1);
+  });
+
   it("marks a sign-in failure as a step only a person can take", () => {
     const reason = "Authentication required. Sign in to continue.";
-    const [event] = collectWorkflowIncidents("W1", "Ship it", snapshot("failed", reason), at);
+    const [event] = collectWorkflowIncidents(
+      "W1",
+      "Ship it",
+      snapshot("failed", reason),
+      at,
+    ).events;
     // The shared classifier decides; either way the wording is fixed.
     expect(["workflow_sign_in", "workflow_failed"]).toContain(event?.code);
     if (event?.code === "workflow_sign_in")
       expect(event.howToFix).toBe(
-        "Sign in to the provider on Providers, then resume the workflow.",
+        "Sign in to the provider on Providers, then start the workflow again.",
       );
+  });
+});
+
+describe("Factory incidents", () => {
+  const projectId = "01900000-0000-4000-8000-000000000001";
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const at = "2026-12-14T10:00:00.000Z";
+
+  it("reports one case per spec in Needs attention, with fixed wording and a link to the spec", () => {
+    const report = collectFactoryIncidents([{ projectId, specId, title: "Inbox alerts" }], at);
+    expect(INCIDENT_ORIGINS.factory).toBe("factory");
+    expect(report.events).toEqual([
+      {
+        key: `spec:${specId}`,
+        subject: { kind: "spec", id: specId },
+        code: "factory_attention",
+        title: "Spec needs attention: Inbox alerts",
+        summary: "The Factory stopped on this spec and moved it to Needs attention.",
+        observedAt: at,
+        howToFix:
+          "Open the spec to read why the Factory stopped, then choose Continue, or Back to Ready and Add to Factory queue.",
+        link: { kind: "spec", id: specId, projectId, label: "Open spec" },
+      },
+    ]);
+    // The column is the whole list: a case about any spec not in it is over.
+    expect(report.settled).toEqual({ resolved: [], subjects: new Set([specId]) });
+    expect(collectFactoryIncidents([], at)).toEqual({
+      events: [],
+      settled: { resolved: [], subjects: new Set() },
+    });
   });
 });
 
@@ -126,7 +207,10 @@ describe("run incidents", () => {
         },
       ],
     } as unknown as Pick<Snapshot, "runs">;
-    const events = collectRunIncidents(snapshot, since);
+    const report = collectRunIncidents(snapshot, since);
+    const events = report.events;
+    // Finished, running again or discarded: over. Too old or still failing: not over.
+    expect(report.settled.resolved).toEqual(["run:fine", "run:continued", "run:gone"]);
     expect(events.map((event) => [event.key, event.code])).toEqual([
       ["run:slow", "run_timed_out"],
       ["run:failed", "run_failed"],
@@ -143,8 +227,31 @@ describe("run incidents", () => {
         run(`r${n}`, "failed", `2026-12-03T10:${String(10 + n)}:00.000Z`),
       ),
     } as unknown as Pick<Snapshot, "runs">;
-    const capped = collectRunIncidents(many, since);
+    const capped = collectRunIncidents(many, since).events;
     expect(capped).toHaveLength(10);
     expect(capped[0]?.key).toBe("run:r13");
+
+    // A project's workers come in its worker summaries; the app's run list is Relay's alone.
+    const project = {
+      runs: [],
+      knownProjects: [
+        {
+          id: "p1",
+          instanceId: "p1",
+          unsaved: true,
+          path: "/repo",
+          openedAt: "2026-12-03T10:00:00.000Z",
+          loaded: {
+            active: false,
+            chatIds: [],
+            workerIds: ["project-worker"],
+            workerSummaries: [run("project-worker", "failed", "2026-12-03T10:09:00.000Z")],
+          },
+        },
+      ],
+    } as unknown as Pick<Snapshot, "runs" | "knownProjects">;
+    expect(collectRunIncidents(project, since).events.map((event) => event.key)).toEqual([
+      "run:project-worker",
+    ]);
   });
 });

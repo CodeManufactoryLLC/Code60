@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { Octokit } from "@octokit/core";
 import { z } from "zod";
 import {
+  FACTORY_STAGE_LABEL_SET,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   type GithubChecks,
   type GithubIssue,
+  type GithubMergedPullRequest,
   type GithubProblem,
   type GithubPullRequest,
 } from "../bridge/index.js";
@@ -29,6 +31,7 @@ const pullRequest = z.object({
   head: branch,
   base: branch,
   updated_at: z.string().max(40),
+  merged_at: z.string().max(40).nullable().optional(),
   body: z.string().nullable().optional(),
 });
 const issue = z.object({
@@ -52,6 +55,28 @@ const checkRuns = z.object({
   ),
 });
 
+const installations = z.object({
+  installations: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        account: z.object({ login: z.string().max(100) }).nullable(),
+        repository_selection: z.string().max(40),
+      }),
+    )
+    .max(100),
+});
+const installationRepositories = z.object({
+  total_count: z.number().int().nonnegative(),
+  repositories: z.array(z.object({ full_name: z.string().max(200) })).max(100),
+});
+/** An item's labels as GitHub lists them after a change or a read. */
+const labelList = z.array(z.object({ name: z.string().max(100) })).max(1_000);
+/** The Factory's stage labels, compared as GitHub compares label names (SEC-4.5.16). */
+const STAGE_LABELS = new Set<string>(FACTORY_STAGE_LABEL_SET);
+/** Pages of an installation's repositories read before giving up: 1000 repositories. */
+const INSTALLATION_PAGES = 10;
+
 const body = (value: string | null | undefined) => {
   const text = value ?? "";
   return {
@@ -70,6 +95,21 @@ const pull = (value: z.infer<typeof pullRequest>): GithubPullRequest => ({
   checks: null,
   head: value.head.sha,
 });
+/** Closed pull requests one merged read looks through for the merged ones. */
+const CLOSED_PAGE = 100;
+const merged = (value: z.infer<typeof pullRequest>): GithubMergedPullRequest[] =>
+  value.merged_at
+    ? [
+        {
+          number: value.number,
+          title: value.title,
+          author: value.user?.login ?? null,
+          branch: value.head.ref,
+          base: value.base.ref,
+          mergedAt: value.merged_at,
+        },
+      ]
+    : [];
 const toIssue = (value: z.infer<typeof issue>): GithubIssue => ({
   number: value.number,
   title: value.title,
@@ -390,7 +430,7 @@ function tokenExpiry(value: unknown): string | null {
 const REMEMBERED = 128;
 
 /**
- * Read-only GitHub adapter on Octokit (KB-ARCH-015). Every request is a REST `GET`, or a `POST`
+ * Read-only GitHub adapter on Octokit. Every request is a REST `GET`, or a `POST`
  * of the fixed overview query to `/graphql`, to the fixed API origin through the injected fetch,
  * which is the guarded network boundary (SEC-4.3.6) and the only seam tests replace. Octokit
  * retries nothing, and its log stays silent because its messages can carry GitHub response text.
@@ -493,7 +533,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
   const change =
     (token: string, signal: AbortSignal | undefined) =>
     async (
-      route: `${"POST" | "PATCH" | "PUT"} /${string}`,
+      route: `${"POST" | "PATCH" | "PUT" | "DELETE"} /${string}`,
       parameters: Record<string, unknown>,
     ): Promise<unknown> => {
       try {
@@ -511,6 +551,36 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     };
 
   return {
+    async appInstalled(token, { owner, name }, signal) {
+      const wanted = `${owner}/${name}`.toLowerCase();
+      // GitHub lists only the installations this user can reach; one page of 100 is plenty.
+      const { installations: found } = await get(
+        token,
+        "GET /user/installations",
+        { per_page: 100 },
+        installations,
+        signal,
+      );
+      for (const installation of found) {
+        if (installation.account?.login.toLowerCase() !== owner.toLowerCase()) continue;
+        if (installation.repository_selection === "all") return true;
+        for (let page = 1; ; page++) {
+          // Past the bound nothing is known, and Code60 never claims the App is missing.
+          if (page > INSTALLATION_PAGES) return true;
+          const listed = await get(
+            token,
+            "GET /user/installations/{installation_id}/repositories",
+            { installation_id: installation.id, per_page: 100, page },
+            installationRepositories,
+            signal,
+          );
+          if (listed.repositories.some((entry) => entry.full_name.toLowerCase() === wanted))
+            return true;
+          if (listed.repositories.length < 100 || page * 100 >= listed.total_count) break;
+        }
+      }
+      return false;
+    },
     // Not conditional: the expiry is in the headers, and a 304 would not carry it.
     async account(token, signal) {
       let data: unknown;
@@ -544,6 +614,35 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         signal,
       );
       return values.slice(0, GITHUB_LIMITS.list).map(pull);
+    },
+    async mergedPullRequests(token, { owner, name }, signal) {
+      // GitHub cannot list merged pull requests by merge time: the recently updated closed ones
+      // hold every recent merge, since a merge updates its pull request.
+      const values = await get(
+        token,
+        "GET /repos/{owner}/{repo}/pulls",
+        {
+          owner,
+          repo: name,
+          state: "closed",
+          sort: "updated",
+          direction: "desc",
+          per_page: CLOSED_PAGE,
+        },
+        z.array(pullRequest),
+        signal,
+      );
+      return values
+        .slice(0, CLOSED_PAGE)
+        .flatMap(merged)
+        .sort((left, right) =>
+          left.mergedAt === right.mergedAt
+            ? right.number - left.number
+            : left.mergedAt < right.mergedAt
+              ? 1
+              : -1,
+        )
+        .slice(0, GITHUB_LIMITS.merged);
     },
     async pullRequest(token, { owner, name }, number, signal) {
       const value = await get(
@@ -630,6 +729,47 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
       );
       // GitHub answered without a queue entry: whether the pull request is queued is unknown.
       if (!parsed.success) throw new GithubError("invalid-response", null, true);
+    },
+    async stageLabel(token, { owner, name }, number, label, signal) {
+      const send = change(token, signal);
+      const item = { owner, repo: name, issue_number: number };
+      // Adding answers with every label now on the item, so only a removal of them all reads first.
+      let names: string[];
+      if (label) {
+        const added = labelList.safeParse(
+          await send("POST /repos/{owner}/{repo}/issues/{issue_number}/labels", {
+            ...item,
+            labels: [label],
+          }),
+        );
+        // GitHub answered, but not with the labels: whether the label is on the item is unknown.
+        if (!added.success) throw new GithubError("invalid-response", null, true);
+        names = added.data.map((entry) => entry.name);
+      } else {
+        const listed = await get(
+          token,
+          "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+          { ...item, per_page: 100 },
+          labelList,
+          signal,
+        );
+        names = listed.map((entry) => entry.name);
+      }
+      // GitHub compares label names without regard to case; so does the fixed set.
+      const stale = names.filter((entry) => {
+        const key = entry.toLowerCase();
+        return STAGE_LABELS.has(key) && key !== label;
+      });
+      for (const stage of stale)
+        try {
+          await send("DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}", {
+            ...item,
+            name: stage,
+          });
+        } catch (error) {
+          // Someone else removed it first.
+          if (!(error instanceof GithubError && error.problem === "not-found")) throw error;
+        }
     },
     async openPullRequest(token, { owner, name }, pull, signal) {
       const opened = z.object({ number: z.number().int().positive() }).safeParse(

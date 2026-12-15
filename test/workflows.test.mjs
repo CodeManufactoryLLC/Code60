@@ -128,7 +128,7 @@ describe("next release branch protection policy", () => {
 });
 
 // Code60 ships only as a Docker image: the gate is Linux and ends in image acceptance. The one
-// job that leaves Linux is the platform contract layer (KB-ARCH-010).
+// job that leaves Linux is the platform contract layer.
 describe("Docker-only validation", () => {
   const exec = "npm run devcontainer -- exec ";
   const verifyArtifact = "npm run verify:artifact -- release/payloads/linux-x64.json";

@@ -112,13 +112,7 @@ export function ProviderMenu({
             </>
           }
         >
-          <p>Disconnect {name} from Code60?</p>
-          {setup?.enabled.length === 1 && (
-            <p>
-              {name} is your only provider. Code60 will have no agent until you reconnect one with
-              Add Provider. Your saved key and chat history are kept.
-            </p>
-          )}
+          {null}
         </Modal>
       )}
     </>

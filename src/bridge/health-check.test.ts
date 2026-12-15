@@ -26,7 +26,6 @@ const sampleSnapshot: HealthSnapshot = {
     timeZone: "America/Denver",
     localTimeIso: "2026-11-25T14:00:00.000Z",
     code60Version: "0.4.1",
-    gatewayVersion: 1,
     nodeVersion: "24.22.0",
     installMode: "managed",
     acpProtocol: "1",
@@ -171,7 +170,6 @@ describe("health check bridge contracts", () => {
   it("redacts host & network identifiers by default and includes them only when opted in", () => {
     const redacted = formatHealthReport(sampleSnapshot, {
       clientVersion: "0.4.1",
-      clientGatewayVersion: 1,
       clientOnline: true,
     });
     expect(redacted).toContain("Redacted (host & network identifiers omitted)");
@@ -187,7 +185,6 @@ describe("health check bridge contracts", () => {
     const full = formatHealthReport(sampleSnapshot, {
       includeHostContext: true,
       clientVersion: "0.4.1",
-      clientGatewayVersion: 1,
       clientOnline: false,
     });
     expect(full).toContain("Full (includes host & network context)");

@@ -5,13 +5,31 @@ import {
   type DetailFrame,
   type DetailScope,
   detailScopeKey,
+  loadedProjects,
   type OrchestrationChat,
+  type SequencedEvent,
 } from "../bridge/index.js";
+import type { RunEvent } from "../core/index.js";
 import { randomId } from "./browser-platform.js";
 import { chatEventKey } from "./chats.js";
 import { useConnectionState } from "./connection-state.js";
 import { startDetailStream } from "./detail-stream.js";
+import { type ShownChat, shownChat, shownTarget } from "./shown-view.js";
 import type { DesktopState } from "./snapshot-state.js";
+
+/**
+ * A frame's events without their revisions. Details are applied again on every app update, so the
+ * same frame must give the same array or every transcript is rebuilt when nothing in it changed.
+ */
+const frameEvents = new WeakMap<readonly SequencedEvent[], RunEvent[]>();
+function eventsOf(entries: readonly SequencedEvent[]): RunEvent[] {
+  let events = frameEvents.get(entries);
+  if (!events) {
+    events = entries.map((entry) => entry.event);
+    frameEvents.set(entries, events);
+  }
+  return events;
+}
 
 function conversationScope(
   chat: OrchestrationChat,
@@ -40,17 +58,14 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
   return [
     ...(epoch === undefined
       ? []
-      : (snapshot.openProjects ?? []).map(
+      : loadedProjects(snapshot).map(
           (project): DetailScope => ({
             kind: "project",
             projectId: project.id,
             databaseEpoch: epoch,
           }),
         )),
-    ...[
-      ...snapshot.chats.filter((chat) => chatEventKey(chat) !== chatEventKey(snapshot.chat)),
-      snapshot.chat,
-    ].flatMap((chat) => {
+    ...snapshot.chats.flatMap((chat) => {
       const scope = conversationScope(chat, epoch);
       return scope ? [scope] : [];
     }),
@@ -79,29 +94,58 @@ function liveDetails(state: DesktopState | undefined): DetailScope[] {
   ];
 }
 
+/**
+ * The details a window watches: its shown chat's, plus those of a chat shown beside the page (the
+ * Ask drawer's), which it watches on every page while connected.
+ */
 export function requestedDetails(
   state: DesktopState | undefined,
   workerId?: string,
   active = true,
+  shown?: ShownChat,
+  lastProject?: string,
+  everyProject = false,
+  beside?: OrchestrationChat,
+): DetailScope[] {
+  const scopes = shownDetails(state, workerId, active, shown, lastProject, everyProject);
+  const extra = beside && conversationScope(beside, state?.snapshot.databaseEpoch);
+  if (!extra) return scopes;
+  const key = detailScopeKey(extra);
+  return scopes.some((scope) => detailScopeKey(scope) === key) ? scopes : [...scopes, extra];
+}
+
+function shownDetails(
+  state: DesktopState | undefined,
+  workerId: string | undefined,
+  active: boolean,
+  shown: ShownChat | undefined,
+  lastProject: string | undefined,
+  everyProject: boolean,
 ): DetailScope[] {
   const snapshot = state?.snapshot;
   if (!snapshot || !active) return [];
   const scopes: DetailScope[] = [];
-  if (snapshot.projectInstanceId && snapshot.databaseEpoch !== undefined)
-    scopes.push({
-      kind: "project",
-      projectId: snapshot.projectInstanceId,
-      databaseEpoch: snapshot.databaseEpoch,
-    });
-  const target = snapshot.runs.find((run) => run.record.id === workerId)?.relay;
+  // The shown chat's own project, not the project the backend has selected.
+  const target = shownTarget(state, shown, lastProject);
+  const projectId = target.projectId;
+  const epoch = snapshot.databaseEpoch;
+  if (projectId && epoch !== undefined)
+    scopes.push({ kind: "project", projectId, databaseEpoch: epoch });
+  // A page listing every project's details watches every loaded project while it shows.
+  if (everyProject && epoch !== undefined)
+    for (const project of loadedProjects(snapshot))
+      if (project.id !== projectId)
+        scopes.push({ kind: "project", projectId: project.id, databaseEpoch: epoch });
+  const relayTarget = snapshot.runs.find((run) => run.record.id === workerId)?.relay;
   const targetScope =
-    target &&
+    relayTarget &&
     liveDetails(state).find(
-      (scope) => scope.kind === "target" && scope.targetId === target.targetId,
+      (scope) => scope.kind === "target" && scope.targetId === relayTarget.targetId,
     );
   if (targetScope) scopes.push(targetScope);
   else {
-    const conversation = conversationScope(snapshot.chat, snapshot.databaseEpoch);
+    const chat = shownChat(state, target.key);
+    const conversation = chat && conversationScope(chat, snapshot.databaseEpoch);
     if (conversation) scopes.push(conversation);
   }
   return scopes;
@@ -139,7 +183,7 @@ export function applyDetails(
         (relay
           ? chat.kind === "relay" && chat.conversationId === scope.conversationId
           : chat.run?.id === scope.conversationId && chat.projectId === scope.projectId);
-      const owner = [state.snapshot.chat, ...state.snapshot.chats].find(matches);
+      const owner = state.snapshot.chats.find(matches);
       if ((payload.chat.rewindRevision ?? 0) < (owner?.rewindRevision ?? 0)) continue;
       const overlay = (chat: OrchestrationChat) =>
         matches(chat) &&
@@ -149,23 +193,18 @@ export function applyDetails(
           : chat;
       next = {
         ...next,
-        snapshot: {
-          ...next.snapshot,
-          chat: overlay(next.snapshot.chat),
-          chats: next.snapshot.chats.map(overlay),
-        },
+        snapshot: { ...next.snapshot, chats: next.snapshot.chats.map(overlay) },
       };
       const id = payload.chat.run?.id;
       if (!id) continue;
       const eventKey = chatEventKey(payload.chat);
       const events =
         frame.revision >= (state.chatEventRevisions?.[eventKey] ?? -1)
-          ? payload.chat.events.map((entry) => entry.event)
+          ? eventsOf(payload.chat.events)
           : (state.chatEventsByRun[eventKey] ?? []);
       next = {
         ...next,
         chatEventsByRun: { ...next.chatEventsByRun, [id]: events, [eventKey]: events },
-        chatEvents: chatEventKey(next.snapshot.chat) === eventKey ? events : next.chatEvents,
       };
     } else if (
       payload.kind === "project" &&
@@ -178,29 +217,6 @@ export function applyDetails(
       }
       next = {
         ...next,
-        ...(payload.projectId === state.snapshot.projectInstanceId &&
-        (state.snapshot.summaryOnly || frame.revision >= state.snapshot.revision)
-          ? {
-              events: { ...next.events, ...own },
-              snapshot: {
-                ...next.snapshot,
-                runs: state.snapshot.summaryOnly
-                  ? withRunDetails(next.snapshot.runs, payload.runs)
-                  : [...payload.runs, ...next.snapshot.runs.filter((run) => run.relay)],
-                liveIds: state.snapshot.summaryOnly
-                  ? next.snapshot.liveIds
-                  : [
-                      ...payload.liveIds,
-                      ...next.snapshot.runs
-                        .filter((run) => run.relay && next.snapshot.liveIds.includes(run.record.id))
-                        .map((run) => run.record.id),
-                    ],
-                files: payload.files,
-                worktrees: payload.worktrees,
-                reviews: payload.reviews ?? [],
-              },
-            }
-          : {}),
         projectViews: {
           ...next.projectViews,
           [payload.projectId]: {
@@ -212,6 +228,14 @@ export function applyDetails(
               : payload.runs,
             events: own,
             revision: frame.revision,
+            detail: {
+              directory: payload.directory,
+              files: payload.files,
+              worktrees: payload.worktrees,
+              reviews: payload.reviews ?? [],
+              liveIds: payload.liveIds,
+              ...(payload.gitReadiness ? { gitReadiness: payload.gitReadiness } : {}),
+            },
           },
         },
       };
@@ -249,10 +273,26 @@ export function useScopedDetails(
   fail: (message: string) => void,
   workerId?: string,
   active = true,
+  shown?: ShownChat,
+  lastProject?: string,
+  /** Watch every loaded project, for a page that lists all of their details. */
+  everyProject = false,
+  /** A chat shown beside the page, such as the Ask drawer's. */
+  beside?: OrchestrationChat,
 ) {
   const { connected, epoch } = useConnectionState();
   const [frames, setFrames] = useState<Record<string, DetailFrame>>({});
-  const scopes = JSON.stringify(requestedDetails(state, workerId, active && connected));
+  const scopes = JSON.stringify(
+    requestedDetails(
+      state,
+      workerId,
+      active && connected,
+      shown,
+      lastProject,
+      everyProject,
+      connected ? beside : undefined,
+    ),
+  );
   const live = JSON.stringify(liveDetails(state).map(detailScopeKey));
   // biome-ignore lint/correctness/useExhaustiveDependencies: Replacing the transport, error sink, or SSE connection epoch must dispose and re-subscribe detail streams.
   const subscriptions = useMemo(() => new Map<string, () => void>(), [api, fail, epoch]);

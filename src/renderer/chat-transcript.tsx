@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatMessage } from "./chat-message.js";
@@ -7,12 +7,21 @@ import { ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
 import { Icon } from "./icons.js";
+import { useOpenWorkflow } from "./open-page.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
+import type { Block } from "./transcript.js";
 
 type PromptItem = Extract<TimelineItem, { kind: "prompt" }>;
+
+/** Names an inline notice for assistive technology. */
+function noteLabel(block: Block): string {
+  if (block.type === "notice") return "Agent notice";
+  if (block.type === "compaction") return "Context compaction";
+  return block.kind === "handoff" ? "Switched provider" : "Session";
+}
 /** Rows that are the conversation itself, as opposed to its current state. */
 const conversation = new Set<TimelineItem["kind"]>([
   "prompt",
@@ -85,6 +94,10 @@ export function ChatTranscript({
   plain = false,
 }: ChatTranscriptProps) {
   const scroll = useStickToBottom(active, scrollKey);
+  // Callers pass a new function on every render; one stable function lets unchanged rows be skipped.
+  const copied = useRef(onCopied);
+  copied.current = onCopied;
+  const notifyCopied = useCallback(() => copied.current?.(), []);
   const list = useRef<HTMLDivElement | null>(null);
   // Hidden conversations stay mounted for their drafts; their rows wait for a first visit.
   const [visited, setVisited] = useState(active);
@@ -185,7 +198,7 @@ export function ChatTranscript({
               prompt={item.pending ? undefined : promptContent?.(item.block.text)}
               openLink={openLink}
               visible={active}
-              onCopied={onCopied}
+              onCopied={notifyCopied}
               copyable={!item.pending && !plain}
               actions={item.pending ? undefined : promptActions?.(item)}
             />
@@ -201,7 +214,7 @@ export function ChatTranscript({
             tabIndex={matched(item.index) ? -1 : undefined}
             openLink={openLink}
             visible={active}
-            onCopied={onCopied}
+            onCopied={notifyCopied}
             copyable={!plain}
           />
         );
@@ -226,13 +239,20 @@ export function ChatTranscript({
             className={matched(item.index) ? "search-match" : ""}
             tabIndex={matched(item.index) ? -1 : undefined}
           />
+        ) : item.block.kind === "workflow" ? (
+          <WorkflowNotice
+            name={item.block.text}
+            target={item.block.workflow}
+            eventIndex={item.index}
+            className={matched(item.index) ? "search-match" : ""}
+            tabIndex={matched(item.index) ? -1 : undefined}
+          />
         ) : (
           <ChatNotice
-            tone="info"
-            label={item.block.kind === "handoff" ? "Provider handoff" : "Session"}
+            tone={item.block.tone ?? "info"}
+            label={noteLabel(item.block)}
             text={item.block.text}
             detail={item.block.detail}
-            detailLabel="Handoff summary"
             eventIndex={item.index}
             className={matched(item.index) ? "search-match" : ""}
             tabIndex={matched(item.index) ? -1 : undefined}
@@ -329,5 +349,43 @@ export function ChatTranscript({
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * The Workflow or draft a chat's Workflow tool acted on, with a way to open a workflow on the
+ * Workflow tab of the spec it builds (REQ-7.2). Failed calls write no note, so nothing shows for
+ * them.
+ */
+export function WorkflowNotice({
+  name,
+  target,
+  eventIndex,
+  className,
+  tabIndex,
+}: {
+  name: string;
+  target: { workflowId?: string; draftId?: string } | undefined;
+  eventIndex?: number;
+  className?: string;
+  tabIndex?: number | undefined;
+}) {
+  const openWorkflow = useOpenWorkflow();
+  const workflowId = target?.workflowId;
+  return (
+    <ChatNotice
+      tone="info"
+      label={target?.draftId ? "Workflow draft" : "Workflow"}
+      text={`${target?.draftId ? "Workflow draft" : "Workflow"}: ${name}`}
+      eventIndex={eventIndex}
+      className={className ?? ""}
+      tabIndex={tabIndex}
+    >
+      {openWorkflow && workflowId && (
+        <Button type="button" onClick={() => openWorkflow({ workflowId })}>
+          Open workflow
+        </Button>
+      )}
+    </ChatNotice>
   );
 }

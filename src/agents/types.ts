@@ -1,8 +1,10 @@
 export { TOOL_KINDS } from "../contracts/index.js";
 
 import type {
+  CompactionStatus,
   LogInput,
   ModeChange,
+  NoticeSeverity,
   SessionState,
   StopReason,
   ToolKind,
@@ -38,6 +40,22 @@ export type AgentUpdate =
        * sent it. For the run that owns the session only: it is removed before the update is saved.
        */
       codeMode?: { key?: string } | undefined;
+    }
+  /**
+   * An ACP session notice. Its plain text is untrusted agent output: it is never part of the
+   * agent's reply, and is shown only as text.
+   */
+  | { type: "notice"; severity: NoticeSeverity; title: string; description?: string }
+  /**
+   * The current state of one ACP context compaction, sent again whenever it changes. The summary
+   * and error are untrusted agent output, shown only as text.
+   */
+  | {
+      type: "compaction";
+      compactionId: string;
+      status: CompactionStatus;
+      summary?: string;
+      error?: string;
     }
   | { type: "sessionState"; state: SessionState }
   | RawAcpUpdate;

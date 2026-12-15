@@ -16,7 +16,6 @@ import {
   githubCanRead,
   githubHasToken,
   githubNeedsMemory,
-  githubReadOnly,
   githubRepositoryKey,
   githubRepositoryLabel,
   githubTokenExpiring,
@@ -38,15 +37,15 @@ const twoRepositories = (): GithubRepositories => ({
   databaseEpoch: 3,
   repositories: [
     {
+      repository: { owner: "acme", name: "Widgets" },
+      projects: [{ projectId: WIDGETS, label: "widgets" }],
+    },
+    {
       repository: { owner: "acme", name: "api" },
       projects: [
         { projectId: API, label: "api" },
         { projectId: HOTFIX, label: "api-hotfix" },
       ],
-    },
-    {
-      repository: { owner: "acme", name: "Widgets" },
-      projects: [{ projectId: WIDGETS, label: "widgets" }],
     },
   ],
   otherProjects: 1,
@@ -85,16 +84,11 @@ function backend(
     /** Answers for the next writes, before success; an Error is thrown, a function gates. */
     writes: [] as (GithubWriteResult | Error | (() => Promise<GithubWriteResult>))[],
   };
-  const stored = () =>
-    world.status === "connected" || world.status === "temporary" || world.status === "environment";
+  const stored = () => world.status === "connected" || world.status === "temporary";
   const api = {
     github: async (action: GithubConnectionAction) => {
       calls.push(action);
       if (fail.connection) throw new Error(fail.connection);
-      if (action.action === "connect") {
-        world.status = action.temporary ? "temporary" : "connected";
-        world.problem = null;
-      }
       if (action.action === "disconnect")
         world.status = options.status === "unavailable" ? "unavailable" : "missing";
       if (action.action === "sign-in")
@@ -170,14 +164,14 @@ const gate = <Value>(value: Value) => {
   return { reply: () => held, release: () => release() };
 };
 
-it("knows which states hold a token, which can read, and which need memory consent", () => {
+it("knows which states hold a sign-in, which can read, and which need memory consent", () => {
   expect(githubHasToken("loading")).toBe(false);
   expect(githubHasToken("failed")).toBe(false);
   expect(githubHasToken(state("missing"))).toBe(false);
-  for (const status of ["connected", "temporary", "environment"] as const) {
+  for (const status of ["connected", "temporary"] as const) {
     expect(githubHasToken(state(status))).toBe(true);
     expect(githubCanRead(state(status))).toBe(true);
-    // A rejected token is still stored, so it can be replaced or removed, but nothing is read.
+    // A rejected sign-in is still stored, so it can be removed or signed in again, but nothing is read.
     expect(githubHasToken(state(status, null, "unauthorized"))).toBe(true);
     expect(githubCanRead(state(status, null, "unauthorized"))).toBe(false);
   }
@@ -185,17 +179,13 @@ it("knows which states hold a token, which can read, and which need memory conse
   expect(githubCanRead("loading")).toBe(false);
   expect(githubNeedsMemory(state("connected"))).toBe(false);
   expect(githubNeedsMemory(state("missing"))).toBe(false);
-  expect(githubNeedsMemory(state("environment"))).toBe(false);
   expect(githubNeedsMemory("loading")).toBe(false);
   for (const status of ["locked", "unavailable", "temporary"] as const)
     expect(githubNeedsMemory(state(status))).toBe(true);
-  expect(githubReadOnly(state("environment"))).toBe(true);
-  for (const other of ["loading", "failed", state("connected"), state("missing")] as const)
-    expect(githubReadOnly(other)).toBe(false);
 });
 
 it("names a repository's projects only when that adds something", () => {
-  const [api, widgets] = twoRepositories().repositories;
+  const [widgets, api] = twoRepositories().repositories;
   if (!api || !widgets) throw new Error("Missing fixture");
   expect(githubRepositoryKey(widgets.repository)).toBe("acme/widgets");
   // One project named after its repository, whatever the case: the name alone.
@@ -213,28 +203,19 @@ it("names a repository's projects only when that adds something", () => {
   expect(githubRepositoryLabel({ ...api, projects: [] })).toBe("acme/api");
 });
 
-it("resolves the page's pick, then the sidebar's project, then the first repository", () => {
+it("resolves the page's pick, else the first repository, never a project shown elsewhere", () => {
   const list = twoRepositories();
-  const name = (choice: { chosen: string | null; selectedProjectId: string | null }) =>
-    resolveGithubRepository(list, choice)?.repository.name ?? null;
-  expect(name({ chosen: "acme/widgets", selectedProjectId: API })).toBe("Widgets");
-  expect(name({ chosen: null, selectedProjectId: WIDGETS })).toBe("Widgets");
-  expect(name({ chosen: null, selectedProjectId: HOTFIX })).toBe("api");
-  // A pick that is no longer open falls back; so does a sidebar project without a repository.
-  expect(name({ chosen: "acme/gone", selectedProjectId: WIDGETS })).toBe("Widgets");
-  expect(name({ chosen: null, selectedProjectId: "other" })).toBe("api");
-  expect(name({ chosen: null, selectedProjectId: null })).toBe("api");
-  expect(
-    resolveGithubRepository(
-      { ...list, repositories: [] },
-      { chosen: null, selectedProjectId: API },
-    ),
-  ).toBeNull();
+  const name = (chosen: string | null) => resolveGithubRepository(list, chosen)?.repository.name;
+  expect(name("acme/api")).toBe("api");
+  expect(name(null)).toBe("Widgets");
+  // A pick that is no longer open falls back to the first repository.
+  expect(name("acme/gone")).toBe("Widgets");
+  expect(resolveGithubRepository({ ...list, repositories: [] }, null)).toBeNull();
 });
 
 it("loads the status without listing or reading anything while no token is stored", async () => {
   const { model, calls, last } = backend({ status: "missing" });
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(calls).toEqual([{ action: "status" }]);
   expect(last()).toMatchObject({
     connection: { status: "missing" },
@@ -246,7 +227,7 @@ it("loads the status without listing or reading anything while no token is store
 
 it("reads the sidebar project's repository by opaque identity", async () => {
   const { model, calls, last } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(calls).toEqual([{ action: "status" }, "repositories", { overview: WIDGETS, epoch: 3 }]);
   expect(last()).toMatchObject({
     selected: "acme/widgets",
@@ -258,46 +239,37 @@ it("reads the sidebar project's repository by opaque identity", async () => {
   expect(JSON.stringify(calls)).not.toMatch(/acme|widgets|\//i);
 });
 
-it("reads a shared repository through the sidebar's project when it is one of them", async () => {
-  const hotfix = backend();
-  await hotfix.model.load({ selectedProjectId: HOTFIX });
-  expect(hotfix.reads()).toEqual([{ overview: HOTFIX, epoch: 3 }]);
-  expect(hotfix.last().selected).toBe("acme/api");
-
-  // Otherwise through the first project that shares it.
-  const other = backend();
-  await other.model.load({ selectedProjectId: WIDGETS });
-  await other.model.select("acme/api");
-  expect(other.reads().at(-1)).toEqual({ overview: API, epoch: 3 });
+it("reads a shared repository through the first project that shares it", async () => {
+  const { model, reads, last } = backend();
+  await model.load();
+  expect(reads()).toEqual([{ overview: WIDGETS, epoch: 3 }]);
+  expect(last().selected).toBe("acme/widgets");
+  await model.select("acme/api");
+  expect(reads().at(-1)).toEqual({ overview: API, epoch: 3 });
 });
 
-it("keeps a pick while the sidebar stays put, and follows the sidebar when it moves", async () => {
+it("keeps a pick while one of its projects stays open, else shows the first repository", async () => {
   const { model, reads, last, world } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   await model.select("acme/api");
   expect(last()).toMatchObject({ selected: "acme/api", overview: { repository: { name: "api" } } });
 
   // Leaving and returning to the page, or a project opening, keeps the pick.
   model.dispose();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(last().selected).toBe("acme/api");
   expect(reads().at(-1)).toEqual({ overview: API, epoch: 3 });
-
-  // The most recent signal wins: selecting another project in the sidebar moves the page.
-  await model.load({ selectedProjectId: HOTFIX });
+  await model.load();
   expect(last().selected).toBe("acme/api");
-  await model.load({ selectedProjectId: WIDGETS });
-  expect(last().selected).toBe("acme/widgets");
-  expect(reads().at(-1)).toEqual({ overview: WIDGETS, epoch: 3 });
 
-  // A pick whose projects have all closed falls back to the sidebar's repository.
-  await model.select("acme/api");
+  // A pick whose projects have all closed falls back to the first repository.
   world.repositories = {
     ...twoRepositories(),
-    repositories: twoRepositories().repositories.slice(1),
+    repositories: twoRepositories().repositories.slice(0, 1),
   };
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(last()).toMatchObject({ selected: "acme/widgets", overview: { state: "ready" } });
+  expect(reads().at(-1)).toEqual({ overview: WIDGETS, epoch: 3 });
   // An unknown key, or the one already on show, reads nothing.
   const before = reads().length;
   await model.select("acme/api");
@@ -309,7 +281,7 @@ it("drops a reply that a newer pick or a hidden page has superseded", async () =
   const { model, world, views, last } = backend();
   const slow = gate(ready("acme", "Widgets", { checkedAt: 1 }));
   world.overviews.push(slow.reply);
-  const loading = model.load({ selectedProjectId: WIDGETS });
+  const loading = model.load();
   await settle();
   expect(last()).toMatchObject({ selected: "acme/widgets", refreshing: true });
   await model.select("acme/api");
@@ -329,14 +301,14 @@ it("drops a reply that a newer pick or a hidden page has superseded", async () =
   await refreshing;
   expect(views).toHaveLength(published);
   // Returning to the page reads again and is not left looking busy.
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(last()).toMatchObject({ refreshing: false, overview: { checkedAt: 5 } });
 });
 
 it("reads nothing with a rejected token, and rechecks the connection on Refresh", async () => {
   const { model, calls, world, last } = backend();
   world.problem = "unauthorized";
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(calls).toEqual([{ action: "status" }]);
   expect(last()).toMatchObject({ connection: { problem: "unauthorized" }, overview: null });
   await model.refresh();
@@ -358,7 +330,7 @@ it("rechecks the connection when a read reports the token gone or rejected", asy
     { ...ready("acme", "Widgets"), state: "failed", problem: "unauthorized" },
   ] satisfies GithubOverview[]) {
     const { model, calls, world, last } = backend();
-    await model.load({ selectedProjectId: WIDGETS });
+    await model.load();
     world.overviews.push(reply);
     world.problem = "unauthorized";
     await model.refresh();
@@ -371,7 +343,7 @@ it("rechecks the connection when a read reports the token gone or rejected", asy
   }
   // Any other failure stays a repository problem.
   const { model, calls, world, last } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   world.overviews.push({ ...ready("acme", "Widgets"), state: "failed", problem: "rate-limited" });
   await model.refresh();
   expect(calls.at(-1)).toEqual({ overview: WIDGETS, epoch: 3 });
@@ -380,7 +352,7 @@ it("rechecks the connection when a read reports the token gone or rejected", asy
 
 it("lists again once when the project it read has gone stale, then reports the failure", async () => {
   const { model, calls, fail, world, last } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   // The project was closed and reopened: its identity changed since the listing.
   const reopened = "44444444-4444-4444-8444-444444444444";
   fail.overview.push("This project or database instance is no longer open");
@@ -426,7 +398,7 @@ it("reads nothing when projects are open but none has a GitHub repository", asyn
   const { model, calls, last } = backend({
     repositories: { databaseEpoch: 3, repositories: [], otherProjects: 2 },
   });
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(calls).toEqual([{ action: "status" }, "repositories"]);
   expect(last()).toMatchObject({ selected: null, overview: null, refreshing: false, error: "" });
 });
@@ -434,12 +406,12 @@ it("reads nothing when projects are open but none has a GitHub repository", asyn
 it("reads the selected project when nothing is listed, or the backend cannot list", async () => {
   const none = backend({ repositories: { databaseEpoch: 3, repositories: [], otherProjects: 0 } });
   none.world.overviews.push({ ...ready("acme", "x"), state: "no-project", repository: null });
-  await none.model.load({ selectedProjectId: null });
+  await none.model.load();
   expect(none.calls).toEqual([{ action: "status" }, "repositories", "overview"]);
   expect(none.last()).toMatchObject({ overview: { state: "no-project" }, selected: null });
 
   const older = backend({ listing: false });
-  await older.model.load({ selectedProjectId: WIDGETS });
+  await older.model.load();
   expect(older.calls).toEqual([{ action: "status" }, "overview"]);
   expect(older.last()).toMatchObject({ repositories: null, overview: { state: "ready" } });
 });
@@ -447,7 +419,7 @@ it("reads the selected project when nothing is listed, or the backend cannot lis
 it("shows why the open projects could not be listed, and lists again on Refresh", async () => {
   const { model, calls, fail, last } = backend();
   fail.list = "listing failed.";
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(calls).toEqual([{ action: "status" }, "repositories"]);
   expect(last()).toMatchObject({
     listError: "Listing failed.",
@@ -464,16 +436,10 @@ it("shows why the open projects could not be listed, and lists again on Refresh"
   });
 });
 
-it("connects with a trimmed token, reads the repository, then disconnects and clears it", async () => {
-  const { model, calls, last } = backend({ status: "missing" });
-  await model.load({ selectedProjectId: WIDGETS });
-  expect(await model.connect("   ")).toBe(false);
-  expect(await model.connect("  token-text ")).toBe(true);
-  expect(calls.slice(1)).toEqual([
-    { action: "connect", token: "token-text" },
-    "repositories",
-    { overview: WIDGETS, epoch: 3 },
-  ]);
+it("reads the repository when signed in, then disconnects and clears it", async () => {
+  const { model, calls, last } = backend();
+  await model.load();
+  expect(calls).toEqual([{ action: "status" }, "repositories", { overview: WIDGETS, epoch: 3 }]);
   expect(last()).toMatchObject({
     connection: { status: "connected", account: { login: "octo" } },
     selected: "acme/widgets",
@@ -492,61 +458,50 @@ it("connects with a trimmed token, reads the repository, then disconnects and cl
   });
 });
 
-it("sends memory consent only when the backend reported no usable keychain", async () => {
-  const { model, calls, last } = backend({ status: "unavailable" });
-  await model.load();
-  expect(await model.connect("token-text")).toBe(true);
-  expect(calls[1]).toEqual({ action: "connect", token: "token-text", temporary: true });
-  expect(last().connection).toMatchObject({ status: "temporary" });
+it("sends memory consent with a sign-in only when the backend reported no usable keychain", async () => {
+  const kept = backend({ status: "unavailable" });
+  await kept.model.load();
+  expect(await kept.model.signIn()).toBe(true);
+  expect(kept.calls[1]).toEqual({ action: "sign-in", temporary: true });
+  const stored = backend({ status: "missing" });
+  await stored.model.load();
+  expect(await stored.model.signIn()).toBe(true);
+  expect(stored.calls[1]).toEqual({ action: "sign-in" });
 });
 
 it("keeps the connection and reports the backend's message when a change fails", async () => {
   const { model, fail, last } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
-  fail.connection = "GitHub rejected the token.";
-  expect(await model.connect("replacement")).toBe(false);
+  await model.load();
+  fail.connection = "GitHub no longer accepts this sign-in.";
+  expect(await model.signIn()).toBe(false);
   expect(last()).toMatchObject({
     connection: { status: "connected" },
     overview: { state: "ready" },
-    changeError: "GitHub rejected the token.",
+    changeError: "GitHub no longer accepts this sign-in.",
     pending: false,
   });
   // The next change clears the message; the page is still live.
   fail.connection = "";
-  expect(await model.connect("replacement")).toBe(true);
+  expect(await model.signIn()).toBe(true);
   expect(last()).toMatchObject({ changeError: "", overview: { state: "ready" } });
-});
-
-it("reads the repository with an environment token but never sends a change the backend refuses", async () => {
-  const { model, calls, last } = backend({ status: "environment" });
-  await model.load({ selectedProjectId: WIDGETS });
-  const loaded = [{ action: "status" }, "repositories", { overview: WIDGETS, epoch: 3 }];
-  expect(calls).toEqual(loaded);
-  expect(await model.connect("typed-anyway")).toBe(false);
-  expect(await model.disconnect()).toBe(false);
-  expect(calls).toEqual(loaded);
-  expect(last()).toMatchObject({ connection: { status: "environment" }, pending: false });
-  // Still live: a refresh reads the repository again.
-  await model.refresh();
-  expect(calls.at(-1)).toEqual({ overview: WIDGETS, epoch: 3 });
 });
 
 it("never sends a change before the status is known, or two at once", async () => {
   const { model, calls } = backend({ status: "missing" });
-  expect(await model.connect("early")).toBe(false);
+  expect(await model.signIn()).toBe(false);
   expect(calls).toEqual([]);
   await model.load();
-  const [first, second] = await Promise.all([model.connect("one"), model.connect("two")]);
+  const [first, second] = await Promise.all([model.signIn(), model.signIn()]);
   expect([first, second]).toEqual([true, false]);
   expect(
     calls.filter((call) => typeof call === "object" && call !== null && "action" in call),
-  ).toEqual([{ action: "status" }, { action: "connect", token: "one" }]);
+  ).toEqual([{ action: "status" }, { action: "sign-in" }]);
 });
 
 it("reports a failed status request and an API without GitHub as failed, and retries on Refresh", async () => {
   const { model, fail, calls, last } = backend();
   fail.connection = "offline";
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(last().connection).toBe("failed");
   fail.connection = "";
   await model.refresh();
@@ -564,19 +519,19 @@ it("reports a failed status request and an API without GitHub as failed, and ret
 
 it("stops publishing after dispose and publishes again after the next load", async () => {
   const { model, views } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   const count = views.length;
   model.dispose();
   await model.refresh();
   expect(views).toHaveLength(count);
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(views.length).toBeGreaterThan(count);
   expect(views.at(-1)).toMatchObject({ overview: { state: "ready" }, refreshing: false });
 });
 
 it("polls the open project quietly: no progress, new data replaces old", async () => {
   const { model, calls, views, last, world } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   const before = views.length;
   calls.length = 0;
   world.overviews.push(ready("acme", "Widgets", { checkedAt: 9, issues: [] }));
@@ -589,7 +544,7 @@ it("polls the open project quietly: no progress, new data replaces old", async (
 
 it("polls through the sidebar project when the backend cannot list", async () => {
   const { model, calls, last, world } = backend({ listing: false });
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   calls.length = 0;
   world.overviews.push(ready("acme", "selected", { checkedAt: 7 }));
   await model.poll();
@@ -603,7 +558,7 @@ it("does not poll before a load, while busy, without a readable connection, or w
   expect(idle.calls).toEqual([]);
 
   const missing = backend({ status: "missing" });
-  await missing.model.load({ selectedProjectId: WIDGETS });
+  await missing.model.load();
   missing.calls.length = 0;
   await missing.model.poll();
   expect(missing.calls).toEqual([]);
@@ -611,7 +566,7 @@ it("does not poll before a load, while busy, without a readable connection, or w
   const busy = backend();
   const slow = gate(ready("acme", "Widgets"));
   busy.world.overviews.push(slow.reply);
-  const loading = busy.model.load({ selectedProjectId: WIDGETS });
+  const loading = busy.model.load();
   await settle();
   busy.calls.length = 0;
   await busy.model.poll();
@@ -627,7 +582,7 @@ it("does not poll before a load, while busy, without a readable connection, or w
 
 it("keeps what is on screen when a poll fails, and tries again on the next one", async () => {
   const { model, last, fail, world } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   fail.overview.push("GitHub is unreachable");
   await model.poll();
   expect(last()).toMatchObject({ error: "", overview: { state: "ready" } });
@@ -644,7 +599,7 @@ it("clears an earlier repository error once a poll reads successfully", async ()
   const { model, last, fail } = backend();
   // The first failure triggers one fresh listing, which fails too.
   fail.overview.push("down.", "down.");
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   expect(last().error).toBe("down.");
   await model.poll();
   expect(last()).toMatchObject({ error: "", overview: { state: "ready" } });
@@ -652,7 +607,7 @@ it("clears an earlier repository error once a poll reads successfully", async ()
 
 it("reads the page from the top when a project opens, closes or changes its remote", async () => {
   const { model, views, last, world } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   // The database was replaced: the listing carries a new epoch.
   world.repositories = { ...twoRepositories(), databaseEpoch: 4 };
   const before = views.length;
@@ -672,7 +627,7 @@ it("reads the page from the top when a project opens, closes or changes its remo
 
 it("drops a poll that a newer action has superseded", async () => {
   const { model, last, world } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   const slow = gate(ready("acme", "Widgets", { checkedAt: 1 }));
   world.overviews.push(slow.reply);
   const polling = model.poll();
@@ -715,28 +670,35 @@ it("says what each change did, might have done, or why GitHub refused it", () =>
     kind: "error",
     text: "Could not merge pull request #42: GitHub refused this change in the item's current state",
   });
+  expect(
+    githubWriteNotice(merge, { done: false, problem: "app-not-installed", uncertain: false }),
+  ).toEqual({
+    kind: "error",
+    text: "Could not merge pull request #42: The Code60 GitHub App is not installed on this repository",
+    install: true,
+  });
 });
 
 it("writes through the shown repository's project, then reads the list again", async () => {
   const { model, calls, last } = backend();
-  await model.load({ selectedProjectId: HOTFIX });
+  await model.load();
   calls.length = 0;
   const notice = await model.write(merge);
   expect(notice).toEqual({ kind: "success", text: "Merged pull request #42" });
-  // The sidebar's project names the repository; the list and the repository are read again.
+  // The shown repository's project names it; the list and the repository are read again.
   expect(calls).toEqual([
-    { write: merge, project: HOTFIX, epoch: 3 },
+    { write: merge, project: WIDGETS, epoch: 3 },
     "repositories",
-    { overview: HOTFIX, epoch: 3 },
+    { overview: WIDGETS, epoch: 3 },
   ]);
-  expect(last()).toMatchObject({ writing: false, writeNotice: notice, selected: "acme/api" });
+  expect(last()).toMatchObject({ writing: false, writeNotice: notice, selected: "acme/widgets" });
   model.dismissNotice();
   expect(last().writeNotice).toBeNull();
 });
 
 it("reads again after an unknown outcome, but not after a refusal or a failed request", async () => {
   const { model, calls, world, last } = backend();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   calls.length = 0;
   world.writes.push({ done: false, problem: "network", uncertain: true });
   expect((await model.write(merge))?.kind).toBe("warning");
@@ -757,7 +719,7 @@ it("reads again after an unknown outcome, but not after a refusal or a failed re
 it("sends one change at a time, and none without a readable connection or an open project", async () => {
   const { model, calls, world, last } = backend();
   expect(await model.write(merge)).toBeNull();
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   calls.length = 0;
   const held = gate<GithubWriteResult>({ done: true, problem: null, uncertain: false });
   world.writes.push(held.reply);
@@ -775,9 +737,7 @@ it("sends one change at a time, and none without a readable connection or an ope
   world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0 };
   await model.refresh();
   calls.length = 0;
-  expect((await model.write(merge))?.text).toBe(
-    "Open this repository's project in Code60 before changing it on GitHub",
-  );
+  expect((await model.write(merge))?.text).toBe("Open the project in Code60 first");
   expect(calls).toEqual([]);
 });
 
@@ -800,7 +760,7 @@ it("starts a sign-in, watches it only while it waits, then reads the repository 
   // Nothing to watch before a load or while no sign-in waits.
   await model.watchSignIn();
   expect(calls).toEqual([]);
-  await model.load({ selectedProjectId: WIDGETS });
+  await model.load();
   await model.watchSignIn();
   expect(calls).toEqual([{ action: "status" }]);
 

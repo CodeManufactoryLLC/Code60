@@ -161,7 +161,7 @@ export function PlanPanel({
         </div>
         {plan.project !== project && (
           <p className="plan-notice" role="status">
-            Open the plan’s project to continue.
+            Project closed
           </p>
         )}
         {plan.error && (
@@ -211,7 +211,7 @@ export function PlanPanel({
                 <p className="plan-task-note">
                   Target: <code>{task.target.cwd}</code> (
                   {task.target.workspaceMode === "direct"
-                    ? "direct edits; Undo also rewinds manual edits since the checkpoint"
+                    ? "direct edits; Undo also rewinds manual edits"
                     : "isolated worktree"}
                   )
                 </p>

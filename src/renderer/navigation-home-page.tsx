@@ -22,7 +22,6 @@ export function NavigationHomePage<
   intro,
   actions,
   titleActions,
-  empty = "No items",
   error,
   hidden = false,
   pending = false,
@@ -36,7 +35,6 @@ export function NavigationHomePage<
   intro?: ReactNode;
   actions?: ReactNode;
   titleActions?: readonly PageAction[] | undefined;
-  empty?: string;
   error?: string | undefined;
   hidden?: boolean;
   pending?: boolean;
@@ -56,7 +54,6 @@ export function NavigationHomePage<
         intro={intro}
         pending={pending}
       >
-        {!cards.length && <p className="empty">{empty}</p>}
         {error && <ErrorNotice message={error} />}
       </NavigationCards>
     </main>

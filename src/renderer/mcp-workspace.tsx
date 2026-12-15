@@ -38,38 +38,13 @@ const textOf = (value: McpTextRead) =>
       : MCP_EMPTY_TEXT
     : decodeMcpText(value.contentBase64);
 export const mcpWorkspaceFailure = (cause: unknown) => {
-  const explain = (code: string, detail: string) =>
-    `MCP_CONFIG_${code}: ${detail} Other application features and available tools remain usable.`;
   const text = cause instanceof Error ? cause.message : "";
-  if (text.includes("conflict"))
-    return explain(
-      "CONFLICT",
-      "Configuration, project or backup changed. Reset before trying again.",
-    );
-  if (text.includes("recovery-required"))
-    return explain(
-      "RECOVERY_REQUIRED",
-      "Configuration recovery is required; preserve the transaction evidence.",
-    );
-  if (text.includes("invalid"))
-    return explain(
-      "INVALID",
-      "Configuration or backup is invalid. Review the format and choose a valid, unpinned backup.",
-    );
-  if (text.includes("storage-limit"))
-    return explain(
-      "STORAGE_LIMIT",
-      "Storage limit reached. Preserve pending evidence and review backups.",
-    );
-  if (text.includes("unsafe"))
-    return explain(
-      "UNSAFE",
-      "MCP configuration storage identity or permissions are unsafe. Review storage ownership and permissions, then explicitly reload before saving.",
-    );
-  return explain(
-    "UNAVAILABLE",
-    "MCP configuration storage is unavailable. Review storage availability, locks and free space, then explicitly reload before saving.",
-  );
+  if (text.includes("conflict")) return "Configuration, project or backup changed. Reset to retry.";
+  if (text.includes("recovery-required")) return "Configuration recovery is required.";
+  if (text.includes("invalid")) return "Configuration or backup is invalid.";
+  if (text.includes("storage-limit")) return "Storage limit reached.";
+  if (text.includes("unsafe")) return "MCP configuration storage is unsafe.";
+  return "MCP configuration storage is unavailable.";
 };
 const failure = mcpWorkspaceFailure;
 export function McpWorkspace({
@@ -150,9 +125,7 @@ export function McpWorkspace({
         );
         if (!selected) {
           setOwnerLost(true);
-          setError(
-            "This configuration owner is unavailable. Reopen the project and explicitly reload or select its new configuration.",
-          );
+          setError("Reopen the project to continue.");
           return;
         }
         const value = await api.mcpReadText(selected.address);
@@ -543,13 +516,12 @@ export function McpWorkspace({
                 kind="warning"
                 hideCloseButton
                 title="Pending recovery blocks writes."
-                subtitle="Preserve private evidence and follow the MCP configuration recovery runbook."
               />
             )}
             {!jsonEditable && (
               <ErrorNotice
                 title="The original file is not valid UTF-8."
-                message="Use a valid backup or a confirmed reset. The original bytes remain protected."
+                message="Use a valid backup or reset."
               />
             )}
             {jsonValidation && !jsonValidation.valid && (
@@ -635,10 +607,6 @@ export function McpWorkspace({
             setBackup(undefined);
           }}
         >
-          <p>
-            Only valid, unpinned backups can be restored. Malformed and pinned preimages remain
-            private recovery evidence.
-          </p>
           {backups.length ? (
             <Select
               labelText="Backup"
@@ -690,11 +658,7 @@ export function McpWorkspace({
           )}
           {backup && (
             <>
-              <p>
-                {backup.missing
-                  ? "The configuration file was absent. Restore removes this dedicated file and may reveal inherited user definitions."
-                  : "Preview of the configuration that will be restored."}
-              </p>
+              {backup.missing && <p>The file was absent. Restore removes it.</p>}
               <pre className="mcp-backup-preview">
                 {backup.contentBase64 === null
                   ? MCP_EMPTY_TEXT
@@ -739,11 +703,7 @@ export function McpWorkspace({
           onClose={() => setReset(undefined)}
         >
           <p>Configurations: {reset.configurationLabels.join(", ")}.</p>
-          <p>
-            {reset.request.includeUser
-              ? "Clear User and this project. Clearing User also affects other projects using User definitions."
-              : "Clear definitions in the selected configuration."}
-          </p>
+          {reset.request.includeUser && <p>This also clears User, which other projects use.</p>}
           <p>
             Definitions removed:{" "}
             {reset.removedLabels.join(", ") ||
@@ -752,19 +712,9 @@ export function McpWorkspace({
           </p>
           <p>
             Inherited definitions after reset: {reset.inheritedLabels.join(", ") || "None known"}.
-            Enabled: {reset.remainingEnabled ?? "Unknown (invalid user configuration)"}.
+            Enabled: {reset.remainingEnabled ?? "Unknown"}.
           </p>
-          <p>
-            Open projects potentially affected: {reset.affectedProjects.join(", ") || "None"}.
-            Closed projects are not inspected.
-          </p>
-          {reset.malformed && (
-            <p>Malformed originals will be preserved as private recovery evidence.</p>
-          )}
-          <p>
-            Credentials, unrelated settings, built-in capabilities and running agents/connections
-            are unchanged.
-          </p>
+          <p>Open projects affected: {reset.affectedProjects.join(", ") || "None"}.</p>
           {reset.blocked && <ErrorNotice message="Pending recovery blocks reset." />}
           {error && <ErrorNotice message={error} />}
         </Modal>

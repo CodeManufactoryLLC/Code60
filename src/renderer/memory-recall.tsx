@@ -19,8 +19,7 @@ export interface RecallSource {
 
 export function RecallMemory({ value, at }: { value: RecallRecord | undefined; at: string }) {
   if (!value) return <p role="status">Loading memory…</p>;
-  if ("unavailable" in value)
-    return <p>Memory unavailable. It may have been forgotten, removed, or could not be read.</p>;
+  if ("unavailable" in value) return <p>Memory unavailable.</p>;
   const { record, incomplete } = value.detail;
   const recalled = Date.parse(at);
   const updated = Date.parse(record.updatedAt);
@@ -181,9 +180,7 @@ export function MemoryRecall({ api, source }: { api: ApplicationClient; source: 
           }}
         />
       )}
-      {!source.loading && !source.error && !turns.length && (
-        <p>No recorded recalls in the available history.</p>
-      )}
+      {!source.loading && !source.error && !turns.length && <p>None.</p>}
       {turns.length > 0 && (
         <Accordion className="memory-recall-turns">
           {turns.map((turn) => (

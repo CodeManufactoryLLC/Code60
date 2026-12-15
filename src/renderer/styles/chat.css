@@ -24,16 +24,6 @@
   text-decoration: underline;
 }
 
-.chat-attachments {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-
-.chat-attachments li,
 .revision-actions {
   display: flex;
   flex-wrap: wrap;
@@ -43,13 +33,6 @@
 
 .chat-attachment-notice {
   margin: 0 0 8px;
-  overflow-wrap: anywhere;
-}
-
-.chat-attachments li {
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--control-border);
   overflow-wrap: anywhere;
 }
 
@@ -102,8 +85,7 @@
   overflow-wrap: anywhere;
 }
 
-.command-picker p,
-.command-plain-text {
+.command-picker p {
   margin: 4px 12px;
 }
 
@@ -410,16 +392,6 @@
   margin: 0;
 }
 
-@keyframes message-copy-depress {
-  0%,
-  100% {
-    transform: none;
-  }
-  35% {
-    transform: translateY(1px) scale(0.9);
-  }
-}
-
 /* Workers use the normal conversation workspace, never a floating surface. */
 .worker-chat-heading {
   justify-content: flex-start;
@@ -684,15 +656,6 @@
   place-items: center;
   width: 16px;
   height: 16px;
-  transition: transform 60ms ease-out;
-}
-
-.message-copy-glyph[data-clicked] {
-  animation: message-copy-depress 150ms ease;
-}
-
-.message-copy button:active .message-copy-glyph {
-  transform: translateY(1px) scale(0.9);
 }
 
 .message-copy button {

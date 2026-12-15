@@ -265,7 +265,7 @@ export function SystemManagerPage({
       >
         <TabList aria-label="Services views">
           <Tab>Services</Tab>
-          <Tab>{terminals.length > 0 ? `Terminals (${terminals.length})` : "Terminals"}</Tab>
+          <Tab>Terminals</Tab>
         </TabList>
         <TabPanels>
           <TabPanel>
@@ -428,10 +428,7 @@ export function SystemManagerPage({
             </>
           }
         >
-          <p>
-            Stop the active terminal session ({pendingCloseTerminal.shell}, PID{" "}
-            {pendingCloseTerminal.pid})?
-          </p>
+          <p>Stop the active terminal session ({pendingCloseTerminal.shell})?</p>
         </Modal>
       )}
     </section>
