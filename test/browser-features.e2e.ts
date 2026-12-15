@@ -1342,10 +1342,10 @@ test("browser: GitHub page switches between the open projects' repositories", as
     await switcher.selectOption("acme/beta");
     await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
-    await expect(main.getByText("Set by environment", { exact: true })).toBeVisible();
+    await expect(main.getByText("Saved in the system keychain", { exact: true })).toBeVisible();
     await expect(page.getByText("Last checked:")).toBeVisible();
-    // An environment token is read-only: nothing to type, replace or remove.
-    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
+    // The sign-in can only be removed: no token is ever typed into the page (SEC-4.5.2).
+    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(1);
     await expect(main.locator('input[type="password"]')).toHaveCount(0);
 
     await expect(main.getByRole("tab", { name: "Pull Requests (1)", exact: true })).toBeVisible();
