@@ -1,31 +1,29 @@
 import {
   type AllProjectTasks,
-  canApproveSpecStep,
-  currentSpecStep,
+  nextSpecStepToWrite,
   type ProjectSpecSummary,
   type ProjectTask,
   projectTaskStatusName,
   SPEC_STEP_LABELS,
-  type SpecStep,
   type SpecSteps,
+  specStepsApproved,
 } from "../../../bridge/index.js";
 
 type Status = ProjectTask["status"];
 
-/** A spec is a draft while its steps are written and approved, before anything builds it. */
+/** A spec is a draft while its steps are written and it is approved, before anything builds it. */
 const drafting = (status: Status | undefined) => !status || status === "spec" || status === "ready";
 
 /**
- * The spec's one state, in words. While a draft: the next step that needs the person ("Intent
- * not written", "Plan needs approval"), then "Ready" once all four are approved. In the Factory
+ * The spec's one state, in words. While a draft: the next step to write ("Design not written"),
+ * then "Needs approval" once all four are written, then "Ready" once it is approved. In the Factory
  * or a run by hand: its stage ("Queued", "Building", "Needs attention", "Done").
  */
 export function specState(steps: SpecSteps, status: Status | undefined): string {
   if (!drafting(status) && status) return projectTaskStatusName(status);
-  const next = currentSpecStep(steps);
-  if (!next) return "Ready";
-  const label = SPEC_STEP_LABELS[next];
-  return steps[next].status === "empty" ? `${label} not written` : `${label} needs approval`;
+  const next = nextSpecStepToWrite(steps);
+  if (next) return `${SPEC_STEP_LABELS[next]} not written`;
+  return specStepsApproved(steps) ? "Ready" : "Needs approval";
 }
 
 /** Each spec's task status by spec id, from every project's tasks. */

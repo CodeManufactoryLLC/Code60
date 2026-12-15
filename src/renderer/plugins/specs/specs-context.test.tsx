@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Spec, SpecContextItem } from "../../../bridge/index.js";
 import { DropdownMenu, Modal } from "../../kit.js";
 import { ContextDialog, type SpecContextControls, SpecContextPanel } from "./specs-context.js";
-import { reviseStepRequest, SpecView, writeStepRequest } from "./specs-page.js";
+import { reviseStepRequest, SpecView, writeRequest } from "./specs-page.js";
 
 type Slot = { value?: unknown; dependencies?: DependencyList | undefined };
 type Hooks = { slots: Slot[]; index: number; dirty: boolean };
@@ -272,23 +272,27 @@ describe("Step requests", () => {
   };
 
   it("adds the context sentence to Generate and Edit requests only when there is context", () => {
-    expect(writeStepRequest(spec, "requirements")).not.toContain(NOTE);
+    expect(writeRequest(spec, "requirements")).not.toContain(NOTE);
     expect(reviseStepRequest(spec, "intent", "Shorter")).not.toContain(NOTE);
     const withContext: Spec = { ...spec, context: [note] };
-    expect(writeStepRequest(withContext, "requirements")).toContain(NOTE);
+    expect(writeRequest(withContext, "requirements")).toContain(NOTE);
+    expect(writeRequest(spec, "rest")).not.toContain(NOTE);
+    expect(writeRequest(withContext, "rest")).toContain(NOTE);
     const revise = reviseStepRequest(withContext, "intent", "Shorter");
     expect(revise).toContain("Shorter");
     expect(revise).toContain(NOTE);
 
     // The form hands Generate and Edit to the page, which builds the requests above.
+    // It opens on the intent, the step written last, which offers the rest of the spec in one turn.
     const shown = view(withContext);
+    (button(shown.mounted.tree(), "Generate full spec").props.onClick as () => void)();
+    expect(shown.generate).toHaveBeenLastCalledWith("rest");
+    (button(shown.mounted.tree(), "Next").props.onClick as () => void)();
+    (button(shown.mounted.tree(), "Generate full spec").props.onClick as () => void)();
+    expect(shown.generate).toHaveBeenCalledTimes(2);
     (button(shown.mounted.tree(), "Generate").props.onClick as () => void)();
-    expect(shown.generate).toHaveBeenCalledWith("requirements");
-    const indicator = find(
-      shown.mounted.tree(),
-      (element) => element.props.className === "spec-steps",
-    );
-    (indicator.props.onChange as (index: number) => void)(0);
+    expect(shown.generate).toHaveBeenLastCalledWith("requirements");
+    (button(shown.mounted.tree(), "Back").props.onClick as () => void)();
     (button(shown.mounted.tree(), "Edit").props.onClick as () => void)();
     const field = find(
       shown.mounted.tree(),
@@ -305,11 +309,14 @@ describe("Step requests", () => {
     expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
     const indicator = () =>
       find(mounted.tree(), (element) => element.props.className === "spec-steps");
+    expect(indicator().props.currentIndex).toBe(0);
+    (indicator().props.onChange as (index: number) => void)(1);
     expect(indicator().props.currentIndex).toBe(1);
-    (indicator().props.onChange as (index: number) => void)(0);
-    expect(indicator().props.currentIndex).toBe(0);
+    // Design waits for the requirements, so the form does not go there.
+    (indicator().props.onChange as (index: number) => void)(2);
+    expect(indicator().props.currentIndex).toBe(1);
     mounted.render({ spec: { ...spec, revision: 4, context: [note] } });
-    expect(indicator().props.currentIndex).toBe(0);
+    expect(indicator().props.currentIndex).toBe(1);
     expect(text(mounted.tree())).toContain("Context (1)");
     expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
   });

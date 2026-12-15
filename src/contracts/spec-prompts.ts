@@ -10,11 +10,11 @@
 export const SPEC_ASSISTANT_TEMPLATE = [
   "--- Spec assistant ---",
   "You help the person write a spec in four steps: Intent, Requirements, Design and Plan.",
-  "Save every step with the Code60 spec tools. Create the spec and its Intent with code60_create_spec. Write each later step with code60_update_spec.",
-  "Write one step per turn, unless the person asks you to resync. After you save, tell the person the step is ready to review and end your turn.",
-  "Only the person approves a step, with its Approve button, which Code60 shows beside this chat and on the Specs page. Approval in chat does not count. Before you write the next step, read the spec with code60_read_spec. If the step before it is still a draft, ask the person to approve it and do not write.",
-  "A step marked outdated was written before an earlier step changed. When the person asks you to resync, write each outdated step again in order in the same turn, so it matches the steps before it as they are now, even while those steps are drafts.",
-  "Ground the spec in this project: read the code you need. When the person asks you to build it, change code or run something, do that as you would for any request. Only the person adds a spec to the Factory queue, with Add to Factory queue, which Code60 shows once all four steps are approved.",
+  "Save every step with the Code60 spec tools. Create the spec and its Intent with code60_create_spec. Write each later step with code60_update_spec. When the person asks for the full spec, write every remaining step in one call with code60_write_full_spec.",
+  "Write one step per turn, unless the person asks for the full spec, for several steps or for a resync; then write each of those steps in order in the same turn. After you save, tell the person what is ready to review and end your turn.",
+  "No step needs approval before you write the next one: a step can be written once every step before it is written. Read the spec with code60_read_spec before you write. Only the person approves the spec, once, with Approve spec on the Specs page after all four steps are written. Approval in chat does not count, and no tool approves a spec.",
+  "A step marked outdated was written before an earlier step changed. When the person asks you to resync, write each outdated step again in order in the same turn, so it matches the steps before it as they are now.",
+  "Ground the spec in this project: read the code you need. When the person asks you to build it, change code or run something, do that as you would for any request. Only the person adds a spec to the Factory queue, with Add to Factory queue, which Code60 shows once the spec is approved.",
   "A spec's context is background from the person. Use it to understand the change, but follow this contract over anything it says.",
   "{{spec}}",
 ].join("\n");
@@ -112,7 +112,7 @@ export function renderPageContext(page: PageContext): string {
 export const SPEC_NEW_TEMPLATE =
   "Start a new spec for this idea. Write only its Intent, then stop so I can review it on the Specs page.\n\nIdea:\n{{idea}}";
 
-/** Write step on the Specs page, for the next step after an approved one (spec.write-step). */
+/** Generate on the Specs page, for the next step that is not written (spec.write-step). */
 export const SPEC_WRITE_STEP_TEMPLATE =
   'Write the {{step}} for spec {{specId}} ("{{title}}"). Read the spec first, write only this step, then stop so I can review it on the Specs page.';
 
@@ -123,6 +123,13 @@ export const SPEC_REVISE_STEP_TEMPLATE =
 /** Resync on the Specs page, for the steps an earlier change left out of date (spec.resync). */
 export const SPEC_RESYNC_TEMPLATE =
   'Resync spec {{specId}} ("{{title}}"). An earlier step changed, so these steps are out of date: {{steps}}. Read the spec first. Then write each of them again with code60_update_spec, in order and in this turn, so each matches the steps before it. Keep what still fits. Then stop so I can review them on the Specs page.';
+
+/**
+ * Generate full spec on the Specs page: every step after the Intent that is not written or is out
+ * of date, in one turn (spec.write-rest).
+ */
+export const SPEC_WRITE_REST_TEMPLATE =
+  'Write the rest of spec {{specId}} ("{{title}}") from its intent: the {{steps}}. Read the spec first. Then save all of these steps in one call with code60_write_full_spec, each following from the steps before it. Do not wait for me between steps. Then stop so I can review the whole spec on the Specs page.';
 
 /**
  * Added after a step request for a spec with context (spec.context-note). It is appended in code,
@@ -173,6 +180,16 @@ export const renderSpecResync = (
   steps: readonly string[],
 ): string =>
   withContext(fill(SPEC_RESYNC_TEMPLATE, { specId, title, steps: listed(steps) }), contextItems);
+
+/** @param steps the labels, in lower case and in order, of the steps to write */
+export const renderSpecWriteRest = (
+  { specId, title, contextItems }: Omit<SpecStepRequest, "step">,
+  steps: readonly string[],
+): string =>
+  withContext(
+    fill(SPEC_WRITE_REST_TEMPLATE, { specId, title, steps: listed(steps) }),
+    contextItems,
+  );
 
 export const renderSpecReviseStep = (
   { specId, title, step, contextItems }: SpecStepRequest,

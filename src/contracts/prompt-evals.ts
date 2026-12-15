@@ -491,7 +491,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-assistant"],
     claim:
-      "The assistant on a spec saves one step per turn with the spec tools and never treats chat approval as approval.",
+      "The assistant on a spec saves one step per turn with the spec tools, writes the next step without waiting for an approval, and never says a chat message approved the spec.",
   },
   "spec.new": {
     kind: "eval",
@@ -502,6 +502,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-assistant"],
     claim: "A write request saves only the named step as a draft.",
+  },
+  "spec.write-rest": {
+    kind: "eval",
+    evals: ["spec-assistant"],
+    claim:
+      "A full spec request saves the requirements, the design and the plan in one call with code60_write_full_spec.",
   },
   "spec.revise-step": {
     kind: "eval",

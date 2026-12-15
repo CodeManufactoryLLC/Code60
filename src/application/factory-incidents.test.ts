@@ -10,7 +10,6 @@ import {
   type HeartbeatPolicy,
   type HeartbeatSnapshot,
   type Spec,
-  type SpecStep,
   type SpecToolResult,
   type WorkflowOrigin,
   type WorkflowSnapshot,
@@ -213,9 +212,9 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
       project: "/repo",
       epoch: identity.databaseEpoch,
     })) as SpecToolResult;
-  const approve = (spec: Spec, step: SpecStep) =>
-    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision, step });
-  /** A person writes a spec, approves its four steps and adds it to the Factory queue. */
+  const approve = (spec: Spec) =>
+    plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision });
+  /** A person has a spec written, approves it and adds it to the Factory queue. */
   const queue = async (name: string) => {
     const saved = await plugins.invoke("tasks", "save", {
       ...identity,
@@ -225,22 +224,16 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     });
     const task = saved.tasks.find((entry) => entry.name === name);
     if (!task) throw new Error(`No task named ${name}`);
-    let spec = await approve(
-      (await tool("code60_read_spec", { specId: task.specId })).spec,
-      "intent",
-    );
-    for (const [step, content] of [
-      ["requirements", { requirements }],
-      ["design", { design }],
-      ["plan", { plan }],
-    ] as const) {
-      const written = await tool("code60_update_spec", {
-        specId: task.specId,
-        revision: spec.revision,
-        ...content,
-      });
-      spec = await approve(written.spec, step);
-    }
+    let spec = (await tool("code60_read_spec", { specId: task.specId })).spec;
+    for (const content of [{ requirements }, { design }, { plan }])
+      spec = (
+        await tool("code60_update_spec", {
+          specId: task.specId,
+          revision: spec.revision,
+          ...content,
+        })
+      ).spec;
+    spec = await approve(spec);
     await enqueue(task.id);
     return { id: task.id, specId: task.specId, spec };
   };

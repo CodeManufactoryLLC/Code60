@@ -6,6 +6,7 @@ import {
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
+  renderSpecWriteRest,
   renderSpecWriteStep,
   SPEC_ASSISTANT_BOUND,
   SPEC_ASSISTANT_TEMPLATE,
@@ -65,6 +66,22 @@ describe("spec assistant prompts", () => {
       "these steps are out of date: design and plan.",
     );
     expect(renderSpecResync(spec, ["plan"])).toContain("out of date: plan.");
+    expect(renderSpecWriteRest(spec, ["requirements", "design", "plan"])).toBe(
+      fill("spec.write-rest", { ...spec, steps: "requirements, design and plan" }),
+    );
+    expect(renderSpecWriteRest(spec, ["plan"])).toContain("from its intent: the plan.");
+    expect(renderSpecWriteRest({ ...spec, contextItems: 1 }, ["plan"])).toContain(
+      SPEC_CONTEXT_NOTE,
+    );
+  });
+
+  it("tells the assistant that steps need no approval and that only the person approves the spec", () => {
+    const rules = renderSpecAssistant(specId);
+    expect(rules).toContain("No step needs approval before you write the next one");
+    expect(rules).toContain(
+      "Only the person approves the spec, once, with Approve spec on the Specs page after all four steps are written. Approval in chat does not count, and no tool approves a spec.",
+    );
+    expect(rules).not.toContain("do not write");
   });
 
   it("points step requests to the spec's context only when it has some (spec.context-note)", () => {
@@ -108,6 +125,7 @@ describe("spec assistant prompts", () => {
       "contract.spec-assistant",
       "spec.new",
       "spec.write-step",
+      "spec.write-rest",
       "spec.revise-step",
       "spec.resync",
     ])

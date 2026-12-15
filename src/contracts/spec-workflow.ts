@@ -1,16 +1,15 @@
 import {
-  SPEC_STEP_LABELS,
-  SPEC_STEPS,
   type Spec,
   type SpecContextItem,
   type SpecPlanTask,
   specRequirementState,
+  specStepsApproved,
 } from "./plugins/specs.js";
 import { workflowStageProblems } from "./workflow-stages.js";
 import type { WorkflowDraft } from "./workflows.js";
 
 /**
- * Running a spec's plan: an approved plan becomes the tasks of a
+ * Running a spec's plan: an approved spec's plan becomes the tasks of a
  * workflow with stages and lanes. Pure: the Specs page builds the draft and the workflow wizard
  * reviews and starts it like any other.
  */
@@ -110,11 +109,7 @@ function placedTasks(spec: Spec): WorkflowTask[] {
 
 /** Why the spec's plan cannot run as a workflow yet; empty when it can. */
 export function specPlanRunProblems(spec: Spec): string[] {
-  const waiting = SPEC_STEPS.filter((step) => spec.steps[step].status !== "approved");
-  if (waiting.length)
-    return [
-      `Approve every step first. Not approved: ${waiting.map((step) => SPEC_STEP_LABELS[step]).join(", ")}.`,
-    ];
+  if (!specStepsApproved(spec.steps)) return ["Approve the spec first."];
   if (!spec.plan) return ["This spec has no plan."];
   const problems: string[] = [];
   for (const stage of spec.plan.stages) {

@@ -857,6 +857,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_list_specs: "specs",
   code60_read_spec: "specs",
   code60_update_spec: "specs",
+  code60_write_full_spec: "specs",
   code60_list_workflows: "workflows",
   code60_read_workflow: "workflows",
   code60_read_workflow_events: "workflows",
