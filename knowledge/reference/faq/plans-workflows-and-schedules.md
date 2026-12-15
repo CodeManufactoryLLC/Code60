@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.18` · **Last update:** `2026-12-14`
+> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-14`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -98,9 +98,9 @@ Single-prompt jobs run one headless turn, while workflow jobs still apply their 
 
 A job that fails also opens a **Debugger** case.
 
-### Can a project chat wake itself later?
+### Can a chat wake itself later?
 
-Yes. A project chat agent can set a timer with a note to itself, such as a reminder to check a build or pull request.
+Yes. **Relay**, a **Custom Assistant**, or a project chat can set a timer with a note to itself. For example, the note can be a reminder to check a build or pull request.
 
 - **When a timer fires:** A timer fires once after a delay, at an exact time, or on a repeating interval. Code60 sends its note to the chat at the chat's next free turn.
 - **Limits:** Each chat holds up to 10 timers. The first wake-up falls between 10 seconds and 7 days ahead, and a repeating interval runs from 1 minute to 7 days.
