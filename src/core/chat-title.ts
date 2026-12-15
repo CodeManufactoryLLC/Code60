@@ -36,6 +36,14 @@ export function chatTitleFromReply(text: string): string | undefined {
   return shortened;
 }
 
+/**
+ * The title Code60 shows for a title an agent reports about its own session. It gets the same
+ * checks as a title run's reply; undefined means the agent's title is ignored.
+ */
+export function chatTitleFromAgent(title: string): string | undefined {
+  return chatTitleFromReply(title);
+}
+
 /** A presentation-only turn, isolated from the conversation and denied tool permissions. */
 export async function generateChatTitle(
   agents: Agents,
