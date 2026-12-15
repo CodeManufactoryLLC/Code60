@@ -26,8 +26,6 @@ import {
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
-  chatTitleFromAgent,
-  generateChatTitle,
   type Orchestrator,
   prepareOrchestrationChat,
   type RunEvent,
@@ -42,6 +40,7 @@ import { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatMessages, restoreQueue } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { ChatStore } from "./chat-store.js";
+import { ChatTitles } from "./chat-titles.js";
 import { releaseTranscript, transcriptsToRelease } from "./chat-transcripts.js";
 import type { DesktopDialogs } from "./controller.js";
 import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
@@ -158,6 +157,20 @@ export class HostChats {
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
     pausePlan: (session, reason) => this.ports.planning.pausePlan(session, reason),
+    closing: () => this.ports.closing(),
+    changed: () => this.ports.changed(),
+  });
+
+  readonly titles = new ChatTitles({
+    agents: () => this.ports.deps.agents,
+    titleAgent: () => {
+      const name = this.ports.orchestration.provider;
+      const agent = name ? this.ports.config?.agents[name] : undefined;
+      if (!name || !agent) return undefined;
+      return this.ports.helpers.use().then((cwd) => ({ name, command: agent.command, cwd }));
+    },
+    titlePrompt: () => this.ports.activePrompts()["utility.chat-title"],
+    persistChatSoon: (session) => this.persistChatSoon(session),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
@@ -734,8 +747,9 @@ export class HostChats {
           session.chatEvents.push(entry);
           session.chatPending.push(entry);
           if (event.type === "sessionState" && event.state.info?.title)
-            this.applyAgentTitle(session, event.state.info.title);
-          if (event.type === "turnEnd" && event.stopReason === "end_turn") this.titleChat(session);
+            this.titles.applyAgentTitle(session, event.state.info.title);
+          if (event.type === "turnEnd" && event.stopReason === "end_turn")
+            this.titles.titleChat(session);
           if (
             event.type === "turnEnd" ||
             (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
@@ -897,7 +911,7 @@ export class HostChats {
       // Recovery does not authorize saved plans, feedback, or historical workers.
       if (origin === undefined) {
         session.updatesPaused = false;
-        if (chat.runs()[0]?.status === "idle") this.titleChat(session);
+        if (chat.runs()[0]?.status === "idle") this.titles.titleChat(session);
       }
     } catch (cause) {
       // An unstarted recovery retains its historical final status. It has no
@@ -1428,77 +1442,6 @@ export class HostChats {
       this.ports.changed();
     });
     return action;
-  }
-
-  titleChat(session: ChatSession): void {
-    if (
-      session.title ||
-      session.titleAttempted ||
-      this.ports.closing() ||
-      session.revoked ||
-      session.updatesPaused
-    )
-      return;
-    const visible = session.chatEvents.filter(
-      (_, index) => session.checkpoints?.visible(session.run?.id ?? "", index) !== false,
-    );
-    const first = visible.find(
-      ({ event }) => event.type === "prompt" && event.origin !== "automatic",
-    )?.event;
-    if (first?.type !== "prompt") return;
-    let reply = "";
-    for (const { event } of visible) {
-      if (event.type === "message") reply += event.text.slice(0, 8_000 - reply.length);
-      if (reply.length === 8_000) break;
-    }
-    if (!reply.trim()) return;
-    const provider = this.ports.orchestration.provider;
-    const agent = provider ? this.ports.config?.agents[provider] : undefined;
-    if (!provider || !agent) return;
-    session.titleAttempted = true;
-    const abort = new AbortController();
-    const done = (async () => {
-      const cwd = await this.ports.helpers.use();
-      const title = await generateChatTitle(
-        this.ports.deps.agents,
-        { name: provider, command: agent.command, cwd },
-        first.text,
-        reply,
-        abort.signal,
-        this.ports.activePrompts()["utility.chat-title"],
-      );
-      if (!abort.signal.aborted && !session.revoked && !session.title) {
-        session.title = title;
-        session.titleSource = "fallback";
-        this.persistChatSoon(session);
-        this.ports.changed();
-      }
-    })()
-      // A title failure must never fail the conversation.
-      .catch(() => {})
-      .finally(() => {
-        session.titleTask = undefined;
-      });
-    session.titleTask = { abort, done };
-  }
-
-  /** Shows a title the agent reported for its session, unless a person named the chat. */
-  applyAgentTitle(session: ChatSession, raw: string): void {
-    try {
-      if (this.ports.closing() || session.revoked || session.updatesPaused) return;
-      if (session.titleSource === "person") return;
-      const shown = chatTitleFromAgent(raw);
-      if (!shown) return;
-      if (shown === session.title && session.titleSource === "agent") return;
-      session.titleTask?.abort.abort();
-      session.title = shown;
-      session.titleSource = "agent";
-      session.titleAttempted = true;
-      this.persistChatSoon(session);
-      this.ports.changed();
-    } catch {
-      // An agent title must never fail the conversation; the fallback run stays eligible.
-    }
   }
 
   requireScope(scope: string, session: ChatSession): Workspace {
