@@ -56,7 +56,7 @@ test("browser: skips pairing by default and can require or skip it again without
     await expect(page.getByLabel("Pairing code", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(
       JSON.stringify([
         { message: "Waiting during pairing policy change" },
@@ -192,7 +192,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await start(first.page, fixture.directory);
     await first.page.getByRole("button", { name: "Relay", exact: true }).click();
     const composer = first.page.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await composer.focus();
@@ -282,9 +282,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
       "After tab closed",
     );
     expect(await readdir(fixture.processLog)).toEqual(launches);
-    await expect(
-      second.page.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
-    ).toBeEditable();
+    await expect(second.page.getByRole("textbox", { name: "Message", exact: true })).toBeEditable();
   } finally {
     await writeFile(gate, "release").catch(() => {});
     await fixture.close();
@@ -300,7 +298,7 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     await start(first.page, fixture.directory);
     await first.page.getByRole("button", { name: "Relay", exact: true }).click();
     let chat = first.page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(JSON.stringify([{ message: "Reply before restart" }]));
     await composer.press("Enter");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
@@ -350,9 +348,7 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     );
     await expect(saved.nth(1)).toContainText("Reply before restart");
     await expect(saved.first().getByRole("button", { name: /copy/i })).toHaveCount(0);
-    await expect(
-      chat.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
-    ).toBeEditable();
+    await expect(chat.getByRole("textbox", { name: "Message", exact: true })).toBeEditable();
   } finally {
     await fixture.close();
   }
@@ -366,7 +362,7 @@ test("browser: chat links require an explicit decision and open with an isolated
     const { page, context } = await fixture.open();
     await start(page, fixture.directory);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
-    const composer = page.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const url = "https://example.test/fixture?view=modal";
     await context.route(url, (route) =>
       route.fulfill({ contentType: "text/html", body: "Fixture destination" }),
@@ -436,7 +432,7 @@ test("browser: custom assistant, memory settings and manual update information s
     const reviewer = page.getByRole("main", { name: "Browser reviewer", exact: true });
     await expect(reviewer).toBeVisible();
     const reviewerInput = reviewer.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await reviewerInput.fill(JSON.stringify([{ message: "Reviewer response" }]));
@@ -456,10 +452,10 @@ test("browser: custom assistant, memory settings and manual update information s
     await page.keyboard.press("Space");
     await expect(memory).toBeChecked();
     await app(page, "Updates");
-    await expect(page.locator(".updates-page, #app-updates").first()).toContainText(
+    await expect(page.locator(".updates-page, #app-updates").first()).not.toContainText(
       "does not check for or install updates",
     );
-    await expect(page.locator("#app-updates")).toContainText("Installed version:");
+    await expect(page.locator("#app-updates")).toContainText("Version");
     await page.setViewportSize({ width: 900, height: 760 });
     await page.screenshot({ path: test.info().outputPath("browser-manual-update.png") });
     expect(await readFile(join(fixture.directory, "projects.sqlite"))).toBeTruthy();
@@ -705,7 +701,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const appearance = page.locator("#panel-settings-appearance");
     await expect(appearance.getByRole("switch", { name: "Monochrome" })).toHaveCount(0);
     const picker = appearance.getByLabel("Accent color", { exact: true });
-    const reset = appearance.getByRole("button", { name: "Reset to verdigris" });
+    const reset = appearance.getByRole("button", { name: "Reset", exact: true });
     await expect(picker).toHaveValue("#43b3ae");
     await expect(reset).toBeDisabled();
     const otherTab = await page.context().newPage();
@@ -721,7 +717,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
     await expect(reset).toHaveCSS("color", "rgb(194, 174, 180)");
     await openChat(page);
-    const prompt = page.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const prompt = page.getByRole("textbox", { name: "Message", exact: true });
     await expect(prompt).toHaveCSS("--cds-link-primary", "#c2aeb4");
     await app(page, "Appearance");
     await page.emulateMedia({ forcedColors: "active" });
@@ -746,7 +742,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await openChat(page);
     const composer = page
       .locator(".orchestration-chat-page:visible")
-      .getByRole("textbox", { name: "Message to orchestrator", exact: true });
+      .getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toBeEditable();
     await expect
       .poll(() =>
@@ -999,7 +995,7 @@ test("browser: Carbon scheduled jobs edit, run, evidence, cancellation and brows
     await expect(transcriptButton).toBeFocused();
     await content.getByRole("button", { name: "Changes", exact: true }).click();
     const changes = second.page.getByRole("dialog", {
-      name: "Read-only execution evidence",
+      name: "Changes",
       exact: true,
     });
     await expect(changes).toContainText("result.txt");
@@ -1185,7 +1181,7 @@ test("browser: pending agent permission survives refresh and cancellation preven
     await turnOffAutoApprove(page);
     await page.getByRole("button", { name: "Relay", exact: true }).click();
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(
       JSON.stringify([
         { permission: { id: "browser-deny", title: "Run fixture command", kind: "execute" } },
@@ -1397,7 +1393,7 @@ test("browser: concurrent project conversations retain their own streaming respo
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const composer = chat.getByRole("textbox", { name: "Message" });
     const select = async (name: string) => {
       const entry = page
         .locator(
@@ -1497,7 +1493,7 @@ test("browser: chats and workers of different projects open without moving the b
     }
     const beta = join(fixture.directory, "beta");
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const composer = chat.getByRole("textbox", { name: "Message" });
     const select = async (name: string) => {
       const entry = page
         .locator(
@@ -1699,9 +1695,7 @@ test("browser: GitHub page switches between the open projects' repositories", as
     await switcher.selectOption("acme/beta");
     await expect(switcher).toHaveValue("acme/beta");
     await expect(main.getByText("Octo Cat (octo)", { exact: true })).toBeVisible();
-    await expect(
-      main.getByText("Set in the backend environment (CODE60_GITHUB_TOKEN)", { exact: true }),
-    ).toBeVisible();
+    await expect(main.getByText("Set by environment", { exact: true })).toBeVisible();
     await expect(page.getByText("Last checked:")).toBeVisible();
     // An environment token is read-only: nothing to type, replace or remove.
     await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
@@ -1978,7 +1972,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await openProject(page, fixture.directory, "command-project");
     const chat = page.locator(".orchestration-chat-page:visible");
     await expect(page.getByRole("main", { name: "Chat 1", exact: true })).toBeVisible();
-    const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const input = chat.getByRole("textbox", { name: "Message" });
     await expect(input).toBeEditable();
     const session = chat.getByRole("region", { name: "Session information" });
     const model = session.getByRole("button", { name: "Model", exact: true });
@@ -2152,7 +2146,7 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
     commitFixture(repo);
     await openProject(page, fixture.directory, "picker-project");
     const chat = page.locator(".orchestration-chat-page:visible");
-    const input = chat.getByRole("textbox", { name: "Message to orchestrator" });
+    const input = chat.getByRole("textbox", { name: "Message" });
     await expect(input).toBeEditable();
     const sends: { text: string; command?: string }[] = [];
     await page.route("**/api/operation", async (route) => {
@@ -2222,7 +2216,7 @@ test("browser: the worker prompt line owns its permission decision and follow-up
           { write: { path: "approved.txt", content: "worker approved" } },
         ]),
       });
-    const parentInput = relay.getByRole("textbox", { name: "Message to orchestrator" });
+    const parentInput = relay.getByRole("textbox", { name: "Message" });
     await parentInput.fill(request);
     await parentInput.press("Enter");
     await page.locator('cds-aichat-history-panel-item[name*="Permission worker"]').click();
@@ -2407,7 +2401,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
 
       await openChat(page);
       const chat = page.locator(".orchestration-chat-page:visible");
-      const input = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+      const input = chat.getByRole("textbox", { name: "Message", exact: true });
       await input.click();
       await expectNoFocusBorder(`${scheme} AI Chat composer input`);
       await input.fill("Focus check");
@@ -2598,7 +2592,7 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     // Empty state offers Clear search recovery returning focus to the combobox.
     await search.fill("zzznomatch");
     await expect(count).toHaveText("0 results");
-    await expect(palette.getByText("No matching commands.")).toBeVisible();
+    await expect(palette.getByText("No results")).toBeVisible();
     await palette
       .locator(".command-palette-empty")
       .getByRole("button", { name: "Clear search" })
@@ -2914,7 +2908,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     // Send a prompt in Chat 1 and confirm user messages omit Carbon's "You <time>" header line.
     const chatMain = page.locator(".orchestration-chat-page:visible");
     const promptInput = chatMain.getByRole("textbox", {
-      name: "Message to orchestrator",
+      name: "Message",
       exact: true,
     });
     await expect(promptInput).toBeEditable();

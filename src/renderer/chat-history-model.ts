@@ -301,7 +301,7 @@ export function conversationItemSource(
     describe: (itemId) => {
       const item = items().find((entry) => entry.id === itemId);
       if (!item) return undefined;
-      const reason = pending() ? "Wait for the current action to finish" : undefined;
+      const reason = pending() ? "Busy" : undefined;
       const action = (command: string, label: string, run: (item: ChatHistoryItem) => void) => ({
         command,
         label,

@@ -318,7 +318,7 @@ it("tells the user what a provider receives before they choose one, and how to w
   const [, id, text] = notice ?? [];
   expect(html).toContain(`aria-describedby="${id}"`);
   expect(text).toContain("Your prompts, code and files go to the provider you choose.");
-  expect(text).toContain("Disconnect it any time in Settings → Providers.");
+  expect(text).toContain("Disconnect any time.");
   expect(text).toContain(
     'href="https://github.com/CodeManufactoryLLC/Code60/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer"',
   );

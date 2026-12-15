@@ -5,7 +5,6 @@ import {
   draftSettings,
   factoryNotes,
   factoryStages,
-  OPEN_WORKFLOW_UNAVAILABLE,
   SETTINGS_GROUPS,
   settingsDraft,
   settingsGroup,
@@ -206,9 +205,5 @@ describe("the workflow each Factory stage row opens", () => {
         ],
       )["factory-review"],
     ).toEqual([workflow(2)]);
-  });
-
-  it("says why a row has no workflow to open", () => {
-    expect(OPEN_WORKFLOW_UNAVAILABLE).toBe("Available once the Factory starts building this spec.");
   });
 });

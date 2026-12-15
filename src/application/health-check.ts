@@ -879,7 +879,7 @@ export class HealthCheckService {
         const gateway = this.ports.gateway();
         return {
           status: "healthy",
-          summary: `Connected to Code60 backend (PID ${gateway.pid}).`,
+          summary: "Connected.",
           detail: `Started ${gateway.startedAt}. Pairing ${gateway.requirePairing ? "required" : "optional"}; Remote Access (Beta) ${gateway.webServerEnabled ? "enabled" : "disabled"}.`,
           ...(gateway.origin ? { hostDetail: `Origin ${gateway.origin}` } : {}),
         };
@@ -890,7 +890,7 @@ export class HealthCheckService {
         return {
           status: "healthy",
           summary: `Backend ${gateway.appVersion}.`,
-          detail: `Build mode: ${gateway.installMode}. Client compatibility is verified by the browser against this version.`,
+          detail: `Build mode: ${gateway.installMode}.`,
         };
       }
 
@@ -900,7 +900,6 @@ export class HealthCheckService {
         return {
           status: "healthy",
           summary: `Local MCP gateway ready (protocol ${protocol}).`,
-          detail: "Scoped per-conversation loopback 127.0.0.1 gateways are created on demand.",
         };
       }
 
@@ -950,28 +949,24 @@ export class HealthCheckService {
               service.block.reason === "leftover_agent"
                 ? "Blocked by an unfinished scheduled agent process."
                 : "Blocked by a scheduler state persistence failure.",
-            detail: "Open System → Services to inspect and recheck once resolved.",
           };
         }
         if (sched.recentLowDiskCount > 0) {
           return {
             status: "warning",
             summary: `${sched.recentLowDiskCount} recent scheduled run(s) skipped due to low disk space (< 2 GiB).`,
-            detail: "Free disk space on the state and repository volumes before resuming jobs.",
           };
         }
         if (service.pausedAll) {
           return {
             status: "warning",
             summary: "All scheduled jobs are currently paused.",
-            detail: "Resume jobs in System → Services when ready.",
           };
         }
         if (sched.recentFailedCount > 0) {
           return {
             status: "warning",
             summary: `Scheduler active; ${sched.recentFailedCount} recent failed/interrupted execution(s).`,
-            detail: "Inspect execution history in Factory → Schedules.",
           };
         }
         return {
@@ -1277,7 +1272,6 @@ export class HealthCheckService {
           return {
             status: "not_configured",
             summary: `Memory is Off (${memory.count} saved record(s) preserved).`,
-            detail: "Session-local continuity remains available while Memory is Off.",
           };
         }
         const retention = memory.settings.retentionDays
@@ -1299,7 +1293,7 @@ export class HealthCheckService {
           return {
             status: "warning",
             summary: `Bundled embedding assets incomplete (${assets.present}/${assets.total} verified).`,
-            detail: `Missing or mismatched: ${assets.mismatched.join(", ")}. Run npm run prepare:models in source development.`,
+            detail: `Missing or mismatched: ${assets.mismatched.join(", ")}.`,
           };
         }
         if (rag.error) {
@@ -1333,21 +1327,18 @@ export class HealthCheckService {
           return {
             status: "error",
             summary: `MCP configuration issues detected (${mcp.recoveryPending} pending recovery, ${mcp.issueCount} validation issue(s)).`,
-            detail: "Open Settings → MCP Servers to inspect or complete recovery.",
           };
         }
         if (mcp.unavailableProjects > 0) {
           return {
             status: "warning",
             summary: `MCP configurations valid across ${mcp.targetCount} target(s), with ${mcp.unavailableProjects} unavailable project(s).`,
-            detail: "Open Settings → MCP Servers for details.",
           };
         }
         if (keyringOk === false) {
           return {
             status: "warning",
             summary: `MCP configurations valid (${mcp.targetCount} target(s)), but OS credential store is unavailable.`,
-            detail: "Servers requiring saved credentials may need temporary session storage.",
           };
         }
         return {
@@ -1445,11 +1436,11 @@ export class HealthCheckService {
               : "Disk space could not be inspected.";
         const detail =
           worst === "error"
-            ? "At least one volume is below the 2 GiB scheduler floor (see knowledge/operations/runbooks/low-disk.md)."
+            ? "A volume is below the 2 GiB scheduler floor."
             : worst === "warning"
-              ? "Disk headroom is below 10 GiB or 10% on at least one volume."
-              : "Ample free space across inspected volumes (scheduler minimum: 2 GiB).";
-        return { status: worst, summary, detail, targets: merged };
+              ? "A volume has under 10 GiB or 10% free."
+              : undefined;
+        return { status: worst, summary, ...(detail ? { detail } : {}), targets: merged };
       }
 
       case "code60-quotas": {
@@ -1472,13 +1463,12 @@ export class HealthCheckService {
         const atWorkerCap = activeWorkers >= maxParallel && maxParallel > 0;
         const status: HealthStatus =
           nearCheckpointCap || nearLogCap || atWorkerCap ? "warning" : "healthy";
-        const summary = `Workers: ${activeWorkers}/${maxParallel} active · Worktrees: ${worktreeCount} · Logs: ${formatMiB(logsSize.bytes)} / 20 MiB · Checkpoints: ${formatMiB(checkpointsSize.bytes)} / 256 MiB.`;
-        const detail = atWorkerCap
-          ? "Worker concurrency limit reached; finish or stop idle workers to free slots."
-          : nearCheckpointCap
-            ? "Checkpoint rollback storage is approaching its 256 MiB rolling quota."
-            : undefined;
-        return { status, summary, ...(detail ? { detail } : {}) };
+        // The warning summary reaches Relay as incident evidence, so it keeps every figure.
+        const summary =
+          status === "healthy"
+            ? "Within limits."
+            : `Workers: ${activeWorkers}/${maxParallel} active · Worktrees: ${worktreeCount} · Logs: ${formatMiB(logsSize.bytes)} / 20 MiB · Checkpoints: ${formatMiB(checkpointsSize.bytes)} / 256 MiB.`;
+        return { status, summary };
       }
 
       case "diagnostic-logs": {
@@ -1487,15 +1477,12 @@ export class HealthCheckService {
           return {
             status: "error",
             summary: `Diagnostic log storage unavailable (${logs.persistenceFailures} persistence failure(s)).`,
-            detail:
-              "See knowledge/operations/runbooks/diagnostics.md. Diagnostics are optional and do not block agents.",
           };
         }
         if (logs.dropped > 0) {
           return {
             status: "warning",
             summary: `Diagnostic log capture active; ${logs.dropped} record(s) dropped under backpressure.`,
-            detail: "Open System → Data Viewer → Logs to inspect captured events.",
           };
         }
         return {

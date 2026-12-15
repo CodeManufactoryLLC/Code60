@@ -96,21 +96,19 @@ function WorkflowChatBar({
     const projectId = workflowProjectId(snapshot, workflow.repository);
     return (
       <section className="specs-chat-start">
-        {projectId ? (
-          <AppButton
-            variant="primary"
-            disabled={navigation.pending}
-            onClick={() =>
-              void navigation.chatAction(newWorkflowChat(projectId, workflow.id), {
-                stayOnPage: true,
-              })
-            }
-          >
-            Start workflow chat
-          </AppButton>
-        ) : (
-          <p>Open this workflow's project on the Projects page to chat with its assistant.</p>
-        )}
+        <AppButton
+          variant="primary"
+          disabled={!projectId || navigation.pending}
+          title={projectId ? undefined : "Project closed"}
+          onClick={() =>
+            projectId &&
+            void navigation.chatAction(newWorkflowChat(projectId, workflow.id), {
+              stayOnPage: true,
+            })
+          }
+        >
+          Start workflow chat
+        </AppButton>
       </section>
     );
   }

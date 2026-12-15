@@ -555,8 +555,7 @@ export function AgentSetupWizard({
           })()}
         {choosing && (
           <SharingNotice id={sharingNotice}>
-            Your prompts, code and files go to the provider you choose. Disconnect it any time in
-            Settings → Providers.
+            Your prompts, code and files go to the provider you choose. Disconnect any time.
           </SharingNotice>
         )}
         {!choosing && candidate && (
@@ -618,10 +617,6 @@ export function AgentSetupWizard({
                       spellCheck={false}
                       maxLength={512}
                     />
-                    <p>
-                      Code60 keeps the key in your system keychain and passes it only to{" "}
-                      {candidate.name}.
-                    </p>
                   </form>
                 ) : challenge.kind === "code" ? (
                   <form
@@ -641,26 +636,17 @@ export function AgentSetupWizard({
                       spellCheck={false}
                       maxLength={4096}
                     />
-
-                    <p>Sign in on the provider’s page, then paste its authorization code here.</p>
                   </form>
                 ) : challenge.kind === "confirmation" ? (
                   <>
                     <p>
                       {challenge.confirmation === "keep-openrouter-key-in-memory"
-                        ? "The system keychain is unavailable on the computer running Code60. Keep the OpenRouter key in memory until the backend restarts? It is not written to disk, so you will enter it again after a restart."
-                        : "The system keychain is unavailable. Save your Copilot login in a private file on the computer running Code60?"}
+                        ? "Keychain unavailable. Keep the key in memory until restart?"
+                        : "Keychain unavailable. Save your Copilot login in a private file?"}
                     </p>
                   </>
                 ) : (
-                  <section aria-label="Sign-in help">
-                    <p>
-                      {challenge.kind === "device"
-                        ? "Enter this code on the sign-in page. "
-                        : "Complete sign-in on the provider’s page. "}
-                      Keep this dialog open until connected.
-                    </p>
-                  </section>
+                  <p>Waiting for sign-in…</p>
                 )}
               </section>
             )}

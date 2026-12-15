@@ -764,9 +764,7 @@ it("sends one change at a time, and none without a readable connection or an ope
   world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0 };
   await model.refresh();
   calls.length = 0;
-  expect((await model.write(merge))?.text).toBe(
-    "Open this repository's project in Code60 before changing it on GitHub",
-  );
+  expect((await model.write(merge))?.text).toBe("Open the project in Code60 first");
   expect(calls).toEqual([]);
 });
 

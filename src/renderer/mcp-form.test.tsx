@@ -120,8 +120,8 @@ it("tells the user what a new server can receive, but not when editing one", () 
       />,
     );
   const notice = form().match(/<p class="sharing-notice">([\s\S]*?)<\/p>/)?.[1] ?? "";
-  expect(notice).toContain("Your agents can send this server your prompts, code and files");
-  expect(notice).toContain("Remove it any time with Remove server.");
+  expect(notice).toContain("Agents can send this server your prompts, code and files");
+  expect(notice).toContain("Remove it any time.");
   expect(notice).toContain(`href="${PRIVACY_POLICY_URL}"`);
   expect(notice).not.toMatch(/[—·]/);
   expect(form("docs")).not.toContain("sharing-notice");

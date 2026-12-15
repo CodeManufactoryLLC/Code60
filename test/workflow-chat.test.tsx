@@ -152,13 +152,15 @@ describe("the workflow assistant in the Ask drawer", () => {
     });
   });
 
-  it("says to open the project when the workflow's project is not known", () => {
-    const { value } = context({ chat: plain, chats: [], knownProjects: [] });
+  it("disables starting a chat when the workflow's project is not known", () => {
+    const { value, navigation } = context({ chat: plain, chats: [], knownProjects: [] });
     const { tree } = shown(value);
-    expect(text(tree.find((node) => node.type === "p"))).toBe(
-      "Open this workflow's project on the Projects page to chat with its assistant.",
+    const start = tree.find(
+      (node) => text(node) === "Start workflow chat" && "disabled" in node.props,
     );
-    expect(tree.some((node) => text(node) === "Start workflow chat")).toBe(false);
+    expect(start?.props).toMatchObject({ disabled: true, title: "Project closed" });
+    expect(tree.some((node) => node.type === "p")).toBe(false);
+    expect(navigation.chatAction).not.toHaveBeenCalled();
   });
 
   it("opens the workflow's chat once while the page is shown", async () => {

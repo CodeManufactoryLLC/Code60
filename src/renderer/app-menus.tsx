@@ -71,7 +71,7 @@ export function AppMenus({
                 label: "Edit",
                 icon: "document",
                 disabled: busy,
-                reason: "Wait for the current action to finish",
+                reason: "Busy",
                 run: () => {
                   setError("");
                   setConfigurationEditor(menuConfiguration);
@@ -83,7 +83,7 @@ export function AppMenus({
                 label: "Delete",
                 icon: "trash-can",
                 disabled: busy,
-                reason: "Wait for the current action to finish",
+                reason: "Busy",
                 danger: true,
                 run: () => void attempt(() => api.deleteConfiguration(menuConfiguration.id)),
               },
@@ -103,9 +103,6 @@ export function AppMenus({
                 icon: "document",
                 // Files open for the project the window shows.
                 disabled: busy || menuWorktree.owner !== snapshot?.projectId,
-                reason: busy
-                  ? "Wait for the current action to finish"
-                  : "Open a chat in this worktree's project to browse its files",
                 run: () => void browseFiles(),
               },
             ],
@@ -123,9 +120,6 @@ export function AppMenus({
                 label: "Poll now",
                 icon: "renew",
                 disabled: busy || menuSource.status === "unavailable",
-                reason: busy
-                  ? "Wait for the current action to finish"
-                  : "Open a project to poll this source",
                 run: () =>
                   void attempt(() =>
                     api.poll([menuSource.key], pollSourceIdentity(menuSource, snapshot)),
@@ -209,7 +203,7 @@ export function AppMenus({
             </>
           }
         >
-          <p>Terminate the leftover agent process for {confirmStop.label}?</p>
+          <p>{confirmStop.label}</p>
         </Modal>
       )}
     </>

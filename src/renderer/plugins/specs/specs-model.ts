@@ -28,9 +28,7 @@ export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
   if (step === "requirements") {
     const open = specOpenQuestions(spec.requirements);
     return open.length
-      ? [
-          `${listed(open)} ${open.length === 1 ? "is still an open question" : "are still open questions"}. Answer ${open.length === 1 ? "it" : "them"} in the chat before you approve.`,
-        ]
+      ? [`Open ${open.length === 1 ? "question" : "questions"}: ${listed(open)}`]
       : [];
   }
   const coverage = specStepCoverage(spec, step);

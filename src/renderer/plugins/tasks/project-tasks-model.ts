@@ -277,14 +277,14 @@ const REORDER_ITEMS: { kind: ReorderKind; label: string }[] = [
 export interface TaskMenuOptions {
   /** Open spec: the Specs plugin is on. */
   spec?: boolean;
-  /** Add To Factory Queue: the Factory plugin is on. */
+  /** Add to Factory queue: the Factory plugin is on. */
   queue?: boolean;
-  /** Run Manually: the Specs page's workflow wizard can be reached. */
+  /** Run manually: the Specs page's workflow wizard can be reached. */
   run?: boolean;
 }
 
 /**
- * Grouped menu items: [Edit, Open spec], [Add To Factory Queue, Run Manually, Back to Ready,
+ * Grouped menu items: [Edit, Open spec], [Add to Factory queue, Run manually, Back to Ready,
  * Mark done] as the task's status allows, [Move up, Move down, Move to top, Move to bottom] for
  * a queued task, given the queue, and [Delete]. Reorder items that can't apply are disabled.
  */
@@ -298,13 +298,13 @@ export function taskMenuItems(
       ? [
           {
             id: `project-task-queue-${task.id}`,
-            label: "Add To Factory Queue",
+            label: "Add to Factory queue",
             kind: "queue" as const,
           },
         ]
       : []),
     ...(options.run && canRunManually(task.status)
-      ? [{ id: `project-task-run-${task.id}`, label: "Run Manually", kind: "run" as const }]
+      ? [{ id: `project-task-run-${task.id}`, label: "Run manually", kind: "run" as const }]
       : []),
     ...projectTaskMoves(task.status).map(
       (move): TaskMenuItem => ({
@@ -348,9 +348,9 @@ export interface TaskActionHandlers {
   remove(task: ProjectTask): void;
   /** Open spec; absent while the Specs plugin is off. */
   spec?(task: ProjectTask): void;
-  /** Add To Factory Queue; absent while the Factory plugin is off. */
+  /** Add to Factory queue; absent while the Factory plugin is off. */
   queue?(task: ProjectTask): void;
-  /** Run Manually; absent where no workflow wizard can be opened. */
+  /** Run manually; absent where no workflow wizard can be opened. */
   run?(task: ProjectTask): void;
 }
 

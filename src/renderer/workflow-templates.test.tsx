@@ -453,7 +453,7 @@ describe("template pages", () => {
         onChange={() => {}}
       />,
     );
-    expect(none).toContain("This template has no parameters.");
+    expect(none).not.toContain("no parameters");
     expect(none).not.toContain("Keep my edits");
   });
 
@@ -978,7 +978,7 @@ describe("workflows page actions", () => {
     );
     expect(historyRow).toContain("Save Fix A-1 as a template");
     expect(historyRow).toContain("Edit a copy");
-    expect(historyRow).toContain("Stop acknowledgement pending");
+    expect(historyRow).toContain("Stopping…");
   });
 });
 

@@ -221,19 +221,12 @@ describe("HealthCheckPage lifecycle", () => {
     // Failing rows offer the Debugger; healthy rows do not.
     expect(html).toContain('aria-label="Debug Machine disk space"');
     expect(html).not.toContain('aria-label="Debug Backend server connection"');
-    expect(html).toContain('role="progressbar"');
-    expect(html).toContain('data-segment="healthy"');
-    // The page from 0.4.0 against backend 0.4.1 is the error; nothing else is a warning.
-    expect(html).not.toContain('data-segment="warning"');
-    expect(html).toContain('data-segment="error"');
-    expect(html).toContain("3 of 4");
-    expect(html).toContain("75%");
+    // The bar shows only while checks run; the issue count shows only when above zero.
+    expect(html).not.toContain("health-segmented-progress");
+    expect(html).not.toContain("3 of 4");
     expect(html).toContain("Last completed:");
-    expect(html).toContain('aria-label="Health status breakdown"');
-    expect(html).toContain('data-metric="healthy"');
-    expect(html).toContain('data-metric="warning"');
-    expect(html).toContain('data-metric="error"');
-    expect(html).toContain('data-metric="not_checked"');
+    expect(html).toMatch(/\d+ issues?</);
+    expect(html).not.toContain("Health status breakdown");
     expect(html).toContain("cds--icon-indicator");
     expect(html).toContain("cds--data-table");
     expect(html).toContain("cds--structured-list");
@@ -315,10 +308,9 @@ describe("HealthCheckPage lifecycle", () => {
     expect(html).toContain("Disconnected from the Code60 backend server.");
     expect(html).toContain("Could not reach the Code60 backend.");
     expect(html).toContain(">Retry<");
-    // One report of the lost connection: the notice. The summary keeps its metrics.
+    // One report of the lost connection: the notice.
     expect(html).not.toContain("Cannot reach Code60 backend server.");
     expect(html.match(/Could not reach the Code60 backend\./g)).toHaveLength(1);
-    expect(html).toContain('aria-label="Health status breakdown"');
   });
 
   it("does not call a failed check a lost connection while the backend still answers", () => {

@@ -183,9 +183,7 @@ export function WorktreesPage({
       )}
       {pending.length > 0 && (
         <p className="configuration-empty muted" role="status">
-          {single || loaded === 1
-            ? "Reading worktrees and calculating file sizes…"
-            : `Reading the worktrees of ${pending.join(", ")}…`}
+          {single || loaded === 1 ? "Loading…" : `Loading ${pending.join(", ")}…`}
         </p>
       )}
       {error && <ErrorNotice message={error} />}

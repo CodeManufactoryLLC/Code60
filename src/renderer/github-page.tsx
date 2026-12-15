@@ -83,12 +83,11 @@ type OnWrite = (write: GithubWrite) => Promise<GithubWriteNotice | null>;
 const storageText: Partial<Record<GithubConnectionState["status"], string>> = {
   connected: "Saved in the system keychain",
   temporary: "Kept in memory until the backend restarts",
-  environment: "Set in the backend environment (CODE60_GITHUB_TOKEN)",
+  environment: "Set by environment",
 };
 const memoryText: Partial<Record<GithubConnectionState["status"], string>> = {
-  locked: "The system keychain is locked. The token is kept in memory until the backend restarts.",
-  unavailable:
-    "The system keychain is unavailable. The token is kept in memory until the backend restarts.",
+  locked: "Keychain locked. The token is kept in memory until restart.",
+  unavailable: "Keychain unavailable. The token is kept in memory until restart.",
 };
 /** GitHub's page for a new fine-grained token, which can be limited to some repositories. */
 export const githubFineGrainedTokenUrl = "https://github.com/settings/personal-access-tokens/new";
@@ -171,10 +170,6 @@ function SignIn({
       <section className="github-sign-in" aria-label="GitHub sign-in">
         <p>Enter this code on GitHub to let Code60 use your account:</p>
         <code className="github-sign-in-code">{signIn.userCode}</code>
-        <p className="github-token-help">
-          The code expires {formatDateTime(signIn.expiresAt, { invalid: "soon" })}. This page
-          connects once you approve Code60 on GitHub.
-        </p>
         <div className="github-sign-in-actions">
           <CarbonButton
             kind="primary"
@@ -207,12 +202,9 @@ function SignIn({
             Sign In with GitHub
           </Button>
           <p className="github-token-help">
-            GitHub shows a code to enter, then asks you to approve Code60. Code60 can reach only the
-            repositories where you{" "}
             <a href={githubAppInstallUrl(app.slug)} {...githubExternal}>
-              install the Code60 app
+              Install the Code60 app
             </a>
-            . Or connect with a personal access token instead.
           </p>
         </section>
       )}
@@ -267,13 +259,9 @@ function TokenForm({
         onChange={(event) => setToken(event.target.value)}
       />
       <p className="github-token-help">
-        Use a{" "}
         <a href={githubFineGrainedTokenUrl} {...githubExternal}>
-          fine-grained token
-        </a>{" "}
-        limited to the repositories you open in Code60. Give it read access to Metadata, Pull
-        requests, Issues, Checks and Commit statuses, and write access to Pull requests, Issues,
-        Contents and Actions to make changes.
+          Create a fine-grained token
+        </a>
       </p>
       {button && (
         <Button type="submit" variant="primary" disabled={view.pending || !token.trim()}>
@@ -918,7 +906,6 @@ export function GithubContent({
           />
           {state.token?.kind === "app" && state.app && (
             <p className="github-token-help">
-              Code60 can reach only the repositories where the Code60 app is installed.{" "}
               <a href={githubAppInstallUrl(state.app.slug)} {...githubExternal}>
                 Choose repositories
               </a>
@@ -927,7 +914,6 @@ export function GithubContent({
           {state.token?.kind === "app" && githubTokenExpiring(connection, now) && onSignIn && (
             <Alert
               title={`The GitHub sign-in ends ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
-              subtitle="Sign in again before then, or GitHub stops answering."
               action="Sign In Again"
               onAction={onSignIn}
             />
@@ -935,11 +921,7 @@ export function GithubContent({
           {state.token && state.token.kind !== "app" && githubTokenExpiring(connection, now) && (
             <Alert
               title={`The GitHub token expires ${formatDateTime(state.token.expiresAt, { invalid: "soon" })}`}
-              subtitle={
-                readOnly
-                  ? "Change CODE60_GITHUB_TOKEN in the backend environment before then, then restart the backend."
-                  : "Replace it before then, or GitHub stops answering."
-              }
+              {...(readOnly ? { subtitle: "Set by environment" } : {})}
               {...(readOnly
                 ? {}
                 : { action: "Replace Token", onAction: () => onDialog("replace") })}
@@ -954,11 +936,9 @@ export function GithubContent({
               title="A classic token can reach every repository this account can"
             >
               <p className="github-token-help">
-                A{" "}
                 <a href={githubFineGrainedTokenUrl} {...githubExternal}>
-                  fine-grained token
-                </a>{" "}
-                can be limited to the repositories you open in Code60.
+                  Use a fine-grained token
+                </a>
               </p>
             </InlineNotification>
           )}
@@ -966,7 +946,7 @@ export function GithubContent({
             (readOnly ? (
               <Alert
                 title={githubProblemText.unauthorized}
-                subtitle="Change CODE60_GITHUB_TOKEN in the backend environment, then restart the backend."
+                subtitle="Update CODE60_GITHUB_TOKEN, then restart."
               />
             ) : (
               <Alert
@@ -1055,11 +1035,7 @@ export function GithubContent({
             </>
           }
         >
-          <p>
-            {state?.status === "temporary"
-              ? "The token is removed from backend memory."
-              : "The token is removed from the system keychain."}
-          </p>
+          {null}
         </Modal>
       )}
       {typeof dialog === "object" && dialog !== null && onWrite && (
@@ -1160,15 +1136,13 @@ function ItemDialog({
             disabled={busy}
             invalid={tooLong}
             invalidText={`A comment can be at most ${GITHUB_LIMITS.comment.toLocaleString("en")} characters`}
-            helperText="Posted on GitHub as the connected account."
             onChange={(event) => setBody(event.target.value)}
           />
         )}
         {dialog.kind === "merge" && (
           <>
             <p>
-              Merges {dialog.branch} into {dialog.base} at commit {dialog.head.slice(0, 7)}. If the
-              branch has moved since the list was read, GitHub refuses the merge.
+              Merges {dialog.branch} into {dialog.base} at commit {dialog.head.slice(0, 7)}.
             </p>
             <Select
               labelText="Merge method"
@@ -1184,7 +1158,6 @@ function ItemDialog({
             </Select>
           </>
         )}
-        {dialog.kind === "close" && <p>It stays on GitHub and can be reopened there.</p>}
         {error && <Alert title={error} />}
       </form>
     </Modal>

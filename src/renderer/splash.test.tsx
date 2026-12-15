@@ -86,15 +86,11 @@ describe("splash entry", () => {
     expect(render({}, true, "", "system")).toContain('aria-label="Dark mode" aria-pressed="true"');
   });
 
-  it("groups the workspace setup subtitle beneath the wordmark and describes the splash with it", () => {
+  it("shows only the wordmark and its action, with no subtitle", () => {
     const html = render();
-    const subtitleId = html.match(/aria-describedby="([^"]+)"/)?.[1];
-    expect(subtitleId).toBeDefined();
     expect(html).toContain('class="splash-lockup');
-    expect(html).toContain(`<p id="${subtitleId}" class="splash-subtitle">Workspace setup</p>`);
-    expect(html.indexOf('class="splash-subtitle"')).toBeGreaterThan(
-      html.indexOf('class="wordmark splash-title"'),
-    );
+    expect(html).not.toContain("splash-subtitle");
+    expect(html).not.toContain("aria-describedby");
   });
 
   it("ignores all legacy background preferences without reading or writing storage", () => {

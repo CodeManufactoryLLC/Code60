@@ -24,8 +24,7 @@ export function PermissionWarning() {
       role="status"
       lowContrast
       hideCloseButton
-      title="Most builds fail."
-      subtitle="Build agents must ask before they edit files or run commands, and nobody can answer them."
+      title="Builds will stall"
     />
   );
 }
@@ -140,7 +139,6 @@ export function FactoryFields({
       <Checkbox
         id="factory-hold-protected"
         labelText="Leave changes to protected paths for me to merge"
-        helperText="Always .github, CODEOWNERS, SECURITY.md and CONSTITUTION.md, and the paths below."
         checked={draft.holdProtectedPaths}
         disabled={!draft.autoMerge}
         onChange={(_event, { checked }) => onChange({ holdProtectedPaths: checked })}

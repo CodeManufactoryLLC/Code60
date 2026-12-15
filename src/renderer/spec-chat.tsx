@@ -98,8 +98,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
     },
     async send(projectId, specId, text) {
       const chat = specChatFor(snapshot, projectId, specId);
-      if (!chat?.run || !specChatReady(chat, snapshot))
-        throw new Error("The spec chat is busy. Try again when it has finished.");
+      if (!chat?.run || !specChatReady(chat, snapshot)) throw new Error("Chat is busy.");
       await api.orchestrationChatAction({ type: "send", id: chat.run.id, text });
       // The reply shows in the drawer, as it did beside the spec.
       context.ask?.showAssistant();

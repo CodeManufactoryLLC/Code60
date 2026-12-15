@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-export const GIT_READY = "Repository: changes stay in isolated worktrees";
-export const GIT_NONE = "Not a repository: agents edit these files in place";
+export const GIT_READY = "Yes";
+export const GIT_NONE = "No: edits files in place";
 
 /** Facts about a folder that is about to become a project, shared by the picker and confirmations. */
 export function FolderFacts({
@@ -22,12 +22,12 @@ export function FolderFacts({
       </div>
       <div className="picker-summary-field">
         <dt>Sandbox</dt>
-        <dd>None. Agents run with your OS user permissions.</dd>
+        <dd>None</dd>
       </div>
       {hasMcpConfig && (
         <div className="picker-summary-field">
-          <dt>.mcp.json</dt>
-          <dd>Found. Its servers stay off until you approve them in MCP Servers.</dd>
+          <dt>MCP config</dt>
+          <dd>Found</dd>
         </div>
       )}
     </dl>

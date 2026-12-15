@@ -330,15 +330,6 @@ export function inboxCommand(event: InboxKeyEvent): InboxCommand | null {
   }
 }
 
-export const INBOX_SHORTCUTS: readonly { keys: string; label: string }[] = [
-  { keys: "J / K", label: "Next / previous" },
-  { keys: "Enter", label: "Open" },
-  { keys: "A", label: "Allow once" },
-  { keys: "D", label: "Deny" },
-  { keys: "E", label: "Done" },
-  { keys: "U", label: "Read / unread" },
-];
-
 /** What a command does to the selected item, or why it does nothing. */
 export type InboxEffect =
   | { type: "select"; id: string | null }

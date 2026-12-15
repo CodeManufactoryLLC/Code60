@@ -104,7 +104,6 @@ export function RelayChanges({
   return (
     <section className="relay-changes" aria-label="Relay changes by target">
       <header>
-        <h2>Changes by target</h2>
         <AppButton type="button" onClick={latest}>
           Latest changes
         </AppButton>
@@ -124,9 +123,8 @@ export function RelayChanges({
                 aria-current={selected?.id === entry.id ? "true" : undefined}
                 onClick={() => setSelected(entry)}
               >
-                {entry.title},{" "}
-                {entry.generation === generation ? "Current generation" : "Historical evidence"}
-                {entry.exploratory ? ", exploratory (never merged automatically)" : ""}
+                {entry.title}
+                {entry.exploratory ? ", exploratory" : ""}
               </AppButton>
             ))}
           </section>
@@ -153,10 +151,10 @@ export function RelayChanges({
       {[...direct].map(([id, cwd]) => (
         <section key={id} role="note">
           <h3>{cwd}</h3>
-          <p>Undo in Relay also rewinds manual edits since the checkpoint.</p>
+          <p>Undo also rewinds manual edits</p>
         </section>
       ))}
-      {!available.length && !direct.size && <p>No changes yet. Saved reviews remain on disk.</p>}
+      {!available.length && !direct.size && <p>No changes yet</p>}
       <nav aria-label="Review pages">
         <AppButton
           type="button"

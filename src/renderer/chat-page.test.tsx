@@ -377,7 +377,7 @@ describe("orchestration chat contract", () => {
     expect(html).not.toContain('aria-label="Relay actions"');
     expect(html).toContain(">Retry connection</button>");
     expect(html).toContain("Connection failed");
-    expect(html).toContain("History isn’t being saved");
+    expect(html).toContain("History not saved");
     expect(html).not.toContain("New session");
     expect(rows(html)).toEqual(["notice", "notice", "notice"]);
     expect(html.indexOf("Retry connection")).toBeLessThan(html.indexOf('class="chat-composer"'));
@@ -434,14 +434,9 @@ describe("orchestration chat contract", () => {
       expect(html).toContain(">Connecting...</span>");
       expect(rows(html).at(-1)).toBe("status");
       expect(html).not.toContain("<img");
-      expect(html).not.toContain("Give Code60 a task.");
     }
     const ready = render("idle", [], [], [], [], "/db", 0);
-    expect(ready).toContain("Give Code60 a task.");
     expect(ready).not.toContain('class="chat-status"');
-    expect(render("idle", [], [], [], [], "/db", 0, { modeChanging: true })).toContain(
-      "Give Code60 a task.",
-    );
   });
 
   it("does not flash the empty prompt before a connected chat snapshot arrives", () => {
@@ -455,7 +450,6 @@ describe("orchestration chat contract", () => {
         runs={[]}
       />,
     );
-    expect(html).not.toContain("Give Code60 a task.");
     expect(html).not.toContain("New session");
   });
 
@@ -683,7 +677,7 @@ describe("orchestration chat contract", () => {
     );
     expect(html).toContain("Plan ready for review: Refactor auth");
     expect(html).toContain(">Accept plan</button>");
-    expect(html).toContain("Undo needs recovery before another request can start.");
+    expect(html).toContain("Undo needs recovery");
     expect(html).toContain(">Resume Undo</button>");
     expect(html.indexOf("Resume Undo")).toBeLessThan(html.indexOf('class="chat-composer"'));
   });
@@ -707,9 +701,9 @@ describe("orchestration chat contract", () => {
       ],
     );
     expect(rows(html)).toEqual(["prompt", "steps", "reply", "note", "note", "notice"]);
-    expect(html).toContain('<span class="sr-only">Provider handoff: </span>');
+    expect(html).toContain('<span class="sr-only">Switched provider: </span>');
     expect(html).toContain("Handed off from Claude to Codex.");
-    expect(html).toContain("<summary>Handoff summary</summary>");
+    expect(html).toContain("<summary>Details</summary>");
     expect(html).toContain("Summary of earlier work: Inspect auth");
     expect(html).toContain("<pre>provider warning</pre>");
     expect(html).not.toContain("Internal activity note");

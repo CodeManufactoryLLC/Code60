@@ -77,7 +77,7 @@ describe("AskDrawer", () => {
     expect(html).toContain("Open in Chats");
     expect(html).toContain("Close");
     expect(html).toContain('class="chat-surface" data-compact="true"');
-    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).toContain('aria-label="Message"');
   });
 
   it("shows Relay's conversation even while the window shows a project chat", () => {
@@ -100,7 +100,7 @@ describe("AskDrawer", () => {
     expect(html).not.toContain('class="ask-drawer-heading"');
     // The page renders its assistant into this slot; Relay's conversation stays out.
     expect(html).toContain('<div class="ask-drawer-assistant chat-conversations"></div>');
-    expect(html).not.toContain('aria-label="Message to orchestrator"');
+    expect(html).not.toContain('aria-label="Message"');
     // Open in Chats is Relay's, so it leaves with Relay.
     expect(html).not.toContain("Open in Chats");
   });
@@ -108,7 +108,7 @@ describe("AskDrawer", () => {
   it("shows Relay under the switch once Relay is chosen", () => {
     const html = drawer([project, relay], { view: "relay", assistant: "Spec assistant" });
     expect(html).toContain('aria-label="Ask view"');
-    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).toContain('aria-label="Message"');
     expect(html).not.toContain("ask-drawer-assistant");
     expect(html).toContain("Open in Chats");
   });

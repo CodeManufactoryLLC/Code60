@@ -33,18 +33,10 @@ export function ContainerPreviewView({
       <PageTitle page="container-preview" />
       <section className="settings-group container-preview-controls" aria-label="Preview ports">
         {state.kind === "loading" && <p role="status">Loading…</p>}
-        {state.kind === "unavailable" && (
-          <p role="status">
-            Not available. Container preview works when Code60 runs in its Docker container on a
-            loopback address.
-          </p>
-        )}
+        {state.kind === "unavailable" && <p role="status">Unavailable</p>}
         {state.kind === "error" && <ErrorNotice message={state.message} />}
         {state.kind === "ready" && state.ports.length === 0 && (
-          <p role="status">
-            No web servers are listening in the container. Start one (for example a development
-            server on port 3000) and it will appear here.
-          </p>
+          <p role="status">No ports listening</p>
         )}
         {state.kind === "ready" && state.ports.length > 0 && (
           <ul className="container-preview-ports" aria-label="Listening ports">

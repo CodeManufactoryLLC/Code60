@@ -22,7 +22,7 @@ export function AttachButton({
   onFiles: (files: File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const tip = "Attach text or code files";
+  const tip = "Attach";
   return (
     <>
       <Button

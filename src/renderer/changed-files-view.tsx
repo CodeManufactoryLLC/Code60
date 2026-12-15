@@ -31,9 +31,9 @@ function ChangedFileHeading({ row }: { row: ChangedFileRow }) {
             <span className="changed-file-removed">−{row.deletions}</span>
           </>
         )}
-        {row.uncounted > 0 && (
+        {row.uncounted > 0 && counted && (
           <span className="changed-file-uncounted" title="Line counts unavailable">
-            {counted ? "+?" : "No line counts"}
+            +?
           </span>
         )}
       </span>
@@ -63,7 +63,6 @@ export function ChangedFileList({
     <section className="changed-files" aria-label="Changed files">
       {errors.length > 0 && (
         <ErrorNotice
-          title="Some changes could not be read."
           message={[...new Set(errors)].join(" ")}
           action={{ label: "Retry", onClick: onRetry }}
         />

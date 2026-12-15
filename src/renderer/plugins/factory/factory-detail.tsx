@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useId, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice } from "../../kit.js";
 import {
@@ -7,7 +7,6 @@ import {
   factoryNextPull,
   factoryStages,
   nextPullText,
-  OPEN_WORKFLOW_UNAVAILABLE,
 } from "./factory-model.js";
 import {
   FACTORY_SETTINGS_FORM_ID,
@@ -45,9 +44,9 @@ export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now
 }
 
 /**
- * One stage as a card of the flowchart: its name as a heading, how many specs it holds, and a
+ * One stage as a card of the flowchart: its name as a heading, and a
  * collapsed row for each spec, showing only its title until it is opened. Opened, a row offers to
- * open the spec in the spec editor and to open the workflow building it, or says why it cannot.
+ * open the spec in the spec editor and to open the workflow building it.
  */
 export function FactoryStageCard({
   stage,
@@ -62,20 +61,17 @@ export function FactoryStageCard({
   /** Whether a workflow is being checked before it opens: every Open Workflow button waits. */
   opening?: boolean | undefined;
 }) {
-  const reasonPrefix = useId();
   const heading = `factory-stage-${stage.id}`;
   const count = stage.specs.length;
   return (
     <section className="factory-stage" data-stage={stage.id} aria-labelledby={heading}>
       <header className="factory-stage-header">
         <h3 id={heading}>{stage.name}</h3>
-        <span className="factory-stage-count">{count === 1 ? "1 spec" : `${count} specs`}</span>
       </header>
       {count > 0 && (
         <ul className="factory-stage-specs" aria-label={`Specs in ${stage.name}`}>
           {stage.specs.map((spec) => {
             const { workflowId } = spec;
-            const reasonId = `${reasonPrefix}-${spec.taskId}-workflow`;
             return (
               <li key={spec.taskId}>
                 <details className="factory-spec-row">
@@ -94,19 +90,13 @@ export function FactoryStageCard({
                       <AppButton
                         variant="secondary"
                         disabled={!workflowId || !onOpenWorkflow || opening === true}
-                        aria-describedby={workflowId ? undefined : reasonId}
                         onClick={(event) => {
                           event.stopPropagation();
                           if (workflowId) onOpenWorkflow?.(workflowId);
                         }}
                       >
-                        Open Workflow
+                        Open workflow
                       </AppButton>
-                      {!workflowId && (
-                        <p className="factory-stage-spec-meta" id={reasonId}>
-                          {OPEN_WORKFLOW_UNAVAILABLE}
-                        </p>
-                      )}
                     </div>
                   </div>
                 </details>
@@ -252,7 +242,6 @@ export function FactoryDetail({
         </>
       )}
       <section className="factory-detail-stages" aria-label="Stages">
-        <h3>Stages</h3>
         {workflowError && <ErrorNotice message={workflowError} />}
         {tasks.state === "failed" && <ErrorNotice message={tasks.error} />}
         {tasks.state === "loading" && <p className="empty">Reading the specs…</p>}

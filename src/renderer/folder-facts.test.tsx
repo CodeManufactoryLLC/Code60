@@ -5,9 +5,9 @@ import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 describe("FolderFacts", () => {
   it("states Git, sandbox and MCP facts in plain words without auto-approve status", () => {
     const html = renderToStaticMarkup(<FolderFacts git={GIT_READY} hasMcpConfig />);
-    expect(html).toContain("Repository: changes stay in isolated worktrees");
-    expect(html).toContain("None. Agents run with your OS user permissions.");
-    expect(html).toContain("Found. Its servers stay off until you approve them in MCP Servers.");
+    expect(html).toContain("<dt>Git</dt><dd>Yes</dd>");
+    expect(html).toContain("<dt>Sandbox</dt><dd>None</dd>");
+    expect(html).toContain("<dt>MCP config</dt><dd>Found</dd>");
     expect(html).not.toContain("Auto-approve");
     expect(html).not.toContain("Git isolation");
     expect(html).not.toContain("Execution boundary");
@@ -15,8 +15,8 @@ describe("FolderFacts", () => {
 
   it("omits the MCP row when no .mcp.json exists and shows the in-place Git warning", () => {
     const html = renderToStaticMarkup(<FolderFacts git={GIT_NONE} hasMcpConfig={false} />);
-    expect(html).toContain("Not a repository: agents edit these files in place");
-    expect(html).not.toContain(".mcp.json");
+    expect(html).toContain("No: edits files in place");
+    expect(html).not.toContain("MCP config");
   });
 
   it("renders leading rows first", () => {

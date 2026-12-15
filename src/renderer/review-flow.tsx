@@ -73,8 +73,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
           {loaded.task.operation &&
             ["applying", "undoing", "recovery"].includes(loaded.task.operation.status) && (
               <div role="alert">
-                A legacy file operation was interrupted. Recover it before starting another file
-                operation.
+                A file operation was interrupted.
                 <AppButton
                   type="button"
                   disabled={busy}

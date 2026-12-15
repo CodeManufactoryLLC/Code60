@@ -81,9 +81,7 @@ describe("Home destinations", () => {
         );
         expect(card?.includes('disabled=""')).toBe(!available);
         if (!available)
-          expect(card).toContain(
-            id === "relay" ? 'title="Relay is unavailable"' : 'title="Connect to a database first"',
-          );
+          expect(card).toContain(id === "relay" ? 'title="Unavailable"' : 'title="No database"');
       }
       expect(
         forwarded.view?.cards.map((card) => (card as Card & { carbonIcon?: string }).carbonIcon),

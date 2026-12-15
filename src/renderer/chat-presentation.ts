@@ -177,7 +177,7 @@ export function timingText(timing: TurnTiming, now: number): string {
     !Number.isFinite(end) ||
     end < timing.start
   )
-    return `Timing unavailable${timing.active ? "" : " / incomplete"}${outcome}`;
+    return `Incomplete${outcome}`;
   return `${timing.active ? "Working" : "Worked"} for ${durationText(end - timing.start)}${outcome}`;
 }
 
@@ -193,7 +193,7 @@ export interface LiveStatus {
   label: string;
   /** Work is in progress: show the spinner and elapsed time. */
   active: boolean;
-  /** Attribution and counts for the accessible description. */
+  /** Delegated work, for the accessible description. */
   detail: string;
 }
 
@@ -232,13 +232,11 @@ export function liveStatus({
   latest?: RunEvent["type"] | undefined;
   delegated?: string;
 }): LiveStatus | null {
-  const attribute = (source: string, name: string, extra: (string | null)[] = []) =>
-    [`${source} activity: ${name}`, ...extra, delegated || null].filter(Boolean).join(", ");
   const host = (state: ActivityState, label: string): LiveStatus => ({
     state,
     label,
     active: true,
-    detail: attribute("Host", label),
+    detail: delegated,
   });
   if (run?.stopping) return host("stopping", "Stopping");
   const action = pending ? hostActions[pending] : undefined;
@@ -254,20 +252,7 @@ export function liveStatus({
         activity.active ||
         activity.state === "waiting_for_workers" ||
         activity.state === "waiting_for_approval",
-      detail: attribute(
-        activity.source === "declared"
-          ? "Agent-reported"
-          : activity.source === "observed"
-            ? "Observed"
-            : "Host",
-        label,
-        [
-          activity.declaration ? `Agent-reported purpose: ${activity.declaration.label}` : null,
-          activity.otherOperations
-            ? `${activity.otherOperations} other operation${activity.otherOperations === 1 ? "" : "s"}`
-            : null,
-        ],
-      ),
+      detail: delegated,
     };
   }
   if (run?.status === "waiting") return host("waiting_for_approval", "Waiting for approval");

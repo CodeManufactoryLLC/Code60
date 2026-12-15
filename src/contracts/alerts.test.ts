@@ -185,9 +185,9 @@ describe("alert contracts", () => {
         detail: "kind",
       });
       expect(kind.notices).toEqual([
-        { id: id(1), category: "needs-you", title: "An agent needs you" },
-        { id: id(2), category: "finished", title: "An agent finished" },
-        { id: id(3), category: "problem", title: "Something needs attention" },
+        { id: id(1), category: "needs-you", title: "Needs you" },
+        { id: id(2), category: "finished", title: "Finished" },
+        { id: id(3), category: "problem", title: "Problem" },
       ]);
       const count = attentionSummary(alerts, {
         needsYou: true,
@@ -195,9 +195,7 @@ describe("alert contracts", () => {
         problems: false,
         detail: "count",
       });
-      expect(count.notices).toEqual([
-        { id: id(1), category: "needs-you", title: "New alert in Code60" },
-      ]);
+      expect(count.notices).toEqual([{ id: id(1), category: "needs-you", title: "New alert" }]);
       expect(JSON.stringify(count)).not.toContain("Detail");
     });
 

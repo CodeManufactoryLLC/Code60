@@ -95,8 +95,7 @@ describe("the template editor with stages", () => {
     expect(html).toContain("Copies of task 2 run");
     expect(html).toContain("One after another");
     expect(html).toContain("At the same time");
-    expect(html).toContain('aria-label="About copies of task 2"');
-    expect(html).toContain("A stage holds 12 tasks; more copies fill the stages after it.");
+    expect(html).not.toContain("About copies of task 2");
     // A task that runs once has no copies to order.
     expect(html).not.toContain("Copies of task 1 run");
   });

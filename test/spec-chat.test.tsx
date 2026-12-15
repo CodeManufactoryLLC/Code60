@@ -175,7 +175,7 @@ describe("the Specs page's chat port", () => {
     });
     const busy = context({ chat: plain, chats: [bound] });
     await expect(specChat(busy.value, true).send(projectId, specId, "Write it.")).rejects.toThrow(
-      "The spec chat is busy.",
+      "Chat is busy.",
     );
   });
 });

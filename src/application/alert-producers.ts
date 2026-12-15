@@ -118,7 +118,7 @@ export function collectDraftPlanAlerts(snapshot: Snapshot): AlertInput[] {
         source: "plan",
         severity: "info",
         title: `Plan ready for review: ${plan.title}`,
-        detail: `${chatLabel} (${plan.total} task${plan.total === 1 ? "" : "s"})`,
+        detail: chatLabel,
         target,
       });
     }
@@ -169,7 +169,6 @@ export function collectFinishedAlerts(
       source: "chat",
       severity: "info",
       title: `Finished: ${chatDisplayLabel(chat)}`,
-      detail: "Waiting for your next message.",
       target,
     });
   }
@@ -190,7 +189,7 @@ export function collectFailedPlanAlerts(snapshot: Snapshot): AlertInput[] {
         source: "plan",
         severity: "error",
         title: `Plan failed: ${plan.title}`,
-        detail: `${chatLabel} (${plan.completed}/${plan.total} completed)`,
+        detail: chatLabel,
         target,
       });
     }
@@ -219,7 +218,6 @@ export function collectWorkspaceAlerts(snapshot: Snapshot): AlertInput[] {
       source: "workspace",
       severity: "warning",
       title: "Relay history is not being saved",
-      detail: "Recent messages may be unavailable after restart.",
       target: { kind: "relay" },
     });
   }
@@ -418,8 +416,7 @@ export function collectHealthAlerts(snapshot: HealthSnapshot): AlertInput[] {
       dedupeKey: `${ALERT_PREFIXES.health}${check.id}`,
       source: "health",
       severity: "error",
-      title: `${check.title}: ${check.summary}`,
-      ...(check.detail ? { detail: check.detail } : {}),
+      title: check.summary,
       target: mapHealthDeepLink(check.deepLink),
     });
   }

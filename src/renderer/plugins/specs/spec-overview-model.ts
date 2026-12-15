@@ -52,25 +52,23 @@ export function pullRequestUrl(item: FactoryItem | undefined): string | undefine
 const short = (commit: string | undefined) => commit?.slice(0, 7);
 
 const STAGE_WORDS: Readonly<Record<NonNullable<FactoryItem["stage"]>, string>> = {
-  review: "Waiting for the reviewer",
-  repair: "Repairing what the reviewer found",
+  review: "In review",
+  repair: "Repairing",
   merge: "Waiting to merge",
-  deploy: "Waiting for the checks on the merge commit",
+  deploy: "Checking the merge",
 };
 
-/** What the Factory does next with a spec's pull request, in words. */
+/** Where a spec's pull request stands with the Factory, in a word or two. */
 export function pullRequestStage(item: FactoryItem): string | undefined {
   if (item.merging) return "Merging";
   if (item.repairing) return STAGE_WORDS.repair;
   return item.stage ? STAGE_WORDS[item.stage] : undefined;
 }
 
-/** Who merges the spec's approved pull request, from the project's Factory settings. */
+/** How the spec's approved pull request merges, from the project's Factory settings. */
 export function mergeWords(factory: Factory | undefined): string | undefined {
   if (!factory) return undefined;
-  return factory.settings.autoMerge
-    ? "The Factory merges it once the reviewer approves and its checks pass."
-    : "A person merges it on GitHub.";
+  return factory.settings.autoMerge ? "Merges automatically" : "Merge on GitHub";
 }
 
 export interface ActivityEntry {
@@ -137,7 +135,7 @@ export function attentionAnswers(
     { label: "Detected", value: item?.note ?? "The Factory stopped work on this spec." },
     { label: "Escalated to", value: "You" },
     { label: "Handled", value: "Not yet" },
-    { label: "Next", value: "Back to Ready, then Add To Factory Queue, builds it again" },
+    { label: "Next", value: "Back to Ready, then Add to Factory queue" },
     { label: "Retries used", value: retries.length ? retries.join(", ") : "None" },
   ];
 }

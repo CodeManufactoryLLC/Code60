@@ -19,7 +19,6 @@ import {
   withWorkflowTasksAtOnce,
   workflowRoleChoice,
   workflowRoleSummary,
-  workflowVerifierHint,
   workflowWizardActions,
 } from "./workflow-wizard.js";
 import { WorkflowAdvancedSettings, WorkflowStartSummary } from "./workflow-wizard-pages.js";
@@ -117,16 +116,6 @@ describe("workflow role choices", () => {
       value: "Off",
     });
   });
-
-  it("suggests a second provider as verifier only when one is ready and none is chosen", () => {
-    expect(workflowVerifierHint(draft(), providers)).toContain("different verifier");
-    expect(workflowVerifierHint(draft({ agents: { verifier: "codex" } }), providers)).toBeNull();
-    expect(workflowVerifierHint(draft(), providers.slice(0, 1))).toBeNull();
-    // A provider that is not ready is no one to suggest.
-    expect(
-      workflowVerifierHint(draft(), [providers[0], providers[2]] as typeof providers),
-    ).toBeNull();
-  });
 });
 
 describe("workflow roles in the wizard", () => {
@@ -192,7 +181,7 @@ describe("workflow roles in the wizard", () => {
     ).toContain(">Same as the workflow</option>");
   });
 
-  it("shows the roles and the suggestion on Start", () => {
+  it("shows the roles on Start", () => {
     const summary = (value: WorkflowDraft) =>
       renderToStaticMarkup(
         <WorkflowStartSummary
@@ -205,7 +194,7 @@ describe("workflow roles in the wizard", () => {
       );
     const one = summary(draft());
     expect(one).toContain("<dt>Verifier</dt><dd>Claude</dd>");
-    expect(one).toContain("You can choose a different verifier in Advanced settings.");
+    expect(one).not.toContain("different verifier");
     expect(one).not.toContain("Coordinator");
     const roles = summary(
       draft({

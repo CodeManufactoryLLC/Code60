@@ -260,8 +260,7 @@ describe("workflow task editor", () => {
     expect(full).not.toMatch(/<(input|textarea)/);
     expect(full).not.toContain("workflow-task-summary");
     const empty = html(emptyWorkflowTask());
-    expect(empty).toContain("<em>None yet</em>");
-    expect(empty).toContain("<em>None</em>");
+    expect(empty).not.toContain("<em>");
   });
 
   it("gives each part its own single-field dialog", () => {

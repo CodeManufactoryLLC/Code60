@@ -66,7 +66,7 @@ describe("Worktrees page", () => {
   it("names projects still being read and those that are not Git repositories", () => {
     const page = render({ loaded: 3, pending: ["beta"], plain: ["gamma"], rows: [row] });
     expect(page.notes).toEqual([
-      "Reading the worktrees of beta…",
+      "Loading beta…",
       "Not Git repositories, so they have no worktrees: gamma.",
     ]);
     expect([page.has(PageTitle), page.has(DataTable)]).toEqual([false, true]);
@@ -83,9 +83,7 @@ describe("Worktrees page", () => {
     expect(page.tree.find((node) => node.type === ErrorNotice)?.props.message).toBe(
       "Could not read the worktrees of alpha. git failed",
     );
-    expect(render({ loaded: 1, pending: ["alpha"] }).notes).toEqual([
-      "Reading worktrees and calculating file sizes…",
-    ]);
+    expect(render({ loaded: 1, pending: ["alpha"] }).notes).toEqual(["Loading…"]);
   });
 
   it("shows an empty table when the projects in view have no worktrees", () => {

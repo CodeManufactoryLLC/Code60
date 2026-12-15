@@ -356,7 +356,7 @@ describe("MissionControlPage", () => {
     );
 
     expect(html).not.toContain('<span class="page-title-text">Mission Control</span>');
-    expect(html).toContain(">MISSION CONTROL<");
+    expect(html).toContain(">Mission Control<");
     expect(html).toContain('data-fullscreen="false"');
     expect(html).toContain('id="mission-control-fullscreen"');
     expect(html).toContain("Full screen");

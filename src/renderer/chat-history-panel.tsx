@@ -243,7 +243,6 @@ export function ChatHistoryPanel({
         aria-valuemin={minChatHistoryWidth}
         aria-valuemax={maxChatHistoryWidth}
         aria-valuenow={width}
-        title="Drag to resize chat history (Left/Right arrows; double-click to reset)"
         {...chatHistoryResizeHandlers({
           width,
           rail: () => chatHistoryRailBox(railRef.current),

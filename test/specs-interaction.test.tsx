@@ -290,8 +290,8 @@ describe("Specs page", () => {
   it("asks for a project when none is open", () => {
     const page = setup({ open: false });
     const tree = page.render();
-    expect(text(tree.find((node) => node.type === "p"))).toBe("Open a project to see its specs.");
-    const open = tree.find((node) => text(node) === "Open Project");
+    expect(tree.some((node) => node.type === "p")).toBe(false);
+    const open = tree.find((node) => text(node) === "Open Project" && "onClick" in node.props);
     invoke(open?.props.onClick);
     expect(page.onOpenProject).toHaveBeenCalled();
   });
@@ -812,7 +812,7 @@ describe("Spec form", () => {
     expect(alone.view().some((node) => text(node) === "Not written yet.")).toBe(false);
     expect(alone.button("Generate")?.props).toMatchObject({
       disabled: true,
-      title: "Open the project to generate",
+      title: "Project closed",
     });
     harness().unmount();
     const generate = vi.fn();
@@ -889,7 +889,7 @@ describe("Specs page with the spec assistant", () => {
     await openFromList(page);
     expect(chat.bar).not.toHaveBeenCalled();
     expect(page.primary()).toBeUndefined();
-    expect(page.item("Write with assistant")).toBeUndefined();
+    expect(page.item("Write")).toBeUndefined();
   });
 
   it("asks the assistant to write the next step when it is not written", async () => {
@@ -897,7 +897,7 @@ describe("Specs page with the spec assistant", () => {
     const page = setup({ api: { get: vi.fn(async () => approvedIntent) }, chat });
     await openFromList(page);
     expect(page.title()?.state).toBe("Requirements not written");
-    expect(page.primary()?.label).toBe("Write with assistant");
+    expect(page.primary()?.label).toBe("Write");
     page.primary()?.run();
     await settle();
     expect(chat.send).toHaveBeenCalledWith(
@@ -950,8 +950,8 @@ describe("Specs page with the spec assistant", () => {
     const chat = chatPort();
     const page = setup({ chat });
     await openFromList(page);
-    expect(page.menu().map((props) => props.itemText)).toEqual(["Write with assistant", "Delete"]);
-    invoke(page.item("Write with assistant")?.onClick);
+    expect(page.menu().map((props) => props.itemText)).toEqual(["Write", "Delete"]);
+    invoke(page.item("Write")?.onClick);
     await settle();
     expect(chat.start).toHaveBeenCalledWith(projectId, first.id);
     expect(chat.send).not.toHaveBeenCalled();
@@ -993,11 +993,7 @@ describe("Specs page with the spec assistant", () => {
     const chat = chatPort();
     const page = setup({ api: { get: vi.fn(async () => stale) }, chat });
     await openFromList(page);
-    expect(page.menu().map((props) => props.itemText)).toEqual([
-      "Resync",
-      "Write with assistant",
-      "Delete",
-    ]);
+    expect(page.menu().map((props) => props.itemText)).toEqual(["Resync", "Write", "Delete"]);
     invoke(page.item("Resync")?.onClick);
     await settle();
     expect(chat.send).toHaveBeenCalledWith(

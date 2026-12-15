@@ -47,10 +47,10 @@ export function SpecBuild({
   plan: ReactNode;
   onOpen?: ((workflowId: string) => void) | undefined;
 }) {
-  if (!workflowId) return <p className="empty">No build yet.</p>;
+  if (!workflowId) return null;
   const status =
     view?.state === "ready"
-      ? `Workflow: ${view.value.status}.`
+      ? view.value.status
       : view?.state === "failed"
         ? `Could not read the workflow. ${view.error}`
         : "Reading the workflow…";
@@ -59,9 +59,9 @@ export function SpecBuild({
       <div className="specs-panel-head">
         <p role="status">
           {status}
-          {item?.startedAt && ` Started ${formatDateTime(item.startedAt)}.`}
+          {item?.startedAt && ` · Started ${formatDateTime(item.startedAt)}`}
           {factory && item?.attempts
-            ? ` Build ${item.attempts} of ${factory.settings.maxAttempts}.`
+            ? ` · Build ${item.attempts} of ${factory.settings.maxAttempts}`
             : ""}
         </p>
         {onOpen && (
@@ -88,24 +88,24 @@ export function SpecPullRequest({
   openLink: SpecsApi["openWebLink"];
 }) {
   const url = pullRequestUrl(item);
-  if (!item || !url) return <p className="empty">No pull request yet.</p>;
+  if (!item || !url) return null;
   const stage = pullRequestStage(item);
   const merge = mergeWords(factory);
   return (
     <div className="spec-pull-request">
       <p>
-        {webLink(url, openLink, `Pull request #${item.pull}`)} in {item.repository}
-        {item.commit && `, at ${item.commit.slice(0, 7)}`}.
+        {webLink(url, openLink, `#${item.pull}`)} in {item.repository}
+        {item.commit && `, at ${item.commit.slice(0, 7)}`}
       </p>
-      {item.headBranch && <p>Branch {item.headBranch}.</p>}
-      {stage && <p>{stage}.</p>}
+      {item.headBranch && <p>Branch {item.headBranch}</p>}
+      {stage && <p>{stage}</p>}
       {factory && item.reviews ? (
         <p>
-          Review {item.reviews} of {factory.settings.maxReviews}.
+          Review {item.reviews} of {factory.settings.maxReviews}
         </p>
       ) : null}
-      {item.approvedCommit && <p>The reviewer approved {item.approvedCommit.slice(0, 7)}.</p>}
-      {item.mergeCommit && <p>Merged as {item.mergeCommit.slice(0, 7)}.</p>}
+      {item.approvedCommit && <p>Approved {item.approvedCommit.slice(0, 7)}</p>}
+      {item.mergeCommit && <p>Merged {item.mergeCommit.slice(0, 7)}</p>}
       {!item.mergeCommit && merge && <p>{merge}</p>}
       {item.findings && (
         <section aria-labelledby="spec-findings-heading">
@@ -142,9 +142,7 @@ export function SpecActivity({
         </dl>
       )}
       {!answers && item?.note && <p>{item.note}</p>}
-      {entries.length === 0 ? (
-        <p className="empty">No activity yet.</p>
-      ) : (
+      {entries.length > 0 && (
         <ol className="spec-timeline">
           {entries.map((entry, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: entries can share a time and text; their order is fixed.

@@ -184,8 +184,8 @@ export function McpRuntimePanel({
     } catch (cause) {
       const detail =
         cause instanceof Error
-          ? `Could not complete the server action. ${asSentence(cause.message)} Reload the status before trying again; calls that may have run are not repeated. Other tools still work. Reference: MCP_RUNTIME.`
-          : "Could not complete the server action. Reload the status before trying again. Other tools still work. Reference: MCP_RUNTIME.";
+          ? `Could not complete the server action. ${asSentence(cause.message)}`
+          : "Could not complete the server action. Reload the status before trying again.";
       if (epoch.current === current) {
         if (isTest) {
           setTestDialog((prev) =>
@@ -256,7 +256,7 @@ export function McpRuntimePanel({
         });
     } catch (cause) {
       setError(
-        `Could not change the connection. ${errorMessage(cause, "The connection changed.")} Reload the status before another decision. Other tools still work. Reference: MCP_RUNTIME.`,
+        `Could not change the connection. ${errorMessage(cause, "The connection changed.")}`,
       );
     }
   };
@@ -299,12 +299,7 @@ export function McpRuntimePanel({
           {[...new Set(status?.failures?.map(mcpFailureGuidance))].map((guidance) => (
             <p key={guidance}>{guidance}</p>
           ))}
-          {Boolean(status?.unresolvedCleanup) && (
-            <p>
-              Cleanup is unresolved. Use Verify cleanup before starting new work. Reference:
-              MCP_CLEANUP.
-            </p>
-          )}
+          {Boolean(status?.unresolvedCleanup) && <p>Cleanup is unresolved. Use Verify cleanup.</p>}
           <div className="mcp-actions">
             {read.target.scope === "project" && (
               <>
@@ -325,7 +320,6 @@ export function McpRuntimePanel({
                         ? "Revoke project approval"
                         : "Approve project configuration",
                       details: [
-                        "Approval trusts this canonical project and this exact saved revision for new connections. Review commands, endpoints and bindings in Servers or JSON first. Existing connections continue until disconnected.",
                         ...Object.entries(read.document?.servers ?? {}).map(
                           ([id, value]) =>
                             `${id}: ${value.type === "stdio" ? value.command : value.url} (${value.enabled ? "enabled" : "disabled"})`,
@@ -350,18 +344,8 @@ export function McpRuntimePanel({
                 <legend title={session.runId}>
                   {sessionLabel} ({session.idle ? "Idle" : "Active"})
                 </legend>
-                {!session.canReconnect && (
-                  <p>
-                    This provider cannot reload the session. Start a new session to use the changed
-                    configuration. Other tools still work. Reference: MCP_PROVIDER.
-                  </p>
-                )}
-                {!session.idle && (
-                  <p>
-                    Reconnect waits for an idle turn. Finish or stop the current turn before
-                    reviewing replacement.
-                  </p>
-                )}
+                {!session.canReconnect && <p>Start a new session to apply changes.</p>}
+                {!session.idle && <p>Waiting for the current turn.</p>}
                 {session.connectors.map((connector) => (
                   <p key={`${connector.targetId}:${connector.id}`}>
                     {connector.id}: {connector.connection}
@@ -465,13 +449,6 @@ export function McpRuntimePanel({
               {decision.details.map((detail) => (
                 <p key={detail}>{detail}</p>
               ))}
-              <p>
-                {decision.title.startsWith("Reconnect")
-                  ? "This replaces the owning ACP session and all its connectors with fresh capabilities. It requires an idle turn and provider load/resume support. No work is replayed."
-                  : decision.title.startsWith("Disconnect")
-                    ? "Calls are cancelled and this instance loses authority immediately. Configured enablement is unchanged."
-                    : "Approval does not grant permission to invoke tools. Existing ACP permission decisions still apply."}
-              </p>
             </Modal>
           )}
         </section>

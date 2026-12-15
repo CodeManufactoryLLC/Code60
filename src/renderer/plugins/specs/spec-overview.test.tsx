@@ -84,21 +84,17 @@ describe("shownSpecTabs", () => {
 describe("pull request words", () => {
   it("says what the Factory does next with the pull request", () => {
     expect(pullRequestStage(item())).toBeUndefined();
-    expect(pullRequestStage(item({ stage: "review" }))).toBe("Waiting for the reviewer");
-    expect(pullRequestStage(item({ stage: "review", repairing: true }))).toBe(
-      "Repairing what the reviewer found",
-    );
+    expect(pullRequestStage(item({ stage: "review" }))).toBe("In review");
+    expect(pullRequestStage(item({ stage: "review", repairing: true }))).toBe("Repairing");
     expect(pullRequestStage(item({ stage: "merge", merging: true }))).toBe("Merging");
-    expect(pullRequestStage(item({ stage: "deploy" }))).toBe(
-      "Waiting for the checks on the merge commit",
-    );
+    expect(pullRequestStage(item({ stage: "deploy" }))).toBe("Checking the merge");
   });
 
   it("says who merges, from the Factory's settings", () => {
     expect(mergeWords(undefined)).toBeUndefined();
-    expect(mergeWords(factory())).toBe("A person merges it on GitHub.");
-    expect(mergeWords(factory({ settings: { ...factory().settings, autoMerge: true } }))).toContain(
-      "The Factory merges it",
+    expect(mergeWords(factory())).toBe("Merge on GitHub");
+    expect(mergeWords(factory({ settings: { ...factory().settings, autoMerge: true } }))).toBe(
+      "Merges automatically",
     );
   });
 });
@@ -192,7 +188,7 @@ describe("attentionAnswers", () => {
       { label: "Detected", value: "The build failed its checks." },
       { label: "Escalated to", value: "You" },
       { label: "Handled", value: "Not yet" },
-      { label: "Next", value: "Back to Ready, then Add To Factory Queue, builds it again" },
+      { label: "Next", value: "Back to Ready, then Add to Factory queue" },
       { label: "Retries used", value: "3 of 3 builds, 2 of 4 reviews" },
     ]);
     expect(attentionAnswers("factory-attention", undefined, undefined)?.at(-1)?.value).toBe("None");
@@ -214,7 +210,7 @@ describe("spec page parts", () => {
           plan={null}
         />,
       ),
-    ).toContain("No build yet.");
+    ).toBe("");
     const html = renderToStaticMarkup(
       <SpecBuild
         workflowId={uuid(5)}
@@ -225,8 +221,9 @@ describe("spec page parts", () => {
         onOpen={() => undefined}
       />,
     );
-    expect(html).toContain("Workflow: Running.");
-    expect(html).toContain("Build 1 of 3.");
+    expect(html).toContain("Running");
+    expect(html).toContain("Build 1 of 3");
+    expect(html).not.toContain("Workflow:");
     expect(html).toContain("Open workflow");
     expect(html).toContain("plan grid");
     for (const [view, text] of [
@@ -251,7 +248,7 @@ describe("spec page parts", () => {
       renderToStaticMarkup(
         <SpecPullRequest factory={factory()} item={undefined} openLink={noLink} />,
       ),
-    ).toContain("No pull request yet.");
+    ).toBe("");
     const open = renderToStaticMarkup(
       <SpecPullRequest
         factory={factory()}
@@ -268,13 +265,13 @@ describe("spec page parts", () => {
         openLink={noLink}
       />,
     );
-    expect(open).toContain("Pull request #4");
+    expect(open).toContain(">#4<");
     expect(open).toContain("at ccccccc");
-    expect(open).toContain("Branch code60/spec-1.");
-    expect(open).toContain("Review 2 of 4.");
-    expect(open).toContain("Waiting to merge.");
-    expect(open).toContain("The reviewer approved ccccccc.");
-    expect(open).toContain("A person merges it on GitHub.");
+    expect(open).toContain("Branch code60/spec-1");
+    expect(open).toContain("Review 2 of 4");
+    expect(open).toContain("Waiting to merge");
+    expect(open).toContain("Approved ccccccc");
+    expect(open).toContain("Merge on GitHub");
     expect(open).toContain("Add a test for empty reports.");
     const merged = renderToStaticMarkup(
       <SpecPullRequest
@@ -283,8 +280,8 @@ describe("spec page parts", () => {
         openLink={noLink}
       />,
     );
-    expect(merged).toContain("Merged as ddddddd.");
-    expect(merged).not.toContain("merges it");
+    expect(merged).toContain("Merged ddddddd");
+    expect(merged).not.toContain("Merge on GitHub");
   });
 
   it("shows why a spec stopped, the Factory's note, and its activity", () => {
@@ -297,7 +294,7 @@ describe("spec page parts", () => {
     );
     expect(stopped).toContain('aria-label="Needs attention"');
     expect(stopped).toContain("The build failed its checks.");
-    expect(stopped).toContain("No activity yet.");
+    expect(stopped).not.toContain("No activity yet.");
     const working = renderToStaticMarkup(
       <SpecActivity
         task={task("factory-review")}

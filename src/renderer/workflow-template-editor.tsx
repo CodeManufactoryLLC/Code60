@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
-  WORKFLOW_LANES,
   WORKFLOW_TEMPLATE_PARAMETER_LIMIT,
   type WorkflowTemplate,
   type WorkflowTemplateParameter,
@@ -21,8 +20,6 @@ import {
   workflowTemplateEditorActions,
   workflowTemplateLists,
 } from "./workflow-template-form.js";
-
-const WORKFLOW_TEMPLATE_COPIES_HELP = `At the same time, the copies share one stage, each in its own lane. A stage holds ${WORKFLOW_LANES.length} tasks; more copies fill the stages after it.`;
 
 /**
  * Write or change a workflow template: its name, the parameters a person fills in, and tasks
@@ -82,7 +79,6 @@ export function WorkflowTemplateEditor({
         <div>
           <CarbonTextInput
             labelText={<>Template name</>}
-            helperText="Also names each workflow started from it. It may include parameters."
             value={draft.name}
             maxLength={160}
             onChange={actions.setName}
@@ -99,10 +95,6 @@ export function WorkflowTemplateEditor({
         </div>
 
         <h2>Parameters</h2>
-        <p>
-          A parameter is a value filled in each time the template runs. Write it in a task as{" "}
-          <code>{"{{name}}"}</code>. Braces around any other text are left exactly as written.
-        </p>
         {draft.parameters.map((parameter, index) => (
           <WorkflowTemplateParameterRow
             // biome-ignore lint/suspicious/noArrayIndexKey: Parameter names are edited in place, so position is the stable identity.
@@ -123,10 +115,6 @@ export function WorkflowTemplateEditor({
         </AppButton>
 
         <h2>Make a parameter from existing text</h2>
-        <p>
-          Select text in a task below (or type it here), then choose Make parameter. Every place the
-          text appears is replaced, and the text becomes the default value.
-        </p>
         <div className="workflow-actions">
           <CarbonTextInput
             labelText={<>Text to replace</>}
@@ -158,10 +146,6 @@ export function WorkflowTemplateEditor({
         {lists.length > 0 && (
           <>
             <h2>Repeated tasks</h2>
-            <p>
-              A task can run once for each item of a list parameter. Each copy reads the parameter
-              as that one item; other tasks read it as the whole list.
-            </p>
             {draft.tasks.map((task, index) => (
               <div
                 className="workflow-template-repeat"
@@ -190,14 +174,6 @@ export function WorkflowTemplateEditor({
                       <option value="">One after another</option>
                       <option value="together">At the same time</option>
                     </CarbonSelect>
-                    <AppButton
-                      type="button"
-                      className="icon-button"
-                      aria-label={`About copies of task ${index + 1}`}
-                      data-tooltip={WORKFLOW_TEMPLATE_COPIES_HELP}
-                    >
-                      <Icon name="information" />
-                    </AppButton>
                   </>
                 )}
               </div>

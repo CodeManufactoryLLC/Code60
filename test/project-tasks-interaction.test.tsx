@@ -941,15 +941,15 @@ describe("specs and the Factory from the list", () => {
     queue: vi.fn(async () => ({ tasks: [] })),
   });
 
-  it("offers Open spec, Add To Factory Queue and Run Manually on a Ready task", async () => {
+  it("offers Open spec, Add to Factory queue and Run manually on a Ready task", async () => {
     const plugins = specs();
     const page = onePage([ready], plugins);
     await page.load();
     expect(page.menu(ready).map((item) => item.label)).toEqual([
       "Edit",
       "Open spec",
-      "Add To Factory Queue",
-      "Run Manually",
+      "Add to Factory queue",
+      "Run manually",
       "Mark done",
       "Delete",
     ]);
@@ -967,7 +967,7 @@ describe("specs and the Factory from the list", () => {
     const plugins = specs();
     const page = onePage([ready], plugins);
     await page.load();
-    page.action(ready, "Add To Factory Queue").run();
+    page.action(ready, "Add to Factory queue").run();
     expect(plugins.queue).toHaveBeenCalledWith({
       ...identity,
       taskId: ready.id,
@@ -981,7 +981,7 @@ describe("specs and the Factory from the list", () => {
     const plugins = specs();
     const page = onePage([ready], plugins);
     await page.load();
-    page.action(ready, "Run Manually").run();
+    page.action(ready, "Run manually").run();
     expect(plugins.run).toHaveBeenCalledWith(identity, ready.specId);
     await settle();
     expect(page.api.projectTasks).toHaveBeenCalledTimes(2);
@@ -993,13 +993,13 @@ describe("specs and the Factory from the list", () => {
     plugins.run.mockRejectedValue(new Error("The plan has no tasks."));
     const page = onePage([ready], plugins);
     await page.load();
-    page.action(ready, "Add To Factory Queue").run();
+    page.action(ready, "Add to Factory queue").run();
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
       message: "Could not add the spec to the Factory queue. Approve every step of the spec first.",
     });
-    page.action(ready, "Run Manually").run();
+    page.action(ready, "Run manually").run();
     await settle();
     page.render();
     expect(page.find(ErrorNotice)).toMatchObject({
@@ -1037,7 +1037,7 @@ describe("specs and the Factory from the list", () => {
     page.render();
     expect(page.panel()?.onOpenSpec).toBeUndefined();
     const labels = page.menu(ready).map((item) => item.label);
-    for (const label of ["Open spec", "Add To Factory Queue", "Run Manually"])
+    for (const label of ["Open spec", "Add to Factory queue", "Run manually"])
       expect(labels).not.toContain(label);
   });
 });

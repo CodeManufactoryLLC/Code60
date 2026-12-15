@@ -362,7 +362,6 @@ export default function CarbonChatHistory({
           <div className="chat-history-new-modal">
             {loadedProjects.length > 0 ? (
               <div className="chat-history-project-list">
-                <p className="chat-history-modal-heading">Open projects</p>
                 <ul className="chat-history-projects" aria-label="Open projects">
                   {loadedProjects.map((project) => {
                     const name = pathLabel(project.path);
@@ -408,7 +407,6 @@ export default function CarbonChatHistory({
                             className="destructive"
                             disabled={navigation.pending}
                             aria-label={`Forget ${name}`}
-                            title="Stop this project's work and remove it from Code60. Its folder, chats and runs are kept."
                             onClick={() => {
                               setNewChatOpen(false);
                               void navigation.projectAction({
@@ -428,9 +426,7 @@ export default function CarbonChatHistory({
               </div>
             ) : (
               <p className="chat-history-modal-empty">
-                {database
-                  ? "Open a project folder to start a project session."
-                  : "Connect to a database to open a project folder."}
+                {database ? "No projects" : "Connect to a database to open a project folder."}
               </p>
             )}
             <div className="chat-history-modal-footer">

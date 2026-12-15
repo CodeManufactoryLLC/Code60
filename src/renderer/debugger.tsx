@@ -34,7 +34,6 @@ import {
   type DebugAutonomyDomain,
   type DebugCase,
   type DebugDeepLink,
-  type DebugMetrics,
   type DebugRepairAttempt,
   type DebugSnapshot,
   debugRepairAvailability,
@@ -54,7 +53,6 @@ import {
   debugRowTime,
   describeDebugAttemptResult,
   filterDebugRows,
-  formatDebugMinutes,
 } from "./debugger-cases.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -68,46 +66,6 @@ export {
   describeDebugSymptom,
   formatDebugMinutes,
 } from "./debugger-cases.js";
-
-export interface DebugMetricTile {
-  id: string;
-  label: string;
-  value: string;
-}
-
-/** The phase 1 measures shown above the case list, in reading order. */
-export function debugMetricTiles(metrics: DebugMetrics): DebugMetricTile[] {
-  const window = `last ${metrics.windowDays} days`;
-  return [
-    { id: "open", label: "Open problems", value: String(metrics.open) },
-    { id: "waiting", label: "Waiting on you", value: String(metrics.owners.person) },
-    {
-      id: "automatic",
-      label: `Fixed automatically, ${window}`,
-      value: String(metrics.fixedAutomatically),
-    },
-    { id: "relay", label: `Fixed by Relay, ${window}`, value: String(metrics.fixedByRelay) },
-    {
-      id: "cleared",
-      label: `Cleared on recheck, ${window}`,
-      value: String(metrics.clearedOnRecheck),
-    },
-    { id: "person", label: `Closed by a person, ${window}`, value: String(metrics.closedByPerson) },
-    {
-      id: "rate",
-      label: "Fixed without you",
-      value:
-        metrics.autonomousRate === null
-          ? "None yet"
-          : `${Math.round(metrics.autonomousRate * 100)}%`,
-    },
-    {
-      id: "median",
-      label: "Median time to resolve",
-      value: formatDebugMinutes(metrics.medianMinutesToResolve),
-    },
-  ];
-}
 
 /** One repair attempt in plain words: when, who started it, and what came of it. */
 export function describeDebugAttempt(attempt: DebugRepairAttempt): string {
@@ -228,17 +186,6 @@ export function DebuggerView({
         />
       )}
 
-      {snapshot && (
-        <dl className="debugger-metrics" aria-label="Debugger measures">
-          {debugMetricTiles(snapshot.metrics).map((tile) => (
-            <div key={tile.id} className="debugger-metric">
-              <dt>{tile.label}</dt>
-              <dd>{tile.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-
       <section className="debugger-section" aria-labelledby={casesHeadingId}>
         <div className="debugger-cases-header">
           <h2 id={casesHeadingId} className="debugger-section-title">
@@ -259,7 +206,9 @@ export function DebuggerView({
                   <Switch
                     key={entry.id}
                     name={entry.id}
-                    text={`${entry.label} (${counts[entry.id]})`}
+                    text={
+                      entry.id === "waiting" ? `${entry.label} (${counts.waiting})` : entry.label
+                    }
                   />
                 ))}
               </ContentSwitcher>
@@ -267,11 +216,7 @@ export function DebuggerView({
           )}
         </div>
         {rows.length === 0 ? (
-          <p className="debugger-empty">
-            {loading
-              ? "Loading problems…"
-              : "Nothing needs attention. Diagnose everything checks again now."}
-          </p>
+          <p className="debugger-empty">{loading ? "Loading problems…" : "No problems."}</p>
         ) : shown.length === 0 ? (
           <p className="debugger-empty">No problems match this view.</p>
         ) : (
@@ -390,13 +335,6 @@ export function DebuggerView({
                 disabled={busy}
                 onToggle={(enabled) => onEscalation(enabled)}
               />
-              <p className="debugger-case-meta">
-                Code60 starts a Relay turn with a short brief, at most twice per problem and 12
-                times a day. This uses your provider.{" "}
-                {snapshot?.relayReady
-                  ? "Relay is ready."
-                  : "Relay is busy, stopped or not connected right now."}
-              </p>
             </div>
             {(Object.keys(DEBUG_AUTONOMY) as DebugAutonomyDomain[]).map((domain) => (
               <div key={domain} className="debugger-autonomy-item">
@@ -410,7 +348,6 @@ export function DebuggerView({
                   disabled={busy}
                   onToggle={(enabled) => onAutonomy(domain, enabled)}
                 />
-                <p className="debugger-case-meta">{DEBUG_AUTONOMY[domain].description}</p>
               </div>
             ))}
           </div>
@@ -527,22 +464,12 @@ function CaseDetail({
       )}
       {repair.repairId && (
         <p>
-          Repair: {DEBUG_REPAIRS[repair.repairId].label}.{" "}
-          {repair.available ? "Repair now runs it and checks again." : repair.reason}
+          Repair: {DEBUG_REPAIRS[repair.repairId].label}.
+          {repair.available ? "" : ` ${repair.reason}`}
         </p>
       )}
-      {item.remedy === "automatic" && !repair.repairId ? (
-        <p>
-          Code60 repairs this automatically during Maintenance. Check again after the next sweep.
-        </p>
-      ) : (
-        item.remedy === "guided" && item.howToFix && <p>{item.howToFix}</p>
-      )}
-      {item.runbook && (
-        <p>
-          Runbook: {DEBUG_RUNBOOKS[item.runbook]} ({item.runbook})
-        </p>
-      )}
+      {item.remedy === "guided" && item.howToFix && <p>{item.howToFix}</p>}
+      {item.runbook && <p>Runbook: {DEBUG_RUNBOOKS[item.runbook]}</p>}
       <ol className="debugger-timeline" aria-label="What happened">
         {debugCaseTimeline(item).map((entry) => (
           <li key={`${entry.at}:${entry.text}`}>

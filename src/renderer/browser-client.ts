@@ -39,8 +39,7 @@ export function saveBrowserSession(session: BrowserSession | null) {
   else sessionStorage.removeItem(sessionKey);
 }
 /** Shown when the backend cannot be reached; the header's connection status covers it. */
-export const backendConnectionMessage =
-  "Code60 lost its connection to the backend. The action may not have finished; check it before trying again.";
+export const backendConnectionMessage = "Connection lost. The action may not have finished.";
 const stoppingMessage = "Backend is stopping.";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));

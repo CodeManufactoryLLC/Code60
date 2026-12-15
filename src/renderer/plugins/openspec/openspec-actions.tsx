@@ -98,7 +98,7 @@ export function NewChangeDialog({
       )}
       <CarbonTextInput
         labelText="Name"
-        helperText="Lowercase words joined by dashes, like add-sign-in"
+        placeholder="add-sign-in"
         value={name}
         maxLength={100}
         invalid={touched && !!problem}

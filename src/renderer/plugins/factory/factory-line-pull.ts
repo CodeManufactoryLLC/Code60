@@ -50,22 +50,19 @@ export function queuedTimer(
     const text = countdown(Math.min(...times) - now);
     return { text, label: `Next pull in ${text}` };
   }
-  if (pulls.some(({ next }) => next.kind === "busy"))
-    return { text: "Waiting", label: "The next pull waits for a building spec" };
-  if (pulls.some(({ next }) => next.kind === "closed"))
-    return { text: "Closed", label: "Open the project for its Factory to pull" };
-  if (pulls.some(({ next }) => next.kind === "off"))
-    return { text: "Off", label: "Turn on the project's Factory in its settings to pull" };
+  if (pulls.some(({ next }) => next.kind === "busy")) return { text: "Waiting", label: "Waiting" };
+  if (pulls.some(({ next }) => next.kind === "closed")) return { text: "Closed", label: "Closed" };
+  if (pulls.some(({ next }) => next.kind === "off")) return { text: "Off", label: "Off" };
   return undefined;
 }
 
 /** Why Pull now can start nothing, or none when it can. */
 export function pullBlocked(pulls: readonly LinePull[]): string | undefined {
   if (pullable(pulls).length > 0) return undefined;
-  if (pulls.length === 0) return "Nothing is queued";
-  if (pulls.some(({ next }) => next.kind === "busy")) return "A spec is building";
-  if (pulls.some(({ next }) => next.kind === "closed")) return "Open the project to pull";
-  return "Turn on the project's Factory to pull";
+  if (pulls.length === 0) return "Nothing queued";
+  if (pulls.some(({ next }) => next.kind === "busy")) return "Building";
+  if (pulls.some(({ next }) => next.kind === "closed")) return "Closed";
+  return "Off";
 }
 
 /** The projects that would start a build on Pull now: on, open, not busy, with a queued spec. */

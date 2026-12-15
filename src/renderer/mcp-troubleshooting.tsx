@@ -66,16 +66,12 @@ export function McpTroubleshooting({
       if (result.report) setReport(mcpTroubleshootingReportSchema.parse(result.report));
       if (action === "verify-cleanup") {
         setCleanup(false);
-        setNotice(
-          result.completed
-            ? "Owned cleanup verified. No connections were started and no work was replayed."
-            : "Could not verify cleanup. Keep the backend running and the evidence in place, and review the recovery runbook before trying again. Other tools still work. Reference: MCP_CLEANUP.",
-        );
+        setNotice(result.completed ? "Cleanup verified." : "Could not verify cleanup.");
       }
     } catch {
       if (token === epoch.current)
         setNotice(
-          "Could not reach this configuration's owner or the backend. Keep your draft and evidence, then reload. The rest of Code60 still works. Reference: MCP_TROUBLESHOOTING_UNAVAILABLE.",
+          "Could not reach this configuration's owner or the backend. Reload and try again.",
         );
     } finally {
       if (token === epoch.current) setBusy(false);
@@ -123,11 +119,7 @@ export function McpTroubleshooting({
           busy={busy}
           onClose={() => setCleanup(false)}
         >
-          <p>
-            Retry only cleanup handles retained by this backend for this configuration. Authority
-            stays revoked. This does not reconnect, replay calls, delete locks or stop unrelated
-            processes. Remote cleanup may still be unverifiable.
-          </p>
+          {null}
         </Modal>
       )}
       {report && (
@@ -143,14 +135,6 @@ export function McpTroubleshooting({
           busy={busy}
           onClose={() => setReport(undefined)}
         >
-          <p>
-            This optional report contains counts, fixed codes and observed states only.
-            Configuration validity, approval, authentication and connection health are separate
-            facts. Definition observations and captured session-instance counts are separate,
-            including when the saved file is invalid. Review before copying; nothing is uploaded.
-            Definitions, names, IDs, paths, endpoints, credential references, secrets and server
-            output are excluded.
-          </p>
           <pre>{JSON.stringify(report, null, 2)}</pre>
           <Button
             type="button"
