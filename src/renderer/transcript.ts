@@ -24,6 +24,22 @@ export interface Block {
   step?: { title: string; meta: string };
   /** The tool calls a Code Mode script made, in the order it made them. */
   calls?: ScriptCall[];
+  /** How an agent's notice or compaction reads; untrusted agent text is only shown as text. */
+  tone?: "info" | "warning" | "error";
+}
+
+type CompactionEvent = Extract<RunEvent, { type: "compaction" }>;
+
+/** How one compaction state reads in the chat. */
+function compactionBlock(event: CompactionEvent): Pick<Block, "text" | "detail" | "tone"> {
+  const { text, tone } = {
+    in_progress: { text: "Compacting the conversation context", tone: "info" as const },
+    completed: { text: "Compacted the conversation context", tone: "info" as const },
+    failed: { text: "Could not compact the conversation context", tone: "error" as const },
+    cancelled: { text: "Context compaction was cancelled", tone: "warning" as const },
+  }[event.status];
+  const detail = event.status === "failed" ? (event.error ?? event.summary) : event.summary;
+  return { text, tone, ...(detail === undefined ? {} : { detail }) };
 }
 
 /** How a script call's state reads in a step row. */
@@ -35,6 +51,7 @@ export function transcript(events: readonly RunEvent[]): Block[] {
   const blocks: Block[] = [];
   const tools = new Map<string, Block>();
   const loose = new Map<string, Block>();
+  const compactions = new Map<string, Block>();
   let open: Block | undefined;
   for (const [index, event] of events.entries()) {
     // Raw protocol records must not split the corresponding streamed text message.
@@ -132,6 +149,29 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           step: { title: event.title, meta: `${event.decision} by ${event.by}` },
         });
         continue;
+      case "notice":
+        blocks.push({
+          key: String(index),
+          type: event.type,
+          text: event.title,
+          tone: event.severity,
+          ...(event.description === undefined ? {} : { detail: event.description }),
+        });
+        continue;
+      case "compaction": {
+        // Each change is written again; the newest state replaces the row in place.
+        const existing = compactions.get(event.compactionId);
+        const shown = compactionBlock(event);
+        if (existing) {
+          delete existing.detail;
+          Object.assign(existing, shown);
+          continue;
+        }
+        const block: Block = { key: String(index), type: event.type, ...shown };
+        compactions.set(event.compactionId, block);
+        blocks.push(block);
+        continue;
+      }
       case "note":
         blocks.push({
           key: String(index),
