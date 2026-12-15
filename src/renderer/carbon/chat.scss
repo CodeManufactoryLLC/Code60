@@ -516,81 +516,125 @@
     place-items: center;
   }
 
-  // Messages waiting for the running turn, above the draft inside the composer.
+  // Small tags above the draft: the page and files that go with the next message. Each stays on
+  // one line; a long name is cut short and shows whole on hover.
+  .composer-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-02;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .composer-tags > li {
+    display: flex;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  // A tag stops at 15rem (about 35 characters) and ends its title in an ellipsis.
+  .composer-tags .cds--tag {
+    max-inline-size: min(100%, 15rem);
+    margin: 0;
+  }
+
+  .composer-tags .composer-tag-add.cds--tag {
+    border: 1px dashed var(--cds-border-strong-01);
+    background: transparent;
+    color: var(--cds-text-secondary);
+  }
+
+  // Messages waiting for the running turn and timers the agent set: one quiet line each, with
+  // icon actions at its trailing edge.
   .queued-messages {
     display: flex;
     flex-direction: column;
-    gap: space.$spacing-02;
+    gap: space.$spacing-01;
   }
 
   .queued-messages-header {
+    @include type.type-style('label-01');
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: space.$spacing-03;
+    min-block-size: 1.5rem;
   }
 
   .queued-messages-header > p {
     flex: 1;
   }
 
-  .queued-messages ol {
+  .queued-messages-header .cds--btn {
+    min-block-size: 1.5rem;
+    block-size: 1.5rem;
+    padding-block: 0;
+    padding-inline: space.$spacing-03;
+  }
+
+  .queued-messages ol,
+  .chat-timers {
     display: flex;
     flex-direction: column;
-    gap: space.$spacing-02;
+    gap: space.$spacing-01;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .queued-message {
+  .queued-message,
+  .chat-timer {
+    @include type.type-style('label-01');
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: space.$spacing-03;
-    padding: space.$spacing-02 space.$spacing-03;
-    border: 1px solid var(--cds-border-subtle-01);
+    min-block-size: 1.5rem;
+    padding-inline: space.$spacing-03 0;
+    background: var(--cds-layer-accent-01);
   }
 
   .queued-message[data-state='failed'] {
-    border-color: var(--cds-support-error);
+    box-shadow: inset 2px 0 0 var(--cds-support-error);
+  }
+
+  .queued-message-icon {
+    flex: none;
+    fill: var(--cds-icon-secondary);
   }
 
   .queued-message-text {
-    display: -webkit-box;
-    flex: 1 1 12rem;
+    flex: 1 1 0;
     min-inline-size: 0;
     overflow: hidden;
     color: var(--cds-text-primary);
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .queued-message .status-label {
+    padding-block: 0;
+  }
+
+  .queued-message-actions {
+    display: flex;
+    flex: none;
+  }
+
+  :is(.queued-message-actions, .chat-timer-meta) .cds--btn.icon-button {
+    inline-size: 1.5rem;
+    min-inline-size: 1.5rem;
+    block-size: 1.5rem;
+    min-block-size: 1.5rem;
+    padding: 0;
+    place-content: center;
+    place-items: center;
   }
 
   .queued-message-error {
     flex-basis: 100%;
+    padding-block-end: space.$spacing-02;
     color: var(--cds-text-error);
-  }
-
-  // Timers the agent set for itself, beside the queued messages: each reaches the chat later.
-  .chat-timers {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-02;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  // One row per timer. On a narrow screen the time and Cancel wrap together under the note.
-  .chat-timer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: space.$spacing-03;
-    padding: space.$spacing-02 space.$spacing-03;
-    border: 1px solid var(--cds-border-subtle-01);
   }
 
   .chat-timer-icon {
@@ -599,7 +643,7 @@
   }
 
   .chat-timer-note {
-    flex: 1 1 10rem;
+    flex: 1 1 4rem;
     min-inline-size: 0;
     overflow: hidden;
     color: var(--cds-text-primary);
@@ -618,6 +662,7 @@
 
   .chat-timer-when {
     min-inline-size: 0;
+    white-space: nowrap;
     color: var(--cds-text-secondary);
     text-align: end;
   }

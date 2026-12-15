@@ -1,6 +1,7 @@
+import { Add } from "@carbon/icons-react";
+import { DismissibleTag, OperationalTag } from "@carbon/react";
 import type { ChatPage } from "../bridge/index.js";
 import type { AskPage } from "./ask-store.js";
-import { Button } from "./carbon/button.js";
 
 /**
  * The page a message carries: the shown page, unless the person removed it from this chat's next
@@ -13,8 +14,8 @@ export function sentPage(page: AskPage | undefined, removed: string | undefined)
 }
 
 /**
- * Above the composer in the Ask drawer: what the person is looking at, which goes with each
- * message, and the steps only they may take there, such as Approve or Add to Factory queue.
+ * A tag above the composer in the Ask drawer: the page the person is looking at, which goes with
+ * each message. Its close button leaves it out; once left out, the same tag adds it back.
  */
 export function AskPageBar({
   page,
@@ -30,45 +31,29 @@ export function AskPageBar({
   onInclude(): void;
 }) {
   return (
-    <fieldset className="ask-page" aria-label="Page">
-      {included ? (
-        <ul className="chat-attachments">
-          <li>
-            {page.label}
-            <Button
-              variant="quiet"
-              type="button"
-              className="small"
-              disabled={disabled}
-              aria-label={`Remove ${page.label}`}
-              onClick={onRemove}
-            >
-              Remove
-            </Button>
-          </li>
-        </ul>
-      ) : (
-        <Button variant="quiet" type="button" className="small" onClick={onInclude}>
-          Add {page.label}
-        </Button>
-      )}
-      {page.actions.length > 0 && (
-        <div className="ask-page-actions">
-          {page.actions.map((action) => (
-            <Button
-              key={action.id}
-              variant="secondary"
-              type="button"
-              className="small"
-              disabled={action.disabled}
-              title={action.reason}
-              onClick={() => action.run()}
-            >
-              {action.label}
-            </Button>
-          ))}
-        </div>
-      )}
-    </fieldset>
+    <ul className="composer-tags" aria-label="Page">
+      <li>
+        {included ? (
+          <DismissibleTag
+            size="sm"
+            type="gray"
+            text={page.label}
+            title={`Remove ${page.label}`}
+            dismissTooltipLabel={`Remove ${page.label}`}
+            disabled={disabled}
+            onClose={onRemove}
+          />
+        ) : (
+          <OperationalTag
+            size="sm"
+            type="gray"
+            className="composer-tag-add"
+            text={`Add ${page.label}`}
+            renderIcon={Add}
+            onClick={onInclude}
+          />
+        )}
+      </li>
+    </ul>
   );
 }

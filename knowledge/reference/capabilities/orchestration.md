@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, and the steps only you may take there (Approve, Add to Factory queue, a permission request's choices) show beside the chat.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, shown as a tag above the message field that you can remove; the steps only you may take (Approve, Add to Factory queue, a permission request's choices) stay on the page itself.
 - Access: Sidebar → Chats, or header → Ask (Mod+K)
 - Prerequisite: provider
 - Agent access: existing-tools

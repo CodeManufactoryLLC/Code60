@@ -6,7 +6,6 @@ import type { AskPage } from "./ask-store.js";
 const page: AskPage = {
   label: "Workflow: Ship it",
   page: { kind: "workflow", project: "/repo", workflowId: "00000000-0000-4000-8000-000000000001" },
-  actions: [],
 };
 
 describe("the page a message carries", () => {
@@ -19,7 +18,7 @@ describe("the page a message carries", () => {
     expect(sentPage(other, sent?.key)?.page).toEqual(other.page);
   });
 
-  it("shows as a removable chip, or as a way to add it back", () => {
+  it("shows as a removable tag, or as a tag that adds it back", () => {
     const bar = (included: boolean) =>
       renderToStaticMarkup(
         <AskPageBar
@@ -32,6 +31,7 @@ describe("the page a message carries", () => {
       );
     expect(bar(true)).toContain('aria-label="Remove Workflow: Ship it"');
     expect(bar(false)).toContain("Add Workflow: Ship it");
-    expect(bar(true)).not.toContain("ask-page-actions");
+    expect(bar(true)).toContain("cds--tag");
+    expect(bar(false)).toContain("composer-tag-add");
   });
 });

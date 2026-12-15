@@ -28,7 +28,6 @@ import {
   workflowDeliveryRows,
   workflowLimitRows,
   workflowOpenDecisions,
-  workflowPermissionActions,
   workflowTaskIsCurrent,
   workflowTaskPlace,
 } from "./workflow-task-list.js";
@@ -408,16 +407,10 @@ export function WorkflowPlayer({
   const [replies, setReplies] = useState<Record<string, string>>({});
   const snapshot = record.snapshot;
   const decisions = workflowOpenDecisions(snapshot, record.definition.tasks);
-  // Only the person answers a permission request: its choices show beside the chat as well.
   useAskPage(
     {
       label: `Workflow: ${record.definition.name}`,
       page: { kind: "workflow", project: record.repository, workflowId: record.id },
-      actions: workflowPermissionActions(
-        decisions,
-        connected && !busy,
-        (questionId, answer) => void act({ action: "answer", id: record.id, questionId, answer }),
-      ),
     },
     active,
   );

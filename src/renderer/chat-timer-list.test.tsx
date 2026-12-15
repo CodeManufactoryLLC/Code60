@@ -54,7 +54,7 @@ describe("chat timer list", () => {
     expect(html).toContain('title="Check the deploy"');
     expect(html).toContain("Read CI");
     expect(html).toContain('aria-label="Cancel timer timer-0000000b"');
-    expect(html.match(/>Cancel</g)).toHaveLength(2);
+    expect(html.match(/aria-label="Cancel timer /g)).toHaveLength(2);
 
     const onCancel = vi.fn();
     const tree = ChatTimerList({ timers, disabled: true, onCancel });

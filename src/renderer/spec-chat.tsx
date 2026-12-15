@@ -1,7 +1,7 @@
 import type { ChatPage, OrchestrationChat } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { askRelayChat } from "./ask-drawer-model.js";
-import { type AskAction, type AskStore, useAskPage } from "./ask-store.js";
+import { type AskStore, useAskPage } from "./ask-store.js";
 import type { SpecChat } from "./plugins/index.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
@@ -46,7 +46,6 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
         project={project}
         specId={specId}
         title={view.title}
-        actions={view.actions}
         active={active}
       />
     ),
@@ -68,20 +67,18 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
   };
 }
 
-/** Offers the open spec to the Ask drawer, with the steps only the person may take on it. */
+/** Offers the open spec to the Ask drawer. */
 function SpecAskPage({
   project,
   specId,
   title,
-  actions,
   active,
 }: {
   project: string;
   specId: string | undefined;
   title: string | undefined;
-  actions: readonly AskAction[];
   active: boolean;
 }) {
-  useAskPage({ label: specPageLabel(title), page: specPage(project, specId), actions }, active);
+  useAskPage({ label: specPageLabel(title), page: specPage(project, specId) }, active);
   return null;
 }

@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AskPage, AskStore, askPageKey } from "./ask-store.js";
 
-const page = (label: string, actions: AskPage["actions"] = []): AskPage => ({
+const page = (label: string, project = `/repo/${label}`): AskPage => ({
   label,
-  page: { kind: "project", project: `/repo/${label}` },
-  actions,
+  page: { kind: "project", project },
 });
 
 describe("AskStore", () => {
@@ -51,12 +50,10 @@ describe("AskStore", () => {
 });
 
 describe("askPageKey", () => {
-  it("changes with what the offer shows, not with its handlers", () => {
-    const approve = { id: "approve", label: "Approve requirements", run: () => {} };
-    const key = askPageKey(page("a", [approve]));
-    expect(askPageKey(page("a", [{ ...approve, run: () => {} }]))).toBe(key);
-    expect(askPageKey(page("a", [{ ...approve, disabled: true }]))).not.toBe(key);
-    expect(askPageKey(page("a", []))).not.toBe(key);
-    expect(askPageKey(page("b", [approve]))).not.toBe(key);
+  it("changes with what the offer shows", () => {
+    const key = askPageKey(page("a"));
+    expect(askPageKey(page("a"))).toBe(key);
+    expect(askPageKey(page("a", "/repo/other"))).not.toBe(key);
+    expect(askPageKey(page("b", "/repo/a"))).not.toBe(key);
   });
 });

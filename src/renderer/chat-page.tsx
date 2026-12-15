@@ -1,3 +1,4 @@
+import { DismissibleTag } from "@carbon/react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
@@ -511,22 +512,23 @@ export function ChatPage({
           </p>
         ))}
         {!!draftState.attachments.length && (
-          <ul className="chat-attachments" aria-label="Attachments">
-            {draftState.attachments.map((attachment, index) => (
-              <li key={attachmentKey(attachment)}>
-                {attachmentLabel(attachment)}
-                <Button
-                  variant="quiet"
-                  type="button"
-                  className="small"
-                  disabled={busy}
-                  aria-label={`Remove ${attachmentLabel(attachment)}`}
-                  onClick={() => draftState.remove(index)}
-                >
-                  Remove
-                </Button>
-              </li>
-            ))}
+          <ul className="composer-tags" aria-label="Attachments">
+            {draftState.attachments.map((attachment, index) => {
+              const label = attachmentLabel(attachment);
+              return (
+                <li key={attachmentKey(attachment)}>
+                  <DismissibleTag
+                    size="sm"
+                    type="gray"
+                    text={label}
+                    title={`Remove ${label}`}
+                    dismissTooltipLabel={`Remove ${label}`}
+                    disabled={busy}
+                    onClose={() => draftState.remove(index)}
+                  />
+                </li>
+              );
+            })}
           </ul>
         )}
         {!!draftState.attachments.length && !draft.trim() && (
