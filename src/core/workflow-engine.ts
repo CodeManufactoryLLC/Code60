@@ -545,10 +545,17 @@ class ChildRun {
 
   save(): void {
     const { ports, record } = this;
-    void ports
+    // A failed write is reported here, so `written` never rejects.
+    this.written = ports
       .pending(ports.store.save(structuredClone(record)))
       .catch((error) => ports.warn(`could not save run ${record.id}: ${diagnostic(error)}`));
   }
+
+  /**
+   * Settles once the record as it was last saved is on disk; the store writes one run's records
+   * in the order they were asked for, so the earlier ones are written by then too.
+   */
+  written: Promise<void> = Promise.resolve();
 }
 
 /**
@@ -1836,6 +1843,8 @@ export class WorkflowEngine {
     } else await closeSession(managed.session, 1_500);
     managed.child.set(end, reason);
     if (end !== "paused") this.children.delete(managed.child.record.id);
+    // A pause or a stop is over only when the session's record says so on disk.
+    await managed.child.written;
   }
 
   /** Stops the sessions of every task of the workflow. */
