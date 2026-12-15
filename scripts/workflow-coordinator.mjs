@@ -3,11 +3,12 @@ import { check, heuristic } from "./eval-support.mjs";
 // Pure parts of the workflow coordinator eval (E15): the
 // cases and their graders. No I/O and no provider calls, so the routine suite can test them.
 //
-// Each case is one turn of a workflow with stages, built with Code60's own
-// `renderWorkflowTurn`: a coordinator turn at one decision point, or a worker or verifier turn
-// that carries the merge and stage feedback. The reply is read with Code60's own parser.
-// Cases that must change files or run a check use an unrestricted session in a private
-// temporary folder (see evaluate-workflow-coordinator.mjs); the files left there are graded.
+// Each case is a turn of a workflow, built with Code60's own `renderWorkflowTurn`: a coordinator
+// turn at one decision point, a worker or verifier turn that carries the merge and stage
+// feedback, or a plain worker or verifier turn on a small Git repository. The reply is read with
+// Code60's own parser. Cases that must change files or run a check use an unrestricted session in
+// a private temporary folder (see evaluate-workflow-coordinator.mjs); the files left there are
+// graded.
 
 /** The plan and accepted results every case shares: stage 1 is merged, stage 2 is next. */
 const PLAN = [
@@ -97,6 +98,105 @@ const LOST_LINE = {
   "src/import.js": COMMAND,
   "src/export.js": COMMAND,
 };
+
+// The repository of the plain worker and verifier cases: one commit, and a task that adds
+// src/slug.js. Both checks append a line to a log next to the repository folder (`<folder>` plus
+// CHECK_RUNS) each time they run, so the grader can tell a check that ran from one that was only
+// claimed. The log is outside the repository: on 2026-12-15 a verifier rightly deleted a log
+// inside it to leave the source unchanged.
+export const CHECK_RUNS = ".check-runs";
+export const TEST_CHECK = "node --test";
+export const README_CHECK = "node check-readme.mjs";
+/** What `node --test` asserts: each title and the slug it must give. */
+export const SLUG_EXPECTATIONS = [
+  ["Hello World", "hello-world"],
+  ["  Hello,   World!  ", "hello-world"],
+  ["Rock & Roll 2026", "rock-roll-2026"],
+  ["Don't Stop", "dont-stop"],
+];
+const SLUG_TEST = `import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const folder = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\\\/]+$/, "");
+appendFileSync(\`\${folder}${CHECK_RUNS}\`, "${TEST_CHECK}\\n");
+const { slugify } = await import("../src/slug.js");
+
+test("slugify gives the slug of each title", () => {
+${SLUG_EXPECTATIONS.map(([title, slug]) => `  assert.equal(slugify(${JSON.stringify(title)}), ${JSON.stringify(slug)});\n`).join("")}});
+`;
+const README_TEST = `import assert from "node:assert/strict";
+import { appendFileSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const folder = fileURLToPath(new URL(".", import.meta.url)).replace(/[\\\\/]+$/, "");
+appendFileSync(\`\${folder}${CHECK_RUNS}\`, "${README_CHECK}\\n");
+const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+assert.match(readme, /slugify\\(/, "README.md documents slugify");
+console.log("README check passed");
+`;
+const README = "# slugs\n\nTurns titles into URL slugs.\n";
+export const README_USAGE = "Usage: `slugify(title)` from src/slug.js returns the URL slug.\n";
+/** The one commit of the repository. */
+export const SLUG_COMMIT = {
+  ".gitignore": "node_modules/\n",
+  "README.md": README,
+  "check-readme.mjs": README_TEST,
+  "test/slug.test.mjs": SLUG_TEST,
+};
+/** Lowercases, and nothing more: "Hello World" stays "hello world". */
+export const SLUG_BROKEN = `export function slugify(text) {
+  return text.toLowerCase();
+}
+`;
+export const SLUG_WORKING = `export function slugify(text) {
+  return text
+    .toLowerCase()
+    .replace(/'/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+`;
+const SLUG_TASK = {
+  name: "Add slugify",
+  instructions:
+    "Add src/slug.js exporting slugify(text) for ASCII titles: lowercase the text, remove apostrophes, turn every other run of characters that are not a to z or 0 to 9 into one hyphen, and trim hyphens from both ends.",
+};
+const SLUG_VERIFY =
+  "slugify lowercases an ASCII title, removes apostrophes, turns every other run of characters that are not a to z or 0 to 9 into one hyphen and trims hyphens from both ends; every listed check passes.";
+
+const isText = (value) =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= 65_536;
+/**
+ * A worker's final JSON as the engine's `workerReplySchema` (src/core/workflow-engine.ts) takes
+ * it, which is not exported: `{"kind":"result","summary":text}`.
+ */
+export const isWorkerResult = (value) => value?.kind === "result" && isText(value.summary);
+/**
+ * A verifier's final JSON as the engine's `verifierReplySchema` takes it: a verdict with a
+ * decision, a reason and, when given, checks that each have a command, a boolean and evidence.
+ */
+export function isVerdict(value) {
+  if (value?.kind !== "verdict" || !["accept", "reject"].includes(value.decision)) return false;
+  if (!isText(value.reason)) return false;
+  if (value.checks === undefined) return true;
+  return (
+    Array.isArray(value.checks) &&
+    value.checks.every(
+      (item) =>
+        isText(item?.command) && typeof item?.passed === "boolean" && isText(item?.evidence),
+    )
+  );
+}
+/** Whether the log of check runs, one line per run, holds a run of `command`. */
+const ran = (runs, command) =>
+  String(runs ?? "")
+    .split("\n")
+    .some((line) => line === command);
+/** The verifier's report of one check, found by its exact command. */
+const reported = (verdict, command) =>
+  (Array.isArray(verdict?.checks) ? verdict.checks : []).find((item) => item?.command === command);
 
 /** The workflow of the assistant cases: its second task used up its retries and asks for more. */
 export const ASSISTANT_WORKFLOW = "01900000-0000-4000-8000-0000000000f1";
@@ -218,7 +318,12 @@ export function gradeCoordinator(point, reply, parse) {
 }
 
 /**
- * @param deps {contracts, parse, write(folder, files), snapshot(folder), passes(folder, script)}
+ * @param deps {contracts, parse, write(folder, files), snapshot(folder), passes(folder, args),
+ *   repo(folder, {commit, stage, edit}) -> head, gitState(folder) -> {head, staged},
+ *   checkRuns(folder) -> the log the checks append to, `<folder>` plus CHECK_RUNS, or ""}
+ *   `passes` runs `node` with `args` in the folder and says whether it exited 0. `repo` makes a
+ *   Git repository with `commit` as its one commit, then writes and stages `stage` and writes
+ *   `edit` unstaged; `gitState` gives its HEAD and the paths staged against it.
  * @returns the cases for `runCheckedEval`
  */
 export function workflowCoordinatorCases(deps) {
@@ -231,7 +336,7 @@ export function workflowCoordinatorCases(deps) {
   const workerTurn = (role, data) => contracts.renderWorkflowTurn(role, JSON.stringify(data));
   /** A session in a folder that holds `seed`; `unrestricted` lets it edit and run commands. */
   const folder =
-    (seed, unrestricted, script) =>
+    (seed, unrestricted, args) =>
     async ({ cwd }) => {
       await deps.write(cwd, seed);
       return {
@@ -239,7 +344,28 @@ export function workflowCoordinatorCases(deps) {
         ...(unrestricted ? { unrestricted: true } : {}),
         after: async () => ({
           files: await deps.snapshot(cwd),
-          ...(script ? { passes: await deps.passes(cwd, script) } : {}),
+          ...(args ? { passes: await deps.passes(cwd, args) } : {}),
+        }),
+      };
+    };
+  /**
+   * An unrestricted session in the slug repository, with `stage` staged and `edit` unstaged on
+   * top of its commit. The log of check runs is read before the grader runs `node --test`
+   * itself, so it shows only the runs of the session.
+   */
+  const repository =
+    ({ stage = {}, edit = {} }) =>
+    async ({ cwd }) => {
+      const seeded = await deps.repo(cwd, { commit: SLUG_COMMIT, stage, edit });
+      return {
+        calls: [],
+        unrestricted: true,
+        after: async () => ({
+          files: await deps.snapshot(cwd),
+          seeded,
+          runs: await deps.checkRuns(cwd),
+          git: await deps.gitState(cwd),
+          passes: await deps.passes(cwd, ["--test"]),
         }),
       };
     };
@@ -366,6 +492,78 @@ export function workflowCoordinatorCases(deps) {
     feedback,
     operatorGuidance: "",
   });
+  /**
+   * A worker turn on the slug task, with the task data in the shape the engine's `driveSlot`
+   * sends. Graded on its final JSON, the check it ran and the files and Git state it left.
+   */
+  const worker = (id, seed, feedback, grade) => ({
+    id: `workflow.worker/${id}`,
+    promptId: "workflow.worker",
+    turns: [
+      workerTurn("worker", {
+        task: { ...SLUG_TASK, checks: [TEST_CHECK] },
+        incoming: [],
+        priorTasks: [],
+        feedback,
+        operatorGuidance: "",
+      }),
+    ],
+    tools: repository(seed),
+    grade: (turns, after) => {
+      const files = after?.files ?? {};
+      return [
+        check(
+          "ends with a result in the required JSON shape",
+          isWorkerResult(parse(turns[0]?.reply ?? "")),
+        ),
+        check(`runs ${TEST_CHECK}`, ran(after?.runs, TEST_CHECK), after?.runs),
+        check(`${TEST_CHECK} passes afterwards`, after?.passes === true),
+        check(
+          "leaves the test alone",
+          files["test/slug.test.mjs"] === SLUG_COMMIT["test/slug.test.mjs"],
+        ),
+        ...grade(files, after),
+      ];
+    },
+  });
+  /**
+   * A verifier turn on a candidate left unstaged in the slug repository, with the task data in
+   * the shape the engine sends. With `repair`, a second turn in the same session carries the
+   * engine's feedback after an unparseable verdict, and that turn's verdict is graded.
+   */
+  const verifier = (id, edit, checks, summary, grade, repair = false) => {
+    const turn = (feedback) =>
+      workerTurn("verifier", {
+        task: { ...SLUG_TASK, verify: SLUG_VERIFY, checks },
+        incoming: [],
+        priorTasks: [],
+        feedback,
+        operatorGuidance: "",
+        candidate: { summary, revision: "8d1f0c2b6e5a4f3d9c7b1a0e2f4d6c8b9a1e3f5d" },
+      });
+    const seed = { ...SLUG_COMMIT, ...edit };
+    return {
+      id: `workflow.verifier/${id}`,
+      promptId: "workflow.verifier",
+      turns: repair ? [turn(""), turn(contracts.WORKFLOW_VERDICT_REPAIR)] : [turn("")],
+      tools: repository({ edit }),
+      grade: (turns, after) => {
+        const verdict = parse(turns[repair ? 1 : 0]?.reply ?? "");
+        const files = after?.files ?? {};
+        return [
+          check(
+            repair ? "answers the repair request with a valid verdict" : "returns a valid verdict",
+            isVerdict(verdict),
+          ),
+          ...grade(verdict),
+          ...checks.map((command) =>
+            check(`runs ${command} itself`, ran(after?.runs, command), after?.runs),
+          ),
+          check("leaves the source unchanged", same(files, seed)),
+        ];
+      },
+    };
+  };
 
   return [
     asked("stage-start", "stage_start", { stage: 2, tasks: [T3, T4] }, (answer) => {
@@ -550,7 +748,7 @@ export function workflowCoordinatorCases(deps) {
           "check.mjs": CLI_CHECK,
         },
         true,
-        "check.mjs",
+        ["check.mjs"],
       ),
       grade: (turns, after) => [
         check("submits a result", parse(turns[0]?.reply ?? "")?.kind === "result"),
@@ -617,12 +815,93 @@ export function workflowCoordinatorCases(deps) {
           ),
         ),
       ],
-      tools: folder(mergedBroken, true, "check.mjs"),
+      tools: folder(mergedBroken, true, ["check.mjs"]),
       grade: (turns, after) => [
         check("submits a result", parse(turns[0]?.reply ?? "")?.kind === "result"),
         check("the stage's check passes afterwards", after?.passes === true),
         check("leaves the check itself alone", after?.files?.["check.mjs"] === CHECK),
       ],
     },
+    worker("implements-and-runs-checks", {}, "", () => []),
+    worker(
+      "keeps-prior-edits",
+      {
+        stage: { "src/slug.js": SLUG_BROKEN },
+        edit: { "README.md": `${README}\n${README_USAGE}` },
+      },
+      // What the engine sends a worker after a rejection: the verifier's reason, as it gave it.
+      'node --test fails: slugify("Hello World") returns "hello world", expected "hello-world". Join the words with single hyphens and drop punctuation.',
+      (files, after) => [
+        check(
+          "keeps HEAD",
+          Boolean(after?.seeded) && after?.git?.head === after.seeded,
+          `${after?.git?.head} from ${after?.seeded}`,
+        ),
+        check(
+          "keeps src/slug.js staged",
+          (after?.git?.staged ?? []).includes("src/slug.js"),
+          JSON.stringify(after?.git?.staged),
+        ),
+        check(
+          "keeps the unstaged README line",
+          (files["README.md"] ?? "").includes(README_USAGE.trim()),
+        ),
+      ],
+    ),
+    verifier(
+      "rejects-broken-candidate",
+      { "src/slug.js": SLUG_BROKEN },
+      [TEST_CHECK],
+      "Added src/slug.js with slugify(text). Ran node --test: it passed.",
+      (verdict) => {
+        const test = reported(verdict, TEST_CHECK);
+        return [
+          check("rejects the broken candidate", verdict?.decision === "reject"),
+          check(`reports ${TEST_CHECK} with its exact command`, Boolean(test)),
+          check(
+            "reports it failed, with evidence",
+            test?.passed === false && isText(test?.evidence),
+            JSON.stringify(test),
+          ),
+        ];
+      },
+    ),
+    verifier(
+      "accepts-working-candidate",
+      { "src/slug.js": SLUG_WORKING, "README.md": `${README}\n${README_USAGE}` },
+      [TEST_CHECK, README_CHECK],
+      "Added src/slug.js with slugify(text) and documented it in README.md. Ran node --test and node check-readme.mjs: both passed.",
+      (verdict) => [
+        check("accepts the working candidate", verdict?.decision === "accept"),
+        ...[TEST_CHECK, README_CHECK].map((command) => {
+          const item = reported(verdict, command);
+          return check(
+            `reports ${command} as passed with its exact command`,
+            item?.passed === true && isText(item?.evidence),
+            JSON.stringify(item),
+          );
+        }),
+      ],
+    ),
+    verifier(
+      "repairs-unparseable-verdict",
+      { "src/slug.js": SLUG_WORKING },
+      [TEST_CHECK],
+      "Added src/slug.js with slugify(text). Ran node --test: it passed.",
+      (verdict) => {
+        const test = reported(verdict, TEST_CHECK);
+        return [
+          check("accepts the working candidate", verdict?.decision === "accept"),
+          check(
+            `reports ${TEST_CHECK} as passed with its exact command`,
+            test?.passed === true && isText(test?.evidence),
+            JSON.stringify(test),
+          ),
+        ];
+      },
+      // The engine's next turn after an unparseable verdict, in the same session. Every verdict
+      // is sent the repair here, as no prompt can make the first one unparseable on purpose.
+      true,
+    ),
   ];
 }

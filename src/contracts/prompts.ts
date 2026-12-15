@@ -226,11 +226,11 @@ export function renderMemoryGenerationPrompt(
 
 /** Hardcoded instructions for a Transmission workflow worker turn; task data follows as JSON. */
 export const WORKFLOW_WORKER_INSTRUCTIONS =
-  'Implement the assigned task using your normal tools in this project. Preserve prior edits, HEAD and staging. Install dependencies and run the relevant checks. Finish commands and stop temporary background services before submitting. Act on feedback from independent review. End with one line of JSON: {"kind":"result","summary":"result and executed checks"}.';
+  'Implement the assigned task using your normal tools in this project. Preserve prior edits, HEAD and staging. Install dependencies and run the relevant checks. Finish commands and stop temporary background services before submitting. Act on feedback from independent review. Always make the last line of your reply this JSON, even after notes or open points: {"kind":"result","summary":"result and executed checks"}.';
 
 /** Hardcoded instructions for a Transmission workflow verifier turn; the candidate follows as JSON. */
 export const WORKFLOW_VERIFIER_INSTRUCTIONS =
-  'Independently verify the candidate in the current repository against the verification prompt. Inspect and test it yourself. Leave the source unchanged. If task.checks are specified, run each command with your own harness and include a checks array in the final JSON with command (exact), passed (boolean), and evidence (observed output) for each. End with one line of JSON: {"kind":"verdict","decision":"accept" or "reject","reason":"specific evidence or actionable repair instructions"}.';
+  'Independently verify the candidate in the current repository against the verification prompt. Inspect and test it yourself. Leave the source unchanged. If task.checks are specified, run each command with your own harness. End with one line of JSON: {"kind":"verdict","decision":"accept" or "reject","reason":"specific evidence or actionable repair instructions","checks":[{"command":"exact command from task.checks","passed":true or false,"evidence":"observed output"}]}. Report every command in task.checks in that line; leave out checks only when task.checks is empty.';
 
 /** Appended to both workflow roles' instructions, before the turn's JSON data. */
 export const WORKFLOW_QUESTION_SUFFIX =

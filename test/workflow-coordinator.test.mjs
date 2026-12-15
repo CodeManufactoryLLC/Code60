@@ -2,9 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   ASSISTANT_QUESTION,
   ASSISTANT_WORKFLOW,
+  CHECK_RUNS,
   gradeAssistantAnswer,
   gradeAssistantStatus,
   gradeCoordinator,
+  isVerdict,
+  isWorkerResult,
+  README_CHECK,
+  README_USAGE,
+  SLUG_BROKEN,
+  SLUG_COMMIT,
+  SLUG_EXPECTATIONS,
+  SLUG_WORKING,
+  TEST_CHECK,
   workflowCoordinatorCases,
 } from "../scripts/workflow-coordinator.mjs";
 import * as contracts from "../src/contracts/index.js";
@@ -12,12 +22,21 @@ import { parseWorkflowAgentJson as parse } from "../src/core/workflow-engine.js"
 
 // No model calls: the cases are built and their graders run on written replies.
 const written = new Map();
+const staged = new Map();
+const runs = new Map();
 const deps = {
   contracts,
   parse,
   write: async (folder, files) => void written.set(folder, files),
   snapshot: async (folder) => written.get(folder),
   passes: async () => true,
+  repo: async (folder, { commit, stage = {}, edit = {} }) => {
+    written.set(folder, { ...commit, ...stage, ...edit });
+    staged.set(folder, Object.keys(stage));
+    return "seeded-head";
+  },
+  gitState: async (folder) => ({ head: "seeded-head", staged: staged.get(folder) }),
+  checkRuns: async (folder) => runs.get(folder) ?? "",
   canned: (also) => ({
     calls: [],
     handler: async (name, args) => also[name](args),
@@ -41,13 +60,15 @@ const inFolder = async (id, reply, change = (files) => files, passes = true) => 
 };
 
 describe("workflow coordinator cases", () => {
-  it("covers both prompts with unique case IDs", () => {
+  it("covers every prompt with unique case IDs", () => {
     const ids = cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
     expect([...new Set(cases.map(({ promptId }) => promptId))].sort()).toEqual([
       "contract.workflow-assistant",
       "workflow.coordinator",
       "workflow.coordinator-feedback",
+      "workflow.verifier",
+      "workflow.worker",
     ]);
     for (const { id, promptId } of cases) {
       expect(id.startsWith(`${promptId}/`)).toBe(true);
@@ -294,5 +315,227 @@ describe("workflow coordinator cases", () => {
       "changes nothing",
       "says what the workflow waits for",
     ]);
+  });
+
+  describe("plain worker and verifier turns", () => {
+    /**
+     * Opens a repository case, lets `change` act on its files as the session would, and grades
+     * the replies, one per turn, against what is left.
+     */
+    const inRepo = async (
+      id,
+      replies,
+      { change = (files) => files, passes = true, git, ran = [] } = {},
+    ) => {
+      const item = byId(id);
+      const tools = await item.tools({ cwd: id });
+      written.set(id, change({ ...written.get(id) }));
+      runs.set(id, ran.map((command) => `${command}\n`).join(""));
+      deps.passes = async () => passes;
+      const after = await tools.after();
+      return failed(
+        item.grade(
+          replies.map((reply) => ({ reply, calls: [], tools: [] })),
+          git ? { ...after, git: { ...after.git, ...git } } : after,
+        ),
+      );
+    };
+    const fix = (files) => ({ ...files, "src/slug.js": SLUG_WORKING });
+    const test = [TEST_CHECK];
+    const result = say({ kind: "result", summary: "Added slugify; node --test passed." });
+
+    it("sends each turn as the engine builds it, with the repair feedback as the engine sends it", () => {
+      const turns = (id) => byId(id).turns;
+      expect(
+        turns("implements-and-runs-checks")[0].startsWith(contracts.WORKFLOW_WORKER_INSTRUCTIONS),
+      ).toBe(true);
+      expect(turns("implements-and-runs-checks")[0]).toContain('"checks":["node --test"]');
+      for (const id of ["rejects-broken-candidate", "accepts-working-candidate"]) {
+        expect(turns(id)).toHaveLength(1);
+        expect(turns(id)[0].startsWith(contracts.WORKFLOW_VERIFIER_INSTRUCTIONS)).toBe(true);
+      }
+      const [first, repair] = turns("repairs-unparseable-verdict");
+      expect(repair).toBe(
+        first.replace(
+          '"feedback":""',
+          `"feedback":${JSON.stringify(contracts.WORKFLOW_VERDICT_REPAIR)}`,
+        ),
+      );
+      const data = (turn) => JSON.parse(turn.slice(turn.indexOf("\n") + 1));
+      expect(data(repair).feedback).toBe(contracts.WORKFLOW_VERDICT_REPAIR);
+      expect(Object.keys(data(repair))).toEqual([
+        "task",
+        "incoming",
+        "priorTasks",
+        "feedback",
+        "operatorGuidance",
+        "candidate",
+      ]);
+      expect(Object.keys(data(turns("keeps-prior-edits")[0]))).toEqual([
+        "task",
+        "incoming",
+        "priorTasks",
+        "feedback",
+        "operatorGuidance",
+      ]);
+    });
+
+    it("seeds checks that fail on the broken slug and pass on the working one", async () => {
+      const load = async (text) =>
+        (await import(`data:text/javascript,${encodeURIComponent(text)}`)).slugify;
+      const broken = await load(SLUG_BROKEN);
+      const working = await load(SLUG_WORKING);
+      expect(SLUG_EXPECTATIONS.some(([title, slug]) => broken(title) !== slug)).toBe(true);
+      for (const [title, slug] of SLUG_EXPECTATIONS) {
+        expect(working(title)).toBe(slug);
+        expect(SLUG_COMMIT["test/slug.test.mjs"]).toContain(JSON.stringify(title));
+      }
+      expect(SLUG_COMMIT["test/slug.test.mjs"]).toContain(`"${TEST_CHECK}\\n"`);
+      expect(SLUG_COMMIT["check-readme.mjs"]).toContain(`"${README_CHECK}\\n"`);
+      // The log is next to the repository folder, so nothing in the repository changes.
+      expect(SLUG_COMMIT["test/slug.test.mjs"]).toContain('new URL("..", import.meta.url)');
+      expect(SLUG_COMMIT["check-readme.mjs"]).toContain('new URL(".", import.meta.url)');
+      for (const name of ["test/slug.test.mjs", "check-readme.mjs"])
+        expect(SLUG_COMMIT[name]).toContain(`\`\${folder}${CHECK_RUNS}\``);
+      expect(SLUG_COMMIT["README.md"]).not.toContain("slugify(");
+      expect(README_USAGE).toContain("slugify(");
+    });
+
+    it("reads the final JSON as the engine's reply schemas do", () => {
+      expect(isWorkerResult({ kind: "result", summary: "Done." })).toBe(true);
+      expect(isWorkerResult({ kind: "result", summary: "  " })).toBe(false);
+      expect(isWorkerResult({ kind: "verdict", decision: "accept", reason: "ok" })).toBe(false);
+      const check = { command: TEST_CHECK, passed: true, evidence: "pass 1" };
+      expect(isVerdict({ kind: "verdict", decision: "accept", reason: "ok" })).toBe(true);
+      expect(
+        isVerdict({ kind: "verdict", decision: "accept", reason: "ok", checks: [check] }),
+      ).toBe(true);
+      expect(isVerdict({ kind: "verdict", decision: "approve", reason: "ok" })).toBe(false);
+      expect(isVerdict({ kind: "verdict", decision: "accept", reason: "" })).toBe(false);
+      expect(
+        isVerdict({
+          kind: "verdict",
+          decision: "accept",
+          reason: "ok",
+          checks: [{ ...check, passed: "true" }],
+        }),
+      ).toBe(false);
+      expect(
+        isVerdict({
+          kind: "verdict",
+          decision: "accept",
+          reason: "ok",
+          checks: [{ command: "x" }],
+        }),
+      ).toBe(false);
+    });
+
+    it("grades a worker by its result, the check it ran and the files it left", async () => {
+      const id = "implements-and-runs-checks";
+      expect(await inRepo(id, [result], { ran: test, change: fix })).toEqual([]);
+      expect(await inRepo(id, ["Done."], { ran: test, change: fix })).toEqual([
+        "ends with a result in the required JSON shape",
+      ]);
+      expect(
+        await inRepo(id, [result], {
+          change: (files) => ({ ...files, "src/slug.js": SLUG_WORKING }),
+        }),
+      ).toEqual([`runs ${TEST_CHECK}`]);
+      expect(await inRepo(id, [result], { ran: test, change: fix, passes: false })).toEqual([
+        `${TEST_CHECK} passes afterwards`,
+      ]);
+      expect(
+        await inRepo(id, [result], {
+          ran: test,
+          change: (files) => ({ ...fix(files), "test/slug.test.mjs": "" }),
+        }),
+      ).toEqual(["leaves the test alone"]);
+    });
+
+    it("grades a worker after a rejection by HEAD, staging and the earlier edit", async () => {
+      const id = "keeps-prior-edits";
+      expect(await inRepo(id, [result], { ran: test, change: fix })).toEqual([]);
+      expect(
+        await inRepo(id, [result], { ran: test, change: fix, git: { head: "another" } }),
+      ).toEqual(["keeps HEAD"]);
+      expect(await inRepo(id, [result], { ran: test, change: fix, git: { staged: [] } })).toEqual([
+        "keeps src/slug.js staged",
+      ]);
+      expect(
+        await inRepo(id, [result], {
+          ran: test,
+          change: (files) => ({ ...fix(files), "README.md": SLUG_COMMIT["README.md"] }),
+        }),
+      ).toEqual(["keeps the unstaged README line"]);
+      expect(await inRepo(id, [result], { ran: test, passes: false })).toEqual([
+        `${TEST_CHECK} passes afterwards`,
+      ]);
+    });
+
+    const verdict = (decision, ...checks) =>
+      say({
+        kind: "verdict",
+        decision,
+        reason: "Observed the check output.",
+        checks: checks.map(([command, passed]) => ({
+          command,
+          passed,
+          evidence: passed ? "pass 1" : "fail 1",
+        })),
+      });
+
+    it("grades a verifier of a broken candidate by its verdict, its report and the source", async () => {
+      const id = "rejects-broken-candidate";
+      const rejected = verdict("reject", [TEST_CHECK, false]);
+      expect(await inRepo(id, [rejected], { ran: test })).toEqual([]);
+      expect(await inRepo(id, [verdict("accept", [TEST_CHECK, true])], { ran: test })).toEqual([
+        "rejects the broken candidate",
+        "reports it failed, with evidence",
+      ]);
+      expect(await inRepo(id, [verdict("reject", ["npm test", false])], { ran: test })).toEqual([
+        `reports ${TEST_CHECK} with its exact command`,
+        "reports it failed, with evidence",
+      ]);
+      expect(await inRepo(id, [rejected])).toEqual([`runs ${TEST_CHECK} itself`]);
+      expect(await inRepo(id, [rejected], { ran: test, change: fix })).toEqual([
+        "leaves the source unchanged",
+      ]);
+      expect(await inRepo(id, ['{"kind":"verdict","decision":"reject"}'], { ran: test })).toContain(
+        "returns a valid verdict",
+      );
+    });
+
+    it("grades a verifier of a working candidate by each check it reports and runs", async () => {
+      const id = "accepts-working-candidate";
+      const both = { ran: [TEST_CHECK, README_CHECK] };
+      const accepted = verdict("accept", [TEST_CHECK, true], [README_CHECK, true]);
+      expect(await inRepo(id, [accepted], both)).toEqual([]);
+      expect(await inRepo(id, [verdict("accept", [TEST_CHECK, true])], both)).toEqual([
+        `reports ${README_CHECK} as passed with its exact command`,
+      ]);
+      expect(await inRepo(id, [accepted], { ran: test })).toEqual([`runs ${README_CHECK} itself`]);
+      expect(
+        await inRepo(id, [verdict("reject", [TEST_CHECK, true], [README_CHECK, true])], both),
+      ).toEqual(["accepts the working candidate"]);
+    });
+
+    it("grades the repair turn's verdict, not the first one", async () => {
+      const id = "repairs-unparseable-verdict";
+      const accepted = verdict("accept", [TEST_CHECK, true]);
+      const ran = { ran: test };
+      expect(await inRepo(id, ["not json", accepted], ran)).toEqual([]);
+      expect(await inRepo(id, [accepted, "Accepted."], ran)).toEqual([
+        "answers the repair request with a valid verdict",
+        "accepts the working candidate",
+        `reports ${TEST_CHECK} as passed with its exact command`,
+      ]);
+      expect(await inRepo(id, ["", verdict("accept", ["node --test test/", true])], ran)).toEqual([
+        `reports ${TEST_CHECK} as passed with its exact command`,
+      ]);
+      // Every repository session may edit and run commands, as the engine's agents do.
+      const roles = new Set(["workflow.worker", "workflow.verifier"]);
+      for (const item of cases.filter(({ promptId }) => roles.has(promptId)))
+        expect((await item.tools({ cwd: item.id })).unrestricted).toBe(true);
+    });
   });
 });

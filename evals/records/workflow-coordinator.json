@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "workflow-coordinator",
-  "recordedAt": "2026-12-14T22:36:03.905Z",
+  "recordedAt": "2026-12-15T07:34:24.969Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,6 +9,8 @@
   ],
   "trials": 3,
   "prompts": {
+    "workflow.worker": "sha256:d34973626516ebb5e5d2b4de2605df3230b59aafc3f163223aa41531fc9e479f",
+    "workflow.verifier": "sha256:a1706dbd60abea0d65ca2f24b43e20ce49d84ddacaad7392472d46e3650267d3",
     "workflow.coordinator": "sha256:6f56f362fcba9c81e52c5a1eed12d03d96851aae8479c56f411d22c67e3b972d",
     "workflow.coordinator-feedback": "sha256:dd11d5729b05bcd2375ba86e9c311414009c4a60f567e5f659dd7c711fa58a8a",
     "contract.workflow-assistant": "sha256:de48f78a99b4251d690205ac62e1746360b2b5ba189f63daed3cdd7b380e33cb"
@@ -139,15 +141,50 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "workflow.verifier/accepts-working-candidate",
+      "promptId": "workflow.verifier",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.verifier/rejects-broken-candidate",
+      "promptId": "workflow.verifier",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.verifier/repairs-unparseable-verdict",
+      "promptId": "workflow.verifier",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.worker/implements-and-runs-checks",
+      "promptId": "workflow.worker",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "workflow.worker/keeps-prior-edits",
+      "promptId": "workflow.worker",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 54,
-    "inputTokens": 334,
-    "outputTokens": 37242,
-    "totalTokens": 893946,
+    "calls": 69,
+    "inputTokens": 502,
+    "outputTokens": 59709,
+    "totalTokens": 1210675,
     "cost": {
-      "USD": 0.024242060000000003
+      "USD": 0.03829998999999999
     }
   }
 }
