@@ -173,7 +173,6 @@ export const PROMPT_TEXT_COPIES: Readonly<
   "review.feedback-batch": { files: ["src/application/reviews.ts"] },
   "review.conflict-revision.relay": { files: ["src/application/relay-reviews.ts"] },
   "memory.recall-wrapper": { files: ["src/application/memory-runtime.ts"] },
-  "utility.workflow-draft": { files: ["src/core/workflow-draft.ts"] },
 };
 
 /** A case whose threshold is lowered for a known, tracked failure (EVAL-2.1.2). */

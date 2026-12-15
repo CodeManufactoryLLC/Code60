@@ -1232,7 +1232,8 @@ export class ApplicationHost {
     };
   }
 
-  async draftWorkflow(input: string, signal: AbortSignal) {
+  /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
+  async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
     const provider = this.agentSetup.record?.primary;
     this.requireEnabled(provider ?? "");
     const agent = provider ? this.config?.agents[provider] : undefined;
@@ -1245,6 +1246,7 @@ export class ApplicationHost {
       { name: provider, command: agent.command, cwd },
       input,
       signal,
+      repository ? this.codebaseSessionResources(repository) : undefined,
     );
     this.requireEnabled(provider);
     if (

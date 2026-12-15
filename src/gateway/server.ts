@@ -462,7 +462,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       globalRules,
     },
     () => interactions.pick("repository"),
-    (input, signal) => application.draftWorkflow(input, signal),
+    (input, signal, repository) => application.draftWorkflow(input, signal, repository),
     {
       list: () => application.workflowProviders(),
       resolve: (providerId, cwd) => application.resolveWorkflowProvider(providerId, cwd),
