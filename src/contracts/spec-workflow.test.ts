@@ -260,10 +260,8 @@ describe("running a spec's plan", () => {
       design: { status: "draft" as const, outdated: true as const },
       plan: { status: "draft" as const },
     };
-    expect(specPlanRunProblems({ ...base, steps: draft })).toEqual([
-      "Approve every step first. Not approved: Design, Plan.",
-    ]);
-    expect(() => specPlanWorkflow({ ...base, steps: draft })).toThrow("Approve every step first");
+    expect(specPlanRunProblems({ ...base, steps: draft })).toEqual(["Approve the spec first."]);
+    expect(() => specPlanWorkflow({ ...base, steps: draft })).toThrow("Approve the spec first.");
     expect(specPlanRunProblems({ ...base, plan: null })).toEqual(["This spec has no plan."]);
     const crowded = [{ name: "One", tasks: [task("T1", "Lane A"), task("T2", "Lane A")] }];
     expect(specPlanRunProblems({ ...base, plan: { stages: crowded } })).toEqual([

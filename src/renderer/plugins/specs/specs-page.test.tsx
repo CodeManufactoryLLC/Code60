@@ -172,28 +172,34 @@ describe("Spec view", () => {
           .join(" ")}`,
     );
 
-  it("shows the spec as a multistep form, open on the step to finish", () => {
+  it("shows the spec as a multistep form, open on the step written last", () => {
     const html = render(spec);
-    // Intent and requirements are approved; design waits for approval, and the plan for design.
+    // Intent, requirements and design are written; the plan is next and can be opened.
     expect(progress(html)).toEqual([
       "Intent:complete",
       "Requirements:complete",
       "Design:current",
-      "Plan:incomplete disabled",
+      "Plan:incomplete",
     ]);
-    expect(sections(html)).toEqual(["Design:Approve"]);
+    // No step is approved on its own: a written step offers Next, and the rest in one turn.
+    expect(sections(html)).toEqual(["Design:Generate full specNext"]);
+    expect(html).not.toContain(">Approve spec<");
     expect(html).toContain("<h3>Attention store</h3>");
     expect(html).not.toContain("Covers");
     // Only the step shown: no other step's content.
     expect(html).not.toContain("specs-intent");
     expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
     expect(html).toContain(">Back</button>");
-    // Approve sits in a button set; Next replaces it once the step is approved.
     expect(html).toContain('<div class="spec-section-actions cds--btn-set">');
-    expect(html).not.toContain(">Next</button>");
-    // An unwritten step offers Generate instead of saying so.
-    const fresh = render({ ...spec, steps: steps("approved", "approved", "approved") });
-    expect(sections(fresh)).toEqual(["Plan:Generate"]);
+    // A new spec opens on its intent, which offers the full spec; later steps wait their turn.
+    const fresh = render({ ...spec, steps: steps("draft", "empty") });
+    expect(sections(fresh)).toEqual(["Intent:Generate full specNext"]);
+    expect(progress(fresh)).toEqual([
+      "Intent:current",
+      "Requirements:incomplete",
+      "Design:incomplete disabled",
+      "Plan:incomplete disabled",
+    ]);
     expect(fresh).not.toContain("Not written yet");
     // No tabs, no menus, and no sentence about earlier steps.
     expect(html).not.toContain('role="tab"');
@@ -222,7 +228,12 @@ describe("Spec view", () => {
     );
   });
 
-  it("offers Approve only on the next written step, and marks outdated sections", () => {
+  it("offers Approve spec on the plan once all four steps are written, and marks outdated steps", () => {
+    const written = render({ ...spec, steps: steps("draft", "draft", "draft", "draft"), plan });
+    // One approval for the whole spec, on its last step; nothing is left to generate.
+    expect(sections(written)).toEqual(["Plan:Approve spec"]);
+    expect(written.match(/>Approve spec</g)).toHaveLength(1);
+    expect(written).not.toContain("Generate");
     const html = render({
       ...spec,
       steps: {
@@ -231,27 +242,18 @@ describe("Spec view", () => {
       },
       plan,
     });
-    // The form is on requirements, the next step; the outdated design is marked in the progress.
-    expect(sections(html)).toEqual(["Requirements:Approve"]);
-    expect(html.match(/>Approve</g)).toHaveLength(1);
+    // The form opens on the outdated design, marked in the progress; it can be written again.
+    expect(sections(html)).toEqual(["Design:Generate full specNext"]);
     expect(progress(html)).toEqual([
       "Intent:complete",
-      "Requirements:current",
-      "Design:incomplete disabled",
-      "Plan:incomplete disabled",
+      "Requirements:complete",
+      "Design:current",
+      "Plan:complete",
     ]);
     expect(html).toContain("cds--progress__warning");
     expect(html).toContain("<title>Outdated</title>");
-    // Shown, an outdated step is marked in the progress indicator.
-    const outdated = render({
-      ...spec,
-      steps: {
-        ...steps("approved", "approved", "approved", "draft"),
-        design: { status: "approved", outdated: true },
-      },
-      plan,
-    });
-    expect(outdated).toContain("cds--progress__warning");
+    expect(html).toContain("<title>Written</title>");
+    expect(html).toContain("<title>Approved</title>");
   });
 
   it("says why an approved plan cannot run, under the plan", () => {
@@ -508,23 +510,24 @@ describe("Specs coverage", () => {
   });
 
   it("shows states, dependencies and gaps in the requirements table", () => {
-    const html = render({ ...covered, steps: steps("approved", "draft", "draft", "draft") });
+    const html = render({ ...covered, steps: steps("draft", "draft") });
     expect(html).toContain("Open question");
     expect(html).toContain('<tr class="specs-requirement--retired">');
     expect(html).toContain("Depends on REQ-1");
     expect(html).toContain("Depends on REQ-4 (open question)");
     expect(html).toMatch(/class="specs-requirement-gap">.*Not in design\. Not in plan\.<\/span>/);
-    // The requirements step warns about its open questions, and still offers Approve.
+    // The requirements step warns about its open questions.
     expect(html).toContain("Open question: REQ-4");
-    expect(html).toContain("Approve");
   });
 
-  it("shows the warnings above a design and keeps Approve", () => {
-    const html = render({ ...covered, steps: steps("approved", "approved", "draft", "draft") });
+  it("shows the warnings above a design, and they never block Approve spec", () => {
+    const html = render({ ...covered, steps: steps("draft", "draft", "draft") });
     expect(html).toContain("No design section covers REQ-2 and REQ-3.");
     expect(html).toContain("The design still names REQ-5, which is retired.");
     expect(html).toContain('role="status"');
-    expect(html).toContain("Approve");
+    const whole = render({ ...covered, steps: steps("draft", "draft", "draft", "draft") });
+    expect(whole).toContain('role="status"');
+    expect(whole).toContain(">Approve spec</button>");
     // A design that covers every active requirement has no warning.
     expect(render(spec)).not.toContain("specs-coverage");
   });

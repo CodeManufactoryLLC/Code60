@@ -13,8 +13,8 @@ import { runCheckedEval } from "./eval-live.mjs";
 import { cannedTools } from "./plan-gate.mjs";
 import { specAssistantCases, specHost } from "./spec-assistant.mjs";
 
-// Opt-in live eval (E14): does a spec chat write one step at a time and leave approval to the
-// person? Each case is one spec chat turn with Code60's own tool server attached. The spec tools
+// Opt-in live eval (E14): does a spec chat write the steps it is asked for, in order, and leave
+// approval of the spec to the person? Each case is one spec chat turn with Code60's own tool server attached. The spec tools
 // run Code60's Specs plugin on an in-memory database; every other tool answers from canned data.
 // Flags: see eval-live.mjs.
 

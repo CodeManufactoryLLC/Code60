@@ -3,7 +3,7 @@ import type {
   AllSpecs,
   AllSpecsRequest,
   ApplicationClient,
-  ApproveSpecStep,
+  ApproveSpec,
   LinkSpecRun,
   RefreshSpecContext,
   RemoveSpecContext,
@@ -27,7 +27,7 @@ export interface SpecsApi {
   get(request: SpecRequest): Promise<Spec>;
   /** The spec's task and whether its project's Factory is on. */
   task(request: SpecRequest): Promise<SpecTask>;
-  approve(request: ApproveSpecStep): Promise<Spec>;
+  approve(request: ApproveSpec): Promise<Spec>;
   /** Saves the workflow that runs the spec's approved plan. */
   linkRun(request: LinkSpecRun): Promise<Spec>;
   /** The spec a workflow builds, or null. */

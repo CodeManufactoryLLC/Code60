@@ -1,7 +1,11 @@
 import {
+  renderSpecWriteRest,
+  renderSpecWriteStep,
   SPEC_LANES,
   SPEC_LIMITS,
   SPEC_REQUIREMENT_STATE_LABELS,
+  SPEC_STEP_LABELS,
+  SPEC_STEPS,
   type Spec,
   type SpecContextChanges,
   type SpecContextItem,
@@ -12,6 +16,7 @@ import {
   type SpecRequirement,
   type SpecRequirementState,
   type SpecStep,
+  type SpecSteps,
   specContextItemSize,
   specOpenQuestions,
   specRequirementState,
@@ -28,7 +33,7 @@ type SpecContent = Pick<Spec, "requirements" | "design" | "plan">;
 /**
  * Warnings for a step: open questions left in the requirements, and for a written design or plan,
  * active requirements it does not cover and retired ones it still names. They inform the person
- * and never block Approve.
+ * and never block Approve spec.
  */
 export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
   if (step === "requirements") {
@@ -51,6 +56,53 @@ export function coverageWarnings(spec: SpecContent, step: SpecStep): string[] {
       `The ${step} still names ${listed(coverage.retired)}, which ${coverage.retired.length === 1 ? "is" : "are"} retired.`,
     );
   return warnings;
+}
+
+/**
+ * The steps Generate full spec writes: every step after the Intent that is not written or is out
+ * of date, in order. Empty when the rest of the spec is written and up to date.
+ */
+export function stepsToGenerate(steps: SpecSteps): SpecStep[] {
+  return SPEC_STEPS.slice(1).filter(
+    (step) => steps[step].status === "empty" || steps[step].outdated === true,
+  );
+}
+
+/**
+ * The last step a person can open in the spec's form: the first step not yet written, or the plan
+ * once every step is. Later steps wait, as in any multistep form.
+ */
+export function specStepReach(steps: SpecSteps): number {
+  const next = SPEC_STEPS.findIndex((step) => steps[step].status === "empty");
+  return next === -1 ? SPEC_STEPS.length - 1 : next;
+}
+
+/**
+ * The step the form opens on: the first one out of date, else the last one written, so a person
+ * reads what was written last before going on. That is the plan, where the spec is approved,
+ * once all four are written.
+ */
+export function openingSpecStep(steps: SpecSteps): SpecStep {
+  return (
+    SPEC_STEPS.find((step) => steps[step].outdated === true) ??
+    SPEC_STEPS.findLast((step) => steps[step].status !== "empty") ??
+    "intent"
+  );
+}
+
+/** What a Generate button asks the spec's assistant to write: one step, or the rest of the spec. */
+export type SpecWriteTarget = SpecStep | "rest";
+
+/** The request a Generate button sends, saying when the spec has context. */
+export function specWriteRequest(
+  spec: { id: string; title: string; steps: SpecSteps; contextItems: number },
+  target: SpecWriteTarget,
+): string {
+  const ask = { specId: spec.id, title: spec.title, contextItems: spec.contextItems };
+  const lower = (step: SpecStep) => SPEC_STEP_LABELS[step].toLowerCase();
+  return target === "rest"
+    ? renderSpecWriteRest(ask, stepsToGenerate(spec.steps).map(lower))
+    : renderSpecWriteStep({ ...ask, step: lower(target) });
 }
 
 export interface RequirementRow {
