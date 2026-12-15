@@ -8,6 +8,7 @@ import {
   drawerLifecycle,
   openInChats,
 } from "./ask-drawer.js";
+import type { AskState } from "./ask-store.js";
 import { ChatPage } from "./chat-page.js";
 import type { ShownState } from "./shown-view.js";
 
@@ -41,20 +42,12 @@ const state = (chats: OrchestrationChat[]) =>
     snapshot: { chat: project, chats, runs: [], reviews: [], liveIds: [], workers: [] },
     chatEventsByRun: {},
   }) as unknown as ShownState;
-const drawer = (
-  chats: OrchestrationChat[],
-  ask: { view: "assistant" | "relay"; assistant: string | undefined } = {
-    view: "relay",
-    assistant: undefined,
-  },
-) =>
+const drawer = (chats: OrchestrationChat[], ask: Pick<AskState, "page"> = { page: undefined }) =>
   renderToStaticMarkup(
     <AskDrawer
       api={api}
       state={state(chats)}
       ask={ask}
-      onView={() => {}}
-      assistantSlot={() => {}}
       onClose={() => {}}
       onOpenInChats={() => {}}
       onCopied={() => {}}
@@ -92,25 +85,34 @@ describe("AskDrawer", () => {
     expect(html).toBe(chats);
   });
 
-  it("offers the page's assistant beside Relay, and leaves its place to the page", () => {
-    const html = drawer([project, relay], { view: "assistant", assistant: "Spec assistant" });
-    expect(html).toContain('aria-label="Ask view"');
-    expect(html).toContain("Spec assistant");
-    expect(html).toContain(">Relay<");
-    expect(html).not.toContain('class="ask-drawer-heading"');
-    // The page renders its assistant into this slot; Relay's conversation stays out.
-    expect(html).toContain('<div class="ask-drawer-assistant chat-conversations"></div>');
-    expect(html).not.toContain('aria-label="Message to orchestrator"');
-    // Open in Chats is Relay's, so it leaves with Relay.
-    expect(html).not.toContain("Open in Chats");
-  });
-
-  it("shows Relay under the switch once Relay is chosen", () => {
-    const html = drawer([project, relay], { view: "relay", assistant: "Spec assistant" });
-    expect(html).toContain('aria-label="Ask view"');
-    expect(html).toContain('aria-label="Message to orchestrator"');
-    expect(html).not.toContain("ask-drawer-assistant");
-    expect(html).toContain("Open in Chats");
+  it("shows the page that goes with each message, and the steps only the person may take", () => {
+    const approve = vi.fn();
+    const html = drawer([project, relay], {
+      page: {
+        label: "Spec: JSON output",
+        page: { kind: "spec", project: "/repo", specId: "00000000-0000-4000-8000-000000000002" },
+        actions: [
+          { id: "specs-approve", label: "Approve requirements", run: approve },
+          {
+            id: "specs-queue",
+            label: "Add to Factory queue",
+            disabled: true,
+            reason: "Not yet",
+            run: () => {},
+          },
+        ],
+      },
+    });
+    expect(html).toContain('aria-label="Page"');
+    expect(html).toContain("Spec: JSON output");
+    expect(html).toContain('aria-label="Remove Spec: JSON output"');
+    expect(html).toContain("Approve requirements");
+    const queue = html.slice(html.lastIndexOf("<button", html.indexOf(">Add to Factory queue<")));
+    expect(queue).toMatch(/^<button[^>]*title="Not yet"/);
+    expect(queue.slice(0, queue.indexOf(">"))).toContain('disabled=""');
+    // No switcher: the drawer has one assistant.
+    expect(html).not.toContain('aria-label="Ask view"');
+    expect(approve).not.toHaveBeenCalled();
   });
 
   it("still opens before Relay is listed", () => {

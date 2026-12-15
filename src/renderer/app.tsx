@@ -138,9 +138,7 @@ export function App({
       // Sessions, Worktrees, Events and Messages list every loaded project's details.
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
       // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
-      askState.open && askState.view === "relay"
-        ? askRelayChat(appState?.snapshot.chats ?? [])
-        : undefined,
+      askState.open ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
     ),
     shownChatKey,
     lastProject,
@@ -770,8 +768,6 @@ export function App({
             api={api}
             state={state}
             ask={askState}
-            onView={(view) => ask.setView(view)}
-            assistantSlot={ask.setSlot}
             onClose={() => ask.setOpen(false)}
             onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
             onCopied={() => notify("Copied.")}

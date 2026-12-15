@@ -1,5 +1,5 @@
 import { Close, Maximize } from "@carbon/icons-react";
-import { Button, ContentSwitcher, Switch } from "@carbon/react";
+import { Button } from "@carbon/react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import {
@@ -10,7 +10,7 @@ import {
   closesOnEscape,
   connectedProviders,
 } from "./ask-drawer-model.js";
-import type { AskState, AskView } from "./ask-store.js";
+import type { AskState } from "./ask-store.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
 import { chatEventKey, conversationTitle } from "./chats.js";
@@ -20,10 +20,7 @@ import type { ShownState } from "./shown-view.js";
 export interface AskDrawerProps {
   api: ApplicationClient;
   state: ShownState | undefined;
-  ask: Pick<AskState, "view" | "assistant">;
-  onView(view: AskView): void;
-  /** Where the page's assistant renders; called with null when it goes. */
-  assistantSlot(element: HTMLElement | null): void;
+  ask: Pick<AskState, "page">;
   onClose(): void;
   /** Shows Relay on the Chats page instead. */
   onOpenInChats(): void;
@@ -143,82 +140,39 @@ function AskDrawerFrame({
   );
 }
 
-/** The header's choice between the page's assistant and Relay. */
-function AskViews({
-  assistant,
-  view,
-  onView,
-}: {
-  assistant: string;
-  view: AskView;
-  onView(view: AskView): void;
-}) {
-  return (
-    <ContentSwitcher
-      size="sm"
-      selectedIndex={view === "assistant" ? 0 : 1}
-      onChange={(selection) => onView(selection.name === "relay" ? "relay" : "assistant")}
-      aria-label="Ask view"
-    >
-      <Switch name="assistant" text={assistant} />
-      <Switch name="relay" text="Relay" />
-    </ContentSwitcher>
-  );
-}
-
 /**
- * Ask: Relay's conversation in a drawer on every page, or the shown page's own assistant (the
- * spec assistant on Specs). Relay is the Chats page's own chat view over the same state, so both
- * show the same messages and drafts.
+ * Ask: the one assistant, Relay, in a drawer on every page. The page the person is looking at
+ * goes with each message, and the steps only they may take there show beside the chat. Relay is
+ * the Chats page's own chat view over the same state, so both show the same messages and drafts.
  */
-export function AskDrawer({
-  api,
-  state,
-  ask,
-  onView,
-  assistantSlot,
-  onClose,
-  onOpenInChats,
-  onCopied,
-}: AskDrawerProps) {
+export function AskDrawer({ api, state, ask, onClose, onOpenInChats, onCopied }: AskDrawerProps) {
   const snapshot = state?.snapshot;
   const chats = snapshot?.chats ?? [];
   const relay = askRelayChat(chats);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
-  const assistant = ask.assistant && ask.view === "assistant";
   return (
     <AskDrawerFrame
-      title={
-        ask.assistant ? (
-          <AskViews assistant={ask.assistant} view={ask.view} onView={onView} />
-        ) : (
-          // The conversation carries its own heading, so the visible title is plain text.
-          <span className="ask-drawer-heading">Relay</span>
-        )
-      }
+      // The conversation carries its own heading, so the visible title is plain text.
+      title={<span className="ask-drawer-heading">Relay</span>}
       onClose={onClose}
-      onOpenInChats={assistant ? undefined : onOpenInChats}
+      onOpenInChats={onOpenInChats}
     >
-      {assistant ? (
-        // `chat-conversations` lets the assistant's chat put its title in its own header slot.
-        <div className="ask-drawer-assistant chat-conversations" ref={assistantSlot} />
-      ) : (
-        <ChatPage
-          key={`ask:${chatDraftKey(relay)}`}
-          api={api}
-          chat={relay ? { ...relay, title: conversationTitle(chats, relay) } : undefined}
-          compact
-          events={relay ? (state?.chatEventsByRun[chatEventKey(relay)] ?? []) : []}
-          database={null}
-          runs={snapshot?.runs ?? []}
-          reviews={snapshot?.reviews ?? []}
-          providers={providers}
-          // A change preview needs the Chats page's side panel.
-          onRevisionPreview={onOpenInChats}
-          active
-          onCopied={onCopied}
-        />
-      )}
+      <ChatPage
+        key={`ask:${chatDraftKey(relay)}`}
+        api={api}
+        chat={relay ? { ...relay, title: conversationTitle(chats, relay) } : undefined}
+        compact
+        events={relay ? (state?.chatEventsByRun[chatEventKey(relay)] ?? []) : []}
+        database={null}
+        runs={snapshot?.runs ?? []}
+        reviews={snapshot?.reviews ?? []}
+        providers={providers}
+        page={ask.page}
+        // A change preview needs the Chats page's side panel.
+        onRevisionPreview={onOpenInChats}
+        active
+        onCopied={onCopied}
+      />
     </AskDrawerFrame>
   );
 }

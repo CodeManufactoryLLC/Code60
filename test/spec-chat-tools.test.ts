@@ -98,19 +98,11 @@ describe("spec tools in a project chat", () => {
     expect(persistChatSoon).not.toHaveBeenCalled();
   });
 
-  it("keeps a spec chat to its own spec", async () => {
+  it("lets a spec chat create or change another spec, as the person asks", async () => {
     const { call, specTool } = harness("/repo", { id: CREATED });
-    await expect(
-      call("code60_create_spec", { title: "Add", intent: "Add notes." }),
-    ).rejects.toThrow(
-      `This chat works on spec ${CREATED}. To start another spec, ask the person to select New spec on the Specs page.`,
-    );
-    await expect(call("code60_update_spec", update(OTHER))).rejects.toThrow(
-      `This chat works on spec ${CREATED} and can change only that spec.`,
-    );
-    expect(specTool).not.toHaveBeenCalled();
-    await call("code60_update_spec", update(CREATED));
+    await call("code60_create_spec", { title: "Add", intent: "Add notes." });
+    await call("code60_update_spec", update(OTHER));
     await call("code60_read_spec", { specId: OTHER });
-    expect(specTool).toHaveBeenCalledTimes(2);
+    expect(specTool).toHaveBeenCalledTimes(3);
   });
 });

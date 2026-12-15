@@ -724,3 +724,19 @@
   margin: 0;
   gap: 0;
 }
+
+.ask-page,
+.ask-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ask-page {
+  margin: 0 0 8px;
+}
+
+.ask-page .chat-attachments {
+  margin: 0;
+}
