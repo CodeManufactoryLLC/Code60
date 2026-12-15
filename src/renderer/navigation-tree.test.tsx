@@ -164,7 +164,8 @@ describe("navigation tree", () => {
     const home = renderToStaticMarkup(
       <NavigationHomePage page="tables" cards={[]} onOpen={() => {}} error="Read failed" hidden />,
     );
-    expect(home).toContain("No items");
+    expect(home).not.toContain("No items");
+    expect(home).not.toContain('class="empty"');
     expect(home).toMatch(/role="alert"[\s\S]*Read failed/);
     expect(home).toContain('hidden=""');
   });

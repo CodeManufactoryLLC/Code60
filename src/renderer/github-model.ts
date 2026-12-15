@@ -170,7 +170,7 @@ export function githubWriteNotice(
   if (result.uncertain)
     return {
       kind: "warning",
-      text: `No answer came back from GitHub, so the change to ${name} may or may not have happened. Check the list before trying again.`,
+      text: `No answer came back from GitHub, so the change to ${name} may or may not have happened.`,
     };
   const reason = result.problem ? githubProblemText[result.problem] : "GitHub refused the change";
   return {
@@ -451,7 +451,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (!request) {
         const notice: GithubWriteNotice = {
           kind: "error",
-          text: "Open this repository's project in Code60 before changing it on GitHub",
+          text: "Open the project in Code60 first",
         };
         set({ writeNotice: notice });
         return notice;

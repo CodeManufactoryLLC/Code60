@@ -138,7 +138,6 @@ it("shows missing evidence and conflict actions without losing useful context", 
       onAction={() => {}}
     />,
   );
-  expect(html).toContain("Some source messages are unavailable or were forgotten.");
   expect(html).toContain("Source unavailable");
   expect(html).toContain("During staging deployments");
   expect(html).toContain(">Correction<");

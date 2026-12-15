@@ -154,11 +154,7 @@ export function QueuedMessages({
             </>
           }
         >
-          <p>
-            {confirm.kind === "clear"
-              ? "These messages will not be sent."
-              : "Editing puts the queued message in the composer in place of what you have typed."}
-          </p>
+          {null}
         </Modal>
       )}
     </section>

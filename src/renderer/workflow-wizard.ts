@@ -175,17 +175,6 @@ export function workflowRoleSummary(
   ];
 }
 
-/** A suggestion to let a second provider check the work, when one is ready and none is chosen. */
-export function workflowVerifierHint(
-  subject: RoleSubject,
-  providers: readonly WorkflowProviderOption[],
-): string | null {
-  const plan = workflowRolePlan(isStagedWorkflow(subject.tasks), subject.provider, subject);
-  if (plan.agents?.verifier || providers.filter((provider) => provider.ready).length < 2)
-    return null;
-  return "The same provider writes and checks the work. You can choose a different verifier in Advanced settings.";
-}
-
 /** Move focus for a newly shown page: the Describe prompt when it is available, else the wizard itself. */
 export function focusWorkflowWizardPage(
   root: (Pick<ParentNode, "querySelector"> & { focus(): void }) | null,

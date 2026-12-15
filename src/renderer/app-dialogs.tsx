@@ -76,7 +76,6 @@ export function AppDialogs({
           onClose={updateNotice.dismiss}
         >
           <p>Code60 {updateNotice.notice} is available.</p>
-          <p>Download now, or keep working and download later from the footer or Settings.</p>
         </Modal>
       )}
       {setup && snapshot && (
@@ -98,7 +97,7 @@ export function AppDialogs({
               if (!first) return;
               setSelected(first);
               setSetup(false);
-              setConfirmation({ launchId: first, count: ids.length });
+              setConfirmation({ launchId: first });
             });
           }}
         />
@@ -130,7 +129,6 @@ export function AppDialogs({
       )}
       {confirmation && (
         <LaunchConfirmation
-          count={confirmation.count}
           busy={busy}
           error={error}
           onClose={() => {

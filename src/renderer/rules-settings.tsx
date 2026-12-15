@@ -103,9 +103,7 @@ export function RulesSettings({
             rows={14}
             enableCounter
             maxCount={GLOBAL_RULES_LIMIT}
-            placeholder={
-              "One rule per line, in plain language. For example:\nWrite commit messages in the imperative mood.\nAsk before you add a dependency."
-            }
+            placeholder="One rule per line"
             value={draft}
             disabled={!loaded || saving}
             onChange={(event) => setDraft(event.target.value)}

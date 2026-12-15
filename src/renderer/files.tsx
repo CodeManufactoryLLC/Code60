@@ -383,8 +383,6 @@ export function FileInspector({
             <dd>{preview.size === null ? "Unknown" : `${preview.size.toLocaleString()} bytes`}</dd>
             <dt>Modified</dt>
             <dd>{preview.modifiedAt ? formatDateTime(preview.modifiedAt) : "Unknown"}</dd>
-            <dt>Mode</dt>
-            <dd>Read-only</dd>
           </dl>
         </details>
       )}

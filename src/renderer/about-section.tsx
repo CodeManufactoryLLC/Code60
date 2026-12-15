@@ -8,11 +8,16 @@ export function AboutSection({ versions }: { versions: Versions | undefined }) {
   const rows = versions
     ? ([
         ["Code60", versions.code60],
+        ["Node.js", versions.node],
+      ] as const)
+    : [];
+  // The full list goes to the clipboard for support; only the headline versions are shown.
+  const details = versions
+    ? ([
         ["Database schema", versions.databaseSchema],
         ["Run record format", versions.runRecordFormat],
         ["ACP protocol", versions.acpProtocol],
         ["MCP protocol", versions.mcpProtocol],
-        ["Node.js", versions.node],
         ["Embedding model", versions.embeddingModel?.id ?? "Unavailable"],
         ["Embedding revision", versions.embeddingModel?.revision ?? "Unavailable"],
         ["Embedding dimensions", versions.embeddingModel?.dimensions ?? "Unavailable"],
@@ -25,7 +30,10 @@ export function AboutSection({ versions }: { versions: Versions | undefined }) {
   const copy = async () => {
     try {
       await copyText(
-        [...rows.map(([label, value]) => `${label}: ${value}`), CODE60_COPYRIGHT].join("\n"),
+        [
+          ...[...rows, ...details].map(([label, value]) => `${label}: ${value}`),
+          CODE60_COPYRIGHT,
+        ].join("\n"),
       );
       setCopyStatus("Version info copied.");
     } catch {

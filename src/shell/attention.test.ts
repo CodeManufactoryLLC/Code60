@@ -48,7 +48,7 @@ describe("attention summary", () => {
   it("groups several new alerts into one notification that opens the newest", () => {
     const seen = nextAttention(null, { needsYou: 0, notices: [] }, false).seen;
     const view = nextAttention(seen, { needsYou: 2, notices: [notice(3), notice(2)] }, false);
-    expect(view.notification).toEqual({ id: id(3), title: "2 new alerts in Code60" });
+    expect(view.notification).toEqual({ id: id(3), title: "2 new alerts" });
   });
 
   it("stays quiet while the window is in front, without showing the alert later", () => {

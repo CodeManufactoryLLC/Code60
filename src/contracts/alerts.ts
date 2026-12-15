@@ -128,9 +128,9 @@ export function alertCategory(alert: Pick<AlertRecord, "dedupeKey" | "severity">
 }
 
 const CATEGORY_TITLES: Record<Exclude<AlertCategory, "info">, string> = {
-  "needs-you": "An agent needs you",
-  finished: "An agent finished",
-  problem: "Something needs attention",
+  "needs-you": "Needs you",
+  finished: "Finished",
+  problem: "Problem",
 };
 
 /** One notification the shell may show, already reduced to the user's detail level. */
@@ -181,7 +181,7 @@ export function attentionSummary(
       notices.push({
         id: alert.id,
         category,
-        title: settings.detail === "kind" ? CATEGORY_TITLES[category] : "New alert in Code60",
+        title: settings.detail === "kind" ? CATEGORY_TITLES[category] : "New alert",
       });
   }
   return { needsYou, unread: unread.length, notices };

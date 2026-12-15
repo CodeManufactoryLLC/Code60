@@ -157,7 +157,7 @@ export function BackendStatus({
   connected: boolean;
   onOpen?: (() => void) | undefined;
 }) {
-  const label = connected ? "Backend connected" : "Reconnecting to backend…";
+  const label = connected ? "Backend connected" : "Reconnecting…";
   return (
     <StatusMark
       className="backend-status"

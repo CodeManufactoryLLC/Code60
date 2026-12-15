@@ -147,12 +147,6 @@ export function MemoryPage({
                 onChange={(checked) => configure({ enabled: checked })}
               />
             </div>
-            {!settings.enabled && (
-              <div className="settings-row" role="status">
-                Memory is off. Saved memories and ordinary transcripts are kept. Information already
-                supplied to an active conversation cannot be withdrawn.
-              </div>
-            )}
           </SettingsCard>
           <SettingsCard title="Saved memories">
             <div className="settings-row">
@@ -170,7 +164,7 @@ export function MemoryPage({
             </div>
             {snapshot?.indexFailed && settings.enabled && (
               <div className="settings-row">
-                <span>Semantic search needs repair. Keyword recall remains available.</span>
+                <span>Search needs repair.</span>
                 <AppButton
                   type="button"
                   disabled={busy}
@@ -323,11 +317,6 @@ export function MemoryInspector({
       )}
       <section className="memory-section" aria-label="Evidence">
         <h3>Evidence</h3>
-        {detail.incomplete && (
-          <p className="memory-muted" role="status">
-            Some source messages are unavailable or were forgotten.
-          </p>
-        )}
         {m.citations.map((c) => {
           const source = sources.get(c.sourceId);
           return (

@@ -323,8 +323,7 @@ export function HeartbeatPage({
     const completed = actions.filter(
       (a) => a.status !== "pending" && a.status !== "running",
     ).length;
-    const autoFixed = actions.reduce((sum, a) => sum + a.remediatedCount, 0);
-    return { total, completed, autoFixed };
+    return { total, completed };
   }, [actions]);
 
   const filteredActions = useMemo(() => {
@@ -477,47 +476,17 @@ export function HeartbeatPage({
           label="Last heartbeat details"
           className="heartbeat-timing-strip"
           fields={[
-            displayedRun && {
-              label: "Source",
-              value: HEARTBEAT_SOURCE_LABELS[displayedRun.trigger],
-            },
-            displayedRun && {
-              label: "Mode",
-              value: displayedRun.mode === "inspect" ? "Dry run" : "Maintain",
-            },
-            attentionItems.length === 0 &&
-              progress.autoFixed > 0 && {
-                label: "Auto-fixed",
-                value: `${progress.autoFixed} fixed automatically`,
-                tone: "accent" as const,
-              },
             snapshot?.lowDiskPausedByHeartbeat && {
               label: "Disk guard",
               value: "Low-disk pause active",
               tone: "danger" as const,
             },
             {
-              label: "Initiated",
+              label: "Last run",
               value: formatTimestamp(displayedRun?.startedAt),
             },
             {
-              label: "Terminated",
-              value: displayedRun
-                ? displayedRun.endedAt
-                  ? formatTimestamp(displayedRun.endedAt)
-                  : "Running…"
-                : "—",
-            },
-            {
-              label: "Duration",
-              value: displayedRun
-                ? displayedRun.durationMs !== null
-                  ? formatHeartbeatDuration(displayedRun.durationMs)
-                  : "Running…"
-                : "—",
-            },
-            {
-              label: "Next scheduled",
+              label: "Next run",
               value: policy.enabled ? formatTimestamp(snapshot?.nextRunAt) : "Paused",
             },
           ]}
@@ -527,7 +496,6 @@ export function HeartbeatPage({
           <div className="heartbeat-progress-wrap">
             <ProgressBar
               label="Running heartbeat sweep"
-              helperText={`${progress.completed} of ${progress.total} checks finished`}
               value={progress.completed}
               max={Math.max(1, progress.total)}
             />
@@ -959,7 +927,7 @@ export function HeartbeatPage({
 
               <Toggle
                 id="heartbeat-policy-orphans"
-                labelText="Stop verified orphan agent processes"
+                labelText="Stop orphan agents"
                 labelA="Alert only"
                 labelB="Auto-stop"
                 toggled={policy.autoStopVerifiedOrphans}
@@ -981,7 +949,7 @@ export function HeartbeatPage({
 
               <Toggle
                 id="heartbeat-policy-sidecars"
-                labelText="Restart unresponsive stateless sidecars"
+                labelText="Restart stuck helpers"
                 labelA="Report only"
                 labelB="Auto-restart"
                 toggled={policy.autoHealSidecars}

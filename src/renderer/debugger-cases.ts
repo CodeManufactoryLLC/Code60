@@ -203,7 +203,7 @@ function handled(item: DebugCase, inRepair: boolean): DebugCaseRow["handled"] {
       ? { status: "pending", text: `Not yet, ${LAST_ATTEMPT[last.outcome]}`, at: last.endedAt }
       : { status: "pending", text: "Not yet, no repair tried" };
   }
-  return { status: "pending", text: "Not yet, Code60 places it on its next pass" };
+  return { status: "pending", text: "Queued" };
 }
 
 /** Attempts that count against the repair budget at `now`. */
@@ -227,10 +227,7 @@ function scheduled(item: DebugCase, inRepair: boolean, now: Date): DebugCaseRow[
       return { text: "Hand to Relay when it is free", ...when };
     case "await_relay":
       return {
-        text:
-          (item.relay?.briefs ?? 0) >= DEBUG_LIMITS.relayBriefs
-            ? "Relay's time ends, then it comes to you"
-            : "Relay's time ends, then Relay is asked again",
+        text: "Waiting for Relay",
         ...when,
       };
     case "await_person":

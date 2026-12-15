@@ -57,21 +57,11 @@ test("browser: Health Check runs passive checks, supports granular rechecks and 
       "not_checked",
     );
 
-    // Progress bar above the System Health tile shows completed count, percentage, and proportional status segments.
-    const progress = page.locator(".health-progress-section");
-    await expect(progress).toBeVisible();
-    await expect(progress.locator(".health-progress-numbers")).toContainText("16 of 17");
-    await expect(progress.locator(".health-progress-numbers")).toContainText("94%");
-    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "16");
-    await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "17");
-    await expect(progress.locator('[data-segment="healthy"]')).toBeVisible();
+    // The progress bar shows only while checks run; the summary has no count tiles.
+    await expect(page.locator(".health-progress-section")).toHaveCount(0);
+    await expect(page.getByLabel("Health status breakdown")).toHaveCount(0);
 
-    // System Health tile displays Carbon IconIndicator status metrics, last completed timestamp, and one completion toast.
-    const kpiGrid = page.getByLabel("Health status breakdown");
-    await expect(kpiGrid.locator('[data-metric="healthy"]')).toBeVisible();
-    await expect(kpiGrid.locator('[data-metric="warning"]')).toBeVisible();
-    await expect(kpiGrid.locator('[data-metric="error"]')).toBeVisible();
-    await expect(kpiGrid.locator('[data-metric="not_checked"]')).toContainText("1");
+    // System Health tile displays a Carbon IconIndicator, last completed timestamp, and one completion toast.
     await expect(page.locator(".cds--icon-indicator").first()).toBeVisible();
     await expect(page.getByTestId("health-last-completed")).toContainText("Last completed:");
     await expect(page.getByTestId("health-last-completed")).not.toContainText("Not yet completed");

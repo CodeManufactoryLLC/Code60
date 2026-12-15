@@ -20,7 +20,7 @@ const worker = (id: string, exploratory: boolean): DesktopRun =>
   }) as unknown as DesktopRun;
 
 describe("Relay changes by target", () => {
-  it("marks only an exploratory worker's review as never merged automatically", () => {
+  it("marks only an exploratory worker's review", () => {
     const snapshot = {
       chat: { kind: "relay", conversationId: "relay", generation: 1, reviewRevision: 0 },
       runs: [worker("trial", true), worker("keeper", false)],
@@ -28,7 +28,7 @@ describe("Relay changes by target", () => {
     const html = renderToStaticMarkup(
       <RelayChanges api={{} as ApplicationClient} snapshot={snapshot} active={false} />,
     );
-    const label = ", exploratory (never merged automatically)";
+    const label = ", exploratory";
     expect(html.split(label)).toHaveLength(2);
     expect(html.indexOf(label)).toBeGreaterThan(html.indexOf("fake changes"));
   });

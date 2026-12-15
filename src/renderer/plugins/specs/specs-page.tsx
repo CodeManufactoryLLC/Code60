@@ -116,7 +116,7 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, failure: 
 /**
  * What the Specs page asks of the one assistant, for a project named by its folder. The bar
  * offers the open spec, and the steps only the person may take on it, to the Ask drawer; Write
- * with assistant opens the drawer and sends the assistant requests.
+ * opens the drawer and sends the assistant requests.
  */
 /** A step only the person may take on the spec, such as Approve, offered beside the chat. */
 interface SpecPersonAction {
@@ -172,11 +172,11 @@ export interface SpecWork {
 }
 
 const ACTION_LABELS: Readonly<Record<Exclude<SpecAction, "approve">, string>> = {
-  write: "Write with assistant",
+  write: "Write",
   queue: "Add to Factory queue",
   run: "Run manually",
   "open-workflow": "Open workflow",
-  continue: "Continue from where it stopped",
+  continue: "Continue",
   resync: "Resync",
   back: "Back to Ready",
 };
@@ -348,7 +348,6 @@ export function SpecsPage({
           <PageTitle page="specs" className="table-title" />
         </header>
         <section className="welcome">
-          <p>Open a project to see its specs.</p>
           <AppButton variant="primary" onClick={onOpenProject}>
             Open Project
           </AppButton>
@@ -858,14 +857,13 @@ export function SpecView({
           <section key={step} className="spec-section" aria-labelledby={`spec-section-${step}`}>
             <div className="spec-section-head">
               <h2 id={`spec-section-${step}`}>{label}</h2>
-              {stepState.outdated && <p className="spec-section-state">Outdated</p>}
               {!written && (
                 <Button
                   kind="primary"
                   size="md"
                   disabled={busy || assistantBusy}
                   // Disabled, the hover text says why.
-                  title={!assistant ? "Open the project to generate" : undefined}
+                  title={!assistant ? "Project closed" : undefined}
                   onClick={() => assistant?.generate(step)}
                 >
                   Generate
@@ -1045,9 +1043,6 @@ function StepContent({
           {spec.design.sections.map((section) => (
             <section key={section.title} className="specs-design-section">
               <h3>{section.title}</h3>
-              {section.requirementIds.length > 0 && (
-                <p className="specs-covers">Covers {section.requirementIds.join(", ")}</p>
-              )}
               {section.body && markdown(section.body)}
             </section>
           ))}

@@ -35,7 +35,7 @@ export function createSessionCommands(
   const owner = target.projectId ? { projectId: target.projectId } : {};
   const status = statusOf(target);
   const view = target.view;
-  const waitBusy = "Wait for the current action to finish";
+  const waitBusy = "Busy";
   const reasons = {
     browse: busy
       ? waitBusy
@@ -45,31 +45,18 @@ export function createSessionCommands(
             !!target.projectId && !!projectId && target.projectId !== projectId,
             "Open this run's chat to browse its project's files",
           ),
-    review: busy
-      ? waitBusy
-      : unless(!hasWorktree(target), "This run has no worktree, so there is no diff"),
+    review: busy ? waitBusy : unless(!hasWorktree(target), "No worktree"),
     cancel: busy
       ? waitBusy
-      : unless(
-          !view || !["running", "waiting"].includes(status) || view.stopping,
-          "Available while the agent is working on a turn",
-        ),
-    finish: busy
-      ? waitBusy
-      : unless(
-          !view || status !== "idle" || view.stopping,
-          "Available when the agent is ready for a prompt",
-        ),
+      : unless(!view || !["running", "waiting"].includes(status) || view.stopping, "Not working"),
+    finish: busy ? waitBusy : unless(!view || status !== "idle" || view.stopping, "Not idle"),
     resume: busy ? waitBusy : continueBlocker(target),
     stop: busy ? waitBusy : unless(!target.agentAlive, "No leftover agent process is running"),
     discard: busy
       ? waitBusy
       : !hasWorktree(target)
-        ? "This run has no worktree to delete"
-        : unless(
-            activeStatuses.has(status) || target.agentAlive,
-            "Available after the run ends and its agent stops",
-          ),
+        ? "No worktree"
+        : unless(activeStatuses.has(status) || target.agentAlive, "Still running"),
   };
   const entry = (
     id: keyof typeof reasons | "chat",

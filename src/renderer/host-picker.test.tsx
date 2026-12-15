@@ -119,7 +119,6 @@ describe("HostPickerView", () => {
 
   it("names the selected folder with its path, and the repository rule", () => {
     const folder = view("folder", baseState({ selected: "api" }));
-    expect(folder.html).toContain("Selected folder");
     expect(folder.html).toContain("/home/ann/api");
     expect(
       view("folder", baseState({ selected: "root" })).html.match(/\/home\/ann/g)?.length,
@@ -129,7 +128,6 @@ describe("HostPickerView", () => {
     expect(repository.html).toContain("Choose repository");
     expect(repository.html).not.toContain("New folder");
     const database = view("database-open", baseState({ selected: "db" }));
-    expect(database.html).toContain("Selected database");
     expect(database.html).toContain("Open");
   });
 
@@ -301,7 +299,6 @@ describe("HostPicker", () => {
     expect(html).toContain("Choose folder");
     expect(html).toContain("New folder");
     expect(html).toContain("Cancel");
-    expect(html).toContain("Selected folder");
     expect(html).toContain("None");
     const repository = renderToStaticMarkup(
       <HostPicker
@@ -319,7 +316,6 @@ describe("HostPicker", () => {
       />,
     );
     expect(repository).toContain("Choose repository");
-    expect(repository).toContain("Selected folder");
     expect(repository).not.toContain("New folder");
     for (const gone of [
       "Workspace roots",

@@ -149,7 +149,7 @@ export async function reopenRetainedProject(page: Page, directory: string, datab
   await expect(
     page
       .locator(".orchestration-chat-page:visible")
-      .getByRole("textbox", { name: "Message to orchestrator", exact: true }),
+      .getByRole("textbox", { name: "Message", exact: true }),
   ).toBeEditable();
 }
 /** Runs a command from the header Commands palette. */

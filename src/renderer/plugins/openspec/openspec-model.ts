@@ -89,19 +89,6 @@ export interface ProjectOpenSpecItem extends OpenSpecItem {
   projectId: string;
 }
 
-/** Changes, specs and archived changes in every listed folder, added up for the view switcher. */
-export function openSpecCounts(
-  overviews: readonly OpenSpecOverview[],
-): Record<OpenSpecView, number> {
-  const sum = (count: (overview: OpenSpecOverview) => number) =>
-    overviews.reduce((total, overview) => total + count(overview), 0);
-  return {
-    changes: sum((overview) => overview.changes.length),
-    specs: sum((overview) => overview.specs.length),
-    archive: sum((overview) => overview.archived.length),
-  };
-}
-
 /** The chosen item while it is listed, otherwise the first. */
 export function selectedItem(
   items: readonly OpenSpecItem[],

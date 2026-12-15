@@ -95,11 +95,7 @@ export function MessageCopy({
       </AppButton>
       {actions}
       <span className="message-copy-feedback" role={state === "failed" ? "status" : undefined}>
-        {state === "failed"
-          ? readSource
-            ? "Copy failed. Refresh history or check clipboard access, then retry."
-            : "Copy failed. Check clipboard access and retry."
-          : ""}
+        {state === "failed" ? "Copy failed." : ""}
       </span>
     </div>
   );
@@ -110,7 +106,6 @@ export function MessageAge({ at, scope }: { at: number | null | undefined; scope
   return (
     <span
       role="img"
-      title={`Agent text in ${scope}. Polling pause does not pause streaming.`}
       aria-label={`Agent text in ${scope}: ${
         at === undefined
           ? "No messages yet"

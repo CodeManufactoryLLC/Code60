@@ -122,13 +122,11 @@ export function NewSession(props: {
 }
 
 export function LaunchConfirmation({
-  count,
   busy,
   error,
   onClose,
   onSave,
 }: {
-  count: number;
   busy: boolean;
   error: string;
   onClose(): void;
@@ -157,19 +155,15 @@ export function LaunchConfirmation({
               className="primary"
               disabled={busy || !name.trim()}
             >
-              {busy ? "Saving…" : "Save configuration"}
+              {busy ? "Saving…" : "Save"}
             </AppButton>
           )}
         </>
       }
-      title="Agent sessions started"
+      title="Agents started"
       busy={busy}
       onClose={onClose}
     >
-      <p role="status">
-        {count} agent {count === 1 ? "session" : "sessions"} started. Check the sessions table and
-        chats for progress or startup errors.
-      </p>
       {saved ? (
         <p role="status">Run configuration saved.</p>
       ) : (
@@ -184,7 +178,7 @@ export function LaunchConfirmation({
         >
           <div className="check-label">
             <CarbonCheckbox
-              labelText={<>Save Run Configuration</>}
+              labelText={<>Save as preset</>}
               checked={save}
               disabled={busy}
               onChange={(event) => setSave(event.target.checked)}
@@ -264,13 +258,7 @@ export function NewRun({
             className="primary"
             disabled={busy || !agents[0] || unavailable.length > 0 || (editing && !name.trim())}
           >
-            {editing
-              ? busy
-                ? "Saving…"
-                : "Save configuration"
-              : busy
-                ? "Starting…"
-                : "Start agents"}
+            {editing ? (busy ? "Saving…" : "Save") : busy ? "Starting…" : "Start agents"}
           </AppButton>
         </>
       }
@@ -289,7 +277,7 @@ export function NewRun({
       >
         {unavailable.length > 0 && (
           <ErrorNotice
-            message={`Unavailable providers: ${[...new Set(unavailable.map((agent) => agent.name))].join(", ")}. Choose available providers before continuing.`}
+            message={`Unavailable: ${[...new Set(unavailable.map((agent) => agent.name))].join(", ")}`}
           />
         )}
         {error && <ErrorNotice message={error} />}
@@ -317,7 +305,7 @@ export function NewRun({
                 data-initial-focus
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="What would you like your agents to do?"
+                placeholder="Task"
                 rows={5}
               />
             </div>
@@ -397,9 +385,6 @@ export function NewRun({
                 />
               </div>
             </div>
-            <p className="field-hint">
-              Permission overrides apply only to this batch. Agent configuration remains read-only.
-            </p>
             <div className="permission-grid">
               {kinds.map((kind) => (
                 <div key={kind} className="check-label">

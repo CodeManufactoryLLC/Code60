@@ -55,8 +55,7 @@ export function specChat(context: SpecChatContext, active: boolean): SpecChat {
       context.ask?.setOpen(true);
     },
     async send(project, specId, text) {
-      if (!relay?.run || relayStatus(relay) !== "ready")
-        throw new Error("Relay is not ready. Try again in a moment.");
+      if (!relay?.run || relayStatus(relay) !== "ready") throw new Error("Relay is not ready.");
       await context.api.orchestrationChatAction({
         type: "send",
         id: relay.run.id,

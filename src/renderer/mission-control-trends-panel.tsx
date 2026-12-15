@@ -42,14 +42,14 @@ export const WINDOW_LABELS: Record<MissionControlWindow, string> = {
 
 const CURVE_OPTIONS: readonly { value: ChartCurveStyle; label: string }[] = [
   { value: "linear", label: "Straight" },
-  { value: "monotone", label: "Monotone curve" },
+  { value: "monotone", label: "Curved" },
 ];
 
 const SMOOTHING_OPTIONS: readonly { value: ChartSmoothingMode; label: string }[] = [
-  { value: "none", label: "Off (raw)" },
+  { value: "none", label: "Off" },
   { value: "sma", label: "Moving average (3)" },
-  { value: "ema", label: "EMA (all metrics)" },
-  { value: "ema-noisy", label: "EMA (noisy metrics only)" },
+  { value: "ema", label: "Smooth" },
+  { value: "ema-noisy", label: "Smooth noisy only" },
 ];
 
 /** The chart settings a Trends panel's config resolves to. */
@@ -191,9 +191,6 @@ export function MissionControlTrendsPanel({
     geometry !== null &&
     inspectedX !== null &&
     inspectedX > geometry.plotLeft + geometry.plotWidth * 0.62;
-  const startedAtMs = snapshot ? Date.parse(snapshot.startedAt) : Number.NaN;
-  const hasPreStartupSpan =
-    snapshot !== null && Number.isFinite(startedAtMs) && startedAtMs > snapshot.windowStartMs;
 
   const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -581,13 +578,6 @@ export function MissionControlTrendsPanel({
           </>
         )}
       </div>
-      {hasPreStartupSpan && (
-        <div className="mission-control-chart-footer">
-          Live host and agent sampling began at{" "}
-          {formatTooltipTimestamp(startedAtMs, snapshot.window)}. Earlier intervals display
-          historical token spend only.
-        </div>
-      )}
     </section>
   );
 }

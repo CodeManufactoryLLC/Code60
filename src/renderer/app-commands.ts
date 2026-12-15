@@ -51,7 +51,7 @@ export function appCommands({
   terminalSource,
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
-  const waitBusy = "Wait for the current action to finish";
+  const waitBusy = "Busy";
   // New agent session asks which project, so any known project will do.
   const newReason = busy
     ? waitBusy
@@ -174,14 +174,14 @@ export function appCommands({
     },
     {
       id: "project.poll",
-      label: "Poll every project's data",
+      label: "Refresh projects",
       group: "Project",
       icon: "renew",
       disabled: refreshReason !== undefined,
       ...(refreshReason ? { reason: refreshReason } : {}),
       run: () =>
         void attempt(() => pollEveryProject(api, snapshot)).then((ok) => {
-          if (ok) notify("Project data polled.", "info");
+          if (ok) notify("Projects refreshed.", "info");
         }),
     },
     {
@@ -220,7 +220,7 @@ export function appCommands({
     },
     {
       id: "appearance.charts",
-      label: "Inline charts in the sessions table",
+      label: "Show charts",
       group: "Appearance",
       icon: "view",
       checked: charts,

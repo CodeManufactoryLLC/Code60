@@ -20,7 +20,7 @@ test("browser: Usage page records live turns, supports hotspot drill-down, expor
     // Send one real turn in Relay so the ACP boundary records a live usage turn.
     const composer = local.page
       .locator(".orchestration-chat-page:visible")
-      .getByRole("textbox", { name: "Message to orchestrator", exact: true });
+      .getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toBeEditable({ timeout: 15_000 });
     await composer.fill("Summarize the workspace layout");
     await composer.press("Enter");

@@ -83,10 +83,10 @@ export function WorkerChat({
   const ended = endedStatuses.has(status);
   const blocker = run.relay
     ? ended
-      ? "This Relay worker has ended. Ask Relay to dispatch a new worker explicitly."
+      ? "Worker ended"
       : undefined
     : run.record.base === null
-      ? "No baseline was captured for this run. Start a new isolated worker after setting up Git."
+      ? "No baseline captured"
       : ended
         ? continueBlocker(run)
         : undefined;
@@ -157,7 +157,7 @@ export function WorkerChat({
           {
             id: "direct",
             tone: "warning" as const,
-            text: "This agent works directly in your folder. Changes are not isolated; diff and discard are unavailable.",
+            text: "Edits files in place",
           },
         ]
       : []),
@@ -193,19 +193,7 @@ export function WorkerChat({
       }}
     />
   );
-  const relayDetail = run.relay
-    ? `${
-        run.relay.workspaceMode === "direct"
-          ? "Undo in Relay also rewinds manual edits since the checkpoint. "
-          : ""
-      }${
-        run.relay.exploratory
-          ? "Exploratory worker: its changes stay in its worktree and are never merged automatically. "
-          : ""
-      }Showing a bounded live transcript; original source remains on disk.${
-        run.historyIncomplete ? " Earlier activity is omitted from this view." : ""
-      }`
-    : undefined;
+  const relayDetail = run.relay?.exploratory ? "Exploratory" : undefined;
   return (
     <main
       className="orchestration-chat-page worker-chat-page"
@@ -238,11 +226,7 @@ export function WorkerChat({
             </span>
           )}
         </div>
-        {orchestrated && (
-          <span className="status-label chat-worker-label" title="Dispatched by an orchestrator.">
-            Orchestrator worker
-          </span>
-        )}
+        {orchestrated && <span className="status-label chat-worker-label">Relay</span>}
       </header>
       <div className="chat-surface" data-compact={compact || undefined}>
         <ChatTranscript
@@ -255,12 +239,8 @@ export function WorkerChat({
           empty={
             loading ? (
               <p className="chat-empty muted">Loading…</p>
-            ) : (
-              <p className="chat-empty muted">
-                {sendable
-                  ? "Send a prompt below to start this agent's first turn."
-                  : "Agent activity will appear here."}
-              </p>
+            ) : sendable ? null : (
+              <p className="chat-empty muted">Agent activity will appear here.</p>
             )
           }
           openLink={api.openWebLink}
@@ -311,7 +291,7 @@ export function WorkerChat({
           controls={promptControls}
           tray={
             inactive ? (
-              <p role="status">Agent is inactive. Its worktree was deleted.</p>
+              <p role="status">Worktree deleted</p>
             ) : blocker ? (
               <p role="status">{blocker}</p>
             ) : queued.length ? (

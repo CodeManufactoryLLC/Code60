@@ -253,7 +253,7 @@ export function ChatComposer({
           aria-activedescendant={
             open && matches[index] ? `${listId}-${matches[index].id}` : undefined
           }
-          placeholder={commands ? "Message… (type / for commands)" : label}
+          placeholder={commands ? "Message" : label}
           rows={2}
           value={value}
           disabled={disabled}
@@ -318,7 +318,7 @@ export function ChatComposer({
               type="button"
               className="icon-button chat-composer-queue"
               aria-label="Queue"
-              data-tooltip="Queue: send when this turn ends (Enter)"
+              data-tooltip="Queue"
               disabled={disabled || !canSend || !value.trim() || sending !== null}
               onClick={() => void submit("queue")}
             >
@@ -329,7 +329,7 @@ export function ChatComposer({
               variant="primary"
               className="icon-button chat-composer-send-now"
               aria-label="Send now"
-              data-tooltip={`Send now: stop this turn and send (${sendNowShortcut()})`}
+              data-tooltip={`Send now (${sendNowShortcut()})`}
               disabled={disabled || !canSend || !value.trim() || sending !== null}
               onClick={() => void submit("interrupt")}
             >

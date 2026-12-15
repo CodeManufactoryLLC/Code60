@@ -98,9 +98,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(page.getByText("Intent needs approval", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Approve Intent", exact: true }).click();
     await expect(page.getByText("Requirements not written", { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Write with assistant", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Write", exact: true })).toBeVisible();
     // The spec is a multistep form: it moved on to Requirements, and Plan waits for the steps
     // before it. Back returns to the approved intent, and Next comes back.
     const steps = specsPage(page).getByRole("list").filter({ hasText: "Intent" }).first();
@@ -133,9 +131,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.getByRole("complementary", { name: "Ask", exact: true });
     await expect(ask.getByRole("tablist", { name: "Ask view", exact: true })).toHaveCount(0);
-    await expect(
-      ask.getByRole("textbox", { name: "Message to orchestrator", exact: true }),
-    ).toBeVisible();
+    await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     const shown = ask.getByRole("group", { name: "Page", exact: true });
     await expect(shown).toContainText("Spec: Write docs");
     await shown.getByRole("button", { name: "Remove Spec: Write docs", exact: true }).click();
@@ -163,7 +159,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(page.getByRole("menuitem", { name: "Open spec", exact: true })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: "Mark done", exact: true })).toHaveCount(0);
     await expect(
-      page.getByRole("menuitem", { name: "Add To Factory Queue", exact: true }),
+      page.getByRole("menuitem", { name: "Add to Factory queue", exact: true }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("project-tasks-list.png") });
@@ -303,9 +299,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       "Needs attention",
       "Done",
     ])
-      await expect(detail.getByRole("region", { name: stage, exact: true })).toHaveText(
-        `${stage}0 specs`,
-      );
+      await expect(detail.getByRole("region", { name: stage, exact: true })).toHaveText(stage);
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.screenshot({
       path: test.info().outputPath("project-settings-factory.png"),
@@ -370,8 +364,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await projectsTab(page);
     await chooser.selectOption({ label: "factory-one" });
     const inProgress = detail.getByRole("region", { name: "Draft", exact: true });
-    await expect(inProgress).toContainText("1 spec");
-    const note = inProgress.getByText("Its steps are still being written or approved.");
+    const note = inProgress.getByText("Being written", { exact: true });
     await expect(note).toBeHidden();
     await inProgress.getByText("Export all orders", { exact: true }).click();
     await expect(note).toBeVisible();

@@ -253,9 +253,7 @@ export function FactoryLine({
       {read.state === "failed" && <ErrorNotice message={read.error} />}
       {omitted > 0 && (
         <p className="factory-line-omitted">
-          {omitted === 1 ? "1 project" : `${omitted} projects`} with older specs
-          {omitted === 1 ? " is" : " are"} not listed. Choose a project on the Projects page to see
-          its specs.
+          {omitted === 1 ? "1 project" : `${omitted} projects`} not shown
         </p>
       )}
       {read.state === "ready" && (

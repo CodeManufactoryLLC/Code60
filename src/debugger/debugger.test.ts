@@ -690,7 +690,7 @@ describe("repairs", () => {
     expect(debugRepairAvailability(relayCase(), { ...allOn, sidecars: false }, T0)).toEqual({
       available: false,
       repairId: "heal-relay-and-sidecars",
-      reason: "Turn on Restart sidecars to let Code60 repair this.",
+      reason: "Turn on Restart stuck helpers to let Code60 repair this.",
     });
     const tried = relayCase({
       attempts: [attempt(2, "unresolved"), attempt(1, "unresolved"), attempt(0, "failed")],

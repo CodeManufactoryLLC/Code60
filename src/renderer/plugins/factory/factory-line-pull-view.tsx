@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button as AppButton, ErrorNotice, errorMessage, Icon, Modal } from "../../kit.js";
+import { Button as AppButton, ErrorNotice, errorMessage, Icon } from "../../kit.js";
 import { type LinePull, pullable, pullBlocked, queuedTimer } from "./factory-line-pull.js";
 
 /**
@@ -32,8 +32,8 @@ export function QueuedTimer({ pulls, now }: { pulls: readonly LinePull[]; now?: 
 }
 
 /**
- * Building's Pull now: after a confirmation, each project's Factory pulls its first queued spec
- * without waiting out the minutes between builds. Off while nothing queued can start.
+ * Building's Pull now: each project's Factory pulls its first queued spec without waiting out the
+ * minutes between builds. Off while nothing queued can start.
  */
 export function PullNow({
   pulls,
@@ -43,16 +43,10 @@ export function PullNow({
   /** Asks one project's Factory to pull now. */
   onPull(projectId: string): Promise<unknown>;
 }) {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = pullable(pulls);
   const blocked = pullBlocked(pulls);
-  const close = () => {
-    if (busy) return;
-    setOpen(false);
-    setError("");
-  };
   const pull = async () => {
     setBusy(true);
     setError("");
@@ -63,7 +57,6 @@ export function PullNow({
       );
     setBusy(false);
     if (failed.length > 0) setError(`Could not pull from the queue. ${failed.join(" ")}`);
-    else setOpen(false);
   };
   return (
     <>
@@ -73,44 +66,12 @@ export function PullNow({
         aria-label="Pull now"
         // Disabled, the hover text says why.
         title={blocked ?? "Pull now"}
-        disabled={!!blocked}
-        onClick={() => setOpen(true)}
+        disabled={!!blocked || busy}
+        onClick={() => void pull()}
       >
         <Icon name="download" />
       </AppButton>
-      {open && (
-        <Modal
-          title="Pull now?"
-          busy={busy}
-          size="sm"
-          closeLabel="Close Pull now"
-          onClose={close}
-          footer={
-            <>
-              <AppButton type="button" variant="secondary" disabled={busy} onClick={close}>
-                Cancel
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="primary"
-                disabled={busy}
-                onClick={() => void pull()}
-              >
-                Pull now
-              </AppButton>
-            </>
-          }
-        >
-          {error && <ErrorNotice message={error} />}
-          <p>Start building now, without waiting for the time between builds:</p>
-          <ul className="factory-line-pull-list">
-            {ready.map(({ projectId, queued }) => {
-              const first = queued[0];
-              return first ? <li key={projectId}>{`${first.project}: ${first.title}`}</li> : null;
-            })}
-          </ul>
-        </Modal>
-      )}
+      {error && <ErrorNotice message={error} />}
     </>
   );
 }

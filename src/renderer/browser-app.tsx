@@ -320,7 +320,7 @@ export function BrowserApp() {
   if (!ready)
     return (
       <main className="browser-pairing">
-        <h1>{error ? "Code60" : "Connecting to Code60"}</h1>
+        <h1>{error ? "Code60" : "Connecting…"}</h1>
         {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
           <ErrorNotice
@@ -328,11 +328,7 @@ export function BrowserApp() {
             action={
               busy ? undefined : { label: "Retry connection", onClick: () => void bootstrap() }
             }
-          >
-            <p>
-              Start Code60, check it with <code>code60 status</code>, then retry.
-            </p>
-          </ErrorNotice>
+          />
         )}
       </main>
     );
@@ -353,16 +349,6 @@ export function BrowserApp() {
               void pair();
             }}
           >
-            <p>
-              {lanPairing ? (
-                "Enter the 6-digit pairing code from Remote Access (Beta) on the computer running Code60 (codes expire after 60 seconds)."
-              ) : (
-                <>
-                  Run <code>code60 open</code> on this computer and enter its pairing code (codes
-                  expire after 60 seconds).
-                </>
-              )}
-            </p>
             <div>
               <CarbonTextInput
                 labelText={<>Pairing code</>}
@@ -428,9 +414,7 @@ export function BrowserApp() {
             connected={connected}
             backendControls={
               <div className="backend-controls">
-                <span role="status">
-                  {connected ? "Backend connected" : "Reconnecting to backend…"}
-                </span>
+                {!connected && <span role="status">Reconnecting…</span>}
                 {!connected && (
                   <AppButton
                     className="small ghost"

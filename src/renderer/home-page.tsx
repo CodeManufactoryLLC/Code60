@@ -43,17 +43,10 @@ export function HomePage({
     return {
       id,
       label: def.label,
-      task: {
-        "custom-agents": "Configure an assistant or open its conversation",
-        search: "Find messages, plans and files",
-        sessions: "Inspect a worker run",
-      }[id],
       icon: def.icon,
       carbonIcon: pageIcon(id),
       available: pageAvailable(id, database) && !pending,
-      reason: !pageAvailable(id, database)
-        ? "Connect to a database first"
-        : "Wait for the current action to finish",
+      reason: !pageAvailable(id, database) ? "No database" : "Busy",
       action: () => onOpenPage(id),
     };
   };
@@ -61,11 +54,10 @@ export function HomePage({
     {
       id: "relay",
       label: "Relay",
-      task: "Direct work across projects",
       icon: "app-steering-wheel" as const,
       carbonIcon: "chat" as const,
       available: relayAvailable && !pending,
-      reason: pending ? "Opening Relay" : "Relay is unavailable",
+      reason: pending ? "Busy" : "Unavailable",
       action: () => void openRelay(),
     },
     pageCard("custom-agents"),
@@ -73,11 +65,10 @@ export function HomePage({
     {
       id: "projects",
       label: "Open Project",
-      task: "Add or switch a project folder",
       icon: "app-folder" as const,
       carbonIcon: pageIcon("projects"),
       available: Boolean(database && onOpenProject) && !pending,
-      reason: !database ? "Connect to a database first" : "Wait for the current action to finish",
+      reason: !database ? "No database" : "Busy",
       action: () => onOpenProject?.(),
     },
     pageCard("sessions"),

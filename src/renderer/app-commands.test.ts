@@ -9,6 +9,7 @@ function makeContext(
   snapshot: Partial<ShownSnapshot> | undefined,
   { database = "/data/default.sqlite" as string | null, busy = false } = {},
 ) {
+  const notify = vi.fn();
   const connection = {
     connectDatabase: vi.fn(),
     openProjectFolder: vi.fn(),
@@ -33,7 +34,7 @@ function makeContext(
     fileAction: () => {},
     connection,
     attempt: async () => true,
-    notify: () => {},
+    notify,
     snapshot: snapshot as ShownSnapshot | undefined,
     database,
     run: undefined,
@@ -42,7 +43,7 @@ function makeContext(
     setExplorerOpen: () => {},
   });
   const find = (id: string) => commands.find((command) => command.id === id);
-  return { commands, connection, find };
+  return { commands, connection, find, notify };
 }
 
 // Stored out of order: the recent list sorts them newest first.
@@ -115,5 +116,14 @@ describe("appCommands project and database commands", () => {
     const active = makeContext({ active: true, knownProjects: [] });
     for (const id of ["database.open", "database.create"])
       expect(active.find(id)).toMatchObject({ disabled: true, reason: "Stop active runs first" });
+  });
+});
+
+describe("Refresh projects", () => {
+  it("says so once every project was refreshed", async () => {
+    const { find, notify } = makeContext({ knownProjects: [] });
+    expect(find("project.poll")).toMatchObject({ label: "Refresh projects", disabled: false });
+    find("project.poll")?.run();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Projects refreshed.", "info"));
   });
 });

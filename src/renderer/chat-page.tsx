@@ -184,9 +184,6 @@ export function ChatPage({
   const turnRunning = !!working && available && !run?.stopping && !chat?.restored;
   const queued = chat?.queued ?? [];
   const timers = chat?.timers ?? [];
-  const initialized = Boolean(
-    available && run && (run.turns > 0 || run.status === "idle" || chat?.restored || ended),
-  );
   const target = request?.id === run?.id ? request : undefined;
   const blocks = useMemo(() => transcript(events), [events]);
   const blockCount = blocks.length;
@@ -226,7 +223,7 @@ export function ChatPage({
           {
             id: "history",
             tone: "warning" as const,
-            text: "History isn’t being saved. Recent messages may be unavailable after restart.",
+            text: "History not saved",
           },
         ]
       : []),
@@ -235,7 +232,7 @@ export function ChatPage({
           {
             id: "undo",
             tone: "error" as const,
-            text: "Undo needs recovery before another request can start.",
+            text: "Undo needs recovery",
           },
         ]
       : []),
@@ -435,7 +432,6 @@ export function ChatPage({
       connecting={!!connecting}
       editable={ready && !busy}
       changing={!!run?.modeChanging || pending === "set-mode"}
-      sessionRole="orchestrator"
       providers={providers}
       providerEditable={providerEditable}
       switchingProvider={pending === "switch-provider"}
@@ -454,7 +450,6 @@ export function ChatPage({
       }}
     />
   );
-  const unknownCommand = !relay && /^\$\S+/.test(draft) && !invokedCommand(commands, draft);
   // Everything about the draft itself sits with the draft, above the text.
   const tray =
     (relay && page) ||
@@ -462,8 +457,7 @@ export function ChatPage({
     timers.length ||
     queuedSend ||
     draftState.attachments.length > 0 ||
-    fileNotices.length > 0 ||
-    unknownCommand ? (
+    fileNotices.length > 0 ? (
       <>
         {relay && page && (
           <AskPageBar
@@ -545,11 +539,6 @@ export function ChatPage({
             {turnRunning ? "Queue attachments" : "Send attachments"}
           </Button>
         )}
-        {unknownCommand && (
-          <p className="command-plain-text muted" role="status">
-            No matching command. This message will be sent as plain text.
-          </p>
-        )}
       </>
     ) : undefined;
   const session = JSON.stringify([key, chat?.conversationId, chat?.generation]);
@@ -575,13 +564,6 @@ export function ChatPage({
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}
           onReachTop={reachTop}
-          empty={
-            initialized && !live ? (
-              <div className="chat-empty">
-                <h2>Give Code60 a task.</h2>
-              </div>
-            ) : undefined
-          }
           openLink={api.openWebLink}
           onCopied={onCopied}
           target={
@@ -722,7 +704,7 @@ export function ChatPage({
           key={session}
           active={shown}
           present={!hidden}
-          label="Message to orchestrator"
+          label="Message"
           draft={draft}
           focus={composerFocus || undefined}
           canSend={

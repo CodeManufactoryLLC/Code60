@@ -271,8 +271,7 @@ export function McpForm({
         {!originalId && (
           <>
             <SharingNotice>
-              Your agents can send this server your prompts, code and files when they use its tools.
-              Remove it any time with Remove server.
+              Agents can send this server your prompts, code and files. Remove it any time.
             </SharingNotice>
             <Select
               labelText="Starting definition"
@@ -314,9 +313,7 @@ export function McpForm({
                       setPasteOpen(false);
                       setPaste("");
                     } catch {
-                      setError(
-                        "Invalid MCP server definition. Paste one version-one server object with label, enabled and transport fields.",
-                      );
+                      setError("Invalid server JSON.");
                     }
                   }}
                 >

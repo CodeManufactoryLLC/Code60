@@ -39,19 +39,13 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
       .getByRole("button", { name: "Run heartbeat" })
       .click();
 
-    // Wait for initiation, termination, and duration to populate.
+    // Wait for the last run to populate.
     const timingValue = (label: string) =>
       page
         .locator(".heartbeat-timing-strip .entity-metadata-field")
         .filter({ has: local.page.locator("dt", { hasText: label }) })
         .locator("dd");
-    const initiated = timingValue("Initiated");
-    const terminated = timingValue("Terminated");
-    const duration = timingValue("Duration");
-    await expect(terminated).not.toHaveText("—", { timeout: 25_000 });
-    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
-    await expect(initiated).not.toHaveText("—");
-    await expect(duration).toHaveText(/\d+\s*(ms|s|m)/);
+    await expect(timingValue("Last run")).not.toHaveText("—", { timeout: 25_000 });
 
     // Assert Sidecar and Relay recovery row completed cleanly without reporting "Memory service is stopping".
     await expect(page).not.toContainText("Memory service is stopping");
@@ -80,7 +74,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
       .locator("#panel-heartbeat")
       .getByRole("button", { name: "Run heartbeat" })
       .click();
-    await expect(terminated).not.toHaveText("Running…", { timeout: 25_000 });
+    await expect(timingValue("Last run")).not.toHaveText("—", { timeout: 25_000 });
     await expect(page).not.toContainText("Memory service is stopping");
 
     // Switch to History tab and verify both recorded sweeps are listed with their Source.
@@ -98,7 +92,7 @@ test("browser: Heartbeat prioritizes actionable fixes, shows all actions, runs m
     const policyToggle = page.getByRole("switch", { name: "Scheduled heartbeat", exact: true });
     await expect(policyToggle).toBeEnabled();
     await policyToggle.press("Space");
-    await expect(timingValue("Next scheduled")).toHaveText("Paused", { timeout: 10_000 });
+    await expect(timingValue("Next run")).toHaveText("Paused", { timeout: 10_000 });
 
     await local.page.screenshot({
       path: test.info().outputPath("heartbeat-policy.png"),

@@ -48,9 +48,7 @@ test("MCP management: user scope, templates, pasted review, HTTP edits, cancella
       "true",
     );
     const workspace = page.locator(".mcp-workspace");
-    await expect(
-      workspace.getByRole("status").filter({ hasText: "No servers configured." }),
-    ).toBeVisible();
+    await expect(workspace.getByRole("status").filter({ hasText: "No servers." })).toBeVisible();
     await expect(workspace.getByRole("table")).toHaveCount(0);
     await expect(stat(config(fixture.directory))).rejects.toThrow();
     let form = await add(page, "docs", "Documentation");
@@ -176,7 +174,7 @@ test("MCP management: project moves, collision preview, cancellation, inheritanc
     let move = page.getByRole("dialog", { name: "Move MCP server", exact: true });
     await move.getByLabel("Destination", { exact: true }).selectOption({ label: "alpha" });
     await expect(move.getByRole("button", { name: "Confirm move", exact: true })).toBeEnabled();
-    await expect(move).toContainText("No credentials or approvals are moved");
+    await expect(move).not.toContainText("No credentials or approvals are moved");
     await move.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(stat(join(project, ".code60/mcp.json"))).rejects.toThrow();
     await serverAction(page, "Move", "User docs");
@@ -293,7 +291,7 @@ test("MCP management: malformed files and interrupted transactions block guided 
     await expect(recovered.getByRole("banner", { name: "Code60" })).toBeVisible();
     await app(recovered);
     await expect(recovered.locator("#panel-mcp-servers")).toContainText(
-      "Pending configuration recovery blocks writes",
+      "Recovery blocks writes to this configuration.",
     );
     await expect(recovered.getByRole("button", { name: "Add server", exact: true })).toBeDisabled();
     expect(
@@ -307,7 +305,7 @@ test("MCP management: malformed files and interrupted transactions block guided 
   }
 });
 
-test("MCP management: initial unsafe storage surfaces MCP_CONFIG_UNSAFE and recovers on explicit reload", async ({
+test("MCP management: initial unsafe storage surfaces unsafe storage and recovers on explicit reload", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -319,13 +317,13 @@ test("MCP management: initial unsafe storage surfaces MCP_CONFIG_UNSAFE and reco
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
     await app(page);
     const panel = page.locator("#panel-mcp-servers");
-    await expect(panel).toContainText("MCP_CONFIG_UNSAFE:");
+    await expect(panel).toContainText("Configuration storage is unsafe.");
     const reload = panel.getByRole("button", { name: "Reload configuration", exact: true });
     await expect(reload).toBeVisible();
     await chmod(config(fixture.directory), 0o600);
     await reload.click();
-    await expect(panel).not.toContainText("MCP_CONFIG_UNSAFE:");
-    await expect(panel).toContainText("No servers configured.");
+    await expect(panel).not.toContainText("Configuration storage is unsafe.");
+    await expect(panel).toContainText("No servers.");
     await expect(page.getByRole("button", { name: "Add server", exact: true })).toBeEnabled();
   } finally {
     await fixture.close();

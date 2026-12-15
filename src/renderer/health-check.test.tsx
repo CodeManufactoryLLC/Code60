@@ -63,9 +63,8 @@ describe("HealthCheckPage", () => {
       />,
     );
     expect(html).toContain('<span class="page-title-text">Health Check</span>');
-    expect(html).toContain('role="progressbar"');
-    expect(html).toContain("0 of 17");
-    expect(html).toContain("0%");
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain("0 of 17");
     expect(html).toContain("System health");
     expect(html).toContain("Last completed:");
     expect(html).toContain("Recheck passive");

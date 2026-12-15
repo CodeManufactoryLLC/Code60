@@ -25,10 +25,10 @@ function stepIcon(block: Block): IconName {
 
 const kinds: Partial<Record<Block["type"], string>> = {
   toolCall: "Tool",
-  scriptCall: "Script tool call",
+  scriptCall: "Tool",
   permission: "Permission",
   thought: "Thinking",
-  prompt: "Automatic worker update",
+  prompt: "Update",
   note: "Session",
 };
 

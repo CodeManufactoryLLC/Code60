@@ -43,9 +43,7 @@ export function ProvidersPage({
       </div>
       <div className="home-content">
         {management.error && <ErrorNotice message={management.error} />}
-        {setup?.enabled.length === 0 && (
-          <p>No providers are connected. Choose Add Provider to connect one.</p>
-        )}
+        {setup?.enabled.length === 0 && <p>No providers.</p>}
         <ul className="navigation-list" aria-label="Connected providers">
           {setup?.enabled.map((id) => {
             const provider = setup.providers.find((item) => item.id === id);

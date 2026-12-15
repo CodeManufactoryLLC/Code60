@@ -160,8 +160,7 @@ export function LogsPage({
         page.status.persistenceFailures ||
         page.status.malformed) ? (
         <p role="status">
-          Partial history: {page.status.dropped} records dropped, {page.status.persistenceFailures}{" "}
-          persistence failures, {page.status.malformed} malformed or truncated records skipped.
+          Some log entries are missing.
           {page.status.unavailable ? " Storage is unavailable." : ""}
         </p>
       ) : null}

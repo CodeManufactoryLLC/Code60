@@ -70,7 +70,7 @@ describe("AskDrawer", () => {
     expect(html).toContain("Open in Chats");
     expect(html).toContain("Close");
     expect(html).toContain('class="chat-surface" data-compact="true"');
-    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).toContain('aria-label="Message"');
   });
 
   it("shows Relay's conversation even while the window shows a project chat", () => {

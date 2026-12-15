@@ -285,7 +285,7 @@ export function PollingControls({
             </>
           }
         >
-          <p>Restore every polling source interval to its default schedule?</p>
+          {null}
         </Modal>
       )}
       {error && <ErrorNotice message={error} />}

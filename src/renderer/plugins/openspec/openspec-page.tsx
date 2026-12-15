@@ -35,7 +35,6 @@ import {
   OPENSPEC_VIEW_LABELS,
   OPENSPEC_VIEWS,
   type OpenSpecView,
-  openSpecCounts,
   openSpecItems,
   type ProjectOpenSpecItem,
   taskSections,
@@ -297,10 +296,6 @@ export function OpenSpecPage({
       </main>
     );
 
-  const counts =
-    waiting === targets.length
-      ? undefined
-      : openSpecCounts(withFolder.map((entry) => entry.overview));
   const lastRead = Math.max(
     ...targets.map((entry) => {
       const read = overviews.get(entry.id);
@@ -324,11 +319,7 @@ export function OpenSpecPage({
         aria-label="OpenSpec view"
       >
         {OPENSPEC_VIEWS.map((id) => (
-          <Switch
-            key={id}
-            name={id}
-            text={counts ? `${OPENSPEC_VIEW_LABELS[id]} (${counts[id]})` : OPENSPEC_VIEW_LABELS[id]}
-          />
+          <Switch key={id} name={id} text={OPENSPEC_VIEW_LABELS[id]} />
         ))}
       </ContentSwitcher>
       <RefreshAction
@@ -523,10 +514,7 @@ export function OpenSpecPage({
           )}
           {waiting === 0 && !found && failures.length === 0 && (
             <section className="welcome">
-              <p>
-                No project has an openspec folder. Run <code>openspec init</code> in a project to
-                start using OpenSpec, then Refresh.
-              </p>
+              <p>No OpenSpec folders found.</p>
             </section>
           )}
           {found && body}
@@ -587,7 +575,7 @@ export function ChangeDetails({
         </p>
       )}
       {tabs.length === 0 ? (
-        <p className="empty">This change has no proposal, design, tasks or spec changes yet.</p>
+        <p className="empty">Empty.</p>
       ) : (
         <Tabs>
           <TabList aria-label={`${change.name} documents`} contained>

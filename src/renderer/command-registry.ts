@@ -157,7 +157,7 @@ const project: CommandDefinition[] = [
   },
   {
     command: "project.poll",
-    title: "Poll project data",
+    title: "Refresh projects",
     group: "Project",
     scope: "global",
     keys: [],
@@ -247,7 +247,7 @@ const appearance: CommandDefinition[] = [
   },
   {
     command: "appearance.charts",
-    title: "Inline charts in the sessions table",
+    title: "Show charts",
     group: "Appearance",
     scope: "global",
     keys: [],
@@ -322,6 +322,10 @@ export const widgetKeys: readonly { keys: string; action: string }[] = [
   { keys: "Alt+Arrow keys", action: "Move a task card on the board" },
   { keys: "Shift+F10", action: "Open the focused row's context menu" },
   { keys: "1 to 9", action: "Choose an option in an open picker" },
+  { keys: "J, K", action: "Inbox: next or previous item" },
+  { keys: "A, D", action: "Inbox: allow once or deny" },
+  { keys: "E", action: "Inbox: done" },
+  { keys: "U", action: "Inbox: read or unread" },
 ];
 
 /** Definitions by command id. */

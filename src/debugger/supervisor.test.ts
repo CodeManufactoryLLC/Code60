@@ -379,7 +379,7 @@ describe("incident briefs", () => {
         id: "heal-relay-and-sidecars",
         label: "Recover Relay and sidecars",
         available: false,
-        reason: "Turn on Restart sidecars to let Code60 repair this.",
+        reason: "Turn on Restart stuck helpers to let Code60 repair this.",
       },
       floor: false,
       briefsLeft: 2,

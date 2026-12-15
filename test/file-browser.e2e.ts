@@ -358,7 +358,7 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
     const gitDialog = page.getByRole("dialog", { name: "Set up Git", exact: true });
     await expect(gitDialog.getByLabel("README.md", { exact: true })).toBeChecked();
     await expect(gitDialog.getByLabel(".env", { exact: true })).not.toBeChecked();
-    await expect(gitDialog).toContainText("Possible secret file: unchecked by default");
+    await expect(gitDialog).toContainText("Possible secret");
     await gitDialog.getByRole("button", { name: "Close", exact: true }).click();
   } finally {
     await fixture.close();

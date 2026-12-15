@@ -172,7 +172,7 @@ describe("message ages and turn history", () => {
       ).values(),
     ][0];
     if (!incomplete) throw new Error("Missing incomplete timing");
-    expect(timingText(incomplete, 999999)).toBe("Timing unavailable / incomplete (interrupted)");
+    expect(timingText(incomplete, 999999)).toBe("Incomplete (interrupted)");
     const timeout = [
       ...turnTimings(
         [
@@ -208,7 +208,7 @@ describe("message ages and turn history", () => {
     expect(durationText(3724000)).toBe("1h 2m 4s");
     for (const start of [NaN, 20])
       expect(timingText({ key: "0", turn: 1, start, end: 10, active: false }, 30)).toContain(
-        "unavailable",
+        "Incomplete",
       );
   });
 });

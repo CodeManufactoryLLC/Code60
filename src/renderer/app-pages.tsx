@@ -271,6 +271,12 @@ export function AppPages(props: AppPagesProps) {
     snapshot?.databaseEpoch,
     loadedProjects(snapshot ?? {})?.map((p) => p.id),
   ]);
+  const noDatabase = (
+    <section className="welcome">
+      <p>No database connected</p>
+      <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
+    </section>
+  );
   const views = {
     "mcp-servers": (
       <McpWorkspace
@@ -543,10 +549,7 @@ export function AppPages(props: AppPagesProps) {
             />
           </main>
         ) : (
-          <section className="welcome">
-            <p>Connect to a database to manage run configurations.</p>
-            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-          </section>
+          noDatabase
         )}
       </>
     ),
@@ -572,10 +575,7 @@ export function AppPages(props: AppPagesProps) {
             }}
           />
         ) : (
-          <section className="welcome">
-            <p>Connect to a database to edit prompt templates.</p>
-            <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-          </section>
+          noDatabase
         )}
       </>
     ),
@@ -589,10 +589,7 @@ export function AppPages(props: AppPagesProps) {
           onOpenProject={() => void openProjectFolder()}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to browse OpenSpec in your projects.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
     specs:
       database && snapshot ? (
@@ -609,10 +606,7 @@ export function AppPages(props: AppPagesProps) {
           chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to see specs in your projects.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
     factory: snapshot ? (
       <FactoryPage
@@ -644,14 +638,7 @@ export function AppPages(props: AppPagesProps) {
             onOpenWorkflow={onOpenWorkflow}
           />
         }
-        connect={
-          database ? undefined : (
-            <section className="welcome">
-              <p>Connect to a database to set up a project's Factory.</p>
-              <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-            </section>
-          )
-        }
+        connect={database ? undefined : noDatabase}
       />
     ) : null,
     projects:
@@ -673,10 +660,7 @@ export function AppPages(props: AppPagesProps) {
           textStyles={textStyles}
         />
       ) : (
-        <section className="welcome">
-          <p>Connect to a database to track project tasks.</p>
-          <DatabaseActions disabled={busy || !snapshot} onConnect={connectDatabase} />
-        </section>
+        noDatabase
       ),
     commands: (
       <>

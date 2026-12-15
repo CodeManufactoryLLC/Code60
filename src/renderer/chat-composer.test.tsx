@@ -94,7 +94,7 @@ describe("composer dock", () => {
     renderToStaticMarkup(
       <ChatComposer
         active
-        label="Message to orchestrator"
+        label="Message"
         draft=""
         disabled={false}
         canSend
@@ -118,10 +118,10 @@ describe("composer dock", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect(html).toMatch(/<\/button><\/div><\/section>$/);
-    expect(html).toContain('aria-label="Message to orchestrator"');
+    expect(html).toContain('aria-label="Message"');
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).not.toContain('role="combobox"');
-    expect(html).toContain('placeholder="Message… (type / for commands)"');
+    expect(html).toContain('placeholder="Message"');
     expect(html).toContain('spellCheck="false"');
     expect(html).toContain(">Hello</textarea>");
     expect(html).toContain('data-can-send="true"');
@@ -149,10 +149,8 @@ describe("composer dock", () => {
     const buttons = [...html.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]);
     expect(buttons.slice(-3)).toEqual(["Stop", "Queue", "Send now"]);
     expect(html).not.toContain('aria-label="Send"');
-    expect(html).toContain('data-tooltip="Queue: send when this turn ends (Enter)"');
-    expect(html).toMatch(
-      /data-tooltip="Send now: stop this turn and send \((⌘Enter|Ctrl\+Enter)\)"/,
-    );
+    expect(html).toContain('data-tooltip="Queue"');
+    expect(html).toMatch(/data-tooltip="Send now \((⌘Enter|Ctrl\+Enter)\)"/);
     const queue = html.match(/<button[^>]*aria-label="Queue"[^>]*>/)?.[0] ?? "";
     expect(queue).not.toContain("disabled");
     // Nothing to queue yet: both stay disabled until there is text.

@@ -253,11 +253,6 @@ test("workflow: native engine prompt creation, provider selection, pause/resume,
     );
     // Page 4: review the approved facts, optionally change advanced settings, then start.
     await next.click();
-    await expect(
-      form.getByText("Dedicated worktree; continues while the browser is closed", {
-        exact: true,
-      }),
-    ).toBeVisible();
     await expect(form.getByText("Reviewed duration workflow", { exact: true })).toBeVisible();
     expect(git("worktree", "list", "--porcelain")).not.toContain(
       "branch refs/heads/code60/workflow-",

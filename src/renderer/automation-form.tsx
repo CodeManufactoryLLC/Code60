@@ -79,7 +79,6 @@ export function AutomationForm({
   onSaved(id?: string): void;
 }) {
   const promptId = useId();
-  const permissionHelpId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const focused = useRef(false);
   useLayoutEffect(() => {
@@ -382,13 +381,6 @@ export function AutomationForm({
               </FormGroup>
 
               <FormGroup legendText="Allowed tool kinds">
-                <details className="carbon-job-permission-help">
-                  <summary>Permission limits</summary>
-                  <p id={permissionHelpId}>
-                    Everything else is denied without waiting for approval. Execute can grant broad
-                    user-account and network access. A worktree is not a sandbox.
-                  </p>
-                </details>
                 <div className="carbon-job-checkboxes">
                   {TOOL_KINDS.map((kind) => (
                     <Checkbox
@@ -396,7 +388,6 @@ export function AutomationForm({
                       id={`${promptId}-tool-${kind}`}
                       labelText={kind}
                       checked={action.allow.includes(kind)}
-                      aria-describedby={kind === "execute" ? permissionHelpId : undefined}
                       onChange={(_event, { checked }) =>
                         setAction({
                           ...action,
@@ -524,13 +515,8 @@ export function AutomationForm({
                   id={`${promptId}-auto-approve`}
                   labelText="Automatically approve harness permissions"
                   checked={action.autoApprove}
-                  aria-describedby={permissionHelpId}
                   onChange={(_event, { checked }) => setAction({ ...action, autoApprove: checked })}
                 />
-                <p id={permissionHelpId} className="carbon-job-permission-help">
-                  When off, permission requests pause the workflow in Workflows for manual review. A
-                  worktree is not a sandbox.
-                </p>
               </FormGroup>
 
               <FormGroup legendText="Workflow tasks">

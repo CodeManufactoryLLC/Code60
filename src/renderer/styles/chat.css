@@ -102,8 +102,7 @@
   overflow-wrap: anywhere;
 }
 
-.command-picker p,
-.command-plain-text {
+.command-picker p {
   margin: 4px 12px;
 }
 

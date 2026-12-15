@@ -523,7 +523,7 @@ describe("DebuggerService repairs", () => {
     expect(service.snapshot().autonomy?.sidecars).toBe(false);
     const caseId = service.snapshot().open[0]?.id ?? "";
     await expect(service.handle({ action: "repair", caseId })).rejects.toThrow(
-      "Turn on Restart sidecars to let Code60 repair this.",
+      "Turn on Restart stuck helpers to let Code60 repair this.",
     );
 
     // Switching the domain on writes the Heartbeat policy and starts the waiting repair.
@@ -706,7 +706,7 @@ describe("Supervisor ladder", () => {
           id: "heal-relay-and-sidecars",
           label: "Recover Relay and sidecars",
           available: false,
-          reason: "Turn on Restart sidecars to let Code60 repair this.",
+          reason: "Turn on Restart stuck helpers to let Code60 repair this.",
         },
       }),
     ]);
@@ -716,7 +716,7 @@ describe("Supervisor ladder", () => {
     });
     expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
       outcome: "repair_unavailable",
-      detail: "Turn on Restart sidecars to let Code60 repair this.",
+      detail: "Turn on Restart stuck helpers to let Code60 repair this.",
     });
     expect(h.ran).toHaveLength(0);
     await expect(h.service.tool("code60_incident_repair", { id, action: "rm" })).rejects.toThrow(
@@ -729,12 +729,12 @@ describe("Supervisor ladder", () => {
     // Ask: the case goes to the person with Relay's words, credentials redacted.
     const asked = await h.service.tool("code60_incident_ask", {
       id,
-      question: "Turn on Restart sidecars. token=abc123",
+      question: "Turn on Restart stuck helpers. token=abc123",
     });
     expect(asked.outcome).toBe("asked");
     const waiting = h.service.snapshot().open[0];
     expect(waiting).toMatchObject({ owner: "person", question: { reason: "relay_asked" } });
-    expect(waiting?.question?.text).toContain("Turn on Restart sidecars.");
+    expect(waiting?.question?.text).toContain("Turn on Restart stuck helpers.");
     expect(waiting?.question?.text).not.toContain("abc123");
     expectSound(h.service);
 

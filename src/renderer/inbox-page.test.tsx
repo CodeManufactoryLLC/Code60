@@ -77,7 +77,7 @@ function alertsState(items: AlertRecord[]): InboxAlerts {
 const api = { action: vi.fn(), orchestrationChatAction: vi.fn() };
 
 describe("InboxPage", () => {
-  it("renders both sections, project groups, the live approval and shortcut hints", () => {
+  it("renders both sections, project groups and the live approval", () => {
     const html = renderToStaticMarkup(
       <InboxPage
         api={api}
@@ -100,12 +100,11 @@ describe("InboxPage", () => {
     expect(html).toContain(">Mark unread</button>");
     expect(html).toContain(">Done</button>");
     expect(html).toContain('data-selected="true"');
-    expect(html).toContain("<kbd>J / K</kbd>");
-    expect(html).toContain("<kbd>A</kbd> Allow once");
+    expect(html).not.toContain("<kbd>");
     expect(html.indexOf("Needs you")).toBeLessThan(html.indexOf("For your info"));
   });
 
-  it("shows a script approval's script and what the answer covers", () => {
+  it("shows a script approval's script", () => {
     const [chat] = snapshot.chats;
     const pending = chat?.run?.pending[0];
     if (!chat?.run || !pending) throw new Error("expected the pending approval");
@@ -131,7 +130,7 @@ describe("InboxPage", () => {
         initialSelected={approvalAlert.id}
       />,
     );
-    expect(html).toContain("Approval needed / script and every tool call it makes");
+    expect(html).toContain("Approval needed / script");
     expect(html).toContain("return await tools.docs__query({})");
     expect(html).not.toContain("npm test -- --run");
     expect(html).toContain(">Allow once</button>");

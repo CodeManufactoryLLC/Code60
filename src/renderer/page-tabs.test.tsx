@@ -209,7 +209,7 @@ describe("database connection navigation", () => {
   it("shows the backend connection as a quiet dot, and a glyph only while reconnecting", () => {
     for (const [connected, label] of [
       [true, "Backend connected"],
-      [false, "Reconnecting to backend…"],
+      [false, "Reconnecting…"],
     ] as const) {
       const html = renderToStaticMarkup(<BackendStatus connected={connected} />);
       expect(html).toContain('role="status"');
@@ -230,7 +230,7 @@ describe("database connection navigation", () => {
     const reconnecting = renderToStaticMarkup(
       <BackendStatus connected={false} onOpen={() => {}} />,
     );
-    expect(reconnecting).toContain('data-tooltip="Reconnecting to backend… Open Services."');
+    expect(reconnecting).toContain('data-tooltip="Reconnecting… Open Services."');
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
     // The brand carries the wordmark badge, and Commands shows its shortcut beside the label.
     expect(header).toMatch(/>Code<b class="wordmark-badge">60<\/b><\/span><\/a>/);

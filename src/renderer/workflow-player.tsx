@@ -35,12 +35,12 @@ import {
 
 export const statusLabel = (value: string) =>
   ({
-    message: "Guidance queued",
+    message: "Waiting",
     task_accepted: "Task accepted",
     pause_requested: "Pause requested",
     preparing: "Preparing worktree",
     preparation_failed: "Preparation failed",
-    uncertain: "Start unconfirmed",
+    uncertain: "Starting",
     needs_input: "Needs input",
   })[value] ?? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 
@@ -166,7 +166,7 @@ function ActivityStream({ events, trimmed }: Activity) {
           ))}
         </ol>
         {!events.length && <p>No recorded activity</p>}
-        {trimmed && <p>Older events are outside the display limit.</p>}
+        {trimmed && <p>Showing recent events</p>}
       </div>
     </section>
   );
@@ -344,10 +344,7 @@ function AcceptedDiff({
         decoder.current = new TextDecoder("utf-8", { fatal: true });
         throw new Error("Accepted revision changed. Read the diff again.");
       }
-      if (diff.length + page.content.length * 0.75 > 2_000_000)
-        throw new Error(
-          "Diff display limit reached. Inspect the retained worktree for the full patch.",
-        );
+      if (diff.length + page.content.length * 0.75 > 2_000_000) throw new Error("Diff truncated");
       const chunk = decoder.current.decode(
         Uint8Array.from(atob(page.content), (c) => c.charCodeAt(0)),
         { stream: page.nextOffset !== null },
@@ -450,7 +447,7 @@ export function WorkflowPlayer({
       {actionError && modal?.kind !== "steer" && <ErrorNotice message={actionError} />}
       {!snapshot && ["starting", "uncertain"].includes(record.state) && (
         <AppButton type="button" disabled={!!busy} onClick={() => void command("recover")}>
-          Recover same start request
+          Retry start
         </AppButton>
       )}
       <section className="workflow-player">
@@ -533,7 +530,7 @@ export function WorkflowPlayer({
             {busy === "cancel"
               ? "Stopping workflow…"
               : record.stopPending
-                ? "Stop acknowledgement pending. Use Stop workflow to retry."
+                ? "Stopping…"
                 : busy === "pause"
                   ? "Pausing…"
                   : statusLabel(status ?? record.state)}
@@ -724,10 +721,7 @@ export function WorkflowPlayer({
             </>
           }
         >
-          <p>
-            Warning: this workflow cannot be resumed if stopped. Any existing changes will remain
-            in-place. &apos;Pause&apos; instead if you wish to resume at a later time.
-          </p>
+          <p>It cannot be resumed.</p>
         </WorkflowDialog>
       )}
       {active && modal?.kind === "steer" && (

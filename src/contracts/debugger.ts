@@ -172,35 +172,26 @@ type AutonomyFlag =
   | "autoRetryFailedWork";
 
 export const DEBUG_AUTONOMY: Readonly<
-  Record<
-    DebugAutonomyDomain,
-    { label: string; description: string; flags: readonly AutonomyFlag[] }
-  >
+  Record<DebugAutonomyDomain, { label: string; flags: readonly AutonomyFlag[] }>
 > = {
   runs: {
     label: "Recover stuck runs",
-    description: "Stop verified orphan agents and clear verified leftover blocks.",
     flags: ["autoStopVerifiedOrphans", "autoClearVerifiedLeftoverBlock"],
   },
   sidecars: {
-    label: "Restart sidecars",
-    description: "Retire unresponsive sidecars so they start fresh, under a restart cap.",
+    label: "Restart stuck helpers",
     flags: ["autoHealSidecars"],
   },
   disk: {
     label: "Guard low disk",
-    description: "Pause new scheduled work below 2 GiB free and resume above 4 GiB.",
     flags: ["lowDiskGuard"],
   },
   worktrees: {
     label: "Remove clean worktrees",
-    description: "Remove worktrees with no changes once they reach the minimum age.",
     flags: ["autoPruneCleanWorktrees"],
   },
   retries: {
     label: "Retry failed work",
-    description:
-      "Let Relay run a failed scheduled job again, once for each failure. This uses your provider budget, so it starts off.",
     flags: ["autoRetryFailedWork"],
   },
 };

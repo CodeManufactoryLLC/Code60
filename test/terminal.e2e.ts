@@ -55,7 +55,7 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
     await expect(systemRow).toHaveAttribute("aria-selected", "true");
     await page.locator("#navigation-menu-button").click();
     await expect(systemRow).toBeHidden();
-    const terminalsTab = page.getByRole("tab", { name: /Terminals \(1\)/ });
+    const terminalsTab = page.getByRole("tab", { name: "Terminals", exact: true });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();
 

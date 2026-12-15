@@ -33,13 +33,6 @@
   flex-shrink: 0;
 }
 
-.footer-note {
-  font: 11px var(--font);
-  --letter-spacing: normal;
-  color: var(--warning-text);
-  white-space: nowrap;
-}
-
 .footer-polling {
   flex: 0 1 auto;
   min-width: 0;
@@ -89,7 +82,7 @@
   min-width: 0;
 }
 
-.app-footer > :is(.update-indicator, .footer-note),
+.app-footer > .update-indicator,
 .footer-polling > .poll-timestamp {
   min-height: 0;
   height: var(--app-footer-content-height);

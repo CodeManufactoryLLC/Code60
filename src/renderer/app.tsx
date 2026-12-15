@@ -596,8 +596,6 @@ export function App({
       workerId={workerId}
       busy={busy}
       connectDatabase={connectDatabase}
-      navigation={navigation}
-      navigationRuns={navigationRuns}
       updates={updates}
       openUpdates={openUpdates}
       closeWorkspace={close}

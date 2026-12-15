@@ -373,11 +373,7 @@ export function WorkflowsPage({
                     )}
                     {templates && !templates.length && (
                       <section className="workflow-empty">
-                        <h2>No templates yet</h2>
-                        <p>
-                          A template is a workflow you run often, with blanks to fill in each time.
-                          Write one here, or choose Save as template on a past workflow.
-                        </p>
+                        <h2>No templates</h2>
                         <div className="workflow-actions">{newTemplate}</div>
                       </section>
                     )}
@@ -438,8 +434,7 @@ export function WorkflowsPage({
                     )}
                     {list && !list.entries.length && (
                       <section className="workflow-empty">
-                        <h2>No workflow executions yet</h2>
-                        <p>Create a workflow to define the tasks and checks for a repository.</p>
+                        <h2>No workflows</h2>
                         {newWorkflow}
                       </section>
                     )}
@@ -600,9 +595,7 @@ export function WorkflowHistoryRow({
       <TableCell>{provider}</TableCell>
       <TableCell>{formatDateTime(entry.createdAt)}</TableCell>
       <TableCell>
-        {entry.stopPending
-          ? "Stop acknowledgement pending"
-          : statusLabel(entry.snapshot?.status ?? entry.state)}
+        {entry.stopPending ? "Stopping…" : statusLabel(entry.snapshot?.status ?? entry.state)}
       </TableCell>
       <TableCell>
         <div className="workflow-actions">

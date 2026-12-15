@@ -223,7 +223,7 @@ describe("the stage and lane dialog", () => {
         placement={placement}
       />,
     );
-    expect(first).toContain("No task is in an earlier stage.");
+    expect(first).not.toContain("Earlier tasks it needs");
     const wrong = renderToStaticMarkup(
       <WorkflowTaskPlaceDialog
         tasks={tasks}
@@ -405,14 +405,14 @@ describe("what the pages show for stages", () => {
       );
     const staged = summary(plan());
     expect(staged).toContain("<dt>Stages</dt><dd>2 stages, 3 tasks</dd>");
-    expect(staged).toContain("Each lane works in its own copy of the project.");
+    expect(staged).not.toContain("Each lane works");
     expect(staged).toContain("<dt>Tasks at once</dt><dd>4</dd>");
     expect(staged).toContain(
       '<summary><span>T3<span class="workflow-review-place">Stage 2, Lane A</span></span></summary>',
     );
     const flat = summary([plain("A")]);
     expect(flat).not.toContain("<dt>Stages</dt>");
-    expect(flat).toContain("Dedicated worktree; continues while the browser is closed");
+    expect(flat).not.toContain("Dedicated worktree");
     expect(flat).toContain("<summary>A</summary>");
   });
 });

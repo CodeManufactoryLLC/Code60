@@ -156,13 +156,10 @@ export const WORKFLOW_STAGES: ReadonlySet<FactoryStage["id"]> = new Set<FactoryS
   "factory-attention",
 ]);
 
-/** Why Open Workflow is disabled on a spec with no workflow to show. */
-export const OPEN_WORKFLOW_UNAVAILABLE = "Available once the Factory starts building this spec.";
-
 /** What a spec in progress waits for, when the Factory has no note of its own on it. */
 const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
-  spec: "Its steps are still being written or approved.",
-  ready: "Every step is approved. Add it to the Factory queue from its spec.",
+  spec: "Being written",
+  ready: "Ready",
 };
 
 /**
@@ -273,10 +270,9 @@ export function countdown(milliseconds: number): string {
 
 /** The line the detail page shows for the next pull at `now`; none until its time is known. */
 export function nextPullText(next: FactoryNextPull, now: number): string | undefined {
-  if (next.kind === "off") return "The Factory is off, so it pulls nothing from its queue.";
-  if (next.kind === "closed") return "Open this project for the Factory to pull from its queue.";
-  if (next.kind === "busy")
-    return "The next pull waits until the current build and its review finish.";
+  if (next.kind === "off") return "Off";
+  if (next.kind === "closed") return "Closed";
+  if (next.kind === "busy") return "Waiting";
   const at = nextPullAt(next, now);
   return at === undefined ? undefined : `Next pull in ${countdown(at - now)}.`;
 }

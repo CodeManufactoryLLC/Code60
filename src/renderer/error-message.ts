@@ -1,7 +1,7 @@
 import { asSentence } from "../bridge/index.js";
 
 /** Shown when a failure carries no message of its own. */
-export const genericErrorMessage = "Could not complete this action. Try again.";
+export const genericErrorMessage = "Action failed.";
 
 /**
  * The text to show for a caught failure: the backend's own message when there is one, else the

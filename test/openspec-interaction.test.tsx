@@ -399,11 +399,11 @@ describe("OpenSpec page with several projects", () => {
       "rename-plansNo tasks",
       "add-search1 of 3 tasks done",
     ]);
-    // The view switcher counts every project's folder.
+    // The view switcher shows no counts.
     const bar = elements(title(page).actionBarItems);
     expect(
       bar.filter((node) => node.props.name === "changes").map((node) => node.props.text),
-    ).toEqual(["Changes (3)"]);
+    ).toEqual(["Changes"]);
     // Validate all needs one project.
     const all = title(page).actions.find((action) => action.id === "openspec-validate");
     expect(all).toMatchObject({
@@ -513,7 +513,7 @@ describe("OpenSpec page with several projects", () => {
   it("says when no project has an openspec folder", async () => {
     const page = setup({ overview: vi.fn(async () => ({ ...overview, found: false })) }, ["other"]);
     const tree = await load(page);
-    expect(text(tree)).toContain("No project has an openspec folder. Run openspec init");
+    expect(text(tree)).toContain("No OpenSpec folders found.");
     expect(title(page).primaryAction.disabled).toBe(true);
   });
 });

@@ -1,14 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { OpenSpecChange, OpenSpecOverview } from "../../../bridge/index.js";
-import {
-  formatDay,
-  keyed,
-  openSpecCounts,
-  openSpecItems,
-  selectedItem,
-  taskProgress,
-} from "./openspec-model.js";
+import { formatDay, keyed, openSpecItems, selectedItem, taskProgress } from "./openspec-model.js";
 import { ChangeDetails, type Markdown, SpecDetails } from "./openspec-page.js";
 
 const markdown: Markdown = (text) => <div className="md">{text}</div>;
@@ -74,7 +67,7 @@ describe("OpenSpec details", () => {
         markdown={markdown}
       />,
     );
-    expect(html).toContain("This change has no proposal, design, tasks or spec changes yet.");
+    expect(html).toContain("Empty.");
   });
 
   it("shows a spec's requirements and scenarios", () => {
@@ -130,11 +123,6 @@ describe("OpenSpec model", () => {
     expect(selectedItem([], undefined)).toBeUndefined();
     expect(taskProgress({ done: 0, total: 0 })).toBe("No tasks");
     expect(keyed(["a", "b", "a"], (name) => name).map(({ key }) => key)).toEqual(["a", "b", "a#1"]);
-  });
-
-  it("adds up every folder's changes, specs and archived changes", () => {
-    expect(openSpecCounts([overview, overview])).toEqual({ changes: 2, specs: 2, archive: 4 });
-    expect(openSpecCounts([])).toEqual({ changes: 0, specs: 0, archive: 0 });
   });
 
   it("spells out archive days and refuses ones that are not dates", () => {

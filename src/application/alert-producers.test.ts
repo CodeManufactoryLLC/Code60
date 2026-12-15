@@ -466,7 +466,6 @@ describe("alert producers", () => {
         source: "chat",
         severity: "info",
         title: "Finished: Fix login",
-        detail: "Waiting for your next message.",
         target: { kind: "conversation", id: "run-1" },
       },
     ]);

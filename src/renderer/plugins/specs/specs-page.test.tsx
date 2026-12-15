@@ -148,7 +148,7 @@ describe("Spec view", () => {
     ]);
     expect(sections(html)).toEqual(["Design:Approve"]);
     expect(html).toContain("<h3>Attention store</h3>");
-    expect(html).toContain("Covers REQ-1.1");
+    expect(html).not.toContain("Covers");
     // Only the step shown: no other step's content.
     expect(html).not.toContain("specs-intent");
     expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
@@ -207,7 +207,7 @@ describe("Spec view", () => {
     ]);
     expect(html).toContain("cds--progress__warning");
     expect(html).toContain("<title>Outdated</title>");
-    // Shown, an outdated step says so on its heading row.
+    // Shown, an outdated step is marked in the progress indicator.
     const outdated = render({
       ...spec,
       steps: {
@@ -417,9 +417,7 @@ describe("Specs coverage", () => {
       "No plan task delivers REQ-1, REQ-2 and REQ-3.",
     ]);
     // Open questions are flagged on the requirements step so they are not approved unnoticed.
-    expect(coverageWarnings(covered, "requirements")).toEqual([
-      "REQ-4 is still an open question. Answer it in the chat before you approve.",
-    ]);
+    expect(coverageWarnings(covered, "requirements")).toEqual(["Open question: REQ-4"]);
     expect(
       coverageWarnings(
         {
@@ -428,9 +426,7 @@ describe("Specs coverage", () => {
         },
         "requirements",
       ),
-    ).toEqual([
-      "REQ-1 and REQ-4 are still open questions. Answer them in the chat before you approve.",
-    ]);
+    ).toEqual(["Open questions: REQ-1 and REQ-4"]);
     expect(
       coverageWarnings({ ...covered, requirements: [requirement("REQ-1")] }, "intent"),
     ).toEqual([]);
@@ -484,7 +480,7 @@ describe("Specs coverage", () => {
     expect(html).toContain("Depends on REQ-4 (open question)");
     expect(html).toMatch(/class="specs-requirement-gap">.*Not in design\. Not in plan\.<\/span>/);
     // The requirements step warns about its open questions, and still offers Approve.
-    expect(html).toContain("REQ-4 is still an open question.");
+    expect(html).toContain("Open question: REQ-4");
     expect(html).toContain("Approve");
   });
 

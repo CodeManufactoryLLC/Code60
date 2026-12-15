@@ -24,6 +24,18 @@ export function hasMcpAuthentication(definition?: McpConnectorDefinition): boole
 }
 
 /** Secret fields are transient; only backend metadata survives submission or navigation. */
+/** What a finished sign-in request did, in a few words; nothing for a request that only reads. */
+export function mcpAuthenticationOutcome(action: string, status?: string): string | undefined {
+  if (action === "credential-write") return "Credential saved.";
+  if (action === "credential-forget") return "Credential forgotten.";
+  if (action === "sign-out")
+    return status === "deletion-uncertain"
+      ? "Signed out. Secure cleanup is incomplete."
+      : "Signed out.";
+  if (action === "cancel") return "Sign-in cancelled.";
+  return undefined;
+}
+
 export function McpAuthenticationPanel({
   api,
   read,
@@ -125,29 +137,16 @@ export function McpAuthenticationPanel({
         setAuthorization(result);
         setStatus(result);
       } else if (request.action === "credential-write") {
-        setOutcome(
-          "Credential saved. Existing connections keep their captured credentials until explicitly reconnected.",
-        );
         setReview(
           (value) =>
             value && { ...value, ...(result.references ? { references: result.references } : {}) },
         );
-      } else if (request.action === "credential-forget")
-        setOutcome(
-          "Credential forgotten and affected connections disconnected. Configuration is unchanged.",
-        );
-      else if (request.action === "sign-out") {
+      } else if (request.action === "sign-out") {
         setAuthorization(undefined);
         setStatus(result);
-        setOutcome(
-          result.status === "deletion-uncertain"
-            ? "Signed out locally. Secure deletion or cleanup is incomplete; credentials cannot reactivate automatically."
-            : "Signed out. Temporary credentials cleared and owned persistent entries removed.",
-        );
-      } else if (request.action === "cancel") {
-        setAuthorization(undefined);
-        setOutcome("Sign-in cancelled. No connector was launched.");
-      }
+      } else if (request.action === "cancel") setAuthorization(undefined);
+      const outcome = mcpAuthenticationOutcome(request.action, result.status);
+      if (outcome) setOutcome(outcome);
       if (request.action === "sign-out" && result.remoteRevocation === "uncertain")
         setError("Local authority is revoked; remote provider revocation could not be verified.");
       setConfirmation(undefined);
@@ -160,8 +159,8 @@ export function McpAuthenticationPanel({
       if (owner === epoch.current)
         setError(
           cause instanceof Error
-            ? `Could not sign in to the server. ${asSentence(cause.message)} Other tools still work. Reference: MCP_AUTHENTICATION.`
-            : "Could not confirm the sign-in. Review it before trying again; no temporary fallback was used. Other tools still work. Reference: MCP_AUTHENTICATION.",
+            ? `Could not sign in to the server. ${asSentence(cause.message)}`
+            : "Could not confirm the sign-in. Review it before trying again.",
         );
     } finally {
       if (owner === epoch.current) setBusy(false);
@@ -349,22 +348,8 @@ export function McpAuthenticationPanel({
               ? [definition.command, ...definition.args].join(" ")
               : definition.url}
           </p>
-          <p>
-            Credentials apply to this source and server ID. Changes to the command, endpoint,
-            bindings, registration or scopes require a new review. Labels and enablement do not
-            change that binding.
-          </p>
-          <p>
-            Credentials stay in the backend. They are never written to mcp.json or sent to the agent
-            provider. Moving a definition transfers neither credentials nor approval.
-          </p>
           {error && <ErrorNotice message={error} />}
           {outcome && <p role="status">{outcome}</p>}
-          <p>
-            Last OS storage result:{" "}
-            {(status?.secureStorage ?? review?.secureStorage ?? "not-checked").replaceAll("-", " ")}
-            . Temporary storage does not require the OS store.
-          </p>
           {status?.status && (
             <p role="status">
               Authentication:{" "}
@@ -400,7 +385,7 @@ export function McpAuthenticationPanel({
                 ))}
               </Select>
               <Checkbox
-                labelText="Allow this selected local/LAN issuer if it differs from the configured MCP origin"
+                labelText="Allow this sign-in server"
                 checked={allowPrivateIssuer}
                 onChange={(event) => setAllowPrivateIssuer(event.target.checked)}
               />
@@ -414,13 +399,14 @@ export function McpAuthenticationPanel({
                 Review issuer and scopes
               </Button>
               {review?.issuer && (
-                <>
+                <details>
+                  <summary>Details</summary>
                   <p>Issuer: {review.issuer}</p>
                   <p>Resource: {review.resource}</p>
-                  <p>Requested scopes: {review.scopes?.join(", ") || "None"}</p>
+                  <p>Scopes: {review.scopes?.join(", ") || "None"}</p>
                   <p>Registration: {review.registration?.replaceAll("-", " ")}</p>
-                  <p>Reviewed endpoints: {review.endpoints?.join(", ")}</p>
-                </>
+                  <p>Endpoints: {review.endpoints?.join(", ")}</p>
+                </details>
               )}
               {review?.registration === "client-information-required" && (
                 <p>
@@ -450,8 +436,7 @@ export function McpAuthenticationPanel({
               </Select>
               <p>
                 Recorded state: {selected?.state.replaceAll("-", " ") ?? "Not checked"}
-                {selected?.storage ? ` (${selected.storage})` : ""}. Secure-store availability is
-                checked on use.
+                {selected?.storage ? ` (${selected.storage})` : ""}
               </p>
               <TextInput
                 labelText="Secret"
@@ -482,20 +467,17 @@ export function McpAuthenticationPanel({
           <fieldset disabled={busy || status?.status === "pending"}>
             <legend>Credential storage</legend>
             <RadioButton
-              labelText="Secure OS storage (macOS Keychain or Linux Secret Service)"
+              labelText="System keychain"
               name="mcp-credential-storage"
               checked={storage === "persistent"}
               onChange={() => setStorage("persistent")}
             />
             <RadioButton
-              labelText="Temporary backend memory (explicitly keep until backend restart or Sign out)"
+              labelText="Keep until restart"
               name="mcp-credential-storage"
               checked={storage === "temporary"}
               onChange={() => setStorage("temporary")}
             />
-            <p>
-              Locked or unavailable OS storage never falls back to temporary storage automatically.
-            </p>
           </fieldset>
           {oauth && (
             <>
@@ -526,8 +508,8 @@ export function McpAuthenticationPanel({
             <fieldset aria-label="Confirm authentication change">
               <p>
                 {confirmation === "sign-out"
-                  ? `Sign out ${definition.label} in this configuration? This revokes affected connections, clears temporary credentials and attempts removal of owned secure entries. Configured enablement is unchanged.`
-                  : `Forget ${reference} for ${definition.label}? Affected connections and OAuth grants are revoked. Other manual references are retained; this reference remains in mcp.json.`}
+                  ? `Sign out ${definition.label}?`
+                  : `Forget ${reference} for ${definition.label}?`}
               </p>
             </fieldset>
           )}

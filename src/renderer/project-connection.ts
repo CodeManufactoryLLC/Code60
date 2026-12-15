@@ -60,7 +60,7 @@ export function useProjectConnection({
   };
 
   const waitForBusy = () => {
-    notify("Wait for the current action to finish.", "warning");
+    notify("Busy.", "warning");
   };
 
   const connectDatabase = (mode: DatabaseMode) => {

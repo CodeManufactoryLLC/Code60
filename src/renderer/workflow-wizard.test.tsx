@@ -537,7 +537,7 @@ describe("workflow wizard pages", () => {
       "No limit",
     ])
       expect(summary).toContain(text);
-    expect(summary).toContain("Dedicated worktree; continues while the browser is closed");
+    expect(summary).not.toContain("Dedicated worktree");
   });
 
   it("offers the right buttons on each page", () => {

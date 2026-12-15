@@ -242,10 +242,9 @@ export function ChatTranscript({
         ) : (
           <ChatNotice
             tone="info"
-            label={item.block.kind === "handoff" ? "Provider handoff" : "Session"}
+            label={item.block.kind === "handoff" ? "Switched provider" : "Session"}
             text={item.block.text}
             detail={item.block.detail}
-            detailLabel="Handoff summary"
             eventIndex={item.index}
             className={matched(item.index) ? "search-match" : ""}
             tabIndex={matched(item.index) ? -1 : undefined}

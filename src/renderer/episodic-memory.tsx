@@ -173,7 +173,7 @@ export function EpisodicMemoryPage({
   const problem = !directory
     ? "Open a project to extract events."
     : !provider
-      ? "Connect a provider on the Providers page."
+      ? "No provider."
       : "";
   async function extract() {
     if (!directory || busy || !count || loading || unavailable || !prompt.trim() || problem) return;
@@ -195,9 +195,7 @@ export function EpisodicMemoryPage({
         setResult(next);
         const duration = formatExtractionDuration(performance.now() - startedAt);
         setStatus(
-          next.statements.length
-            ? `Extraction complete in ${duration}.`
-            : `No important details found. Extraction took ${duration}.`,
+          next.statements.length ? `Extraction complete in ${duration}.` : "Nothing found.",
         );
       }
     } catch (cause) {

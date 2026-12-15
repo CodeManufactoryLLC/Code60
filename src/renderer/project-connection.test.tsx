@@ -106,7 +106,7 @@ describe("useProjectConnection", () => {
     actions.removeRecentProject("/work/api");
     actions.clearRecentProjects();
     expect(notify).toHaveBeenCalledTimes(3);
-    expect(notify).toHaveBeenCalledWith("Wait for the current action to finish.", "warning");
+    expect(notify).toHaveBeenCalledWith("Busy.", "warning");
     expect(attempt).not.toHaveBeenCalled();
     expect(api.chooseFolder).not.toHaveBeenCalled();
   });

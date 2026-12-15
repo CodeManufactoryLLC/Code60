@@ -61,7 +61,7 @@
     "test/git-hooks.test.mjs": 1,
     "test/git-metadata.test.ts": 2,
     "test/health-check.e2e.ts": 2,
-    "test/heartbeat.e2e.ts": 6,
+    "test/heartbeat.e2e.ts": 5,
     "test/instructions.test.mjs": 4,
     "test/log-store-concurrency.test.ts": 2,
     "test/mcp-authentication.test.ts": 1,

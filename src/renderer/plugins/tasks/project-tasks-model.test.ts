@@ -215,15 +215,15 @@ describe("project task menu", () => {
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "ready" }), [], all))).toEqual([
       ["Edit", "Open spec"],
-      ["Add To Factory Queue", "Run Manually", "Mark done"],
+      ["Add to Factory queue", "Run manually", "Mark done"],
       [],
       ["Delete"],
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "factory-attention" }), [], all))[1]).toEqual(
-      ["Run Manually", "Back to Ready", "Mark done"],
+      ["Run manually", "Back to Ready", "Mark done"],
     );
     expect(labels(taskMenuItems(projectTask({ status: "done" }), [], all))[1]).toEqual([
-      "Run Manually",
+      "Run manually",
       "Back to Ready",
     ]);
     expect(labels(taskMenuItems(projectTask({ status: "running" }), [], all))[1]).toEqual([
