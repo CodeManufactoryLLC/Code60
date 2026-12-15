@@ -1,5 +1,5 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS, codeModeScriptKey } from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
@@ -76,6 +76,8 @@ function fakeAgent(
   authElicitation = false,
   protocolVersion = 1,
   authState = "unknown",
+  /** Per-method answer: never respond, or respond with this JSON-RPC error. */
+  answers: Record<string, "hang" | { code: number; message: string }> = {},
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -125,6 +127,12 @@ function fakeAgent(
         });
       }
       if (request.id === undefined) continue;
+      const answer = answers[method];
+      if (answer === "hang") continue;
+      if (answer !== undefined) {
+        await writer.write({ jsonrpc: "2.0", id: request.id, error: answer } as Rpc);
+        continue;
+      }
       if (method === "session/prompt" && promptError !== undefined) {
         await writer.write({
           jsonrpc: "2.0",
@@ -612,6 +620,141 @@ describe("ACP session restoration", () => {
       }),
     ).rejects.toBeInstanceOf(AcpRestoreUnavailableError);
     expect(agent.seen).not.toContain("session/new");
+    agent.close();
+  });
+});
+
+describe("ACP session close", () => {
+  const open = (agent: ReturnType<typeof fakeAgent>) =>
+    openSession(agent.stream, { cwd: "/tmp", agentName: "claude" });
+  const closeAdvertised = { sessionCapabilities: { close: {} } };
+
+  it("sends session/close with the session id when the agent advertises close", async () => {
+    const agent = fakeAgent(closeAdvertised);
+    const session = await open(agent);
+    expect(session.closeSupported).toBe(true);
+    await session.shutdown(2000);
+    const close = agent.received.find((r) => r.method === "session/close");
+    expect(close?.params).toEqual({ sessionId: "new-session" });
+    session.close();
+    agent.close();
+  });
+
+  it("never sends session/close when the agent does not advertise it", async () => {
+    for (const capabilities of [{}, { sessionCapabilities: { close: null } }]) {
+      const agent = fakeAgent(capabilities);
+      const session = await open(agent);
+      expect(session.closeSupported).toBe(false);
+      await session.shutdown(2000);
+      await session.prompt("flush");
+      expect(agent.seen).not.toContain("session/close");
+      session.close();
+      agent.close();
+    }
+  });
+
+  it("stops waiting when the agent never answers close", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/close": "hang",
+    });
+    const session = await open(agent);
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const done = session.shutdown(50).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(49);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(agent.seen).toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("resolves without throwing when the agent answers close with an error", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/close": { code: -32603, message: "PRIVATE close failure" },
+    });
+    const session = await open(agent);
+    await expect(session.shutdown(2000)).resolves.toBeUndefined();
+    expect(agent.seen).toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("resolves without sending when the transport has already closed", async () => {
+    const agent = fakeAgent(closeAdvertised);
+    const session = await open(agent);
+    session.close();
+    await session.closed;
+    await expect(session.shutdown(2000)).resolves.toBeUndefined();
+    expect(agent.seen).not.toContain("session/close");
+    agent.close();
+  });
+
+  it("skips close during a busy turn and on a forced stop", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/prompt": "hang",
+    });
+    const session = await open(agent);
+    await session.shutdown(0);
+    await session.shutdown(-1);
+    const turn = session.prompt("long turn");
+    turn.catch(() => {});
+    await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+    await session.shutdown(2000);
+    expect(agent.seen).not.toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("maps a -32002 restore refusal to restore unavailable without provider text", async () => {
+    for (const [capabilities, method] of [
+      [{ sessionCapabilities: { resume: {} } }, "session/resume"],
+      [{ loadSession: true }, "session/load"],
+    ] as const) {
+      const agent = fakeAgent(capabilities, undefined, false, 1, "unknown", {
+        [method]: { code: -32002, message: "PRIVATE /Users/someone/session missing" },
+      });
+      const restored = restoreSession(agent.stream, {
+        cwd: "/worktree/run-1",
+        agentName: "claude",
+        sessionId: "saved-session",
+      });
+      await expect(restored).rejects.toBeInstanceOf(AcpRestoreUnavailableError);
+      await expect(restored).rejects.toMatchObject({
+        message: "agent 'claude' no longer has this session",
+      });
+      agent.close();
+    }
+  });
+
+  it("keeps the generic mapping for other restore errors", async () => {
+    const agent = fakeAgent(
+      { sessionCapabilities: { resume: {} } },
+      undefined,
+      false,
+      1,
+      "unknown",
+      {
+        "session/resume": { code: -32603, message: "PRIVATE internal" },
+      },
+    );
+    const restored = restoreSession(agent.stream, {
+      cwd: "/worktree/run-1",
+      agentName: "claude",
+      sessionId: "saved-session",
+    });
+    await expect(restored).rejects.not.toBeInstanceOf(AcpRestoreUnavailableError);
+    await expect(restored).rejects.toMatchObject({
+      message: expect.not.stringContaining("PRIVATE"),
+    });
     agent.close();
   });
 });
