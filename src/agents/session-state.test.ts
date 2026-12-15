@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { defaultableSelections, supportsModeChange } from "../contracts/index.js";
+import {
+  defaultableSelections,
+  emptySessionState,
+  sessionStateSchema,
+  supportsModeChange,
+} from "../contracts/index.js";
 import { SessionStateTracker } from "./session-state.js";
 
 const at = "2026-11-07T12:00:00.000Z";
@@ -158,5 +163,102 @@ describe("ACP session state", () => {
     const previous = tracker.state;
     tracker.update({ sessionUpdate: "config_option_update", configOptions: [mode] });
     expect(tracker.state).toEqual(previous);
+  });
+
+  describe("session info", () => {
+    const clock = () => {
+      let tick = 0;
+      return () => new Date(Date.parse(at) + tick++ * 1000).toISOString();
+    };
+    const early = "2026-11-07T10:00:00.000Z";
+    const late = "2026-11-07T11:00:00.000Z";
+
+    it("fills info from a title", () => {
+      const tracker = new SessionStateTracker(() => at);
+      expect(tracker.state.info).toBeNull();
+      tracker.update({ sessionUpdate: "session_info_update", title: "Fix login", updatedAt: late });
+      expect(tracker.state.info).toEqual({ title: "Fix login", updatedAt: late, reportedAt: at });
+      expect(sessionStateSchema.parse(tracker.state).info?.title).toBe("Fix login");
+      const untimed = new SessionStateTracker(() => at);
+      untimed.update({ sessionUpdate: "session_info_update", title: "No time" });
+      expect(untimed.state.info).toEqual({ title: "No time", updatedAt: null, reportedAt: at });
+    });
+
+    it("ignores an update older than the last applied one", () => {
+      const tracker = new SessionStateTracker(() => at);
+      tracker.update({ sessionUpdate: "session_info_update", title: "New", updatedAt: late });
+      const applied = tracker.state;
+      tracker.update({ sessionUpdate: "session_info_update", title: "Old", updatedAt: early });
+      expect(tracker.state).toBe(applied);
+      // Times are compared as instants, not as text.
+      tracker.update({
+        sessionUpdate: "session_info_update",
+        title: "Old",
+        updatedAt: "2026-11-07T11:30:00.000+02:00",
+      });
+      expect(tracker.state).toBe(applied);
+      // An update without a time is never older, and does not move the time back.
+      tracker.update({ sessionUpdate: "session_info_update", title: "Untimed" });
+      expect(tracker.state.info).toEqual({ title: "Untimed", updatedAt: late, reportedAt: at });
+      tracker.update({ sessionUpdate: "session_info_update", title: "Old", updatedAt: early });
+      expect(tracker.state.info?.title).toBe("Untimed");
+    });
+
+    it("keeps the current title when the title is null or missing", () => {
+      const tracker = new SessionStateTracker(() => at);
+      tracker.update({ sessionUpdate: "session_info_update", title: "Kept", updatedAt: early });
+      tracker.update({ sessionUpdate: "session_info_update", title: null, updatedAt: late });
+      expect(tracker.state.info).toEqual({ title: "Kept", updatedAt: late, reportedAt: at });
+      const moved = "2026-11-07T11:30:00.000Z";
+      tracker.update({ sessionUpdate: "session_info_update", updatedAt: moved });
+      expect(tracker.state.info).toEqual({ title: "Kept", updatedAt: moved, reportedAt: at });
+      const before = tracker.state;
+      tracker.update({ sessionUpdate: "session_info_update", title: null });
+      tracker.update({ sessionUpdate: "session_info_update" });
+      expect(tracker.state).toBe(before);
+
+      const empty = new SessionStateTracker(() => at);
+      empty.update({ sessionUpdate: "session_info_update", title: null });
+      empty.update({ sessionUpdate: "session_info_update" });
+      expect(empty.state.info).toBeNull();
+    });
+
+    it("leaves reportedAt alone when an update changes nothing", () => {
+      const tracker = new SessionStateTracker(clock());
+      tracker.update({ sessionUpdate: "session_info_update", title: "Same", updatedAt: late });
+      const first = tracker.state;
+      tracker.update({ sessionUpdate: "session_info_update", title: "Same", updatedAt: late });
+      tracker.update({ sessionUpdate: "session_info_update", title: "Same" });
+      tracker.update({ sessionUpdate: "session_info_update", title: null, updatedAt: late });
+      expect(tracker.state).toBe(first);
+      tracker.update({ sessionUpdate: "session_info_update", title: "Changed", updatedAt: late });
+      expect(tracker.state.info?.title).toBe("Changed");
+      expect(tracker.state.info?.reportedAt).not.toBe(first.info?.reportedAt);
+    });
+
+    it("ignores an update that does not parse", () => {
+      const tracker = new SessionStateTracker(() => at);
+      tracker.update({ sessionUpdate: "session_info_update", title: "Good", updatedAt: late });
+      const good = tracker.state;
+      for (const bad of [
+        { title: 7 },
+        { title: "x".repeat(1025) },
+        { title: "Bad", updatedAt: "not a time" },
+        { title: "Bad", updatedAt: 1794000000000 },
+        { title: "Bad", updatedAt: `2027-01-01T00:00:00.000Z${" ".repeat(64)}` },
+      ]) {
+        tracker.update({ sessionUpdate: "session_info_update", ...bad });
+        expect(tracker.state).toBe(good);
+      }
+      // A rejected update must not move the time that later updates are compared with.
+      tracker.update({ sessionUpdate: "session_info_update", title: "Next", updatedAt: late });
+      expect(tracker.state.info?.title).toBe("Next");
+    });
+
+    it("still parses records saved before info existed", () => {
+      const saved = { model: null, usage: null, modes: null };
+      expect(sessionStateSchema.parse(saved).info).toBeUndefined();
+      expect(sessionStateSchema.parse(emptySessionState()).info).toBeNull();
+    });
   });
 });
