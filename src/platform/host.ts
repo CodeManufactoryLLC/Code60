@@ -29,6 +29,15 @@ export interface StoppableProcess {
   kill(signal?: NodeJS.Signals | number): boolean;
 }
 
+/** One process of an agent's process group, as the operating system reports it. */
+export interface GroupMember {
+  readonly pid: number;
+  /** When it started, in milliseconds since the epoch, to within a second; absent when unknown. */
+  readonly startedAt?: number;
+  /** Its working directory; absent when the operating system did not say. */
+  readonly workingDirectory?: string;
+}
+
 /**
  * The host platform port: every operating-system difference that code outside
  * `src/platform` depends on. One adapter per operating system implements it, an in-memory fake
@@ -171,6 +180,14 @@ export interface HostPlatform {
   forceStopTree(child: StoppableProcess): void;
   /** The command line the OS reports for a process, or undefined when it is gone. */
   commandLine(pid: number): Promise<string | undefined>;
+  /**
+   * The live processes of an agent's process group, each with when it started and its working
+   * directory, so a group whose leader is gone can still be tied to the work that started it.
+   * Empty when the group is gone, when `group` cannot be an agent's, when the system could not
+   * be asked, and on Windows, which has no process groups (the helper's Job Object ends the tree
+   * there instead). An empty answer never proves anything, so callers fail closed on it.
+   */
+  processGroupMembers(group: number): Promise<GroupMember[]>;
   /**
    * When a running process was created, as a stamp no other process ever shares, even across
    * reboots, so a reused process ID never matches it. Null when no such process is running;

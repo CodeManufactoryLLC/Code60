@@ -1,3 +1,4 @@
+import { readlink } from "node:fs/promises";
 import { posix } from "node:path";
 import { xdgHome } from "./code60-paths.js";
 import type { HostPlatform } from "./host.js";
@@ -11,6 +12,21 @@ function desktopExecArgument(argument: string): string {
   if (/[\0\r\n\\]/.test(argument)) throw new Error("Unsafe autostart command");
   // Backslashes are refused above; they are escaped here as well so the quoting never depends on it.
   return `"${argument.replace(/[\\"`$]/g, "\\$&").replace(/%/g, "%%")}"`;
+}
+
+/** Working directories from procfs, which names each one as a link. */
+async function procWorkingDirectories(pids: readonly number[]): Promise<Map<number, string>> {
+  const found = new Map<number, string>();
+  await Promise.all(
+    pids.map(async (pid) => {
+      try {
+        found.set(pid, await readlink(`/proc/${pid}/cwd`));
+      } catch {
+        // Gone, or not this user's: no working directory to report.
+      }
+    }),
+  );
+  return found;
 }
 
 /** Linux: case-sensitive filesystems, sh as the fallback shell, XDG opener. */
@@ -39,6 +55,7 @@ export function linuxHost(arch: string): HostPlatform {
         ].join("\n"),
       }),
       guardsUserFolders: false,
+      workingDirectories: procWorkingDirectories,
     },
     arch,
   );

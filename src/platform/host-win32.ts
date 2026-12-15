@@ -325,6 +325,8 @@ export function win32Host(
       if (child.pid !== undefined && isAgentRoot(child.pid)) system.stopTree(child.pid);
       child.kill();
     },
+    // No process groups: the helper's Job Object ends an agent's whole tree with its root.
+    processGroupMembers: async () => [],
     async processCreated(pid) {
       // Only a real process ID reaches the helper; anything else names no running process.
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return null;
