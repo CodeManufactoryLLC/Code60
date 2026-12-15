@@ -901,7 +901,7 @@ describe("WorkflowEngine", () => {
     });
     await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
     const question = engine.status(run.runId).decision?.text;
-    expect(question).toContain("Unattended task used up its fresh-session retries.");
+    expect(question).toContain("Unattended task did not finish after");
     expect(question).toContain("kept asking questions");
     // The first question and the three it was told to decide itself.
     expect(asked).toBe(4);
@@ -954,7 +954,7 @@ describe("WorkflowEngine", () => {
         expect(engine?.status(run.runId)).toMatchObject({
           status: "needs_input",
           decision: {
-            text: `Hard task used up its fresh-session retries. Wrong ${count}. Answer to allow 1 more retry, or stop the workflow.`,
+            text: `Hard task did not finish after ${count} ${count === 1 ? "try" : "tries"}.\nWhy: Wrong ${count}.\nAnswer to give it 1 more try, or stop the workflow.`,
           },
         }),
       );
@@ -1012,7 +1012,7 @@ describe("WorkflowEngine", () => {
       expect(engine?.status(run.runId)).toMatchObject({
         status: "needs_input",
         decision: {
-          text: "Hard task used up its fresh-session retries. Wrong 2. Answer to allow 1 more retry, or stop the workflow.",
+          text: "Hard task did not finish after 2 tries.\nWhy: Wrong 2.\nAnswer to give it 1 more try, or stop the workflow.",
         },
         limits: [{ kind: "retries", taskIndex: 0, used: 1, allowed: 1, added: 1 }],
       }),
@@ -1796,7 +1796,7 @@ describe("WorkflowEngine", () => {
           await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
           expect(engine.status(run.runId)).toMatchObject({
             decision: {
-              text: expect.stringContaining("used up its fresh-session retries. T1 is wrong"),
+              text: expect.stringContaining("did not finish after 2 tries.\nWhy: T1 is wrong"),
             },
             tasks: [{ state: "needs_input" }, { state: "accepted" }, { state: "pending" }],
           });
@@ -2091,7 +2091,7 @@ describe("WorkflowEngine", () => {
             await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
             await engine.close();
             expect(engine.status(run.runId).decision?.text).toBe(
-              "Task T1 used up its fresh-session retries. It is wrong. Answer to allow 1 more retry, or stop the workflow.",
+              "Task T1 did not finish after 1 try.\nWhy: It is wrong.\nAnswer to give it 1 more try, or stop the workflow.",
             );
             expect(defaultsOf(run.runId)).toEqual(["stage_start", "task_failed"]);
           });
@@ -2342,7 +2342,7 @@ describe("WorkflowEngine", () => {
           await engine.close();
           expect(engine.status(run.runId)).toMatchObject({
             decision: {
-              text: "Task T1 used up its fresh-session retries. It is wrong. The coordinator proposes: Split T1 in two. Answer to allow 1 more retry, or stop the workflow.",
+              text: "Task T1 did not finish after 1 try.\nWhy: It is wrong.\nCoordinator: Split T1 in two.\nAnswer to give it 1 more try, or stop the workflow.",
             },
             planRevision: 0,
             tasks: [{ id: "T1" }],
@@ -2469,6 +2469,58 @@ describe("WorkflowEngine", () => {
           expect(kindsOf(run.runId)).toContain("plan_extended");
         });
 
+        it("places an added task that has no id or lane, as the Factory's repair is, and merges it", async () => {
+          const cwds: string[] = [];
+          const { agents } = team({}, ({ prompt, spec }) => {
+            if (worker(prompt)) cwds.push(spec.cwd);
+          });
+          engine = coordinated(agents);
+          const run = await engine.start(staged("extended-unplaced", [task("T1", 1, "Lane B")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          engine.extend(run.runId, [
+            { name: "Fix what the review found 1", instructions: "I", verify: "V" },
+          ]);
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(engine.status(run.runId).tasks).toMatchObject([
+            { id: "T1", lane: "Lane B", state: "accepted" },
+            { id: "R1", lane: "Lane B", stage: 2, state: "accepted" },
+          ]);
+          // The repair worked in a lane, not in the checkout the person reviews.
+          expect(cwds[1]).not.toBe(readRecord(run.runId).worktree);
+          expect(kindsOf(run.runId)).toContain("merged");
+        });
+
+        it("places an unplaced task of a run saved before added tasks were placed", async () => {
+          const { agents } = team({});
+          engine = coordinated(agents);
+          const run = await engine.start(staged("saved-unplaced", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          await engine.close();
+          // Rewrite the saved run the way an earlier version extended it: a stage, no id or lane.
+          const path = join(stateDir, "runs", run.runId, "run.json");
+          const record = JSON.parse(readFileSync(path, "utf8"));
+          record.workflow.plan.tasks.push({
+            name: "Repair",
+            instructions: "I",
+            verify: "V",
+            stage: 2,
+          });
+          record.workflow.slots.push({
+            state: "pending",
+            phase: "worker",
+            generation: 0,
+            repairsUsed: 0,
+            feedback: "",
+            messages: [],
+            guidance: [],
+            formatErrors: 0,
+          });
+          writeFileSync(path, JSON.stringify(record));
+          engine = coordinated(agents);
+          await engine.ready;
+          expect(engine.status(run.runId).tasks.at(-1)).toMatchObject({ id: "R1", lane: "Lane A" });
+        });
+
         it("asks the person when the coordinator will not allow more retries, with its reason", async () => {
           const { agents } = team(
             {
@@ -2491,7 +2543,7 @@ describe("WorkflowEngine", () => {
           await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
           await engine.close();
           expect(engine.status(run.runId).decision?.text).toBe(
-            "Task T1 used up its fresh-session retries. It is wrong. The coordinator proposes: The folder /mnt/reports is missing. Answer to allow 1 more retry, or stop the workflow.",
+            "Task T1 did not finish after 1 try.\nWhy: It is wrong.\nCoordinator: The folder /mnt/reports is missing.\nAnswer to give it 1 more try, or stop the workflow.",
           );
           expect(kindsOf(run.runId)).not.toContain("limit_raised");
         });
@@ -2952,7 +3004,7 @@ describe("WorkflowEngine", () => {
       });
       await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
       expect(engine.status(run.runId).decision?.text).toBe(
-        "Stuck task used up its fresh-session retries. Agent turn exceeded its time limit of 1 minute. Answer to allow 1 more retry, or stop the workflow.",
+        "Stuck task did not finish after 2 tries.\nWhy: Agent turn exceeded its time limit of 1 minute.\nAnswer to give it 1 more try, or stop the workflow.",
       );
     });
 
@@ -2970,9 +3022,7 @@ describe("WorkflowEngine", () => {
         tasks: [{ name: "Stuck task", instructions: "I", verify: "V" }],
       });
       await until(() => expect(engine?.status(run.runId).status).toBe("needs_input"));
-      expect(engine.status(run.runId).decision?.text).toContain(
-        "Stuck task used up its fresh-session retries.",
-      );
+      expect(engine.status(run.runId).decision?.text).toContain("Stuck task did not finish after");
     });
 
     it("pauses and asks for more time when its active running time reaches the limit", async () => {
@@ -3429,7 +3479,7 @@ describe("WorkflowEngine", () => {
       const reason = "Agent stopped at the output token limit after 2 automatic continue(s).";
       const done = engine.status(run.runId);
       expect(done.attempts).toEqual([reason, reason]);
-      expect(done.decision?.text).toContain(`Task used up its fresh-session retries. ${reason}`);
+      expect(done.decision?.text).toContain(`Task did not finish after 2 tries.\nWhy: ${reason}`);
       // Two fresh sessions, each with its first turn and two continues.
       expect([...sessions.values()]).toEqual([3, 3]);
       expect(

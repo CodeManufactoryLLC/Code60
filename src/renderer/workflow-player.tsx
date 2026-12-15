@@ -1,5 +1,13 @@
 import { DirectionStraightRight, Pause, Play, Stop } from "@carbon/icons-react";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -29,6 +37,7 @@ import {
   workflowLimitRows,
   workflowOpenDecisions,
   workflowPermissionActions,
+  workflowQuestionLines,
   workflowTaskIsCurrent,
   workflowTaskPlace,
 } from "./workflow-task-list.js";
@@ -582,7 +591,13 @@ export function WorkflowPlayer({
             }}
           >
             <label htmlFor={decision.id}>
-              {decision.task ? `${decision.task}: ${decision.text}` : decision.text}
+              {workflowQuestionLines(decision).map((line, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Lines of one fixed text never reorder.
+                <Fragment key={index}>
+                  {index > 0 && <br />}
+                  {line}
+                </Fragment>
+              ))}
             </label>
             {decision.options ? (
               <CarbonSelect id={decision.id} value={answer} onChange={(e) => reply(e.target.value)}>
