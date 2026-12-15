@@ -3,6 +3,8 @@ import {
   allSpecsSchema,
   parseValue,
   SPEC_STEPS,
+  specContextChangesSchema,
+  specContextItemInputSchema,
   specListSchema,
   specSchema,
   specTaskSchema,
@@ -28,6 +30,10 @@ export {
   SPEC_STEP_LABELS,
   SPEC_STEPS,
   type Spec,
+  type SpecContextChanges,
+  type SpecContextItem,
+  type SpecContextItemInput,
+  type SpecContextKind,
   type SpecList,
   type SpecPlan,
   type SpecPlanTask,
@@ -40,6 +46,9 @@ export {
   type SpecTool,
   type SpecToolArgs,
   type SpecToolResult,
+  specContextItemSchema,
+  specContextItemSize,
+  specContextProblems,
   specOpenQuestions,
   specPlanRunProblems,
   specPlanWorkflow,
@@ -76,6 +85,31 @@ const workflowSpecRequestSchema = z.strictObject({
 /** The spec a workflow builds, in its project named by stored ID; null when it builds none. */
 const workflowSpecSchema = z.strictObject({ projectId: id, specId: id }).nullable();
 
+/**
+ * Context requests, sent only by a person on the Specs page; chats can read context but never
+ * change it. Each names the spec's `revision`, so a change made in between is not overwritten.
+ */
+const addContextSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  item: specContextItemInputSchema,
+});
+const updateContextSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  itemId: id,
+  changes: specContextChangesSchema,
+});
+/** Refresh copies a file item's text again; Remove deletes any item. */
+const contextItemRequestSchema = z.strictObject({
+  ...pluginProjectFields,
+  id,
+  revision,
+  itemId: id,
+});
+
 export type SpecIdentity = z.infer<typeof identitySchema>;
 export type AllSpecsRequest = z.infer<typeof allSchema>;
 export type SpecRequest = z.infer<typeof specRequestSchema>;
@@ -83,6 +117,10 @@ export type ApproveSpecStep = z.infer<typeof approveSchema>;
 export type LinkSpecRun = z.infer<typeof linkRunSchema>;
 export type WorkflowSpecRequest = z.infer<typeof workflowSpecRequestSchema>;
 export type WorkflowSpec = z.infer<typeof workflowSpecSchema>;
+export type AddSpecContext = z.infer<typeof addContextSchema>;
+export type UpdateSpecContext = z.infer<typeof updateContextSchema>;
+export type RefreshSpecContext = z.infer<typeof contextItemRequestSchema>;
+export type RemoveSpecContext = z.infer<typeof contextItemRequestSchema>;
 
 const parseSpecIdentity = (value: unknown): SpecIdentity => parseValue(identitySchema, value);
 const parseAllSpecsRequest = (value: unknown): AllSpecsRequest => parseValue(allSchema, value);
@@ -91,6 +129,14 @@ const parseApproveSpecStep = (value: unknown): ApproveSpecStep => parseValue(app
 const parseLinkSpecRun = (value: unknown): LinkSpecRun => parseValue(linkRunSchema, value);
 const parseWorkflowSpecRequest = (value: unknown): WorkflowSpecRequest =>
   parseValue(workflowSpecRequestSchema, value);
+export const parseAddSpecContext = (value: unknown): AddSpecContext =>
+  parseValue(addContextSchema, value);
+export const parseUpdateSpecContext = (value: unknown): UpdateSpecContext =>
+  parseValue(updateContextSchema, value);
+export const parseRefreshSpecContext = (value: unknown): RefreshSpecContext =>
+  parseValue(contextItemRequestSchema, value);
+export const parseRemoveSpecContext = (value: unknown): RemoveSpecContext =>
+  parseValue(contextItemRequestSchema, value);
 
 /** Methods the Specs plugin answers through `plugin-call`. Chats write specs through MCP tools. */
 export const SPECS_METHODS = {
@@ -111,6 +157,14 @@ export const SPECS_METHODS = {
    * from its plan. A known project only; null otherwise.
    */
   ofWorkflow: pluginMethod(parseWorkflowSpecRequest, workflowSpecSchema),
+  /**
+   * Context: a person adds, edits, refreshes or removes a note, project file or link. Chats can
+   * read context through code60_read_spec but have no tool that changes it.
+   */
+  addContext: pluginMethod(parseAddSpecContext, specSchema),
+  updateContext: pluginMethod(parseUpdateSpecContext, specSchema),
+  refreshContext: pluginMethod(parseRefreshSpecContext, specSchema),
+  removeContext: pluginMethod(parseRemoveSpecContext, specSchema),
   /** Asks for confirmation; null when declined. */
   delete: pluginMethod(parseSpecRequest, z.strictObject({ deleted: z.literal(true) }).nullable()),
 } as const;

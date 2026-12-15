@@ -126,6 +126,7 @@ describe("HostPlugins", () => {
       storage: () => store,
       confirm: async () => true,
       now: () => "2026-12-05T00:00:00.000Z",
+      readProjectText: () => Promise.reject(new Error("Not used here")),
       changed,
       switches,
       ...overrides,

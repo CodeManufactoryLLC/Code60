@@ -24,6 +24,7 @@ import {
   type FactoryIdentity,
   loadedProjects,
   type QueueFactoryTask,
+  type RemoveSpecContext,
   recentProjects,
   renderSpecReviseStep,
   renderSpecWriteStep,
@@ -61,6 +62,7 @@ import {
 } from "./spec-overview-model.js";
 import { type SpecListRow, specListRows, specState, specStatuses } from "./spec-state.js";
 import type { SpecsApi } from "./specs-api.js";
+import { type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import {
   coverageWarnings,
   followPlanRun,
@@ -248,12 +250,17 @@ export function SpecsPage({
     if (!pendingWrite || pendingStatus !== "ready" || !chat || !chatProject) return;
     const { specId, step } = pendingWrite;
     setPendingWrite(undefined);
-    const title = all.find((entry) => entry.id === specId)?.title ?? "";
+    const entry = all.find((each) => each.id === specId);
     void act("Could not send the request to the chat.", () =>
       chat.send(
         chatProject,
         specId,
-        renderSpecWriteStep({ specId, title, step: SPEC_STEP_LABELS[step].toLowerCase() }),
+        renderSpecWriteStep({
+          specId,
+          title: entry?.title ?? "",
+          step: SPEC_STEP_LABELS[step].toLowerCase(),
+          contextItems: entry?.contextItems,
+        }),
       ),
     );
   }, [pendingWrite, pendingStatus]);
@@ -339,15 +346,7 @@ export function SpecsPage({
     if (!chat || !chatProject || !spec) return;
     if (chatStatus === "ready")
       void act("Could not send the request to the chat.", () =>
-        chat.send(
-          chatProject,
-          spec.id,
-          renderSpecWriteStep({
-            specId: spec.id,
-            title: spec.title,
-            step: SPEC_STEP_LABELS[step].toLowerCase(),
-          }),
-        ),
+        chat.send(chatProject, spec.id, writeStepRequest(spec, step)),
       );
     else if (chatStatus === "none")
       void act("Could not open the assistant.", async () => {
@@ -359,14 +358,7 @@ export function SpecsPage({
   const askForChanges = (step: SpecStep, text: string) =>
     void act("Could not send the request to the chat.", async () => {
       if (!chat || !chatProject || !spec) return;
-      await chat.send(
-        chatProject,
-        spec.id,
-        renderSpecReviseStep(
-          { specId: spec.id, title: spec.title, step: SPEC_STEP_LABELS[step].toLowerCase() },
-          text,
-        ),
-      );
+      await chat.send(chatProject, spec.id, reviseStepRequest(spec, step, text));
     });
   // Continue for a spec in Needs attention: the one run action the spec page still offers.
   const resume = work?.resume;
@@ -451,6 +443,15 @@ export function SpecsPage({
                     openLink={api.openWebLink}
                     readRun={api.readWorkflow}
                     onApprove={approve}
+                    context={
+                      identity
+                        ? specContextControls(api, {
+                            ...identity,
+                            id: spec.id,
+                            revision: spec.revision,
+                          })
+                        : undefined
+                    }
                     changes={
                       chat && chatProject
                         ? {
@@ -473,6 +474,40 @@ export function SpecsPage({
       </div>
     </main>
   );
+}
+
+/** Asks the spec's assistant to write `step`, saying when the spec has context. */
+export const writeStepRequest = (spec: Spec, step: SpecStep): string =>
+  renderSpecWriteStep({
+    specId: spec.id,
+    title: spec.title,
+    step: SPEC_STEP_LABELS[step].toLowerCase(),
+    contextItems: spec.context.length,
+  });
+
+/** Asks the spec's assistant to change a written `step` as the person describes. */
+export const reviseStepRequest = (spec: Spec, step: SpecStep, changes: string): string =>
+  renderSpecReviseStep(
+    {
+      specId: spec.id,
+      title: spec.title,
+      step: SPEC_STEP_LABELS[step].toLowerCase(),
+      contextItems: spec.context.length,
+    },
+    changes,
+  );
+
+/** Context changes for one saved revision of a spec; a stale revision is refused by the host. */
+export function specContextControls(
+  api: Pick<SpecsApi, "addContext" | "updateContext" | "refreshContext" | "removeContext">,
+  spec: Omit<RemoveSpecContext, "itemId">,
+): SpecContextControls {
+  return {
+    add: (item) => api.addContext({ ...spec, item }),
+    update: (itemId, changes) => api.updateContext({ ...spec, itemId, changes }),
+    refresh: (itemId) => api.refreshContext({ ...spec, itemId }),
+    remove: (itemId) => api.removeContext({ ...spec, itemId }),
+  };
 }
 
 /** System → Specs with no spec chosen: every project's specs, newest first. */
@@ -551,6 +586,7 @@ export function SpecView({
   onApprove,
   readRun,
   changes: assistant,
+  context,
 }: {
   spec: Spec;
   busy: boolean;
@@ -560,6 +596,8 @@ export function SpecView({
   onApprove(step: SpecStep): void;
   /** Reads the workflow that runs the plan, for each task's state; absent, the plan shows none. */
   readRun?: SpecsApi["readWorkflow"] | undefined;
+  /** The person's changes to the spec's context; absent where the spec cannot be changed. */
+  context?: SpecContextControls | undefined;
   /**
    * The spec's assistant, which writes a step on Generate and takes a person's changes to a
    * written step on Edit. With no chat yet, Edit opens one in the Ask drawer, where the person says
@@ -575,6 +613,7 @@ export function SpecView({
     | undefined;
 }) {
   const [changes, setChanges] = useState<{ step: SpecStep; text: string } | null>(null);
+  const [showContext, setShowContext] = useState(false);
   // The step a person chose or approved stays shown; until they choose, the form shows the step
   // to finish.
   const [choice, setChoice] = useState<SpecStep>();
@@ -591,6 +630,29 @@ export function SpecView({
   };
   return (
     <article className="spec-document">
+      {context && (
+        // A plain wrapper carries the layout: Carbon's own styles win on the button itself.
+        <div className="specs-context-toggle">
+          <AppButton
+            variant="quiet"
+            className="small"
+            aria-expanded={showContext}
+            aria-controls={showContext ? "specs-context" : undefined}
+            onClick={() => setShowContext(!showContext)}
+          >
+            <Icon name="attachment" className="carbon-icon" />
+            Context ({spec.context.length})
+          </AppButton>
+        </div>
+      )}
+      {context && showContext && (
+        <SpecContextPanel
+          context={spec.context}
+          controls={context}
+          openLink={openLink}
+          active={active}
+        />
+      )}
       <ProgressIndicator
         className="spec-steps"
         currentIndex={shownIndex}

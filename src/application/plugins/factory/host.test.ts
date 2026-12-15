@@ -63,6 +63,7 @@ function host(saved: Record<string, boolean> = { factory: true }) {
     storage: () => store,
     confirm: async () => true,
     now: () => new Date(Date.UTC(2026, 11, 9, 0, minutes, clock++)).toISOString(),
+    readProjectText: () => Promise.reject(new Error("Not used here")),
     changed,
   };
   const plugins = new HostPlugins({

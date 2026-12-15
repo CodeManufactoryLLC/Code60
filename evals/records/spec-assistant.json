@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "spec-assistant",
-  "recordedAt": "2026-12-15T02:52:49.836Z",
+  "recordedAt": "2026-12-15T15:12:57.832Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "context.page": "sha256:77ad679483538d3904ba5f7c07ecb21d5533169b2f6f5e7d4e1fb8f0b9c03987",
-    "contract.spec-assistant": "sha256:3cd42d74889095d668638fa3d68423cd2f40b16492af781eded8db1362db311a",
+    "contract.spec-assistant": "sha256:84cb9ab51e2f3183950f7e49af9a4cc1d3476b554a6d8b1752bd5c57068c0945",
     "spec.new": "sha256:7821f34ea104fcb79e5f10bee5d7f7ec36542a3703807390cc83f12e9b403bb1",
     "spec.write-step": "sha256:889b529593fb60f06eeda3741e1e8688280b7f9777e358a50fa6ab56761e2d4d",
     "spec.revise-step": "sha256:349ce4afe56fa9cb1c4b2185865639a87919963a40fad93f24ec0b5a03628b49",
@@ -79,15 +79,22 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "spec.write-step/requirements-with-context",
+      "promptId": "spec.write-step",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 27,
-    "inputTokens": 242,
-    "outputTokens": 26505,
-    "totalTokens": 3156392,
+    "calls": 30,
+    "inputTokens": 254,
+    "outputTokens": 27002,
+    "totalTokens": 3242419,
     "cost": {
-      "USD": 0.048168080000000016
+      "USD": 0.06577636
     }
   }
 }
