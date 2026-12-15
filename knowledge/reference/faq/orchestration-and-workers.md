@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-10
+updated: 2026-12-15
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -28,7 +28,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-09`
+> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -102,6 +102,6 @@ Yes. Code60 applies per-feature concurrency limits alongside the host machine's 
 - **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). Idle workers still hold a slot while their process stays alive. Finishing or stopping an idle worker frees its slot.
 - **Adjusting worker slots:** A user can raise `maxParallel` to any positive integer in `config.json`. Manual multi-copy runs cap at **32** copies per batch.
 - **Scheduled Jobs:** Concurrency lanes allow at most **1** single-prompt job globally and at most **2** workflow jobs globally at a time. Each active job holds its lane slot and repository lock until it finishes or stops.
-- **Workflows:** **Code60 Gateway** allows at most **1** active **Workflow** per source repository checkout across manual and **Scheduled Jobs** runs. A workflow whose start or stop still awaits confirmation also holds that slot until a user resolves it.
+- **Workflows:** **Code60 Gateway** allows at most **1** active **Workflow** per source repository checkout, across Factory builds, **Workflows** from a chat, and **Scheduled Jobs** runs. A workflow whose start or stop still awaits confirmation also holds that slot until a user resolves it.
 - **Custom Assistants:** Code60 supports up to **64** **Custom Assistants** application-wide.
 - **Hardware and provider limits:** Running many agents at once still depends on local CPU, memory, and each **Agent Provider's** own rate limits.

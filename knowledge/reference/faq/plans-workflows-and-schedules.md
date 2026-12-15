@@ -25,7 +25,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-14`
+> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -34,7 +34,7 @@ tags:
 
 **Plans** guide interactive chat orchestration in Code60 Gateway, while Workflows run standalone multi-task coding runs inside **Code60 Gateway**.
 
-- **Execution and providers:** Both **Plans** and **Workflows** run on any active **Agent Provider** through ACP. **Plans** run inside chat (**Relay**, **Custom Assistants**, or project chats), while **Workflows** start manually under **Factory → Templates** or on a cadence under **Factory → Schedules**.
+- **Execution and providers:** Both **Plans** and **Workflows** run on any active **Agent Provider** through ACP. **Plans** run inside chat (**Relay**, **Custom Assistants**, or project chats). The **Factory** starts a **Workflow** to build each spec, and a chat starts one with its Workflow tools.
 - **Structure and verification:** A **Plan** is an optional task list that an orchestrator revises in chat and executes by dispatching interactive Code60 workers. A **Workflow** defines up to 100 tasks with independent verification criteria, optional check commands, and automatic repair and retry limits. Its tasks run one after another, or several at the same time when Run tasks in stages is on.
 - **When a Workflow reaches a limit:** Running out of retries or time, or a provider that needs sign-in, no longer fails the run. The run decides for itself or pauses to ask you with an **Inbox** alert, and **Ask me before raising a limit** always asks. Factory builds wait the same way.
 - **Changes and lifecycle:** **Plans** integrate worker edits with message-level **Undo**, while **Workflows** keep all edits inside a separate Git worktree without automatic apply or **Undo**. Both continue running after closing the browser and pause or stop when **Code60 Gateway** stops.
@@ -56,38 +56,40 @@ Code60 **Plans** are application-level plans with human approval gates and worke
 
 ### Can a project chat create and run Workflows?
 
-Yes, in its own project. Ask the chat to draft a Workflow, and it saves a draft under **Drafts** on **Factory → Templates**. The chat can start it, read its progress, steer it, answer its questions, and pause, resume or stop it, as the Workflow player's buttons allow.
+Yes, in its own project. Ask the chat to draft a Workflow, and the chat saves a draft. The chat can start it, read its progress, steer it, answer its questions, and pause, resume or stop it.
 
-- The chat links each Workflow it touched with **Open in Workflows**.
+- **Drafts:** No page opens a draft. Only an agent's Workflow tools read, start or delete one.
+- **Workflow view:** A Workflow that builds a spec shows on that spec's **Workflow** tab, and the chat's **Open workflow** link opens it there. A Workflow outside any spec has no view.
+- **Files:** A Workflow that a chat starts reads only files in Git commits and never changes the project folder.
+- **Permission requests:** Only a person answers a permission request, in the workflow view.
+- **Limits:** No tool edits or deletes a Workflow after its start. See `MCP.md` for the tools and limits.
 
-- A Workflow started from a chat uses committed files only and never changes your project folder. You review its result on **Factory → Templates**.
-- Permission requests stay with you on **Factory → Templates**.
-- Started Workflows can't be edited or deleted. See `MCP.md` for the tools and limits.
+### Does Code60 run a Workflow's check commands?
+
+Code60 runs only the check command in a Factory's settings. It never runs a check that a plan lists.
+
+- **Factory check command:** After the verifier accepts a task, Code60 runs the command in the task's folder for up to 30 minutes. The task passes only when the command exits with 0.
+- **A check that fails:** The task goes back to its worker with the end of the command's output.
+- **Plan checks:** The verifier must report each check in a plan as a pass. Code60 does not run them, because an agent can write a plan.
 
 ## Scheduled Jobs
 
-### Where do Scheduled Jobs run?
+### Can I still create or run Scheduled Jobs?
 
-**Scheduled Jobs** run locally on the host computer inside a mandatory separate Git worktree. There is no cloud runner or remote service.
+No. This release has no **Scheduled Jobs** page, so no page creates, edits, runs, pauses or deletes a job. The old link opens **Factory**.
 
-- **Local backend:** Code60 Gateway runs each job directly on the host machine, for as long as Code60 itself is running. Code60 installs no background service, and the machine must stay awake.
-- **Separate Git worktree:** Each run creates a separate Git worktree from the job's local repository and base branch. Single-prompt jobs run one headless turn under an explicit deny-by-default allowlist, while workflow jobs run multi-task **Workflows** with an `autoApprove` option. Both receive Code60's read-only Vector Codebase Search tools without external MCP servers or implicit memory.
-- **Manual review:** Code60 keeps the worktree, transcript, and diff on disk and never automatically applies, merges, commits, or pushes changes.
-
-### What kinds of jobs can Scheduled Jobs run?
-
-**Scheduled Jobs** uses an extensible action model that currently supports **Single prompt** jobs and **Workflow** jobs.
-
-- **Single prompt jobs:** A single-prompt job runs one headless turn inside a separate Git worktree from the local base branch. It uses an explicit deny-by-default tool allowlist and records a transcript and diff in **Execution history**.
-- **Workflow jobs:** A workflow job launches a multi-task **Workflow** from the local base branch with repairs, retries, and an `autoApprove` toggle. With `autoApprove` on, the run answers with a once-only allow option and cancels any request that offers none. With it off, permission requests pause the run for human review, which offers only once-only choices.
-- **Live workflow interaction:** Every workflow run from **Scheduled Jobs** appears inside **Factory → Templates** with a **Scheduled** tag. A user can inspect activity, pause, resume, steer, answer questions, or stop the run there.
+- **Jobs from an earlier release:** Such a job keeps its schedule and still runs in Code60 Gateway. No page lists the job or its history.
+- **Location of a run:** Each run works on the host computer in a separate Git worktree from the job's repository and base branch. There is no cloud runner.
+- **Job limits:** At most 1 single-prompt job and 2 workflow jobs run at a time, with one job per repository checkout. Single-prompt jobs keep their deny-by-default tool allowlist.
+- **Changes:** Code60 never automatically applies, merges, commits, or pushes a job's changes.
+- **Recurring work in this release:** The **Factory** builds the specs in its queue on its schedule. A chat timer can also wake a chat later.
 
 ### Do Scheduled Jobs automatically resume when I restart my computer?
 
-Future occurrences resume when Code60 Gateway is running again, while incomplete prompt runs and occurrences during downtime never replay.
+Future occurrences resume when Code60 Gateway runs again. Incomplete prompt runs and occurrences during downtime never replay.
 
-- **Startup after a restart:** Code60 does not start itself at login. Start it again yourself, or give its Docker container a restart policy. Future occurrences from **Scheduled Jobs** then continue on their normal cadence.
-- **No catch-up or prompt replay:** Code60 never catches up on downtime occurrences and never replays a single-prompt run that stops during a reboot. Active **Workflow** runs still use **Workflows** restart reconciliation under **Factory → Templates** and re-attach their status in **Scheduled Jobs**.
+- **Startup after a restart:** Code60 does not start itself at login. Start it again yourself, or give its Docker container a restart policy. Future occurrences then continue on their normal cadence.
+- **No catch-up or prompt replay:** Code60 never catches up on downtime occurrences and never replays a single-prompt run that stops during a reboot. **Workflows** that were running continue by themselves after Code60 restarts.
 - **Uncertain leftover processes:** If a reboot leaves uncertain process ownership behind, Code60 pauses new launches. A user must confirm the old process no longer runs and clear the block in **System → Services**.
 
 ### Do Scheduled Jobs re-try automatically?
@@ -98,7 +100,7 @@ The **Retry failed work** switch on the **Debugger** page lets **Relay** run a f
 
 The same switch lets **Relay** put a spec from **Needs attention** back in the **Factory** queue, once for each stop. It uses the revision you approved. It is refused when the spec changed after your approval or used up its builds.
 
-Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout. Code60 records every outcome in **Execution history** so a user can review results and click **Run** manually when ready.
+Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout.
 
 A job that fails also opens a **Debugger** case.
 

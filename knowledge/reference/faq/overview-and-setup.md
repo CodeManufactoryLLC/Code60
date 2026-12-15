@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-05
+updated: 2026-12-15
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.19` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-15`
 > Open **Settings → About** to check the local Code60 version.
 
 ## Overview
@@ -30,7 +30,7 @@ tags:
 
 No. Code60 is a local orchestration application for coding agents. External Agent Providers supply the underlying models and coding agents.
 
-Code60 connects to those providers through Agent Client Protocol (ACP) and coordinates them using its Two-Layer Architecture. Code60 provides the browser interface, Code60 Gateway, separate Git worktrees, plans, reviews, **Scheduled Jobs**, **Workflows**, and Model Context Protocol (MCP) management.
+Code60 connects to those providers through Agent Client Protocol (ACP) and coordinates them using its Two-Layer Architecture. Code60 provides the browser interface, Code60 Gateway, separate Git worktrees, plans, reviews, specs, the **Factory**, **Workflows**, and Model Context Protocol (MCP) management.
 
 ## Requirements and Setup
 
