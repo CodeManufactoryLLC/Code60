@@ -99,6 +99,22 @@ export const workflowVerdictSchema = z.object({
     .array(z.object({ command: text, passed: z.boolean(), evidence: text }))
     .max(30)
     .optional(),
+  /**
+   * The check commands the engine ran itself after the verifier accepted, in order, each with its
+   * exit code (null when it was stopped or did not start) and how long it took. Absent in older
+   * records and for a task without check commands.
+   */
+  ran: z
+    .array(
+      z.object({
+        command: text,
+        exitCode: z.number().int().nullable(),
+        durationMs: z.number().int().nonnegative(),
+        timedOut: z.boolean().optional(),
+      }),
+    )
+    .max(30)
+    .optional(),
 });
 export const workflowSnapshotSchema = z.object({
   runId: id,

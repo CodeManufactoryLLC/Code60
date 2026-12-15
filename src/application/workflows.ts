@@ -168,12 +168,20 @@ export interface ScheduledWorkflowStartInput {
   /** The template the scheduled job's tasks were filled in from, as saved with the job. */
   template?: WorkflowDraft["template"];
   origin: WorkflowOrigin;
+  /**
+   * Check commands a person saved (the Factory's check command), which the engine runs itself
+   * after a verifier accepts. Only backend callers set this, never from a plan or an agent; the
+   * engine keeps it in its run record.
+   */
+  trustedChecks?: readonly string[];
 }
 
 /** Human-approved ordered workflows running natively in-process through Code60's ACP agents. */
 export class DesktopWorkflows {
   readonly root: string;
   private engine: WorkflowEngine | undefined;
+  /** Trusted check commands of starts not yet confirmed by the engine, by workflow ID. */
+  private readonly trustedChecks = new Map<string, readonly string[]>();
   private unwatchEngine: (() => void) | undefined;
   private readonly workflowObservers = new Map<string, Set<(snapshot: WorkflowSnapshot) => void>>();
   private readonly globalObservers = new Set<
@@ -268,6 +276,7 @@ export class DesktopWorkflows {
           ...(this.deps.globalRules ? { globalRules: this.deps.globalRules } : {}),
           allowPermission: isBuiltinCodebaseSearchPermission,
           git: this.deps.git,
+          ...(this.deps.workflowChecks ? { runCheck: this.deps.workflowChecks } : {}),
           // A failed import or save is reported; the old store is never dropped silently.
           warn: (message) => process.emitWarning(message, { code: "CODE60_WORKFLOWS" }),
         },
@@ -506,9 +515,15 @@ export class DesktopWorkflows {
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
       }
-      const submitted = await this.submit(record);
-      if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
-      return submitted;
+      if (input.trustedChecks?.length) this.trustedChecks.set(record.id, [...input.trustedChecks]);
+      try {
+        const submitted = await this.submit(record);
+        if (submitted.snapshot) this.notifyWorkflowObservers(submitted.id, submitted.snapshot);
+        return submitted;
+      } finally {
+        // Once the engine holds the run, its record keeps the list.
+        this.trustedChecks.delete(record.id);
+      }
     });
   }
 
@@ -1022,7 +1037,10 @@ export class DesktopWorkflows {
           ...(roles.agents ? { agents: roles.agents } : {}),
           ...(roles.maxParallel === undefined ? {} : { maxParallel: roles.maxParallel }),
         },
-        record.origin ? { origin: record.origin } : {},
+        {
+          ...(record.origin ? { origin: record.origin } : {}),
+          trustedChecks: this.trustedChecks.get(record.id) ?? [],
+        },
       );
       this.snapshot(record, result);
       await this.save();
