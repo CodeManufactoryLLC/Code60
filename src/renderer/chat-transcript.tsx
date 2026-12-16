@@ -263,7 +263,13 @@ export function ChatTranscript({
       case "saved":
         return <SavedMessage message={item.message} openLink={openLink} />;
       case "approvals":
-        return onAnswer ? <PendingApprovals requests={item.requests} onAnswer={onAnswer} /> : null;
+        return onAnswer ? (
+          <PendingApprovals
+            requests={item.requests}
+            sessionApprovals={item.sessionApprovals}
+            onAnswer={onAnswer}
+          />
+        ) : null;
       case "notice":
         return (
           noticeContent?.(item.notice) ?? (

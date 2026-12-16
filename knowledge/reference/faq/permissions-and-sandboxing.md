@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.
-updated: 2026-12-05
+updated: 2026-12-15
 code_refs:
   - src/core/config.ts
   - src/core/orchestrator.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Permissions and Sandboxing
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-05`
+> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security and Permissions
@@ -36,6 +36,12 @@ tags:
 - **Live changes:** The toggle remains available during a turn and applies to new ACP requests in live and future sessions. Any request already waiting for review still needs a human answer after switching auto-approval back on.
 - **Harness mode:** **Code60 auto-approval** operates separately from **Harness mode**. Choosing an Ask mode on a provider harness leaves **Code60 auto-approval** on. Any sandboxing depends on that provider harness.
 - **Other run types and limits:** Manual runs, **Scheduled Jobs**, and **Workflows** keep separate permission policies. Single-prompt jobs use an explicit deny-by-default tool allowlist, while workflow jobs expose the workflow `autoApprove` toggle, which also answers only with once-only options. ACP permissions do not create an operating-system sandbox and cannot block actions an agent takes without requesting approval.
+
+### What does Allow for this session do?
+
+When auto-approval is off, a waiting request also offers **Allow for this session** beside **Allow once** and **Deny**. Code60 keeps that rule in memory for the rest of the agent session. Each later request with the same tool kind, title and exact input gets a once-only allow, recorded on the run.
+
+The rule ends when the agent session or run ends, when the backend restarts, or when you choose **Stop allowing** under the pending approvals. It is not offered for GitHub changes, Code Mode scripts, Scheduled Jobs or Workflows.
 
 ### Does Code60 provide a sandbox for my agents?
 

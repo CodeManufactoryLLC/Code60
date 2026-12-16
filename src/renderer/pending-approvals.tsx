@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Action } from "../bridge/index.js";
-import type { PendingPermission } from "../core/index.js";
+import type { PendingPermission, SessionApproval } from "../core/index.js";
 
 import { Button } from "./carbon/button.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -20,11 +20,40 @@ export function approvalText(request: Pick<PendingPermission, "kind" | "title" |
       };
 }
 
+/** A person's answer to one pending ask. */
+export type ApprovalAnswer = "allow" | "allow-session" | "deny";
+
+/**
+ * The answers offered for one ask, in the order shown: Deny, then "Allow for this session" only
+ * where Code60 may hold such a rule (`SEC-2.2.7`), then the primary Allow once. No answer ever
+ * names a provider's always option (`SEC-2.2.1`).
+ */
+export function approvalActions(
+  request: Pick<PendingPermission, "allowForSession">,
+): readonly { answer: ApprovalAnswer; label: string; emphasis: "low" | "medium" | "high" }[] {
+  return [
+    { answer: "deny", label: "Deny", emphasis: "low" },
+    ...(request.allowForSession
+      ? [
+          {
+            answer: "allow-session" as const,
+            label: "Allow for this session",
+            emphasis: "medium" as const,
+          },
+        ]
+      : []),
+    { answer: "allow", label: "Allow once", emphasis: "high" },
+  ];
+}
+
 export function PendingApprovals({
   requests,
+  sessionApprovals = [],
   onAnswer,
 }: {
   requests: readonly PendingPermission[];
+  /** Requests allowed for this session, each with a way to stop allowing it. */
+  sessionApprovals?: readonly SessionApproval[] | undefined;
   onAnswer(id: string, answer: Extract<Action, { type: "permission" }>["answer"]): Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -40,7 +69,7 @@ export function PendingApprovals({
       setBusy(false);
     }
   };
-  if (!requests.length) return null;
+  if (!requests.length && !sessionApprovals.length) return null;
   return (
     <section className="approvals" aria-label="Pending approvals">
       {requests.map((request) => (
@@ -49,17 +78,31 @@ export function PendingApprovals({
             <strong>{approvalText(request).heading}</strong>
             <pre>{approvalText(request).body}</pre>
           </div>
-          <Button type="button" disabled={busy} onClick={() => void answer(request.id, "deny")}>
-            Deny
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            className="primary"
-            disabled={busy}
-            onClick={() => void answer(request.id, "allow")}
-          >
-            Allow once
+          {approvalActions(request).map((action) => (
+            <Button
+              key={action.answer}
+              type="button"
+              {...(action.emphasis === "high"
+                ? { variant: "primary" as const, className: "primary" }
+                : action.emphasis === "medium"
+                  ? { variant: "secondary" as const }
+                  : {})}
+              disabled={busy}
+              onClick={() => void answer(request.id, action.answer)}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </Card>
+      ))}
+      {sessionApprovals.map((rule) => (
+        <Card className="approval" key={rule.id}>
+          <div>
+            <strong>{`Allowed for this session / ${rule.kind}`}</strong>
+            <pre>{rule.title}</pre>
+          </div>
+          <Button type="button" disabled={busy} onClick={() => void answer(rule.id, "revoke")}>
+            Stop allowing
           </Button>
         </Card>
       ))}

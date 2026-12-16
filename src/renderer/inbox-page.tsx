@@ -18,7 +18,7 @@ import {
   reconcileSelection,
 } from "./inbox-model.js";
 import { PageTitle } from "./page-title.js";
-import { approvalText } from "./pending-approvals.js";
+import { type ApprovalAnswer, approvalActions, approvalText } from "./pending-approvals.js";
 
 const SOURCE_LABELS: { readonly [source: string]: string } = {
   approval: "Approval",
@@ -78,7 +78,7 @@ export function InboxPage({
   }, [order]);
 
   const answer = useCallback(
-    (item: InboxItem, choice: "allow" | "deny") =>
+    (item: InboxItem, choice: ApprovalAnswer) =>
       answerWithStatus(api, item, choice, {
         start: (id) => {
           setAnswering((current) => new Set(current).add(id));
@@ -286,24 +286,23 @@ export function InboxRow({
       </div>
       <div className="inbox-item-actions">
         {approval ? (
-          <>
+          approvalActions(approval.permission).map((action) => (
             <Button
+              key={action.answer}
               size="sm"
-              kind="secondary"
+              kind={
+                action.emphasis === "high"
+                  ? "primary"
+                  : action.emphasis === "medium"
+                    ? "tertiary"
+                    : "secondary"
+              }
               disabled={busy}
-              onClick={() => onEffect({ type: "answer", item, approval, answer: "deny" })}
+              onClick={() => onEffect({ type: "answer", item, approval, answer: action.answer })}
             >
-              Deny
+              {action.label}
             </Button>
-            <Button
-              size="sm"
-              kind="primary"
-              disabled={busy}
-              onClick={() => onEffect({ type: "answer", item, approval, answer: "allow" })}
-            >
-              Allow once
-            </Button>
-          </>
+          ))
         ) : (
           <>
             <Button

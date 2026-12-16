@@ -443,7 +443,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.",
-    "When off, choose Allow once or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.",
+    "When off, choose Allow once, Allow for this session (exact repeats only) or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.",
   ),
   feature(
     "web-server",
@@ -731,7 +731,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11). Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.",
-    "Allow once and Deny answer once; Done dismisses.",
+    "Allow once, per session or Deny; Done dismisses.",
   ),
   feature(
     "activity",

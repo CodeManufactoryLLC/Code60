@@ -697,11 +697,16 @@ export function createFakeAgent(options = {}) {
         } else if (step.unknownUpdate) {
           await update({ sessionUpdate: "plan", entries: [] });
         } else if (step.permission !== undefined) {
-          const { id, title, kind, options: kinds } = step.permission;
+          const { id, title, kind, options: kinds, rawInput } = step.permission;
           const offered = kinds ?? ["allow_once", "allow_always", "reject_once", "reject_always"];
           const response = await client.request(methods.client.session.requestPermission, {
             sessionId,
-            toolCall: { toolCallId: id, title, ...(kind === undefined ? {} : { kind }) },
+            toolCall: {
+              toolCallId: id,
+              title,
+              ...(kind === undefined ? {} : { kind }),
+              ...(rawInput === undefined ? {} : { rawInput }),
+            },
             options: offered.map((k) => ({ optionId: `opt-${k}`, name: k, kind: k })),
           });
           const outcome =

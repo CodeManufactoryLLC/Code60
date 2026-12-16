@@ -1118,7 +1118,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/orchestration.md",
       "lines": 122,
-      "bytes": 10137,
+      "bytes": 10182,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1350,10 +1350,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.",
-      "updated": "2026-12-05",
+      "updated": "2026-12-15",
       "path": "knowledge/reference/faq/permissions-and-sandboxing.md",
-      "lines": 63,
-      "bytes": 5028,
+      "lines": 69,
+      "bytes": 5600,
       "code_refs": [
         "src/core/config.ts",
         "src/core/orchestrator.ts",

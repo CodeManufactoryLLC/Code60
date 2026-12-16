@@ -20,6 +20,7 @@ export {
   bindPermissions,
   createPermissionGate,
   denyAll,
+  type PermissionChoice,
   type PermissionGate,
   type PermissionPolicyLink,
 } from "./permissions.js";

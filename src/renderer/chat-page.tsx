@@ -301,6 +301,7 @@ export function ChatPage({
       live,
       pendingPrompt: echo.pending,
       approvals: run?.pending ?? [],
+      sessionApprovals: run?.sessionApprovals,
       notices,
     }),
   ];
