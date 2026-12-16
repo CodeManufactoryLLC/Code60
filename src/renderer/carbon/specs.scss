@@ -88,9 +88,12 @@
     inline-size: 100%;
     max-inline-size: 1000px;
     margin-inline: auto;
-    // The flowchart takes the page's height; its rows share what the cards leave over.
+    // The flowchart takes the page's height; its rows share what the cards leave over. Each row
+    // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
+    // row grow when one stack opened, which moved the open stack out from under the pointer.
     flex: 1;
-    grid-auto-rows: minmax(min-content, 1fr);
+    grid-auto-rows: auto;
+    align-content: stretch;
   }
 
   .factory-line-place {
@@ -149,10 +152,19 @@
         block-size: 1.25rem;
       }
 
-      // Draft's +, Queued's timer and Building's Pull now sit at the card's upper right.
-      .factory-line-add,
-      .factory-line-timer {
-        margin-inline-start: auto;
+      // Draft's +, Queued's timer, Building's Pull now and a stack's open and close button sit
+      // at the card's upper right: the name takes the room before them.
+      h2 {
+        margin-inline-end: auto;
+        // The count stays on the line of the name.
+        white-space: nowrap;
+      }
+
+      // How many specs the stage holds, quieter than its name.
+      .factory-line-count {
+        color: var(--cds-text-secondary);
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
       }
 
       .factory-line-timer {
@@ -162,7 +174,8 @@
         white-space: nowrap;
       }
 
-      .factory-line-add {
+      .factory-line-add,
+      .factory-line-toggle {
 
         .carbon-icon {
           inline-size: 1rem;
@@ -205,7 +218,8 @@
     flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-04;
-    border: 1px solid var(--cds-border-subtle-02);
+    // The same strong edge whether a card lies open, tops a stack or sits beneath one.
+    border: 1px solid var(--cds-border-strong-01);
     border-radius: 0.5rem;
     background: var(--cds-layer-02);
     // Never wider than its stage: a long title is cut short instead.
@@ -234,9 +248,10 @@
   }
 
   // More than three specs sit as a stack: the most recent on top, the next two peeking out below
-  // it as narrower slivers, the rest tucked away. The stack opens in place while the pointer is
-  // over it or focus is inside it, so Tab walks every spec. Hidden cards stay readable to screen
-  // readers: only their content's opacity changes, never their visibility.
+  // it as narrower slivers, the rest tucked away. The stack opens in place from the button at
+  // its card's upper right (`data-open`), and while the keyboard's focus is inside it, so Tab
+  // walks every spec. The pointer never opens it. Hidden cards stay readable to screen readers:
+  // only their content's opacity changes, never their visibility.
   .factory-line-stacked {
     gap: 0;
 
@@ -245,14 +260,14 @@
       overflow: hidden;
       max-block-size: 20rem;
       transition:
-        max-block-size 175ms ease,
-        margin 175ms ease,
-        padding 175ms ease,
-        border-width 175ms ease,
-        border-color 175ms ease;
+        max-block-size 280ms ease,
+        margin 280ms ease,
+        padding 280ms ease,
+        border-width 280ms ease,
+        border-color 280ms ease;
 
       > * {
-        transition: opacity 175ms ease;
+        transition: opacity 280ms ease;
       }
     }
 
@@ -265,8 +280,6 @@
       margin-block-start: -1px;
       max-block-size: 0.5rem;
       padding-block: 0;
-      // A stronger edge than an open card's, so the slivers read as cards beneath.
-      border-color: var(--cds-border-strong-01);
       border-start-start-radius: 0;
       border-start-end-radius: 0;
 
@@ -290,14 +303,13 @@
       border-block-width: 0;
     }
 
-    &:hover,
-    &:focus-within {
+    &:has(:focus-visible),
+    &[data-open] {
       > .factory-line-spec:not(:first-child) {
         margin: space.$spacing-03 0 0;
         max-block-size: 20rem;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-color: var(--cds-border-subtle-02);
         border-radius: 0.5rem;
 
         > * {
@@ -313,7 +325,6 @@
         max-block-size: none;
         padding-block: space.$spacing-03;
         border-block-width: 1px;
-        border-color: var(--cds-border-subtle-02);
         border-radius: 0.5rem;
 
         > * {
@@ -405,6 +416,80 @@
     &:focus-visible {
       outline: 2px solid var(--cds-focus);
       outline-offset: 2px;
+    }
+  }
+
+  // A stage's name on its card opens the list of its specs: it reads as the heading it is.
+  .factory-line-list {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  // Every spec of one stage in a dialog. The dialog keeps one height however many specs match:
+  // the search stays put and the list under it scrolls.
+  .code60-modal .cds--modal-container.factory-stage-modal {
+    block-size: min(36rem, 84vh);
+    max-block-size: none;
+    // Carbon lays the dialog out as grids: one row holds everything, and in it the body takes
+    // what the header leaves and no more, so the list scrolls inside it.
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+
+    .cds--dialog-container {
+      grid-template-rows: auto minmax(0, 1fr);
+      min-block-size: 0;
+      max-block-size: none;
+    }
+
+    .cds--modal-content {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      margin-block-end: 0;
+      padding-block-end: space.$spacing-05;
+      overflow: hidden;
+    }
+
+    .factory-stage-search {
+      flex: none;
+      margin-block-end: space.$spacing-05;
+    }
+
+    .factory-stage-specs {
+      display: block;
+      flex: 1 1 auto;
+      min-block-size: 0;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      list-style: none;
+
+      li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: space.$spacing-02;
+        padding: space.$spacing-04 space.$spacing-03;
+        border-block-end: 1px solid var(--cds-border-subtle-01);
+      }
+    }
+
+    .factory-stage-project {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
     }
   }
 

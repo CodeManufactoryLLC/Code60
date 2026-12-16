@@ -252,6 +252,10 @@ const carbonIcons = {
     size: 16,
     paths: [{ d: "M8 11 3 6 3.7 5.3 8 9.6 12.3 5.3 13 6z" }],
   },
+  "chevron--up": {
+    size: 16,
+    paths: [{ d: "M8 5 13 10 12.3 10.7 8 6.4 3.7 10.7 3 10z" }],
+  },
   "chevron--left": {
     size: 32,
     paths: [{ d: "M10 16 20 6 21.4 7.4 12.8 16 21.4 24.6 20 26z" }],
