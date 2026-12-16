@@ -71,6 +71,7 @@ type Build = Pick<
   | "startedAt"
   | "building"
   | "note"
+  | "detail"
   | "commit"
   | "opening"
   | "pull"
@@ -122,6 +123,7 @@ const buildOf = ({
   startedAt,
   building,
   note,
+  detail,
   commit,
   opening,
   pull,
@@ -175,6 +177,7 @@ const buildOf = ({
   ...(startedAt ? { startedAt } : {}),
   ...(building ? { building } : {}),
   ...(note ? { note } : {}),
+  ...(note && detail ? { detail } : {}),
 });
 
 export function factoryStore(store: PluginStore): FactoryStore {

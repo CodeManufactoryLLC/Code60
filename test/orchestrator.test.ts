@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { AcpError } from "../src/agents/acp-client.js";
 import { AgentStartError } from "../src/agents/index.js";
 import { discardRun, executeDiff, listRuns, prepareDiff, stopRun } from "../src/core/commands.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
@@ -9,6 +10,7 @@ import {
   type OrchestratorOptions,
 } from "../src/core/orchestrator.js";
 import type { ModeChange, RunRecord, SessionState } from "../src/core/types.js";
+import { userErrorText } from "../src/platform/index.js";
 import {
   FakeAgents,
   FakeClock,
@@ -18,6 +20,7 @@ import {
   MemoryStore,
   type TurnScript,
 } from "./fakes.js";
+import { syntheticSecret } from "./support/synthetic-secrets.js";
 
 const MIN = 60_000;
 
@@ -26,6 +29,7 @@ async function setup(
     script?: TurnScript;
     count?: number;
     memory?: OrchestratorDeps["memory"];
+    log?: OrchestratorDeps["log"];
   } = {},
 ) {
   const clock = new FakeClock();
@@ -45,6 +49,7 @@ async function setup(
       ownerPid: 42,
       newRunId: () => `r${++n}`,
       ...(options.memory ? { memory: options.memory } : {}),
+      ...(options.log ? { log: options.log } : {}),
     },
     {
       mode: "headless",
@@ -267,6 +272,40 @@ describe("a headless run", () => {
     expect(b.orch.runs().map((r) => r.status)).toEqual(["failed", "failed"]);
     expect(b.orch.runs()[0]?.reason).toMatch(/Claude is not signed in/);
     expect((await b.orch.results())[0]?.changedFiles).toBe(0);
+  });
+
+  it("shows the provider's words only in a note, never in the reason or the log (SEC-3.1.5)", async () => {
+    const token = syntheticSecret("sk", "proj", "Ab9xAb9xAb9xAb9xAb9xAb9x");
+    const words = `Overloaded: retry later. api_key=${token}`;
+    const fixed = "ACP request failed; check the agent's connection and configuration";
+    const logged: unknown[] = [];
+    const { orch, store } = await setup({
+      script: () => new AcpError(fixed, false, userErrorText(words)),
+      log: (entry) => logged.push(entry),
+    });
+    orch.start();
+    await orch.done;
+    const run = orch.runs()[0];
+    expect(run?.status).toBe("failed");
+    // What orchestrators and agents read: the fixed message.
+    expect(run?.reason).toBe(fixed);
+    expect((await orch.results())[0]?.reason).toBe(fixed);
+    const note = store.events.find((event) => event.type === "note");
+    expect(note).toMatchObject({ text: "The agent reported an error." });
+    expect(note?.type === "note" && note.detail).toContain("Overloaded: retry later.");
+    expect(JSON.stringify(store.events)).not.toContain(token);
+    // The diagnostic log records the outcome only (SEC-3.2.4, SEC-3.2.5).
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logged)).not.toContain("Overloaded");
+
+    const b = await setup();
+    b.agents.startError = new AgentStartError(fixed, "", false, false, userErrorText(words));
+    b.orch.start();
+    await b.orch.done;
+    expect(b.orch.runs()[0]?.reason).toBe(fixed);
+    expect(b.store.events.find((event) => event.type === "note")).toMatchObject({
+      detail: expect.stringContaining("Overloaded: retry later."),
+    });
   });
 
   it("fails when the agent exits during a turn", async () => {

@@ -28,8 +28,9 @@ const MESSAGES: Record<GithubProblem, string> = {
 };
 
 /**
- * A failed GitHub read. Carries a fixed reason only, never response text or the token. A rate
- * limit carries `retryAt`, the time in milliseconds when GitHub accepts this token again.
+ * A failed GitHub read. Its message is a fixed reason, never response text or the token, and is
+ * all an agent tool or a log ever gets (SEC-4.5.7). A rate limit carries `retryAt`, the time in
+ * milliseconds when GitHub accepts this token again.
  */
 export class GithubError extends Error {
   constructor(
@@ -37,6 +38,11 @@ export class GithubError extends Error {
     readonly retryAt: number | null = null,
     /** A write may have reached GitHub although no answer came back. */
     readonly uncertain = false,
+    /**
+     * GitHub's own words for the failure, redacted and bounded, for the person on the GitHub page
+     * only (SEC-4.5.8); never put in a tool result, a prompt or a log.
+     */
+    readonly detail?: string,
   ) {
     super(MESSAGES[problem]);
   }

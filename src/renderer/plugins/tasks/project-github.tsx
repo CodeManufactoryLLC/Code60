@@ -166,10 +166,12 @@ export function githubTabView(
   if (line) return { kind: "line", text: line };
   if (overview.state === "ready" && overview.repository)
     return { kind: "ready", overview, repository: overview.repository };
+  const said = overview.detail ? `GitHub said: ${overview.detail}` : "";
+  const problem = overview.problem ? githubProblemText[overview.problem] : "";
   return {
     kind: "failed",
     title,
-    message: overview.problem ? githubProblemText[overview.problem] : undefined,
+    message: [problem, said].filter(Boolean).join(" ") || undefined,
   };
 }
 

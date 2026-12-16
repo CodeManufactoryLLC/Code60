@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
+import { userErrorMessage } from "../platform/index.js";
 
 // Every decision about application updates (SEC-4.4). Electron's updater is reached only through
 // the ports below, which `main.ts` supplies; nothing here downloads or runs anything by itself.
@@ -275,18 +276,34 @@ export interface UpdatePorts {
 }
 
 /**
+/**
  * Who started a request. `ask` is the menu entry, which confirms the download and the install;
  * `given` is the command-line switch, the user's consent to the whole update; `background` is
  * the opt-in automatic check, which reads release metadata and never downloads (SEC-4.4.4).
  */
 export type UpdateConsent = "ask" | "given" | "background";
 
-/** Fixed, user-facing reasons. Feed and network text never reaches the user or a log. */
+/**
+ * Fixed, user-facing reasons: the state, the tray and the command line say only these. Feed and
+ * network text never reaches a log or the backend (SEC-4.4.8).
+ */
 const REASONS = {
   check: "Code60 could not reach the update source.",
   verify: "The update could not be verified, so it was not installed.",
   download: "The update could not be downloaded or verified, so it was not installed.",
 } as const;
+
+/** The publisher check's own refusal, which has no words of the update source's to show. */
+const WRONG_PUBLISHER = new Error("publisher");
+
+/**
+ * What the dialog says: the fixed reason, then what the update source or the network said, after
+ * credential redaction and within a bound (SEC-4.4.8). Only the person at this computer sees it.
+ */
+function told(reason: string, error: unknown): string {
+  const said = error === WRONG_PUBLISHER ? undefined : userErrorMessage(error);
+  return said === undefined ? reason : `${reason}\n\nDetails: ${said}`;
+}
 
 /**
  * Takes one update from request to install. Nothing is downloaded or installed until the user
@@ -356,8 +373,8 @@ export class Updater {
       let offer: UpdateOffer | null;
       try {
         offer = await ports.check();
-      } catch {
-        if (ask) await ports.tell("No update was installed", REASONS.check);
+      } catch (error) {
+        if (ask) await ports.tell("No update was installed", told(REASONS.check, error));
         return this.#set({ kind: "failed", reason: REASONS.check });
       }
       if (!offer || !newerVersion(currentVersion, offer.version)) {
@@ -365,12 +382,16 @@ export class Updater {
         return this.#set({ kind: "current" });
       }
       if (policy?.metadataKey) {
+        let failure: unknown;
         const signed = await ports
           .manifest()
           .then(({ body, signature }) => verifyManifest(body, signature, policy.metadataKey ?? ""))
-          .catch(() => null);
+          .catch((error: unknown) => {
+            failure = error;
+            return null;
+          });
         if (!signed || !offerMatches(signed, offer)) {
-          if (ask) await ports.tell("No update was installed", REASONS.verify);
+          if (ask) await ports.tell("No update was installed", told(REASONS.verify, failure));
           return this.#set({ kind: "failed", reason: REASONS.verify });
         }
       }
@@ -392,11 +413,11 @@ export class Updater {
           const signers = await Promise.all(files.map((file) => ports.publisher(file)));
           if (files.length === 0 || signers.some((signer) => signer !== publisher)) {
             await ports.discard(files).catch(() => {});
-            throw new Error("publisher");
+            throw WRONG_PUBLISHER;
           }
         }
-      } catch {
-        if (ask) await ports.tell("No update was installed", REASONS.download);
+      } catch (error) {
+        if (ask) await ports.tell("No update was installed", told(REASONS.download, error));
         return this.#set({ kind: "failed", reason: REASONS.download });
       }
       this.#set({ kind: "ready", version });

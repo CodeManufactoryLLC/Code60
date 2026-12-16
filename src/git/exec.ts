@@ -30,6 +30,16 @@ export function ownGitArgs(args: readonly string[], host: HostPlatform = hostPla
   return host.os === "win32" ? ["-c", "core.longpaths=true", ...args] : [...args];
 }
 
+/** The Git command an argument list runs, past any leading `-c name=value` options. */
+function subcommand(args: readonly string[]): string {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "-c" || arg === "-C") i++;
+    else if (!arg.startsWith("-")) return arg;
+  }
+  return "";
+}
+
 export interface GitExecOptions {
   timeoutMs?: number;
   signal?: AbortSignal | undefined;
@@ -112,7 +122,7 @@ function execGit(
         const code = typeof error.code === "number" ? error.code : null;
         const detail = stderr.trim() || error.message;
         const what = error.killed ? "timed out" : "failed";
-        reject(new GitError(`git ${args[0] ?? ""} ${what}: ${detail}`, args, stderr, code));
+        reject(new GitError(`git ${subcommand(args)} ${what}: ${detail}`, args, stderr, code));
       },
     );
     signal?.addEventListener("abort", abort, { once: true });
