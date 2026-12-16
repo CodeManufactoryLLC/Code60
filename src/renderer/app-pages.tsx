@@ -615,6 +615,14 @@ export function AppPages(props: AppPagesProps) {
         tasks={projectTasksApi(api)}
         specs={taskSpecs(api, openSpec)}
         runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
+        workflow={(workflowId, shown) => (
+          <WorkflowView
+            api={api}
+            workflowId={workflowId}
+            active={shown && !splash && tabs.active === "factory"}
+            paused={snapshot.polling.paused}
+          />
+        )}
         snapshot={snapshot}
         onOpenProject={() => void openProjectFolder()}
         connect={database ? undefined : noDatabase}
