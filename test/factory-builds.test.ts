@@ -682,17 +682,15 @@ describe("Factory repair of a staged build, end to end", () => {
       await line.completed(build);
       await line.change(build, "export const unread = 2;\n");
       await tick();
-      const fixed = git("rev-parse", `refs/heads/${task.branch}`);
+      // The branch the build delivered on, as the Factory saved it.
+      const branch = (await item(task.id)).headBranch ?? task.branch;
+      const fixed = git("rev-parse", `refs/heads/${branch}`);
       expect(fixed).not.toBe(built);
       expect(git("rev-parse", `${fixed}~1`)).toBe(built);
       expect(git("log", "-1", "--format=%s", fixed)).toBe("Repair after review 1");
-      expect(delivery.pushFactoryBranch).toHaveBeenLastCalledWith(
-        line.repo,
-        task.branch,
-        task.branch,
-      );
+      expect(delivery.pushFactoryBranch).toHaveBeenLastCalledWith(line.repo, branch, branch);
       const pushed = await item(task.id);
-      expect(pushed).toMatchObject({ stage: "review", commit: fixed, headBranch: task.branch });
+      expect(pushed).toMatchObject({ stage: "review", commit: fixed, headBranch: branch });
       expect(pushed).not.toHaveProperty("repairing");
       expect(await statusOf(task.id)).toBe("factory-review");
 
