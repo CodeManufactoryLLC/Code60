@@ -988,7 +988,13 @@ export async function startGateway(options: GatewayOptions = {}) {
     }),
     debuggerService.subscribe((snapshot) => emit("debugger-changed", snapshot)),
   ];
-  const detach = async (session: string) => {
+  /**
+   * Ends a page's authority. An explicit takeover names the `heir` session, which receives the
+   * page's pending confirmations instead of having them cancelled (SEC-1.2.3); its choosers,
+   * setup attempts and connector operations still end with the page.
+   */
+  const detach = async (session: string, heir?: string) => {
+    if (heir) interactions.handOff(session, heir);
     const owner = owners.get(session);
     if (owner) {
       interactions.detach(owner);
@@ -1030,6 +1036,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   const revokeLan = async () => {
     for (const session of sessions.tokens("lan:")) {
       await detach(session);
+      interactions.revokeHandOffs(session);
       send(session, "session-reset");
       closeStream(session, "end");
     }
@@ -1188,6 +1195,7 @@ export async function startGateway(options: GatewayOptions = {}) {
                     ...(attachedController ? [attachedController] : []),
                   ]);
                   for (const session of activeSessions) await detach(session);
+                  interactions.revokeHandOffs();
                   sessions.reset();
                   receipts.clear();
                   requirePairing = next;
@@ -1362,7 +1370,7 @@ export async function startGateway(options: GatewayOptions = {}) {
             const endTransfer = lifecycle.beginChange("control-transfer");
             try {
               const previous = sessions.controlling ?? attachedController;
-              if (previous && previous !== session) await detach(previous);
+              if (previous && previous !== session) await detach(previous, session);
               const next = sessions.takeControl(session, scope);
               attachedController = session;
               if (previous && previous !== session) {

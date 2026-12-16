@@ -1,6 +1,6 @@
 # Gateway
 
-Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Remote Access Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach and never replay uncertain effects. Preserve cleanup ownership on failure.
+Own one application host and scheduler. Depend on application, automation, bridge, contracts, core, platform and agents through indexes. Keep authenticated loopback HTTP and the explicit private-LAN Remote Access Beta ingress described in ARCHITECTURE.md; never expose generic commands or paths. Private management authentication is separate from browser sessions. Revoke page interactions on detach, except that an explicit takeover hands pending confirmations to the new controlling session (`SEC-1.2.3`), and never replay uncertain effects. Preserve cleanup ownership on failure.
 
 MCP connector phase 1 defines contracts and protocol fixtures only. The target
 composition injects agents-owned transports into application through a narrow

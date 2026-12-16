@@ -38,6 +38,26 @@
   display: block;
   margin: 1rem 0;
 }
+/* A window another window took control from keeps its page, read-only, under this notice. */
+.read-only-window-boundary {
+  display: contents;
+}
+/* Above the Carbon header (8000), below modals (9000), so Take control is always in reach. */
+.read-only-window-notice {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 8500;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding-inline-end: 16px;
+  background: var(--bg, #fff);
+}
+.read-only-window-notice .cds--inline-notification {
+  flex: 1;
+  max-width: none;
+  margin: 0;
+}
 .app > .backend-controls {
   position: fixed;
   right: 8px;

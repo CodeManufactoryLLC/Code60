@@ -14,6 +14,7 @@ import { randomId } from "./browser-platform.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { genericErrorMessage } from "./error-message.js";
 import { PAGE_VERSION } from "./page-version.js";
+import { readOnlyMessage } from "./read-only-window.js";
 
 declare global {
   interface Window {
@@ -176,8 +177,11 @@ export function createBrowserClient(
   });
   const events = new BrowserEvents();
   const abort = new AbortController();
+  let frozen = false;
   const call = <K extends OperationName>(operation: K, ...input: OperationArgs<K>) =>
-    rendererTelemetry.operation(operation, operationRequest(session, operation, ...input));
+    frozen
+      ? Promise.reject(new Error(readOnlyMessage))
+      : rendererTelemetry.operation(operation, operationRequest(session, operation, ...input));
   rendererTelemetry.setTransport((records) =>
     operationRequest(session, "dev-telemetry-ingest", { records }),
   );
@@ -455,6 +459,15 @@ export function createBrowserClient(
     api,
     ready: connected,
     stop() {
+      abort.abort();
+      clearTimeout(retryTimer);
+    },
+    /**
+     * Keeps this client's page on screen after another window took control: its event stream
+     * stops, and every later call fails here without reaching the backend.
+     */
+    freeze() {
+      frozen = true;
       abort.abort();
       clearTimeout(retryTimer);
     },
