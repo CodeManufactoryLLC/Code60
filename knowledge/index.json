@@ -1323,8 +1323,8 @@
       "summary": "Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
-      "lines": 95,
-      "bytes": 8100,
+      "lines": 103,
+      "bytes": 8885,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
@@ -1432,7 +1432,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/orchestration-and-workers.md",
       "lines": 108,
-      "bytes": 9630,
+      "bytes": 9640,
       "code_refs": [
         "src/core/orchestrator.ts",
         "src/core/index.ts",
@@ -1491,8 +1491,8 @@
       "summary": "Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
-      "lines": 116,
-      "bytes": 8928,
+      "lines": 124,
+      "bytes": 9550,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/core/workflow-machine.ts",
