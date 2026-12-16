@@ -50,6 +50,7 @@ import {
   factoryLine,
   type LineGroup,
   type LineRow,
+  lineTitle,
 } from "../src/renderer/plugins/factory/factory-line.js";
 import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
 import {
@@ -579,6 +580,15 @@ describe("Factory line", () => {
     ]);
   });
 
+  it("cuts a card's title at 25 characters", () => {
+    expect(lineTitle("Login")).toBe("Login");
+    expect(lineTitle("a".repeat(25))).toBe("a".repeat(25));
+    expect(lineTitle("a".repeat(26))).toBe(`${"a".repeat(25)}…`);
+    // No space before the ellipsis, and an emoji counts as one character, never split.
+    expect(lineTitle(`${"a".repeat(24)} tail`)).toBe(`${"a".repeat(24)}…`);
+    expect(lineTitle(`${"🙂".repeat(26)}`)).toBe(`${"🙂".repeat(25)}…`);
+  });
+
   it("opens on the line, which the page reads", async () => {
     const page = setup({ allTasks: vi.fn(async () => boards) });
     const tree = await page.load();
@@ -697,14 +707,15 @@ describe("Factory line", () => {
     );
     expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
-    // Each spec's title names its project.
-    expect(button(stage, "Login")).toBeUndefined();
+    // A spec's title stands alone: its project is not put in front of it.
+    expect(button(stage, "other: Login")).toBeUndefined();
     // Each stage card has an icon of its own.
     expect(stage.find((node) => node.props.name === LINE_ICONS["factory-building"])).toBeDefined();
     expect(new Set(Object.values(LINE_ICONS)).size).toBe(Object.keys(LINE_PLACES).length);
-    // A long title is cut short on screen, so hovering shows all of it.
-    expect(button(stage, "other: Login")?.props.title).toBe("other: Login");
-    click(button(stage, "other: Login"));
+    // Hovering a title shows all of it and its project.
+    expect(button(stage, "Login")?.props.title).toBe("Login\nProject: other");
+    expect(button(stage, "Login")?.props["aria-label"]).toBe("Login");
+    click(button(stage, "Login"));
     expect(stage.some((node) => node.props.className === "factory-line-spec")).toBe(true);
     expect(onOpenSpec).toHaveBeenCalledWith(secondId, "Login-spec");
     // Each row's Actions open its menu under the button.
@@ -744,7 +755,7 @@ describe("Factory line", () => {
       ),
     );
     const bar = progress.find((node) => node.type === WorkflowStagesBar);
-    expect(bar?.props).toEqual({ record: run, name: "other: Login" });
+    expect(bar?.props).toEqual({ record: run, name: "Login" });
     expect(plainStage.some((node) => node.type === WorkflowStagesBar)).toBe(false);
     harness().unmount();
     // Draft's + button opens New spec, and is off while New spec is.
@@ -788,6 +799,43 @@ describe("Factory line", () => {
     );
     expect(empty.some((node) => text(node).startsWith("No specs"))).toBe(false);
     harness().unmount();
+    // A title past 25 characters is cut there with an ellipsis; its full text stays its name.
+    const long = "Make the Factory line readable at a glance";
+    const longStage = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { ...building, rows: [{ ...building0, title: long }] },
+          onOpenSpec,
+        }),
+      ),
+    );
+    const longOpen = button(longStage, "Make the Factory line rea…");
+    expect(longOpen?.props["aria-label"]).toBe(long);
+    expect(longOpen?.props.title).toBe(`${long}\nProject: other`);
+    harness().unmount();
+    // Up to three specs lie open; a fourth turns the stage into a stack, most recent on top.
+    const rowsOf = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...building0,
+        specId: `spec-${index}`,
+        title: `Spec ${index}`,
+      }));
+    const listClass = (count: number) => {
+      const tree = elements(
+        harness().render(() =>
+          FactoryLineStage({ group: { ...building, rows: rowsOf(count) }, onOpenSpec }),
+        ),
+      );
+      const list = tree.find((node) => node.type === "ul");
+      const order = tree.filter((node) => node.props.className === "factory-line-open").map(text);
+      harness().unmount();
+      return { className: list?.props.className, order };
+    };
+    expect(listClass(3).className).toBe("factory-line-specs");
+    expect(listClass(4)).toEqual({
+      className: "factory-line-specs factory-line-stacked",
+      order: ["Spec 0", "Spec 1", "Spec 2", "Spec 3"],
+    });
     // An empty stage shows only its heading.
     const none = elements(
       harness().render(() =>

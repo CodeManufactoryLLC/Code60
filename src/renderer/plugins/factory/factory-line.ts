@@ -20,6 +20,23 @@ export interface LineRow {
   run?: WorkflowRecord | undefined;
 }
 
+/** The most characters of a spec's title a card of the line shows before its ellipsis. */
+const LINE_TITLE_LIMIT = 25;
+
+/**
+ * A spec's title as its card shows it: whole when it fits in `LINE_TITLE_LIMIT` characters,
+ * otherwise its first `LINE_TITLE_LIMIT` characters and an ellipsis. Characters are counted as
+ * code points, so an emoji is never split.
+ */
+export function lineTitle(title: string): string {
+  const characters = Array.from(title);
+  if (characters.length <= LINE_TITLE_LIMIT) return title;
+  return `${characters.slice(0, LINE_TITLE_LIMIT).join("").trimEnd()}…`;
+}
+
+/** A stage with more specs than this shows them as a stack that opens on hover or focus. */
+export const LINE_STACK_AFTER = 3;
+
 /** One stage of the line and its specs. */
 export interface LineGroup {
   stage: ProjectTaskStatus;

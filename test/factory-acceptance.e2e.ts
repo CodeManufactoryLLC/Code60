@@ -51,12 +51,17 @@ const menuButton = (page: Page) => page.locator("#navigation-menu-button");
 const factoryPage = (page: Page) => page.getByRole("main", { name: "Factory", exact: true });
 const stage = (page: Page, name: string) =>
   factoryPage(page).getByRole("region", { name, exact: true });
-/** A spec on the line, whose title names its project. */
-const specTitle = (title: string) => `${PROJECT}: ${title}`;
+/** A spec on the line, named by its title alone; its project shows when the title is hovered. */
 const specRow = (region: Locator, title: string) =>
   region
     .getByRole("listitem")
-    .filter({ has: region.page().getByRole("button", { name: specTitle(title), exact: true }) });
+    .filter({ has: region.page().getByRole("button", { name: title, exact: true }) });
+/** The project a spec's title names when hovered. */
+const specProject = (region: Locator, title: string) =>
+  expect(region.getByRole("button", { name: title, exact: true })).toHaveAttribute(
+    "title",
+    `${title}\nProject: ${PROJECT}`,
+  );
 
 /** Opens a start page and checks the navigation is closed, as a person finds it. */
 async function startOn(page: Page, start: (typeof STARTS)[number]) {
@@ -202,8 +207,12 @@ test.describe("Factory acceptance: four questions", () => {
           await sidebarRow(page, clicks, "Factory");
           // Factory has no tabs: it opens straight on its line.
           await expect(factoryPage(page).getByRole("tab")).toHaveCount(0);
-          await expect(specRow(stage(page, "Needs attention"), STOPPED)).toContainText(PROJECT);
-          await expect(specRow(stage(page, "Draft"), DRAFT)).toContainText(PROJECT);
+          await specProject(stage(page, "Needs attention"), STOPPED);
+          // A title past 25 characters is cut short on its card, with an ellipsis.
+          await expect(specRow(stage(page, "Draft"), DRAFT)).toContainText(
+            "Write the onboarding guid…",
+          );
+          await specProject(stage(page, "Draft"), DRAFT);
           expect(clicks.count).toBe(2);
         });
       }
@@ -241,7 +250,7 @@ test.describe("Factory acceptance: four questions", () => {
       const fromLine = new Clicks();
       await fromLine.click(
         stage(page, "Needs attention").getByRole("button", {
-          name: specTitle(STOPPED),
+          name: STOPPED,
           exact: true,
         }),
       );
@@ -256,7 +265,7 @@ test.describe("Factory acceptance: four questions", () => {
           await sidebarRow(page, sidebar, "Factory");
           await sidebar.click(
             stage(page, "Needs attention").getByRole("button", {
-              name: specTitle(STOPPED),
+              name: STOPPED,
               exact: true,
             }),
           );
@@ -295,10 +304,10 @@ test.describe("Factory acceptance: four questions", () => {
           const done = stage(page, "Done");
           // Newest first. The stage lists every done spec; it has no "this week" cut.
           await expect(done.getByRole("listitem").locator(".factory-line-open")).toHaveText([
-            specTitle(LANDED),
-            specTitle(LANDED_LONG_AGO),
+            LANDED,
+            LANDED_LONG_AGO,
           ]);
-          await expect(specRow(done, LANDED)).toContainText(PROJECT);
+          await specProject(done, LANDED);
           expect(clicks.count).toBe(2);
         });
       }
