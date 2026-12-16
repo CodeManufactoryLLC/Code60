@@ -17,6 +17,7 @@ import { reviewFactoryChange } from "../core/index.js";
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
   pushFactoryBranch(directory: string, branch: string, target: string): Promise<string>;
+  fetchFactoryBase(directory: string, base: string): Promise<string>;
   commentFactoryPullRequest(
     directory: string,
     number: number,
@@ -51,6 +52,7 @@ export function factoryBuilds(
     | "readScheduledState"
     | "cancelScheduled"
     | "commitScheduled"
+    | "mergeScheduledBase"
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
     | "removeScheduled"
@@ -66,21 +68,36 @@ export function factoryBuilds(
       await workflows.commitScheduled(workflowId, message);
       return delivery.pushFactoryBranch(repository, branch, target);
     },
-    diff: async (workflowId, from) => {
+    diff: async (workflowId, from, base) => {
       const { text, truncated, head } = await workflows.readScheduledDiffFrom(
         workflowId,
         from,
         FACTORY_REVIEW_DIFF_LIMIT,
+        base,
       );
       return { text, truncated, head };
     },
+    update: async ({ repository, workflowId, base }) => {
+      const commit = await delivery.fetchFactoryBase(repository, base);
+      let merged: Awaited<ReturnType<typeof workflows.mergeScheduledBase>>;
+      try {
+        merged = await workflows.mergeScheduledBase(workflowId, commit);
+      } catch {
+        // Git's own words help nobody; the branch is as it was.
+        throw new Error(`Git could not merge the branch ${base.slice(0, 100)} into the build.`);
+      }
+      return { base: commit, conflicts: merged.conflicts };
+    },
     review: (input) => delivery.review(input),
-    paths: (workflowId, from, commit) => workflows.readScheduledPathsFrom(workflowId, from, commit),
+    paths: (workflowId, from, commit, base) =>
+      workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {
       const pull = await delivery.factoryPull(repository, number);
       return {
         state: pull.state,
         head: pull.head,
+        base: pull.base,
+        mergeable: pull.mergeable,
         inQueue: pull.inQueue,
         mergeCommit: pull.mergeCommit,
         checks: pull.checks.state,

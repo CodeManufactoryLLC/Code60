@@ -302,6 +302,8 @@ export const GITHUB_FACTORY_PULL_QUERY = `query Code60FactoryPull($owner: String
       baseRefName
       isInMergeQueue
       isMergeQueueEnabled
+      mergeable
+      mergeStateStatus
       mergeCommit { oid }
       ${ROLLUP_FIELDS}
     }
@@ -341,6 +343,8 @@ const factoryPullData = z.object({
       baseRefName: z.string().max(300),
       isInMergeQueue: z.boolean(),
       isMergeQueueEnabled: z.boolean(),
+      mergeable: z.string().max(40),
+      mergeStateStatus: z.string().max(40),
       mergeCommit: z.object({ oid }).nullable(),
       statusCheckRollup: rollup,
     }),
@@ -712,6 +716,14 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         queue: pull.isMergeQueueEnabled,
         inQueue: pull.isInMergeQueue,
         mergeCommit: pull.mergeCommit?.oid ?? null,
+        mergeable:
+          pull.mergeable === "CONFLICTING"
+            ? "conflict"
+            : pull.mergeable !== "MERGEABLE"
+              ? "unknown"
+              : pull.mergeStateStatus === "BEHIND"
+                ? "behind"
+                : "yes",
         checks: summarizeRollup(pull.statusCheckRollup),
       };
     },

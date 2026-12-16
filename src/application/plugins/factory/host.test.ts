@@ -17,6 +17,8 @@ import {
   sqliteStore,
 } from "../index.js";
 import type {
+  FactoryBaseUpdate,
+  FactoryBaseUpdated,
   FactoryBuildStart,
   FactoryBuildState,
   FactoryChecks,
@@ -424,6 +426,8 @@ describe("Factory", () => {
 
 /** A Factory that is on, with fake workflows and tasks whose specs a person approved. */
 const COMMIT = "c".repeat(40);
+/** The commit of the base branch that a base update merges in. */
+const BASE = "b".repeat(40);
 
 async function building(saved?: Partial<FactorySettings>) {
   const context = host();
@@ -435,6 +439,8 @@ async function building(saved?: Partial<FactorySettings>) {
   const github: FactoryPullRead = {
     state: "open",
     head: COMMIT,
+    base: "main",
+    mergeable: "yes",
     inQueue: false,
     mergeCommit: null,
     checks: "success",
@@ -464,7 +470,13 @@ async function building(saved?: Partial<FactorySettings>) {
       ): Promise<"continue" | "asked" | "unavailable"> => "unavailable",
     ),
     push: vi.fn(async (_input: FactoryPush) => COMMIT),
-    diff: vi.fn(async (_workflowId: string, _from: string) => ({
+    update: vi.fn(
+      async (_input: FactoryBaseUpdate): Promise<FactoryBaseUpdated> => ({
+        base: BASE,
+        conflicts: [],
+      }),
+    ),
+    diff: vi.fn(async (_workflowId: string, _from: string, _base?: string) => ({
       text: "diff --git a/inbox.ts b/inbox.ts",
       truncated: false,
       head: COMMIT,
@@ -479,7 +491,9 @@ async function building(saved?: Partial<FactorySettings>) {
     comment: vi.fn(
       async (_repository: string, _pull: number, _body: string): Promise<Outcome> => "done",
     ),
-    paths: vi.fn(async (_workflowId: string, _from: string, _commit: string) => ["inbox.ts"]),
+    paths: vi.fn(async (_workflowId: string, _from: string, _commit: string, _base?: string) => [
+      "inbox.ts",
+    ]),
     tidy: vi.fn(async (_taskId: string) => {}),
     pull: vi.fn(async (_repository: string, _number: number): Promise<FactoryPullRead> => github),
     merge: vi.fn(
@@ -913,6 +927,7 @@ describe("Factory tick", () => {
       report: vi.fn(),
       stopped: vi.fn(),
       push: vi.fn(),
+      update: vi.fn(),
       openPullRequest: vi.fn(),
       diff: vi.fn(),
       review: vi.fn(),
@@ -1612,6 +1627,210 @@ describe("Factory merge and build", () => {
       "Code60 stopped while it merged pull request 12, so it may or may not be merged. Look on GitHub.",
     );
     expect(stopped?.sent?.at(-1)).toEqual({ ...merge, outcome: "unknown" });
+  });
+
+  it("merges the base branch into a pull request that conflicts, has the reviewer read it again, then merges (SEC-4.5.17)", async () => {
+    const { builds, started, github, tick, item, statusOf, task } = await approved();
+    const build = started[0]?.workflowId;
+    const MERGED_BASE = "d".repeat(40);
+    github.mergeable = "conflict";
+    await tick();
+    // Nothing is asked of GitHub while the pull request cannot merge.
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect(builds.update).toHaveBeenCalledExactlyOnceWith({
+      repository: "/repo",
+      workflowId: build,
+      base: "main",
+    });
+    const updated = await item(task.id);
+    expect(updated).toMatchObject({
+      stage: "repair",
+      repairing: true,
+      updating: true,
+      updates: 1,
+      baseCommit: BASE,
+      extraReviews: 1,
+      note: "Merged main into the branch of pull request 12. Pushing it for another review.",
+    });
+    // The approval was for the commit before the merge, so it no longer counts (SEC-2.3.6).
+    expect(updated).not.toHaveProperty("approvedCommit");
+    // A clean merge needs no repair: the next step pushes it, one change per step (SEC-2.3.7).
+    builds.push.mockResolvedValueOnce(MERGED_BASE);
+    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: MERGED_BASE });
+    await tick();
+    expect(builds.repair).not.toHaveBeenCalled();
+    expect(builds.push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Merge the base branch" }),
+    );
+    const pushed = await item(task.id);
+    expect(pushed).toMatchObject({
+      stage: "review",
+      commit: MERGED_BASE,
+      note: "Pushed the merge with main. Waiting for the reviewer.",
+    });
+    expect(pushed).not.toHaveProperty("updating");
+    expect(pushed?.sent?.at(-1)).toMatchObject({ kind: "push", commit: MERGED_BASE });
+    // The reviewer reads the task's change against the base branch as merged.
+    github.head = MERGED_BASE;
+    github.mergeable = "yes";
+    await tick();
+    expect(builds.diff).toHaveBeenLastCalledWith(build, build, BASE);
+    expect(await item(task.id)).toMatchObject({ stage: "merge", approvedCommit: MERGED_BASE });
+    await tick();
+    expect(builds.merge).toHaveBeenCalledExactlyOnceWith(
+      "/repo",
+      expect.objectContaining({ number: 12, head: MERGED_BASE }),
+    );
+    expect(await statusOf(task.id)).toBe("factory-review");
+  });
+
+  it("has a repair in the build's own run resolve the files Git could not merge", async () => {
+    const { builds, started, repairs, github, tick, item, finish, task } = await approved({
+      checkCommand: "npm test",
+      holdProtectedPaths: true,
+    });
+    github.mergeable = "conflict";
+    builds.update.mockResolvedValueOnce({ base: BASE, conflicts: ["src/inbox.ts", "notes.md"] });
+    await tick();
+    expect(await item(task.id)).toMatchObject({
+      stage: "repair",
+      updating: true,
+      findings: "src/inbox.ts\nnotes.md",
+      note: "Merging main into the branch of pull request 12 left conflicts in 2 files. A repair resolves them.",
+    });
+    expect(await item(task.id)).not.toHaveProperty("repairing");
+    await tick();
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toMatchObject({
+      workflowId: started[0]?.workflowId,
+      tasks: [
+        {
+          name: "Resolve the merge with the base branch 1",
+          instructions: expect.stringContaining("Files in conflict:\n- src/inbox.ts\n- notes.md"),
+          checks: ["npm test"],
+        },
+      ],
+    });
+    expect(builds.push).toHaveBeenCalledOnce();
+    // Nothing is pushed until the repair's own verifier accepted it.
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
+    finish("completed");
+    const RESOLVED = "e".repeat(40);
+    builds.push.mockResolvedValueOnce(RESOLVED);
+    builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: RESOLVED });
+    await tick();
+    const pushed = await item(task.id);
+    expect(pushed).toMatchObject({ stage: "review", commit: RESOLVED });
+    expect(pushed).not.toHaveProperty("findings");
+    github.head = RESOLVED;
+    github.mergeable = "yes";
+    await tick();
+    await tick();
+    // The protected paths are those of the task's change, not of the base branch (SEC-4.5.13).
+    const build = started[0]?.workflowId;
+    expect(builds.paths).toHaveBeenLastCalledWith(build, build, RESOLVED, BASE);
+    expect(builds.merge).toHaveBeenCalledOnce();
+  });
+
+  it("updates a pull request that is behind, and one the merge queue dropped for a conflict", async () => {
+    const behind = await approved({ autoMerge: false });
+    behind.github.mergeable = "behind";
+    await behind.tick();
+    expect(behind.builds.update).toHaveBeenCalledOnce();
+    expect((await behind.item(behind.task.id))?.updates).toBe(1);
+
+    const { builds, github, tick, wait, item, task } = await approved();
+    builds.merge.mockResolvedValueOnce({ outcome: "queued" });
+    await tick();
+    github.mergeable = "conflict";
+    wait(10);
+    await tick();
+    expect(builds.update).toHaveBeenCalledOnce();
+    const updated = await item(task.id);
+    expect(updated).toMatchObject({ stage: "repair", updating: true });
+    expect(updated).not.toHaveProperty("mergeAsked");
+  });
+
+  it("waits while GitHub has not said whether the pull request can merge", async () => {
+    const { builds, github, tick, item, task } = await approved();
+    github.mergeable = "unknown";
+    await tick();
+    expect(builds.merge).not.toHaveBeenCalled();
+    expect(builds.update).not.toHaveBeenCalled();
+    expect((await item(task.id))?.note).toBe(
+      "Approved. Waiting for GitHub to say whether pull request 12 can be merged.",
+    );
+    github.mergeable = "yes";
+    await tick();
+    expect(builds.merge).toHaveBeenCalledOnce();
+  });
+
+  it("stops at the limit of base updates, for another base branch and when Git fails", async () => {
+    const limit = await approved();
+    limit.github.mergeable = "conflict";
+    for (let round = 0; round < 3; round++) {
+      await limit.tick();
+      // Clean merge, pushed, approved again; the base branch moved meanwhile.
+      const next = String(round + 1).repeat(40);
+      limit.builds.push.mockResolvedValueOnce(next);
+      limit.builds.diff.mockResolvedValue({ text: "diff", truncated: false, head: next });
+      limit.github.head = next;
+      await limit.tick();
+      await limit.tick();
+      expect(await limit.item(limit.task.id)).toMatchObject({ stage: "merge", updates: round + 1 });
+    }
+    await limit.tick();
+    expect(limit.builds.update).toHaveBeenCalledTimes(3);
+    expect(await limit.statusOf(limit.task.id)).toBe("factory-attention");
+    expect((await limit.item(limit.task.id))?.note).toBe(
+      "Pull request 12 still conflicts with main after Code60 merged main into it 3 times, which is the limit.",
+    );
+    expect(limit.builds.merge).not.toHaveBeenCalled();
+
+    const other = await approved();
+    Object.assign(other.github, { mergeable: "conflict", base: "release" });
+    await other.tick();
+    expect(other.builds.update).not.toHaveBeenCalled();
+    expect((await other.item(other.task.id))?.note).toBe(
+      "Pull request 12 merges into release, but the Factory's base branch is main. Change one of them.",
+    );
+
+    const failed = await approved();
+    failed.github.mergeable = "conflict";
+    failed.builds.update.mockRejectedValueOnce(
+      new Error("Git could not merge the branch main into the build."),
+    );
+    await failed.tick();
+    expect(await failed.statusOf(failed.task.id)).toBe("factory-attention");
+    const stopped = await failed.item(failed.task.id);
+    expect(stopped?.note).toBe(
+      "The branch of pull request 12 was not brought up to main. Git could not merge the branch main into the build.",
+    );
+    expect(stopped).not.toHaveProperty("updating");
+    // Nothing left Code60: no push, no merge.
+    expect(failed.builds.push).toHaveBeenCalledOnce();
+    expect(failed.builds.merge).not.toHaveBeenCalled();
+  });
+
+  it("does not move a task on when a person stopped the Factory during a base update (SEC-2.3.7)", async () => {
+    const { builds, plugins, factory, github, tick, item, task } = await approved();
+    github.mergeable = "conflict";
+    builds.update.mockImplementationOnce(async () => {
+      await plugins.invoke("factory", "setEnabled", {
+        ...identity,
+        enabled: false,
+        revision: (await factory()).revision,
+      });
+      return { base: BASE, conflicts: [] };
+    });
+    await tick();
+    const stopped = await item(task.id);
+    expect(stopped?.note).toBe("Stopped: the Factory was turned off.");
+    expect(stopped).not.toHaveProperty("stage");
+    expect(stopped).not.toHaveProperty("updating");
+    await tick();
+    expect(builds.push).toHaveBeenCalledOnce();
   });
 
   it("waits in the merge queue, and reports a pull request the queue dropped", async () => {

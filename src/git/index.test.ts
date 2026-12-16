@@ -176,6 +176,136 @@ describe("git", () => {
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
+    describe("the Factory's base update (SEC-4.5.17)", () => {
+      /** Someone else's work lands on `main` of the remote after the build started. */
+      const land = async (file: string, text: string) => {
+        const other = join(dir, "other");
+        if (!existsSync(other)) execFileSync("git", ["clone", "-q", origin, other]);
+        await writeFile(join(other, file), text);
+        git(other, "add", ".");
+        git(
+          other,
+          "-c",
+          "user.name=O",
+          "-c",
+          "user.email=o@example.com",
+          "commit",
+          "-q",
+          "-m",
+          file,
+        );
+        git(other, "push", "-q", "origin", "main");
+        return git(other, "rev-parse", "HEAD").trim();
+      };
+
+      it("fetches the tip of the base branch into the project's objects and changes no branch", async () => {
+        const landed = await land("landed.txt", "landed\n");
+        const before = git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
+        expect(await pg.fetchFactoryBase?.(repo, "main", to)).toBe(landed);
+        expect(git(repo, "cat-file", "-t", landed).trim()).toBe("commit");
+        expect(git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")).toBe(
+          before,
+        );
+        expect(git(repo, "status", "--porcelain")).toBe("");
+      });
+
+      it("gives the token only to the fetch from GitHub, from a repository of its own", async () => {
+        await land("landed.txt", "landed\n");
+        const seen = join(dir, "seen.txt");
+        await writeFile(
+          join(repo, ".git", "hooks", "reference-transaction"),
+          `#!/bin/sh\nprintf '%s' "$GIT_CONFIG_VALUE_0" >> "${seen}"\n`,
+          { mode: 0o755 },
+        );
+        const run = vi.spyOn(gitExec, "runGit");
+        await pg.fetchFactoryBase?.(repo, "main", to);
+        const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+        const signed = run.mock.calls.filter(([, , options]) =>
+          JSON.stringify(options?.env ?? {}).includes(basic),
+        );
+        expect(signed).toHaveLength(1);
+        const [args, cwd, options] = signed[0] ?? [];
+        expect(args).toContain("fetch");
+        expect(args).toContain("+refs/heads/main:refs/heads/fetched");
+        expect(options?.env?.GIT_CONFIG_VALUE_1).toBe("false");
+        expect(String(cwd).startsWith(repo)).toBe(false);
+        expect(existsSync(String(cwd))).toBe(false);
+        for (const [each] of run.mock.calls) expect(JSON.stringify(each)).not.toContain(token);
+        // The project's hooks, which its agents can write, never ran with it.
+        expect(existsSync(seen)).toBe(false);
+      });
+
+      it("refuses anything that is not a plain branch name", async () => {
+        for (const base of [
+          "--upload-pack=x",
+          "main..x",
+          "a b",
+          "refs/heads/main:refs/heads/x",
+          "",
+        ])
+          await expect(pg.fetchFactoryBase?.(repo, base, to)).rejects.toThrow("not a branch name");
+        await expect(pg.fetchFactoryBase?.(repo, "gone", to)).rejects.toThrow();
+      });
+
+      it("merges a base branch that does not conflict, once", async () => {
+        const landed = await land("landed.txt", "landed\n");
+        await pg.fetchFactoryBase?.(repo, "main", to);
+        git(repo, "checkout", "-q", branch);
+        const merged = await pg.mergeFactoryBase?.(repo, branch, landed);
+        expect(merged).toEqual({
+          commit: git(repo, "rev-parse", "HEAD").trim(),
+          merged: true,
+          conflicts: [],
+        });
+        expect(git(repo, "rev-list", "--parents", "-1", "HEAD").trim().split(" ")).toEqual([
+          merged?.commit,
+          tip,
+          landed,
+        ]);
+        expect(existsSync(join(repo, "landed.txt"))).toBe(true);
+        expect(await pg.mergeFactoryBase?.(repo, branch, landed)).toEqual({
+          commit: merged?.commit,
+          merged: false,
+          conflicts: [],
+        });
+        // A merge, never a rewrite: the push is a plain fast-forward of the task's branch.
+        git(repo, "push", "-q", "origin", `${tip}:refs/heads/${branch}`);
+        await pg.pushFactoryBranch?.(repo, branch, merged?.commit ?? "", branch, to);
+        expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(merged?.commit);
+      });
+
+      it("commits a conflict as Git left it and lists the files, also when it is asked again", async () => {
+        const landed = await land("built.txt", "theirs\n");
+        await pg.fetchFactoryBase?.(repo, "main", to);
+        git(repo, "checkout", "-q", branch);
+        const merged = await pg.mergeFactoryBase?.(repo, branch, landed);
+        expect(merged?.conflicts).toEqual(["built.txt"]);
+        expect(git(repo, "status", "--porcelain")).toBe("");
+        const text = await readFile(join(repo, "built.txt"), "utf8");
+        expect(text).toContain("<<<<<<< HEAD\nbuilt\n");
+        expect(text).toContain(">>>>>>> ");
+        // Code60 stopped before it saved the answer: the same files are named again.
+        expect(await pg.mergeFactoryBase?.(repo, branch, landed)).toEqual({
+          commit: merged?.commit,
+          merged: false,
+          conflicts: ["built.txt"],
+        });
+        // Once a repair resolved them, nothing is open.
+        await writeFile(join(repo, "built.txt"), "built and theirs\n");
+        git(repo, "commit", "-q", "-am", "Resolved");
+        expect((await pg.mergeFactoryBase?.(repo, branch, landed))?.conflicts).toEqual([]);
+      });
+
+      it("merges only into a Factory branch that is checked out, and only a full commit", async () => {
+        const landed = await land("landed.txt", "landed\n");
+        await pg.fetchFactoryBase?.(repo, "main", to);
+        await expect(pg.mergeFactoryBase?.(repo, "main", landed)).rejects.toThrow("refusing");
+        await expect(pg.mergeFactoryBase?.(repo, branch, landed)).rejects.toThrow("refusing");
+        git(repo, "checkout", "-q", branch);
+        await expect(pg.mergeFactoryBase?.(repo, branch, "main")).rejects.toThrow("refusing");
+      });
+    });
+
     it("refuses every other branch, a moved branch and anything that is not a commit", async () => {
       const head = git(repo, "rev-parse", "main").trim();
       for (const other of [

@@ -35,6 +35,8 @@ function github(overrides: Record<string, unknown> = {}) {
     baseRefName: "main",
     isInMergeQueue: false,
     isMergeQueueEnabled: false,
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
     mergeCommit: null,
     statusCheckRollup: PASSED,
     ...overrides,
@@ -88,6 +90,22 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
     expect(GITHUB_FACTORY_ENQUEUE_MUTATION).not.toMatch(/jump|bypass|admin/i);
   });
 
+  it("reads whether the head still merges into the base branch (SEC-4.5.17)", async () => {
+    expect(GITHUB_FACTORY_PULL_QUERY).toMatch(/\bmergeable\b[\s\S]*\bmergeStateStatus\b/);
+    for (const [mergeable, mergeStateStatus, read] of [
+      ["MERGEABLE", "CLEAN", "yes"],
+      ["MERGEABLE", "BLOCKED", "yes"],
+      ["MERGEABLE", "BEHIND", "behind"],
+      ["CONFLICTING", "DIRTY", "conflict"],
+      // GitHub has not worked it out yet, or answers with a word Code60 does not know.
+      ["UNKNOWN", "UNKNOWN", "unknown"],
+      ["SOMETHING_NEW", "BEHIND", "unknown"],
+    ] as const) {
+      const { client } = github({ mergeable, mergeStateStatus });
+      expect((await client.factoryPull(TOKEN, repository, 12)).mergeable).toBe(read);
+    }
+  });
+
   it("reads one pull request and the checks of one commit", async () => {
     const { client, pull, state, sent } = github({
       isMergeQueueEnabled: true,
@@ -102,6 +120,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
       queue: true,
       inQueue: false,
       mergeCommit: null,
+      mergeable: "yes",
       checks: { state: "pending", total: 2, failed: 0, pending: 1 },
     });
     Object.assign(pull, { state: "MERGED", mergeCommit: { oid: MERGED } });

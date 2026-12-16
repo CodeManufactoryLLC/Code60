@@ -269,6 +269,12 @@ export interface GithubFactoryPullState {
   inQueue: boolean;
   /** The commit the merge made, once merged. */
   mergeCommit: string | null;
+  /**
+   * Whether the head still merges into the base branch: `conflict` when Git cannot combine them,
+   * `behind` when the base branch must be merged in first because its rules ask for that, and
+   * `unknown` while GitHub has not worked it out.
+   */
+  mergeable: "yes" | "conflict" | "behind" | "unknown";
   /** Check runs and commit statuses of the head commit. */
   checks: GithubChecks;
 }

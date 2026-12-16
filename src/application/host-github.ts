@@ -45,7 +45,7 @@ export interface HostGithubPorts {
   /** Every project the connected database knows: its stored ID and canonical folder. */
   knownProjects(): readonly { id: string; path: string }[];
   /** Only the Factory's push uses Git here (SEC-4.5.11), with the sign-in's token. */
-  git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch">;
+  git?: Pick<CoreDeps["git"], "resolveCommit" | "pushFactoryBranch" | "fetchFactoryBase">;
 }
 
 /** The GitHub page's connection, repository switcher and overview reads. */
@@ -215,6 +215,27 @@ export class HostGithub {
         );
       }
       return commit;
+    });
+  }
+
+  /**
+   * Reads the tip of the branch `base` of the open project's repository on GitHub into the
+   * project's own objects, with the GitHub App sign-in, and returns that commit (SEC-4.5.17).
+   * No branch and no working tree changes. Git's own words are not passed on.
+   */
+  async fetchFactoryBase(directory: string, base: string): Promise<string> {
+    const owner = this.openProject(directory);
+    const fetch = this.ports.git?.fetchFactoryBase;
+    if (!fetch) throw new Error("This build of Code60 cannot fetch.");
+    return this.ports.projects.run(owner, async () => {
+      const to = await this.ports.githubService.factoryPushCredential(directory);
+      try {
+        return await fetch(directory, base, to);
+      } catch {
+        throw new Error(
+          `Git could not read the branch ${base.slice(0, 100)} of ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository.`,
+        );
+      }
     });
   }
 

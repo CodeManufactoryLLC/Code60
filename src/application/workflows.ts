@@ -683,6 +683,26 @@ export class DesktopWorkflows {
   }
 
   /**
+   * Factory: merges the commit `base` of the base branch into a completed build's branch, in its
+   * worktree, after committing what the build left there (SEC-4.5.17). Files Git could not
+   * combine are committed with their conflicts and listed, for a repair to resolve.
+   */
+  async mergeScheduledBase(
+    workflowId: string,
+    base: string,
+  ): Promise<{ commit: string; merged: boolean; conflicts: string[] }> {
+    await this.load();
+    const record = this.entries.find((entry) => entry.id === workflowId);
+    if (!record || record.snapshot?.status !== "completed")
+      throw new Error("The workflow has not completed");
+    await this.target(record);
+    const { commitWorktree, mergeFactoryBase } = this.deps.git;
+    if (!commitWorktree || !mergeFactoryBase) throw new Error("This build of Code60 cannot merge");
+    await commitWorktree(record.worktree, record.branch, "Work left before the base update");
+    return mergeFactoryBase(record.worktree, record.branch, base);
+  }
+
+  /**
    * Factory: removes the worktree and the local branch of every ended build of one task, once its
    * work is merged. A worktree that changed hands since the build is left alone. Returns how many
    * were removed.
@@ -713,13 +733,15 @@ export class DesktopWorkflows {
     workflowId: string,
     from: string,
     limit: number,
+    base?: string,
   ): Promise<{ text: string; truncated: boolean; head: string; branch: string }> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
     const first = this.entries.find((entry) => entry.id === from);
     if (!record || !first) throw new Error("Unknown workflow");
     await this.target(record);
-    const text = await this.deps.git.diff(record.worktree, first.baseline);
+    // After a base update the branch holds the base branch too: compare against what was merged.
+    const text = await this.deps.git.diff(record.worktree, base ?? first.baseline);
     return {
       text: text.slice(0, limit),
       truncated: text.length > limit,
@@ -733,6 +755,7 @@ export class DesktopWorkflows {
     workflowId: string,
     from: string,
     commit: string,
+    base?: string,
   ): Promise<string[]> {
     await this.load();
     const record = this.entries.find((entry) => entry.id === workflowId);
@@ -742,7 +765,7 @@ export class DesktopWorkflows {
     if (!this.deps.git.changedPaths) throw new Error("This Git cannot list changed paths");
     return this.deps.git.changedPaths(
       record.worktree,
-      await this.deps.git.resolveCommit(record.worktree, first.baseline),
+      await this.deps.git.resolveCommit(record.worktree, base ?? first.baseline),
       commit,
     );
   }
