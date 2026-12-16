@@ -86,6 +86,8 @@ export interface DebuggerPorts {
    */
   relay?: {
     ready(): boolean;
+    /** Whether Relay is connected and only busy, so a brief can wait for its next free turn. */
+    busy?(): boolean;
     brief(text: string): Promise<boolean>;
   };
   /**
@@ -139,6 +141,8 @@ export class DebuggerService {
   private autonomyKey = "";
   private ladder: Promise<void> = Promise.resolve();
   private cancelWake: (() => void) | undefined;
+  /** Whether Relay was ready at the last `relayChanged`, to see it become ready. */
+  private lastRelayReady = false;
   private readonly schedule: NonNullable<DebuggerPorts["schedule"]>;
   private readonly listeners = new Set<(snapshot: DebugSnapshot) => void>();
 
@@ -252,7 +256,36 @@ export class DebuggerService {
   }
 
   private context(): LadderContext {
-    return { now: this.now(), autonomy: this.autonomy(), relayReady: this.relayReady() };
+    return {
+      now: this.now(),
+      autonomy: this.autonomy(),
+      relayReady: this.relayReady(),
+      relayBusy: this.relayBusy(),
+    };
+  }
+
+  private relayBusy(): boolean {
+    try {
+      return this.ports.relay?.busy?.() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Call whenever Relay may have changed. When Relay just became ready and a case waits for a
+   * brief, run a pass now instead of at the next minute, so the brief gets Relay's first free
+   * turn. It still yields to people and workers there (SEC-1.3.9).
+   */
+  relayChanged(): void {
+    const ready = this.relayReady();
+    const freed = ready && !this.lastRelayReady;
+    this.lastRelayReady = ready;
+    if (!freed || this.stopped) return;
+    if (
+      this.state.cases.some((item) => item.state === "open" && item.next?.action === "brief_relay")
+    )
+      void this.climb().catch(() => {});
   }
 
   /** Re-places every case on the ladder and saves when anything moved. */
