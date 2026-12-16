@@ -44,9 +44,7 @@ export function PairedDevices({
       </p>
       {devices.error && <ErrorNotice message={devices.error} />}
       {devices.devices.length === 0 ? (
-        <p className="web-server-devices-note" role="status">
-          No paired devices
-        </p>
+        <p className="web-server-devices-note">No paired devices</p>
       ) : (
         <ul className="web-server-device-list" aria-label="Paired devices">
           {devices.devices.map((device) => (
