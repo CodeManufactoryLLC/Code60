@@ -762,6 +762,32 @@ describe("Factory line", () => {
     const bar = progress.find((node) => node.type === WorkflowStagesBar);
     expect(bar?.props).toEqual({ record: run, name: "Login" });
     expect(plainStage.some((node) => node.type === WorkflowStagesBar)).toBe(false);
+    expect(progress.find((node) => node.props.className === "factory-line-spec")?.props).toEqual(
+      expect.objectContaining({ "data-waiting": undefined }),
+    );
+    expect(progress.some((node) => text(node) === "Needs input")).toBe(false);
+    harness().unmount();
+    // A spec whose workflow waits for an answer is marked; only screen readers are told in words.
+    const asking = {
+      ...run,
+      snapshot: {
+        status: "needs_input",
+        decisions: [{ id: "d", text: "Which table?", taskIndex: 0, kind: "question" }],
+      },
+    } as unknown as NonNullable<LineRow["run"]>;
+    const waiting = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { ...building, rows: [{ ...building0, run: asking }] },
+          onOpenSpec,
+        }),
+      ),
+    );
+    expect(
+      waiting.find((node) => node.props.className === "factory-line-spec")?.props["data-waiting"],
+    ).toBe("");
+    const notice = waiting.find((node) => node.props.className === "sr-only");
+    expect(text(notice)).toBe("Needs input");
     harness().unmount();
     // Draft's + button opens New spec, and is off while New spec is.
     const draftStage = elements(

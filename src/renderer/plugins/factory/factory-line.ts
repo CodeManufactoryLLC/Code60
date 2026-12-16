@@ -20,6 +20,19 @@ export interface LineRow {
   run?: WorkflowRecord | undefined;
 }
 
+const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
+
+/**
+ * Whether a spec's workflow waits for a person to answer a question or give a permission. False
+ * while the spec has no workflow, or its workflow is working, stopping or has ended.
+ */
+export function lineWaitsForInput(row: Pick<LineRow, "run">): boolean {
+  const run = row.run;
+  const snapshot = run?.snapshot;
+  if (!snapshot || run.stopPending || ENDED_RUN_STATUSES.has(snapshot.status)) return false;
+  return snapshot.status === "needs_input" || !!snapshot.decisions?.length || !!snapshot.decision;
+}
+
 /** The most characters of a spec's title a card of the line shows before its ellipsis. */
 const LINE_TITLE_LIMIT = 25;
 

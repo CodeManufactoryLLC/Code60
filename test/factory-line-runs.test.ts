@@ -13,7 +13,11 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import type { LineGroup, LineRow } from "../src/renderer/plugins/factory/factory-line.js";
+import {
+  type LineGroup,
+  type LineRow,
+  lineWaitsForInput,
+} from "../src/renderer/plugins/factory/factory-line.js";
 import {
   lineHasRuns,
   runsBySpec,
@@ -59,6 +63,24 @@ const factoryBuild = (id: string, createdAt: string, specId: string) =>
   record(id, createdAt, {
     origin: { kind: "factory", taskId: id.padEnd(36, "0"), specId, specRevision: 1 },
   });
+
+type Snapshot = NonNullable<WorkflowRecord["snapshot"]>;
+const snapshot = (patch: Partial<Snapshot>): Snapshot => ({
+  runId: "run",
+  status: "running",
+  tasks: [{ index: 0, name: "Build", state: "implementing" }],
+  activeTaskIndex: 0,
+  eventCursor: 1,
+  attempts: [],
+  accepted: [],
+  ...patch,
+});
+const question = (kind?: "question" | "permission") => ({
+  id: "d1",
+  text: "Which database?",
+  taskIndex: 0,
+  ...(kind ? { kind } : {}),
+});
 
 const row = (specId: string): LineRow => ({
   projectId: "p",
@@ -107,6 +129,58 @@ describe("the line's runs", () => {
     expect(lineHasRuns(groups)).toBe(true);
     expect(lineHasRuns(groups.slice(0, 1))).toBe(false);
     expect(lineHasRuns(undefined)).toBe(false);
+  });
+
+  it("knows when a spec waits for a person, and not while it works or has ended", () => {
+    const waits = (patch: Partial<WorkflowRecord>) =>
+      lineWaitsForInput({ run: record("wf", "2026-12-14T01:00:00.000Z", patch) });
+    expect(lineWaitsForInput({})).toBe(false);
+    expect(waits({})).toBe(false);
+    expect(waits({ snapshot: snapshot({}) })).toBe(false);
+    expect(waits({ snapshot: snapshot({ status: "needs_input" }) })).toBe(true);
+    expect(
+      waits({ snapshot: snapshot({ status: "needs_input", decisions: [question("permission")] }) }),
+    ).toBe(true);
+    // An older record names one decision.
+    expect(waits({ snapshot: snapshot({ status: "needs_input", decision: question() }) })).toBe(
+      true,
+    );
+    // A paused run with a question still open still waits for its answer.
+    expect(
+      waits({ snapshot: snapshot({ status: "paused", decisions: [question("question")] }) }),
+    ).toBe(true);
+    // Stopping or ended, the run no longer waits for anyone.
+    expect(waits({ stopPending: true, snapshot: snapshot({ status: "needs_input" }) })).toBe(false);
+    expect(
+      waits({ snapshot: snapshot({ status: "cancelled", decisions: [question("question")] }) }),
+    ).toBe(false);
+  });
+
+  it("puts the specs waiting for a person first in their stage", () => {
+    const SPEC_C = "33333333-3333-4333-8333-333333333333";
+    const groups: LineGroup[] = [
+      {
+        stage: "factory-building",
+        name: "Building",
+        rows: [row(SPEC_A), row(SPEC_B), row(SPEC_C)],
+      },
+    ];
+    const working = factoryBuild("wf-a", "2026-12-14T01:00:00.000Z", SPEC_A);
+    const waiting = {
+      ...factoryBuild("wf-c", "2026-12-14T01:00:00.000Z", SPEC_C),
+      snapshot: snapshot({ status: "needs_input" }),
+    };
+    const shown = withRuns(
+      groups,
+      new Map([
+        [SPEC_A, working],
+        [SPEC_C, waiting],
+      ]),
+    );
+    expect(shown[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_C, SPEC_A, SPEC_B]);
+    // With none waiting, the stage keeps its order.
+    const calm = withRuns(groups, new Map([[SPEC_A, working]]));
+    expect(calm[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_A, SPEC_B, SPEC_C]);
   });
 
   it("reads while wanted, looks each manual run up once, and stops when not wanted", async () => {
