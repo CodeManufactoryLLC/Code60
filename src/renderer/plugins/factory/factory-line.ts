@@ -123,3 +123,18 @@ export function withProviders(
       : group,
   );
 }
+
+/**
+ * The specs whose title holds every word of `query`, in their order; letter case does not count.
+ * An empty query keeps them all.
+ */
+export function lineSpecsMatching<Row extends Pick<LineRow, "title">>(
+  rows: readonly Row[],
+  query: string,
+): Row[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((row) => {
+    const title = row.title.toLowerCase();
+    return words.every((word) => title.includes(word));
+  });
+}

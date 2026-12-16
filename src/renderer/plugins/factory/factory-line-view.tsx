@@ -27,7 +27,9 @@ import {
   lineWaitsForInput,
 } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { buildsWith } from "./factory-model.js";
+import { FactoryStageSpecs } from "./factory-stage-specs.js";
 import { hasStream } from "./factory-stream.js";
 import { tokenButton } from "./factory-tokens.js";
 
@@ -52,11 +54,14 @@ export type LineRead =
   | { state: "ready"; groups: readonly LineGroup[] };
 
 /**
- * One stage of the line as a card of the flowchart: its name, then each spec as a card of its own,
+ * One stage of the line as a card of the flowchart: its name and, in parentheses, how many specs it
+ * holds, then each spec as a card of its own. Given `onList`, the name is a button that lists every
+ * spec of the stage in a dialog. Each spec is
  * titled with the spec's title alone (cut to `LINE_TITLE_LIMIT` characters), with the spec's
  * Actions when the line offers them. More than `LINE_STACK_AFTER` specs sit as a stack, the most
- * recent on top, that opens while the pointer is over it or focus is in it. An empty stage shows
- * only its name. Given `onNew` (Draft's card), a + button beside the name adds a spec.
+ * recent on top. Given `onToggle`, a stack has a button at the card's upper right that opens and
+ * closes it; nothing else does, except that it opens while the keyboard's focus is in it. An empty stage shows only its name. Given
+ * `onNew` (Draft's card), a + button beside the name adds a spec.
  */
 export function FactoryLineStage({
   group,
@@ -67,6 +72,9 @@ export function FactoryLineStage({
   newDisabled = false,
   aside,
   tokens,
+  open = false,
+  onToggle,
+  onList,
 }: {
   group: LineGroup;
   onOpenSpec(projectId: string, specId: string): void;
@@ -79,15 +87,40 @@ export function FactoryLineStage({
   aside?: ReactNode;
   /** Each spec's tokens, under its title. */
   tokens?: LineTokens | undefined;
+  /** Whether the stage's stack is open. */
+  open?: boolean;
+  /** Opens or closes the stage's stack; absent, a stack has no button for it. */
+  onToggle?: (() => void) | undefined;
+  /** Lists every spec of the stage in a dialog; absent, the stage's name is plain text. */
+  onList?: (() => void) | undefined;
 }) {
   const heading = useId();
+  const list = useId();
+  const stacked = group.rows.length > LINE_STACK_AFTER;
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
       <CardNode tag="div" position="relative" className="factory-line-card">
         <CardNodeColumn className="factory-line-card-body">
           <CardNodeTitle>
             <Icon name={LINE_ICONS[group.stage]} />
-            <h2 id={heading}>{group.name}</h2>
+            {/* The card and its list are named by the stage alone; the heading also reads the count. */}
+            <h2>
+              {onList ? (
+                <button
+                  type="button"
+                  id={heading}
+                  className="factory-line-list"
+                  aria-haspopup="dialog"
+                  title={`List ${group.name} specs`}
+                  onClick={onList}
+                >
+                  {group.name}
+                </button>
+              ) : (
+                <span id={heading}>{group.name}</span>
+              )}{" "}
+              <span className="factory-line-count">({group.rows.length})</span>
+            </h2>
             {onNew && (
               <AppButton
                 variant="quiet"
@@ -101,14 +134,25 @@ export function FactoryLineStage({
               </AppButton>
             )}
             {aside}
+            {onToggle && stacked && (
+              <AppButton
+                variant="quiet"
+                className="small factory-line-toggle"
+                aria-label={`All ${group.name} specs`}
+                aria-expanded={open}
+                aria-controls={list}
+                title={open ? "Close" : "Open"}
+                onClick={onToggle}
+              >
+                <Icon name={open ? "chevron--up" : "chevron--down"} />
+              </AppButton>
+            )}
           </CardNodeTitle>
           {group.rows.length > 0 && (
             <ul
-              className={
-                group.rows.length > LINE_STACK_AFTER
-                  ? "factory-line-specs factory-line-stacked"
-                  : "factory-line-specs"
-              }
+              className={stacked ? "factory-line-specs factory-line-stacked" : "factory-line-specs"}
+              id={list}
+              data-open={stacked && open ? "" : undefined}
               aria-labelledby={heading}
             >
               {group.rows.map((row) => {
@@ -228,6 +272,16 @@ export function FactoryLineFlow({
     height: number;
     edges: { key: string; path: string }[];
   }>();
+  // Which stages' stacks are open, remembered in this browser.
+  const [opened, setOpened] = useState(loadLineOpen);
+  const toggle = (stage: ProjectTaskStatus) => {
+    const next = toggleLineOpen(opened, stage);
+    setOpened(next);
+    saveLineOpen(next);
+  };
+  // The stage whose specs are listed in a dialog.
+  const [listed, setListed] = useState<ProjectTaskStatus>();
+  const listing = groups.find((group) => group.stage === listed);
   const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
   useLayoutEffect(() => {
@@ -254,51 +308,63 @@ export function FactoryLineFlow({
     return () => observer.disconnect();
   }, [groups]);
   return (
-    <div className="factory-line-flow" ref={container}>
-      {drawn && drawn.edges.length > 0 && (
-        <svg
-          className="factory-line-edges"
-          aria-hidden="true"
-          width={drawn.width}
-          height={drawn.height}
-          viewBox={`0 0 ${drawn.width} ${drawn.height}`}
-        >
-          <defs>
-            {/* Carbon's arrowhead, drawn larger to match the thicker lines. */}
-            <ArrowRightMarker id={marker} d="M0 0v12l10-6z" width={10} height={12} refX={10} />
-          </defs>
-          {drawn.edges.map((edge) => (
-            <Edge key={edge.key} path={edge.path} markerEnd={marker} />
-          ))}
-        </svg>
-      )}
-      {groups.map((group) => {
-        const place = LINE_PLACES[group.stage];
-        return (
-          <div
-            key={group.stage}
-            className="factory-line-place"
-            data-stage={group.stage}
-            style={{ "--line-column": place.column, "--line-row": place.row } as CSSProperties}
-            ref={(element) => {
-              if (element) cards.current.set(group.stage, element);
-              else cards.current.delete(group.stage);
-            }}
+    <>
+      <div className="factory-line-flow" ref={container}>
+        {drawn && drawn.edges.length > 0 && (
+          <svg
+            className="factory-line-edges"
+            aria-hidden="true"
+            width={drawn.width}
+            height={drawn.height}
+            viewBox={`0 0 ${drawn.width} ${drawn.height}`}
           >
-            <FactoryLineStage
-              group={group}
-              onOpenSpec={onOpenSpec}
-              onActions={onActions}
-              onWatch={onWatch}
-              onNew={group.stage === "spec" ? onNew : undefined}
-              newDisabled={newDisabled}
-              aside={asides?.[group.stage]}
-              tokens={tokens}
-            />
-          </div>
-        );
-      })}
-    </div>
+            <defs>
+              {/* Carbon's arrowhead, drawn larger to match the thicker lines. */}
+              <ArrowRightMarker id={marker} d="M0 0v12l10-6z" width={10} height={12} refX={10} />
+            </defs>
+            {drawn.edges.map((edge) => (
+              <Edge key={edge.key} path={edge.path} markerEnd={marker} />
+            ))}
+          </svg>
+        )}
+        {groups.map((group) => {
+          const place = LINE_PLACES[group.stage];
+          return (
+            <div
+              key={group.stage}
+              className="factory-line-place"
+              data-stage={group.stage}
+              style={{ "--line-column": place.column, "--line-row": place.row } as CSSProperties}
+              ref={(element) => {
+                if (element) cards.current.set(group.stage, element);
+                else cards.current.delete(group.stage);
+              }}
+            >
+              <FactoryLineStage
+                group={group}
+                onOpenSpec={onOpenSpec}
+                onActions={onActions}
+                onWatch={onWatch}
+                onNew={group.stage === "spec" ? onNew : undefined}
+                newDisabled={newDisabled}
+                aside={asides?.[group.stage]}
+                tokens={tokens}
+                open={opened.has(group.stage)}
+                onToggle={() => toggle(group.stage)}
+                onList={() => setListed(group.stage)}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {listing && (
+        <FactoryStageSpecs
+          group={listing}
+          onOpenSpec={onOpenSpec}
+          onClose={() => setListed(undefined)}
+        />
+      )}
+    </>
   );
 }
 

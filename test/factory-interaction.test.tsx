@@ -82,6 +82,7 @@ import {
   type FactoryRead,
   FactorySettingsForm,
 } from "../src/renderer/plugins/factory/factory-settings.js";
+import { FactoryStageSpecs } from "../src/renderer/plugins/factory/factory-stage-specs.js";
 import { FactoryWizard, WIZARD_STEPS } from "../src/renderer/plugins/factory/factory-wizard.js";
 import {
   ProjectFactory,
@@ -131,6 +132,7 @@ const button = (tree: Node[], label: string) =>
 /** A dialog's footer buttons: the footer is a prop, so the tree does not hold it. */
 const footer = (tree: Node[]) => elements(tree.find((node) => node.type === Modal)?.props.footer);
 
+const stageName = (node: Node) => (node.props.group as { name: string }).name;
 const projectId = "01900000-0000-4000-8000-000000000010";
 const secondId = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 const settings = FACTORY_DEFAULT_SETTINGS;
@@ -759,7 +761,7 @@ describe("Factory line", () => {
     const stage = elements(
       harness().render(() => FactoryLineStage({ group: building, onOpenSpec, onActions })),
     );
-    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building"]);
+    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building (2)"]);
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
     // A spec's title stands alone: its project is not put in front of it.
     expect(button(stage, "other: Login")).toBeUndefined();
@@ -932,13 +934,160 @@ describe("Factory line", () => {
       className: "factory-line-specs factory-line-stacked",
       order: ["Spec 0", "Spec 1", "Spec 2", "Spec 3"],
     });
+    // A stack has a button at its card's upper right that opens and closes it. Nothing else does:
+    // not the pointer passing over it, nor a double-click.
+    const stageOf = (count: number, open: boolean, onToggle?: () => void) => {
+      const tree = elements(
+        harness().render(() =>
+          FactoryLineStage({
+            group: { ...building, rows: rowsOf(count) },
+            onOpenSpec,
+            open,
+            onToggle,
+          }),
+        ),
+      );
+      harness().unmount();
+      return {
+        toggle: tree.find((node) => node.props["aria-label"] === "All Building specs"),
+        list: tree.find((node) => node.type === "ul"),
+      };
+    };
+    const onToggle = vi.fn();
+    const shut = stageOf(4, false, onToggle);
+    expect(shut.toggle?.props).toMatchObject({ "aria-expanded": false, title: "Open" });
+    expect(shut.toggle?.props["aria-controls"]).toBe(shut.list?.props.id);
+    expect(shut.list?.props["data-open"]).toBeUndefined();
+    for (const handler of ["onDoubleClick", "onMouseDown", "onMouseEnter", "title"])
+      expect(shut.list?.props[handler]).toBeUndefined();
+    click(shut.toggle);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    const wide = stageOf(4, true, onToggle);
+    expect(wide.toggle?.props).toMatchObject({ "aria-expanded": true, title: "Close" });
+    expect(wide.list?.props["data-open"]).toBe("");
+    // Nothing to open: three specs or fewer have no button, and neither has a line without one.
+    expect(stageOf(3, true, onToggle).toggle).toBeUndefined();
+    expect(stageOf(3, true, onToggle).list?.props["data-open"]).toBeUndefined();
+    expect(stageOf(4, false).toggle).toBeUndefined();
+    // The flowchart remembers which stages are open in the browser and tells each stage's card.
+    const stored = new Map<string, string>([["code60.factoryLineOpen", '["done"]']]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+    const stages = () =>
+      elements(harness().render(() => FactoryLineFlow({ groups, onOpenSpec }))).filter(
+        (node) => node.type === FactoryLineStage,
+      );
+    const stageOfNode = (node: Node) => (node.props.group as LineGroup).stage;
+    const openStages = () =>
+      stages()
+        .filter((node) => node.props.open)
+        .map(stageOfNode);
+    expect(openStages()).toEqual(["done"]);
+    call(stages().find((node) => stageOfNode(node) === "ready")?.props.onToggle);
+    expect(openStages().sort()).toEqual(["done", "ready"]);
+    expect(stored.get("code60.factoryLineOpen")).toBe('["done","ready"]');
+    call(stages().find((node) => stageOfNode(node) === "done")?.props.onToggle);
+    expect(openStages()).toEqual(["ready"]);
+    expect(stored.get("code60.factoryLineOpen")).toBe('["ready"]');
+    harness().unmount();
+    vi.unstubAllGlobals();
+    // A stage's name is a button that lists every spec of the stage in a dialog; the card and its
+    // list are still titled by the stage alone.
+    const onList = vi.fn();
+    const titled = elements(
+      harness().render(() =>
+        FactoryLineStage({ group: { ...building, rows: rowsOf(4) }, onOpenSpec, onList }),
+      ),
+    );
+    harness().unmount();
+    const name = titled.find((node) => node.props.className === "factory-line-list");
+    expect(text(name)).toBe("Building");
+    expect(name?.props).toMatchObject({ type: "button", "aria-haspopup": "dialog" });
+    expect(titled.find((node) => node.type === "section")?.props["aria-labelledby"]).toBe(
+      name?.props.id,
+    );
+    click(name);
+    expect(onList).toHaveBeenCalledTimes(1);
+    // The flowchart shows the dialog for the stage whose name was selected, until it is closed.
+    const listedIn = () => {
+      const tree = elements(harness().render(() => FactoryLineFlow({ groups, onOpenSpec })));
+      return {
+        tree,
+        dialog: tree.find((node) => node.type === FactoryStageSpecs),
+      };
+    };
+    expect(listedIn().dialog).toBeUndefined();
+    call(
+      listedIn().tree.find(
+        (node) => node.type === FactoryLineStage && stageName(node) === "Building",
+      )?.props.onList,
+    );
+    expect(listedIn().dialog?.props.group).toBe(building);
+    call(listedIn().dialog?.props.onClose);
+    expect(listedIn().dialog).toBeUndefined();
+    harness().unmount();
+    // The dialog lists the stage's specs, most recent listed, each with its project.
+    const many = { ...building, rows: rowsOf(4).map((row, n) => ({ ...row, title: `Fix ${n}` })) };
+    many.rows[3] = { ...many.rows[3], title: "Add Search" } as (typeof many.rows)[number];
+    const onClose = vi.fn();
+    const openedSpec = vi.fn();
+    const dialog = () =>
+      elements(
+        harness().render(() => FactoryStageSpecs({ group: many, onOpenSpec: openedSpec, onClose })),
+      );
+    const titles = (tree: Node[]) =>
+      tree.filter((node) => node.props.className === "factory-line-open").map(text);
+    const listed = dialog();
+    expect(listed.find((node) => node.type === Modal)?.props).toMatchObject({
+      title: "Building (4)",
+      className: "factory-stage-modal",
+      passive: true,
+    });
+    expect(titles(listed)).toEqual(["Fix 0", "Fix 1", "Fix 2", "Add Search"]);
+    expect(
+      listed.filter((node) => node.props.className === "factory-stage-project").map(text),
+    ).toEqual(Array(4).fill(building0.project));
+    // Typing narrows the list by title, whatever the letter case, and says how many match.
+    const search = listed.find((node) => node.props.placeholder === "Search by title");
+    call(search?.props.onChange, { target: { value: "  SEARCH add " } });
+    const narrowed = dialog();
+    expect(titles(narrowed)).toEqual(["Add Search"]);
+    expect(text(narrowed.find((node) => node.props.role === "status"))).toBe("1 of 4 specs match.");
+    // A spec's title opens it and closes the dialog.
+    click(narrowed.find((node) => node.props.className === "factory-line-open"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(openedSpec).toHaveBeenCalledWith(many.rows[3]?.projectId, many.rows[3]?.specId);
+    call(narrowed.find((node) => node.props.placeholder === "Search by title")?.props.onChange, {
+      target: { value: "nothing like it" },
+    });
+    expect(dialog().some((node) => text(node) === "No specs match.")).toBe(true);
+    call(dialog().find((node) => node.props.placeholder === "Search by title")?.props.onClear);
+    expect(titles(dialog())).toHaveLength(4);
+    harness().unmount();
+    // An empty stage says so, with nothing to search.
+    const hollow = elements(
+      harness().render(() =>
+        FactoryStageSpecs({
+          group: { stage: "done", name: "Done", rows: [] },
+          onOpenSpec: openedSpec,
+          onClose,
+        }),
+      ),
+    );
+    harness().unmount();
+    expect(hollow.some((node) => text(node) === "No specs in Done.")).toBe(true);
+    expect(
+      hollow.find((node) => node.props.placeholder === "Search by title")?.props.disabled,
+    ).toBe(true);
     // An empty stage shows only its heading.
     const none = elements(
       harness().render(() =>
         FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
       ),
     );
-    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done"]);
+    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done (0)"]);
     expect(none.some((node) => text(node) === "No specs.")).toBe(false);
     expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
