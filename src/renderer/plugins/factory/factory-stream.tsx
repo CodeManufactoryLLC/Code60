@@ -60,7 +60,7 @@ const REVIEW_STAGES: ReadonlySet<ProjectTaskStatus> = new Set([
 export const REVIEW_STREAM_REFRESH_MS = 1_500;
 
 /** The reviewer's text so far while the spec's review runs; null when none runs. */
-export function useReviewStream(
+function useReviewStream(
   api: Pick<FactoryApi, "reviewStream">,
   databaseEpoch: number,
   row: LineRow,
