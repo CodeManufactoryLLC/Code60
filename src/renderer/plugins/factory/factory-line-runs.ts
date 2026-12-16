@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectTaskStatus, WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
-import { type LineGroup, lineWaitingFor } from "./factory-line.js";
+import { type LineGroup, lineWaitsForInput } from "./factory-line.js";
 
 /** How the line reads the workflows building its specs. */
 export interface LineRuns {
@@ -52,10 +52,10 @@ export function withRuns(
       const run = runs.get(row.specId);
       return run ? { ...row, run } : row;
     });
-    const waiting = rows.filter((row) => lineWaitingFor(row));
+    const waiting = rows.filter(lineWaitsForInput);
     return {
       ...group,
-      rows: waiting.length ? [...waiting, ...rows.filter((row) => !lineWaitingFor(row))] : rows,
+      rows: waiting.length ? [...waiting, ...rows.filter((row) => !lineWaitsForInput(row))] : rows,
     };
   });
 }

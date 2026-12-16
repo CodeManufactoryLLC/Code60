@@ -764,9 +764,9 @@ describe("Factory line", () => {
     expect(progress.find((node) => node.props.className === "factory-line-spec")?.props).toEqual(
       expect.objectContaining({ "data-waiting": undefined }),
     );
-    expect(progress.some((node) => node.props.className === "factory-line-waiting")).toBe(false);
+    expect(progress.some((node) => text(node) === "Needs input")).toBe(false);
     harness().unmount();
-    // A spec whose workflow waits for an answer is marked and says so.
+    // A spec whose workflow waits for an answer is marked; only screen readers are told in words.
     const asking = {
       ...run,
       snapshot: {
@@ -785,8 +785,8 @@ describe("Factory line", () => {
     expect(
       waiting.find((node) => node.props.className === "factory-line-spec")?.props["data-waiting"],
     ).toBe("");
-    const notice = waiting.find((node) => node.props.className === "factory-line-waiting");
-    expect(text(notice)).toBe("Needs your answer");
+    const notice = waiting.find((node) => node.props.className === "sr-only");
+    expect(text(notice)).toBe("Needs input");
     harness().unmount();
     // Draft's + button opens New spec, and is off while New spec is.
     const draftStage = elements(

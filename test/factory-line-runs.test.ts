@@ -16,7 +16,7 @@ vi.mock("react", async (original) => {
 import {
   type LineGroup,
   type LineRow,
-  lineWaitingFor,
+  lineWaitsForInput,
 } from "../src/renderer/plugins/factory/factory-line.js";
 import {
   lineHasRuns,
@@ -131,42 +131,29 @@ describe("the line's runs", () => {
     expect(lineHasRuns(undefined)).toBe(false);
   });
 
-  it("says what a spec waits on a person for, and nothing while it works or has ended", () => {
+  it("knows when a spec waits for a person, and not while it works or has ended", () => {
     const waits = (patch: Partial<WorkflowRecord>) =>
-      lineWaitingFor({ run: record("wf", "2026-12-14T01:00:00.000Z", patch) });
-    expect(lineWaitingFor({})).toBeUndefined();
-    expect(waits({})).toBeUndefined();
-    expect(waits({ snapshot: snapshot({}) })).toBeUndefined();
-    expect(
-      waits({ snapshot: snapshot({ status: "needs_input", decisions: [question("question")] }) }),
-    ).toBe("Needs your answer");
-    expect(
-      waits({
-        snapshot: snapshot({
-          status: "needs_input",
-          decisions: [question("permission"), { ...question("question"), id: "d2" }],
-        }),
-      }),
-    ).toBe("Needs your answer");
+      lineWaitsForInput({ run: record("wf", "2026-12-14T01:00:00.000Z", patch) });
+    expect(lineWaitsForInput({})).toBe(false);
+    expect(waits({})).toBe(false);
+    expect(waits({ snapshot: snapshot({}) })).toBe(false);
+    expect(waits({ snapshot: snapshot({ status: "needs_input" }) })).toBe(true);
     expect(
       waits({ snapshot: snapshot({ status: "needs_input", decisions: [question("permission")] }) }),
-    ).toBe("Needs your permission");
-    // An older record names one decision and no kind.
+    ).toBe(true);
+    // An older record names one decision.
     expect(waits({ snapshot: snapshot({ status: "needs_input", decision: question() }) })).toBe(
-      "Needs input",
+      true,
     );
-    expect(waits({ snapshot: snapshot({ status: "needs_input" }) })).toBe("Needs input");
     // A paused run with a question still open still waits for its answer.
     expect(
       waits({ snapshot: snapshot({ status: "paused", decisions: [question("question")] }) }),
-    ).toBe("Needs your answer");
+    ).toBe(true);
     // Stopping or ended, the run no longer waits for anyone.
-    expect(
-      waits({ stopPending: true, snapshot: snapshot({ status: "needs_input" }) }),
-    ).toBeUndefined();
+    expect(waits({ stopPending: true, snapshot: snapshot({ status: "needs_input" }) })).toBe(false);
     expect(
       waits({ snapshot: snapshot({ status: "cancelled", decisions: [question("question")] }) }),
-    ).toBeUndefined();
+    ).toBe(false);
   });
 
   it("puts the specs waiting for a person first in their stage", () => {

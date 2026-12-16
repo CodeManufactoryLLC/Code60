@@ -25,7 +25,7 @@ import {
   type LineGroup,
   type LineRow,
   lineTitle,
-  lineWaitingFor,
+  lineWaitsForInput,
 } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 import { hasStream } from "./factory-stream.js";
@@ -99,9 +99,9 @@ export function FactoryLineStage({
               aria-labelledby={heading}
             >
               {group.rows.map((row) => {
-                // While its workflow waits for a person, the card is marked for attention and says
-                // what it waits for.
-                const waiting = lineWaitingFor(row);
+                // While its workflow waits for a person, the card is marked for attention; screen
+                // readers hear Needs input after its title.
+                const waiting = lineWaitsForInput(row);
                 return (
                   <li
                     key={`${row.projectId}:${row.specId}`}
@@ -119,6 +119,7 @@ export function FactoryLineStage({
                       >
                         {lineTitle(row.title)}
                       </button>
+                      {waiting && <span className="sr-only">Needs input</span>}
                       {onWatch && hasStream(group.stage, row) && (
                         <AppButton
                           variant="quiet"
@@ -144,12 +145,6 @@ export function FactoryLineStage({
                         </AppButton>
                       )}
                     </div>
-                    {waiting && (
-                      <p className="factory-line-waiting">
-                        <Icon name="warning--alt--filled" />
-                        {waiting}
-                      </p>
-                    )}
                     {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                     {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
                   </li>

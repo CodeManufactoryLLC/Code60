@@ -23,26 +23,14 @@ export interface LineRow {
 const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
 
 /**
- * What a spec's workflow waits on a person for, as the words its card shows: an answer to a
- * question, a permission, or input of a kind the workflow did not record. Undefined while
- * the spec has no workflow, or its workflow is working, stopping or has ended.
+ * Whether a spec's workflow waits for a person to answer a question or give a permission. False
+ * while the spec has no workflow, or its workflow is working, stopping or has ended.
  */
-export function lineWaitingFor(row: Pick<LineRow, "run">): string | undefined {
+export function lineWaitsForInput(row: Pick<LineRow, "run">): boolean {
   const run = row.run;
   const snapshot = run?.snapshot;
-  if (!snapshot || run.stopPending || ENDED_RUN_STATUSES.has(snapshot.status)) return undefined;
-  const decisions = snapshot.decisions?.length
-    ? snapshot.decisions
-    : snapshot.decision
-      ? [snapshot.decision]
-      : [];
-  if (snapshot.status !== "needs_input" && decisions.length === 0) return undefined;
-  const kinds = new Set(
-    decisions.map((decision) => ("kind" in decision ? decision.kind : undefined)),
-  );
-  if (kinds.has("question")) return "Needs your answer";
-  if (kinds.has("permission")) return "Needs your permission";
-  return "Needs input";
+  if (!snapshot || run.stopPending || ENDED_RUN_STATUSES.has(snapshot.status)) return false;
+  return snapshot.status === "needs_input" || !!snapshot.decisions?.length || !!snapshot.decision;
 }
 
 /** The most characters of a spec's title a card of the line shows before its ellipsis. */
