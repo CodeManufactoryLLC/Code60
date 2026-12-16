@@ -1271,7 +1271,10 @@ export class HostFactory {
             0,
             FACTORY_LIMITS.note,
           );
-        if (note !== item.note) await this.change(project, task.id, null, { note });
+        // Git's own words go beside the fixed note, for the person only (SEC-4.5.17).
+        const detail = detailOf(error);
+        if (note !== item.note || detail.detail !== item.detail)
+          await this.change(project, task.id, null, { note, ...detail });
         return;
       }
       // A person may have stopped the Factory or taken the task back while GitHub was read.
