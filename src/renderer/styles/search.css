@@ -87,7 +87,6 @@
   border-block-end-color: var(--cds-border-interactive);
   background: none;
   color: var(--cds-text-primary);
-  font-weight: 600;
 }
 
 .search-scope-count {

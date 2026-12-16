@@ -249,7 +249,7 @@ export function SessionOptionPicker({
     const popup = menu.current;
     const button = trigger.current;
     if (!open || !popup || !button) return;
-    // Press feedback scales the trigger; its layout container is the stationary anchor.
+    // The trigger's layout container is the stationary anchor.
     const anchorElement = button.parentElement ?? button;
     const anchor = anchorElement.getBoundingClientRect();
     const dismiss = (event: PointerEvent) => {

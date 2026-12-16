@@ -266,11 +266,13 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   their heading/actions; navigation-card and chat headers keep their own spacing.
 - Polling settings retain the normal 640px centered reading column even inside
   the database-dependent fieldset; preserve that fieldset's disabled semantics.
-- Shared click feedback presses in 60ms and releases in 90ms, without delaying
-  actions. Animate only the glyph of icon actions, keep inline links in text flow,
-  and skip disabled/inert controls, reduced motion and forced colors. Cancel on
-  blur, drag, pointer cancellation, hidden documents and disposal.
-- Sidebar press feedback animates glyphs, not row backgrounds or click targets.
+- Clicking or pressing a control never moves, scales or resizes it or its
+  neighbours. Pressed and selected states change color, fill or an inset
+  `box-shadow` only: never `transform`, `translate`, `scale`, `margin`, `padding`,
+  a border width, a font weight or an animated size (`src/renderer/no-click-displacement.test.ts`
+  enforces this). Reserve any border or strip a state would add, so it is already
+  there at rest. Disclosure chevrons and toggle knobs may turn or slide as the
+  state indicator itself.
   Selected rows use their background fill without an accent edge or border.
   Preserve keyboard-focus and forced-color outlines. Add 15px of internal left
   padding to each item's shared icon/text inset, preserving hierarchy and the
@@ -642,9 +644,9 @@ inspector) use 1px outlines, 5px corners and `--card-shadow`: a solid 4px right/
 offset with no blur (near-black in Light, ink black in Dark). Nested Settings
 surfaces use 1px square frames. Composer and approval Cards are quiet,
 without shadows. Menus/dialogs retain their existing hard outlined edges and
-offset shadows. Primary/destructive actions use a 2px hard shadow and
-move 1px when pressed, reducing the shadow to 1px. Navigation cards move 1px with
-a 3px shadow on press; sidebar rows and icon actions stay stationary. Transcript
+offset shadows. Primary/destructive actions use a 2px hard shadow that stays
+fixed when pressed; navigation cards, sidebar rows and icon actions also stay
+stationary on press. Transcript
 text, nested rows and icon actions have no decorative shadows. No new cards,
 headings, promotional text or decorative counts are introduced.
 
@@ -708,7 +710,7 @@ Appearance leaves 16px above the Window background group. Chat bodies retain a 1
 bottom inset beneath composers at every width. Left-navbar disclosure chevrons
 and the Add Project action have a visible 24px circle within their unchanged
 28px hit target. Use black outlines and 2px hard black shadows with a theme-aware
-fill; pressing offsets the circle 1px and reduces its shadow. Rotate only the
+fill; pressing leaves the circle and its shadow in place. Rotate only the
 chevron glyph. Retain keyboard behavior, independent focus and accessible
 expansion state. Reveal sidebar circles only while their own header/item is
 hovered or contains keyboard-visible focus. Hovering a nested conversation does
@@ -769,7 +771,7 @@ the sidebar shell fills the resizable column. Native Open/create
 buttons use span parts and assistant menu actions stay siblings. Sidebar containers
 retain direct-child headers, dedicated chevrons/plus and mounted inert children;
 keep opaque header-band rounding within the Card and do not clip focus. Preserve artwork,
-focus, disabled/pending state and 1px press feedback; honor reduced motion and
+focus, disabled/pending state and pressed fills without displacement; honor reduced motion and
 forced colors. Do not import upstream global palettes/fonts/resets or introduce
 runtime fetching, Base UI, app-wide button changes or appearance migrations.
 This presentation-only migration adds no capability and needs no catalog change.
@@ -790,8 +792,8 @@ and tables. Light agent fill is warm neutral (#f1f0e8); Dark is olive-charcoal
 Both use 5px corners/2px edges without shadows. Timestamp/Copy/Undo remain outside
 bubbles; agent metadata aligns with the text inset. Automatic updates and tool
 activity are not message bubbles. Forced colors uses Canvas/CanvasText.
-Native chat buttons use saved control typography, stationary hover, 1px pressed
-offset and independent focus. Quiet transcript/inline actions remain shadowless;
+Native chat buttons use saved control typography, stationary hover, a pressed fill
+with no offset and independent focus. Quiet transcript/inline actions remain shadowless;
 reduced motion removes movement and forced colors uses system fills/edges with
 no decorative shadows. No Base UI, CVA or remote runtime dependency is introduced.
 This expansion changes presentation only: no capability/catalog generation,
