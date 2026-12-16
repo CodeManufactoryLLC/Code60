@@ -20,6 +20,7 @@ import type {
   GithubWriteResult,
 } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
+import { userErrorMessage } from "../platform/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
 
@@ -195,8 +196,9 @@ export class HostGithub {
 
   /**
    * Pushes the tip of a Factory branch of the open project at `directory` to the project's
-   * repository on GitHub with the GitHub App sign-in, and returns the commit (SEC-4.5.11). Git's
-   * own words are not passed on.
+   * repository on GitHub with the GitHub App sign-in, and returns the commit (SEC-4.5.11). A
+   * failure's message is fixed; Git's own words, redacted and bounded, ride beside it as `detail`
+   * for the person only, never for an agent or a log.
    */
   async pushFactoryBranch(directory: string, branch: string, target = branch): Promise<string> {
     const owner = this.openProject(directory);
@@ -209,9 +211,10 @@ export class HostGithub {
       const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
         await push(directory, branch, commit, target, to);
-      } catch {
-        throw new Error(
+      } catch (error) {
+        throw withDetail(
           `Git could not push the branch to ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository. GitHub also refuses an app's push that changes .github/workflows.`,
+          error,
         );
       }
       return commit;
@@ -221,7 +224,7 @@ export class HostGithub {
   /**
    * Reads the tip of the branch `base` of the open project's repository on GitHub into the
    * project's own objects, with the GitHub App sign-in, and returns that commit (SEC-4.5.17).
-   * No branch and no working tree changes. Git's own words are not passed on.
+   * No branch and no working tree changes. A failure carries Git's words as the push's does.
    */
   async fetchFactoryBase(directory: string, base: string): Promise<string> {
     const owner = this.openProject(directory);
@@ -231,9 +234,10 @@ export class HostGithub {
       const to = await this.ports.githubService.factoryPushCredential(directory);
       try {
         return await fetch(directory, base, to);
-      } catch {
-        throw new Error(
+      } catch (error) {
+        throw withDetail(
           `Git could not read the branch ${base.slice(0, 100)} of ${to.repository.owner}/${to.repository.name} on GitHub. Check that the Code60 GitHub App is installed on the repository.`,
+          error,
         );
       }
     });
@@ -313,4 +317,13 @@ export class HostGithub {
       this.ports.githubService.openFactoryPullRequest(directory, pull),
     );
   }
+}
+
+/**
+ * An error with the fixed `message` that agents, workflows and logs may read, and the failure's
+ * own words, redacted and bounded, as `detail` for the person (SEC-4.5.11, SEC-4.5.17).
+ */
+function withDetail(message: string, cause: unknown): Error & { detail?: string } {
+  const detail = userErrorMessage(cause);
+  return Object.assign(new Error(message), detail === undefined ? {} : { detail });
 }

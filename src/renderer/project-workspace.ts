@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { loadedProjects } from "../bridge/index.js";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type DesktopRun, loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
@@ -11,6 +11,8 @@ import type { ChatNavigation } from "./history-navigation.js";
 import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
+import type { ShownSnapshot } from "./shown-view.js";
+import type { DesktopState } from "./snapshot-state.js";
 import { updateTabs } from "./tabs.js";
 import {
   everyProjectHistory,
@@ -18,6 +20,7 @@ import {
   transcriptReads,
   useTranscripts,
 } from "./transcripts.js";
+import { type KeptChat, keptChats, type RunState, showChat } from "./worker-chat-retention.js";
 
 const message = errorMessage;
 type WorkspaceProps = Pick<
@@ -51,7 +54,19 @@ export function useProjectWorkspace({
   // Panel geometry/visibility is application layout, not project file state.
   const [explorerOpen, setExplorerOpen] = useState(false);
   const [relayWorkerSelection, setRelayWorkerSelection] = useState<string>();
-  const [visitedRelayWorkers, setVisitedRelayWorkers] = useState<string[]>([]);
+  // Worker chats kept rendered, oldest shown first, across every open project and Relay.
+  const [keptWorkers, setKeptWorkers] = useState<KeptChat[]>([]);
+  // Kept chats with a reply, continue or cancel request in flight, which are never released.
+  const [busyWorkers, setBusyWorkers] = useState<ReadonlySet<string>>(() => new Set());
+  const onWorkerBusyChange = useCallback((key: string, busy: boolean) => {
+    setBusyWorkers((current) => {
+      if (current.has(key) === busy) return current;
+      const next = new Set(current);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
   const [requestedProjectWorker, setRequestedProjectWorker] = useState<string>();
   const navigation = useRef({ key: "", version: 0 });
   const project = {
@@ -69,17 +84,11 @@ export function useProjectWorkspace({
     ),
     explorerOpen,
     setExplorerOpen,
-    visitedRelayWorkers,
+    keptWorkers,
+    onWorkerBusyChange,
   };
-  const {
-    scope,
-    selected,
-    setSelected,
-    workerSelection,
-    setWorkerSelection,
-    setVisitedWorkers,
-    setChatRequest,
-  } = project;
+  const { scope, selected, setSelected, workerSelection, setWorkerSelection, setChatRequest } =
+    project;
   const workspace = scope.workspace;
   const workerScope = workspace;
   const workerId =
@@ -149,17 +158,13 @@ export function useProjectWorkspace({
     }
     if (id && snapshot?.runs.some((run) => run.relay && run.record.id === id)) {
       setRelayWorkerSelection(id);
-      setVisitedRelayWorkers((current) => (current.includes(id) ? current : [...current, id]));
+      setKeptWorkers((current) => showChat(current, relayKept(id)));
       return;
     }
     setRelayWorkerSelection(undefined);
     setWorkerSelection(id ? { workspace: workerScope, id } : undefined);
     if (id) setSelected(id);
-    if (id)
-      setVisitedWorkers((current) => ({
-        workspace: workerScope,
-        ids: [...new Set([...(current.workspace === workerScope ? current.ids : []), id])],
-      }));
+    if (id) setKeptWorkers((current) => showChat(current, projectKept(scope.viewKey, id)));
   };
   useEffect(() => {
     if (!requestedProjectWorker || !snapshot) return;
@@ -178,20 +183,64 @@ export function useProjectWorkspace({
     setRelayWorkerSelection(undefined);
     setWorkerSelection({ workspace: workerScope, id: requestedProjectWorker });
     setSelected(requestedProjectWorker);
-    setVisitedWorkers((current) => ({
-      workspace: workerScope,
-      ids: [...new Set([...current.ids, requestedProjectWorker])],
-    }));
+    setKeptWorkers((current) =>
+      showChat(current, projectKept(scope.viewKey, requestedProjectWorker)),
+    );
     setRequestedProjectWorker(undefined);
   }, [
     requestedProjectWorker,
     tabs.active,
     snapshot,
     workerScope,
+    scope.viewKey,
     setWorkerSelection,
-    setVisitedWorkers,
     setSelected,
   ]);
+  // Releases kept chats whose project closed, whose run ended or left its run list, and the
+  // least recently shown past the cap. The shown and selected chats and requests in flight stay.
+  const retainedScopes = project.retainedScopes;
+  const projectViews = state?.projectViews;
+  const selectedKeys = [
+    ...(workerId
+      ? [
+          relayIds(snapshot).has(workerId)
+            ? relayKept(workerId).key
+            : projectKept(scope.viewKey, workerId).key,
+        ]
+      : []),
+    ...retainedScopes.flatMap((owner) => {
+      const selection = owner.snapshot().workerSelection;
+      return selection?.workspace === owner.workspace
+        ? [projectKept(owner.viewKey, selection.id).key]
+        : [];
+    }),
+  ];
+  const protectedKey = JSON.stringify([...new Set([...selectedKeys, ...busyWorkers])].sort());
+  // Each open project's viewKey and folder, as a value, so a new scope list alone reruns nothing.
+  const ownersKey = JSON.stringify(
+    retainedScopes.map((owner) => [owner.viewKey, owner.project ?? null]),
+  );
+  useEffect(() => {
+    const protectedKeys = new Set(JSON.parse(protectedKey) as string[]);
+    const owners = new Map(
+      (JSON.parse(ownersKey) as [string, string | null][]).map(([key, folder]) => [
+        key,
+        { project: folder },
+      ]),
+    );
+    const next = keptChats(keptWorkers, {
+      protectedKeys,
+      ownerOpen: (owner) => owner === RELAY_OWNER || owners.has(owner),
+      runState: (chat) =>
+        workerRunState(chat, {
+          snapshot,
+          projectViews,
+          owner: owners.get(chat.owner),
+          current: chat.owner === scope.viewKey,
+        }),
+    });
+    if (next !== keptWorkers) setKeptWorkers(next);
+  }, [keptWorkers, protectedKey, ownersKey, snapshot, projectViews, scope.viewKey]);
   const openChat = (id: string, compose = false, eventIndex?: number) => {
     selectWorker(id);
     setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
@@ -242,7 +291,7 @@ export function useProjectWorkspace({
     activeFileTab?.kind === "file" && !activeFileTab.source ? activeFileTab.path : null,
     filePanel.files,
   );
-  const relayIds = new Set(snapshot?.runs.filter((run) => run.relay).map((run) => run.record.id));
+  const relayRunIds = relayIds(snapshot);
   const transcriptScope = transcriptReads(tabs.active);
   const transcriptsActive = readsActive && transcriptScope !== "none";
   const projectTranscripts = useTranscripts(
@@ -252,8 +301,8 @@ export function useProjectWorkspace({
     transcriptScope === "selected"
       ? snapshot?.runs.filter((run) => !run.relay && run.record.id === workerId)
       : snapshot?.runs.filter((run) => !run.relay),
-    snapshot?.liveIds.filter((id) => !relayIds.has(id)),
-    Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => !relayIds.has(id))),
+    snapshot?.liveIds.filter((id) => !relayRunIds.has(id)),
+    Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => !relayRunIds.has(id))),
     loadedProjects(snapshot ?? {}) ? scope.transcripts(api) : undefined,
   );
   const relayTranscripts = useTranscripts(
@@ -263,8 +312,8 @@ export function useProjectWorkspace({
     snapshot?.runs.filter(
       (run) => run.relay && (transcriptScope !== "selected" || run.record.id === workerId),
     ),
-    snapshot?.liveIds.filter((id) => relayIds.has(id)),
-    Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayIds.has(id))),
+    snapshot?.liveIds.filter((id) => relayRunIds.has(id)),
+    Object.fromEntries(Object.entries(state?.events ?? {}).filter(([id]) => relayRunIds.has(id))),
   );
   // Events and Messages list every loaded project's history, not only the shown project's.
   const others = otherProjectHistory(state, snapshot?.projectId);
@@ -463,4 +512,53 @@ export function useProjectWorkspace({
     openReview,
     reviewRun,
   };
+}
+
+const RELAY_OWNER = "relay";
+const relayKept = (id: string): KeptChat => ({ key: `relay:${id}`, id, owner: RELAY_OWNER });
+/** A project worker's kept chat; the key is the one `chat-workspace.tsx` renders it under. */
+const projectKept = (viewKey: string, id: string): KeptChat => ({
+  key: `${viewKey}:${id}`,
+  id,
+  owner: viewKey,
+});
+function relayIds(snapshot: ShownSnapshot | undefined): Set<string> {
+  return new Set(snapshot?.runs.filter((run) => run.relay).map((run) => run.record.id));
+}
+
+/**
+ * A kept chat's run as its owner's run list reports it: `unknown` while that list has not
+ * loaded, and `live` for another project whose live ids this window has not read.
+ */
+export function workerRunState(
+  chat: KeptChat,
+  {
+    snapshot,
+    projectViews,
+    owner,
+    current,
+  }: {
+    snapshot: ShownSnapshot | undefined;
+    projectViews: DesktopState["projectViews"];
+    owner: { project: string | null | undefined } | undefined;
+    current: boolean;
+  },
+): RunState {
+  if (!snapshot) return "unknown";
+  const projects = loadedProjects(snapshot);
+  const listed = (runs: readonly DesktopRun[], liveIds: readonly string[] | undefined) => {
+    if (
+      !runs.some((run) => !!run.relay === (chat.owner === RELAY_OWNER) && run.record.id === chat.id)
+    )
+      return "missing";
+    if (!liveIds) return "live";
+    return liveIds.includes(chat.id) ? "live" : "ended";
+  };
+  if (chat.owner === RELAY_OWNER) return listed(snapshot.runs, snapshot.liveIds);
+  // Without per-project views (one project at a time), the shown snapshot holds the runs.
+  if (!projects) return current ? listed(snapshot.runs, snapshot.liveIds) : "unknown";
+  const projectId = owner && projects.find((project) => project.path === owner.project)?.id;
+  const view = projectId ? projectViews?.[projectId] : undefined;
+  if (!view) return "unknown";
+  return listed(view.runs, view.detail?.liveIds);
 }

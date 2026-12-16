@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GithubService } from "../src/application/github.js";
 import { HostGithub, type HostGithubPorts } from "../src/application/host-github.js";
+import { FACTORY_REVIEW_DIFF_LIMIT } from "../src/contracts/index.js";
 import { factoryBuilds } from "../src/gateway/factory-builds.js";
+import { USER_ERROR_TEXT_BYTES } from "../src/platform/index.js";
 
 const COMMIT = "c".repeat(40);
 const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
@@ -84,7 +86,7 @@ describe("Factory delivery through the application", () => {
     expect(git.pushFactoryBranch).not.toHaveBeenCalled();
   });
 
-  it("fetches the base branch with the sign-in for the open project only, and passes on no Git words (SEC-4.5.17)", async () => {
+  it("fetches the base branch with the sign-in for the open project only, keeping Git's words beside the fixed message (SEC-4.5.17)", async () => {
     const { page, git, service } = facade();
     expect(await page.fetchFactoryBase("/repo", "main")).toBe(COMMIT);
     expect(git.fetchFactoryBase).toHaveBeenCalledExactlyOnceWith("/repo", "main", SIGNED_IN);
@@ -96,6 +98,9 @@ describe("Factory delivery through the application", () => {
       /^Git could not read the branch main of acme\/widgets on GitHub\./,
     );
     expect((error as Error).message).not.toContain("SECRET");
+    // Git's words go beside the message, for the person, with the address's credential redacted.
+    expect((error as { detail?: string }).detail).toContain("fatal: unable to access");
+    expect((error as { detail?: string }).detail).not.toContain("SECRET");
     service.factoryPushCredential.mockRejectedValueOnce(new Error("GitHub is not connected."));
     await expect(page.fetchFactoryBase("/repo", "main")).rejects.toThrow("not connected");
     expect(git.fetchFactoryBase).toHaveBeenCalledTimes(2);
@@ -104,16 +109,33 @@ describe("Factory delivery through the application", () => {
     );
   });
 
-  it("does not pass on what Git said: it can carry the remote's address", async () => {
+  it("keeps the message fixed, and passes on what Git said only redacted and bounded, as detail (SEC-4.5.11)", async () => {
     const { page, git } = facade();
+    // The push runs with the sign-in's token in an Authorization header (SEC-4.5.3). Git does not
+    // print it, and if any form of it did reach the output, it is redacted before it is shown.
+    const token = ["ghs", "Ab9x".repeat(9)].join("_");
+    const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
     git.pushFactoryBranch.mockRejectedValueOnce(
-      new Error("fatal: unable to access 'https://user:SECRET@github.com/acme/widgets'"),
+      new Error(
+        [
+          "git push failed: remote: Permission to acme/widgets.git denied.",
+          `fatal: unable to access 'https://x-access-token:${token}@github.com/acme/widgets/'`,
+          `http.https://github.com/.extraheader=${header}`,
+          `bearer: Bearer ${token}`,
+          "z".repeat(10_000),
+        ].join("\n"),
+      ),
     );
     const error = await page.pushFactoryBranch("/repo", BRANCH).catch((cause: unknown) => cause);
     expect((error as Error).message).toMatch(
       /^Git could not push the branch to acme\/widgets on GitHub\./,
     );
-    expect((error as Error).message).not.toContain("SECRET");
+    expect((error as Error).message).not.toContain("Permission");
+    const detail = (error as { detail?: string }).detail ?? "";
+    expect(detail).toContain("remote: Permission to acme/widgets.git denied.");
+    expect(detail).not.toContain(token);
+    expect(detail).not.toContain(header.slice("Authorization: Basic ".length));
+    expect(Buffer.byteLength(detail)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
   });
 
   it("reads and merges only for an open project (SEC-4.5.12)", async () => {
@@ -222,7 +244,7 @@ describe("Factory delivery as the Factory sees it", () => {
   const workflows = {} as Parameters<typeof factoryBuilds>[0];
   const pull = { repository: "acme/widgets", number: 12 };
 
-  it("fetches the base branch, then merges it into the build, and passes on no Git words (SEC-4.5.17)", async () => {
+  it("fetches the base branch, then merges it into the build, with Git's words only as detail (SEC-4.5.17)", async () => {
     const order: string[] = [];
     const merged = { commit: COMMIT, merged: true, conflicts: ["src/inbox.ts"] };
     const mergeScheduledBase = vi.fn(async (id: string, base: string) => {
@@ -248,9 +270,11 @@ describe("Factory delivery as the Factory sees it", () => {
     expect(await port.update(input)).toEqual({ base: "b".repeat(40), conflicts: ["src/inbox.ts"] });
     expect(order).toEqual(["fetch /repo main", `merge w1 ${"b".repeat(40)}`]);
     mergeScheduledBase.mockRejectedValueOnce(new Error("fatal: /Users/someone/secret"));
-    await expect(port.update(input)).rejects.toThrow(
+    const failure = await port.update(input).catch((cause: unknown) => cause);
+    expect((failure as Error).message).toMatch(
       /^Git could not merge the branch main into the build\.$/,
     );
+    expect((failure as { detail?: string }).detail).toBe("fatal: /Users/someone/secret");
   });
 
   it("commits what the workflow left before it pushes, and reads the diff within the limit", async () => {
@@ -291,7 +315,7 @@ describe("Factory delivery as the Factory sees it", () => {
     ).toBe(COMMIT);
     expect(order).toEqual(["commit w1 Inbox alerts", `push /repo ${BRANCH} ${BRANCH}`]);
     expect(await port.diff("w2", "w1")).toEqual({
-      text: "w2 w1 150000",
+      text: `w2 w1 ${FACTORY_REVIEW_DIFF_LIMIT}`,
       truncated: false,
       head: COMMIT,
     });

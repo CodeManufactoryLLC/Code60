@@ -20,7 +20,7 @@ import {
 } from "../bridge/index.js";
 import {
   type CoreDeps,
-  estimateMemoryTokens,
+  fitCheckpoint,
   generateAgentMemory,
   memoryGenerationPrompt,
   validateMemoryGeneration,
@@ -535,12 +535,10 @@ export class MemoryService {
       memoryGenerationPrompt(sources, previous, learning),
       signal,
     );
-    const result = validateMemoryGeneration(value, sources);
-    if (
-      estimateMemoryTokens(JSON.stringify({ ...result, memories: [] })) >
-      this.limits.checkpointTokens
-    )
-      throw new Error("Generated checkpoint exceeds the context budget");
+    const result = fitCheckpoint(
+      validateMemoryGeneration(value, sources, previous),
+      this.limits.checkpointTokens,
+    );
     if (!learning) result.memories = [];
     return result;
   }

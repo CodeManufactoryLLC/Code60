@@ -31,7 +31,7 @@ import {
   type UsageAttribution,
   type UsageSink,
 } from "../contracts/index.js";
-import { devTelemetry, telemetryPreview } from "../platform/index.js";
+import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/index.js";
 import { SessionStateTracker } from "./session-state.js";
 import type { AgentMcpServer } from "./types.js";
 import {
@@ -116,10 +116,32 @@ export class AcpError extends Error {
   constructor(
     message: string,
     readonly authRequired = false,
+    /**
+     * The provider's own words for the failure, redacted and bounded (SEC-3.1.5), for the person
+     * only: shown in their transcript, never in `message`, a run's reason, or anything an agent reads.
+     */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "AcpError";
   }
+}
+
+/**
+ * A provider error's own text, as the person may see it: its message and any text it sent with
+ * it as JSON-RPC error data, redacted and bounded (SEC-3.1.3, SEC-3.1.5).
+ */
+function providerDetail(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const parts = [error.message];
+  const data: unknown = (error as { data?: unknown }).data;
+  if (typeof data === "string") parts.push(data);
+  else if (data && typeof data === "object")
+    for (const key of ["message", "details", "detail", "error"]) {
+      const value = (data as Record<string, unknown>)[key];
+      if (typeof value === "string" && !parts.includes(value)) parts.push(value);
+    }
+  return userErrorMessage(parts.filter((part) => part.trim() !== "").join("\n"));
 }
 
 export class AcpRestoreUnavailableError extends AcpError {
@@ -707,13 +729,18 @@ async function connectSession(
         throw new AcpError("the ACP connection closed");
       if (error instanceof Error && /^agent exited with code \d+$/.test(error.message))
         throw new AcpError(error.message);
-      // Provider errors can echo private prompts, tool payloads, or credentials, so only a fixed
-      // message is reported. The one cause named here is recognized by its error code alone.
+      // Provider errors can echo private prompts, tool payloads, or credentials, so the message,
+      // which runs and agents report, is fixed. The one cause named here is recognized by its
+      // error code alone. The provider's own words go only to the person, redacted (SEC-3.1.5).
       if (nameTooLong(error))
         throw new AcpError(
           `agent '${options.agentName}' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path`,
         );
-      throw new AcpError("ACP request failed; check the agent's connection and configuration");
+      throw new AcpError(
+        "ACP request failed; check the agent's connection and configuration",
+        false,
+        providerDetail(error),
+      );
     }
   };
 

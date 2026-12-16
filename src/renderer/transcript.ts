@@ -189,6 +189,7 @@ export function transcript(events: readonly RunEvent[]): Block[] {
           text: event.text,
           ...(event.detail === undefined ? {} : { detail: event.detail }),
           ...(event.kind === undefined ? {} : { kind: event.kind }),
+          ...(event.tone === undefined ? {} : { tone: event.tone }),
           ...(event.kind === "workflow"
             ? {
                 workflow: {

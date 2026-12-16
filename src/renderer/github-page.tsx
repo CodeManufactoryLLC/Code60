@@ -685,7 +685,14 @@ function Repository({
           title={
             overview.problem ? githubProblemText[overview.problem] : "Could not read the repository"
           }
-          subtitle={repository ? `${repository.owner}/${repository.name}` : undefined}
+          subtitle={
+            [
+              repository ? `${repository.owner}/${repository.name}` : "",
+              overview.detail ? `GitHub said: ${overview.detail}` : "",
+            ]
+              .filter(Boolean)
+              .join(". ") || undefined
+          }
           action="Retry"
           onAction={onRefresh}
         />
@@ -698,6 +705,7 @@ function Repository({
           kind={view.writeNotice.kind}
           lowContrast
           title={view.writeNotice.text}
+          {...(view.writeNotice.detail ? { subtitle: view.writeNotice.detail } : {})}
           hideCloseButton={!onDismissNotice}
           onCloseButtonClick={() => onDismissNotice?.()}
         />

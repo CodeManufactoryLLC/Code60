@@ -489,10 +489,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Internal React 19 and IBM Carbon UI components and typed HTTP/SSE client inside src/renderer/.",
-      "updated": "2026-12-03",
+      "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/components-renderer.md",
       "lines": 42,
-      "bytes": 3137,
+      "bytes": 3238,
       "code_refs": [
         "architecture/structurizr/model/components-renderer.dsl",
         "src/renderer/browser-client.ts",
@@ -516,10 +516,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.",
-      "updated": "2026-11-30",
+      "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/runtime-flows.md",
       "lines": 45,
-      "bytes": 2723,
+      "bytes": 2890,
       "code_refs": [
         "architecture/structurizr/views/dynamic.dsl",
         "src/gateway/server.ts",
@@ -997,10 +997,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Run the Docker image or a desktop preview, open the browser interface, control pairing and browser sessions, stop the backend, and update to a newer release.",
-      "updated": "2026-12-09",
+      "updated": "2026-12-15",
       "path": "knowledge/operations/getting-started/install-and-open.md",
       "lines": 88,
-      "bytes": 4095,
+      "bytes": 4287,
       "code_refs": [
         "src/management/cli.ts",
         "src/gateway/pairing.ts",
@@ -1053,10 +1053,10 @@
       "kind": "runbook",
       "status": "active",
       "summary": "Turn on private-LAN access, pair another device with a single-use code, transfer control, and understand the trust and network limits of Remote Access (Beta).",
-      "updated": "2026-12-09",
+      "updated": "2026-12-15",
       "path": "knowledge/operations/getting-started/remote-access.md",
       "lines": 49,
-      "bytes": 2385,
+      "bytes": 2501,
       "code_refs": [
         "src/gateway/lan-publisher.ts",
         "src/gateway/pairing.ts"
@@ -1140,7 +1140,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workspace.md",
       "lines": 150,
-      "bytes": 10139,
+      "bytes": 10195,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1207,7 +1207,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/connectors.md",
       "lines": 67,
-      "bytes": 9972,
+      "bytes": 10139,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1230,7 +1230,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 95,
-      "bytes": 9726,
+      "bytes": 9788,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1253,7 +1253,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10240,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1377,10 +1377,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.",
-      "updated": "2026-12-14",
+      "updated": "2026-12-15",
       "path": "knowledge/reference/faq/security-and-secrets.md",
       "lines": 69,
-      "bytes": 6286,
+      "bytes": 6400,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",

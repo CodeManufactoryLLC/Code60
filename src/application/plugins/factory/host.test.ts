@@ -845,6 +845,7 @@ describe("Factory tick", () => {
     );
     expect(waiting).not.toHaveProperty("attempts");
     expect(waiting).not.toHaveProperty("workflowId");
+    expect(waiting).not.toHaveProperty("detail");
 
     // GitHub answers at the next check, and the build starts from what it sent.
     await tick();
@@ -852,6 +853,30 @@ describe("Factory tick", () => {
     expect(started[0]?.baseCommit).toBe(FETCHED);
     expect(await statusOf(task.id)).toBe("factory-building");
     expect((await item(task.id))?.attempts).toBe(1);
+  });
+
+  it("keeps Git's words for a failed fetch before a build beside the fixed note (SEC-4.5.17)", async () => {
+    const { builds, started, queue, tick, item, statusOf } = await building();
+    const words = "fatal: unable to access 'https://github.com/acme/widgets.git/': 403";
+    builds.base.mockRejectedValueOnce(
+      Object.assign(new Error("Git could not read the branch main of acme/widgets on GitHub."), {
+        detail: words,
+      }),
+    );
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-queued");
+    expect(await item(task.id)).toMatchObject({
+      note: "Waiting: the base branch main could not be read from GitHub. Git could not read the branch main of acme/widgets on GitHub.",
+      detail: words,
+    });
+    // Nothing a workflow reads carries Git's words.
+    for (const call of [...builds.stopped.mock.calls, ...builds.report.mock.calls])
+      expect(JSON.stringify(call)).not.toContain("unable to access");
+    // Once GitHub answers, the build starts and the words go with the note.
+    await tick();
+    expect(started).toHaveLength(1);
+    expect(await item(task.id)).not.toHaveProperty("detail");
   });
 
   it("starts nothing when a person takes the task back while GitHub is read (SEC-2.3.7)", async () => {
@@ -1116,6 +1141,29 @@ describe("Factory delivery", () => {
       sent: [{ kind: "push", outcome: "failed" }],
     });
     expect(builds.openPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps Git's words for the person beside the fixed note, never for the workflow (SEC-4.5.11)", async () => {
+    const { builds, tick, item, statusOf, task, branch, back } = await built();
+    const words = "remote: Permission to acme/widgets.git denied to code60-github-plugin[bot].";
+    builds.push.mockRejectedValueOnce(
+      Object.assign(new Error("Git could not push the branch to origin."), { detail: words }),
+    );
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const note = `Built on ${branch}, but not pushed. Git could not push the branch to origin.`;
+    expect(await item(task.id)).toMatchObject({ note, detail: words });
+    // What the workflow's coordinator and its record are told stays the fixed note.
+    for (const call of [...builds.stopped.mock.calls, ...builds.report.mock.calls]) {
+      expect(JSON.stringify(call)).not.toContain("Permission to");
+    }
+    expect(builds.stopped.mock.calls.some((call) => call[2] === note)).toBe(true);
+    // The words belong to that note alone: a new note leaves them behind.
+    await back(task.id);
+    const ready = await item(task.id);
+    expect(ready?.note).toBe("Stopped: a person moved it back to Ready.");
+    expect(ready).not.toHaveProperty("detail");
   });
 
   it("reports a refused pull request, and an unanswered one as unknown, without asking again", async () => {

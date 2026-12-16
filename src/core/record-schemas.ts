@@ -189,6 +189,8 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     detail: z.string().optional(),
     /** `handoff`: a provider handoff; `workflow`: a Workflow a chat tool acted on. */
     kind: z.enum(["handoff", "workflow"]).optional(),
+    /** Set on a note the person must read where it happened, such as a message not sent. */
+    tone: z.enum(["warning", "error"]).optional(),
     /** For a `workflow` note: the Workflow or draft to open on the Workflows page. */
     workflowId: z.uuid().optional(),
     draftId: z.uuid().optional(),

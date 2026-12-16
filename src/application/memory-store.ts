@@ -437,7 +437,7 @@ export class MemoryStore {
       (previous !== undefined && previous !== range.previous)
     )
       throw new Error("Memory sources changed while generating");
-    const generation = validateMemoryGeneration(value, range.sources);
+    const generation = validateMemoryGeneration(value, range.sources, range.previous);
     this.transaction(() => {
       this.db
         .prepare("INSERT OR REPLACE INTO checkpoints VALUES (?,?,?)")

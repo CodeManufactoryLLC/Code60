@@ -49,13 +49,51 @@ export function estimateMemoryTokens(text: string): number {
   }
   return Math.ceil(ascii / 3) + other * 2;
 }
+type Citation = MemoryGeneration["citations"][number];
+
+/**
+ * The citations of a previous checkpoint, by source and quote. They were checked against their
+ * own sources when that checkpoint was made, and those sources are no longer in the page.
+ */
+function carriedCitations(previous: string): Map<string, Citation> {
+  const carried = new Map<string, Citation>();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(previous);
+  } catch {
+    return carried;
+  }
+  const result = memoryGenerationSchema.shape.citations.safeParse(
+    (parsed as { citations?: unknown } | null)?.citations,
+  );
+  for (const citation of result.success ? result.data : [])
+    carried.set(`${citation.sourceId}\n${citation.quote}`, citation);
+  return carried;
+}
+
+/**
+ * Checks a generated checkpoint and its memory candidates against `sources`. A checkpoint
+ * citation may also repeat, exactly, one of the `previous` checkpoint's citations: the prompt
+ * asks the model to merge prior continuity, so it carries that evidence forward. Memory
+ * candidates must cite the new sources.
+ */
 export function validateMemoryGeneration(
   value: unknown,
   sources: readonly MemorySource[],
+  previous = "",
 ): MemoryGeneration {
   const result = parseValue(memoryGenerationSchema, value);
   const byId = new Map(sources.map((s) => [s.id, s]));
-  const validate = (citation: MemoryGeneration["citations"][number]) => {
+  const carried = carriedCitations(previous);
+  const validateCheckpoint = (citation: Citation) => {
+    const prior = byId.has(citation.sourceId)
+      ? undefined
+      : carried.get(`${citation.sourceId}\n${citation.quote}`);
+    if (!prior) return validate(citation);
+    citation.start = prior.start;
+    citation.end = prior.end;
+  };
+  const validate = (citation: Citation) => {
     const source = byId.get(citation.sourceId);
     if (
       source &&
@@ -72,7 +110,7 @@ export function validateMemoryGeneration(
     citation.start = found;
     citation.end = found + citation.quote.length;
   };
-  result.citations.forEach(validate);
+  result.citations.forEach(validateCheckpoint);
   // A blank memory has nothing to recall and nothing to embed, so it is dropped, not stored.
   result.memories = result.memories.filter((memory) => memory.text.trim());
   if (sources.length && result.citations.length === 0)
@@ -93,6 +131,19 @@ export function validateMemoryGeneration(
       throw new Error("A correction requires human evidence");
   }
   return result;
+}
+/**
+ * Fits a checkpoint into `budget` estimated tokens by dropping its last citations, keeping at
+ * least one: the prompt does not state the budget, and a long conversation's checkpoint carries
+ * many citations. Throws when the checkpoint does not fit even then.
+ */
+export function fitCheckpoint(result: MemoryGeneration, budget: number): MemoryGeneration {
+  const size = (citations: Citation[]) =>
+    estimateMemoryTokens(JSON.stringify({ ...result, citations, memories: [] }));
+  let citations = result.citations;
+  while (citations.length > 1 && size(citations) > budget) citations = citations.slice(0, -1);
+  if (size(citations) > budget) throw new Error("Generated checkpoint exceeds the context budget");
+  return citations === result.citations ? result : { ...result, citations };
 }
 export function memoryGenerationPrompt(
   sources: readonly MemorySource[],

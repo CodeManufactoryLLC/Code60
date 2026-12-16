@@ -33,7 +33,7 @@ const connectionAction = z.discriminatedUnion("action", [
 export type GithubConnectionAction = z.infer<typeof connectionAction>;
 export const parseGithubConnectionAction = (value: unknown) => connectionAction.parse(value);
 
-/** Fixed reasons a GitHub read failed; no response text from GitHub is ever forwarded. */
+/** Fixed reasons a GitHub read failed. GitHub's own words go only to the page, as `detail`. */
 export type GithubProblem =
   | "unauthorized"
   | "forbidden"
@@ -122,6 +122,11 @@ export interface GithubIssue {
 export interface GithubOverview {
   state: "ready" | "not-connected" | "no-project" | "no-remote" | "not-github" | "failed";
   problem: GithubProblem | null;
+  /**
+   * For a failed read: GitHub's own words, redacted and bounded by the backend, for the person on
+   * the page only (SEC-4.5.8). Never given to an agent.
+   */
+  detail?: string;
   repository: GithubRepository | null;
   pullRequests: GithubPullRequest[];
   issues: GithubIssue[];
@@ -308,6 +313,8 @@ export const parseGithubWriteRequest = (value: unknown): GithubWriteRequest =>
 export interface GithubWriteResult {
   done: boolean;
   problem: GithubProblem | null;
+  /** For a refused change: GitHub's own words, redacted and bounded, for the page only. */
+  detail?: string;
   /**
    * The request may have reached GitHub although no answer came back. Code60 never sends it
    * again by itself (SEC-4.3.6); the next read shows whether it happened.

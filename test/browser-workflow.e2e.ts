@@ -147,9 +147,16 @@ test("browser: closing and reconnecting preserves the backend; takeover and stop
       second.page.getByRole("button", { name: "Take control", exact: true }),
     ).toBeVisible();
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
-    await expect(
-      first.page.getByRole("button", { name: "Take control", exact: true }),
-    ).toBeVisible();
+    const takeBack = first.page.getByRole("button", { name: "Take control", exact: true });
+    await expect(takeBack).toBeVisible();
+    // The window that lost control keeps its page, read-only: trying to act there changes
+    // nothing and points at Take control instead.
+    await expect(first.page.getByRole("banner", { name: "Code60" })).toBeAttached();
+    await first.page.getByRole("button", { name: "Open Project", exact: true }).first().click();
+    await expect(first.page.getByRole("alert")).toContainText("Take control to make changes here");
+    await expect(takeBack).toBeFocused();
+    // No folder chooser opened, because the click never reached the page.
+    await expect(first.page.getByRole("dialog")).toHaveCount(0);
     await second.context.close();
     expect((await fetch(fixture.gateway.origin)).status).toBe(200);
     expect(fixture.gateway.application.snapshot().versions.node).toBe(pid);

@@ -80,6 +80,7 @@ export function FactoryStageCard({
                   </summary>
                   <div className="factory-spec-row-body">
                     {spec.note && <p className="factory-stage-spec-note">{spec.note}</p>}
+                    {spec.detail && <pre className="factory-stage-spec-detail">{spec.detail}</pre>}
                     {spec.pull !== undefined && (
                       <p className="factory-stage-spec-meta">Pull request #{spec.pull}</p>
                     )}

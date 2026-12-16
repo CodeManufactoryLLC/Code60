@@ -166,6 +166,8 @@ export class AgentStartError extends Error {
     readonly stderrTail: string,
     readonly authRequired = false,
     readonly restoreUnavailable = false,
+    /** The provider's own words, redacted and bounded, for the person only (SEC-3.1.5). */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "AgentStartError";

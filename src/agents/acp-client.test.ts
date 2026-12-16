@@ -6,8 +6,10 @@ import {
   CODE_MODE_LIMITS,
   codeModeScriptKey,
 } from "../contracts/index.js";
+import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import {
   ACP_PROTOCOL_VERSION,
+  AcpError,
   AcpRestoreUnavailableError,
   mapUpdate,
   openSession,
@@ -496,6 +498,33 @@ describe("ACP provider errors", () => {
       );
       expect(failure?.message).not.toContain(privatePath);
       expect(failure?.message).not.toContain("ENAMETOOLONG");
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+});
+
+describe("ACP provider error text for the person (SEC-3.1.5)", () => {
+  it("keeps the fixed message and carries the provider's words redacted and bounded apart", async () => {
+    const token = ["sk-ant-api03", "Ab9x".repeat(8)].join("-");
+    const words = `Overloaded: the model is at capacity, retry later. api_key=${token} ${"x".repeat(4000)}`;
+    const agent = fakeAgent({}, words);
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    try {
+      const failure = await session.prompt("anything").then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(AcpError);
+      const error = failure as AcpError;
+      // What runs, orchestrators and agents read stays fixed.
+      expect(error.message).toBe(
+        "ACP request failed; check the agent's connection and configuration",
+      );
+      expect(error.detail).toContain("Overloaded: the model is at capacity, retry later.");
+      expect(error.detail).not.toContain(token);
+      expect(Buffer.byteLength(error.detail ?? "")).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
     } finally {
       session.close();
       agent.close();
