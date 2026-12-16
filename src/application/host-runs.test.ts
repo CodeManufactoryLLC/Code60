@@ -9,6 +9,7 @@ import {
   type HostRunsPorts,
   releaseRun,
   releaseRuns,
+  replaceHistory,
   settleHistory,
 } from "./host-runs.js";
 import { captureTask } from "./task-context.js";
@@ -61,8 +62,8 @@ const held = (value: State, runId: string) => ({
   pending: value.pending.filter((entry) => entry.event.runId === runId).length,
   replies: value.replies.has(runId),
 });
-/** A released run keeps only its reply summary, which the run list shows. */
-const released = { events: 0, pending: 0, replies: true };
+/** A released run keeps no live events, pending entries or reply summary. */
+const released = { events: 0, pending: 0, replies: false };
 
 describe("releasing ended project runs", () => {
   it("releases an evicted batch's events and pending events, and only that run's", () => {
@@ -202,7 +203,7 @@ describe("releasing ended project runs", () => {
     expect(held(value, "b")).toEqual(released);
   });
 
-  it("keeps the reply count the run list shows for a released run", () => {
+  it("removes a released run's reply summary and keeps its count on the run list", () => {
     const value = state([]);
     const runs = publisher(value);
     const transcript: RunEvent[] = [
@@ -214,21 +215,36 @@ describe("releasing ended project runs", () => {
       ended("a"),
     ];
     for (const event of transcript) runs.publishEvent(event, { persisted: true });
-    // The project snapshot reads `replies.get(id)?.snapshot()` for each run in history.
     const shown = value.replies.get("a")?.snapshot();
     expect(shown).toEqual({ count: 2, lastTurn: 2 });
     value.history = [record("a", "finished")];
 
     expect([...settleHistory(value)]).toEqual(["a"]);
     expect(held(value, "a")).toEqual(released);
-    expect(value.replies.get("a")?.snapshot()).toEqual(shown);
-    // Later refreshes do not see it as held again.
-    expect(settleHistory(value).size).toBe(0);
-    expect(value.replies.get("a")?.snapshot()).toEqual(shown);
+    expect(value.replies.size).toBe(0);
+    // The run list reads the count from the run's history entry.
+    expect(value.history[0]?.replies).toEqual(shown);
 
-    // A restore republishes the saved log; the summary is rebuilt, not counted twice.
+    // A newer listing from the saved records keeps the count; later refreshes release nothing.
+    replaceHistory(value, [record("a", "finished"), record("b", "finished")]);
+    expect(value.history[0]?.replies).toEqual(shown);
+    expect(value.history[1]?.replies).toBeUndefined();
+    expect(settleHistory(value).size).toBe(0);
+    expect(value.replies.size).toBe(0);
+
+    // A restore republishes the saved log; the live summary is rebuilt, not counted twice.
     runs.publishPriorEvents("a", transcript);
     expect(value.replies.get("a")?.snapshot()).toEqual(shown);
+  });
+
+  it("releases a run that holds only a reply summary", () => {
+    const value = state([message("a", "reply"), ended("a")]);
+    value.events = [];
+    value.pending = [];
+    value.history = [record("a", "finished")];
+    expect([...settleHistory(value)]).toEqual(["a"]);
+    expect(value.replies.has("a")).toBe(false);
+    expect(value.history[0]?.replies).toEqual({ count: 1, lastTurn: 1 });
   });
 
   it("rebuilds a released run's events and reply count from its saved log on restore", () => {

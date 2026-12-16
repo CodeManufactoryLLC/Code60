@@ -57,6 +57,7 @@ import type { HostLibrary } from "./host-library.js";
 import type { HostPlans } from "./host-plans.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
@@ -1163,8 +1164,9 @@ export class HostChatTools {
           return { ...this.workerInfo(id), note: "The worker is stopping." };
         }
         const stopped = await stopRun(commandDeps(this.ports.deps, workspace), id);
-        this.ports.projects.current.state.history = await listRuns(
-          commandDeps(this.ports.deps, workspace),
+        replaceHistory(
+          this.ports.projects.current.state,
+          await listRuns(commandDeps(this.ports.deps, workspace)),
         );
         this.ports.changed();
         return { ...this.workerInfo(id), note: stopped.message };

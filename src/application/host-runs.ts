@@ -110,7 +110,7 @@ export interface HostRunsPorts {
   changed(projectId?: string | null): void;
 }
 
-type RunMemory = Pick<ProjectState, "events" | "pending">;
+type RunMemory = Pick<ProjectState, "events" | "pending" | "replies" | "history">;
 
 /** How a run event reached the host: `persisted` is false when its log write failed or was late. */
 type Delivery = { readonly persisted: boolean };
@@ -119,15 +119,36 @@ type Delivery = { readonly persisted: boolean };
 const unsaved = new WeakSet<SequencedEvent>();
 
 /**
- * Drops ended project runs' live events and pending entries. Every reader of them merges with
- * the run's saved event log, and a restore or handoff publishes the saved events again, so the
- * transcript and search read the same as after a reload. The reply summary is three numbers and
- * the run list shows it, so it stays; a restore rebuilds it from the saved log.
+ * Drops ended project runs' live events, pending entries and reply summaries. Every reader of
+ * the events merges with the run's saved event log, and a restore or handoff publishes the saved
+ * events again, so the transcript and search read the same as after a reload. The run list's
+ * reply count moves onto the run's history entry, which `replaceHistory` carries over to each
+ * newer listing, and a restore or handoff rebuilds a live summary from the saved log.
  */
 export function releaseRuns(state: RunMemory, runIds: ReadonlySet<string>): void {
   if (!runIds.size) return;
   state.events = state.events.filter((entry) => !runIds.has(entry.event.runId));
   state.pending = state.pending.filter((entry) => !runIds.has(entry.event.runId));
+  for (const run of state.history) {
+    const replies = runIds.has(run.record.id) ? state.replies.get(run.record.id) : undefined;
+    if (replies) run.replies = replies.snapshot();
+  }
+  for (const id of runIds) state.replies.delete(id);
+}
+
+/**
+ * Replaces the run history with a newer listing, keeping the reply count each released run's
+ * entry holds: a listing is read from the saved records, which do not store it.
+ */
+export function replaceHistory(state: Pick<ProjectState, "history">, history: DesktopRun[]): void {
+  const counts = new Map(
+    state.history.flatMap((run) => (run.replies ? [[run.record.id, run.replies] as const] : [])),
+  );
+  for (const run of history) {
+    const replies = counts.get(run.record.id);
+    if (replies && !run.replies) run.replies = replies;
+  }
+  state.history = history;
 }
 
 export function releaseRun(state: RunMemory, runId: string): void {
@@ -167,6 +188,7 @@ export function settleHistory(
   const held = new Set<string>();
   for (const entry of state.events) held.add(entry.event.runId);
   for (const entry of state.pending) held.add(entry.event.runId);
+  for (const id of state.replies.keys()) held.add(id);
   const released = new Set(
     [...held].filter((id) => {
       const record = records.get(id);
@@ -342,7 +364,7 @@ export class HostRuns {
       const key = JSON.stringify(entry.event);
       existing.set(key, (existing.get(key) ?? 0) + 1);
     }
-    // A released run kept only its reply summary; rebuild it from the saved log published here.
+    // A released run has no live summary; publishing the saved log here rebuilds it from scratch.
     if (!existing.size) this.ports.projects.current.state.replies.get(runId)?.reset();
     for (const event of events) {
       const key = JSON.stringify(event);
@@ -391,8 +413,9 @@ export class HostRuns {
     const batch = this.liveBatch(id);
     const view = batch?.runs().find((run) => run.id === id);
     if (view && !ACTIVE_STATUSES.has(view.status)) await batch?.settled(id);
-    this.ports.projects.current.state.history = await listRuns(
-      commandDeps(this.ports.deps, workspace),
+    replaceHistory(
+      this.ports.projects.current.state,
+      await listRuns(commandDeps(this.ports.deps, workspace)),
     );
     const run = this.ports.projects.current.state.history.find((entry) => entry.record.id === id);
     if (!run) throw new Error("Unknown run in this workspace");
@@ -486,8 +509,9 @@ export class HostRuns {
     for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
     this.activateBatch(prepared.orchestrator, workspace);
     try {
-      this.ports.projects.current.state.history = await listRuns(
-        commandDeps(this.ports.deps, workspace),
+      replaceHistory(
+        this.ports.projects.current.state,
+        await listRuns(commandDeps(this.ports.deps, workspace)),
       );
     } catch (error) {
       this.ports.projects.current.state.warnings.push(diagnosticMessage(error));
@@ -543,8 +567,9 @@ export class HostRuns {
     for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
     this.activateBatch(prepared.orchestrator, workspace);
     try {
-      this.ports.projects.current.state.history = await listRuns(
-        commandDeps(this.ports.deps, workspace),
+      replaceHistory(
+        this.ports.projects.current.state,
+        await listRuns(commandDeps(this.ports.deps, workspace)),
       );
     } catch (error) {
       this.ports.projects.current.state.warnings.push(diagnosticMessage(error));
@@ -635,7 +660,7 @@ export class HostRuns {
       );
     }
 
-    this.ports.projects.current.state.history = history;
+    replaceHistory(this.ports.projects.current.state, history);
     this.activateBatch(orchestrator, workspace);
     registerWorkers?.(
       orchestrator.runs().map((run) => run.id),
@@ -907,13 +932,13 @@ export class HostRuns {
           });
           if (result.discarded && this.ports.projects.current.state.workerQueues.delete(action.id))
             this.saveWorkerQueues();
-          this.ports.projects.current.state.history = await listRuns(cmd);
+          replaceHistory(this.ports.projects.current.state, await listRuns(cmd));
           break;
         }
         case "stop":
           this.workerMessages.hold(action.id);
           await stopRun(cmd, action.id);
-          this.ports.projects.current.state.history = await listRuns(cmd);
+          replaceHistory(this.ports.projects.current.state, await listRuns(cmd));
           break;
         default:
           if (!orchestrator?.runs().some((run) => run.id === action.id))
