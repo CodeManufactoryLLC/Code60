@@ -93,7 +93,7 @@ import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
-import { HostReviews } from "./host-reviews.js";
+import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
@@ -442,6 +442,7 @@ export class ApplicationHost {
               ),
           ) ??
           false),
+      openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
@@ -1969,7 +1970,7 @@ export class ApplicationHost {
         throw new Error(`Unknown worker run: ${runId}`);
       }
     }
-    const label = owner.state.conversations.workers.get(runId)?.label ?? record.agent;
+    const label = owner.state.conversations.worker(runId)?.label ?? record.agent;
     return this.terminals.open(
       {
         cwd: record.worktree || workspace.dir,
