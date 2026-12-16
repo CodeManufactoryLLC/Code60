@@ -237,6 +237,13 @@ export const gatewaySettingsSchema = z.strictObject({
   webServerEnabled: z.boolean().optional(),
 });
 export type GatewaySettings = z.infer<typeof gatewaySettingsSchema>;
+/** Format of `last-port.json`, the loopback port the backend reuses when it starts again. */
+export const LAST_PORT_FORMAT = 1;
+export const lastPortFileSchema = z.strictObject({
+  format: z.literal(LAST_PORT_FORMAT),
+  /** Never a privileged port (SEC-1.1.1). */
+  port: z.number().int().min(1024).max(65535),
+});
 export const chooserRequestSchema = z.strictObject({
   id: z.uuid(),
   directory: z.uuid().optional(),

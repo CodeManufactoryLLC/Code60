@@ -19,14 +19,11 @@ const owned: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of owned.splice(0).reverse()) await close();
 });
-/** A loopback port free now, so a restarted gateway can listen on the same one. */
-async function freePort() {
+/** Holds a loopback port, as another program would, until the test ends. */
+async function occupy(port: number) {
   const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  if (!address || typeof address === "string") throw new Error("No port.");
-  return address.port;
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  owned.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
 }
 async function fixture() {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-lan-devices-access-")));
@@ -44,14 +41,11 @@ async function fixture() {
   };
   let address = "192.168.50.20";
   let target = 0;
-  // A fixed port keeps the LAN origin the same across a restart, as in the dev container.
-  const port = await freePort();
+  // No fixed port: the gateway reuses its last loopback port on restart (SEC-1.1.1).
   const options = {
     env,
     assets,
     roots: [directory],
-    developmentPort: port,
-    developmentAssets: "http://127.0.0.1:9",
     lanIntervalMs: 50,
     lanPublisher: {
       address: async () => address,
@@ -200,8 +194,11 @@ async function fixture() {
     set address(next: string) {
       address = next;
     },
-    async restart() {
+    /** Stops and starts the backend; `between` runs while it is down. */
+    async restart(between?: (port: number) => Promise<void>) {
+      const port = Number(new URL(gateway.origin).port);
       await gateway.stop();
+      await between?.(port);
       gateway = await startGateway(options);
     },
   };
@@ -305,8 +302,12 @@ it("keeps a paired device across a restart, a disable and a pairing policy chang
   expect((await f.raw(origin, "/api/session", { headers: f.authFor(before) })).status).toBe(400);
   expect((await f.resume(origin, device)).status).toBe(200);
 
-  // A restarted backend forgets every tab session but still knows the device.
+  // A restarted backend with no fixed port reuses its loopback port, so the LAN origin is the
+  // same; it forgets every tab session but still knows the device.
+  const localOrigin = f.gateway.origin;
   await f.restart();
+  expect(f.gateway.origin).toBe(localOrigin);
+  expect(new URL(f.gateway.origin).hostname).toBe("127.0.0.1");
   await f.takeLocalControl();
   expect((await f.resume(origin, device)).status).toBe(200);
 
@@ -357,6 +358,33 @@ it("ends a forgotten device's live tabs at once and refuses its credential", asy
     error: null,
   });
   expect((await f.resume(origin, other)).status).toBe(403);
+});
+
+it("falls back to a new port when the last one is taken, which needs a new code", async () => {
+  const f = await fixture();
+  const origin = await f.enable();
+  const device = String((await f.pair(origin)).device);
+  const before = f.gateway.origin;
+  await f.restart(occupy);
+  expect(f.gateway.origin).not.toBe(before);
+  expect(new URL(f.gateway.origin).hostname).toBe("127.0.0.1");
+  const moved = `http://192.168.50.20:${new URL(f.gateway.origin).port}`;
+  await f.takeLocalControl();
+  expect((await f.operation("web-server-status")).value.url).toBe(moved);
+  expect((await f.resume(moved, device)).status).toBe(403);
+});
+
+it("starts on an ephemeral loopback port when the last-port file is damaged", async () => {
+  const f = await fixture();
+  const path = join(f.directory, "state/code60/gateway/last-port.json");
+  expect(JSON.parse(await readFile(path, "utf8")).port).toBe(
+    Number(new URL(f.gateway.origin).port),
+  );
+  await f.restart(() => writeFile(path, "{not json"));
+  expect(new URL(f.gateway.origin).hostname).toBe("127.0.0.1");
+  expect(JSON.parse(await readFile(path, "utf8")).port).toBe(
+    Number(new URL(f.gateway.origin).port),
+  );
 });
 
 it("refuses a remembered device at a changed LAN address and rate-limits wrong credentials", async () => {

@@ -16,7 +16,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 
 ### 1.1 Authenticated browser interface
 
-- `SEC-1.1.1` By default, the Node backend MUST bind only to `127.0.0.1` on an ephemeral port and serve bundled assets.
+- `SEC-1.1.1` By default, the Node backend MUST bind only to `127.0.0.1` and serve bundled assets; without a configured fixed port it SHOULD try once the unprivileged loopback port it used last, remembered as a bare port number in an owner-only file in the private gateway directory, and MUST otherwise bind an ephemeral port without retrying or waiting (amended 2026-12-15: a stable origin lets remembered LAN devices and bookmarks survive a restart, while the bind stays loopback-only and clients still find the port in connection metadata, `SEC-1.2.6`).
 - `SEC-1.1.2` When local pairing is off, a same-origin JSON handshake MAY create a tab session without a code, allowing any browser on the local computer to connect without private filesystem access.
 - `SEC-1.1.3` Operators MAY run `code60 pairing on` to require a short-lived, single-use pairing code for local browser connections, and MAY run `code60 pairing off` to restore direct entry.
 - `SEC-1.1.4` Browser session tokens MUST remain in session storage and MUST NOT enter a URL or cookie; the one exception is a remembered LAN device credential (`SEC-1.4.22`), which MUST remain in the LAN origin's persistent browser storage and MUST NOT enter a URL or cookie either (amended 2026-12-15: a phone kept on one LAN address should not need a new code for every tab).
@@ -58,7 +58,7 @@ Non-sandbox boundary: these safeguards do not sandbox agent processes. Agents ru
 
 Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and automatic firewall changes are out of scope for this beta. Paired LAN devices receive full application authority (including agent dispatch and backend-owned file choosers), subject to the same confirmations and single-controller rules. A remembered device keeps that authority until it is forgotten or unused for 30 days, so anyone who can copy its browser storage can use it too; forget a lost or shared device from the localhost page. Provider storage and approved execution records remain independent of this policy.
 
-- `SEC-1.4.1` An explicit localhost-only switch MAY publish the Code60 application on the host's primary RFC1918 IPv4 address and existing gateway port.
+- `SEC-1.4.1` An explicit localhost-only switch MAY publish the Code60 application on the host's primary RFC1918 IPv4 address and existing gateway port, which is the reused port of `SEC-1.1.1` when it was free (amended 2026-12-15: the LAN origin then stays the same across a restart, so a remembered device reconnects; a taken port or a changed address gives a new origin that must be paired again).
 - `SEC-1.4.2` The LAN switch MUST default to off and MUST store only the enabled preference in private gateway settings.
 - `SEC-1.4.3` The gateway MUST NOT bind wildcard or public addresses, configure a router or firewall, or install another service when LAN access is enabled.
 - `SEC-1.4.4` Operators SHOULD enable LAN access only on trusted private networks.

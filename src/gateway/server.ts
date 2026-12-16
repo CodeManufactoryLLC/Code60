@@ -112,6 +112,7 @@ import {
 import { Interactions } from "./interactions.js";
 import { LanDevices } from "./lan-devices.js";
 import { createLanPublisher } from "./lan-publisher.js";
+import { readLastPort, saveLastPort } from "./last-port.js";
 import { GatewayLifecycle } from "./lifecycle.js";
 import { createMcpBroker } from "./mcp-broker.js";
 import { openOAuthCallback } from "./oauth-callback.js";
@@ -1720,13 +1721,27 @@ export async function startGateway(options: GatewayOptions = {}) {
   }
   try {
     const bindHost = options.container?.bindHost ?? "127.0.0.1";
-    const listenPort = options.container?.port ?? options.developmentPort ?? 0;
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(listenPort, bindHost, resolve);
-    });
+    const fixedPort = options.container?.port ?? options.developmentPort;
+    const listen = (port: number) =>
+      new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, bindHost, () => {
+          server.off("error", reject);
+          resolve();
+        });
+      });
+    // Without a fixed port, try the loopback port of the last start once, so the origin, and
+    // with it remembered LAN devices and bookmarks, survives a restart (SEC-1.1.1). A taken
+    // port falls back to an ephemeral one at once; there is no retry and no wait.
+    const lastPort = fixedPort === undefined ? await readLastPort(root) : undefined;
+    if (lastPort?.port) await listen(lastPort.port).catch(() => listen(0));
+    else await listen(fixedPort ?? 0);
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Could not bind the backend.");
+    if (lastPort)
+      await saveLastPort(root, address.port, lastPort).catch(
+        devTelemetry().swallowed("gateway.last_port_save"),
+      );
     const unregister = registerPrivateListener(address.port);
     server.once("close", unregister);
     managementOrigin = `http://127.0.0.1:${address.port}`;

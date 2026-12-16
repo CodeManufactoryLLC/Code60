@@ -38,8 +38,9 @@ export function PairedDevices({
     <section className="settings-group web-server-devices" aria-label="Paired devices">
       <h2 className="web-server-devices-heading">Paired devices</h2>
       <p className="web-server-devices-note">
-        A device that pairs with a code is remembered at its URL, so new tabs connect without a
-        code, also after Code60 restarts on the same URL. Devices unused for 30 days are forgotten.
+        A device that pairs with a code is remembered, so new tabs connect without a code, also
+        after Code60 restarts. A changed address or port needs a new code. Devices unused for 30
+        days are forgotten.
       </p>
       {devices.error && <ErrorNotice message={devices.error} />}
       {devices.devices.length === 0 ? (

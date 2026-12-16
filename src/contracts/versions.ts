@@ -428,6 +428,19 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "No format stamp (VER-4.1.1, VER-4.1.5).",
   },
   {
+    id: "last-port",
+    label: "Last loopback port (last-port.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/bridge/gateway.ts", "LAST_PORT_FORMAT"),
+      source("src/gateway/last-port.ts", "format > LAST_PORT_FORMAT"),
+    ],
+    mismatch:
+      "A file from a newer Code60 is left untouched and the backend binds an ephemeral port; a damaged file is replaced.",
+  },
+  {
     id: "lan-devices",
     label: "Remembered Remote Access devices (lan-devices.json)",
     kind: "store",

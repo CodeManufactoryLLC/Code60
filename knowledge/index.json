@@ -542,10 +542,10 @@
       "kind": "subsystem",
       "status": "active",
       "summary": "Deployment topologies for a host running from source, the mjholliday/code60 Docker image, and the unsigned desktop package.",
-      "updated": "2026-12-05",
+      "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/deployment.md",
       "lines": 56,
-      "bytes": 4511,
+      "bytes": 4604,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -1055,7 +1055,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/operations/getting-started/remote-access.md",
       "lines": 63,
-      "bytes": 3711,
+      "bytes": 3768,
       "code_refs": [
         "src/gateway/lan-publisher.ts",
         "src/gateway/lan-devices.ts",
@@ -1230,7 +1230,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 95,
-      "bytes": 10214,
+      "bytes": 10215,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
