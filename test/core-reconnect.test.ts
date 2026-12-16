@@ -274,3 +274,44 @@ it("saves a script's tool calls under the call that ran it, without the mark tha
   }
 });
 const serverTool = { server: "docs", tool: "search" };
+it("forgets a script call its cancelled turn left open", async () => {
+  const f = await fixture();
+  try {
+    f.agents.script = (_text, session) => {
+      session.update({
+        type: "toolCall",
+        toolCallId: "t1",
+        title: "code60_execute",
+        kind: "other",
+        status: "in_progress",
+        mcp: { server: "code60_script" },
+        codeMode: { key: "k1" },
+      });
+      return "hang";
+    };
+    Object.assign(f.agents.sessions[0]!, { script: f.agents.script });
+    expect(await f.orch.reply("r1", "run a script")).toBe(true);
+    await vi.waitFor(() => expect(f.agents.sessions[0]?.turnActive).toBe(true));
+    expect(f.orch.cancelTurn("r1")).toBe(true);
+    await vi.waitFor(() => expect(f.orch.runs()[0]?.status).toBe("idle"));
+    // The provider never closed `t1`; after the turn a script with its key is not tied to it.
+    f.controls.scriptCall?.({
+      script: "late",
+      key: "k1",
+      index: 0,
+      server: "docs",
+      tool: "search",
+      status: "in_progress",
+    });
+    const late = await vi.waitFor(() => {
+      const event = f.records.events.find(
+        (item) => item.type === "scriptCall" && item.script === "late",
+      );
+      expect(event).toBeDefined();
+      return event;
+    });
+    expect(late).not.toHaveProperty("toolCallId");
+  } finally {
+    await f.orch.shutdown();
+  }
+});
