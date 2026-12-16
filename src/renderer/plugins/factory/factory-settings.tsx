@@ -79,6 +79,7 @@ export function FactorySettingsForm({
             group={group}
             draft={draft}
             problem={problem}
+            providers={factory.providers}
             onChange={change}
           />
         ))}

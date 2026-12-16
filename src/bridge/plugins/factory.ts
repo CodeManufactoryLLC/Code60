@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   allFactoriesSchema,
+  factoryProviderSchema,
   factoryReviewStreamSchema,
   factorySchema,
   factorySettingsSchema,
@@ -62,8 +63,18 @@ const settingsSchema = z.strictObject({
   settings: factorySettingsSchema,
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
-/** Adds a Ready task, at `revision`, to the end of the Factory's queue. */
+/**
+ * Adds a Ready task, at `revision`, to the end of the Factory's queue, to be built with `provider`
+ * or, without one, with the Factory's provider.
+ */
 const queueSchema = z.strictObject({
+  ...pluginProjectFields,
+  taskId: id,
+  revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  provider: factoryProviderSchema.optional(),
+});
+/** Lets the Factory go on with a task in Needs attention, at `revision`. */
+const resumeSchema = z.strictObject({
   ...pluginProjectFields,
   taskId: id,
   revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -78,6 +89,7 @@ export type AllFactoriesRequest = z.infer<typeof allSchema>;
 export type SetFactoryEnabled = z.infer<typeof enabledSchema>;
 export type SaveFactorySettings = z.infer<typeof settingsSchema>;
 export type QueueFactoryTask = z.infer<typeof queueSchema>;
+export type ResumeFactoryTask = z.infer<typeof resumeSchema>;
 
 /**
  * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them. No
@@ -116,7 +128,7 @@ export const FACTORY_METHODS = {
    * built again. Returns the project's tasks.
    */
   resume: pluginMethod(
-    (value: unknown): QueueFactoryTask => parseValue(queueSchema, value),
+    (value: unknown): ResumeFactoryTask => parseValue(resumeSchema, value),
     projectTaskBoardSchema,
   ),
   /**

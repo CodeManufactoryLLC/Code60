@@ -27,12 +27,14 @@ import {
   QUEUE_FROM_STATUS,
   QUEUE_STATUS,
   type QueueFactoryTask,
+  type ResumeFactoryTask,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
   type SaveFactorySettings,
   type SetFactoryEnabled,
   type Spec,
   specPlanWorkflow,
+  type WorkflowProviderOption,
 } from "../../../bridge/index.js";
 import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
@@ -112,6 +114,16 @@ const WAITING = {
   build: "The build is waiting for your answer. Open Workflows to answer it.",
   repair: "The repair is waiting for your answer. Open Workflows to answer it.",
 } as const;
+
+/** Why a build cannot run with `provider` now; undefined when it can. */
+const providerProblem = (
+  providers: readonly WorkflowProviderOption[],
+  provider: string,
+): string | undefined => {
+  const known = providers.find((entry) => entry.id === provider);
+  if (!known) return `Code60 has no provider named ${provider.slice(0, 100)}.`;
+  return known.ready ? undefined : `${known.name} is not connected.`;
+};
 
 /** The steps after a build, as the build's workflow names them. */
 const STEP_NAMES: Record<NonNullable<FactoryItem["stoppedAt"]>, string> = {
@@ -273,6 +285,10 @@ export class HostFactory {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const factory = this.factory();
+      const provider = request.settings.provider;
+      const providers = this.builds()?.providers();
+      if (provider !== undefined && providers && !providers.some((entry) => entry.id === provider))
+        throw new Error(`Code60 has no provider named ${provider.slice(0, 100)}.`);
       factory.save(
         project,
         { enabled: factory.state(project).enabled, settings: request.settings },
@@ -1408,6 +1424,22 @@ export class HostFactory {
         });
         continue;
       }
+      // A spec's provider, else the Factory's; none means Code60's default. A provider that is not
+      // connected keeps the spec waiting in Queued, uncounted, and the next spec may go first.
+      const provider = item.provider ?? settings.provider;
+      const problem =
+        provider === undefined ? undefined : providerProblem(builds.providers(), provider);
+      if (problem) {
+        const how = item.provider
+          ? "or take the spec Back to Ready and queue it with another provider."
+          : "or change Build with in the Factory's settings.";
+        const note = `Waiting: ${problem} Connect it on the Providers page, ${how}`.slice(
+          0,
+          FACTORY_LIMITS.note,
+        );
+        if (note !== item.note) await this.change(project, task.id, null, { note });
+        continue;
+      }
       let tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
       try {
         tasks = specPlanWorkflow(spec).tasks.map((entry) => ({
@@ -1445,7 +1477,9 @@ export class HostFactory {
         !this.factory().state(project).enabled ||
         this.task(project, task.id)?.status !== "factory-queued" ||
         current?.approvedRevision !== spec.revision ||
-        this.factory().state(project).settings.baseBranch !== settings.baseBranch
+        current.provider !== item.provider ||
+        this.factory().state(project).settings.baseBranch !== settings.baseBranch ||
+        this.factory().state(project).settings.provider !== settings.provider
       )
         return;
       const workflowId = randomUUID();
@@ -1496,6 +1530,7 @@ export class HostFactory {
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
+          ...(provider ? { provider } : {}),
         });
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
@@ -1655,7 +1690,18 @@ export class HostFactory {
         throw new Error("Only a Ready spec can be added to the Factory queue.");
       const spec = this.specOf(project, task.specId);
       if (!spec || !approved(spec)) throw new Error("Approve the spec before you queue it.");
-      this.enqueue(project, task, spec, by === "relay" ? "Queued by Relay." : undefined);
+      const { provider } = request;
+      if (provider !== undefined) {
+        const providers = this.builds()?.providers();
+        if (!providers)
+          throw new Error("Code60 cannot check its providers yet. Try again shortly.");
+        const problem = providerProblem(providers, provider);
+        if (problem)
+          throw new Error(
+            `${problem} Connect it on the Providers page, or queue the spec with another provider.`,
+          );
+      }
+      this.enqueue(project, task, spec, by === "relay" ? "Queued by Relay." : undefined, provider);
       return { tasks: this.tasks().projectTasks(project) };
     });
   }
@@ -1688,13 +1734,23 @@ export class HostFactory {
       const limit = this.factory().state(project).settings.maxAttempts;
       if (attempts >= limit)
         return `The Factory built this spec ${plural(attempts, "time")}, which is the limit. A person changes the spec or raises the limit.`;
-      this.enqueue(project, task, spec);
+      // Queued again as it was: with the provider it was queued with.
+      this.enqueue(project, task, spec, undefined, item.provider);
       return undefined;
     });
   }
 
-  /** Puts a task last in Queued at its spec's current revision. Runs inside the caller's write. */
-  private enqueue(project: string, task: ProjectTask, spec: Spec, note?: string): void {
+  /**
+   * Puts a task last in Queued at its spec's current revision, to be built with `provider` or the
+   * Factory's. Runs inside the caller's write.
+   */
+  private enqueue(
+    project: string,
+    task: ProjectTask,
+    spec: Spec,
+    note?: string,
+    provider?: string,
+  ): void {
     const at = this.ports.now();
     const factory = this.factory();
     const linked = factory.itemOfTask(project, task.id);
@@ -1711,6 +1767,7 @@ export class HostFactory {
         // What was sent for the task stays on record (SEC-2.3.8).
         ...(linked?.sent ? { sent: linked.sent } : {}),
         ...(note ? { note } : {}),
+        ...(provider ? { provider } : {}),
       },
       at,
     );
@@ -1730,7 +1787,7 @@ export class HostFactory {
    * review reads the pushed commit again. A task that stopped at its limit of reviews is allowed
    * as many again.
    */
-  resume(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
+  resume(request: ResumeFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -1892,6 +1949,7 @@ export class HostFactory {
 
   private read(project: string): Factory {
     const factory = this.factory();
+    const providers = this.builds()?.providers();
     const names = new Map(
       this.tasks()
         .projectTasks(project)
@@ -1905,6 +1963,9 @@ export class HostFactory {
         const taskName = names.get(item.taskId);
         return taskName === undefined ? item : { ...item, taskName };
       }),
+      ...(providers
+        ? { providers: providers.map(({ id, name, ready }) => ({ id, name, ready })) }
+        : {}),
     };
   }
 

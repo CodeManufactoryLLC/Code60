@@ -10,6 +10,7 @@ import {
   type ProjectTaskBoard,
   type Spec,
   type SpecToolResult,
+  type WorkflowProviderOption,
 } from "../../../bridge/index.js";
 import {
   HostPlugins,
@@ -102,11 +103,12 @@ function host(saved: Record<string, boolean> = { factory: true }) {
     return task;
   };
   /** Add To Factory Queue, as a person does on a Ready task. */
-  const enqueue = async (id: string) =>
+  const enqueue = async (id: string, provider?: string) =>
     plugins.invoke("factory", "queue", {
       ...identity,
       taskId: id,
       revision: (await taskOf(id)).revision,
+      ...(provider ? { provider } : {}),
     });
   /** Back to Ready, as a person does from a task's menu. */
   const back = async (id: string) =>
@@ -449,7 +451,14 @@ async function building(saved?: Partial<FactorySettings>) {
     mergeCommit: null,
     checks: "success",
   };
+  /** Code60's providers as the fake workflow service lists them; a test changes them in place. */
+  const providers: WorkflowProviderOption[] = [
+    { id: "claude", name: "Claude Code", ready: true },
+    { id: "codex", name: "Codex", ready: true },
+    { id: "gemini", name: "Gemini CLI", ready: false },
+  ];
   const builds = {
+    providers: vi.fn(() => providers),
     base: vi.fn(async (_repository: string, _base: string) => FETCHED),
     start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy"> => {
       started.push(input);
@@ -544,7 +553,7 @@ async function building(saved?: Partial<FactorySettings>) {
     if (!last) throw new Error("Nothing was started");
     states.set(last.workflowId, state);
   };
-  return { ...context, builds, started, repairs, github, queue, tick, item, finish };
+  return { ...context, builds, providers, started, repairs, github, queue, tick, item, finish };
 }
 
 describe("Factory tick", () => {
@@ -1024,6 +1033,7 @@ describe("Factory tick", () => {
     const off = host({ factory: false });
     const start = vi.fn();
     off.plugins.attachFactoryBuilds({
+      providers: vi.fn(() => []),
       base: vi.fn(),
       start,
       state: vi.fn(),
@@ -3143,5 +3153,114 @@ describe("Relay's Factory tools (SEC-2.3.9)", () => {
     const read = await status(plugins);
     expect(read.factory).toMatchObject({ enabled: false, canPullNow: false });
     expect(read.next).toContain("Only a person turns it on");
+  });
+});
+
+describe("Factory provider", () => {
+  it("builds a spec with the provider it was queued with, over the Factory's", async () => {
+    const context = await building({ provider: "claude" });
+    const task = await readyTask(context, "Inbox alerts");
+    await context.enqueue(task.id, "codex");
+    expect(await context.item(task.id)).toMatchObject({ provider: "codex" });
+    await context.tick();
+    expect(context.started[0]).toMatchObject({ taskId: task.id, provider: "codex" });
+  });
+
+  it("builds with the Factory's provider when the spec names none, else with Code60's default", async () => {
+    const chosen = await building({ provider: "codex" });
+    await chosen.queue("Inbox alerts");
+    await chosen.tick();
+    expect(chosen.started[0]?.provider).toBe("codex");
+
+    const plain = await building();
+    await plain.queue("Inbox alerts");
+    await plain.tick();
+    expect(plain.started).toHaveLength(1);
+    expect(plain.started[0]).not.toHaveProperty("provider");
+  });
+
+  it("keeps a spec waiting in Queued while its provider is not connected, and builds the next", async () => {
+    const context = await building();
+    const first = await readyTask(context, "Inbox alerts");
+    await context.enqueue(first.id, "codex");
+    const second = await context.queue("Desktop alerts");
+    const codex = context.providers[1];
+    if (!codex) throw new Error("No Codex in the fake providers");
+    codex.ready = false;
+
+    await context.tick();
+    expect(context.started.map((entry) => entry.taskId)).toEqual([second.id]);
+    expect(await context.statusOf(first.id)).toBe("factory-queued");
+    const waiting = await context.item(first.id);
+    expect(waiting?.note).toBe(
+      "Waiting: Codex is not connected. Connect it on the Providers page, or take the spec Back to Ready and queue it with another provider.",
+    );
+    // Waiting is no build: nothing counts toward the spec's limit.
+    expect(waiting?.attempts).toBeUndefined();
+    expect(context.builds.base).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the Factory's setting when the provider it names is not connected", async () => {
+    const context = await building({ provider: "codex" });
+    const codex = context.providers[1];
+    if (!codex) throw new Error("No Codex in the fake providers");
+    codex.ready = false;
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    await context.tick();
+    expect(context.started).toHaveLength(0);
+    expect((await context.item(task.id))?.note).toBe(
+      "Waiting: Codex is not connected. Connect it on the Providers page, or change Build with in the Factory's settings.",
+    );
+  });
+
+  it("refuses to queue a spec with a provider that is unknown or not connected", async () => {
+    const context = await building();
+    const task = await readyTask(context, "Inbox alerts");
+    await expect(context.enqueue(task.id, "gemini")).rejects.toThrow(
+      "Gemini CLI is not connected. Connect it on the Providers page, or queue the spec with another provider.",
+    );
+    await expect(context.enqueue(task.id, "nobody")).rejects.toThrow(
+      "Code60 has no provider named nobody.",
+    );
+    expect(await context.statusOf(task.id)).toBe("ready");
+  });
+
+  it("refuses to queue with a provider before the workflow service can check it", async () => {
+    const context = host();
+    await context.turnOn();
+    const task = await readyTask(context, "Inbox alerts");
+    await expect(context.enqueue(task.id, "codex")).rejects.toThrow(
+      "Code60 cannot check its providers yet. Try again shortly.",
+    );
+  });
+
+  it("saves a provider for the Factory only when Code60 has it", async () => {
+    const context = await building();
+    const revision = (await context.factory()).revision;
+    await expect(
+      context.plugins.invoke("factory", "saveSettings", {
+        ...identity,
+        settings: { ...settings, provider: "nobody" },
+        revision,
+      }),
+    ).rejects.toThrow("Code60 has no provider named nobody.");
+    // A provider that is only not connected yet may be saved: its specs wait until it is.
+    const saved = await context.plugins.invoke("factory", "saveSettings", {
+      ...identity,
+      settings: { ...settings, provider: "gemini" },
+      revision,
+    });
+    expect(saved.settings.provider).toBe("gemini");
+  });
+
+  it("does not ask the fake GitHub for a spec whose provider is missing", async () => {
+    const context = await building();
+    const task = await readyTask(context, "Inbox alerts");
+    await context.enqueue(task.id, "codex");
+    context.providers.splice(1, 1);
+    await context.tick();
+    expect(context.builds.base).not.toHaveBeenCalled();
+    expect((await context.item(task.id))?.note).toContain("Code60 has no provider named codex.");
   });
 });

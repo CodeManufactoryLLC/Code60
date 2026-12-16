@@ -18,6 +18,7 @@ import {
   taskDraft,
 } from "./project-tasks-model.js";
 import type { ProjectTasksSession } from "./project-tasks-session.js";
+import { FactoryQueueDialog, type QueueProvider, queueAsks } from "./queue-dialog.js";
 
 /** What a list of specs asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
@@ -25,6 +26,8 @@ export interface TaskSpecs {
   open?(spec: { project: string; specId: string }): void;
   /** Adds a Ready task to the end of the project's Factory queue. */
   queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  /** The connected providers; with more than one, Add to Factory queue asks which builds it. */
+  providers?: readonly QueueProvider[];
 }
 
 /** The spec dialog's project and, when editing, its spec. */
@@ -51,6 +54,8 @@ export function useSpecActions({
   projects?: readonly PluginProject[];
 }) {
   const [editor, setEditor] = useState<Editor>();
+  /** The spec Add to Factory queue is asking a provider for. */
+  const [queueing, setQueueing] = useState<{ identity: PluginProjectRequest; task: ProjectTask }>();
   const at = (identity: PluginProjectRequest) => {
     show?.(identity);
     return identity;
@@ -64,6 +69,18 @@ export function useSpecActions({
     specs.open &&
     ((identity: PluginProjectRequest, task: ProjectTask) =>
       specs.open?.({ project: identity.projectId, specId: task.specId }));
+  const queueTask = (identity: PluginProjectRequest, task: ProjectTask, provider?: string) =>
+    session.act(
+      at(identity),
+      "Could not add the spec to the Factory queue.",
+      () =>
+        specs.queue?.({
+          ...identity,
+          taskId: task.id,
+          revision: task.revision,
+          ...(provider ? { provider } : {}),
+        }) ?? Promise.resolve(),
+    );
   const handlers = (identity: PluginProjectRequest, close: () => void): TaskActionHandlers => ({
     close,
     edit: (task) => openEditor(identity, task),
@@ -73,14 +90,11 @@ export function useSpecActions({
     ...(openSpec ? { spec: (task: ProjectTask) => openSpec(identity, task) } : {}),
     ...(specs.queue
       ? {
-          queue: (task: ProjectTask) =>
-            void session.act(
-              at(identity),
-              "Could not add the spec to the Factory queue.",
-              () =>
-                specs.queue?.({ ...identity, taskId: task.id, revision: task.revision }) ??
-                Promise.resolve(),
-            ),
+          queue: (task: ProjectTask) => {
+            if (!queueAsks(specs.providers)) return void queueTask(identity, task);
+            session.error = "";
+            setQueueing({ identity: at(identity), task });
+          },
         }
       : {}),
   });
@@ -126,8 +140,24 @@ export function useSpecActions({
     openEditor,
     openSpec,
     makeSpec,
-    /** Whether the dialog is open; it shows the session's error itself. */
-    editing: !!editor,
+    /** Whether a dialog is open; it shows the session's error itself. */
+    editing: !!editor || !!queueing,
+    queueDialog: queueing && (
+      <FactoryQueueDialog
+        name={queueing.task.name}
+        providers={specs.providers ?? []}
+        busy={session.busy}
+        error={session.error}
+        onClose={() => {
+          if (!session.busy) setQueueing(undefined);
+        }}
+        onQueue={(provider) =>
+          void queueTask(queueing.identity, queueing.task, provider).then((queued) => {
+            if (queued) setQueueing(undefined);
+          })
+        }
+      />
+    ),
     dialog: editor && (
       <ProjectTaskDialog
         editing={!!editor.task}

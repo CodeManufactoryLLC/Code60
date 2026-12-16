@@ -47,6 +47,11 @@ import {
 } from "../src/renderer/plugins/tasks/project-tasks-model.js";
 import { ProjectTasksPage } from "../src/renderer/plugins/tasks/project-tasks-page.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
+import {
+  FactoryQueueDialog,
+  queueAsks,
+  queueChoices,
+} from "../src/renderer/plugins/tasks/queue-dialog.js";
 import type { TaskSpecs } from "../src/renderer/plugins/tasks/spec-actions.js";
 import { defaultTextStyles } from "../src/renderer/typography.js";
 import { elements } from "./support/hook-harness.js";
@@ -988,6 +993,82 @@ describe("specs and the Factory from the list", () => {
     });
   });
 
+  describe("with more than one provider connected", () => {
+    const providers = [
+      { id: "claude", name: "Claude Code" },
+      { id: "codex", name: "Codex" },
+    ];
+    const choose = () => ({ ...specs(), providers });
+    const dialog = (page: ReturnType<typeof onePage>) =>
+      page.find(FactoryQueueDialog) as
+        | {
+            name: string;
+            providers: unknown;
+            error: string;
+            onQueue(provider?: string): void;
+            onClose(): void;
+          }
+        | undefined;
+
+    it("asks which provider builds the spec, then queues it with that one", async () => {
+      const plugins = choose();
+      const page = onePage([ready], plugins);
+      await page.load();
+      page.action(ready, "Add to Factory queue").run();
+      page.render();
+      expect(plugins.queue).not.toHaveBeenCalled();
+      expect(dialog(page)).toMatchObject({ name: ready.name, providers, error: "" });
+      dialog(page)?.onQueue("codex");
+      expect(plugins.queue).toHaveBeenCalledWith({
+        ...identity,
+        taskId: ready.id,
+        revision: ready.revision,
+        provider: "codex",
+      });
+      await settle();
+      page.render();
+      expect(dialog(page)).toBeUndefined();
+    });
+
+    it("queues with the Factory's provider when none is chosen, and closes on Cancel", async () => {
+      const plugins = choose();
+      const page = onePage([ready], plugins);
+      await page.load();
+      page.action(ready, "Add to Factory queue").run();
+      page.render();
+      dialog(page)?.onClose();
+      page.render();
+      expect(dialog(page)).toBeUndefined();
+      expect(plugins.queue).not.toHaveBeenCalled();
+
+      page.action(ready, "Add to Factory queue").run();
+      page.render();
+      dialog(page)?.onQueue(undefined);
+      expect(plugins.queue).toHaveBeenCalledWith({
+        ...identity,
+        taskId: ready.id,
+        revision: ready.revision,
+      });
+    });
+
+    it("keeps the dialog open with the reason when the spec could not be queued", async () => {
+      const plugins = choose();
+      plugins.queue.mockRejectedValue(new Error("Codex is not connected."));
+      const page = onePage([ready], plugins);
+      await page.load();
+      page.action(ready, "Add to Factory queue").run();
+      page.render();
+      dialog(page)?.onQueue("codex");
+      await settle();
+      page.render();
+      expect(dialog(page)?.error).toBe(
+        "Could not add the spec to the Factory queue. Codex is not connected.",
+      );
+      // The dialog shows the reason, so the page does not show it twice.
+      expect(page.find(ErrorNotice)).toBeUndefined();
+    });
+  });
+
   it("opens a new task's spec once it is saved, but not after an edit", async () => {
     const plugins = specs();
     const created = task({ id: uuid(3), specId: uuid(103), name: "New", status: "spec" });
@@ -1020,5 +1101,65 @@ describe("specs and the Factory from the list", () => {
     const labels = page.menu(ready).map((item) => item.label);
     for (const label of ["Open spec", "Add to Factory queue", "Run manually"])
       expect(labels).not.toContain(label);
+  });
+});
+
+describe("Add to Factory queue dialog", () => {
+  const providers = [
+    { id: "claude", name: "Claude Code" },
+    { id: "codex", name: "Codex" },
+  ];
+
+  it("asks only when there is a choice, and lists the Factory's provider first", () => {
+    expect(queueAsks(undefined)).toBe(false);
+    expect(queueAsks(providers.slice(0, 1))).toBe(false);
+    expect(queueAsks(providers)).toBe(true);
+    expect(queueChoices(providers)).toEqual([
+      { value: "", label: "The Factory's provider" },
+      { value: "claude", label: "Claude Code" },
+      { value: "codex", label: "Codex" },
+    ]);
+  });
+
+  it("queues with the provider chosen, or with none for the Factory's", () => {
+    const onQueue = vi.fn();
+    const onClose = vi.fn();
+    const render = () =>
+      harness().render(() =>
+        FactoryQueueDialog({
+          name: "Write docs",
+          providers,
+          busy: false,
+          error: "",
+          onClose,
+          onQueue,
+        }),
+      ) as unknown as Node;
+    const buttons = () => elements((render().props as Props).footer);
+    const primary = () => buttons().find((node) => text(node) === "Add to queue")?.props as Props;
+    call(primary(), "onClick");
+    expect(onQueue).toHaveBeenLastCalledWith(undefined);
+    const select = elements(render()).find((node) => node.props.labelText === "Build with");
+    call(select?.props as Props, "onChange", { target: { value: "codex" } });
+    call(primary(), "onClick");
+    expect(onQueue).toHaveBeenLastCalledWith("codex");
+    call(buttons().find((node) => text(node) === "Cancel")?.props as Props, "onClick");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("shows why the last try failed", () => {
+    const tree = harness().render(() =>
+      FactoryQueueDialog({
+        name: "Write docs",
+        providers,
+        busy: false,
+        error: "Codex is not connected.",
+        onClose() {},
+        onQueue() {},
+      }),
+    );
+    expect(elements(tree).find((node) => node.type === ErrorNotice)?.props).toMatchObject({
+      message: "Codex is not connected.",
+    });
   });
 });

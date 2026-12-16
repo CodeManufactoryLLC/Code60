@@ -3,6 +3,7 @@ import { factoryApi } from "./factory/factory-api.js";
 import type { LineRuns } from "./factory/factory-line-runs.js";
 import { specsApi } from "./specs/specs-api.js";
 import type { SpecWork } from "./specs/specs-page.js";
+import type { QueueProvider } from "./tasks/queue-dialog.js";
 import type { TaskSpecs } from "./tasks/spec-actions.js";
 
 /** Opens a spec on the Specs page, in its project named by stored ID. */
@@ -25,15 +26,17 @@ export function specWork(
 
 /**
  * What a spec's row on the Projects page and the Factory's line can do: open the spec, or add it to
- * the Factory queue.
+ * the Factory queue, with one of the connected `providers` when there is a choice.
  */
 export function taskSpecs(
   client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,
   openSpec: OpenSpec,
+  providers: readonly QueueProvider[] = [],
 ): Required<TaskSpecs> {
   return {
     open: (spec) => openSpec(spec.project, spec.specId),
     queue: (request) => factoryApi(client).queue(request),
+    providers,
   };
 }
 

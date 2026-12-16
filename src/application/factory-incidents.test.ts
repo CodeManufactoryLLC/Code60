@@ -137,6 +137,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
   const origins = new Map<string, WorkflowOrigin>();
   let merged = false;
   const builds = {
+    providers: vi.fn(() => []),
     start: vi.fn(async (input: Parameters<FactoryBuilds["start"]>[0]) => {
       started.push(input.workflowId);
       origins.set(input.workflowId, {

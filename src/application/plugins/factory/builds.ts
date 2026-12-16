@@ -3,6 +3,7 @@ import type {
   FactoryReviewInput,
   FactoryStageLabel,
   specPlanWorkflow,
+  WorkflowProviderOption,
 } from "../../../bridge/index.js";
 
 /**
@@ -43,6 +44,11 @@ export interface FactoryBuildStart {
    * itself after each accepting verdict. Taken from the settings, never from the spec or a plan.
    */
   checkCommand?: string;
+  /**
+   * The provider the build runs with: the spec's, else the Factory's. Absent for Code60's default
+   * provider, which the workflow service picks as it starts.
+   */
+  provider?: string;
 }
 
 /** A repair: more tasks for the run that built the task. */
@@ -61,6 +67,8 @@ export interface FactoryBuilds {
    * its commit, immediately before a build starts (SEC-4.5.17). Throws with words for the person.
    */
   base(repository: string, base: string): Promise<string>;
+  /** Code60's providers, each marked ready once it is connected, to check one a build names. */
+  providers(): readonly WorkflowProviderOption[];
   /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;

@@ -45,7 +45,10 @@ import {
   FactoryStageCard,
   type FactoryTasksRead,
 } from "../src/renderer/plugins/factory/factory-detail.js";
-import { PermissionWarning } from "../src/renderer/plugins/factory/factory-fields.js";
+import {
+  FactoryFields,
+  PermissionWarning,
+} from "../src/renderer/plugins/factory/factory-fields.js";
 import {
   factoryLine,
   type LineGroup,
@@ -72,6 +75,7 @@ import {
   factoryNextPull,
   factoryStages,
   nextPullText,
+  settingsDraft,
 } from "../src/renderer/plugins/factory/factory-model.js";
 import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
@@ -1141,6 +1145,27 @@ describe("Open Workflow on a project's Factory", () => {
       expect(api[name], name).not.toHaveBeenCalled();
   };
 
+  it("says which provider a spec builds with, by name", () => {
+    const stages = factoryStages([task("factory-building")], {
+      ...building,
+      items: [{ taskId, specId, workflowId: "workflow-1", provider: "codex" }],
+      providers: [{ id: "codex", name: "Codex", ready: true }],
+    });
+    const card = stages.find((stage) => stage.id === "factory-building");
+    if (!card) throw new Error("No Building stage");
+    expect(card.specs[0]?.provider).toBe("Codex");
+    const shown = elements(FactoryStageCard({ stage: card, onOpenSpec: undefined }));
+    expect(shown.some((node) => text(node) === "Builds with Codex")).toBe(true);
+    // Without Code60's list the id stands in for the name.
+    const unnamed = factoryStages([task("factory-building")], {
+      ...building,
+      items: [{ taskId, specId, provider: "codex" }],
+    });
+    expect(unnamed.find((stage) => stage.id === "factory-building")?.specs[0]?.provider).toBe(
+      "codex",
+    );
+  });
+
   it("opens a found workflow once, and writes nothing", async () => {
     const page = await opened({ readWorkflow: vi.fn(async () => record) });
     await select(page);
@@ -1353,6 +1378,50 @@ describe("Factory settings dialog", () => {
     expect(onSave).toHaveBeenCalledWith({ ...settings, everyMinutes: 30, autoApprove: true }, true);
     tree = form(off, onSave);
     expect(groups()[0]?.props.problem).toBeUndefined();
+  });
+
+  it("offers Build with from Code60's providers and saves the one chosen", () => {
+    const providers = [
+      { id: "claude", name: "Claude Code", ready: true },
+      { id: "codex", name: "Codex", ready: false },
+    ];
+    const onSave = vi.fn();
+    let tree = form({ ...off, providers }, onSave);
+    const build = () => tree.filter((node) => node.props.group)[0]?.props;
+    expect(build()?.providers).toBe(providers);
+    call(build()?.onChange, { provider: "codex" });
+    tree = form({ ...off, providers }, onSave);
+    submit(tree);
+    expect(onSave).toHaveBeenCalledWith({ ...settings, provider: "codex" }, false);
+
+    const onChange = vi.fn();
+    const fields = (draft = settingsDraft(settings), listed?: typeof providers) =>
+      elements(
+        FactoryFields({
+          group: "build",
+          draft,
+          problem: undefined,
+          ...(listed ? { providers: listed } : {}),
+          onChange,
+        }),
+      );
+    const select = fields(undefined, providers).find(
+      (node) => node.props.labelText === "Build with",
+    );
+    expect(elements(select?.props.children).map((node) => node.props.text)).toEqual([
+      "Code60's default provider",
+      "Claude Code",
+      "Codex (not connected)",
+    ]);
+    call(select?.props.onChange, { target: { value: "claude" } });
+    expect(onChange).toHaveBeenCalledWith({ provider: "claude" });
+    // A saved provider Code60 no longer lists stays a choice, so it is never dropped unseen.
+    const kept = fields({ ...settingsDraft(settings), provider: "droid" }, providers).find(
+      (node) => node.props.labelText === "Build with",
+    );
+    expect(elements(kept?.props.children).at(-1)?.props.text).toBe("droid (not available)");
+    // The New Factory wizard has no providers to offer: it leaves Build with out.
+    expect(fields().some((node) => node.props.labelText === "Build with")).toBe(false);
   });
 
   it("shows reading, failure and the form, with Save only for a read Factory", () => {

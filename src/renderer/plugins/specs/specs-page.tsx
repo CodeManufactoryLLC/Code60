@@ -23,8 +23,8 @@ import {
   type Factory,
   type FactoryIdentity,
   loadedProjects,
-  type QueueFactoryTask,
   type RemoveSpecContext,
+  type ResumeFactoryTask,
   recentProjects,
   renderSpecReviseStep,
   type Snapshot,
@@ -126,7 +126,7 @@ export type SpecWorkflowView = (workflowId: string, active: boolean) => ReactNod
 /** What the Specs page reads about a spec's status. */
 export interface SpecWork {
   /** Continue: the Factory goes on with a spec in Needs attention from where it stopped. */
-  resume?(request: QueueFactoryTask): Promise<unknown>;
+  resume?(request: ResumeFactoryTask): Promise<unknown>;
   /** Reads the project's Factory: the open spec's pull request, build and activity. */
   factory?(request: FactoryIdentity): Promise<Factory>;
   /** Every project's tasks, for the state of each spec in the list. */
