@@ -13,10 +13,10 @@ export function useOpenPage() {
   return useContext(OpenPageContext);
 }
 
-/** The workflow to show, on the Workflow tab of the spec it builds. */
+/** The workflow to show, on the Building tab of the spec it builds. */
 export type WorkflowTarget = { workflowId: string };
 
-/** Opens the spec a workflow builds, on its Workflow tab; absent outside the app shell. */
+/** Opens the spec a workflow builds, on its Building tab; absent outside the app shell. */
 export const OpenWorkflowContext = createContext<((target: WorkflowTarget) => void) | undefined>(
   undefined,
 );

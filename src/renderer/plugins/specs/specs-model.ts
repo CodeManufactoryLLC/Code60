@@ -68,28 +68,6 @@ export function stepsToGenerate(steps: SpecSteps): SpecStep[] {
   );
 }
 
-/**
- * The last step a person can open in the spec's form: the first step not yet written, or the plan
- * once every step is. Later steps wait, as in any multistep form.
- */
-export function specStepReach(steps: SpecSteps): number {
-  const next = SPEC_STEPS.findIndex((step) => steps[step].status === "empty");
-  return next === -1 ? SPEC_STEPS.length - 1 : next;
-}
-
-/**
- * The step the form opens on: the first one out of date, else the last one written, so a person
- * reads what was written last before going on. That is the plan, where the spec is approved,
- * once all four are written.
- */
-export function openingSpecStep(steps: SpecSteps): SpecStep {
-  return (
-    SPEC_STEPS.find((step) => steps[step].outdated === true) ??
-    SPEC_STEPS.findLast((step) => steps[step].status !== "empty") ??
-    "intent"
-  );
-}
-
 /** What a Generate button asks the spec's assistant to write: one step, or the rest of the spec. */
 export type SpecWriteTarget = SpecStep | "rest";
 

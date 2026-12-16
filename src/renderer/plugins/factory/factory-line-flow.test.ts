@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { ProjectTaskStatus } from "../../../bridge/index.js";
+import { TRAJECTORY, type TrajectoryStage } from "../spec-trajectory.js";
 import {
   LINE_EDGES,
-  LINE_PLACES,
+  LINE_ROW_LENGTH,
   type LineBox,
   lineEdgePath,
   lineEdges,
+  linePlace,
 } from "./factory-line-flow.js";
 
 const box = (left: number, top: number, right: number, bottom: number): LineBox => ({
@@ -15,84 +16,77 @@ const box = (left: number, top: number, right: number, bottom: number): LineBox 
   bottom,
 });
 
-/** Cards laid out as the wide page places them: the pipeline down column one. */
-function laidOut(): Map<ProjectTaskStatus, LineBox> {
-  const boxes = new Map<ProjectTaskStatus, LineBox>();
-  const pipeline: ProjectTaskStatus[] = [
-    "spec",
-    "ready",
-    "factory-queued",
-    "factory-building",
-    "factory-review",
-    "factory-deploying",
-    "done",
-  ];
-  pipeline.forEach((stage, index) => {
-    boxes.set(stage, box(0, index * 100, 400, index * 100 + 60));
-  });
-  boxes.set("factory-attention", box(450, 300, 650, 560));
-  boxes.set("running", box(700, 200, 900, 560));
+/** Cards laid out as the wide page places them: two rows of five, 200 wide and 50 apart. */
+function laidOut(): Map<TrajectoryStage, LineBox> {
+  const boxes = new Map<TrajectoryStage, LineBox>();
+  for (const { id } of TRAJECTORY) {
+    const { column, row } = linePlace(id);
+    const left = (column - 1) * 250;
+    const top = (row - 1) * 200;
+    boxes.set(id, box(left, top, left + 200, top + 100));
+  }
   return boxes;
 }
 
 describe("Factory line flowchart", () => {
-  it("places every stage, the pipeline in the first column", () => {
-    expect(Object.keys(LINE_PLACES)).toHaveLength(9);
-    expect(LINE_PLACES.spec).toEqual({ column: 1, row: "1" });
-    expect(LINE_PLACES.done).toEqual({ column: 1, row: "7" });
-    expect(LINE_PLACES["factory-attention"].column).toBe(2);
-    expect(LINE_PLACES.running.column).toBe(3);
-  });
-
-  it("joins the pipeline, leads four stages to Needs attention, and routes Running", () => {
-    expect(LINE_EDGES.map((edge) => `${edge.from}>${edge.to}:${edge.kind}`)).toEqual([
-      "spec>ready:down",
-      "ready>factory-queued:down",
-      "factory-queued>factory-building:down",
-      "factory-building>factory-review:down",
-      "factory-review>factory-deploying:down",
-      "factory-deploying>done:down",
-      "factory-building>factory-attention:across",
-      "factory-review>factory-attention:across",
-      "factory-deploying>factory-attention:across",
-      "ready>running:out",
-      "running>done:back",
-      "running>factory-attention:out",
+  it("places writing the spec in the first row and building it in the second", () => {
+    expect(LINE_ROW_LENGTH).toBe(5);
+    expect(TRAJECTORY.map(({ id }) => [id, linePlace(id).row, linePlace(id).column])).toEqual([
+      ["intent", 1, 1],
+      ["requirements", 1, 2],
+      ["design", 1, 3],
+      ["plan", 1, 4],
+      ["ready", 1, 5],
+      ["factory-queued", 2, 1],
+      ["factory-building", 2, 2],
+      ["factory-review", 2, 3],
+      ["factory-deploying", 2, 4],
+      ["done", 2, 5],
     ]);
   });
 
+  it("joins each stage to the next, wrapping from Ready down to Queued", () => {
+    expect(LINE_EDGES).toHaveLength(TRAJECTORY.length - 1);
+    expect(LINE_EDGES.filter((edge) => edge.kind === "wrap")).toEqual([
+      { from: "ready", to: "factory-queued", kind: "wrap" },
+    ]);
+    expect(LINE_EDGES[0]).toEqual({ from: "intent", to: "requirements", kind: "across" });
+    expect(LINE_EDGES.at(-1)).toEqual({ from: "factory-deploying", to: "done", kind: "across" });
+  });
+
   it("draws each kind of arrow between the cards' edges", () => {
-    const from = box(0, 0, 400, 60);
-    expect(lineEdgePath("down", from, box(0, 100, 400, 160))).toBe("M200 60 L200 100");
-    expect(lineEdgePath("across", from, box(450, 0, 650, 60))).toBe("M400 30 L450 30");
-    // Not level with Needs attention, the arrow turns in the gap and meets its middle.
-    expect(lineEdgePath("across", from, box(450, 0, 650, 200))).toBe(
-      "M400 30 L425 30 L425 100 L450 100",
+    // Level cards: straight across.
+    expect(lineEdgePath("across", box(0, 0, 200, 100), box(250, 0, 450, 100))).toBe(
+      "M200 50 L250 50",
     );
-    expect(lineEdgePath("out", from, box(700, 100, 900, 300))).toBe("M400 30 L800 30 L800 100");
-    // To a stage on its left, as from Running to Needs attention, it leaves the left side and
-    // turns down into the middle of that stage's top.
-    expect(lineEdgePath("out", box(700, 0, 900, 60), box(450, 100, 650, 300))).toBe(
-      "M700 30 L550 30 L550 100",
+    // Cards of different heights: the arrow turns in the gap between them.
+    expect(lineEdgePath("across", box(0, 0, 200, 100), box(250, 0, 450, 200))).toBe(
+      "M200 50 L225 50 L225 100 L250 100",
     );
-    expect(lineEdgePath("back", box(700, 0, 900, 300), box(0, 600, 400, 660))).toBe(
-      "M800 300 L800 630 L400 630",
+    // From the end of one row down, back along the gap and into the start of the next.
+    expect(lineEdgePath("wrap", box(1000, 0, 1200, 100), box(0, 200, 200, 300))).toBe(
+      "M1100 100 L1100 150 L100 150 L100 200",
     );
   });
 
   it("draws every arrow for the wide layout and none when the cards are stacked", () => {
-    const wide = lineEdges(laidOut());
-    expect(wide).toHaveLength(LINE_EDGES.length);
-    expect(wide[0]).toEqual({ key: "spec-ready", path: "M200 60 L200 100" });
-    // Stacked, Needs attention sits under the pipeline, not beside it.
-    const stacked = laidOut();
-    stacked.set("factory-attention", box(0, 700, 400, 760));
+    const edges = lineEdges(laidOut());
+    expect(edges.map((edge) => edge.key)).toEqual(
+      LINE_EDGES.map((edge) => `${edge.from}-${edge.to}`),
+    );
+    expect(edges.find((edge) => edge.key === "ready-factory-queued")?.path).toBe(
+      "M1100 100 L1100 150 L100 150 L100 200",
+    );
+    // Stacked in one column: the order alone shows the flow.
+    const stacked = new Map<TrajectoryStage, LineBox>();
+    TRAJECTORY.forEach(({ id }, index) => {
+      stacked.set(id, box(0, index * 120, 300, index * 120 + 100));
+    });
     expect(lineEdges(stacked)).toEqual([]);
-    // Before the cards are measured there is nothing to draw.
+    // Cards not measured yet: nothing to draw.
     expect(lineEdges(new Map())).toEqual([]);
-    // A missing card leaves out only its own arrows.
     const partial = laidOut();
-    partial.delete("running");
-    expect(lineEdges(partial)).toHaveLength(LINE_EDGES.length - 3);
+    partial.delete("done");
+    expect(lineEdges(partial)).toHaveLength(LINE_EDGES.length - 1);
   });
 });

@@ -6,21 +6,28 @@ import type { SpecWork } from "./specs/specs-page.js";
 import type { QueueProvider } from "./tasks/queue-dialog.js";
 import type { TaskSpecs } from "./tasks/spec-actions.js";
 
-/** Opens a spec on the Specs page, in its project named by stored ID. */
-export type OpenSpec = (project: string, specId: string) => void;
+/**
+ * Opens a spec on the Specs page, in its project named by stored ID; with `play`, the page takes
+ * the spec's next step as it opens.
+ */
+export type OpenSpec = (project: string, specId: string, play?: boolean) => void;
 
 /**
- * What an open spec reads of its project's Factory and how it continues one in Needs attention,
- * and every spec's status for the list. Projects, Specs and Factory are always on, so all are there.
+ * What an open spec reads of its project's Factory and what its play button asks of it (queue,
+ * pull now, continue), and every spec's status for the list. Projects, Specs and Factory are always on, so all are there.
  */
 export function specWork(
   client: Pick<ApplicationClient, "pluginCall" | "workflow">,
+  providers: readonly QueueProvider[] = [],
 ): Required<SpecWork> {
   const factory = factoryApi(client);
   return {
     resume: (request) => factory.resume(request),
+    queue: (request) => factory.queue(request),
+    pullNow: (request) => factory.pullNow(request),
     factory: (request) => factory.get(request),
     statuses: (request) => factory.allTasks(request),
+    providers,
   };
 }
 
@@ -34,7 +41,10 @@ export function taskSpecs(
   providers: readonly QueueProvider[] = [],
 ): Required<TaskSpecs> {
   return {
-    open: (spec) => openSpec(spec.project, spec.specId),
+    open: (spec) => openSpec(spec.project, spec.specId, spec.play),
+    summaries: (request) => specsApi(client).listAll(request),
+    approve: (request) => specsApi(client).approve(request),
+    resume: (request) => factoryApi(client).resume(request),
     queue: (request) => factoryApi(client).queue(request),
     providers,
   };
@@ -42,7 +52,7 @@ export function taskSpecs(
 
 /**
  * Finds the spec a workflow builds, in the database of `databaseEpoch`: a workflow is shown on its
- * spec's Workflow tab.
+ * spec's Building tab.
  */
 export function workflowSpec(
   client: Pick<ApplicationClient, "openWebLink" | "pluginCall" | "workflow">,

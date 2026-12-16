@@ -196,8 +196,8 @@ export function AppPages(props: AppPagesProps) {
   // The spec Write spec just started: the Specs page opens on it, whatever it showed before.
   const [specFocus, setSpecFocus] = useState<SpecRequest>();
   // Opens a spec on the Specs page, from any page that names one.
-  const openSpec = (project: string, specId: string) => {
-    setSpecFocus({ project, specId });
+  const openSpec = (project: string, specId: string, play?: boolean) => {
+    setSpecFocus({ project, specId, ...(play ? { play } : {}) });
     setTabs((current) => updateTabs(current, { type: "open", id: "specs" }));
   };
   useEffect(() => {
@@ -604,7 +604,7 @@ export function AppPages(props: AppPagesProps) {
               paused={snapshot.polling.paused}
             />
           )}
-          work={specWork(api)}
+          work={specWork(api, connectedProviders(snapshot.agentSetup))}
           chat={specChat({ api, state, ask }, !splash && tabs.active === "specs")}
         />
       ) : (

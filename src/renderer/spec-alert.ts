@@ -3,13 +3,15 @@ import { errorMessage } from "./error-message.js";
 import { pageAvailable } from "./navigation.js";
 
 /**
- * The spec the Specs page should open on: its project's stored ID and the spec's id, on its
- * Workflow tab when a workflow link asked for it.
+ * The spec the Specs page should open on: its project's stored ID and the spec's id, on the tab
+ * that shows its workflow when a workflow link asked for it. With `play`, the page takes the spec's
+ * next step as it opens.
  */
 export interface SpecRequest {
   project: string;
   specId: string;
   tab?: "workflow" | undefined;
+  play?: boolean | undefined;
 }
 
 /** What opening a spec alert does in the app. */
@@ -53,7 +55,7 @@ type WorkflowSpecFinder = (
 ) => Promise<{ projectId: string; specId: string } | null | undefined>;
 
 /**
- * Opens the spec a workflow builds on its Workflow tab, where the workflow is shown, or says why
+ * Opens the spec a workflow builds on its Building tab, where the workflow is shown, or says why
  * it cannot: no database, a workflow that builds no spec, or a failed lookup.
  */
 export async function openWorkflowSpec(

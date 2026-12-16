@@ -1626,7 +1626,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/specs.md",
       "lines": 38,
-      "bytes": 7410,
+      "bytes": 7848,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1644,7 +1644,7 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Workflow tab.",
+      "summary": "Generated capability spec for native multi-step Workflows inside Code60 Gateway, started by the Factory or a chat's Workflow tools and shown on a spec's Building tab.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/workflows.md",
       "lines": 38,
@@ -1670,7 +1670,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/factory.md",
       "lines": 38,
-      "bytes": 7777,
+      "bytes": 8485,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

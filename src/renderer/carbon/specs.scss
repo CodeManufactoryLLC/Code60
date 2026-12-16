@@ -71,23 +71,19 @@
     color: var(--cds-text-secondary);
   }
 
-  // The line as a flowchart: the pipeline down the wide first column, Needs attention beside the
-  // stages that can stop for a person, and Running level with it. The arrows are drawn under
-  // the cards from where the cards land. No stage card is narrower than $line-card-min.
-  $line-card-min: 16rem;
+  // The line as a flowchart: a spec's ten stages in two rows of five, read left to right: writing
+  // the spec, then building it. The arrows are drawn under the cards from where the cards land.
+  // No stage card is narrower than $line-card-min.
+  $line-card-min: 11rem;
 
   .factory-line-flow {
     position: relative;
     display: grid;
-    grid-template-columns:
-      minmax($line-card-min, 2fr) minmax($line-card-min, 1fr)
-      minmax($line-card-min, 1fr);
-    gap: space.$spacing-09 space.$spacing-10;
+    grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
+    gap: space.$spacing-10 space.$spacing-07;
     align-items: stretch;
-    // The diagram is at most 1000px wide and centred on the page; the grid paper is not.
+    // A board of ten stages takes the page's width; the grid paper is behind it.
     inline-size: 100%;
-    max-inline-size: 1000px;
-    margin-inline: auto;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
     // row grow when one stack opened, which moved the open stack out from under the pointer.
@@ -102,12 +98,28 @@
     grid-column: var(--line-column);
     grid-row: var(--line-row);
     min-inline-size: 0;
+  }
 
-    // Needs attention sits level with the middle of the stages that lead to it, and Running sits
-    // level with it.
-    &[data-stage='factory-attention'],
-    &[data-stage='running'] {
-      align-self: center;
+  // A stage's number, before its name: the same number its tab has on an open spec.
+  .factory-line-number {
+    display: inline-block;
+    min-inline-size: 1.5em;
+    margin-inline-end: space.$spacing-03;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  // A spec whose work stopped in its stage says so under its title.
+  .factory-line-stalled {
+    @include type.type-style('label-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-02;
+    margin: 0;
+    color: var(--cds-text-error);
+
+    svg {
+      fill: var(--cds-support-error);
     }
   }
 
@@ -363,8 +375,8 @@
     }
   }
 
-  // Too narrow for three columns at their least, the cards stack in line order, without arrows.
-  @container (max-width: 56rem) {
+  // Too narrow for five columns at their least, the cards stack in line order, without arrows.
+  @container (max-width: 66rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, 1fr);
       grid-auto-rows: auto;
@@ -394,6 +406,30 @@
       outline: 2px solid var(--cds-focus);
       outline-offset: 2px;
     }
+  }
+
+  // A spec card's last row: its tokens at the start, Watch and Actions at the end.
+  .factory-line-spec-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+
+    .factory-line-tokens {
+      align-self: center;
+    }
+  }
+
+  .factory-line-spec-controls {
+    display: flex;
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  // Play, at the card's upper right: the spec's next step, in the theme's colour while it is on.
+  .factory-line-play:not(:disabled) svg {
+    fill: var(--cds-button-primary);
   }
 
   // A spec's running total of tokens, under its title: quiet secondary text that opens its
@@ -888,18 +924,7 @@
     min-width: 0;
   }
 
-  // The spec's Context control, at the end of the row above the step indicator.
-  .specs-context-toggle {
-    display: flex;
-    justify-content: flex-end;
-    margin-block-end: space.$spacing-03;
-
-    .carbon-icon {
-      margin-inline-end: space.$spacing-03;
-    }
-  }
-
-  // The spec's context: a plain list of rows above the steps, with Add at its end.
+  // The spec's context, on its own tab: a plain list of rows, with Add at its end.
   .specs-context {
     display: flex;
     flex-direction: column;
@@ -1167,9 +1192,8 @@
   }
 }
 
-// An open spec: its header, then its tabs. The Spec tab is the spec as one document, a section per
-// step; sections sit further apart than a heading sits from its own content. The page is the one
-// scroll.
+// An open spec: its header, then a tab per stage of its trajectory down the left. The page is the
+// one scroll.
 @layer carbon-app {
   .spec-tab-panel {
     padding: space.$spacing-06 0 space.$spacing-07;
@@ -1192,23 +1216,126 @@
     }
   }
 
-  // The multistep form's progress over the four steps, and Back and Next under the step shown.
-  .spec-steps {
-    padding-block-end: space.$spacing-05;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
+  // An open spec: its stages as numbered tabs down the left, the shown tab's panel beside them.
+  .spec-trajectory {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    gap: space.$spacing-07;
+    align-items: start;
 
-    // Carbon draws each step's line at the top, and shared buttons centre their content.
-    .cds--progress-step-button {
-      align-items: flex-start;
+    .spec-tab-panel {
+      min-inline-size: 0;
+      padding-block-start: 0;
     }
   }
 
-  .spec-steps-nav {
+  .spec-trajectory-tabs {
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
+    // The tabs stay in view while a long panel scrolls with the page.
+    position: sticky;
+    inset-block-start: space.$spacing-05;
+  }
+
+  .spec-trajectory-tab {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
     gap: space.$spacing-03;
-    padding-block-start: space.$spacing-05;
+    min-block-size: space.$spacing-08;
+    padding: 0 space.$spacing-05;
+    border: 0;
+    border-inline-start: 3px solid var(--cds-border-subtle-01);
+    background: none;
+    color: var(--cds-text-secondary);
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-text-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-selected='true'] {
+      border-inline-start-color: var(--cds-border-interactive);
+      background: var(--cds-layer-selected-01);
+      color: var(--cds-text-primary);
+      font-weight: 600;
+    }
+
+    // A stage the spec has not reached is quieter; it still opens.
+    &[data-standing='ahead'] {
+      color: var(--cds-text-helper);
+    }
+
+    svg {
+      flex: none;
+      inline-size: 1rem;
+      block-size: 1rem;
+      margin-inline-start: auto;
+    }
+
+    &[data-standing='done'] svg {
+      fill: var(--cds-support-success);
+    }
+
+    &[data-standing='current'] svg {
+      fill: var(--cds-interactive);
+    }
+
+    &[data-standing='stalled'] svg {
+      fill: var(--cds-support-error);
+    }
+  }
+
+  .spec-trajectory-number {
+    flex: none;
+    min-inline-size: 1.5em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Under the stages: the tabs that belong to the whole spec.
+  .spec-trajectory-rule {
+    margin-block: space.$spacing-03;
     border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  // How a stage stands for this spec, then what happens in it.
+  .spec-stage-standing {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+
+    &[data-standing='current'] {
+      color: var(--cds-text-primary);
+    }
+
+    &[data-standing='stalled'] {
+      color: var(--cds-text-error);
+    }
+  }
+
+  .spec-stage-about {
+    margin: 0;
+    max-inline-size: 60ch;
+    color: var(--cds-text-secondary);
+  }
+
+  // Too narrow for a column of tabs: they sit above the panel instead.
+  @media (max-width: 48rem) {
+    .spec-trajectory {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .spec-trajectory-tabs {
+      position: static;
+    }
   }
 
   // A section's heading, with its state or Approve at the end of the row.

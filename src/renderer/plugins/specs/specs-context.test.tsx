@@ -1,7 +1,8 @@
 import { type DependencyList, isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Spec, SpecContextItem } from "../../../bridge/index.js";
+import type { Spec, SpecContextItem, SpecStep } from "../../../bridge/index.js";
 import { DropdownMenu, Modal } from "../../kit.js";
+import type { TrajectoryPlace } from "../spec-trajectory.js";
 import { ContextDialog, type SpecContextControls, SpecContextPanel } from "./specs-context.js";
 import { reviseStepRequest, SpecView, writeRequest } from "./specs-page.js";
 
@@ -70,8 +71,9 @@ function findAll(tree: ReactNode, match: (element: Element) => boolean): Element
     if (!isValidElement<Record<string, unknown>>(node)) return;
     if (match(node)) found.push(node);
     visit(node.props.children as ReactNode);
-    if (isValidElement(node.props.footer) || Array.isArray(node.props.footer))
-      visit(node.props.footer as ReactNode);
+    // A dialog's footer and a stage's actions hold controls too.
+    for (const slot of [node.props.footer, node.props.actions])
+      if (isValidElement(slot) || Array.isArray(slot)) visit(slot as ReactNode);
   };
   visit(tree);
   return found;
@@ -256,20 +258,26 @@ describe("Step requests", () => {
     updatedAt: at,
   };
   const NOTE = "The spec has context attached; read it in code60_read_spec's reply.";
-  const view = (value: Spec) => {
+  const place = (stage: TrajectoryPlace["stage"]): TrajectoryPlace => ({
+    stage,
+    stalled: false,
+    byHand: false,
+  });
+  const view = (value: Spec, step: SpecStep = "intent", at = place("requirements")) => {
     const generate = vi.fn();
     const send = vi.fn();
-    const controls = { add: vi.fn(), update: vi.fn(), refresh: vi.fn(), remove: vi.fn() };
     const mounted = mount(SpecView, {
       spec: value,
+      step,
+      place: at,
       busy: false,
       openLink: async () => false,
-      onApprove: () => undefined,
       changes: { status: "ready" as const, send, generate, open: vi.fn() },
-      context: controls,
     });
     return { mounted, generate, send };
   };
+  const labels = (tree: ReactNode) =>
+    findAll(tree, (element) => typeof element.props.onClick === "function").map(text);
 
   it("adds the context sentence to Generate and Edit requests only when there is context", () => {
     expect(writeRequest(spec, "requirements")).not.toContain(NOTE);
@@ -282,17 +290,12 @@ describe("Step requests", () => {
     expect(revise).toContain("Shorter");
     expect(revise).toContain(NOTE);
 
-    // The form hands Generate and Edit to the page, which builds the requests above.
-    // It opens on the intent, the step written last, which offers the rest of the spec in one turn.
+    // A step's tab hands Generate full spec and Edit to the page, which builds the requests above.
+    // The written intent offers both; writing the next step alone is the page's play button.
     const shown = view(withContext);
+    expect(labels(shown.mounted.tree())).toEqual(["Edit", "Generate full spec"]);
     (button(shown.mounted.tree(), "Generate full spec").props.onClick as () => void)();
     expect(shown.generate).toHaveBeenLastCalledWith("rest");
-    (button(shown.mounted.tree(), "Next").props.onClick as () => void)();
-    (button(shown.mounted.tree(), "Generate full spec").props.onClick as () => void)();
-    expect(shown.generate).toHaveBeenCalledTimes(2);
-    (button(shown.mounted.tree(), "Generate").props.onClick as () => void)();
-    expect(shown.generate).toHaveBeenLastCalledWith("requirements");
-    (button(shown.mounted.tree(), "Back").props.onClick as () => void)();
     (button(shown.mounted.tree(), "Edit").props.onClick as () => void)();
     const field = find(
       shown.mounted.tree(),
@@ -301,23 +304,29 @@ describe("Step requests", () => {
     (field.props.onChange as (event: unknown) => void)({ target: { value: "Shorter" } });
     (button(shown.mounted.tree(), "Submit").props.onClick as () => void)();
     expect(shown.send).toHaveBeenCalledWith("intent", "Shorter");
+    // An unwritten step offers the rest of the spec in one turn, and nothing to edit.
+    const unwritten = view(withContext, "requirements");
+    expect(labels(unwritten.mounted.tree())).toEqual(["Generate full spec"]);
+    (button(unwritten.mounted.tree(), "Generate full spec").props.onClick as () => void)();
+    expect(unwritten.generate).toHaveBeenCalledWith("rest");
   });
 
-  it("opens the Context panel at any step and keeps the step in view when context changes", () => {
-    const { mounted } = view(spec);
-    (button(mounted.tree(), "Context (0)").props.onClick as () => void)();
-    expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
-    const indicator = () =>
-      find(mounted.tree(), (element) => element.props.className === "spec-steps");
-    expect(indicator().props.currentIndex).toBe(0);
-    (indicator().props.onChange as (index: number) => void)(1);
-    expect(indicator().props.currentIndex).toBe(1);
-    // Design waits for the requirements, so the form does not go there.
-    (indicator().props.onChange as (index: number) => void)(2);
-    expect(indicator().props.currentIndex).toBe(1);
+  it("keeps the step in view when context changes, with the context on its own tab", () => {
+    const { mounted } = view(spec, "requirements");
+    const stage = () => find(mounted.tree(), (element) => element.props.stage !== undefined);
+    expect(stage().props.stage).toBe("requirements");
+    // The step's tab holds no Context control: the page shows the context on its own tab.
+    expect(labels(mounted.tree()).join(" ")).not.toContain("Context");
+    expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(0);
     mounted.render({ spec: { ...spec, revision: 4, context: [note] } });
-    expect(indicator().props.currentIndex).toBe(1);
-    expect(text(mounted.tree())).toContain("Context (1)");
-    expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(1);
+    expect(stage().props.stage).toBe("requirements");
+    expect(findAll(mounted.tree(), (element) => element.type === SpecContextPanel)).toHaveLength(0);
+  });
+
+  it("only reads a step once the spec has left the draft", () => {
+    const building = view(spec, "intent", place("factory-building"));
+    expect(labels(building.mounted.tree())).toEqual([]);
+    const stalled = view(spec, "intent", { stage: "factory-review", stalled: true, byHand: false });
+    expect(labels(stalled.mounted.tree())).toEqual([]);
   });
 });

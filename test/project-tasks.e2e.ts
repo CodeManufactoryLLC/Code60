@@ -93,43 +93,42 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       specsPage(page).getByRole("region", { name: "Write docs", exact: true }),
     ).toBeVisible();
-    await expect(specsPage(page)).toContainText("Explain the Factory queue.");
-    // The spec's one state sits beside its title, and its header offers no actions. No step is
-    // approved on its own: the intent offers the full spec in one turn, and its Next opens
-    // Requirements.
-    await expect(page.getByText("Requirements not written", { exact: true })).toBeVisible();
+    // The stage the spec is in sits beside its title: its intent is written, so it is on
+    // Requirements, the tab it opens on, and play at the upper right writes that step. No step
+    // is approved on its own, and the full spec can be written in one turn.
+    await expect(
+      page.getByRole("tabpanel", { name: "Specs" }).getByText("2 Requirements", { exact: true }),
+    ).toBeVisible();
+    const stageTab = (id: string) => specsPage(page).locator(`#spec-tab-${id}`);
+    await expect(specsPage(page).getByRole("tab")).toHaveCount(12);
+    await expect(stageTab("requirements")).toHaveAttribute("aria-selected", "true");
+    await expect(
+      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+    ).toBeVisible();
+    await expect(specsPage(page)).toContainText("This spec is here.");
+    await expect(
+      page.getByRole("button", { name: "Write requirements", exact: true }),
+    ).toBeVisible();
     await expect(specsPage(page).getByRole("button", { name: /^Approve/ })).toHaveCount(0);
     await expect(
       specsPage(page).getByRole("button", { name: "Generate full spec", exact: true }),
     ).toBeVisible();
-    await expect(specsPage(page).getByRole("button", { name: "Write", exact: true })).toHaveCount(
-      0,
-    );
-    await specsPage(page).getByRole("button", { name: "Next", exact: true }).click();
-    // The spec is a multistep form: it moved on to Requirements, and Plan waits for the steps
-    // before it. Back returns to the intent, and Next comes back.
-    const steps = specsPage(page).getByRole("list").filter({ hasText: "Intent" }).first();
-    const step = (name: string) => steps.getByRole("button", { name, exact: false });
-    await expect(
-      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
-    ).toBeVisible();
-    await expect(specsPage(page).getByRole("heading", { name: "Intent", exact: true })).toHaveCount(
-      0,
-    );
-    await expect(step("Plan")).toBeDisabled();
-    await specsPage(page).getByRole("button", { name: "Back", exact: true }).click();
+    // Every stage's tab opens. A finished one shows what was written.
+    await stageTab("intent").click();
     await expect(
       specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
     ).toBeVisible();
     await expect(specsPage(page)).toContainText("Explain the Factory queue.");
-    await specsPage(page).getByRole("button", { name: "Next", exact: true }).click();
+    // One not reached yet says so, where the spec is instead, and what happens there.
+    await stageTab("factory-building").click();
     await expect(
-      specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
+      specsPage(page).getByRole("heading", { name: "Building", exact: true }),
     ).toBeVisible();
-    await step("Intent").click();
-    await expect(
-      specsPage(page).getByRole("heading", { name: "Intent", exact: true }),
-    ).toBeVisible();
+    await expect(specsPage(page)).toContainText("Not reached yet: this spec is at 2 Requirements.");
+    // The arrow keys move between the tabs.
+    await stageTab("factory-building").press("ArrowUp");
+    await expect(stageTab("factory-queued")).toHaveAttribute("aria-selected", "true");
+    await expect(stageTab("factory-queued")).toBeFocused();
 
     // The one assistant, Relay, is in the Ask drawer, not a column of the page, and there is no
     // assistant to switch to. The spec goes with each message as a tag the person can remove.
@@ -242,25 +241,26 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     const stages = main.getByRole("heading", { level: 2 });
     // Each stage's name is followed by how many specs it holds: none yet.
     await expect(stages).toHaveText([
-      "Draft (0)",
-      "Ready (0)",
-      "Queued (0)",
-      "Building (0)",
-      "In review (0)",
-      "Deploying (0)",
-      "Running (0)",
-      "Needs attention (0)",
-      "Done (0)",
+      "1 Intent (0)",
+      "2 Requirements (0)",
+      "3 Design (0)",
+      "4 Plan (0)",
+      "5 Ready (0)",
+      "6 Queued (0)",
+      "7 Building (0)",
+      "8 In review (0)",
+      "9 Deploying (0)",
+      "10 Done (0)",
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
-    // The page has no title or header button: New spec is Draft's + button alone.
+    // The page has no title or header button: New spec is Intent's + button alone.
     const panel = page.locator("#panel-factory");
     await expect(panel.getByRole("heading", { level: 1 })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "New spec", exact: true })).toHaveCount(0);
     await expect(
       panel
-        .getByRole("region", { name: "Draft", exact: true })
+        .getByRole("region", { name: "1 Intent", exact: true })
         .getByRole("button", { name: "Add spec", exact: true }),
     ).toBeVisible();
 
@@ -329,7 +329,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
     await main
-      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("region", { name: "1 Intent", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -337,7 +337,7 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await editor.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(editor).toHaveCount(0);
     await main
-      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("region", { name: "1 Intent", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     await editor.getByLabel("Project", { exact: true }).selectOption({ label: "factory-one" });
@@ -347,12 +347,16 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
 
-    // The line lists it in Draft by its title, its project on hover, and its Actions are the
+    // The line lists it by its title on Requirements, its next step to write, with its project
+    // on hover; play at the card's upper right writes that step, and its Actions are the
     // Projects list's.
     main = await openFactoryPage();
-    const draft = main.getByRole("region", { name: "Draft", exact: true });
+    const draft = main.getByRole("region", { name: "2 Requirements", exact: true });
     const exportOrders = draft.getByRole("button", { name: "Export orders", exact: true });
     await expect(exportOrders).toBeVisible();
+    await expect(
+      draft.getByRole("button", { name: "Write requirements: Export orders", exact: true }),
+    ).toBeEnabled();
     await expect(exportOrders).toHaveAttribute("title", "Export orders\nProject: factory-one");
     await page.screenshot({ path: test.info().outputPath("factory-line.png"), fullPage: true });
     await taskMenu(page, "Export orders", "Edit");

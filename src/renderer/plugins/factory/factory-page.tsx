@@ -1,5 +1,10 @@
 import { type ReactNode, useEffect, useState } from "react";
-import type { AllProjectTasks, Factory, Snapshot } from "../../../bridge/index.js";
+import type {
+  AllProjectTasks,
+  Factory,
+  ProjectSpecSummary,
+  Snapshot,
+} from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { Button as AppButton, errorMessage } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
@@ -7,7 +12,7 @@ import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
 import type { LineRow } from "./factory-line.js";
-import { factoryLine, PROVIDER_STAGES, withProviders } from "./factory-line.js";
+import { FACTORY_READ_STATUSES, factoryLine, withProviders } from "./factory-line.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
@@ -76,18 +81,33 @@ export function FactoryPage({
       live = false;
     };
   }, [listKey]);
-  const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
-  // Each spec's running total of tokens, shown once first read.
-  const spent = useLineTokens(api, epoch, listKey);
-  // Building and running specs show their workflow's progress, read while the Line is shown.
-  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
-  // The Factories of the projects with specs from Queued on: for each spec's provider, Queued's
-  // timer and Building's Pull now.
+  // Every spec's steps, which place a draft on the stage of its next step. A failed read leaves
+  // drafts on Intent rather than hiding the line.
+  const specsRevision = snapshot.pluginRevisions?.specs ?? 0;
+  const summariesKey = epoch === undefined ? undefined : `${epoch}:${specsRevision}:${listKey}`;
+  const readSummaries = specs.summaries;
+  const [summaries, setSummaries] = useState<ReadonlyMap<string, ProjectSpecSummary>>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: summariesKey names every input of the read.
+  useEffect(() => {
+    if (epoch === undefined || !readSummaries) return setSummaries(new Map());
+    let live = true;
+    readSummaries({ databaseEpoch: epoch }).then(
+      (read) => live && setSummaries(new Map(read.specs.map((spec) => [spec.id, spec]))),
+      () => live && setSummaries((shown) => shown ?? new Map()),
+    );
+    return () => {
+      live = false;
+    };
+  }, [summariesKey]);
+  // The Factories of the projects with specs from Queued on: where a spec that needs attention
+  // stopped, each spec's provider, Queued's timer and Pull now.
   const factoryProjects = [
     ...new Set(
-      groups
-        ?.filter((group) => PROVIDER_STAGES.has(group.stage))
-        .flatMap((group) => group.rows.map((row) => row.projectId)),
+      allTasks.state === "ready"
+        ? allTasks.value.boards
+            .filter((board) => board.tasks.some((task) => FACTORY_READ_STATUSES.has(task.status)))
+            .map((board) => board.projectId)
+        : [],
     ),
   ].sort();
   const factoriesKey = `${listKey}:${factoryProjects.join(",")}`;
@@ -108,23 +128,29 @@ export function FactoryPage({
       live = false;
     };
   }, [factoriesKey]);
+  const groups =
+    allTasks.state === "ready" && summaries
+      ? factoryLine(allTasks.value, projects, { specs: summaries, factories })
+      : undefined;
+  // Each spec's running total of tokens, shown once first read.
+  const spent = useLineTokens(api, epoch, listKey);
+  // Building and running specs show their workflow's progress, read while the Line is shown.
+  const running = useLineRuns(runs, lineHasRuns(groups), epoch);
   const line: LineRead = groups
     ? { state: "ready", groups: withProviders(withRuns(groups, running), factories) }
-    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
+    : allTasks.state === "failed"
+      ? allTasks
+      : { state: "loading" };
+  const pullNow = async (projectId: string) => {
+    if (epoch === undefined) throw new Error("Connect to a database.");
+    const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
+    // The countdown moves to the next check at once.
+    setFactories((shown) => new Map(shown).set(projectId, factory));
+  };
   const pulls = groups ? linePulls(groups, factories, projects) : [];
   const asides = {
     "factory-queued": <QueuedTimer pulls={pulls} />,
-    "factory-building": (
-      <PullNow
-        pulls={pulls}
-        onPull={async (projectId) => {
-          if (epoch === undefined) throw new Error("Connect to a database.");
-          const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
-          // The countdown moves to the next check at once.
-          setFactories((shown) => new Map(shown).set(projectId, factory));
-        }}
-      />
-    ),
+    "factory-building": <PullNow pulls={pulls} onPull={pullNow} />,
   };
   const welcome = (
     <section className="welcome">
@@ -151,6 +177,7 @@ export function FactoryPage({
             read={line}
             asides={asides}
             onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+            onPull={pullNow}
             tokens={spent && { spent, onOpen: setCounted }}
           />
         )}

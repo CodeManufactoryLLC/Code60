@@ -134,7 +134,11 @@ describe("Factory stage streams", () => {
     const queued = elements(
       harness().render(() =>
         FactoryLineStage({
-          group: { ...review, stage: "factory-queued", name: "Queued" },
+          group: {
+            stage: "factory-queued",
+            name: "Queued",
+            rows: [{ ...row, task: { ...task, status: "factory-queued" } }],
+          },
           onOpenSpec: vi.fn(),
           onWatch,
         }),

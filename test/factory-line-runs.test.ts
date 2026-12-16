@@ -113,19 +113,33 @@ describe("the line's runs", () => {
     ]);
   });
 
-  it("attaches runs only to building and running specs", () => {
+  it("attaches runs only to the specs on Building, a run by hand among them", () => {
     const groups: LineGroup[] = [
-      { stage: "spec", name: "Draft", rows: [row(SPEC_A)] },
-      { stage: "factory-building", name: "Building", rows: [row(SPEC_A)] },
-      { stage: "running", name: "Running", rows: [row(SPEC_B)] },
+      { stage: "intent", name: "Intent", rows: [row(SPEC_A)] },
+      {
+        stage: "factory-building",
+        name: "Building",
+        rows: [row(SPEC_A), { ...row(SPEC_B), byHand: true }],
+      },
     ];
     const run = factoryBuild("wf", "2026-12-14T01:00:00.000Z", SPEC_A);
     const shown = withRuns(groups, new Map([[SPEC_A, run]]));
     expect(shown.map((group) => group.rows.map((entry) => entry.run?.id))).toEqual([
       [undefined],
-      ["wf"],
-      [undefined],
+      ["wf", undefined],
     ]);
+    // A spec that needs attention comes first, so a stack never hides it.
+    const stalled = withRuns(
+      [
+        {
+          stage: "factory-building",
+          name: "Building",
+          rows: [row(SPEC_A), { ...row(SPEC_B), stalled: true }],
+        },
+      ],
+      new Map(),
+    );
+    expect(stalled[0]?.rows.map((entry) => entry.specId)).toEqual([SPEC_B, SPEC_A]);
     expect(lineHasRuns(groups)).toBe(true);
     expect(lineHasRuns(groups.slice(0, 1))).toBe(false);
     expect(lineHasRuns(undefined)).toBe(false);

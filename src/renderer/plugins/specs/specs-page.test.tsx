@@ -1,6 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Spec, SpecContextItem, SpecSteps, WorkflowRecord } from "../../../bridge/index.js";
+import {
+  SPEC_STEPS,
+  type Spec,
+  type SpecContextItem,
+  type SpecStep,
+  type SpecSteps,
+  type WorkflowRecord,
+} from "../../../bridge/index.js";
+import { type AdvanceOffer, type TrajectoryPlace, trajectoryPlace } from "../spec-trajectory.js";
 import { SpecContextPanel } from "./specs-context.js";
 import {
   contextRows,
@@ -17,10 +25,8 @@ import {
   planRunView,
   requirementRows,
 } from "./specs-model.js";
-import { PlanGrid, SpecList, SpecView, specContextControls } from "./specs-page.js";
+import { PlanGrid, pagePlay, SpecList, SpecView, specContextControls } from "./specs-page.js";
 
-/** The sentence a step request adds when the spec has context. */
-const SPEC_CONTEXT_NOTE = "The spec has context attached; read it in code60_read_spec's reply.";
 const added = "2026-12-04T09:30:00.000Z";
 const note: SpecContextItem = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -125,9 +131,20 @@ const spec: Spec = {
   updatedAt: "2026-12-04T11:00:00.000Z",
 };
 
-const render = (value: Spec) =>
+/** The step a spec's page opens on while it is a draft: the first one out of date, else the last written. */
+const lastWritten = (value: Spec): SpecStep =>
+  SPEC_STEPS.find((step) => value.steps[step].outdated === true) ??
+  SPEC_STEPS.findLast((step) => value.steps[step].status !== "empty") ??
+  "intent";
+
+/** One step's tab of a draft, with no assistant: `step` defaults to the one written last. */
+const render = (
+  value: Spec,
+  step: SpecStep = lastWritten(value),
+  place: TrajectoryPlace = trajectoryPlace(value.steps, "spec"),
+) =>
   renderToStaticMarkup(
-    <SpecView spec={value} busy={false} openLink={async () => false} onApprove={() => undefined} />,
+    <SpecView spec={value} step={step} place={place} busy={false} openLink={async () => false} />,
   );
 
 describe("Specs model", () => {
@@ -150,62 +167,55 @@ describe("Specs model", () => {
 });
 
 describe("Spec view", () => {
-  /** Each section's heading and what its heading row says, in document order. */
-  const sections = (html: string) =>
-    [...html.matchAll(/<h2 id="spec-section-(\w+)">(\w+)<\/h2>(.*?)<\/div>/g)].map(
-      ([, , label, rest]) =>
-        // The row's text is what sits between its tags, read rather than stripped out.
-        `${label}:${[...(rest ?? "").matchAll(/>([^<]*)</g)].map(([, text]) => text).join("")}`,
-    );
+  /** What a step's heading row offers, in order. */
+  const offered = (html: string) =>
+    [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(([, label]) => label);
 
-  /** The progress indicator's steps: each label with Carbon's state class. */
-  const progress = (html: string) =>
-    [
-      ...html.matchAll(
-        /<li class="cds--progress-step ([^"]*)">.*?cds--progress-label"[^>]*>(\w+)</g,
-      ),
-    ].map(
-      ([, classes, label]) =>
-        `${label}:${(classes ?? "")
-          .split(" ")
-          .map((name) => name.replace("cds--progress-step--", ""))
-          .join(" ")}`,
-    );
-
-  it("shows the spec as a multistep form, open on the step written last", () => {
+  it("shows one step on its tab: its heading, how it stands, what it is for and what is written", () => {
     const html = render(spec);
-    // Intent, requirements and design are written; the plan is next and can be opened.
-    expect(progress(html)).toEqual([
-      "Intent:complete",
-      "Requirements:complete",
-      "Design:current",
-      "Plan:incomplete",
-    ]);
-    // No step is approved on its own: a written step offers Next, and the rest in one turn.
-    expect(sections(html)).toEqual(["Design:Generate full specNext"]);
+    // Intent, requirements and design are written, so the spec is at the plan and Design is behind it.
+    expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
+    expect(html).toContain('data-standing="done"');
+    expect(html).toContain("Finished.");
+    expect(html).toContain("How the work will meet the requirements.");
+    // Only the plan is left to write, which is the page's play button: nothing to generate here.
+    expect(offered(html)).toEqual([]);
     expect(html).not.toContain(">Approve spec<");
     expect(html).toContain("<h3>Attention store</h3>");
     expect(html).not.toContain("Covers");
     // Only the step shown: no other step's content.
     expect(html).not.toContain("specs-intent");
     expect(html).not.toContain('<td class="specs-id">REQ-1.1</td>');
-    expect(html).toContain(">Back</button>");
-    expect(html).toContain('<div class="spec-section-actions cds--btn-set">');
-    // A new spec opens on its intent, which offers the full spec; later steps wait their turn.
+    expect(html).not.toContain("spec-section-actions");
+    // A new spec's intent offers the rest of the spec in one turn.
     const fresh = render({ ...spec, steps: steps("draft", "empty") });
-    expect(sections(fresh)).toEqual(["Intent:Generate full specNext"]);
-    expect(progress(fresh)).toEqual([
-      "Intent:current",
-      "Requirements:incomplete",
-      "Design:incomplete disabled",
-      "Plan:incomplete disabled",
-    ]);
-    expect(fresh).not.toContain("Not written yet");
-    // No tabs, no menus, and no sentence about earlier steps.
-    expect(html).not.toContain('role="tab"');
-    expect(html).not.toContain("More actions");
-    expect(html).not.toContain("earlier steps");
-    expect(html).not.toContain("—");
+    expect(fresh).toContain('<h2 id="spec-stage-intent">Intent</h2>');
+    expect(offered(fresh)).toEqual(["Generate full spec"]);
+    expect(fresh).toContain("Finished.");
+    // The step it is on says so; a step ahead opens too, and says where the spec is instead.
+    const here = render({ ...spec, steps: steps("draft", "empty") }, "requirements");
+    expect(here).toContain('data-standing="current"');
+    expect(here).toContain("This spec is here.");
+    expect(here).not.toContain("specs-table");
+    const ahead = render({ ...spec, steps: steps("draft", "empty") }, "plan");
+    expect(ahead).toContain('data-standing="ahead"');
+    expect(ahead).toContain("Not reached yet: this spec is at 2 Requirements.");
+    expect(ahead).toContain("Approving the spec here makes it Ready.");
+    // No form steps, no Back or Next, no menus.
+    for (const gone of ["cds--progress", ">Back<", ">Next<", ">Generate<", "More actions"])
+      expect(html + fresh + here + ahead).not.toContain(gone);
+    expect(html).not.toContain("\u2014");
+  });
+
+  it("only reads a step once the spec is in the Factory", () => {
+    const building = render({ ...spec, steps: steps("draft", "empty") }, "intent", {
+      stage: "factory-building",
+      stalled: false,
+      byHand: false,
+    });
+    expect(offered(building)).toEqual([]);
+    expect(building).not.toContain("spec-section-actions");
+    expect(building).toContain("specs-intent");
   });
 
   it("renders the intent and each requirement's text as Markdown", () => {
@@ -228,11 +238,13 @@ describe("Spec view", () => {
     );
   });
 
-  it("offers Approve spec on the plan once all four steps are written, and marks outdated steps", () => {
-    const written = render({ ...spec, steps: steps("draft", "draft", "draft", "draft"), plan });
-    // One approval for the whole spec, on its last step; nothing is left to generate.
-    expect(sections(written)).toEqual(["Plan:Approve spec"]);
-    expect(written.match(/>Approve spec</g)).toHaveLength(1);
+  it("leaves approval to play once all four steps are written, and marks an outdated step", () => {
+    const whole = { ...spec, steps: steps("draft", "draft", "draft", "draft"), plan };
+    const written = render(whole);
+    // The plan is where the spec waits for approval; nothing is left to generate.
+    expect(written).toContain('<h2 id="spec-stage-plan">Plan</h2>');
+    expect(written).toContain("This spec is here.");
+    expect(written).not.toContain("Approve spec");
     expect(written).not.toContain("Generate");
     const html = render({
       ...spec,
@@ -242,18 +254,12 @@ describe("Spec view", () => {
       },
       plan,
     });
-    // The form opens on the outdated design, marked in the progress; it can be written again.
-    expect(sections(html)).toEqual(["Design:Generate full specNext"]);
-    expect(progress(html)).toEqual([
-      "Intent:complete",
-      "Requirements:complete",
-      "Design:current",
-      "Plan:complete",
-    ]);
-    expect(html).toContain("cds--progress__warning");
-    expect(html).toContain("<title>Outdated</title>");
-    expect(html).toContain("<title>Written</title>");
-    expect(html).toContain("<title>Approved</title>");
+    // The spec is back on the outdated design, which says so; play writes it again.
+    expect(html).toContain('<h2 id="spec-stage-design">Design</h2>');
+    expect(html).toContain("This spec is here.");
+    expect(html).toContain('role="status"');
+    expect(html).toContain("An earlier step changed since the design was written.");
+    expect(offered(html)).toEqual([]);
   });
 
   it("says why an approved plan cannot run, under the plan", () => {
@@ -279,10 +285,10 @@ describe("Spec view", () => {
         plan: { status: "approved", approvedAt: at },
       },
     });
-    const plan = html.slice(html.indexOf('id="spec-section-plan"'));
+    const plan = html.slice(html.indexOf('id="spec-stage-plan"'));
     expect(plan).toContain("T1 and T2 are both in Lane A");
-    // An approved step says nothing more: the indicator marks it, and the plan has no Next.
-    expect(sections(html).at(-1)).toBe("Plan:");
+    // An approved plan offers nothing more.
+    expect(offered(html)).toEqual([]);
   });
 
   it("lists requirements with no visible header row", () => {
@@ -520,14 +526,18 @@ describe("Specs coverage", () => {
     expect(html).toContain("Open question: REQ-4");
   });
 
-  it("shows the warnings above a design, and they never block Approve spec", () => {
+  it("shows the warnings above a design, whether or not the spec is fully written", () => {
     const html = render({ ...covered, steps: steps("draft", "draft", "draft") });
     expect(html).toContain("No design section covers REQ-2 and REQ-3.");
     expect(html).toContain("The design still names REQ-5, which is retired.");
     expect(html).toContain('role="status"');
-    const whole = render({ ...covered, steps: steps("draft", "draft", "draft", "draft") });
+    // They stay on the design's tab once the plan is written; approval is the page's play button.
+    const whole = render(
+      { ...covered, steps: steps("draft", "draft", "draft", "draft") },
+      "design",
+    );
     expect(whole).toContain('role="status"');
-    expect(whole).toContain(">Approve spec</button>");
+    expect(whole).toContain("No design section covers REQ-2 and REQ-3.");
     // A design that covers every active requirement has no warning.
     expect(render(spec)).not.toContain("specs-coverage");
   });
@@ -680,31 +690,10 @@ describe("Spec context", () => {
     expect(editContextDraft(file)).toBeUndefined();
   });
 
-  it("shows the count above the steps and the empty state", () => {
-    const html = renderToStaticMarkup(
-      <SpecView
-        spec={spec}
-        busy={false}
-        openLink={async () => false}
-        onApprove={() => undefined}
-        context={controls}
-      />,
-    );
-    expect(html).toContain("Context (0)</button>");
-    expect(html).toContain('aria-expanded="false"');
-    expect(
-      renderToStaticMarkup(
-        <SpecView
-          spec={{ ...spec, context: [note, file, link] }}
-          busy
-          openLink={async () => false}
-          onApprove={() => undefined}
-          context={controls}
-        />,
-      ),
-    ).toContain("Context (3)</button>");
-    // Without a way to change context, the page shows no control.
-    expect(render(spec)).not.toContain("Context (");
+  it("keeps context off the steps' tabs, and shows the empty state on its own", () => {
+    // Context has its own tab on the page: a step shows no control for it.
+    expect(render(spec)).not.toContain("Context");
+    expect(render({ ...spec, context: [note, file, link] })).not.toContain("Context");
     expect(panel([])).toContain("No context yet.");
     expect(panel([])).toContain("Add");
   });
@@ -751,5 +740,52 @@ describe("Spec context", () => {
       ["refresh", { ...(base as object), itemId: file.id }],
       ["remove", { ...(base as object), itemId: link.id }],
     ]);
+  });
+});
+
+describe("pagePlay", () => {
+  const can = { assistant: "ready" as const, queue: true, pull: true, resume: true };
+  const write: AdvanceOffer = {
+    action: { kind: "write", step: "design" },
+    label: "Write design",
+  };
+
+  it("passes the spec's next step through when the page can take it", () => {
+    expect(pagePlay(write, can)).toBe(write);
+    // With no chat yet, play starts one.
+    expect(pagePlay(write, { ...can, assistant: "none" })).toBe(write);
+    for (const offer of [
+      { action: { kind: "approve" as const }, label: "Approve spec" },
+      { action: { kind: "queue" as const }, label: "Add to Factory queue" },
+      { action: { kind: "pull" as const }, label: "Pull now" },
+      { action: { kind: "continue" as const }, label: "Continue" },
+      { label: "The Factory is building it" },
+    ])
+      expect(pagePlay(offer, can)).toBe(offer);
+  });
+
+  it("says why it cannot write: the project is closed, or the assistant is at work", () => {
+    expect(pagePlay(write, { ...can, assistant: undefined })).toEqual({
+      label: "Project closed: open it to write this step",
+    });
+    expect(pagePlay(write, { ...can, assistant: "busy" })).toEqual({
+      label: "The assistant is writing",
+    });
+    // Approving needs no assistant.
+    const approve: AdvanceOffer = { action: { kind: "approve" }, label: "Approve spec" };
+    expect(pagePlay(approve, { ...can, assistant: undefined })).toBe(approve);
+  });
+
+  it("points to the Factory page for a step this page was not given", () => {
+    const none = { assistant: "ready" as const, queue: false, pull: false, resume: false };
+    expect(pagePlay({ action: { kind: "queue" }, label: "Add to Factory queue" }, none)).toEqual({
+      label: "Add to Factory queue from the Factory page",
+    });
+    expect(pagePlay({ action: { kind: "pull" }, label: "Pull now" }, none)).toEqual({
+      label: "Pull now from the Factory page",
+    });
+    expect(pagePlay({ action: { kind: "continue" }, label: "Continue" }, none)).toEqual({
+      label: "Continue from the Factory page",
+    });
   });
 });

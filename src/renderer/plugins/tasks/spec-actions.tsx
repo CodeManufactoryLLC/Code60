@@ -1,9 +1,13 @@
 import { useState } from "react";
 import type {
+  AllSpecs,
+  AllSpecsRequest,
+  ApproveSpec,
   PluginProjectRequest,
   ProjectTask,
   ProjectTaskBoard,
   QueueFactoryTask,
+  ResumeFactoryTask,
 } from "../../../bridge/index.js";
 import type { PluginProject } from "../projects.js";
 import { ProjectTaskDialog } from "./project-task-dialog.js";
@@ -22,8 +26,17 @@ import { FactoryQueueDialog, type QueueProvider, queueAsks } from "./queue-dialo
 
 /** What a list of specs asks of Specs and the Factory. A test may leave a member out. */
 export interface TaskSpecs {
-  /** Shows the spec on the Specs page, in its project named by stored ID. */
-  open?(spec: { project: string; specId: string }): void;
+  /**
+   * Shows the spec on the Specs page, in its project named by stored ID. With `play`, the page
+   * takes the spec's next step as it opens, as its own play button would.
+   */
+  open?(spec: { project: string; specId: string; play?: boolean }): void;
+  /** Every project's specs, whose steps place a draft on the line. */
+  summaries?(request: AllSpecsRequest): Promise<AllSpecs>;
+  /** Approves a fully written spec, which makes it Ready. */
+  approve?(request: ApproveSpec): Promise<unknown>;
+  /** Continue: the Factory goes on with a spec in Needs attention from where it stopped. */
+  resume?(request: ResumeFactoryTask): Promise<unknown>;
   /** Adds a Ready task to the end of the project's Factory queue. */
   queue?(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** The connected providers; with more than one, Add to Factory queue asks which builds it. */
@@ -81,6 +94,12 @@ export function useSpecActions({
           ...(provider ? { provider } : {}),
         }) ?? Promise.resolve(),
     );
+  /** Add to Factory queue: at once, or after asking which provider builds it. */
+  const queue = (identity: PluginProjectRequest, task: ProjectTask) => {
+    if (!queueAsks(specs.providers)) return void queueTask(identity, task);
+    session.error = "";
+    setQueueing({ identity: at(identity), task });
+  };
   const handlers = (identity: PluginProjectRequest, close: () => void): TaskActionHandlers => ({
     close,
     edit: (task) => openEditor(identity, task),
@@ -88,15 +107,7 @@ export function useSpecActions({
     reorder: (task, index) => void session.reorder(at(identity), task, index),
     remove: (task) => void session.remove(at(identity), task),
     ...(openSpec ? { spec: (task: ProjectTask) => openSpec(identity, task) } : {}),
-    ...(specs.queue
-      ? {
-          queue: (task: ProjectTask) => {
-            if (!queueAsks(specs.providers)) return void queueTask(identity, task);
-            session.error = "";
-            setQueueing({ identity: at(identity), task });
-          },
-        }
-      : {}),
+    ...(specs.queue ? { queue: (task: ProjectTask) => queue(identity, task) } : {}),
   });
   const save = ({ identity, task }: Editor, draft: TaskDraft) => {
     const before = new Set(session.tasks.map((entry) => entry.id));
@@ -136,6 +147,8 @@ export function useSpecActions({
       queue: readonly ProjectTask[],
       close: () => void,
     ): TaskAction[][] => taskActions(task, session.busy, handlers(identity, close), queue),
+    /** Add to Factory queue for a Ready spec of the project; absent where specs cannot be queued. */
+    queue: specs.queue && queue,
     /** New spec in the project, or Edit of one of its specs. */
     openEditor,
     openSpec,

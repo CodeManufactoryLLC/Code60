@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { ProjectTaskStatus, WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
+import type { WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
+import type { TrajectoryStage } from "../spec-trajectory.js";
 import { type LineGroup, lineWaitsForInput } from "./factory-line.js";
 
 /** How the line reads the workflows building its specs. */
@@ -11,8 +12,8 @@ export interface LineRuns {
   specOf(workflowId: string): Promise<WorkflowSpec>;
 }
 
-/** The stages whose specs show their workflow's progress. */
-const RUN_STAGES: ReadonlySet<ProjectTaskStatus> = new Set(["factory-building", "running"]);
+/** The stage whose specs show their workflow's progress: a Factory build or a run by hand. */
+const RUN_STAGES: ReadonlySet<TrajectoryStage> = new Set(["factory-building"]);
 
 /** How often the line reads the workflows again while a spec is building or running. */
 const LINE_RUNS_REFRESH_MS = 5_000;
@@ -52,10 +53,12 @@ export function withRuns(
       const run = runs.get(row.specId);
       return run ? { ...row, run } : row;
     });
-    const waiting = rows.filter(lineWaitsForInput);
+    // A spec that needs attention or waits for a person comes first.
+    const first = (row: (typeof rows)[number]) => !!row.stalled || lineWaitsForInput(row);
+    const waiting = rows.filter(first);
     return {
       ...group,
-      rows: waiting.length ? [...waiting, ...rows.filter((row) => !lineWaitsForInput(row))] : rows,
+      rows: waiting.length ? [...waiting, ...rows.filter((row) => !first(row))] : rows,
     };
   });
 }

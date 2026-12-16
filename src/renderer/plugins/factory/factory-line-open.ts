@@ -1,10 +1,10 @@
-import { PROJECT_TASK_STATUSES, type ProjectTaskStatus } from "../../../bridge/index.js";
+import { isTrajectoryStage, type TrajectoryStage } from "../spec-trajectory.js";
 
 /** Where the Factory line remembers which stages' stacks are open, in this browser. */
 export const LINE_OPEN_KEY = "code60.factoryLineOpen";
 
 /** The stages whose stacks are open. */
-export type LineOpen = ReadonlySet<ProjectTaskStatus>;
+export type LineOpen = ReadonlySet<TrajectoryStage>;
 
 /** The stored open stages; text that is missing, unreadable or names no stage reads as none. */
 export function parseLineOpen(stored: string | null | undefined): LineOpen {
@@ -12,9 +12,10 @@ export function parseLineOpen(stored: string | null | undefined): LineOpen {
   try {
     const value: unknown = JSON.parse(stored);
     if (!Array.isArray(value)) return new Set();
-    const stages: readonly string[] = PROJECT_TASK_STATUSES;
     return new Set(
-      value.filter((entry): entry is ProjectTaskStatus => stages.includes(String(entry))),
+      value.filter(
+        (entry): entry is TrajectoryStage => typeof entry === "string" && isTrajectoryStage(entry),
+      ),
     );
   } catch {
     return new Set();
@@ -22,7 +23,7 @@ export function parseLineOpen(stored: string | null | undefined): LineOpen {
 }
 
 /** The open stages with one stage opened if it was closed, and closed if it was open. */
-export function toggleLineOpen(open: LineOpen, stage: ProjectTaskStatus): LineOpen {
+export function toggleLineOpen(open: LineOpen, stage: TrajectoryStage): LineOpen {
   const next = new Set(open);
   if (!next.delete(stage)) next.add(stage);
   return next;
