@@ -22,7 +22,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Toggle,
 } from "@carbon/react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
@@ -38,6 +37,7 @@ import {
   type DebugSnapshot,
   debugRepairAvailability,
 } from "../bridge/index.js";
+import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { formatDateTime } from "./date-format.js";
 import {
   DEBUG_CASE_FILTERS,
@@ -324,29 +324,27 @@ export function DebuggerView({
             Automatic repairs
           </h2>
           <div className="debugger-autonomy">
-            <div className="debugger-autonomy-item">
-              <Toggle
+            <div className="settings-row">
+              <CarbonSwitch
                 id="debugger-relay-escalation"
-                size="sm"
                 labelText="Hand unrepaired problems to Relay"
                 labelA="Off"
                 labelB="On"
-                toggled={snapshot?.relayEscalation ?? false}
+                checked={snapshot?.relayEscalation ?? false}
                 disabled={busy}
-                onToggle={(enabled) => onEscalation(enabled)}
+                onChange={(enabled) => onEscalation(enabled)}
               />
             </div>
             {(Object.keys(DEBUG_AUTONOMY) as DebugAutonomyDomain[]).map((domain) => (
-              <div key={domain} className="debugger-autonomy-item">
-                <Toggle
+              <div key={domain} className="settings-row">
+                <CarbonSwitch
                   id={`debugger-autonomy-${domain}`}
-                  size="sm"
                   labelText={DEBUG_AUTONOMY[domain].label}
                   labelA="Off"
                   labelB="On"
-                  toggled={autonomy[domain]}
+                  checked={autonomy[domain]}
                   disabled={busy}
-                  onToggle={(enabled) => onAutonomy(domain, enabled)}
+                  onChange={(enabled) => onAutonomy(domain, enabled)}
                 />
               </div>
             ))}
