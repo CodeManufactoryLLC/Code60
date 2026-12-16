@@ -75,6 +75,7 @@ type Build = Pick<
   | "opening"
   | "pull"
   | "repository"
+  | "pullState"
   | "sent"
   | "stage"
   | "buildWorkflowId"
@@ -126,6 +127,7 @@ const buildOf = ({
   opening,
   pull,
   repository,
+  pullState,
   sent,
   stage,
   buildWorkflowId,
@@ -168,6 +170,7 @@ const buildOf = ({
   ...(opening ? { opening } : {}),
   ...(pull ? { pull } : {}),
   ...(repository ? { repository } : {}),
+  ...(pullState ? { pullState } : {}),
   ...(sent?.length ? { sent } : {}),
   ...(workflowId ? { workflowId } : {}),
   ...(builtRevision ? { builtRevision } : {}),

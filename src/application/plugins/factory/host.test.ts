@@ -2164,8 +2164,11 @@ describe("Factory merge and build", () => {
     const moved = await approved();
     await moved.back(moved.task.id);
     await moved.tick();
-    expect(moved.builds.pull).not.toHaveBeenCalled();
+    // The pull request is still read, to follow it; nothing is sent for the task.
+    for (const send of ["merge", "comment", "push", "openPullRequest"] as const)
+      expect(moved.builds[send]).not.toHaveBeenCalledAfter(moved.builds.pull);
     expect(moved.builds.merge).not.toHaveBeenCalled();
+    expect(await moved.statusOf(moved.task.id)).toBe("ready");
     const stopped = await moved.item(moved.task.id);
     expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
     expect(stopped).not.toHaveProperty("stage");
@@ -2252,6 +2255,193 @@ describe("Factory merge and build", () => {
       expect(stopped?.note).toBe("Stopped: a person moved it back to Ready.");
       expect(stopped).not.toHaveProperty("stage");
     });
+  });
+});
+
+describe("Factory follows a spec's pull request in every stage", () => {
+  const MERGED = "e".repeat(40);
+  const CHANGES: FactoryReview = {
+    decision: "changes",
+    summary: "The unread count is wrong.",
+    findings: [{ file: "inbox.ts", problem: "The count includes read alerts." }],
+  };
+  /** A task whose pull request is open and waits for its first review. */
+  const opened = async (saved?: Partial<FactorySettings>) => {
+    const context = await building(saved);
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    await context.tick();
+    await context.tick();
+    expect(await context.item(task.id)).toMatchObject({
+      stage: "review",
+      pull: 12,
+      pullState: "open",
+    });
+    return { ...context, task };
+  };
+  /** The review does not finish, so the task waits in Needs attention with its pull request. */
+  const stopped = async () => {
+    const context = await opened();
+    context.builds.review.mockRejectedValueOnce(new Error("The reviewer did not answer."));
+    await context.tick();
+    expect(await context.statusOf(context.task.id)).toBe("factory-attention");
+    return context;
+  };
+
+  it("follows a merge a person made during the review, and reviews and posts nothing (SEC-4.5.14)", async () => {
+    const { builds, github, tick, item, statusOf, task } = await opened();
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    // The step that sees the merge also reads the merge commit's checks.
+    builds.checks.mockResolvedValueOnce("pending");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    expect(await item(task.id)).toMatchObject({
+      stage: "deploy",
+      mergeCommit: MERGED,
+      pullState: "merged",
+      note: `Pull request 12 was merged on GitHub. Waiting for the checks of commit ${MERGED.slice(0, 7)}.`,
+    });
+    expect(builds.review).not.toHaveBeenCalled();
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    expect(builds.checks).toHaveBeenLastCalledWith("/repo", MERGED);
+    for (const send of ["comment", "merge", "repair"] as const)
+      expect(builds[send]).not.toHaveBeenCalled();
+    expect(builds.push).toHaveBeenCalledOnce();
+  });
+
+  it("stops a repair in progress when the pull request is merged, and pushes nothing more", async () => {
+    const { builds, repairs, github, tick, item, statusOf, task } = await opened();
+    builds.review.mockResolvedValueOnce(CHANGES);
+    await tick();
+    await tick();
+    expect(await item(task.id)).toMatchObject({ stage: "repair", repairing: true });
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    // The step that sees the merge also reads the merge commit's checks.
+    builds.checks.mockResolvedValueOnce("pending");
+    await tick();
+    expect(builds.cancel).toHaveBeenCalledExactlyOnceWith(repairs[0]?.workflowId);
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    const merged = await item(task.id);
+    expect(merged).toMatchObject({ stage: "deploy", mergeCommit: MERGED });
+    expect(merged).not.toHaveProperty("repairing");
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    expect(builds.push).toHaveBeenCalledOnce();
+  });
+
+  it("ends a review in Needs attention when the pull request is closed, with nothing to go on with", async () => {
+    const { builds, plugins, board, github, tick, item, statusOf, task } = await opened();
+    github.state = "closed";
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const closed = await item(task.id);
+    expect(closed).toMatchObject({
+      pullState: "closed",
+      note: "Pull request 12 was closed without a merge.",
+    });
+    expect(closed).not.toHaveProperty("stage");
+    expect(builds.review).not.toHaveBeenCalled();
+    const shown = (await board()).tasks.find((entry) => entry.id === task.id);
+    await expect(
+      plugins.invoke("factory", "resume", {
+        ...identity,
+        taskId: task.id,
+        revision: shown?.revision ?? 0,
+      }),
+    ).rejects.toThrow("There is nothing to continue for this spec.");
+  });
+
+  it("moves a spec in Needs attention whose pull request a person merged to Deploying, reading it every few minutes", async () => {
+    const { builds, github, tick, wait, item, statusOf, task } = await stopped();
+    const reads = builds.pull.mock.calls.length;
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    // The step that sees the merge also reads the merge commit's checks.
+    builds.checks.mockResolvedValueOnce("pending");
+    await tick();
+    // The Factory is not working on the spec, so its pull request waits for the next read.
+    expect(builds.pull).toHaveBeenCalledTimes(reads);
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    wait(5);
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-deploying");
+    expect(await item(task.id)).toMatchObject({ stage: "deploy", mergeCommit: MERGED });
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    // A merged pull request is not read again.
+    wait(10);
+    await tick();
+    expect(builds.pull).toHaveBeenCalledTimes(reads + 1);
+  });
+
+  it("records a reopened pull request on a spec in Needs attention, which can then go on", async () => {
+    const { github, tick, wait, item, task, plugins, board } = await stopped();
+    github.state = "closed";
+    wait(5);
+    await tick();
+    expect(await item(task.id)).toMatchObject({
+      pullState: "closed",
+      note: "Pull request 12 was closed without a merge.",
+    });
+    github.state = "open";
+    wait(5);
+    await tick();
+    expect(await item(task.id)).toMatchObject({
+      pullState: "open",
+      note: "Pull request 12 was reopened.",
+    });
+    const shown = (await board()).tasks.find((entry) => entry.id === task.id);
+    const resumed = await plugins.invoke("factory", "resume", {
+      ...identity,
+      taskId: task.id,
+      revision: shown?.revision ?? 0,
+    });
+    expect(resumed.tasks.find((entry) => entry.id === task.id)?.status).toBe("factory-review");
+  });
+
+  it("only records the state of a pull request whose spec a person took out of the Factory (SEC-2.3.7)", async () => {
+    const { builds, github, tick, wait, back, item, statusOf, task } = await opened();
+    await back(task.id);
+    Object.assign(github, { state: "merged", mergeCommit: MERGED });
+    // The step that sees the merge also reads the merge commit's checks.
+    builds.checks.mockResolvedValueOnce("pending");
+    await tick();
+    expect(builds.checks).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("ready");
+    const recorded = await item(task.id);
+    expect(recorded).toMatchObject({ pull: 12, pullState: "merged" });
+    expect(recorded).not.toHaveProperty("mergeCommit");
+    expect(recorded).not.toHaveProperty("stage");
+    const reads = builds.pull.mock.calls.length;
+    wait(10);
+    await tick();
+    expect(builds.pull).toHaveBeenCalledTimes(reads);
+    expect(builds.checks).not.toHaveBeenCalled();
+  });
+
+  it("opens a new pull request for a build of the spec when its last one was closed", async () => {
+    const { builds, github, started, tick, back, enqueue, wait, finish, item, task } =
+      await opened();
+    github.state = "closed";
+    await tick();
+    await back(task.id);
+    await enqueue(task.id);
+    expect(await item(task.id)).not.toHaveProperty("pull");
+    github.state = "open";
+    builds.openPullRequest.mockResolvedValueOnce({
+      outcome: "done",
+      repository: "acme/widgets",
+      number: 13,
+    });
+    wait(20);
+    await tick();
+    expect(started).toHaveLength(2);
+    finish("completed");
+    await tick();
+    await tick();
+    expect(builds.openPullRequest).toHaveBeenCalledTimes(2);
+    expect(await item(task.id)).toMatchObject({ stage: "review", pull: 13, pullState: "open" });
   });
 });
 

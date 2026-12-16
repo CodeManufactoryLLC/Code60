@@ -7,6 +7,8 @@ import {
   FACTORY_LABEL_BACKOFF_MINUTES,
   FACTORY_LABELS_PER_STEP,
   FACTORY_LIMITS,
+  FACTORY_PULL_IDLE_MINUTES,
+  FACTORY_PULL_READS_PER_STEP,
   FACTORY_STATUS_IDS,
   type Factory,
   type FactoryIdentity,
@@ -36,7 +38,7 @@ import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
-import type { FactoryBuildState, FactoryBuilds } from "./builds.js";
+import type { FactoryBuildState, FactoryBuilds, FactoryPullRead } from "./builds.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
@@ -118,6 +120,10 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
   missing: "The record of the repair's workflow is missing.",
 };
 
+/** The pull request a spec still has open on GitHub, as far as the Factory last read it. */
+const openPull = (item: Pick<FactoryItem, "pull" | "pullState">): number | undefined =>
+  item.pullState === "closed" || item.pullState === "merged" ? undefined : item.pull;
+
 /** Where the Factory's work on a task stands, for a task that is about to stop. */
 const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
   item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
@@ -144,6 +150,8 @@ export class HostFactory {
   private readonly pullNowAsked = new Set<string>();
   /** The reviewer's text while a review runs, to watch; memory only. */
   private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
+  /** When the Factory last read each spec's pull request, by project and task; memory only. */
+  private readonly pullReadAt = new Map<string, number>();
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -303,6 +311,8 @@ export class HostFactory {
   }
 
   private async work(project: string, builds: FactoryBuilds): Promise<void> {
+    // Every spec's pull request is read first, so no step acts on one that was merged or closed.
+    await this.trackPulls(project, builds);
     const reviewing = this.factory()
       .items(project)
       .filter((entry) => entry.stage && !entry.building);
@@ -321,6 +331,136 @@ export class HostFactory {
     )
       return;
     await this.startNext(project, builds);
+  }
+
+  /**
+   * Reads the pull request of each spec on GitHub, whatever the spec's stage, until it is merged:
+   * at every step while the Factory works on the spec, otherwise every few minutes, and a few per
+   * step, longest unread first. The merge step is left out, because it reads its pull request
+   * itself right before it asks for anything (SEC-4.5.12). Reading sends nothing.
+   */
+  private async trackPulls(project: string, builds: FactoryBuilds): Promise<void> {
+    const tasks = new Map(
+      this.tasks()
+        .projectTasks(project)
+        .map((task) => [task.id, task]),
+    );
+    const now = Date.parse(this.ports.now());
+    const key = (taskId: string) => `${project}\n${taskId}`;
+    const readAt = (taskId: string) => this.pullReadAt.get(key(taskId));
+    const due = this.factory()
+      .items(project)
+      .filter((item) => {
+        const task = tasks.get(item.taskId);
+        if (!task || !item.pull || item.pullState === "merged") return false;
+        if (item.stage === "merge" || item.stage === "deploy") return false;
+        const working = item.building || item.stage !== undefined || item.asked;
+        // A closed pull request is read again only while the Factory still holds its spec.
+        if (!working && item.pullState === "closed" && !isFactoryStatus(task.status)) return false;
+        const last = readAt(item.taskId);
+        return working || last === undefined || now - last >= FACTORY_PULL_IDLE_MINUTES * 60_000;
+      })
+      .sort((a, b) => (readAt(a.taskId) ?? 0) - (readAt(b.taskId) ?? 0))
+      .slice(0, FACTORY_PULL_READS_PER_STEP);
+    for (const { taskId, pull } of due) {
+      if (!pull) continue;
+      this.pullReadAt.set(key(taskId), now);
+      let read: FactoryPullRead;
+      try {
+        read = await builds.pull(project, pull);
+      } catch {
+        // GitHub could not be read: a later step reads it again.
+        continue;
+      }
+      await this.pullRead(project, taskId, pull, read);
+    }
+  }
+
+  /**
+   * Acts on what GitHub says about a spec's pull request. A merge, by anyone and in any stage of a
+   * spec the Factory holds, ends its work on the spec except for the checks of the merge commit
+   * (SEC-4.5.14): a build or repair in progress is stopped and the spec goes to Deploying. A close
+   * ends a review or a repair in Needs attention. A spec a person took out of the Factory's
+   * statuses only has the state recorded (SEC-2.3.7).
+   */
+  private async pullRead(
+    project: string,
+    taskId: string,
+    pull: number,
+    read: FactoryPullRead,
+  ): Promise<void> {
+    const item = this.factory().itemOfTask(project, taskId);
+    const task = this.task(project, taskId);
+    // The spec moved on while GitHub was read: a later step reads it again.
+    if (!item || !task || item.pull !== pull || item.stage === "merge" || item.stage === "deploy")
+      return;
+    const held = isFactoryStatus(task.status) && task.status !== "factory-deploying";
+    const at = this.ports.now();
+    // Code60 stopped between posting findings and the answer: the comment's outcome is unknown.
+    const dropped: Partial<FactoryItem> = item.commenting
+      ? {
+          sent: [
+            ...(item.sent ?? []),
+            {
+              kind: "comment" as const,
+              ...(item.commit ? { commit: item.commit } : {}),
+              outcome: "unknown" as const,
+              at,
+            },
+          ].slice(-FACTORY_LIMITS.sent),
+        }
+      : {};
+    const ended: Partial<FactoryItem> = {
+      stage: undefined,
+      asked: false,
+      repairing: false,
+      commenting: false,
+      updating: false,
+      merging: false,
+      opening: false,
+    };
+    if (read.state === "merged") {
+      // GitHub has not named the merge commit yet: the next read does.
+      if (!read.mergeCommit) return;
+      if (!held) {
+        await this.change(project, taskId, null, { building: item.building, pullState: "merged" });
+        return;
+      }
+      if (item.building || item.repairing || item.asked) await this.cancel(item);
+      await this.change(project, taskId, "factory-deploying", {
+        ...ended,
+        ...dropped,
+        stage: "deploy",
+        startedAt: at,
+        mergeCommit: read.mergeCommit,
+        pullState: "merged",
+        note: `Pull request ${pull} was merged on GitHub. Waiting for the checks of commit ${read.mergeCommit.slice(0, 7)}.`,
+      });
+      return;
+    }
+    if (read.state === item.pullState) return;
+    const closed = `Pull request ${pull} was closed without a merge.`;
+    if (read.state === "closed" && held && item.stage !== undefined) {
+      // A review or a repair has nothing left to work on.
+      if (item.repairing || item.asked) await this.cancel(item);
+      await this.change(project, taskId, "factory-attention", {
+        ...ended,
+        ...dropped,
+        pullState: "closed",
+        note: closed,
+      });
+      return;
+    }
+    // A build in progress opens a new pull request when its own was closed; a person sees the
+    // change on a spec that waits.
+    const said = held && !item.building && item.pullState !== undefined;
+    await this.change(project, taskId, null, {
+      building: item.building,
+      pullState: read.state,
+      ...(said
+        ? { note: read.state === "closed" ? closed : `Pull request ${pull} was reopened.` }
+        : {}),
+    });
   }
 
   /**
@@ -510,6 +650,7 @@ export class HostFactory {
         headBranch: branch,
         pull: answer.number,
         repository: answer.repository.slice(0, 150),
+        pullState: "open",
         sent: sent({ kind: "pull-request", commit, outcome: "done", number: answer.number }),
         note: `Pull request ${answer.number} is open in ${answer.repository}.`.slice(
           0,
@@ -1023,12 +1164,15 @@ export class HostFactory {
         stage: "deploy",
         startedAt: at,
         mergeCommit: state.mergeCommit,
+        pullState: "merged",
         note: `Pull request ${pull} is merged. Waiting for the checks of commit ${state.mergeCommit.slice(0, 7)}.`,
       });
       return;
     }
     if (state.state === "closed") {
-      await this.attention(project, taskId, `Pull request ${pull} was closed without a merge.`);
+      await this.attention(project, taskId, `Pull request ${pull} was closed without a merge.`, {
+        pullState: "closed",
+      });
       return;
     }
     if (state.inQueue) {
@@ -1306,6 +1450,7 @@ export class HostFactory {
         opening: undefined,
         pull: undefined,
         repository: undefined,
+        pullState: undefined,
         stage: undefined,
         buildWorkflowId: undefined,
         headBranch: branch,
@@ -1615,7 +1760,9 @@ export class HostFactory {
     item: FactoryItem,
   ): Promise<{ status: ProjectTaskStatus; patch: Partial<FactoryItem>; note: string } | undefined> {
     const startedAt = this.ports.now();
-    const { pull, commit } = item;
+    const { commit } = item;
+    // A closed pull request has no review, repair or merge left to go on with.
+    const pull = openPull(item);
     switch (item.stoppedAt) {
       case "deploy":
         return item.mergeCommit
