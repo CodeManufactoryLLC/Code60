@@ -1963,3 +1963,25 @@ it("rewinds the latest request after earlier tasks were released", async () => {
   expect(agents.sessions[1]?.prompts[0]).toContain("Kept two");
   expect(agents.sessions[1]?.prompts[0]).not.toContain("Rewound request");
 });
+it("still refuses a message when 1,024 tasks are all referenced, and accepts it once they are released", async () => {
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "First" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const state = internals(relay);
+  const entry = required([...state.tasks.values()][0]);
+  // Running tool calls refer to every one of these tasks, so none may be released.
+  for (let index = 0; state.tasks.size < 1_024; index++) {
+    state.tasks.set(`held-${index}`, entry);
+    state.toolHolds.set(`held-${index}`, 1);
+  }
+  await expect(relay.action({ type: "send", id, text: "Refused" })).rejects.toThrow(
+    "Relay task capacity reached",
+  );
+  expect(state.tasks.size).toBe(1_024);
+  state.toolHolds.clear();
+  await relay.action({ type: "send", id, text: "Accepted" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(agents.sessions[0]?.prompts.at(-1)).toContain("Accepted");
+  expect(state.tasks.size).toBeLessThan(1_024);
+});

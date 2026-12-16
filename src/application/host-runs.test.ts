@@ -3,7 +3,13 @@ import type { DesktopRun, SequencedEvent } from "../bridge/index.js";
 import type { Orchestrator, RunEvent, RunStatus, RunView, Workspace } from "../core/index.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { HostBatch, ProjectState } from "./host-project-state.js";
-import { HostRuns, type HostRunsPorts, releaseRun, settleHistory } from "./host-runs.js";
+import {
+  HostRuns,
+  type HostRunsPorts,
+  releaseRun,
+  releaseRuns,
+  settleHistory,
+} from "./host-runs.js";
 
 type State = Pick<ProjectState, "batches" | "history" | "events" | "pending" | "replies">;
 
@@ -128,6 +134,18 @@ describe("releasing ended project runs", () => {
     const value = state([message("a", "1"), message("b", "2"), message("a", "3")]);
     releaseRun(value, "a");
     expect(held(value, "a")).toEqual(released);
+    expect(held(value, "b")).toEqual({ events: 1, pending: 1, replies: true });
+  });
+
+  it("releaseRuns drops several runs in one pass and leaves the lists alone when given none", () => {
+    const value = state([message("a", "1"), message("b", "2"), message("c", "3")]);
+    const { events, pending } = value;
+    releaseRuns(value, new Set());
+    expect(value.events).toBe(events);
+    expect(value.pending).toBe(pending);
+    releaseRuns(value, new Set(["a", "c"]));
+    expect(held(value, "a")).toEqual(released);
+    expect(held(value, "c")).toEqual(released);
     expect(held(value, "b")).toEqual({ events: 1, pending: 1, replies: true });
   });
 
