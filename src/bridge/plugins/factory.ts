@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   allFactoriesSchema,
+  factoryReviewStreamSchema,
   factorySchema,
   factorySettingsSchema,
   parseValue,
@@ -25,6 +26,7 @@ export {
   type FactoryItem,
   type FactoryReview,
   type FactoryReviewInput,
+  type FactoryReviewStream,
   type FactorySettings,
   type FactoryStageLabel,
   factoryProtectedPath,
@@ -56,7 +58,11 @@ const queueSchema = z.strictObject({
   revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
 });
 
+/** One task of the project, by ID. */
+const taskSchema = z.strictObject({ ...pluginProjectFields, taskId: id });
+
 export type FactoryIdentity = z.infer<typeof identitySchema>;
+export type FactoryTaskRequest = z.infer<typeof taskSchema>;
 export type AllFactoriesRequest = z.infer<typeof allSchema>;
 export type SetFactoryEnabled = z.infer<typeof enabledSchema>;
 export type SaveFactorySettings = z.infer<typeof settingsSchema>;
@@ -109,5 +115,13 @@ export const FACTORY_METHODS = {
   pullNow: pluginMethod(
     (value: unknown): FactoryIdentity => parseValue(identitySchema, value),
     factorySchema,
+  ),
+  /**
+   * What the reviewer has written so far in the review of one task that is running now, for a
+   * person to watch; null when none runs. Memory only: nothing is recorded or kept after it ends.
+   */
+  reviewStream: pluginMethod(
+    (value: unknown): FactoryTaskRequest => parseValue(taskSchema, value),
+    factoryReviewStreamSchema,
   ),
 } as const;
