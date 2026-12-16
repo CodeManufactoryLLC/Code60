@@ -8,6 +8,9 @@ import type {
 } from "./execution-host.js";
 import { PlanStore } from "./plans.js";
 
+/** Plan states no later action can reopen. */
+const CLOSED_PLANS: ReadonlySet<Plan["state"]> = new Set(["completed", "dismissed"]);
+
 /** Saved proposals are evidence; only these live originating tasks may execute them. */
 export class RelayPlans {
   private readonly origins = new Map<string, ExecutionOwner>();
@@ -167,6 +170,20 @@ export class RelayPlans {
   }
   assignment(id: string) {
     return this.assignments.get(id);
+  }
+  /** Releases the assignments of workers no longer listed; every reader needs a listed worker. */
+  retain(listed: ReadonlySet<string>): void {
+    for (const id of [...this.assignments.keys()]) if (!listed.has(id)) this.assignments.delete(id);
+  }
+  /** Human tasks whose plans can still be accepted, resumed or run, so their authority stays. */
+  taskIds(): Set<string> {
+    const states = new Map(this.list().map((plan) => [plan.id, plan.state]));
+    const ids = new Set<string>();
+    for (const [planId, owner] of this.origins) {
+      const state = states.get(planId);
+      if (state && !CLOSED_PLANS.has(state)) ids.add(owner.taskId);
+    }
+    return ids;
   }
   rewind(prefix: readonly Plan[]): Promise<void> {
     this.assignments.clear();
