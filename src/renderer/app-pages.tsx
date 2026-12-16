@@ -46,6 +46,7 @@ import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitleNavigationContext } from "./page-title.js";
 import { PAGE_VERSION } from "./page-version.js";
+import { pageWidth } from "./page-width.js";
 import {
   ALL_PROJECTS,
   FactoryPage,
@@ -926,6 +927,7 @@ export function AppPages(props: AppPagesProps) {
               lg={16}
               key={id}
               className="page-panel"
+              data-page-width={pageWidth(id)}
               role="tabpanel"
               tabIndex={-1}
               id={`panel-${id}`}

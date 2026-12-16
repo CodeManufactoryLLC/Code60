@@ -841,6 +841,18 @@
     // Carbon columns establish the horizontal grid. Each active panel stacks
     // its heading and lets the scrollable body fill the remaining height.
     .page-panel:not([hidden]) { display: flex; }
+    // A page keeps the standard content width; only the pages `page-width.ts` lists span the
+    // workspace. The body still fills the panel so its scrollbar stays at the edge: the padding
+    // takes what lies past the content width. Settings forms keep their narrower column, and
+    // their header follows it.
+    --page-content-max: 64rem;
+    .page-panel:not([data-page-width='full']) {
+      > .content-page-header-slot { max-inline-size: var(--page-content-max); }
+      > :not(.content-page-header-slot) {
+        padding-inline-end: max(0px, 100% - var(--page-content-max));
+      }
+    }
+    #panel-settings:has(.settings-section) { --page-content-max: 46rem; }
 
     .database-notice {position:static; margin:0;}
     .content-page-header-slot {margin:0; min-block-size:0;}
