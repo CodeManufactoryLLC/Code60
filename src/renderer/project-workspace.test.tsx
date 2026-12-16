@@ -50,7 +50,6 @@ beforeEach(() => {
     ...scope.snapshot(),
     setSelected: vi.fn(),
     setWorkerSelection: vi.fn(),
-    setVisitedWorkers: vi.fn(),
     setChatRequest: vi.fn(),
   } as unknown as ReturnType<typeof useProjectScope>);
 });

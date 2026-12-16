@@ -18,7 +18,6 @@ interface ProjectUi {
   menu: { id: string; bounds: Rectangle; contextual?: boolean | undefined } | undefined;
   gitSetupProject: string | undefined;
   workerSelection: { workspace: string; id: string } | undefined;
-  visitedWorkers: { workspace: string; ids: string[] };
   chatRequest: OpenChat | undefined;
 }
 type Change<T> = T | ((previous: T) => T);
@@ -57,7 +56,6 @@ export class ProjectScope extends ScopeLifetime {
     private epoch: number | string = 0,
   ) {
     super(JSON.stringify([database, project ?? null]));
-    const workspace = this.workspace;
     this.state = {
       selected: undefined,
       setup: false,
@@ -70,7 +68,6 @@ export class ProjectScope extends ScopeLifetime {
       menu: undefined,
       gitSetupProject: undefined,
       workerSelection: undefined,
-      visitedWorkers: { workspace, ids: [] },
       chatRequest: undefined,
     };
   }
@@ -164,8 +161,6 @@ export function useProjectScope(
         scope.set("gitSetupProject", change),
       setWorkerSelection: (change: Change<ProjectUi["workerSelection"]>) =>
         scope.set("workerSelection", change),
-      setVisitedWorkers: (change: Change<ProjectUi["visitedWorkers"]>) =>
-        scope.set("visitedWorkers", change),
       setChatRequest: (change: Change<ProjectUi["chatRequest"]>) =>
         scope.set("chatRequest", change),
     }),

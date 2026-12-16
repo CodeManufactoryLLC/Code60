@@ -97,8 +97,22 @@ export function ChatWorkspace({
   } = project;
   const database = scope.database;
   const directory = scope.project;
-  const workerViews = [
-    ...project.retainedScopes.flatMap((owner) => {
+  // Kept chats render in key order, not recency order, so showing one never moves the others.
+  const workerViews = [...(project.keptWorkers ?? [])]
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .flatMap(({ id, key, owner: ownerKey }) => {
+      if (ownerKey === "relay")
+        return [
+          {
+            id,
+            key,
+            events: undefined,
+            run: snapshot?.runs.find((run) => run.relay && run.record.id === id),
+            current: true,
+          },
+        ];
+      const owner = project.retainedScopes.find((entry) => entry.viewKey === ownerKey);
+      if (!owner) return [];
       const projectId = loadedProjects(snapshot ?? {})?.find(
         (entry) => entry.path === owner.project,
       )?.id;
@@ -108,22 +122,16 @@ export function ChatWorkspace({
         : projectId
           ? state?.projectViews?.[projectId]?.runs
           : [];
-      return owner.snapshot().visitedWorkers.ids.map((id) => ({
-        id,
-        key: `${owner.viewKey}:${id}`,
-        events: owner.transcripts(api).snapshot().events[id],
-        run: runs?.find((run) => !run.relay && run.record.id === id),
-        current,
-      }));
-    }),
-    ...(project.visitedRelayWorkers ?? []).map((id) => ({
-      id,
-      key: `relay:${id}`,
-      events: undefined,
-      run: snapshot?.runs.find((run) => run.relay && run.record.id === id),
-      current: true,
-    })),
-  ];
+      return [
+        {
+          id,
+          key,
+          events: owner.transcripts(api).snapshot().events[id],
+          run: runs?.find((run) => !run.relay && run.record.id === id),
+          current,
+        },
+      ];
+    });
   const plans =
     snapshot?.chats.filter((chat) => chat.kind !== "relay").flatMap((chat) => chat.plans ?? []) ??
     [];
@@ -365,6 +373,7 @@ export function ChatWorkspace({
               historyError={transcripts.errors[id]}
               onRetry={transcripts.retry}
               onCopied={() => notify("Copied.")}
+              onBusyChange={(_, busy) => project.onWorkerBusyChange?.(key, busy)}
             />
           );
         })}
