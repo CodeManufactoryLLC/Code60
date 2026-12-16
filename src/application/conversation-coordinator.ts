@@ -44,6 +44,11 @@ export interface Worker {
   reply: string;
 }
 
+/** One worker turn a chat's saved task records. */
+type SavedWorkerEntry = TaskContext["workers"][number];
+/** What a saved entry cannot say: which chat generation, project and provider dispatched it. */
+type WorkerOrigin = Pick<Worker, "generation" | "directory" | "provider">;
+
 /** Automatic updates sent to the chat in one prompt, at most. */
 const UPDATE_BATCH = 20;
 
@@ -126,6 +131,8 @@ export class ChatSession {
 
 interface CoordinationDeps {
   hasPendingFeedback?(session: ChatSession): boolean;
+  /** Whether a review that still needs the worker (uncaptured or with feedback queued) is open. */
+  openReview?(session: ChatSession, runId: string): boolean;
   directory(): string | undefined;
   view(id: string): RunView | undefined;
   closing(): boolean;
@@ -155,6 +162,17 @@ export class ConversationCoordinator {
   current: ChatSession;
   sessions: ChatSession[];
   private readonly registry = new Map<string, Worker>();
+  /**
+   * Saved task entries recorded by this launch's chats. A released worker is rebuilt from them,
+   * so its chat keeps owning it; entries restored from disk have no origin and grant nothing.
+   * Weak keys: an entry dropped by a rewind or a removed task takes its origin with it.
+   */
+  private readonly origins = new WeakMap<SavedWorkerEntry, WorkerOrigin>();
+  /**
+   * Workers being resumed, with how many resumes are in flight: the run is not active yet, so
+   * they must not be released meanwhile. A count, so one failed resume cannot unpin another.
+   */
+  private readonly resuming = new Map<string, number>();
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: CoordinationDeps) {
@@ -218,9 +236,14 @@ export class ConversationCoordinator {
       throw new Error("The scope token is stale; call code60_get_context again");
   }
 
+  /**
+   * A worker this chat dispatched in the open project: its live registration, or else a copy
+   * rebuilt from the chat's saved tasks once the ended worker was released. Changes to a copy are
+   * not kept; `reinstate` registers it again before it runs.
+   */
   ownedWorker(id: string, session: ChatSession): Worker {
     this.assertCurrent(session);
-    const worker = this.registry.get(id);
+    const worker = this.worker(id);
     if (
       !worker ||
       worker.generation !== session.chatGeneration ||
@@ -228,6 +251,122 @@ export class ConversationCoordinator {
     )
       throw new Error("No worker with this ID was dispatched by this chat in the open project");
     return worker;
+  }
+
+  /** A dispatched worker by ID: its registration, or the record its chat's saved tasks keep. */
+  worker(id: string): Worker | undefined {
+    return this.registry.get(id) ?? this.saved(id);
+  }
+
+  /**
+   * Registers a released worker again, so a resumed run reports to its chat. It stays pinned
+   * until `resumed`, because its run is not active until the resume has started it.
+   */
+  reinstate(id: string, worker: Worker): Worker {
+    this.resuming.set(id, (this.resuming.get(id) ?? 0) + 1);
+    const registered = this.registry.get(id);
+    if (registered) return registered;
+    this.registry.set(id, worker);
+    return worker;
+  }
+
+  /** The resume started its run or failed, so ordinary release rules apply again. */
+  resumed(id: string): void {
+    const count = (this.resuming.get(id) ?? 0) - 1;
+    if (count > 0) this.resuming.set(id, count);
+    else this.resuming.delete(id);
+  }
+
+  /**
+   * Every worker this chat generation owns, in any directory: registered ones and those rebuilt
+   * from the saved tasks. Rewind and the snapshot read this, not the registry alone.
+   */
+  generationWorkers(session: ChatSession): Map<string, Worker> {
+    const result = new Map<string, Worker>();
+    for (const task of session.tasks)
+      for (const entry of task.workers) {
+        if (result.has(entry.runId) || this.registry.has(entry.runId)) continue;
+        if (this.origins.get(entry)?.generation !== session.chatGeneration) continue;
+        const worker = this.saved(entry.runId);
+        if (worker) result.set(entry.runId, worker);
+      }
+    for (const [id, worker] of this.registry)
+      if (worker.generation === session.chatGeneration) result.set(id, worker);
+    return result;
+  }
+
+  /** Workers this chat dispatched in the directory and still owns, in dispatch order. */
+  ownedWorkerIds(session: ChatSession, directory: string | undefined): string[] {
+    const ids = new Set<string>();
+    for (const task of session.tasks)
+      for (const entry of task.workers) {
+        const origin = this.origins.get(entry);
+        if (
+          origin?.generation === session.chatGeneration &&
+          origin.directory === directory &&
+          !this.registry.has(entry.runId)
+        )
+          ids.add(entry.runId);
+      }
+    for (const [id, worker] of this.registry)
+      if (worker.generation === session.chatGeneration && worker.directory === directory)
+        ids.add(id);
+    return [...ids];
+  }
+
+  private saved(id: string): Worker | undefined {
+    for (const session of this.sessions) {
+      let found: { entry: SavedWorkerEntry; origin: WorkerOrigin; taskId: string } | undefined;
+      for (const task of session.tasks)
+        for (const entry of task.workers) {
+          const origin = entry.runId === id ? this.origins.get(entry) : undefined;
+          if (origin?.generation === session.chatGeneration)
+            found = { entry, origin, taskId: task.id };
+        }
+      if (!found) continue;
+      const { entry, origin, taskId } = found;
+      const plan = session.plans?.active();
+      const planned = entry.planTaskId
+        ? plan?.tasks.some((task) => task.id === entry.planTaskId)
+        : false;
+      return {
+        taskId,
+        ...(planned && plan && entry.planTaskId
+          ? { planId: plan.id, planTaskId: entry.planTaskId }
+          : {}),
+        ...origin,
+        ...(entry.label === undefined ? {} : { label: entry.label }),
+        // It ended after its last saved turn was reported, so only a later turn wakes the chat.
+        reportedTurn: entry.turn,
+        reply: "",
+      };
+    }
+    return undefined;
+  }
+
+  /**
+   * Releases ended workers once nothing still needs their registration: no queued update, no
+   * active plan and no open review refers to them, and the chat's saved tasks record them, so
+   * every reader can rebuild them from there.
+   */
+  releaseEnded(): void {
+    for (const [id, worker] of this.registry) {
+      if (this.resuming.has(id)) continue;
+      const status = this.deps.view(id)?.status;
+      if (status && ACTIVE_STATUSES.has(status)) continue;
+      const session = this.sessions.find((item) => item.chatGeneration === worker.generation);
+      if (!session || session.inbox.some((update) => update.runId === id)) continue;
+      const plan = session.plans?.active();
+      if (
+        plan &&
+        (worker.planId === plan.id || plan.tasks.some((task) => task.workerIds.includes(id)))
+      )
+        continue;
+      if (this.deps.openReview?.(session, id)) continue;
+      const saved = this.saved(id);
+      if (saved?.generation !== worker.generation || saved.directory !== worker.directory) continue;
+      this.registry.delete(id);
+    }
   }
 
   register(
@@ -402,7 +541,12 @@ export class ConversationCoordinator {
 
   forgetWorkers(session: ChatSession): void {
     for (const [id, worker] of this.registry)
-      if (worker.generation === session.chatGeneration) this.registry.delete(id);
+      if (worker.generation === session.chatGeneration) {
+        this.registry.delete(id);
+        this.resuming.delete(id);
+      }
+    // Released workers lose their ownership too: no saved task entry grants it any more.
+    for (const task of session.tasks) for (const entry of task.workers) this.origins.delete(entry);
     session.inbox = [];
     session.dispatches.clear();
     session.workerScope = randomUUID();
@@ -430,11 +574,17 @@ export class ConversationCoordinator {
         task &&
         !task.workers.some((entry) => entry.runId === event.runId && entry.turn === event.turn)
       ) {
-        task.workers.push({
+        const entry: SavedWorkerEntry = {
           runId: event.runId,
           turn: event.turn,
           ...(worker.label ? { label: worker.label } : {}),
           ...(worker.planTaskId ? { planTaskId: worker.planTaskId } : {}),
+        };
+        task.workers.push(entry);
+        this.origins.set(entry, {
+          generation: worker.generation,
+          directory: worker.directory,
+          provider: worker.provider,
         });
       }
       return;
@@ -450,7 +600,11 @@ export class ConversationCoordinator {
     const ended = !ACTIVE_STATUSES.has(event.status);
     const turnEnded = event.status === "idle" ? event.reason?.startsWith("turn ") === true : ended;
     const exited = ended && event.reason === "the agent exited while idle";
-    if (!(turnEnded && turn > worker.reportedTurn) && !exited) return;
+    if (!(turnEnded && turn > worker.reportedTurn) && !exited) {
+      // An ended worker with nothing to report may already be released.
+      if (ended) this.releaseEnded();
+      return;
+    }
     worker.reportedTurn = turn;
     session.inbox.push({
       ...(worker.taskId ? { taskId: worker.taskId } : {}),
@@ -512,6 +666,7 @@ export class ConversationCoordinator {
       }
       session.activity.received();
       session.inbox = session.inbox.filter((update) => !updates.includes(update));
+      this.releaseEnded();
     } catch (error) {
       session.chatError = `Could not send worker updates: ${message(error)}`;
     } finally {

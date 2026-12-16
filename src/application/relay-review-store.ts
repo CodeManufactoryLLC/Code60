@@ -32,6 +32,8 @@ export class RelayReviewStore {
   readonly liveSubmissions = new Set<string>();
   private readonly groups = new Map<string, string>();
   private readonly assignments = new Map<string, Assignment>();
+  /** Group keys that still have released workers, so the group outlives its last live entry. */
+  private readonly released = new Set<string>();
   /**
    * Reviews already assigned to a worker whose record creation or index publication has not
    * finished. A failed write leaves the assignment in place, so the next attempt must still
@@ -94,10 +96,46 @@ export class RelayReviewStore {
       ? { reviewId: found.reviewId, targetId: found.targetId, turn: found.turn }
       : undefined;
   }
+  /**
+   * The review a worker's evidence goes to. A retired worker's assignment is released, so this
+   * falls back to its task and target group, which lasts as long as the task does. A group that
+   * overflowed into a new review after 100 workers points at the newer one.
+   */
+  link(worker: ExecutionWorker): { reviewId: string; targetId: string } | undefined {
+    const found = this.assignment(worker.id);
+    if (found) return { reviewId: found.reviewId, targetId: found.targetId };
+    const reviewId =
+      worker.workspaceMode === "direct" ? undefined : this.groups.get(groupKey(worker));
+    return reviewId ? { reviewId, targetId: worker.target.id } : undefined;
+  }
+  /**
+   * Releases a retired worker's assignment once its evidence is saved: the worker is in the review
+   * record and the review is in the index. An unfinished write keeps the entry so a retry can
+   * still complete it. The group stays: later workers of the same task and target still join the
+   * same review. Returns whether nothing is left to release.
+   */
+  release(runId: string): boolean {
+    const found = this.assignments.get(runId);
+    if (!found) return true;
+    if (!found.workerSaved || this.unpublished.has(found.reviewId)) return false;
+    this.assignments.delete(runId);
+    this.released.add(found.key);
+    return true;
+  }
+  /** Releases the review groups of a human task that can no longer dispatch workers. */
+  releaseTask(taskId: string): void {
+    for (const key of [...this.groups.keys(), ...this.released]) {
+      if ((JSON.parse(key) as unknown[])[1] !== taskId) continue;
+      if ([...this.assignments.values()].some((item) => item.key === key)) continue;
+      this.groups.delete(key);
+      this.released.delete(key);
+    }
+  }
   reset(): void {
     this.epoch++;
     this.groups.clear();
     this.assignments.clear();
+    this.released.clear();
     this.unpublished.clear();
     this.liveSubmissions.clear();
   }
@@ -172,6 +210,7 @@ export class RelayReviewStore {
         previous &&
         previous.key !== key &&
         ![...this.assignments.values()].some((item) => item.key === previous.key) &&
+        !this.released.has(previous.key) &&
         this.groups.get(previous.key) === previous.reviewId
       )
         this.groups.delete(previous.key);

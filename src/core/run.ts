@@ -1731,8 +1731,12 @@ export class Run {
       this.emit({ type: "note", text: "The agent reported an error.", detail });
   }
 
-  /** Stops the turn's deadline and grace timer and the active clock. */
+  /**
+   * Stops the turn's deadline and grace timer and the active clock, and forgets script calls the
+   * turn left open. Every way a turn ends, cancellation included, passes through here.
+   */
   private endTurnClock(): void {
+    this.scriptCalls.endTurn();
     this.turnDeadline?.clear();
     this.turnDeadline = undefined;
     this.deps.clock.clearTimeout(this.graceTimer);

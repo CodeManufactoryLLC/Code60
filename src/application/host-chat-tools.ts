@@ -57,6 +57,7 @@ import type { HostLibrary } from "./host-library.js";
 import type { HostPlans } from "./host-plans.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
+import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
@@ -597,13 +598,13 @@ export class HostChatTools {
 
   /** Orchestrated workers keep their live orchestration approval policy through restore and handoff. */
   workerOverrides(id: string) {
-    return this.ports.projects.current.state.conversations.workers.has(id)
+    return this.ports.projects.current.state.conversations.worker(id)
       ? { orchestrationAutoApproval: this.ports.orchestrationAutoApproval }
       : undefined;
   }
 
   private workerInfo(id: string) {
-    const worker = this.ports.projects.current.state.conversations.workers.get(id) as Worker;
+    const worker = this.ports.projects.current.state.conversations.worker(id);
     const listed = this.ports.projects.current.state.history.find((run) => run.record.id === id);
     const view = this.ports.liveView(id);
     const status = view?.status ?? listed?.record.status ?? "queued";
@@ -632,7 +633,7 @@ export class HostChatTools {
     const stopReason = view?.lastStopReason ?? listed?.record.lastStopReason;
     return {
       runId: id,
-      provider: worker.provider,
+      provider: worker?.provider ?? listed?.record.agent ?? "",
       status,
       ...(reason === undefined ? {} : { reason }),
       turns: view?.turns ?? listed?.record.turns ?? 0,
@@ -773,13 +774,10 @@ export class HostChatTools {
           const directory = this.ports.projects.current.state.workspace?.dir;
           return {
             project: directory ?? null,
-            workers: [...this.ports.projects.current.state.conversations.workers]
-              .filter(
-                ([, worker]) =>
-                  worker.generation === session.chatGeneration && worker.directory === directory,
-              )
+            workers: this.ports.projects.current.state.conversations
+              .ownedWorkerIds(session, directory)
               .reverse()
-              .map(([id]) => this.workerInfo(id)),
+              .map((id) => this.workerInfo(id)),
           };
         });
       case "code60_read_agent": {
@@ -1124,7 +1122,7 @@ export class HostChatTools {
   ): Promise<unknown> {
     return this.ports.chatExclusive(session, async () => {
       const workspace = this.ports.requireScope(request.scope, session);
-      const worker = this.ports.projects.current.state.conversations.ownedWorker(
+      let worker = this.ports.projects.current.state.conversations.ownedWorker(
         request.runId,
         session,
       );
@@ -1139,6 +1137,8 @@ export class HostChatTools {
       if (name === "code60_resume_agent") {
         if (live) throw new Error(`Worker ${id} is ${view.status}; resume only ended workers`);
         await this.ports.assertCapacity(session);
+        // A released worker is registered again so its resumed turns report to this chat.
+        worker = this.ports.projects.current.state.conversations.reinstate(id, worker);
         const previous = worker.taskId;
         worker.taskId = session.taskId;
         let result: RecoveryActionResult;
@@ -1147,6 +1147,8 @@ export class HostChatTools {
         } catch (cause) {
           worker.taskId = previous;
           throw cause;
+        } finally {
+          this.ports.projects.current.state.conversations.resumed(id);
         }
         await this.ports.planning.associatePlanWorker(session, id, assignment);
         this.ports.persistChatSoon(session);
@@ -1162,8 +1164,9 @@ export class HostChatTools {
           return { ...this.workerInfo(id), note: "The worker is stopping." };
         }
         const stopped = await stopRun(commandDeps(this.ports.deps, workspace), id);
-        this.ports.projects.current.state.history = await listRuns(
-          commandDeps(this.ports.deps, workspace),
+        replaceHistory(
+          this.ports.projects.current.state,
+          await listRuns(commandDeps(this.ports.deps, workspace)),
         );
         this.ports.changed();
         return { ...this.workerInfo(id), note: stopped.message };
@@ -1173,8 +1176,11 @@ export class HostChatTools {
         await this.ports.git.requireGitRun(id);
         await this.ports.enabledConfig();
         this.ports.requireEnabled(
-          this.ports.projects.current.state.conversations.workers.get(id)?.provider ?? "",
+          this.ports.projects.current.state.conversations.worker(id)?.provider ?? "",
         );
+        // A worker released while ended and restarted elsewhere is registered again, so the
+        // task change is kept and its turns report to this chat.
+        worker = this.ports.projects.current.state.conversations.reinstate(id, worker);
         const previous = worker.taskId;
         worker.taskId = session.taskId;
         try {
@@ -1182,6 +1188,8 @@ export class HostChatTools {
         } catch (cause) {
           worker.taskId = previous;
           throw cause;
+        } finally {
+          this.ports.projects.current.state.conversations.resumed(id);
         }
         await this.ports.planning.associatePlanWorker(session, id, assignment);
         this.ports.persistChatSoon(session);
