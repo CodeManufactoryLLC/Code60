@@ -176,6 +176,10 @@ export class RelayService {
     string,
     { owner: ExecutionOwner; config: Config; origin?: { chatId: string; turn: number } }
   >();
+  /** The task a delivery or send restores as current if it fails, so it is not released. */
+  private previousTask: string | undefined;
+  /** Tasks this connection released, so checkpoints still count every task it began. */
+  private releasedTasks = 0;
   private history: Awaited<ReturnType<RelayStore["history"]>> | undefined;
   private historyCursor: string | null = null;
   private readonly historyCursors = new Map<string, number>();
@@ -212,6 +216,10 @@ export class RelayService {
   private readonly inbox: WorkerUpdate[] = [];
   private readonly replies = new Map<string, string>();
   private readonly reported = new Map<string, number>();
+  /** Ended workers whose final update is still queued, so their entries wait for delivery. */
+  private readonly retiring = new Set<string>();
+  /** Tasks with a Relay tool call still running, by number of calls. */
+  private readonly toolHolds = new Map<string, number>();
   private paused = true;
   /**
    * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
@@ -589,6 +597,7 @@ export class RelayService {
         throw new Error("This Relay plan's conversation has ended");
       await this.plans.action({ ...request, chatId: this.store.id });
       if (request.type !== "dismiss") this.paused = false;
+      this.releaseRetired();
       this.scheduleDelivery();
       this.changed();
     });
@@ -1007,6 +1016,8 @@ export class RelayService {
     this.paused = true;
     this.task = undefined;
     this.tasks.clear();
+    this.releasedTasks = 0;
+    this.previousTask = undefined;
     this.scope = randomUUID();
     this.activity.invalidate();
     if (this.delivery) clearTimeout(this.delivery);
@@ -1044,6 +1055,7 @@ export class RelayService {
     this.feedback.length = 0;
     this.replies.clear();
     this.reported.clear();
+    this.retiring.clear();
   }
 
   private connect(): Promise<void> {
@@ -1157,6 +1169,7 @@ export class RelayService {
               (item) => item.reviewId === reviewId && item.batchId === batchId,
             );
             if (index >= 0) this.feedback.splice(index, 1);
+            this.pruneTasks();
           },
           confirm: (title, detail) => this.dialogs.confirm(title, detail),
           visibleRevision: (id) => !this.checkpoints?.hidden.has(id),
@@ -1563,6 +1576,7 @@ export class RelayService {
       attachedChatFiles(message.files) +
       (message.page ? renderPageContext(message.page) : "");
     const shownText = displayedChatText(message.text, message.files, message.references?.length);
+    this.pruneTasks();
     if (this.tasks.size >= 1024)
       throw new Error("Relay task capacity reached. Stop workers before reconnecting.");
     const checkpointId = await this.checkpoints.begin({
@@ -1572,7 +1586,7 @@ export class RelayService {
       references: message.references ?? [],
       files: message.files ?? [],
       before: await this.store.boundary(),
-      taskCount: this.tasks.size,
+      taskCount: this.tasks.size + this.releasedTasks,
       eventRunId: run.id,
       eventStart: this.revision + 1,
       continuityKey: this.continuityKey,
@@ -1603,6 +1617,7 @@ export class RelayService {
           .filter((plan): plan is Plan => !!plan) ?? [],
     });
     const previous = this.task;
+    this.previousTask = previous?.taskId;
     const previousScope = this.scope;
     this.task = {
       id: this.store.id,
@@ -1652,6 +1667,8 @@ export class RelayService {
       // Nothing was sent, so the request's checkpoint must not remain as an Undo target.
       if (!replied) await this.checkpoints.abandon(checkpointId).catch(() => {});
       throw cause;
+    } finally {
+      this.previousTask = undefined;
     }
   }
 
@@ -2041,7 +2058,21 @@ export class RelayService {
       runId: null,
     };
   }
+  /** Holds the calling task while a tool call runs, so a slow dispatch keeps its authority. */
   private async tool(name: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
+    const taskId = this.task?.taskId;
+    if (taskId) this.toolHolds.set(taskId, (this.toolHolds.get(taskId) ?? 0) + 1);
+    try {
+      return await this.runTool(name, args, signal);
+    } finally {
+      if (taskId) {
+        const remaining = (this.toolHolds.get(taskId) ?? 1) - 1;
+        if (remaining) this.toolHolds.set(taskId, remaining);
+        else this.toolHolds.delete(taskId);
+      }
+    }
+  }
+  private async runTool(name: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
     if (this.closing || !this.gateway) throw new Error("Relay gateway is closed");
     if (name === "code60_browser") {
       if (!this.browser) throw new Error("This browser session has ended.");
@@ -2142,6 +2173,7 @@ export class RelayService {
           name === "code60_create_plan"
             ? await this.plans.create(parseControlArgs(name, args), owner)
             : await this.plans.update(parseControlArgs(name, args), owner);
+        this.releaseRetired();
         this.changed();
         return { ...plan, markdown: planMarkdown(plan) };
       });
@@ -2244,18 +2276,18 @@ export class RelayService {
   private async associateReview(worker: ExecutionWorker, turn: number): Promise<void> {
     try {
       this.authorize(worker.owner);
-      if (
-        await this.reviews?.store.associate(
-          worker,
-          turn,
-          undefined,
-          this.tasks.get(worker.owner.taskId)?.origin,
-        )
-      ) {
+      const reviewId = await this.reviews?.store.associate(
+        worker,
+        turn,
+        undefined,
+        this.tasks.get(worker.owner.taskId)?.origin,
+      );
+      if (reviewId) {
         this.reviewChanged(worker.target.id);
         const view = worker.orchestrator.runs()[0];
+        // The worker may have retired meanwhile and released its entry, so pass the association.
         if (view && (view.status === "idle" || !ACTIVE_STATUSES.has(view.status)))
-          this.captureWorkerReview(worker);
+          this.captureWorkerReview(worker, { reviewId, targetId: worker.target.id });
       }
     } catch {
       this.paused = true;
@@ -2285,6 +2317,8 @@ export class RelayService {
     if (!replies) {
       replies = new ConversationReplies();
       this.workerReplies.set(worker.id, replies);
+      const retired = () => this.workerRetired(worker);
+      void worker.orchestrator.done.then(retired, retired);
     }
     replies.event(event);
     if (event.type !== "acp") {
@@ -2326,8 +2360,62 @@ export class RelayService {
     this.reviewChanged();
     this.scheduleDelivery();
   }
-  private captureWorkerReview(worker: ExecutionWorker): void {
-    const assignment = this.reviews?.store.assignment(worker.id);
+  /** A worker's run ended: no more events arrive, so its per-worker entries can go. */
+  private workerRetired(worker: ExecutionWorker): void {
+    // A reconnect already cleared this generation's entries.
+    if (worker.owner.generation !== this.generation || this.closing) return;
+    this.retiring.add(worker.id);
+    this.releaseRetired();
+  }
+  /**
+   * Releases what retired workers leave behind: the reply excerpt and reported turn once their
+   * final update was delivered or dropped (only new events read them, and none come after the
+   * run ends). Reply counters and review and plan assignments are read for every worker in the
+   * worker view, and workers stay there for their whole connection, so those go only once a
+   * worker has left it. Then releases tasks nothing refers to any more.
+   */
+  private releaseRetired(): void {
+    const listed = new Set(this.currentWorkers().map((worker) => worker.id));
+    for (const id of this.workerReplies.keys()) if (!listed.has(id)) this.workerReplies.delete(id);
+    this.reviews?.store.retain(listed);
+    this.plans?.retain(listed);
+    const queued = new Set(this.inbox.map((update) => update.runId));
+    for (const id of this.retiring) {
+      if (queued.has(id)) continue;
+      this.replies.delete(id);
+      this.reported.delete(id);
+      this.retiring.delete(id);
+    }
+    this.pruneTasks();
+  }
+  /**
+   * Releases each task that is not current and that no listed worker, queued worker update,
+   * queued review feedback, open plan or running tool call refers to. Workers stay listed for their connection after
+   * they end, and their task stays with them: its review still takes feedback and integrates,
+   * and follow-ups check the task's frozen provider config.
+   */
+  private pruneTasks(): void {
+    if (!this.tasks.size) return;
+    const kept = new Set<string>(this.plans?.taskIds());
+    if (this.task) kept.add(this.task.taskId);
+    if (this.previousTask) kept.add(this.previousTask);
+    for (const id of this.toolHolds.keys()) kept.add(id);
+    for (const worker of this.currentWorkers()) kept.add(worker.owner.taskId);
+    for (const update of this.inbox) if (update.taskId) kept.add(update.taskId);
+    for (const item of this.feedback) kept.add(item.taskId);
+    for (const id of [...this.tasks.keys()]) {
+      if (kept.has(id)) continue;
+      this.tasks.delete(id);
+      this.releasedTasks++;
+      this.reviews?.store.releaseTask(id);
+    }
+  }
+  private captureWorkerReview(
+    worker: ExecutionWorker,
+    assignment: { reviewId: string; targetId: string } | undefined = this.reviews?.store.assignment(
+      worker.id,
+    ),
+  ): void {
     if (!assignment || worker.owner.generation !== this.generation) return;
     this.reviews?.scheduleCapture({
       conversationId: worker.owner.id,
@@ -2394,6 +2482,7 @@ export class RelayService {
           const plans = this.plans;
           const chat = this.chat;
           const previous = this.task;
+          this.previousTask = previous?.taskId;
           const previousScope = this.scope;
           try {
             const plan = await plans?.running(pending.plan);
@@ -2415,6 +2504,8 @@ export class RelayService {
             }
             await plans?.failed(pending.plan.id);
             throw cause;
+          } finally {
+            this.previousTask = undefined;
           }
           this.changed();
           return;
@@ -2424,6 +2515,7 @@ export class RelayService {
           const chat = this.chat;
           const reviews = this.reviews;
           const previous = this.task;
+          this.previousTask = previous?.taskId;
           const previousScope = this.scope;
           const epoch = this.connectionEpoch;
           let accepted = false;
@@ -2444,6 +2536,7 @@ export class RelayService {
             if (!sent) throw new Error("Relay did not send the feedback");
             accepted = true;
             this.feedback.splice(this.feedback.indexOf(feedback), 1);
+            this.pruneTasks();
             await reviews.finishFeedback(feedback.reviewId, feedback.batchId, {
               accepted: true,
               turn: chat.runs()[0]?.turns ?? 1,
@@ -2457,12 +2550,15 @@ export class RelayService {
               }
               const index = this.feedback.indexOf(feedback);
               if (index >= 0) this.feedback.splice(index, 1);
+              this.pruneTasks();
               await reviews?.finishFeedback(feedback.reviewId, feedback.batchId, {
                 accepted: false,
                 error: "Feedback was not delivered. Its originating task may no longer be live.",
               });
             }
             throw cause;
+          } finally {
+            this.previousTask = undefined;
           }
           this.changed();
           return;
@@ -2474,6 +2570,7 @@ export class RelayService {
         if (!task) throw new Error("Originating Relay task is no longer live");
         const updates = this.inbox.filter((item) => item.taskId === taskId).slice(0, 20);
         const previous = this.task;
+        this.previousTask = previous?.taskId;
         const previousScope = this.scope;
         this.task = task.owner;
         this.scope = randomUUID();
@@ -2492,8 +2589,11 @@ export class RelayService {
           this.task = previous;
           this.scope = previousScope;
           throw cause;
+        } finally {
+          this.previousTask = undefined;
         }
         for (const update of updates) this.inbox.splice(this.inbox.indexOf(update), 1);
+        this.releaseRetired();
         this.activity.received();
       });
       void operation.finally(() => this.deliveries.delete(operation)).catch(() => {});
