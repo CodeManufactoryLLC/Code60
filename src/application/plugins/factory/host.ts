@@ -804,7 +804,21 @@ export class HostFactory {
           note: "Waiting to repair: another workflow is using this project's checkout.",
         });
     } catch (error) {
-      await this.attention(project, taskId, `The repair could not start. ${message(error)}`);
+      // A repair that runs despite the error is followed, not flagged; an unreadable state
+      // counts as not running.
+      const running = await builds.state(workflowId).then(
+        (state) => state === "running",
+        () => false,
+      );
+      if (running)
+        await this.change(project, taskId, "factory-review", {
+          repairing: true,
+          note: `Repair running; its record could not be saved: ${message(error)}`.slice(
+            0,
+            FACTORY_LIMITS.note,
+          ),
+        });
+      else await this.attention(project, taskId, `The repair could not start. ${message(error)}`);
     }
   }
 

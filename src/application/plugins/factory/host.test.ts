@@ -1609,6 +1609,95 @@ describe("Factory review and repair", () => {
     expect((await broken.item(broken.task.id))?.note).toBe(
       "The repair could not start. Connect a verified provider first.",
     );
+    expect((await broken.item(broken.task.id))?.workflowId).toBe(broken.started[0]?.workflowId);
+    expect(await broken.item(broken.task.id)).not.toHaveProperty("repairing");
+  });
+
+  it("keeps following a repair that runs although its start threw, then pushes and reviews again", async () => {
+    const { builds, started, repairs, tick, item, statusOf, finish, task, branch } = await opened();
+    builds.review.mockResolvedValueOnce(CHANGES);
+    await tick();
+    // The run took the repair, and then saving its record failed.
+    builds.repair.mockImplementationOnce(async (input) => {
+      await builds.repair(input);
+      throw new Error("The workflow registry is not valid.");
+    });
+    await tick();
+    const build = started[0]?.workflowId;
+    expect(repairs).toHaveLength(1);
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(await item(task.id)).toMatchObject({
+      stage: "repair",
+      repairing: true,
+      workflowId: build,
+      note: "Repair running; its record could not be saved: The workflow registry is not valid.",
+    });
+
+    // It stays in review for as long as the repair runs, and no second repair starts.
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(repairs).toHaveLength(1);
+    expect(started).toHaveLength(1);
+    expect(builds.push).toHaveBeenCalledOnce();
+
+    finish("completed");
+    builds.push.mockResolvedValueOnce(FIXED);
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    await tick();
+    expect(builds.push).toHaveBeenLastCalledWith({
+      repository: "/repo",
+      workflowId: build,
+      branch,
+      target: branch,
+      message: "Repair after review 1",
+    });
+    expect(await item(task.id)).toMatchObject({ stage: "review", commit: FIXED });
+    expect(await item(task.id)).not.toHaveProperty("repairing");
+    await tick();
+    expect(builds.review).toHaveBeenCalledTimes(2);
+    expect(builds.diff).toHaveBeenLastCalledWith(build, build);
+  });
+
+  it("moves a repair that threw to Needs attention when it is not running or cannot be asked", async () => {
+    const cases: [string, (context: Awaited<ReturnType<typeof opened>>) => void][] = [
+      [
+        "not taken",
+        ({ builds }) =>
+          builds.repair.mockRejectedValueOnce(new Error("Connect a verified provider first.")),
+      ],
+      [
+        "failed",
+        ({ builds }) =>
+          builds.repair.mockImplementationOnce(async (input) => {
+            await builds.repair(input);
+            builds.state.mockResolvedValueOnce("failed");
+            throw new Error("Connect a verified provider first.");
+          }),
+      ],
+      [
+        "unreadable",
+        ({ builds }) =>
+          builds.repair.mockImplementationOnce(async (input) => {
+            await builds.repair(input);
+            builds.state.mockRejectedValueOnce(new Error("Unknown workflow"));
+            throw new Error("Connect a verified provider first.");
+          }),
+      ],
+    ];
+    for (const [name, arrange] of cases) {
+      const context = await opened();
+      context.builds.review.mockResolvedValueOnce(CHANGES);
+      await context.tick();
+      arrange(context);
+      await context.tick();
+      expect(await context.statusOf(context.task.id), name).toBe("factory-attention");
+      const after = await context.item(context.task.id);
+      expect(after?.note, name).toBe(
+        "The repair could not start. Connect a verified provider first.",
+      );
+      expect(after?.workflowId, name).toBe(context.started[0]?.workflowId);
+      expect(after, name).not.toHaveProperty("repairing");
+    }
   });
 });
 

@@ -444,4 +444,6 @@ export interface WorkflowReview {
 export interface WorkflowRead {
   record: WorkflowRecord;
   error?: string;
+  /** Said on the workflow while its record is held at its last saved copy. */
+  note?: string;
 }
