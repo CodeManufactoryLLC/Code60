@@ -3,6 +3,7 @@ import {
   FACTORY_LIMITS,
   FACTORY_STATUSES,
   type Factory,
+  type FactoryItem,
   type FactorySettings,
   type ProjectTask,
 } from "../../../bridge/index.js";
@@ -167,8 +168,50 @@ interface FactoryStageSpec {
   pull?: number | undefined;
   /** The workflow Open Workflow shows; absent while there is none to show. */
   workflowId?: string | undefined;
-  /** The provider the spec was queued with, by name; absent for the Factory's own. */
-  provider?: string | undefined;
+  /** Which provider builds the spec and why, as `buildsWith` words it; absent in Draft. */
+  buildsWith?: string | undefined;
+}
+
+/** Where the provider that builds a spec comes from. */
+type ProviderSource = "build" | "spec" | "factory" | "default";
+
+/** The provider that builds a spec, by name, and where that choice comes from. */
+export interface SpecProvider {
+  name: string;
+  from: ProviderSource;
+}
+
+const PROVIDER_SOURCES: Record<ProviderSource, string> = {
+  build: "",
+  spec: " (chosen when queued)",
+  factory: " (the Factory's Build with)",
+  default: " (Code60's default)",
+};
+
+const buildsWithOf = (provider: SpecProvider | undefined) => provider && buildsWith(provider);
+
+/** A spec's provider as the page words it, such as "Builds with Codex (chosen when queued)". */
+export const buildsWith = ({ name, from }: SpecProvider): string =>
+  `Builds with ${name}${PROVIDER_SOURCES[from]}`;
+
+/**
+ * The provider that builds `item`'s spec: the one its build started with once one has, and while
+ * it is `queued` (or no build saved its provider) the one it would start with now: its own, else
+ * the Factory's Build with, else Code60's default. Absent when there is none to name.
+ */
+export function specProvider(
+  factory: Factory,
+  item: FactoryItem | undefined,
+  queued: boolean,
+): SpecProvider | undefined {
+  if (!item) return undefined;
+  const names = new Map((factory.providers ?? []).map(({ id, name }) => [id, name]));
+  const named = (id: string, from: ProviderSource) => ({ name: names.get(id) ?? id, from });
+  if (!queued && item.builtWith) return named(item.builtWith, "build");
+  if (item.provider) return named(item.provider, "spec");
+  if (factory.settings.provider) return named(factory.settings.provider, "factory");
+  if (factory.defaultProvider) return named(factory.defaultProvider, "default");
+  return undefined;
 }
 
 /** One stage of a Factory and the specs in it, in the order the page lists them. */
@@ -204,7 +247,6 @@ const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
  */
 export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): FactoryStage[] {
   const items = new Map(factory.items.map((item) => [item.taskId, item]));
-  const names = new Map((factory.providers ?? []).map(({ id, name }) => [id, name]));
   const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
     {
       id: "drafting",
@@ -241,7 +283,9 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
           // The item's workflowId is always the latest run, a repair included; the first build's
           // buildWorkflowId is never shown.
           workflowId: WORKFLOW_STAGES.has(id) ? item?.workflowId : undefined,
-          provider: item?.provider && (names.get(item.provider) ?? item.provider),
+          buildsWith: buildsWithOf(
+            id === "drafting" ? undefined : specProvider(factory, item, id === "factory-queued"),
+          ),
         };
       }),
   }));

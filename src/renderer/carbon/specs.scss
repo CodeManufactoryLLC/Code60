@@ -199,6 +199,16 @@
       margin-block-end: space.$spacing-02;
     }
 
+    // The provider that builds the spec, under its title.
+    .factory-line-provider {
+      @include type.type-style('label-01');
+      margin: 0;
+      overflow: hidden;
+      color: var(--cds-text-secondary);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     // A spec whose workflow waits for a person: a warning edge on its card, so it stands out
     // among the specs still working.
     &[data-waiting] {

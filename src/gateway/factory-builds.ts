@@ -76,6 +76,7 @@ export function factoryBuilds(
 ): FactoryBuilds {
   return {
     providers,
+    defaultProvider,
     tokens: async () => {
       const totals = new Map<string, number>();
       if (!usage) return totals;

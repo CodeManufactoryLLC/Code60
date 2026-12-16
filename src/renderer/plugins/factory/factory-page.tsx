@@ -7,7 +7,7 @@ import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
 import type { LineRow } from "./factory-line.js";
-import { factoryLine } from "./factory-line.js";
+import { factoryLine, PROVIDER_STAGES, withProviders } from "./factory-line.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
@@ -81,23 +81,23 @@ export function FactoryPage({
   const spent = useLineTokens(api, epoch, listKey);
   // Building and running specs show their workflow's progress, read while the Line is shown.
   const running = useLineRuns(runs, lineHasRuns(groups), epoch);
-  const line: LineRead = groups
-    ? { state: "ready", groups: withRuns(groups, running) }
-    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
-  // The Factories of the projects with queued specs, for Queued's timer and Building's Pull now.
-  const queuedProjects = [
+  // The Factories of the projects with specs from Queued on: for each spec's provider, Queued's
+  // timer and Building's Pull now.
+  const factoryProjects = [
     ...new Set(
-      groups?.find((group) => group.stage === "factory-queued")?.rows.map((row) => row.projectId),
+      groups
+        ?.filter((group) => PROVIDER_STAGES.has(group.stage))
+        .flatMap((group) => group.rows.map((row) => row.projectId)),
     ),
   ].sort();
-  const factoriesKey = `${listKey}:${queuedProjects.join(",")}`;
+  const factoriesKey = `${listKey}:${factoryProjects.join(",")}`;
   const [factories, setFactories] = useState<ReadonlyMap<string, Factory>>(new Map());
   // biome-ignore lint/correctness/useExhaustiveDependencies: factoriesKey names every input of the read.
   useEffect(() => {
-    if (epoch === undefined || queuedProjects.length === 0) return setFactories(new Map());
+    if (epoch === undefined || factoryProjects.length === 0) return setFactories(new Map());
     let live = true;
     void Promise.all(
-      queuedProjects.map((projectId) =>
+      factoryProjects.map((projectId) =>
         api.get({ databaseEpoch: epoch, projectId }).then(
           (factory) => [projectId, factory] as const,
           () => undefined,
@@ -108,6 +108,9 @@ export function FactoryPage({
       live = false;
     };
   }, [factoriesKey]);
+  const line: LineRead = groups
+    ? { state: "ready", groups: withProviders(withRuns(groups, running), factories) }
+    : (allTasks as Exclude<TasksOverview, { state: "ready" }>);
   const pulls = groups ? linePulls(groups, factories, projects) : [];
   const asides = {
     "factory-queued": <QueuedTimer pulls={pulls} />,

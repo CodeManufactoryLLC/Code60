@@ -28,6 +28,7 @@ import {
   lineWaitsForInput,
 } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { buildsWith } from "./factory-model.js";
 import { hasStream } from "./factory-stream.js";
 import { tokenButton } from "./factory-tokens.js";
 
@@ -158,6 +159,12 @@ export function FactoryLineStage({
                         </AppButton>
                       )}
                     </div>
+                    {row.provider && (
+                      <p className="factory-line-provider" title={buildsWith(row.provider)}>
+                        <span className="sr-only">Builds with </span>
+                        {row.provider.name}
+                      </p>
+                    )}
                     {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                     {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
                     {tokens && tokenButtonOf(row, tokens)}
