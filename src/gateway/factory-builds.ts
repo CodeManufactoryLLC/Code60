@@ -15,6 +15,10 @@ import {
 } from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
 import { userErrorMessage } from "../platform/index.js";
+import type { UsageStore } from "../usage/index.js";
+
+/** Where the Factory reads what its builds spent: Code60's usage records. */
+export type FactoryUsage = Pick<UsageStore, "workflowTokenTotals" | "workflowTokenTurns">;
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
@@ -61,15 +65,42 @@ export function factoryBuilds(
     | "extendScheduled"
     | "reportScheduled"
     | "stoppedScheduled"
+    | "factorySpecWorkflows"
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
   /** Code60's providers, to check one a spec or its Factory names. */
   providers: () => readonly WorkflowProviderOption[] = () => [],
+  /** Absent, every spec reads as having spent nothing. */
+  usage?: FactoryUsage,
 ): FactoryBuilds {
   return {
     providers,
     defaultProvider,
+    tokens: async () => {
+      const totals = new Map<string, number>();
+      if (!usage) return totals;
+      const built = await workflows.factorySpecWorkflows();
+      const spent = usage.workflowTokenTotals(built.map(({ workflowId }) => workflowId));
+      for (const { workflowId, specId } of built) {
+        const tokens = spent.get(workflowId);
+        if (tokens !== undefined) totals.set(specId, (totals.get(specId) ?? 0) + tokens);
+      }
+      return totals;
+    },
+    tokenTurns: async (specId) => {
+      if (!usage) return [];
+      const built = await workflows.factorySpecWorkflows();
+      return usage
+        .workflowTokenTurns(
+          built.filter((entry) => entry.specId === specId).map((entry) => entry.workflowId),
+        )
+        .map(({ startedAt, tokens, helperKind }) => ({
+          startedAt,
+          tokens,
+          review: helperKind === "factory-review",
+        }));
+    },
     push: async ({ repository, workflowId, branch, target, message }) => {
       await workflows.commitScheduled(workflowId, message);
       return delivery.pushFactoryBranch(repository, branch, target);
@@ -100,7 +131,7 @@ export function factoryBuilds(
       return { base: commit, conflicts: merged.conflicts };
     },
     base: (repository, base) => delivery.fetchFactoryBase(repository, base),
-    review: (input, onText) => delivery.review(input, onText),
+    review: (input, onText, workflowId) => delivery.review(input, onText, workflowId),
     paths: (workflowId, from, commit, base) =>
       workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {
@@ -255,12 +286,14 @@ export function factoryReviewer(
   const folder = new HelperDirectory();
   const stopped = new AbortController();
   return {
-    review: async (input, onText) => {
+    review: async (input, onText, workflowId) => {
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
+      const spec = resolve(provider, await folder.use());
       return reviewFactoryChange(
         agents,
-        resolve(provider, await folder.use()),
+        // The build reviewed, so the review's tokens count for its spec; never sent to the reviewer.
+        workflowId ? { ...spec, usage: { ...spec.usage, surface: "helper", workflowId } } : spec,
         input,
         stopped.signal,
         undefined,

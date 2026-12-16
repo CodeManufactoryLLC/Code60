@@ -185,9 +185,13 @@
   margin-bottom: 0;
 }
 
-/* A destructive choice adds a muted-red hazard strip above the title. */
-.setup-dialog:has(.danger-text input:checked) .modal-heading {
+/* A destructive choice adds a muted-red hazard strip above the title. The strip's 6px is
+   always reserved, so choosing it never moves the dialog's content. */
+.setup-dialog .modal-heading {
   padding-top: 6px;
+}
+
+.setup-dialog:has(.danger-text input:checked) .modal-heading {
   background:
     repeating-linear-gradient(135deg, var(--destructive) 0 8px, var(--bg) 8px 16px) top / 100% 6px
     no-repeat,

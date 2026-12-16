@@ -58,6 +58,62 @@ function sampleObs(overrides: Partial<UsageTurnObservation> = {}): UsageTurnObse
 }
 
 describe("UsageStore", () => {
+  it("sums and lists the turns of named workflows, a review's with its helper", () => {
+    const dir = tempDir();
+    const now = Date.parse("2026-11-26T12:00:00.000Z");
+    const store = new UsageStore(dir, { now: () => now });
+    const reported = (totalTokens: number) => ({
+      reported: { inputTokens: totalTokens, outputTokens: 0, totalTokens },
+      reportedScope: "turn" as const,
+    });
+    try {
+      expect(store.workflowTokenTotals([]).size).toBe(0);
+      expect(store.workflowTokenTurns([])).toEqual([]);
+      store.record(
+        sampleObs({
+          at: "2026-11-26T10:00:05.000Z",
+          durationMs: 5_000,
+          attribution: { surface: "workflow", workflowId: "build-1" },
+          ...reported(1_000),
+        }),
+      );
+      store.record(
+        sampleObs({
+          at: "2026-11-26T11:00:00.000Z",
+          turn: 2,
+          durationMs: 0,
+          attribution: { surface: "helper", helperKind: "factory-review", workflowId: "build-1" },
+          ...reported(300),
+        }),
+      );
+      store.record(
+        sampleObs({
+          sessionId: "sess-b",
+          attribution: { surface: "workflow", workflowId: "other" },
+          ...reported(9),
+        }),
+      );
+      expect([...store.workflowTokenTotals(["build-1", "build-1", "missing"])]).toEqual([
+        ["build-1", 1_300],
+      ]);
+      expect(store.workflowTokenTurns(["build-1"])).toEqual([
+        // Each turn as it started: its end less its duration.
+        { startedAt: "2026-11-26T10:00:00.000Z", tokens: 1_000, helperKind: null },
+        { startedAt: "2026-11-26T11:00:00.000Z", tokens: 300, helperKind: "factory-review" },
+      ]);
+      // The latest turns are kept when there are more than the limit.
+      expect(store.workflowTokenTurns(["build-1"], 1)).toEqual([
+        { startedAt: "2026-11-26T11:00:00.000Z", tokens: 300, helperKind: "factory-review" },
+      ]);
+    } finally {
+      store.close();
+    }
+    // A store that could not open reads as no usage.
+    const missing = openUsageStoreReadOnly(join(tempDir(), "absent"));
+    expect(missing.workflowTokenTotals(["build-1"]).size).toBe(0);
+    expect(missing.workflowTokenTurns(["build-1"])).toEqual([]);
+  });
+
   it("records, aggregates by provider/surface/hotspots, exports, reads offline, and clears", () => {
     const dir = tempDir();
     const now = Date.parse("2026-11-26T12:00:00.000Z");

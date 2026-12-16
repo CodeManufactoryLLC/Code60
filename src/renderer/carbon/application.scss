@@ -1526,7 +1526,7 @@
     .page-tab-label { @include type.type-style('body-compact-01');text-transform:none; font-family:inherit;}
     .navigation-icon {display:none;}
     .page-tab-icon {flex:0 0 auto; inline-size:1rem; block-size:1rem; margin-inline-end:.375rem;}
-    :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);border-inline-start:3px solid var(--cds-border-interactive);color:var(--cds-text-primary);}
+    :is([role=tab][aria-selected=true], [aria-current=page], [aria-current=true]) {background:var(--cds-layer-selected-01);box-shadow:inset 3px 0 0 var(--cds-border-interactive);color:var(--cds-text-primary);}
   }
   .product-workspace-actions {display:grid;gap:1.5rem;}
   .chat-history-new-modal {
@@ -2050,15 +2050,6 @@
     .product-navigation button[aria-current='true']:is(:focus, :focus-visible, :active),
     .prompt-editor-list .cds--btn[aria-current='true']:is(:focus, :focus-visible, :active) {
       box-shadow: inset 3px 0 var(--cds-border-interactive);
-    }
-
-    .product-navigation
-      :is([role='tab'][aria-selected='true'], [aria-current='page'], [aria-current='true']):is(
-        :focus,
-        :focus-visible,
-        :active
-      ) {
-      border-inline-start-color: var(--cds-border-interactive);
     }
   }
 }

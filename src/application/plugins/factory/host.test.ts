@@ -7,6 +7,7 @@ import {
   type FactorySettings,
   type FactoryStageLabel,
   type FactoryStatusResult,
+  type FactoryTokenTurn,
   type ProjectTaskBoard,
   type Spec,
   type SpecToolResult,
@@ -19,6 +20,7 @@ import {
   type PluginHostPorts,
   sqliteStore,
 } from "../index.js";
+import { projectTaskStore } from "../tasks/store.js";
 import type {
   FactoryBaseUpdate,
   FactoryBaseUpdated,
@@ -533,6 +535,8 @@ async function building(saved?: Partial<FactorySettings>) {
         number: 12,
       }),
     ),
+    tokens: vi.fn(async (): Promise<ReadonlyMap<string, number>> => new Map()),
+    tokenTurns: vi.fn(async (_specId: string): Promise<FactoryTokenTurn[]> => []),
   };
   plugins.attachFactoryBuilds(builds);
   await turnOn();
@@ -1055,6 +1059,8 @@ describe("Factory tick", () => {
       merge: vi.fn(),
       checks: vi.fn(),
       label: vi.fn(),
+      tokens: vi.fn(),
+      tokenTurns: vi.fn(),
     });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
@@ -1285,6 +1291,8 @@ describe("Factory review and repair", () => {
         diff: "diff --git a/inbox.ts b/inbox.ts",
       },
       expect.any(Function),
+      // Recorded with the review's usage, so its tokens count for the spec.
+      build,
     );
     expect(await statusOf(task.id)).toBe("factory-review");
     const approved = await item(task.id);
@@ -1302,6 +1310,45 @@ describe("Factory review and repair", () => {
     expect((await item(task.id))?.note).toBe(
       `The reviewer approved commit ${COMMIT.slice(0, 7)}. Waiting for a person to merge pull request 12.`,
     );
+  });
+
+  it("counts a spec's tokens by the stage it was in when each turn started, a review's in In review", async () => {
+    const { builds, plugins, store, task, tick } = await opened();
+    await tick();
+    const moves = projectTaskStore(store).stageMoves("/repo", task.id);
+    expect(moves.map((move) => move.status)).toEqual([
+      "spec",
+      "ready",
+      "factory-queued",
+      "factory-building",
+      "factory-review",
+    ]);
+    const built = moves.find((move) => move.status === "factory-building")?.at ?? "";
+    builds.tokenTurns.mockResolvedValueOnce([
+      // Before Code60 kept the spec's stages: counted in Building.
+      { startedAt: "2020-01-01T00:00:00.000Z", tokens: 5, review: false },
+      { startedAt: built, tokens: 100, review: false },
+      { startedAt: built, tokens: 40, review: true },
+      // A repair, started after the spec went to In review.
+      { startedAt: "2099-01-01T00:00:00.000Z", tokens: 7, review: false },
+    ]);
+    await expect(
+      plugins.invoke("factory", "specTokens", { ...identity, taskId: task.id }),
+    ).resolves.toEqual({
+      totalTokens: 152,
+      stages: [
+        { status: "factory-building", totalTokens: 105 },
+        { status: "factory-review", totalTokens: 47 },
+      ],
+    });
+    expect(builds.tokenTurns).toHaveBeenCalledWith(task.specId);
+    builds.tokens.mockResolvedValueOnce(new Map([[task.specId, 152]]));
+    await expect(
+      plugins.invoke("factory", "tokens", { databaseEpoch: identity.databaseEpoch }),
+    ).resolves.toEqual({ specs: [{ specId: task.specId, totalTokens: 152 }] });
+    await expect(
+      plugins.invoke("factory", "specTokens", { ...identity, taskId: randomUUID() }),
+    ).rejects.toThrow("This spec no longer exists");
   });
 
   it("posts the findings once, repairs in the build's own run, pushes and reviews again", async () => {

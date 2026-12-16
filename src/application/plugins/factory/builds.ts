@@ -2,6 +2,7 @@ import type {
   FactoryReview,
   FactoryReviewInput,
   FactoryStageLabel,
+  FactoryTokenTurn,
   specPlanWorkflow,
   WorkflowProviderOption,
 } from "../../../bridge/index.js";
@@ -118,8 +119,21 @@ export interface FactoryBuilds {
   /**
    * One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person.
    * `onText` sees the reviewer's reply as it streams, for a person to watch; display only.
+   * `workflowId`, the build reviewed, is recorded with the review's usage so its tokens count for
+   * the spec; it never reaches the reviewer.
    */
-  review(input: FactoryReviewInput, onText?: (chunk: string) => void): Promise<FactoryReview>;
+  review(
+    input: FactoryReviewInput,
+    onText?: (chunk: string) => void,
+    workflowId?: string,
+  ): Promise<FactoryReview>;
+  /**
+   * Estimated tokens of every recorded agent turn on each spec the Factory built, by spec id: its
+   * builds, repairs and reviews. Display only.
+   */
+  tokens(): Promise<ReadonlyMap<string, number>>;
+  /** Every recorded agent turn on the spec `specId`, oldest first. Display only. */
+  tokenTurns(specId: string): Promise<FactoryTokenTurn[]>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */
   comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
   /** Every path `commit` changes against the commit the build `from` started at, or `base`. */

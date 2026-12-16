@@ -5,6 +5,8 @@ import {
   factoryReviewStreamSchema,
   factorySchema,
   factorySettingsSchema,
+  factorySpecTokensSchema,
+  factoryTokensSchema,
   parseValue,
   projectTaskBoardSchema,
 } from "../../contracts/index.js";
@@ -25,6 +27,7 @@ export {
   FACTORY_STAGE_LABEL_SET,
   FACTORY_STATUS_IDS,
   FACTORY_STATUSES,
+  FACTORY_TOKEN_SPECS_LIMIT,
   FACTORY_TOOL_LIMITS,
   FACTORY_UNTRUSTED_NOTICE,
   type Factory,
@@ -35,12 +38,16 @@ export {
   type FactoryReviewStream,
   type FactorySettings,
   type FactorySpecAction,
+  type FactorySpecTokens,
   type FactoryStageLabel,
   type FactoryStatusResult,
+  type FactoryTokens,
+  type FactoryTokenTurn,
   type FactoryTool,
   type FactoryToolSpec,
   factoryProtectedPath,
   factoryStageLabel,
+  factoryStageTokens,
   isFactoryStatus,
   isFactoryTool,
   parseFactoryToolArgs,
@@ -147,5 +154,15 @@ export const FACTORY_METHODS = {
   reviewStream: pluginMethod(
     (value: unknown): FactoryTaskRequest => parseValue(taskSchema, value),
     factoryReviewStreamSchema,
+  ),
+  /** Estimated tokens spent building each spec the Factory built, for the line's specs. */
+  tokens: pluginMethod(
+    (value: unknown): AllFactoriesRequest => parseValue(allSchema, value),
+    factoryTokensSchema,
+  ),
+  /** One spec's estimated tokens by the stage of the line it was in when they were spent. */
+  specTokens: pluginMethod(
+    (value: unknown): FactoryTaskRequest => parseValue(taskSchema, value),
+    factorySpecTokensSchema,
   ),
 } as const;
