@@ -22,6 +22,10 @@ import {
 } from "../../kit.js";
 import type { LineGroup, LineRow } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { hasStream } from "./factory-stream.js";
+
+/** Opens a spec's stream in a dialog. */
+export type LineWatch = (row: LineRow) => void;
 
 /** What stages show at their card's upper right, by stage. */
 export type LineAsides = Partial<Record<ProjectTaskStatus, ReactNode>>;
@@ -40,6 +44,7 @@ export function FactoryLineStage({
   group,
   onOpenSpec,
   onActions,
+  onWatch,
   onNew,
   newDisabled = false,
   aside,
@@ -47,6 +52,8 @@ export function FactoryLineStage({
   group: LineGroup;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  /** Watch on each spec that has a stream; absent, the line offers none. */
+  onWatch?: LineWatch | undefined;
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
   /** What sits at the card's upper right, such as Queued's timer and Building's Pull now. */
@@ -88,6 +95,18 @@ export function FactoryLineStage({
                     >
                       {`${row.project}: ${row.title}`}
                     </button>
+                    {onWatch && hasStream(group.stage, row) && (
+                      <AppButton
+                        variant="quiet"
+                        className="small"
+                        aria-label={`Watch ${row.title}`}
+                        title="Watch"
+                        aria-haspopup="dialog"
+                        onClick={() => onWatch(row)}
+                      >
+                        <Icon name="maximize" />
+                      </AppButton>
+                    )}
                     {onActions && (
                       <AppButton
                         variant="quiet"
@@ -125,6 +144,7 @@ export function FactoryLineFlow({
   groups,
   onOpenSpec,
   onActions,
+  onWatch,
   onNew,
   newDisabled = false,
   asides,
@@ -132,6 +152,7 @@ export function FactoryLineFlow({
   groups: readonly LineGroup[];
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  onWatch?: LineWatch | undefined;
   /** Opens New spec from Draft's + button. */
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
@@ -206,6 +227,7 @@ export function FactoryLineFlow({
               group={group}
               onOpenSpec={onOpenSpec}
               onActions={onActions}
+              onWatch={onWatch}
               onNew={group.stage === "spec" ? onNew : undefined}
               newDisabled={newDisabled}
               aside={asides?.[group.stage]}
@@ -225,6 +247,7 @@ export function FactoryLine({
   read,
   onOpenSpec,
   onActions,
+  onWatch,
   onNew,
   newDisabled = false,
   omitted = 0,
@@ -235,6 +258,8 @@ export function FactoryLine({
   asides?: LineAsides | undefined;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
+  /** Opens a spec's stream in a dialog. */
+  onWatch?: LineWatch | undefined;
   /** New spec; absent, the line offers none. */
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
@@ -261,6 +286,7 @@ export function FactoryLine({
           groups={read.groups}
           onOpenSpec={onOpenSpec}
           onActions={onActions}
+          onWatch={onWatch}
           onNew={onNew}
           newDisabled={newDisabled}
           asides={asides}
