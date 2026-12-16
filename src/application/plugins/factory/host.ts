@@ -12,6 +12,8 @@ import {
   type FactoryIdentity,
   type FactoryItem,
   type FactoryReview,
+  type FactoryReviewStream,
+  type FactoryTaskRequest,
   factoryProtectedPath,
   factoryStageLabel,
   isFactoryStatus,
@@ -35,6 +37,7 @@ import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
 import type { FactoryBuildState, FactoryBuilds } from "./builds.js";
+import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
 /** How the Factory tells the Projects page that it changed its tasks. */
@@ -139,6 +142,8 @@ export class HostFactory {
   private loaded: readonly string[] = [];
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
+  /** The reviewer's text while a review runs, to watch; memory only. */
+  private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -215,6 +220,8 @@ export class HostFactory {
       );
       // A Pull now does not outlast the Factory being turned off.
       if (!request.enabled) this.pullNowAsked.delete(project);
+      // A stopped review's text is dropped with its verdict (SEC-2.3.7).
+      if (!request.enabled) this.reviewStreams.dropProject(project);
       // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.3.7).
       if (!request.enabled)
         for (const item of factory
@@ -663,6 +670,7 @@ export class HostFactory {
       return;
     }
     let review: FactoryReview;
+    const stream = this.reviewStreams.open(project, taskId, this.epoch);
     try {
       const diff = await builds.diff(
         item.workflowId,
@@ -674,23 +682,29 @@ export class HostFactory {
         throw new Error("The branch changed after it was pushed, so it was not reviewed.");
       if (diff.truncated)
         throw new Error("The change is too large for the reviewer to read whole.");
-      review = await builds.review({
-        title: spec.title,
-        intent: spec.intent,
-        requirements: spec.requirements.map(
-          (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
-        ),
-        notes: settings.reviewNotes,
-        diff: diff.text,
-      });
+      review = await builds.review(
+        {
+          title: spec.title,
+          intent: spec.intent,
+          requirements: spec.requirements.map(
+            (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
+          ),
+          notes: settings.reviewNotes,
+          diff: diff.text,
+        },
+        stream.append,
+      );
     } catch (error) {
       await this.attention(project, taskId, `The review did not finish. ${message(error)}`);
       return;
+    } finally {
+      stream.close();
     }
     // A person may have stopped the Factory while the reviewer read.
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "review" ||
       now.commit !== commit
@@ -922,6 +936,7 @@ export class HostFactory {
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "merge" ||
       !now.updating
@@ -1430,6 +1445,28 @@ export class HostFactory {
     return this.read(project);
   }
 
+  /**
+   * What the reviewer has written so far in the running review of one task, for a person to
+   * watch. Null unless the project is open, its Factory is on and the task is in In review with
+   * its review running; a stream whose task was stopped or moved is dropped here, like its verdict
+   * (SEC-2.3.7).
+   */
+  reviewStream(request: FactoryTaskRequest): FactoryReviewStream {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const project = this.ports.project(request);
+    const { taskId } = request;
+    if (
+      !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
+      this.task(project, taskId)?.status !== "factory-review" ||
+      this.factory().itemOfTask(project, taskId)?.stage !== "review"
+    ) {
+      this.reviewStreams.drop(project, taskId);
+      return null;
+    }
+    return this.reviewStreams.read(project, taskId, request.databaseEpoch);
+  }
+
   /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
@@ -1663,6 +1700,7 @@ export class HostFactory {
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());
+    this.reviewStreams.drop(project, taskId);
     if (item.building || repairing || item.asked) await this.cancel(item);
     this.ports.changed();
   }

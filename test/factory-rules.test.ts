@@ -69,7 +69,8 @@ describe("Project Factory rules", () => {
       expect(Object.keys(tool.inputSchema.properties)).not.toEqual(
         expect.arrayContaining([expect.stringMatching(/enable|setting|limit|branch|commit/i)]),
       );
-    // The page reaches seven methods; none of them approves a spec step or starts a build.
+    // The page reaches eight methods; none of them approves a spec step or starts a build, and
+    // the review stream only reads.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
       "listAll",
@@ -78,6 +79,7 @@ describe("Project Factory rules", () => {
       "queue",
       "resume",
       "pullNow",
+      "reviewStream",
     ]);
   });
 

@@ -105,8 +105,11 @@ export interface FactoryBuilds {
    * Throws with words for the person.
    */
   update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
-  /** One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person. */
-  review(input: FactoryReviewInput): Promise<FactoryReview>;
+  /**
+   * One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person.
+   * `onText` sees the reviewer's reply as it streams, for a person to watch; display only.
+   */
+  review(input: FactoryReviewInput, onText?: (chunk: string) => void): Promise<FactoryReview>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */
   comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
   /** Every path `commit` changes against the commit the build `from` started at, or `base`. */

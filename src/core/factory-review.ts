@@ -15,7 +15,8 @@ const REPLY_LIMIT = 60_000;
 /**
  * One review of a Factory change: an isolated turn with no tools, no permissions
  * and no project directory, whose only output is a verdict. A reply Code60 cannot read is an
- * error, never an approval (SEC-2.3.6).
+ * error, never an approval (SEC-2.3.6). `onText` sees the reply as it streams, for a person to
+ * watch; it is display only and never decides the verdict.
  */
 export async function reviewFactoryChange(
   agents: Agents,
@@ -23,6 +24,7 @@ export async function reviewFactoryChange(
   input: FactoryReviewInput,
   signal: AbortSignal,
   timeoutMs: number = REVIEW_TIMEOUT_MS,
+  onText?: (chunk: string) => void,
 ): Promise<FactoryReview> {
   if (input.diff.length > FACTORY_REVIEW_DIFF_LIMIT)
     throw new Error("The change is too large to review");
@@ -40,6 +42,7 @@ export async function reviewFactoryChange(
         outputLimit: REPLY_LIMIT,
         onOverflow: () => abort.abort(new Error("The review is longer than its limit")),
         exitError: () => new Error("The reviewer's provider exited"),
+        onText,
       },
     );
     if (stopReason !== "end_turn") throw new Error("The review did not finish");

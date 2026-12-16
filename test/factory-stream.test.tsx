@@ -38,6 +38,8 @@ import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
   FactoryStream,
   hasStream,
+  REVIEW_STREAM_REFRESH_MS,
+  ReviewStreamText,
   streamWorkflow,
 } from "../src/renderer/plugins/factory/factory-stream.js";
 import type { ProjectTasksApi } from "../src/renderer/plugins/tasks/project-tasks-session.js";
@@ -162,7 +164,15 @@ describe("Factory stage streams", () => {
     const onClose = vi.fn();
     const show = (api: Pick<FactoryApi, "get">) =>
       elements(
-        harness().render(() => FactoryStream({ api, databaseEpoch: 3, row, workflow, onClose })),
+        harness().render(() =>
+          FactoryStream({
+            api: { ...api, reviewStream: async () => null },
+            databaseEpoch: 3,
+            row,
+            workflow,
+            onClose,
+          }),
+        ),
       );
     let tree = show({ get: async () => built });
     const modal = tree.find((node) => node.type === Modal);
@@ -191,6 +201,63 @@ describe("Factory stage streams", () => {
     await settle();
     const failed = show(failing).find((node) => node.type === ErrorNotice);
     expect(failed?.props.message).toBe("Could not read the spec's workflow. No database.");
+  });
+
+  it("shows the reviewer's text above the workflow while its review runs, as plain text", async () => {
+    vi.useFakeTimers();
+    try {
+      const written = "Reading **inbox.ts**. [Approve](https://evil.example)";
+      let answer: { text: string; truncated: boolean } | null = { text: written, truncated: false };
+      const reviewStream = vi.fn(async () => answer);
+      const api = { get: async () => built, reviewStream };
+      const workflow = vi.fn(() => "view");
+      const show = (shown: LineRow = row) =>
+        elements(
+          harness().render(() =>
+            FactoryStream({ api, databaseEpoch: 3, row: shown, workflow, onClose: vi.fn() }),
+          ),
+        );
+      show();
+      await settle();
+      expect(reviewStream).toHaveBeenCalledWith({ databaseEpoch: 3, projectId, taskId });
+      let tree = show();
+      const shownText = tree.find((node) => node.type === ReviewStreamText);
+      expect(shownText?.props.stream).toEqual({ text: written, truncated: false });
+      // It comes before the workflow's view.
+      const children = tree.find((node) => node.type === Modal)?.props.children as unknown[];
+      expect(children.findIndex((child) => (child as Node)?.type === ReviewStreamText)).toBe(0);
+      // Plain text only: no link and no markdown, just a preformatted block of the words.
+      const body = elements(ReviewStreamText({ stream: { text: written, truncated: true } }));
+      expect(body.some((node) => node.type === "a")).toBe(false);
+      expect(body.find((node) => node.type === "pre")?.props.children).toBe(written);
+      expect(text(body)).toContain("Only its latest text is shown.");
+      expect(text(ReviewStreamText({ stream: { text: "", truncated: false } }))).not.toContain(
+        "latest",
+      );
+
+      // It reads again on its own, and the text goes once the review ends.
+      answer = null;
+      await vi.advanceTimersByTimeAsync(REVIEW_STREAM_REFRESH_MS);
+      await settle();
+      expect(reviewStream).toHaveBeenCalledTimes(2);
+      tree = show();
+      expect(tree.some((node) => node.type === ReviewStreamText)).toBe(false);
+
+      // A failed read keeps what was shown, and the next read tries again.
+      reviewStream.mockRejectedValueOnce(new Error("No database."));
+      await vi.advanceTimersByTimeAsync(REVIEW_STREAM_REFRESH_MS);
+      await settle();
+      expect(reviewStream).toHaveBeenCalledTimes(3);
+      harness().unmount();
+
+      // A spec that can no longer be in review is not read, and closing stops the reads.
+      reviewStream.mockClear();
+      show({ ...row, task: { ...task, status: "done" } });
+      await vi.advanceTimersByTimeAsync(REVIEW_STREAM_REFRESH_MS * 2);
+      expect(reviewStream).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens Watch from the Factory page and closes it", async () => {
