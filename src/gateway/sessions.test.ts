@@ -21,6 +21,25 @@ describe("browser session authority", () => {
     );
     sessions.assertController(second.token, next.session.generation);
   });
+  it("ends only the sessions of forgotten LAN devices and releases their control", () => {
+    const sessions = new Sessions();
+    const scope = "lan:0:http://192.168.50.20:47994";
+    const phone = sessions.connect(scope);
+    const phoneTab = sessions.connect(scope);
+    const tablet = sessions.connect(scope);
+    sessions.bindDevice(phone.token, "phone");
+    sessions.bindDevice(phoneTab.token, "phone");
+    sessions.bindDevice(tablet.token, "tablet");
+    sessions.bindDevice("unknown", "phone");
+    expect(sessions.deviceSessions(["phone"]).sort()).toEqual([phone.token, phoneTab.token].sort());
+    expect(phone.controlling).toBe(true);
+    expect(sessions.revokeDevices(["phone"]).sort()).toEqual([phone.token, phoneTab.token].sort());
+    expect(() => sessions.authenticate(phone.token, scope)).toThrow("Pair this browser");
+    expect(() => sessions.authenticate(phoneTab.token, scope)).toThrow("Pair this browser");
+    expect(sessions.authenticate(tablet.token, scope)).toBe(tablet.token);
+    expect(sessions.controlling).toBeUndefined();
+    expect(sessions.describe(tablet.token, scope).generation).toBeGreaterThan(phone.generation);
+  });
   it("expires proofs and sessions without restoring authority", () => {
     let time = 0;
     const sessions = new Sessions(() => time);

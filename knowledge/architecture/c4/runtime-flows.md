@@ -41,4 +41,4 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 
 ## 4. `flow-scheduled-job` & `flow-lan-pairing`
 - **Scheduled jobs:** In-process 1s tick scheduler evaluates `automations/state.json`, acquires lane (`1` prompt / `2` workflow) and per-repo locks, branches an isolated worktree, and runs headless deny-by-default ACP turns or native `WorkflowEngine` steps.
-- **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session (`SEC-1.4.*`).
+- **LAN pairing:** Localhost enables Remote Access (Beta) on primary RFC1918 IPv4 and generates a 60s 6-digit code; LAN browser exchanges it at `POST /api/pair` for a LAN-scoped session and a device credential kept in that origin's browser storage; later tabs exchange the credential at `POST /api/device` for their own session without a code, and the gateway keeps only a hash of it in `lan-devices.json` (`SEC-1.4.*`).

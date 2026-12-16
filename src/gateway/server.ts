@@ -59,6 +59,9 @@ import {
   type GatewayFrame,
   interactionAnswerSchema,
   isOperationName,
+  lanDeviceForgetSchema,
+  lanDeviceForgottenMessage,
+  lanDeviceRequestSchema,
   loadedProjects,
   type MissionControlEventSink,
   OPERATIONS,
@@ -107,6 +110,7 @@ import {
   startFactoryLoop,
 } from "./factory-builds.js";
 import { Interactions } from "./interactions.js";
+import { LanDevices } from "./lan-devices.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { GatewayLifecycle } from "./lifecycle.js";
 import { createMcpBroker } from "./mcp-broker.js";
@@ -389,6 +393,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     probes: true,
     notice: true,
   });
+  // Remembered LAN devices (SEC-1.4.22): read once the writer lock is held, since loading may
+  // forget devices unused for thirty days.
+  const lanDevices = new LanDevices(root);
+  await lanDevices.load().catch(devTelemetry().swallowed("gateway.lan_devices_load"));
   let readOpenProjectPaths: () => readonly string[] = () => [];
   let readAutoApproveEnabled: () => boolean = () => true;
   const interactions = new Interactions(
@@ -815,6 +823,22 @@ export async function startGateway(options: GatewayOptions = {}) {
         expiresAt: Date.now() + GATEWAY_LIMITS.pairingMs,
       };
     },
+    "web-server-devices": async (input, { remote }) => {
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
+      if (input != null) throw new Error("Unexpected paired device arguments.");
+      await lanDevices.expire();
+      return describeLanDevices();
+    },
+    "web-server-forget": async (input, { remote, assertPage }) => {
+      if (!webServer) throw new Error("Remote Access Beta is unavailable.");
+      if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
+      const forgotten = await lanDevices.forget(lanDeviceForgetSchema.parse(input));
+      // Forgetting ends the device's live tabs at once; approved work continues (SEC-1.4.24).
+      await revokeLanDevices(forgotten);
+      assertPage();
+      return describeLanDevices();
+    },
   };
   const operations = bindOperations({
     ...applicationOperations(
@@ -1026,6 +1050,22 @@ export async function startGateway(options: GatewayOptions = {}) {
     });
     settingWrites = task.catch(() => {});
     return task;
+  };
+  const describeLanDevices = () => ({
+    devices: lanDevices.list().map(({ hash: _hash, ...device }) => ({
+      ...device,
+      sessions: sessions.deviceSessions([device.id]).length,
+    })),
+    error: lanDevices.error,
+  });
+  const revokeLanDevices = async (devices: readonly string[]) => {
+    if (!devices.length) return;
+    for (const session of sessions.deviceSessions(devices)) {
+      await detach(session);
+      send(session, "session-reset");
+      closeStream(session, "end");
+    }
+    sessions.revokeDevices(devices);
   };
   const revokeLan = async () => {
     for (const session of sessions.tokens("lan:")) {
@@ -1341,7 +1381,51 @@ export async function startGateway(options: GatewayOptions = {}) {
               );
               return;
             }
-            respond(response, sessions.pair(value.code, scope));
+            const paired = sessions.pair(value.code, scope);
+            // A LAN device that paired with a code is remembered, so its new tabs and a
+            // restarted backend need no new code (SEC-1.4.22). The credential is only in this
+            // reply's body.
+            const device = remote
+              ? await lanDevices
+                  .remember(origin, request.headers["user-agent"])
+                  .catch(devTelemetry().swallowed("gateway.lan_device_remember"))
+              : undefined;
+            if (device) sessions.bindDevice(paired.token, device.id);
+            respond(response, device ? { ...paired, device: device.credential } : paired);
+            return;
+          }
+          if (path === "/api/device" && request.method === "POST") {
+            if (!remote) {
+              respond(response, { error: "Unknown request." }, 404);
+              return;
+            }
+            const now = Date.now();
+            while (pairAttempts.length && (pairAttempts[0] ?? 0) <= now - 60_000)
+              pairAttempts.shift();
+            if (pairAttempts.length >= 10) {
+              respond(response, { error: "Too many pairing attempts. Wait one minute." }, 429);
+              return;
+            }
+            const value = lanDeviceRequestSchema.parse(await body(request));
+            if (value.version !== CODE60_VERSION) {
+              respond(
+                response,
+                { error: buildMismatchMessage(value.version, CODE60_VERSION) },
+                409,
+              );
+              return;
+            }
+            const device = await lanDevices.resume(origin, value.device);
+            if (!device) {
+              // A wrong credential counts against the same limit as a wrong pairing code.
+              pairAttempts.push(now);
+              respond(response, { error: lanDeviceForgottenMessage }, 403);
+              return;
+            }
+            if (lanAccessChanged()) throw connectionChangedError();
+            const connected = sessions.connect(scope);
+            sessions.bindDevice(connected.token, device);
+            respond(response, connected);
             return;
           }
           const header = request.headers["x-code60-session"];

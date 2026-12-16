@@ -10,7 +10,8 @@ export const sameSecret = (a: string, b: string) => {
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 };
-type Session = { token: string; expires: number; scope: string };
+/** `device` names the remembered LAN device a session came from (SEC-1.4.24). */
+type Session = { token: string; expires: number; scope: string; device?: string };
 
 /** Browser tokens are required in both optional and required pairing modes. */
 export class Sessions {
@@ -159,6 +160,28 @@ export class Sessions {
           this.generation++;
         }
       }
+    return revoked;
+  }
+  /** Records which remembered LAN device a live session belongs to, so Forget can end it. */
+  bindDevice(token: string, device: string) {
+    const session = this.sessions.get(token);
+    if (session) session.device = device;
+  }
+  deviceSessions(devices: readonly string[]): string[] {
+    return [...this.sessions]
+      .filter(([, session]) => session.device !== undefined && devices.includes(session.device))
+      .map(([token]) => token);
+  }
+  /** Ends every session of the given remembered LAN devices at once (SEC-1.4.24). */
+  revokeDevices(devices: readonly string[]): string[] {
+    const revoked = this.deviceSessions(devices);
+    for (const token of revoked) {
+      this.sessions.delete(token);
+      if (this.controller === token) {
+        this.controller = undefined;
+        this.generation++;
+      }
+    }
     return revoked;
   }
   clearProofs(prefix: string) {

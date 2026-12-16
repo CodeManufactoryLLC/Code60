@@ -18,6 +18,7 @@ import {
   otherBuild,
   pairBrowser,
   resumableSession,
+  resumeLanDevice,
   saveBrowserSession,
   validatePairingCode,
 } from "./browser-client.js";
@@ -217,6 +218,8 @@ export function BrowserApp() {
           next = null;
         }
       }
+      // A LAN device that paired before connects each new tab without a code (SEC-1.4.22).
+      if (!next && policy.requirePairing) next = await resumeLanDevice();
       if (!next && !policy.requirePairing) next = await connectBrowser();
       establish(next);
       setReady(true);

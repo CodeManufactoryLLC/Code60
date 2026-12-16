@@ -657,6 +657,10 @@ export interface ApplicationClient {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
   createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  lanDevices?(): Promise<import("./web-server.js").LanDevices>;
+  forgetLanDevices?(
+    request: import("./web-server.js").LanDeviceForget,
+  ): Promise<import("./web-server.js").LanDevices>;
   previewPorts?(): Promise<import("./preview.js").PreviewPorts>;
 
   workflow(request: import("./workflows.js").WorkflowRequest): Promise<unknown>;

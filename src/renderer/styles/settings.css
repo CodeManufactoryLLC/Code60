@@ -694,6 +694,38 @@ button.settings-group-reset {
 .web-server-controls > a {
   overflow-wrap: anywhere;
 }
+.web-server-devices {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+.web-server-devices-heading,
+.web-server-devices-note {
+  margin: 0;
+}
+.web-server-device-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.web-server-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.web-server-device-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.web-server-device-detail {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .clone-code60-controls {
   position: relative;
 }

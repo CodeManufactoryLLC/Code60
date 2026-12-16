@@ -1,16 +1,94 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ApplicationClient, WebServerCode, WebServerStatus } from "../bridge/index.js";
+import type {
+  ApplicationClient,
+  LanDevice,
+  LanDeviceForget,
+  LanDevices,
+  WebServerCode,
+  WebServerStatus,
+} from "../bridge/index.js";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
+import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
 
+/**
+ * One line about a remembered device. Its tab sessions are not shown: a closed tab keeps its
+ * session until it expires, so a count would overstate what is open.
+ */
+export function lanDeviceDetail(device: LanDevice): string {
+  return `Last used ${formatDateTime(device.lastSeenAt)}. Paired ${formatDateTime(device.pairedAt)}.`;
+}
+
+/** The remembered LAN devices, listed on the localhost page only (SEC-1.4.24). */
+export function PairedDevices({
+  devices,
+  busy,
+  onForget,
+}: {
+  devices: LanDevices;
+  busy: boolean;
+  onForget(request: LanDeviceForget): void;
+}) {
+  return (
+    <section className="settings-group web-server-devices" aria-label="Paired devices">
+      <h2 className="web-server-devices-heading">Paired devices</h2>
+      <p className="web-server-devices-note">
+        A device that pairs with a code is remembered at its URL, so new tabs connect without a
+        code, also after Code60 restarts on the same URL. Devices unused for 30 days are forgotten.
+      </p>
+      {devices.error && <ErrorNotice message={devices.error} />}
+      {devices.devices.length === 0 ? (
+        <p className="web-server-devices-note" role="status">
+          No paired devices
+        </p>
+      ) : (
+        <ul className="web-server-device-list" aria-label="Paired devices">
+          {devices.devices.map((device) => (
+            <li className="web-server-device" key={device.id}>
+              <span className="web-server-device-name">
+                <strong>{device.label}</strong>
+                <small className="web-server-device-detail">
+                  {device.origin}. {lanDeviceDetail(device)}
+                </small>
+              </span>
+              <AppButton
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                aria-label={`Forget ${device.label}`}
+                onClick={() => onForget({ id: device.id })}
+              >
+                Forget
+              </AppButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(devices.devices.length > 1 || devices.error) && (
+        <div>
+          <AppButton
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => onForget({ all: true })}
+          >
+            Forget all
+          </AppButton>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function WebServerPage({ api, visible }: { api: ApplicationClient; visible: boolean }) {
   const [status, setStatus] = useState<WebServerStatus | null>(null);
   const [code, setCode] = useState<WebServerCode | null>(null);
+  const [devices, setDevices] = useState<LanDevices | null>(null);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -44,6 +122,10 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
           return;
         }
         applyStatus(next);
+        // Paired devices are listed on the localhost page only (SEC-1.4.12).
+        const listed = next.canManage ? await api.lanDevices?.() : undefined;
+        if (generation.current === current && revision.current === observed)
+          setDevices(listed ?? null);
         setStatusError("");
         setNow(Date.now());
       } catch {
@@ -85,6 +167,13 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
       setBusy(false);
     }
   };
+  const forget = (request: LanDeviceForget) =>
+    action(async () => {
+      if (!api.forgetLanDevices) throw new Error("Paired devices are unavailable.");
+      const current = generation.current;
+      const next = await api.forgetLanDevices(request);
+      if (generation.current === current) setDevices(next);
+    });
   const change = (enabled: boolean) =>
     action(async () => {
       if (!api.setWebServerEnabled) throw new Error("Remote Access Beta is unavailable.");
@@ -155,6 +244,9 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
         )}
         {status && !status.canManage && <p>Managed from localhost only.</p>}
       </section>
+      {status?.canManage && devices && (
+        <PairedDevices devices={devices} busy={busy} onForget={(request) => void forget(request)} />
+      )}
     </main>
   );
 }

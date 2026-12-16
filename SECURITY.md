@@ -19,7 +19,7 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 - `SEC-1.1.1` By default, the Node backend MUST bind only to `127.0.0.1` on an ephemeral port and serve bundled assets.
 - `SEC-1.1.2` When local pairing is off, a same-origin JSON handshake MAY create a tab session without a code, allowing any browser on the local computer to connect without private filesystem access.
 - `SEC-1.1.3` Operators MAY run `code60 pairing on` to require a short-lived, single-use pairing code for local browser connections, and MAY run `code60 pairing off` to restore direct entry.
-- `SEC-1.1.4` Browser session tokens MUST remain in session storage and MUST NOT enter a URL or cookie.
+- `SEC-1.1.4` Browser session tokens MUST remain in session storage and MUST NOT enter a URL or cookie; the one exception is a remembered LAN device credential (`SEC-1.4.22`), which MUST remain in the LAN origin's persistent browser storage and MUST NOT enter a URL or cookie either (amended 2026-12-15: a phone kept on one LAN address should not need a new code for every tab).
 - `SEC-1.1.5` API and event requests MUST authenticate using explicit request headers.
 - `SEC-1.1.6` The gateway MUST enforce Host/Origin checks and same-origin JSON mutation checks to reject cross-site requests.
 - `SEC-1.1.7` A Content Security Policy (CSP) MUST limit executable content to bundled assets.
@@ -56,18 +56,18 @@ Non-sandbox boundary: these safeguards do not sandbox agent processes. Agents ru
 
 ### 1.4 Remote Access (Beta) private-LAN access
 
-Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and automatic firewall changes are out of scope for this beta. Paired LAN devices receive full application authority (including agent dispatch and backend-owned file choosers), subject to the same confirmations and single-controller rules. Provider storage and approved execution records remain independent of this policy.
+Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and automatic firewall changes are out of scope for this beta. Paired LAN devices receive full application authority (including agent dispatch and backend-owned file choosers), subject to the same confirmations and single-controller rules. A remembered device keeps that authority until it is forgotten or unused for 30 days, so anyone who can copy its browser storage can use it too; forget a lost or shared device from the localhost page. Provider storage and approved execution records remain independent of this policy.
 
 - `SEC-1.4.1` An explicit localhost-only switch MAY publish the Code60 application on the host's primary RFC1918 IPv4 address and existing gateway port.
 - `SEC-1.4.2` The LAN switch MUST default to off and MUST store only the enabled preference in private gateway settings.
 - `SEC-1.4.3` The gateway MUST NOT bind wildcard or public addresses, configure a router or firewall, or install another service when LAN access is enabled.
 - `SEC-1.4.4` Operators SHOULD enable LAN access only on trusted private networks.
 - `SEC-1.4.5` LAN access MUST always require a single-use 60-second pairing code, independently of local pairing policy.
-- `SEC-1.4.6` LAN pairing codes MUST be bound to an exact LAN activation and origin, and MUST be invalidated on rotation, disable, address change, or backend restart.
+- `SEC-1.4.6` LAN pairing codes MUST be bound to an exact LAN activation and origin, and MUST be invalidated on rotation, disable, address change, or backend restart; a device that paired before reconnects with its remembered credential (`SEC-1.4.22`) rather than a code, so a backend restart or a disable and re-enable at the same origin does not require pairing again (amended 2026-12-15: a new code after every restart was friction without protection, since the device had already proven itself with a single-use code).
 - `SEC-1.4.7` The gateway MUST rate-limit LAN pairing submissions to at most ten per minute.
 - `SEC-1.4.8` LAN pairing codes MUST use six cryptographically random digits displayed as `123-456` and MUST accept entry with or without the hyphen (local pairing retains its hexadecimal format).
 - `SEC-1.4.9` LAN code rotation MUST exclude the immediately previous code, and code generation MUST reject active collisions within a finite retry limit.
-- `SEC-1.4.10` Sessions MUST be ingress- and origin-bound, MUST use per-tab session storage, and MUST require explicit control takeover.
+- `SEC-1.4.10` Sessions MUST be ingress- and origin-bound, MUST use per-tab session storage, and MUST require explicit control takeover; each tab of a remembered LAN device MUST still receive its own per-tab session, created from the device credential (amended 2026-12-15: remembered devices give new tabs a session without a code, not a shared one).
 - `SEC-1.4.11` A local session MUST NOT be replayable on LAN, and a LAN session MUST NOT be replayable on localhost.
 - `SEC-1.4.12` Only the controlling localhost page MUST be permitted to change LAN policy or generate a pairing code.
 - `SEC-1.4.13` Pairing codes MUST NOT enter shared snapshots, diagnostics, transcripts, persistent settings, or links.
@@ -79,6 +79,10 @@ Scope: LAN HTTP traffic is unencrypted; TLS, passwords, public hosting, and auto
 - `SEC-1.4.19` Browser requests MUST NOT control dev-container forwarding commands, ports, paths, or environments.
 - `SEC-1.4.20` Dev-container forwarding protocol requests MUST enforce ten-second deadlines, and the host MUST withdraw unrenewed publication after fifteen seconds or upon backend or launcher loss.
 - `SEC-1.4.21` Dev-container forwarding cleanup uncertainty MUST be reported as an error rather than claiming exposure stopped.
+- `SEC-1.4.22` A successful LAN pairing with a code MAY issue a random device credential of at least 256 bits bound to that exact LAN ingress and origin; it MUST travel only in the body of the pairing reply and of the LAN-only device connect request, MUST be refused on the localhost ingress and on any other origin, and MUST NOT enter URLs, cookies, shared snapshots, diagnostics, or transcripts (added 2026-12-15: remember paired LAN devices).
+- `SEC-1.4.23` The backend MUST store only a hash of each device credential, bound to its origin, with a fixed-vocabulary label and the first-paired and last-used times, in an owner-only file in the private gateway directory written through the host platform port, and MUST NOT store the credential or the raw user agent (added 2026-12-15).
+- `SEC-1.4.24` Only the controlling localhost page MUST be permitted to list or forget remembered LAN devices, one at a time or all at once, and forgetting a device MUST end every live session of that device at once while approved work continues (added 2026-12-15).
+- `SEC-1.4.25` A remembered LAN device unused for 30 days MUST be forgotten, wrong device credentials MUST count against the pairing rate limit of `SEC-1.4.7`, and remembered devices MUST survive a backend restart, disabling and re-enabling LAN access, and pairing policy changes (`SEC-1.2.8`), although no LAN session exists while LAN access is off (added 2026-12-15).
 
 ### 1.5 Container preview of agent-started web servers (Draft)
 
