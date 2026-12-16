@@ -852,10 +852,10 @@
       "kind": "reference",
       "status": "active",
       "summary": "Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.",
-      "updated": "2026-12-02",
+      "updated": "2026-12-15",
       "path": "knowledge/operations/distribution/desktop.md",
-      "lines": 107,
-      "bytes": 8512,
+      "lines": 108,
+      "bytes": 9268,
       "code_refs": [
         "scripts/package-desktop.mjs",
         "scripts/test-desktop.mjs",
@@ -1252,7 +1252,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/runtime.md",
       "lines": 123,
-      "bytes": 10207,
+      "bytes": 10240,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

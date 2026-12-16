@@ -58,7 +58,7 @@ describe("desktop shell entry point", () => {
     expect(main).toContain("if (quitRequested(argv)) app.quit();");
   });
 
-  it("updates only on request, from the source built into the package (SEC-4.4.2, SEC-4.4.4)", () => {
+  it("downloads and installs only on request, from the source built into the package (SEC-4.4.2, SEC-4.4.4)", () => {
     for (const setting of [
       "autoUpdater.autoDownload = false",
       "autoUpdater.autoInstallOnAppQuit = false",
@@ -71,14 +71,26 @@ describe("desktop shell entry point", () => {
     // The policy comes from inside the application archive and from nowhere else.
     expect(main).toContain('join(app.getAppPath(), "update-policy.json")');
     expect(main).not.toMatch(/env\.[A-Z_]*(?:UPDATE|FEED)/);
-    // One check and one download, both behind the Updater's ports; nothing timed or automatic.
+    // One check and one download, both behind the Updater's ports; nothing timed in this file.
     expect(main.match(/autoUpdater\.checkForUpdates\(/g)).toHaveLength(1);
     expect(main.match(/autoUpdater\.downloadUpdate\(/g)).toHaveLength(1);
     expect(main.match(/autoUpdater\.quitAndInstall\(/g)).toHaveLength(1);
     expect(main).not.toMatch(/checkForUpdatesAndNotify|setInterval/);
-    // Every update starts in requestUpdate: the menu entry, and the switch on either launch.
+    // Every update starts in requestUpdate: the menu entry and an announcement's click, which
+    // confirm each step, and the switch on either launch.
     expect(main.match(/updater\.request\(/g)).toHaveLength(1);
-    expect(main.match(/requestUpdate\("(?:ask|given)"\)/g)).toHaveLength(3);
+    expect(main.match(/requestUpdate\("(?:ask|given)"\)/g)).toHaveLength(4);
+    // The opt-in automatic check is the only background request, and it never downloads.
+    expect(main.match(/requestUpdate\("background"\)/g)).toHaveLength(1);
+    expect(main).toContain(
+      'const automaticChecks = new AutomaticUpdateChecks({ check: () => requestUpdate("background") });',
+    );
+    // It runs only on the user's saved choice in a build that can verify an update (SEC-4.4.6).
+    expect(main.match(/automaticChecks\.set\(/g)).toHaveLength(2);
+    expect(main).toContain('if (consent === "background") return;');
+    expect(main).toContain("if (!updateSupported()) return;");
+    // The choice is read from and written to the shell's own preferences, nowhere else.
+    expect(main).not.toMatch(/env\.[A-Z_]*(?:CHECK|AUTOMATIC)/);
     // Windows: the update must be signed by whoever signed the running program (SEC-4.4.5).
     expect(main).toContain(".codePublisher(process.execPath)");
     expect(main).toContain("publisher: (file) => hostPlatform().codePublisher(file)");
