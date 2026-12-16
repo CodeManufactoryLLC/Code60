@@ -92,7 +92,7 @@ Yes. Code60 has a built-in GitHub connection for the `github.com` repositories o
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once.
 - **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat before each change, unless you turn on **Settings → Auto-Approve → Auto-approve GitHub changes by agents**. **Relay** and workers cannot.
 - **No personal access tokens:** Code60 accepts only the GitHub sign-in.
-- **Sign-in storage:** The sign-in stays in macOS Keychain or Linux Secret Service, or in backend memory with consent (in a container, until it restarts). Code60 sends its token only to `api.github.com` and to a Factory's fetch and push on `github.com`, never to an agent.
+- **Sign-in storage:** The sign-in stays in macOS Keychain or Linux Secret Service, or with consent in backend memory until restart. In a Code60 container it can instead stay in a private file in the container's home, so it survives restarts. Code60 sends its token only to `api.github.com` and to a Factory's fetch and push on `github.com`, never to an agent.
 - **Current limits:** Only a Factory pushes, opens pull requests and merges unasked. Code60 cannot review or label. Code60 does not support GitHub Enterprise Server or more than one GitHub account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?

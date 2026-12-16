@@ -143,6 +143,12 @@ export interface DesktopStorage {
   openRouterEnvironmentKey?: string | null;
   /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
   githubFetch?: typeof fetch;
+  /**
+   * The backend runs in a Code60 container (the image's gateway or the development container),
+   * so a GitHub sign-in the keychain cannot keep may, with consent, be kept in the container's
+   * private storage (SEC-4.5.1).
+   */
+  githubContainerStorage?: boolean;
   ragModelRoot?: string;
   ragExecutor?: RagExecutor;
   decisionExecutor?: DecisionExecutor;
@@ -593,6 +599,9 @@ export class ApplicationHost {
       : undefined;
     this.githubService = new GithubService({
       ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      ...(storage.githubContainerStorage
+        ? { containerDirectory: code60Paths(env).githubSignIn }
+        : {}),
       fetch:
         storage.githubFetch ??
         guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),

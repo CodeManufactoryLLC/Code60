@@ -219,6 +219,35 @@ it("offers only GitHub sign-in while not connected", () => {
   plain(html + refused + noApp);
 });
 
+it("says where a Code60 container keeps the sign-in before asking for it (SEC-4.5.1)", () => {
+  const connection = {
+    status: "unavailable",
+    account: null,
+    problem: null,
+    app: { slug: "code60" },
+    containerStorage: true,
+  } as const;
+  const html = renderToStaticMarkup(
+    <GithubContent
+      view={{ ...initialGithubView, connection }}
+      onDisconnect={() => {}}
+      onSignIn={() => {}}
+      onSignInUntilRestart={() => {}}
+      onRefresh={() => {}}
+      onSelect={() => {}}
+      onDialog={() => {}}
+    />,
+  );
+  expect(html).toContain(">Sign In with GitHub<");
+  expect(html).toContain(">Sign In Until Restart<");
+  expect(html).toContain("This container has no keychain.");
+  expect(html).toContain("which programs in the container, agents included, can read.");
+  expect(html).not.toContain("kept in memory until restart");
+  const kept = shown({ connection: { ...connected, status: "container", containerStorage: true } });
+  expect(kept).toContain("Kept in this container&#x27;s private storage");
+  plain(html + kept);
+});
+
 it("summarizes the connection and keeps Disconnect under Actions", () => {
   const html = shown();
   expect(html).toContain('aria-label="GitHub connection"');

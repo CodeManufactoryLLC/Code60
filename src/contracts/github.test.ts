@@ -16,6 +16,10 @@ it("accepts only the fixed connection actions, and no token (SEC-4.5.2)", () => 
     action: "sign-in",
     temporary: true,
   });
+  expect(parseGithubConnectionAction({ action: "sign-in", container: true })).toEqual({
+    action: "sign-in",
+    container: true,
+  });
   expect(parseGithubConnectionAction({ action: "cancel-sign-in" })).toEqual({
     action: "cancel-sign-in",
   });
@@ -24,6 +28,8 @@ it("accepts only the fixed connection actions, and no token (SEC-4.5.2)", () => 
     { action: "read" },
     { action: "status", token: "abc" },
     { action: "sign-in", token: "abc" },
+    { action: "sign-in", container: "yes" },
+    { action: "sign-in", container: true, path: "/tmp/sign-in.json" },
     { action: "connect", token: "abc" },
     { action: "connect", token: "abc", temporary: true },
   ])

@@ -84,6 +84,7 @@ describe("code60Paths", () => {
       "customAgents",
       "logs",
       "alerts",
+      "githubSignIn",
       "browserNpmCache",
     ] as const)
       expect(paths[key].startsWith(`${state}${sep}`)).toBe(true);

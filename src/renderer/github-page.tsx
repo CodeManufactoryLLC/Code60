@@ -46,6 +46,7 @@ import {
   type GithubWriteNotice,
   githubCanRead,
   githubHasToken,
+  githubKeepsInContainer,
   githubNeedsMemory,
   githubPollIntervalMs,
   githubProblemText,
@@ -82,7 +83,11 @@ type OnWrite = (write: GithubWrite) => Promise<GithubWriteNotice | null>;
 const storageText: Partial<Record<GithubConnectionState["status"], string>> = {
   connected: "Saved in the system keychain",
   temporary: "Kept in memory until the backend restarts",
+  container: "Kept in this container's private storage",
 };
+/** Said before a sign-in that the container's private storage would keep (SEC-4.5.1). */
+const containerText =
+  "This container has no keychain. The sign-in is kept in a private file in its home, which programs in the container, agents included, can read.";
 const memoryText: Partial<Record<GithubConnectionState["status"], string>> = {
   locked: "Keychain locked. The sign-in is kept in memory until restart.",
   unavailable: "Keychain unavailable. The sign-in is kept in memory until restart.",
@@ -144,6 +149,7 @@ function SignIn({
   view,
   button,
   onSignIn,
+  onSignInUntilRestart,
   onCancelSignIn,
 }: {
   state: GithubConnectionState;
@@ -151,8 +157,11 @@ function SignIn({
   /** Offer the sign-in button; a connected page only shows a sign-in already under way. */
   button: boolean;
   onSignIn?: (() => void) | undefined;
+  /** In a container with no keychain: sign in, keeping the sign-in in RAM instead. */
+  onSignInUntilRestart?: (() => void) | undefined;
   onCancelSignIn?: (() => void) | undefined;
 }) {
+  const container = githubKeepsInContainer(view.connection);
   const { app, signIn } = state;
   if (!app || !onSignIn)
     return button ? <Alert title="This build of Code60 cannot sign in to GitHub" /> : null;
@@ -190,10 +199,26 @@ function SignIn({
       {button && (
         <section className="github-sign-in" aria-label="GitHub sign-in">
           <Button type="button" variant="primary" disabled={view.pending} onClick={onSignIn}>
-            {githubNeedsMemory(view.connection) ? "Sign In Until Restart" : "Sign In with GitHub"}
+            {githubNeedsMemory(view.connection) && !container
+              ? "Sign In Until Restart"
+              : "Sign In with GitHub"}
           </Button>
-          {memoryText[state.status] && (
-            <p className="github-token-help">{memoryText[state.status]}</p>
+          {container && onSignInUntilRestart && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={view.pending}
+              onClick={onSignInUntilRestart}
+            >
+              Sign In Until Restart
+            </Button>
+          )}
+          {container ? (
+            <p className="github-token-help">{containerText}</p>
+          ) : (
+            memoryText[state.status] && (
+              <p className="github-token-help">{memoryText[state.status]}</p>
+            )
           )}
           {view.changeError && <Alert title={view.changeError} />}
           <p className="github-token-help">
@@ -738,6 +763,7 @@ export function GithubContent({
   dialog = null,
   onDisconnect,
   onSignIn,
+  onSignInUntilRestart,
   onCancelSignIn,
   onRefresh,
   onSelect,
@@ -752,6 +778,8 @@ export function GithubContent({
   onDisconnect(): void;
   /** Absent when the backend cannot sign in. */
   onSignIn?: (() => void) | undefined;
+  /** In a container with no keychain: sign in, keeping the sign-in in RAM instead. */
+  onSignInUntilRestart?: (() => void) | undefined;
   onCancelSignIn?: (() => void) | undefined;
   onRefresh(): void;
   onSelect(key: string): void;
@@ -804,6 +832,7 @@ export function GithubContent({
           view={view}
           button={!stored}
           onSignIn={onSignIn}
+          onSignInUntilRestart={onSignInUntilRestart}
           onCancelSignIn={onCancelSignIn}
         />
       )}
@@ -1069,6 +1098,7 @@ export function GithubPage({
       dialog={dialog}
       onDisconnect={() => void model.disconnect()}
       onSignIn={() => void model.signIn()}
+      onSignInUntilRestart={() => void model.signIn("memory")}
       onCancelSignIn={() => void model.cancelSignIn()}
       onRefresh={() => void model.refresh()}
       onSelect={(key) => void model.select(key)}
