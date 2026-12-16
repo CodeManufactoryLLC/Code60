@@ -269,7 +269,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 - Clicking or pressing a control never moves, scales or resizes it or its
   neighbours. Pressed and selected states change color, fill or an inset
   `box-shadow` only: never `transform`, `translate`, `scale`, `margin`, `padding`,
-  a border width, a font weight or an animated size (`src/renderer/no-click-displacement.test.ts`
+  a border width, a font weight or an animated size (`test/no-click-displacement.test.ts`
   enforces this). Reserve any border or strip a state would add, so it is already
   there at rest. Disclosure chevrons and toggle knobs may turn or slide as the
   state indicator itself.
