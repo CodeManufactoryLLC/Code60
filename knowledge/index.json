@@ -1352,8 +1352,8 @@
       "summary": "Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/permissions-and-sandboxing.md",
-      "lines": 64,
-      "bytes": 5581,
+      "lines": 69,
+      "bytes": 5600,
       "code_refs": [
         "src/core/config.ts",
         "src/core/orchestrator.ts",

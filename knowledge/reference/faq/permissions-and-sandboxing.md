@@ -33,10 +33,15 @@ tags:
 
 - **When on:** Code60 answers each new ACP permission request with a once-only allow option and never grants an always-allow rule. If the agent offers no matching once-only option, Code60 cancels the request.
 - **When off:** Each new ACP request waits in the requesting conversation for a human to choose **Allow once** or **Deny**. The **Workspace** approval count opens a waiting conversation, including a project chat in the archive. **Inbox** also lists each waiting request and answers it once with **Allow once** or **Deny**.
-- **Allow for this session:** Beside **Allow once** and **Deny**, an ordinary request can be allowed for the rest of its agent session. Code60 keeps that rule in memory and answers each later identical request (the same tool kind, title and exact input, in the same session) with a once-only allow, recorded on the run. The rule ends when the agent session or the run ends, when the backend restarts, or when you choose **Stop allowing** under the pending approvals. It is not offered for GitHub changes, Code Mode scripts, Scheduled Jobs or Workflows.
 - **Live changes:** The toggle remains available during a turn and applies to new ACP requests in live and future sessions. Any request already waiting for review still needs a human answer after switching auto-approval back on.
 - **Harness mode:** **Code60 auto-approval** operates separately from **Harness mode**. Choosing an Ask mode on a provider harness leaves **Code60 auto-approval** on. Any sandboxing depends on that provider harness.
 - **Other run types and limits:** Manual runs, **Scheduled Jobs**, and **Workflows** keep separate permission policies. Single-prompt jobs use an explicit deny-by-default tool allowlist, while workflow jobs expose the workflow `autoApprove` toggle, which also answers only with once-only options. ACP permissions do not create an operating-system sandbox and cannot block actions an agent takes without requesting approval.
+
+### What does Allow for this session do?
+
+When auto-approval is off, a waiting request also offers **Allow for this session** beside **Allow once** and **Deny**. Code60 keeps that rule in memory for the rest of the agent session. Each later request with the same tool kind, title and exact input gets a once-only allow, recorded on the run.
+
+The rule ends when the agent session or run ends, when the backend restarts, or when you choose **Stop allowing** under the pending approvals. It is not offered for GitHub changes, Code Mode scripts, Scheduled Jobs or Workflows.
 
 ### Does Code60 provide a sandbox for my agents?
 
