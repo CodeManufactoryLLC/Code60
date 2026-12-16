@@ -88,6 +88,9 @@ test("browser: skips pairing by default and can require or skip it again without
     await second.page.getByRole("button", { name: "Take control", exact: true }).click();
     await expect(page.getByRole("button", { name: "Take control", exact: true })).toBeVisible();
     expect(await readFile(join(fixture.directory, "projects.sqlite"))).toBeTruthy();
+    // The backend restarts on its last port (SEC-1.1.1), so open tabs would reconnect and one
+    // could take control before the new tab loads. Close them so the new tab is the only one.
+    await Promise.all([page.context().close(), second.context.close()]);
     await fixture.restart();
     const reopened = await fixture.open();
     await expect(reopened.page.getByRole("banner", { name: "Code60" })).toBeVisible();
