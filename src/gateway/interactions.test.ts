@@ -70,6 +70,35 @@ it("hands confirmations to the session taking control while choosers stay with t
   expect(interactions.list("c:3:page")).toEqual([]);
 });
 
+it("rejects a chooser answer when its page detaches while the choice resolves", async () => {
+  const { mkdir, mkdtemp, realpath, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-int-race-")));
+  await mkdir(join(dir, "repo"));
+  try {
+    const ended = vi.fn();
+    const interactions = new Interactions([dir], () => {}, ended, {
+      env: { HOME: "/nonexistent-home" },
+    });
+    interactions.attach("page");
+    const pending = interactions.run("page", () => interactions.pick("folder"));
+    const id = interactions.list("page")[0]?.id as string;
+    const listing = await interactions.choices("page", { id });
+    const answering = interactions.answer("page", {
+      id,
+      accepted: true,
+      choice: listing.entries.find((entry) => entry.name === "repo")?.id,
+    });
+    interactions.detach("page");
+    await expect(answering).rejects.toThrow("expired");
+    expect(await pending).toBeNull();
+    expect(ended).toHaveBeenCalledTimes(1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it("titles repository pickers so callers can tell them from project folders", async () => {
   const interactions = new Interactions([], () => {});
   interactions.attach("page");

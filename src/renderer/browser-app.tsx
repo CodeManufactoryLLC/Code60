@@ -1,15 +1,5 @@
 import { InlineNotification } from "@carbon/react";
-import {
-  type KeyboardEvent,
-  lazy,
-  Suspense,
-  type SyntheticEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
   type BrowserSession,
   confirmationPresentation,
@@ -41,24 +31,14 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
-import { READ_ONLY_INTERACTIVE, readOnlyKeyBlocked, readOnlyNotice } from "./read-only-window.js";
+import {
+  READ_ONLY_NOTICE_CLASS,
+  ReadOnlyWindow,
+  readOnlyNotice,
+  takeControlLabel,
+} from "./read-only-window.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
-
-type BrowserClient = ReturnType<typeof createBrowserClient>;
-/** What a window keeps on screen, read-only, after another window took control. */
-type FrozenView = { client: BrowserClient; connection: { connected: boolean; epoch: number } };
-/** Each client's page is its own App instance; a frozen page keeps the instance it had. */
-const clientKeys = new WeakMap<BrowserClient, number>();
-let nextClientKey = 0;
-const clientKey = (client: BrowserClient) => {
-  let key = clientKeys.get(client);
-  if (key === undefined) {
-    key = ++nextClientKey;
-    clientKeys.set(client, key);
-  }
-  return key;
-};
 
 function BrowserInteraction({
   session,
@@ -208,11 +188,12 @@ export function BrowserApp() {
   const [session, setSession] = useState<BrowserSession | null>(null);
   const [ready, setReady] = useState(false);
   const [requirePairing, setRequirePairing] = useState(true);
-  const [client, setClient] = useState<BrowserClient>();
-  const [frozen, setFrozen] = useState<FrozenView | null>(null);
-  const [readOnlyAttention, setReadOnlyAttention] = useState(false);
-  const readOnlyNoticeRef = useRef<HTMLDivElement>(null);
-  const shownClient = useRef<BrowserClient | undefined>(undefined);
+  const [client, setClient] = useState<ReturnType<typeof createBrowserClient>>();
+  // A window another window took control from keeps its page, read-only (SEC-1.2.2).
+  const [, rendered] = useReducer((count: number) => count + 1, 0);
+  const [readOnlyWindow] = useState(
+    () => new ReadOnlyWindow<ReturnType<typeof createBrowserClient>>(rendered),
+  );
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [error, setError] = useState("");
@@ -225,21 +206,18 @@ export function BrowserApp() {
     () => ({ connected, epoch: connectionEpoch }),
     [connected, connectionEpoch],
   );
-  const shownConnection = useRef(connectionState);
-  shownConnection.current = connectionState;
-  const establish = useCallback((value: BrowserSession | null) => {
-    saveBrowserSession(value);
-    setSession(value);
-    setClient(undefined);
-    setConnected(false);
-    setConnectionEpoch((current) => current + 1);
-    setInteractions([]);
-    setReadOnlyAttention(false);
-    if (!value) {
-      shownClient.current = undefined;
-      setFrozen(null);
-    }
-  }, []);
+  const establish = useCallback(
+    (value: BrowserSession | null) => {
+      saveBrowserSession(value);
+      setSession(value);
+      setClient(undefined);
+      setConnected(false);
+      setConnectionEpoch((current) => current + 1);
+      setInteractions([]);
+      readOnlyWindow.established(Boolean(value));
+    },
+    [readOnlyWindow],
+  );
   const bootstrap = useCallback(async () => {
     setBusy(true);
     setError("");
@@ -296,14 +274,8 @@ export function BrowserApp() {
       if (frame.event === "interaction-ended") {
         setInteractions((current) => current.filter((entry) => entry.id !== frame.value));
       }
-      if (frame.event === "control-lost") {
-        // Keep the page this window shows, read-only, rather than replacing it.
-        if (shownClient.current === next) {
-          next.freeze();
-          setFrozen({ client: next, connection: shownConnection.current });
-        }
-        establish({ ...session, controlling: false });
-      }
+      if (frame.event === "control-lost") readOnlyWindow.controlLost(next);
+      if (frame.event === "control-lost") establish({ ...session, controlling: false });
       if (frame.event === "session-reset") {
         establish(null);
         void bootstrap();
@@ -325,10 +297,8 @@ export function BrowserApp() {
       });
     });
     void next.ready.then(() => {
-      if (disposed) return;
-      shownClient.current = next;
-      setClient(next);
-      setFrozen(null);
+      if (!disposed) readOnlyWindow.show(next);
+      if (!disposed) setClient(next);
     });
     return () => {
       disposed = true;
@@ -336,7 +306,9 @@ export function BrowserApp() {
       next.stop();
       setClient(undefined);
     };
-  }, [session, establish, bootstrap]);
+  }, [session, establish, bootstrap, readOnlyWindow]);
+  const { view, readOnly } = readOnlyWindow.view(client, connectionState, Boolean(session));
+  useEffect(() => readOnlyWindow.guard(document, readOnly), [readOnlyWindow, readOnly]);
   const codeValidation = validatePairingCode(code, lanPairing, codeTouched);
   const codeIncomplete = Boolean(validatePairingCode(code, lanPairing, true));
   const pair = async () => {
@@ -380,33 +352,6 @@ export function BrowserApp() {
         )}
       </main>
     );
-  /** A frozen window stops input that could change something and points at Take control. */
-  const refuse = (event: SyntheticEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setReadOnlyAttention(true);
-    readOnlyNoticeRef.current?.querySelector("button")?.focus();
-  };
-  const readOnlyInput = {
-    onClickCapture: (event: SyntheticEvent) => {
-      if ((event.target as Element).closest?.(READ_ONLY_INTERACTIVE)) refuse(event);
-    },
-    onMouseDownCapture: (event: SyntheticEvent) => {
-      if ((event.target as Element).closest?.(READ_ONLY_INTERACTIVE)) refuse(event);
-    },
-    onKeyDownCapture: (event: KeyboardEvent) => {
-      if (readOnlyKeyBlocked(event.key, event)) refuse(event);
-    },
-    onSubmitCapture: refuse,
-    onPasteCapture: refuse,
-    onDropCapture: refuse,
-  };
-  const view = client
-    ? { client, connection: connectionState }
-    : frozen && session
-      ? frozen
-      : undefined;
-  const readOnly = Boolean(view && !client);
   if (!session?.controlling && !view)
     return (
       <main className="browser-pairing">
@@ -482,14 +427,14 @@ export function BrowserApp() {
   return (
     <>
       {readOnly && (
-        <div ref={readOnlyNoticeRef} className="read-only-window-notice">
+        <div className={READ_ONLY_NOTICE_CLASS}>
           <InlineNotification
             kind="info"
-            role={readOnlyAttention ? "alert" : "status"}
+            role={readOnlyWindow.attention ? "alert" : "status"}
             lowContrast
             hideCloseButton
             title={readOnlyNotice.title}
-            subtitle={readOnlyAttention ? readOnlyNotice.attention : readOnlyNotice.subtitle}
+            subtitle={readOnlyWindow.attention ? readOnlyNotice.attention : readOnlyNotice.subtitle}
           >
             {error && <ErrorNotice message={error} />}
           </InlineNotification>
@@ -497,52 +442,50 @@ export function BrowserApp() {
             variant="primary"
             type="button"
             disabled={busy || Boolean(session?.controlling)}
-            onClick={() => void takeControl()}
+            onClick={takeControl}
           >
-            {busy || session?.controlling ? readOnlyNotice.busy : readOnlyNotice.action}
+            {takeControlLabel(busy, Boolean(session?.controlling))}
           </AppButton>
         </div>
       )}
       {view && (
-        <div className="read-only-window-boundary" {...(readOnly ? readOnlyInput : {})}>
-          <ConnectionStateContext.Provider value={view.connection}>
-            <App
-              key={clientKey(view.client)}
-              api={view.client.api}
-              preferences={preferences}
-              connected={view.connection.connected}
-              backendControls={
-                <div className="backend-controls">
-                  {!view.connection.connected && <span role="status">Reconnecting…</span>}
-                  {!view.connection.connected && (
-                    <AppButton
-                      className="small ghost"
-                      type="button"
-                      onClick={() => {
-                        establish(null);
-                        void bootstrap();
-                      }}
-                    >
-                      Reconnect
-                    </AppButton>
-                  )}
+        <ConnectionStateContext.Provider value={view.connection}>
+          <App
+            key={readOnlyWindow.key(view.client)}
+            api={view.client.api}
+            preferences={preferences}
+            connected={view.connection.connected}
+            backendControls={
+              <div className="backend-controls">
+                {!view.connection.connected && <span role="status">Reconnecting…</span>}
+                {!view.connection.connected && (
                   <AppButton
                     className="small ghost"
                     type="button"
-                    onClick={() =>
-                      void operationRequest(session, "backend-stop").catch((cause) =>
-                        setError(errorMessage(cause)),
-                      )
-                    }
+                    onClick={() => {
+                      establish(null);
+                      void bootstrap();
+                    }}
                   >
-                    Stop Code60 Backend
+                    Reconnect
                   </AppButton>
-                  {error && <ErrorNotice message={error} />}
-                </div>
-              }
-            />
-          </ConnectionStateContext.Provider>
-        </div>
+                )}
+                <AppButton
+                  className="small ghost"
+                  type="button"
+                  onClick={() =>
+                    void operationRequest(session, "backend-stop").catch((cause) =>
+                      setError(errorMessage(cause)),
+                    )
+                  }
+                >
+                  Stop Code60 Backend
+                </AppButton>
+                {error && <ErrorNotice message={error} />}
+              </div>
+            }
+          />
+        </ConnectionStateContext.Provider>
       )}
       {link && (
         <Modal

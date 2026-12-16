@@ -1380,7 +1380,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/security-and-secrets.md",
       "lines": 69,
-      "bytes": 6388,
+      "bytes": 6400,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",

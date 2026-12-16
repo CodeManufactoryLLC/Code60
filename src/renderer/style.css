@@ -39,9 +39,6 @@
   margin: 1rem 0;
 }
 /* A window another window took control from keeps its page, read-only, under this notice. */
-.read-only-window-boundary {
-  display: contents;
-}
 /* Above the Carbon header (8000), below modals (9000), so Take control is always in reach. */
 .read-only-window-notice {
   position: fixed;

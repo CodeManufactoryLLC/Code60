@@ -32,7 +32,7 @@ Code60 protects the browser interface, local API, orchestration gateway, files, 
 
 #### Browser, local network, and API boundaries
 
-- **Localhost interface:** Code60 Gateway listens on `127.0.0.1` by default and enforces Host, Origin, and Content Security Policy (CSP) checks. Browser tabs use per-tab session tokens, explicit **Take control** transfers (waiting confirmations move to the new controlling tab; the previous tab stays visible but read-only), and optional `code60 pairing on` codes.
+- **Localhost interface:** Code60 Gateway listens on `127.0.0.1` by default and enforces Host, Origin, and Content Security Policy (CSP) checks. Browser tabs use per-tab session tokens, explicit **Take control** transfers, and optional `code60 pairing on` codes. On **Take control**, waiting confirmations move to the new tab, and the previous tab stays visible but read-only.
 - **Remote Access (Beta) limits:** Optional local-network access starts off and uses only the primary private IPv4 address. It enforces single-use 60-second pairing codes with rate limits, separates local and network sessions, serves only static release assets, and blocks management routes.
 - **Narrow application API:** Code60 Gateway validates every request against a strict operation map and exposes no generic shell or filesystem interface. File choosers accept only opaque IDs inside local workspace roots, and human confirmations stay browser-only.
 
