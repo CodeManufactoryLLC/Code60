@@ -7,7 +7,9 @@ import type {
   Factory,
   FactoryIdentity,
   FactoryReviewStream,
+  FactorySpecTokens,
   FactoryTaskRequest,
+  FactoryTokens,
   ProjectTaskBoard,
   QueueFactoryTask,
   ResumeFactoryTask,
@@ -31,6 +33,10 @@ export interface FactoryApi {
   pullNow(request: FactoryIdentity): Promise<Factory>;
   /** What the reviewer has written so far in a task's running review; null when none runs. */
   reviewStream(request: FactoryTaskRequest): Promise<FactoryReviewStream>;
+  /** Estimated tokens spent building each spec the Factory built. */
+  tokens(request: AllFactoriesRequest): Promise<FactoryTokens>;
+  /** One spec's estimated tokens by the stage of the line it was in when they were spent. */
+  specTokens(request: FactoryTaskRequest): Promise<FactorySpecTokens>;
   /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
   tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
   /** Every known project's specs, for the line. */
@@ -60,6 +66,8 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       resume: (request) => client.pluginCall("factory", "resume", request),
       pullNow: (request) => client.pluginCall("factory", "pullNow", request),
       reviewStream: (request) => client.pluginCall("factory", "reviewStream", request),
+      tokens: (request) => client.pluginCall("factory", "tokens", request),
+      specTokens: (request) => client.pluginCall("factory", "specTokens", request),
       tasks: (request) => client.pluginCall("tasks", "list", request),
       allTasks: (request) => client.pluginCall("tasks", "listAll", request),
       readWorkflow: async (id) => {

@@ -660,6 +660,20 @@ export class DesktopWorkflows {
     });
   }
 
+  /** Factory: each recorded workflow a Factory started, with the spec it builds. Never throws. */
+  async factorySpecWorkflows(): Promise<{ workflowId: string; specId: string }[]> {
+    if (this.closed) return [];
+    return this.queueAction(async () => {
+      if (this.closed) return [];
+      await this.load(false);
+      return this.entries.flatMap((entry) =>
+        entry.origin?.kind === "factory"
+          ? [{ workflowId: entry.id, specId: entry.origin.specId }]
+          : [],
+      );
+    }).catch(() => []);
+  }
+
   async cancelScheduled(workflowId: string): Promise<WorkflowRecord | null> {
     if (this.closed) return null;
     return this.queueAction(async () => {

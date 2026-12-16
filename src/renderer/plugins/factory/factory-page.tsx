@@ -14,6 +14,7 @@ import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-lin
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
 import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
+import { FactoryTokens, useLineTokens } from "./factory-tokens-view.js";
 
 type TasksOverview =
   | { state: "loading" }
@@ -51,6 +52,7 @@ export function FactoryPage({
 }) {
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
   const [watched, setWatched] = useState<LineRow>();
+  const [counted, setCounted] = useState<LineRow>();
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
   // A spec change in any window changes the line, so it reads again.
@@ -75,6 +77,8 @@ export function FactoryPage({
     };
   }, [listKey]);
   const groups = allTasks.state === "ready" ? factoryLine(allTasks.value, projects) : undefined;
+  // Each spec's running total of tokens, shown once first read.
+  const spent = useLineTokens(api, epoch, listKey);
   // Building and running specs show their workflow's progress, read while the Line is shown.
   const running = useLineRuns(runs, lineHasRuns(groups), epoch);
   const line: LineRead = groups
@@ -147,6 +151,7 @@ export function FactoryPage({
             read={line}
             asides={asides}
             onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+            tokens={spent && { spent, onOpen: setCounted }}
           />
         )}
         {watched && workflow && epoch !== undefined && (
@@ -156,6 +161,14 @@ export function FactoryPage({
             row={watched}
             workflow={workflow}
             onClose={() => setWatched(undefined)}
+          />
+        )}
+        {counted && epoch !== undefined && (
+          <FactoryTokens
+            api={api}
+            databaseEpoch={epoch}
+            row={counted}
+            onClose={() => setCounted(undefined)}
           />
         )}
       </div>

@@ -416,6 +416,25 @@ function accumulateMetrics(
 }
 
 /** Private local SQLite ledger for provider token usage monitoring and reporting. */
+/** Turns `workflowTokenTurns` reads at most, the latest kept. */
+const WORKFLOW_TOKEN_TURNS_LIMIT = 50_000;
+/** Workflow ids bound in one statement, well under SQLite's parameter limit. */
+const WORKFLOW_IDS_PER_QUERY = 500;
+const chunks = (ids: readonly string[]): string[][] => {
+  const unique = [...new Set(ids)];
+  const out: string[][] = [];
+  for (let start = 0; start < unique.length; start += WORKFLOW_IDS_PER_QUERY)
+    out.push(unique.slice(start, start + WORKFLOW_IDS_PER_QUERY));
+  return out;
+};
+
+/** One turn of a workflow, as `workflowTokenTurns` reads it. */
+export interface UsageWorkflowTokenTurn {
+  startedAt: string;
+  tokens: number;
+  helperKind: UsageHelperKind | null;
+}
+
 export class UsageStore {
   readonly filePath: string;
   private readonly now: () => number;
@@ -1063,6 +1082,53 @@ export class UsageStore {
       limit,
       hasMore: offset + turns.length < total,
     };
+  }
+
+  /**
+   * Estimated tokens of every stored turn of each workflow in `workflowIds`, by workflow; a workflow
+   * with no stored turn is left out. Retention applies, so older turns no longer count.
+   */
+  workflowTokenTotals(workflowIds: readonly string[]): Map<string, number> {
+    const totals = new Map<string, number>();
+    if (!this.db) return totals;
+    for (const ids of chunks(workflowIds)) {
+      const rows = this.db
+        .prepare(
+          `SELECT workflow_id AS workflowId, SUM(est_total_tokens) AS tokens FROM usage_turns
+           WHERE workflow_id IN (${ids.map(() => "?").join(", ")}) GROUP BY workflow_id`,
+        )
+        .all(...ids) as { workflowId: string; tokens: number }[];
+      for (const row of rows) totals.set(row.workflowId, Number(row.tokens) || 0);
+    }
+    return totals;
+  }
+
+  /**
+   * Each stored turn of the workflows in `workflowIds`, oldest first and at most `limit`: when it
+   * started, its estimated tokens, and the helper that took it, if one did.
+   */
+  workflowTokenTurns(
+    workflowIds: readonly string[],
+    limit = WORKFLOW_TOKEN_TURNS_LIMIT,
+  ): UsageWorkflowTokenTurn[] {
+    if (!this.db || workflowIds.length === 0) return [];
+    const turns: UsageWorkflowTokenTurn[] = [];
+    for (const ids of chunks(workflowIds)) {
+      const rows = this.db
+        .prepare(
+          `SELECT at_ms - duration_ms AS startedMs, est_total_tokens AS tokens, helper_kind AS helperKind
+           FROM usage_turns WHERE workflow_id IN (${ids.map(() => "?").join(", ")})
+           ORDER BY at_ms DESC LIMIT ?`,
+        )
+        .all(...ids, limit) as { startedMs: number; tokens: number; helperKind: string | null }[];
+      for (const row of rows)
+        turns.push({
+          startedAt: new Date(Number(row.startedMs)).toISOString(),
+          tokens: Number(row.tokens) || 0,
+          helperKind: (row.helperKind as UsageHelperKind | null) ?? null,
+        });
+    }
+    return turns.sort((a, b) => a.startedAt.localeCompare(b.startedAt)).slice(-limit);
   }
 
   exportReport(request: UsageExportRequest): UsageExportResult {
