@@ -69,6 +69,32 @@ describe("conversation coordination", () => {
     expect(h.session.inbox).toEqual([]);
     h.coordinator.stop();
   });
+  it("keeps an ended worker registered, with its label, until its chat generation is dropped", () => {
+    // REQ-4 keep case: the list, read and resume tools, rewind and the snapshot's worker list
+    // read ended workers from the registry, and nothing else holds a saved copy of them.
+    const h = harness();
+    h.coordinator.register("other", h.session, "/project", "claude", "reviewer");
+    h.worker.status = "finished";
+    h.coordinator.trackWorker({
+      type: "status",
+      runId: "other",
+      at: "2026-01-01",
+      status: "finished",
+    });
+    h.end();
+    expect(h.session.inbox.map((update) => update.runId).sort()).toEqual(["other", "worker"]);
+    h.session.inbox = [];
+    expect(h.coordinator.liveWorkerCount(h.session)).toBe(0);
+    expect(h.coordinator.ownedWorker("other", h.session).label).toBe("reviewer");
+    expect(h.coordinator.dispatchedWorkers(h.session, "/project").get("other")).toBe("reviewer");
+    expect(h.coordinator.workerOwner("worker", "/project")).toBe(h.session);
+    expect([...h.coordinator.workers.keys()]).toEqual(["worker", "other"]);
+
+    // Only dropping the chat generation lets go of them.
+    h.coordinator.forgetWorkers(h.session);
+    expect(h.coordinator.workers.size).toBe(0);
+    h.coordinator.stop();
+  });
   it("keeps worker updates queued and pauses delivery when the chat refuses dispatch", async () => {
     vi.useFakeTimers();
     const h = harness();
