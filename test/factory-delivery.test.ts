@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GithubService } from "../src/application/github.js";
 import { HostGithub, type HostGithubPorts } from "../src/application/host-github.js";
+import { FACTORY_REVIEW_DIFF_LIMIT } from "../src/contracts/index.js";
 import { factoryBuilds } from "../src/gateway/factory-builds.js";
 import { USER_ERROR_TEXT_BYTES } from "../src/platform/index.js";
 
@@ -314,7 +315,7 @@ describe("Factory delivery as the Factory sees it", () => {
     ).toBe(COMMIT);
     expect(order).toEqual(["commit w1 Inbox alerts", `push /repo ${BRANCH} ${BRANCH}`]);
     expect(await port.diff("w2", "w1")).toEqual({
-      text: "w2 w1 150000",
+      text: `w2 w1 ${FACTORY_REVIEW_DIFF_LIMIT}`,
       truncated: false,
       head: COMMIT,
     });
