@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  FactoryTool,
   McpTable,
   OrchestrationProvider,
   PollKey,
@@ -15,6 +16,7 @@ import {
   type IncidentTool,
   isActivityTool,
   isCodebaseSearchTool,
+  isFactoryTool,
   isGithubTool,
   isGithubWriteTool,
   isIncidentTool,
@@ -180,6 +182,12 @@ export interface HostChatToolsPorts {
     args: unknown,
     scope: { project: string; epoch: number },
   ): Promise<unknown>;
+  /** The built-in Relay's Factory tool call in a known project and its database (SEC-2.3.9). */
+  factoryTool(
+    name: FactoryTool,
+    args: unknown,
+    scope: { project: string; epoch: number },
+  ): Promise<unknown>;
   /** Publishes a new snapshot. */
   changed(): void;
 }
@@ -278,7 +286,7 @@ export class HostChatTools {
   /**
    * A project tool that Relay or a Custom Assistant called, run in the project scope the
    * gateway resolved from the call's `project` folder. It runs the same checks as a project
-   * chat's own call; `chat` is the caller's conversation, which asks the person to allow a
+   * chat's own call; only the built-in Relay reaches the Factory tools (SEC-2.3.9); `chat` is the caller's conversation, which asks the person to allow a
    * GitHub change and is credited with Workflow actions.
    */
   async callProjectTool(
@@ -289,6 +297,14 @@ export class HostChatTools {
   ): Promise<unknown> {
     if (!isProjectTool(name)) throw new Error(`${name} is not a project tool`);
     if (isSpecTool(name)) return this.specCall(name, args);
+    if (isFactoryTool(name)) {
+      const project = this.ports.projects.current.state.workspace?.dir;
+      if (!project) throw new Error("Open a project before working on its Factory");
+      return this.ports.factoryTool(name, args, {
+        project,
+        epoch: this.ports.projects.databaseEpoch,
+      });
+    }
     if (isWorkflowTool(name)) return this.workflowTool(name, args, chat, chat?.runs()[0]?.id);
     if (isGithubTool(name) || isGithubWriteTool(name))
       return this.githubTool(name, args, chat, signal);
@@ -302,6 +318,9 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
+    // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+    if (isFactoryTool(name))
+      throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
     if (name === "code60_browser") {
       const run = session.chat?.runs()[0];
       if (

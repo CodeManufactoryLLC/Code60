@@ -22,16 +22,25 @@ export {
   FACTORY_STAGE_LABEL_SET,
   FACTORY_STATUS_IDS,
   FACTORY_STATUSES,
+  FACTORY_TOOL_LIMITS,
+  FACTORY_UNTRUSTED_NOTICE,
   type Factory,
+  type FactoryChangeResult,
   type FactoryItem,
   type FactoryReview,
   type FactoryReviewInput,
   type FactoryReviewStream,
   type FactorySettings,
+  type FactorySpecAction,
   type FactoryStageLabel,
+  type FactoryStatusResult,
+  type FactoryTool,
+  type FactoryToolSpec,
   factoryProtectedPath,
   factoryStageLabel,
   isFactoryStatus,
+  isFactoryTool,
+  parseFactoryToolArgs,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
 } from "../../contracts/index.js";
@@ -69,8 +78,9 @@ export type SaveFactorySettings = z.infer<typeof settingsSchema>;
 export type QueueFactoryTask = z.infer<typeof queueSchema>;
 
 /**
- * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them: no
- * agent tool turns a Factory on or puts a task in its queue (SEC-2.3.1, SEC-2.3.2).
+ * Methods the Factory plugin answers through `plugin-call`. Only the browser reaches them. No
+ * agent tool turns a Factory on or changes its settings (SEC-2.3.1); the built-in Relay's Factory
+ * tools take `queue`, `resume` and `pullNow` in-process, with the same checks (SEC-2.3.9).
  */
 export const FACTORY_METHODS = {
   /** The Factory of one open or recent project. */

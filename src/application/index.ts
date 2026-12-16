@@ -11,6 +11,7 @@ export {
   collectSignInAlerts,
   collectWorkflowFailureAlert,
   collectWorkflowLiveAlerts,
+  collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   factoryAttentionReader,
   NO_FINISHED_TURNS,

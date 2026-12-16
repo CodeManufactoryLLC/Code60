@@ -22,7 +22,7 @@ import {
   type PermissionHandler,
   type StopReason,
 } from "../agents/index.js";
-import { renderGlobalRules } from "../contracts/index.js";
+import { renderGlobalRules, workflowStageProblems } from "../contracts/index.js";
 import { createGit } from "../git/index.js";
 import { checkoutLocks } from "./kernel/index.js";
 import { createRecordStore, privateRecordFs, type RecordStore } from "./records.js";
@@ -423,6 +423,26 @@ describe("WorkflowEngine", () => {
       ]);
       await until(() => expect(engine?.status(run.runId).accepted).toHaveLength(2));
       expect(second.calls.map((call) => call.command)).toEqual(["npm test"]);
+    });
+
+    it("adds tasks to a run without stages as they are, with no id, stage or lane", async () => {
+      const { agents } = trustingVerifier();
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        runCheck: fakeChecks().runCheck,
+      });
+      const run = await start("unstaged-extend", [], []);
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      engine.extend(run.runId, [{ name: "Repair", instructions: "Fix it", verify: "V" }]);
+      await until(() => expect(engine?.status(run.runId).accepted).toHaveLength(2));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const saved = JSON.parse(
+        readFileSync(join(stateDir, "runs", run.runId, "run.json"), "utf8"),
+      ) as { workflow: { plan: { tasks: Record<string, unknown>[] } } };
+      const added = saved.workflow.plan.tasks[1];
+      expect(added).toMatchObject({ name: "Repair", instructions: "Fix it", verify: "V" });
+      expect(added).not.toHaveProperty("id");
+      expect(added).not.toHaveProperty("stage");
+      expect(added).not.toHaveProperty("lane");
     });
 
     it("stops a running check command when the workflow pauses, and accepts nothing", async () => {
@@ -2484,11 +2504,37 @@ describe("WorkflowEngine", () => {
           await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
           expect(engine.status(run.runId).tasks).toMatchObject([
             { id: "T1", lane: "Lane B", state: "accepted" },
-            { id: "R1", lane: "Lane B", stage: 2, state: "accepted" },
+            { id: "R1", lane: "Lane A", stage: 2, state: "accepted" },
           ]);
+          // The run's plan, as saved, is a complete staged plan.
+          const saved = readRecord(run.runId).workflow.plan.tasks;
+          expect(saved[1]).toMatchObject({ id: "R1", stage: 2, lane: "Lane A" });
+          expect(workflowStageProblems(saved)).toEqual([]);
           // The repair worked in a lane, not in the checkout the person reviews.
           expect(cwds[1]).not.toBe(readRecord(run.runId).worktree);
           expect(kindsOf(run.runId)).toContain("merged");
+        });
+
+        it("keeps the id and lane a caller supplied for an added task", async () => {
+          const { agents } = team({});
+          engine = coordinated(agents);
+          const run = await engine.start(staged("extended-placed", [task("T1", 1, "Lane A")]));
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          const extended = engine.extend(run.runId, [
+            task("R7", 2, "Lane C"),
+            { name: "Unplaced", instructions: "I", verify: "V" },
+          ]);
+          expect(extended.tasks.slice(1)).toMatchObject([
+            { id: "R7", stage: 2, lane: "Lane C" },
+            // Numbered after the repair ids the plan holds.
+            { id: "R2", stage: 3, lane: "Lane A" },
+          ]);
+          await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          expect(workflowStageProblems(readRecord(run.runId).workflow.plan.tasks)).toEqual([]);
+          // An id the plan already holds is refused, and the run stays as it was.
+          expect(() => engine?.extend(run.runId, [task("T1", 1, "Lane A")])).toThrow();
+          expect(engine.status(run.runId)).toMatchObject({ status: "completed" });
+          expect(engine.status(run.runId).tasks).toHaveLength(3);
         });
 
         it("places an unplaced task of a run saved before added tasks were placed", async () => {

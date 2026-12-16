@@ -1031,6 +1031,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       specTool: (name, args, scope) => this.plugins.specTool(name, args, scope),
+      factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (request, registerWorkers) => this.runs.startBatch(request, registerWorkers),

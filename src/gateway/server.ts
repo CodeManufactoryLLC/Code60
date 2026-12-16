@@ -24,6 +24,7 @@ import {
   collectWorkflowFailureAlert,
   collectWorkflowIncidents,
   collectWorkflowLiveAlerts,
+  collectWorkflowRecordAlerts,
   collectWorkspaceAlerts,
   DebuggerService,
   DesktopAutomations,
@@ -359,6 +360,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   const logs = new DesktopLogStore(code60Paths(env).logs);
   const alerts = new AlertService(code60Paths(env).alerts);
   await alerts.load();
+  // A record held back in an earlier session is not held now: its alert returns if it fails again.
+  await alerts.syncSource(ALERT_PREFIXES.workflowRecord, []);
   const usage = new UsageStore(code60Paths(env).usage);
   let recordTelemetryEvent: MissionControlEventSink | undefined;
   const telemetrySink: MissionControlEventSink = (kind, meta) => recordTelemetryEvent?.(kind, meta);
@@ -972,6 +975,18 @@ export async function startGateway(options: GatewayOptions = {}) {
           .observeEvents(INCIDENT_ORIGINS.workflow(recordId), report.events, report.settled)
           .catch(devTelemetry().swallowed("gateway.workflow_incidents"));
       })().catch(devTelemetry().swallowed("gateway.workflow_alerts"));
+    }),
+    workflows.subscribeRecordProblems((recordId, problem) => {
+      void alerts
+        .syncSource(
+          ALERT_PREFIXES.workflowRecordPrefix(recordId),
+          collectWorkflowRecordAlerts(
+            recordId,
+            workflows.workflowName(recordId) ?? "Workflow",
+            problem?.issue ?? null,
+          ),
+        )
+        .catch(devTelemetry().swallowed("gateway.workflow_record_alerts"));
     }),
     scheduler?.subscribe(() => syncSchedulerAlerts()) ?? (() => {}),
     healthCheck.subscribe((snapshot) => {

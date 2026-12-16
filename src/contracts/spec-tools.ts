@@ -19,8 +19,9 @@ z.config({ jitless: true });
 
 /**
  * The tools a project chat uses to write specs in its own project (Specs plugin).
- * The project is never an argument: Code60 uses the chat's project. No tool can approve a spec;
- * only a person can, on the Specs page. Relay, Custom Assistants and workers get none of them.
+ * The project is never an argument: Code60 uses the chat's project; Relay and Custom Assistants
+ * name a known project's folder. None of these approves a spec: a person does, on the Specs page,
+ * or the built-in Relay with its Factory tool `code60_approve_spec` (SEC-2.3.9). Workers get none.
  */
 export const SPEC_TOOLS = [
   "code60_create_spec",
