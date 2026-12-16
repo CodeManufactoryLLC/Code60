@@ -1229,34 +1229,35 @@ it("offers no isolated review for a direct worker and rejects a foreign Relay ow
   const foreign = { ...(await worker()), owner: { ...owner, id: randomUUID() } };
   await expect(reviews.associate(foreign, 1)).rejects.toThrow("another Relay");
 });
-it("releases an unlisted worker's assignment only after its evidence is published, and keeps its group for the task", async () => {
-  const none = new Set<string>();
+it("releases a retired worker's assignment only after its evidence is published, and keeps its group for the task", async () => {
   const first = await worker();
   const append = vi.spyOn(reviews.index, "append").mockRejectedValueOnce(new Error("Index failed"));
   await expect(reviews.associate(first, 1, required(first.record.base))).rejects.toThrow(
     "Index failed",
   );
   // The review is not in the index yet, so the entry must stay for the retry to publish it.
-  reviews.retain(none);
+  expect(reviews.release(first.id)).toBe(false);
   expect(reviews.assignment(first.id)).toBeDefined();
   const id = required(await reviews.associate(first, 1, required(first.record.base)));
   expect(append).toHaveBeenCalledTimes(2);
-  // A listed worker keeps its link: the worker view and Relay tools read it.
-  reviews.retain(new Set([first.id]));
-  expect(reviews.assignment(first.id)?.reviewId).toBe(id);
-  reviews.retain(none);
+  expect(reviews.link(first)?.reviewId).toBe(id);
+  expect(reviews.release(first.id)).toBe(true);
+  expect(reviews.release(first.id)).toBe(true);
   expect(reviews.assignment(first.id)).toBeUndefined();
+  // The worker view still finds its review through the task and target group.
+  expect(reviews.link(first)).toEqual({ reviewId: id, targetId: first.target.id });
   expect((await reviews.read(id)).get(id).workers).toMatchObject([{ runId: first.id, turn: 1 }]);
   // A later worker of the same task and target still joins the released worker's review.
   const second = await worker(join(root, "a"), "two");
   expect(await reviews.associate(second, 1)).toBe(id);
-  reviews.retain(none);
+  reviews.release(second.id);
   // Once the task is released its groups go, and another task's groups stay.
   reviews.releaseTask(randomUUID());
   const third = await worker(join(root, "a"), "three");
   expect(await reviews.associate(third, 1)).toBe(id);
-  reviews.retain(none);
+  reviews.release(third.id);
   reviews.releaseTask(owner.taskId);
+  expect(reviews.link(first)).toBeUndefined();
   const fourth = await worker(join(root, "a"), "four");
   expect(await reviews.associate(fourth, 1)).not.toBe(id);
 });
@@ -1265,7 +1266,7 @@ it("keeps a released worker's group when another worker moves to a new task", as
   const second = await worker(join(root, "a"), "two");
   const id = required(await reviews.associate(first, 1, required(first.record.base)));
   expect(await reviews.associate(second, 1)).toBe(id);
-  reviews.retain(new Set([second.id]));
+  reviews.release(first.id);
   expect(reviews.assignment(first.id)).toBeUndefined();
   const retasked: ExecutionWorker = { ...second, owner: { ...owner, taskId: randomUUID() } };
   expect(await reviews.associate(retasked, 2)).not.toBe(id);

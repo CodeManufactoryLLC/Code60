@@ -180,6 +180,7 @@ export class HostPolling {
       if (current() && this.ports.projects.current.state.workspace === workspace) {
         this.ports.projects.current.state.history = history;
         settleHistory(this.ports.projects.current.state);
+        this.ports.projects.current.state.conversations.releaseEnded();
       }
       return;
     }

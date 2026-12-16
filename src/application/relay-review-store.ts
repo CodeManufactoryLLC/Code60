@@ -97,17 +97,30 @@ export class RelayReviewStore {
       : undefined;
   }
   /**
-   * Releases the assignments of workers no longer listed: nothing reads them once a worker has
-   * left the worker view. An entry whose record or index write is unfinished stays, so a retry can
-   * still complete it. Groups stay: later workers of the same task and target still join the
-   * same review.
+   * The review a worker's evidence goes to. A retired worker's assignment is released, so this
+   * falls back to its task and target group, which lasts as long as the task does. A group that
+   * overflowed into a new review after 100 workers points at the newer one.
    */
-  retain(listed: ReadonlySet<string>): void {
-    for (const [runId, found] of this.assignments) {
-      if (listed.has(runId) || !found.workerSaved || this.unpublished.has(found.reviewId)) continue;
-      this.assignments.delete(runId);
-      this.released.add(found.key);
-    }
+  link(worker: ExecutionWorker): { reviewId: string; targetId: string } | undefined {
+    const found = this.assignment(worker.id);
+    if (found) return { reviewId: found.reviewId, targetId: found.targetId };
+    const reviewId =
+      worker.workspaceMode === "direct" ? undefined : this.groups.get(groupKey(worker));
+    return reviewId ? { reviewId, targetId: worker.target.id } : undefined;
+  }
+  /**
+   * Releases a retired worker's assignment once its evidence is saved: the worker is in the review
+   * record and the review is in the index. An unfinished write keeps the entry so a retry can
+   * still complete it. The group stays: later workers of the same task and target still join the
+   * same review. Returns whether nothing is left to release.
+   */
+  release(runId: string): boolean {
+    const found = this.assignments.get(runId);
+    if (!found) return true;
+    if (!found.workerSaved || this.unpublished.has(found.reviewId)) return false;
+    this.assignments.delete(runId);
+    this.released.add(found.key);
+    return true;
   }
   /** Releases the review groups of a human task that can no longer dispatch workers. */
   releaseTask(taskId: string): void {

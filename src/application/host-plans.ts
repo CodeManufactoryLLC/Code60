@@ -133,7 +133,7 @@ export class HostPlans {
       return undefined;
     }
     const worker = workerId
-      ? this.ports.projects.current.state.conversations.workers.get(workerId)
+      ? this.ports.projects.current.state.conversations.worker(workerId)
       : undefined;
     const id = requested ?? (worker?.planId === plan.id ? worker.planTaskId : undefined);
     const task = plan.tasks.find((task) => task.id === id && task.state !== "completed");

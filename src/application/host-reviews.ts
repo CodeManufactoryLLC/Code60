@@ -35,6 +35,31 @@ import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 
 /** What project reviews and tasks read from the application host that owns them. */
+/**
+ * Whether one of the chat's reviews still needs a worker's registration: its latest capture has
+ * no result for the worker yet, or feedback is queued for it.
+ */
+export function reviewNeedsWorker(
+  reviews: ReviewStore | undefined,
+  session: ChatSession,
+  runId: string,
+): boolean {
+  const chatId = session.chat?.runs()[0]?.id;
+  return (
+    reviews
+      ?.list()
+      .some(
+        (review) =>
+          review.chatId === chatId &&
+          review.workers.some((worker) => worker.runId === runId) &&
+          (review.submissions.some(
+            (batch) => batch.state === "pending" || batch.state === "delivering",
+          ) ||
+            !review.revisions.at(-1)?.outcomes?.some((outcome) => outcome.runId === runId)),
+      ) ?? false
+  );
+}
+
 export interface HostReviewsPorts {
   deps: CoreDeps;
   projects: Projects;
@@ -490,8 +515,8 @@ export class HostReviews {
           targets.every((target) => target.settled) &&
           review.workers.every(
             (worker) =>
-              this.ports.projects.current.state.conversations.workers.get(worker.runId)
-                ?.generation === session.chatGeneration,
+              this.ports.projects.current.state.conversations.worker(worker.runId)?.generation ===
+              session.chatGeneration,
           )
         ) {
           const valid = () => {

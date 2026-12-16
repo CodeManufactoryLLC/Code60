@@ -894,9 +894,10 @@ export class RelayService {
     const workers = this.currentWorkers().filter(
       (worker) => targetId === undefined || worker.target.id === targetId,
     );
+    const windows = new Map<string, SequencedEvent[]>();
     const runs = workers.map((worker): DesktopRun => {
       const view = worker.orchestrator.runs()[0];
-      const review = this.reviews?.store.assignment(worker.id);
+      const review = this.reviews?.store.link(worker);
       return {
         record: {
           ...worker.record,
@@ -910,7 +911,7 @@ export class RelayService {
         },
         agentAlive: false,
         ...(view ? { view } : {}),
-        replies: this.workerReplies.get(worker.id)?.snapshot() ?? { count: 0, lastTurn: 0 },
+        replies: this.workerReplyCounts(worker, windows),
         historyIncomplete: this.workerEvents.incomplete(worker.target.id),
         ...queueView(this.workerQueues.get(worker.id), summary),
         relay: {
@@ -1979,6 +1980,7 @@ export class RelayService {
   }
 
   private workerInfo(worker: ExecutionWorker) {
+    const review = this.reviews?.store.link(worker);
     return {
       ...worker.orchestrator.runs()[0],
       runId: worker.id,
@@ -1995,9 +1997,7 @@ export class RelayService {
       provider: worker.provider,
       taskId: worker.owner.taskId,
       ...this.plans?.assignment(worker.id),
-      ...(this.reviews?.store.assignment(worker.id)
-        ? { reviewId: this.reviews.store.assignment(worker.id)?.reviewId }
-        : {}),
+      ...(review ? { reviewId: review.reviewId } : {}),
       directEditing: worker.workspaceMode === "direct",
       ...(worker.workspaceMode === "direct"
         ? {
@@ -2197,6 +2197,7 @@ export class RelayService {
       const worker = await this.execution.dispatch(owner, { ...request, provider }, config);
       try {
         await this.plans?.associate(worker, request.planTaskId);
+        this.settleAssociation(worker);
       } catch {
         this.error =
           "Worker started but plan association could not be saved. Inspect the worker; do not dispatch it again.";
@@ -2260,6 +2261,7 @@ export class RelayService {
           await this.associateReview(worker, worker.orchestrator.runs()[0]?.turns ?? 1);
           try {
             await this.plans?.associate(worker, assignment?.task.id);
+            this.settleAssociation(worker);
           } catch {
             this.error =
               "Worker received the follow-up but plan association could not be saved. Do not repeat the prompt.";
@@ -2288,6 +2290,7 @@ export class RelayService {
         // The worker may have retired meanwhile and released its entry, so pass the association.
         if (view && (view.status === "idle" || !ACTIVE_STATUSES.has(view.status)))
           this.captureWorkerReview(worker, { reviewId, targetId: worker.target.id });
+        this.settleAssociation(worker);
       }
     } catch {
       this.paused = true;
@@ -2368,31 +2371,68 @@ export class RelayService {
     this.releaseRetired();
   }
   /**
-   * Releases what retired workers leave behind: the reply excerpt and reported turn once their
-   * final update was delivered or dropped (only new events read them, and none come after the
-   * run ends). Reply counters and review and plan assignments are read for every worker in the
-   * worker view, and workers stay there for their whole connection, so those go only once a
-   * worker has left it. Then releases tasks nothing refers to any more.
+   * Whether a worker can still produce events: its run is active or it has not retired yet.
+   * A worker whose run ended keeps its reply summary until it retires, so this also covers the
+   * gap between its last status and the delivery of its final events.
+   */
+  private workerLive(worker: ExecutionWorker): boolean {
+    const status = worker.orchestrator.runs()[0]?.status;
+    return (
+      (status !== undefined && ACTIVE_STATUSES.has(status)) ||
+      (this.workerReplies.has(worker.id) && !this.retiring.has(worker.id))
+    );
+  }
+  /**
+   * Releases what retired workers leave behind once their final update was delivered or
+   * dropped: the reply excerpt, reported turn and reply summary (only new events read them, and
+   * none come after the run ends; the worker view counts replies from the event window), then
+   * the review and plan assignments once the review record and the plan task record the worker
+   * (the worker view and tools then read those). This happens whether or not the worker is
+   * still in the worker view. Then releases tasks nothing refers to any more.
    */
   private releaseRetired(): void {
-    const listed = new Set(this.currentWorkers().map((worker) => worker.id));
-    for (const id of this.workerReplies.keys()) if (!listed.has(id)) this.workerReplies.delete(id);
-    this.reviews?.store.retain(listed);
-    this.plans?.retain(listed);
     const queued = new Set(this.inbox.map((update) => update.runId));
     for (const id of this.retiring) {
       if (queued.has(id)) continue;
       this.replies.delete(id);
       this.reported.delete(id);
-      this.retiring.delete(id);
+      this.workerReplies.delete(id);
+      const review = this.reviews?.store.release(id) ?? true;
+      const plan = this.plans?.release(id) ?? true;
+      // An unfinished evidence write keeps the entry; a later pass releases it.
+      if (review && plan) this.retiring.delete(id);
     }
     this.pruneTasks();
   }
+  /** A retired worker whose review or plan association finished late is released again. */
+  private settleAssociation(worker: ExecutionWorker): void {
+    if (worker.owner.generation !== this.generation || this.closing || this.workerLive(worker))
+      return;
+    this.retiring.add(worker.id);
+    this.releaseRetired();
+  }
+  /** Reply counts for the worker view: live from the summary, afterwards from the event window. */
+  private workerReplyCounts(
+    worker: ExecutionWorker,
+    windows: Map<string, SequencedEvent[]>,
+  ): { count: number; lastTurn: number } {
+    const live = this.workerReplies.get(worker.id);
+    if (live) return live.snapshot();
+    let window = windows.get(worker.target.id);
+    if (!window) {
+      window = this.workerEvents.read(worker.target.id);
+      windows.set(worker.target.id, window);
+    }
+    const replies = new ConversationReplies();
+    replies.reset(
+      window.filter((entry) => entry.event.runId === worker.id).map((entry) => entry.event),
+    );
+    return replies.snapshot();
+  }
   /**
-   * Releases each task that is not current and that no listed worker, queued worker update,
-   * queued review feedback, open plan or running tool call refers to. Workers stay listed for their connection after
-   * they end, and their task stays with them: its review still takes feedback and integrates,
-   * and follow-ups check the task's frozen provider config.
+   * Releases each task that is not current and that no live worker, queued worker update,
+   * queued review feedback, open plan or running tool call refers to. A retired worker no
+   * longer holds its task: its review stays readable, but feedback needs a live task.
    */
   private pruneTasks(): void {
     if (!this.tasks.size) return;
@@ -2400,7 +2440,8 @@ export class RelayService {
     if (this.task) kept.add(this.task.taskId);
     if (this.previousTask) kept.add(this.previousTask);
     for (const id of this.toolHolds.keys()) kept.add(id);
-    for (const worker of this.currentWorkers()) kept.add(worker.owner.taskId);
+    for (const worker of this.currentWorkers())
+      if (this.workerLive(worker)) kept.add(worker.owner.taskId);
     for (const update of this.inbox) if (update.taskId) kept.add(update.taskId);
     for (const item of this.feedback) kept.add(item.taskId);
     for (const id of [...this.tasks.keys()]) {

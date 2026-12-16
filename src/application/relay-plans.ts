@@ -93,11 +93,10 @@ export class RelayPlans {
       for (const id of request.workerIds ?? []) {
         const worker = this.execution.owned(owner, id);
         const assignment = this.assignments.get(id);
-        if (
-          worker.owner.taskId !== owner.taskId ||
-          assignment?.planId !== plan.id ||
-          assignment.planTaskId !== request.taskId
-        )
+        const belongs = assignment
+          ? assignment.planId === plan.id && assignment.planTaskId === request.taskId
+          : this.recorded(id, plan.id, request.taskId);
+        if (worker.owner.taskId !== owner.taskId || !belongs)
           throw new Error("Worker does not belong to this plan task and target");
       }
     }
@@ -168,12 +167,35 @@ export class RelayPlans {
     )
       throw new Error("Worker target or mode differs from the accepted plan task");
   }
-  assignment(id: string) {
-    return this.assignments.get(id);
+  /** A worker's plan task: its live assignment, or else the saved plan task that records it. */
+  assignment(id: string): { planId: string; planTaskId: string } | undefined {
+    const found = this.assignments.get(id);
+    if (found) return found;
+    let saved: { planId: string; planTaskId: string } | undefined;
+    for (const item of this.list())
+      for (const task of this.get(item.id).tasks)
+        if (task.workerIds.includes(id)) saved = { planId: item.id, planTaskId: task.id };
+    return saved;
   }
-  /** Releases the assignments of workers no longer listed; every reader needs a listed worker. */
-  retain(listed: ReadonlySet<string>): void {
-    for (const id of [...this.assignments.keys()]) if (!listed.has(id)) this.assignments.delete(id);
+  /** Whether the saved plan records the worker on this task, so no live entry is needed. */
+  private recorded(id: string, planId: string, planTaskId: string): boolean {
+    return (
+      this.list().some((plan) => plan.id === planId) &&
+      !!this.get(planId)
+        .tasks.find((task) => task.id === planTaskId)
+        ?.workerIds.includes(id)
+    );
+  }
+  /**
+   * Releases a retired worker's assignment once its plan task records it, since every reader can
+   * then use the saved plan. Returns whether nothing is left to release.
+   */
+  release(id: string): boolean {
+    const found = this.assignments.get(id);
+    if (!found) return true;
+    if (!this.recorded(id, found.planId, found.planTaskId)) return false;
+    this.assignments.delete(id);
+    return true;
   }
   /** Human tasks whose plans can still be accepted, resumed or run, so their authority stays. */
   taskIds(): Set<string> {
@@ -190,7 +212,11 @@ export class RelayPlans {
     return this.store.rewind(prefix);
   }
   async associate(worker: ExecutionWorker, taskId?: string) {
-    if (!taskId || this.assignments.get(worker.id)?.planTaskId === taskId) return;
+    if (!taskId) return;
+    const previous = this.assignments.get(worker.id);
+    // A failed save leaves the assignment unrecorded, so the next association writes it again.
+    if (previous?.planTaskId === taskId && this.recorded(worker.id, previous.planId, taskId))
+      return;
     const plan = this.list()
       .map((item) => this.get(item.id))
       .find((item) => item.tasks.some((task) => task.id === taskId));
