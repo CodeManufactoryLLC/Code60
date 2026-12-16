@@ -46,6 +46,7 @@ import {
   onSessionClose,
   openSession,
   type PauseAt,
+  type PermissionChoice,
   type PermissionGate,
   type PermissionPolicyLink,
   type ReopenedSession,
@@ -264,13 +265,15 @@ export class Run {
       clock: deps.clock,
       policies: settings.policies,
       headless: settings.mode === "headless",
+      // A person who reviews a request may allow it for the session; nobody reviews headless.
+      sessionRules: settings.mode === "interactive",
       newId: () => `${record.id}#${++permissionSequence}`,
       accepting: () => this.cancelCause === undefined && !this.ending,
       notify: () => {
         if (this.gate.pending().length === 1) this.waitingFromIdle = this.status === "idle";
         void this.setStatus("waiting");
       },
-      decided: (request, answer, by) => this.emitPermission(request, answer, by),
+      decided: (request, answer, by, rule) => this.emitPermission(request, answer, by, rule),
       changed: () => this.permissionSettled(),
     });
     this.resourceControls = {
@@ -423,7 +426,14 @@ export class Run {
       ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
       modeChanging: this.modeChanging || this.switching || this.suspending,
       ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
-      pending: this.gate.pending().map(({ id, request }) => ({ id, runId: r.id, ...request })),
+      pending: this.gate.pending().map(({ id, request, sessionRule }) => {
+        // The input digest stays in the backend (SEC-2.2.7).
+        const { inputDigest: _digest, ...shown } = request;
+        return { id, runId: r.id, ...shown, ...(sessionRule ? { allowForSession: true } : {}) };
+      }),
+      ...(this.gate.sessionRules().length
+        ? { sessionApprovals: this.gate.sessionRules().map((rule) => ({ ...rule })) }
+        : {}),
       stopping: this.ending && !this.isFinal(),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
@@ -855,7 +865,8 @@ export class Run {
     return true;
   }
 
-  answerPermission(id: string, answer: PermissionAnswer): boolean {
+  /** Answers an ask, or with "revoke" ends a session rule (`SEC-2.2.7`). */
+  answerPermission(id: string, answer: PermissionChoice): boolean {
     return this.gate.answer(id, answer);
   }
 
@@ -1665,6 +1676,7 @@ export class Run {
     request: PermissionRequest,
     answer: PermissionAnswer,
     by: "policy" | "user",
+    rule?: "session",
   ): void {
     this.log("permission.decided", answer === "allow" ? "allowed" : "denied");
     this.emit({
@@ -1674,6 +1686,7 @@ export class Run {
       kind: request.kind,
       decision: answer === "allow" ? "allowed" : "denied",
       by,
+      ...(rule === undefined ? {} : { rule }),
       ...(request.options === undefined
         ? {}
         : { options: request.options.map((option) => ({ ...option })) }),
@@ -1690,6 +1703,8 @@ export class Run {
     const { clock } = this.deps;
     this.endTurnClock();
     this.withdrawPending();
+    // Session rules end with the run (SEC-2.2.7).
+    this.gate.clearSessionRules();
     delete this.record.pausing;
     this.deps.onChange();
     const session = this.session;

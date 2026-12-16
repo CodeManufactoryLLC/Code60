@@ -195,7 +195,14 @@ export function WorkerChat({
   const earlier = history.earlier;
   const items = [
     ...history.items,
-    ...chatTail({ events, live, pendingPrompt: echo.pending, approvals: runPending, notices }),
+    ...chatTail({
+      events,
+      live,
+      pendingPrompt: echo.pending,
+      approvals: runPending,
+      sessionApprovals: run.view?.sessionApprovals,
+      notices,
+    }),
   ];
   const promptControls = (
     <SessionInfo

@@ -136,6 +136,46 @@ describe("InboxPage", () => {
     expect(html).toContain(">Allow once</button>");
   });
 
+  it("offers Allow for this session only where the backend allows it (SEC-2.2.7)", () => {
+    const [chat] = snapshot.chats;
+    const pending = chat?.run?.pending[0];
+    if (!chat?.run || !pending) throw new Error("expected the pending approval");
+    expect(
+      renderToStaticMarkup(
+        <InboxPage
+          api={api}
+          snapshot={snapshot}
+          alerts={alertsState([approvalAlert])}
+          active
+          onOpenAlert={() => {}}
+          initialSelected={approvalAlert.id}
+        />,
+      ),
+    ).not.toContain("Allow for this session");
+    const eligible = {
+      ...snapshot,
+      chats: [
+        {
+          ...chat,
+          run: { ...chat.run, pending: [{ ...pending, allowForSession: true }] },
+        } as unknown as OrchestrationChat,
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <InboxPage
+        api={api}
+        snapshot={eligible}
+        alerts={alertsState([approvalAlert])}
+        active
+        onOpenAlert={() => {}}
+        initialSelected={approvalAlert.id}
+      />,
+    );
+    expect(html).toContain(">Allow for this session</button>");
+    expect(html.indexOf(">Deny</button>")).toBeLessThan(html.indexOf(">Allow for this session<"));
+    expect(html.indexOf(">Allow for this session<")).toBeLessThan(html.indexOf(">Allow once<"));
+  });
+
   it("falls back to the stored detail when the approval is no longer live", () => {
     const html = renderToStaticMarkup(
       <InboxPage

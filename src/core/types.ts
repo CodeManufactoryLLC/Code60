@@ -56,6 +56,16 @@ export interface PendingPermission {
   kind: ToolKind;
   /** The script of a Code Mode call. Absent for other requests and after a restart. */
   script?: string | undefined;
+  /** The person may choose "Allow for this session" (`SEC-2.2.7`). Absent when they may not. */
+  allowForSession?: true;
+}
+
+/** A request a person chose to allow for the rest of the agent session (`SEC-2.2.7`). */
+export interface SessionApproval {
+  /** Revokes the rule as the permission answer "revoke". */
+  id: string;
+  title: string;
+  kind: ToolKind;
 }
 
 /** What the CLI renders for one run. */
@@ -73,6 +83,8 @@ export interface RunView {
   /** Automatic continue prompts sent after turns that stopped at a limit. */
   autoContinues?: number;
   pending: readonly PendingPermission[];
+  /** Requests allowed for this agent session, held in memory only. Absent when there are none. */
+  sessionApprovals?: readonly SessionApproval[];
   /** The run is ending and its agent is being stopped. */
   stopping: boolean;
   /** This live turn is cancelling; independent of ending the agent process. Never persisted. */

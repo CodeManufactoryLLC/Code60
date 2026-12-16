@@ -22,6 +22,7 @@ import {
   createFanout,
   type EventDelivery,
   type PauseAt,
+  type PermissionChoice,
   type PermissionPolicyLink,
   changedFiles as workspaceChangedFiles,
 } from "./kernel/index.js";
@@ -164,7 +165,8 @@ export interface Orchestrator {
    * supports that, otherwise in a fresh session whose next turn carries a handoff summary.
    */
   resume(runId: string): Promise<ResumeResult>;
-  answerPermission(permissionId: string, answer: PermissionAnswer): boolean;
+  /** Answers an ask, or with "revoke" ends a session rule (`SEC-2.2.7`). */
+  answerPermission(permissionId: string, answer: PermissionChoice): boolean;
   /**
    * Asks the user, in this run's pending approvals, about something Code60 itself does for the
    * agent. Only the user answers it; denied when headless or when `signal` aborts first.

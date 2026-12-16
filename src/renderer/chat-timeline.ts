@@ -1,5 +1,5 @@
 import type { RelayHistoryMessage } from "../bridge/index.js";
-import type { PendingPermission, RunEvent, RunStatus } from "../core/index.js";
+import type { PendingPermission, RunEvent, RunStatus, SessionApproval } from "../core/index.js";
 import { type LiveStatus, type TurnTiming, turnTimings } from "./chat-presentation.js";
 import { type Block, transcript } from "./transcript.js";
 
@@ -40,7 +40,13 @@ export type TimelineItem =
   | { kind: "saved"; id: string; message: RelayHistoryMessage }
   | { kind: "note"; id: string; index: number; block: Block }
   | { kind: "revision"; id: string }
-  | { kind: "approvals"; id: "approvals"; requests: readonly PendingPermission[] }
+  | {
+      kind: "approvals";
+      id: "approvals";
+      requests: readonly PendingPermission[];
+      /** Requests allowed for this session; absent when there are none. */
+      sessionApprovals?: readonly SessionApproval[];
+    }
   | { kind: "notice"; id: string; notice: SessionNotice }
   | { kind: "status"; id: "status"; status: LiveStatus };
 
@@ -52,6 +58,7 @@ export interface TimelineInput {
   live?: LiveStatus | null;
   pendingPrompt?: PendingPrompt | undefined;
   approvals?: readonly PendingPermission[];
+  sessionApprovals?: readonly SessionApproval[] | undefined;
   notices?: readonly SessionNotice[];
   /** Cards placed before the first later message; unknown times go last. */
   revisions?: readonly { id: string; at: string; here: boolean }[];
@@ -187,7 +194,10 @@ export function chatHistory(
  * the local echo of a sent prompt, pending approvals, notices, then the live status.
  */
 export function chatTail(
-  input: Pick<TimelineInput, "events" | "live" | "pendingPrompt" | "approvals" | "notices">,
+  input: Pick<
+    TimelineInput,
+    "events" | "live" | "pendingPrompt" | "approvals" | "sessionApprovals" | "notices"
+  >,
 ): TimelineItem[] {
   const items: TimelineItem[] = [];
   const pending = input.pendingPrompt;
@@ -198,8 +208,13 @@ export function chatTail(
       block: { key: "pending", type: "prompt", text: pending.text },
       pending: true,
     });
-  if (input.approvals?.length)
-    items.push({ kind: "approvals", id: "approvals", requests: input.approvals });
+  if (input.approvals?.length || input.sessionApprovals?.length)
+    items.push({
+      kind: "approvals",
+      id: "approvals",
+      requests: input.approvals ?? [],
+      ...(input.sessionApprovals?.length ? { sessionApprovals: input.sessionApprovals } : {}),
+    });
   for (const notice of input.notices ?? [])
     items.push({ kind: "notice", id: `notice:${notice.id}`, notice });
   if (input.live) items.push({ kind: "status", id: "status", status: input.live });

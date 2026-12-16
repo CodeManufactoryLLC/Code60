@@ -80,6 +80,12 @@ export interface PermissionRequest {
   script?: string | undefined;
   /** The choices the agent offered, recorded for review; only "once" options are ever picked. */
   options?: readonly PermissionOption[];
+  /**
+   * A SHA-256 digest of the request's exact tool input in canonical JSON, so that a session rule
+   * matches only the same input (`SEC-2.2.7`). Held in memory only: never saved, logged or sent
+   * to the browser. Absent when the agent reported no input.
+   */
+  inputDigest?: string | undefined;
 }
 
 /**

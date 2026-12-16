@@ -76,6 +76,47 @@ describe("chat timeline order", () => {
     });
   });
 
+  it("shows requests allowed for this session with the approvals, even when none waits", () => {
+    const sessionApprovals = [{ id: "run#2", title: "npm test", kind: "execute" as const }];
+    const { items } = chatTimeline({ events: [prompt(1, "Go")], status: "idle", sessionApprovals });
+    expect(shape(items)).toEqual(["prompt:t1:p", "approvals:approvals"]);
+    expect(items[1]).toEqual({
+      kind: "approvals",
+      id: "approvals",
+      requests: [],
+      sessionApprovals,
+    });
+    expect(shape(chatTimeline({ events: [prompt(1, "Go")], status: "idle" }).items)).toEqual([
+      "prompt:t1:p",
+    ]);
+  });
+
+  it("names a session rule on the permission rows it made and used (SEC-2.2.7)", () => {
+    const decided = (by: string, rule?: string) =>
+      event({
+        type: "permission",
+        toolCallId: "a",
+        title: "npm test",
+        kind: "execute",
+        decision: "allowed",
+        by,
+        ...(rule === undefined ? {} : { rule }),
+      });
+    const events = [
+      prompt(1, "Go"),
+      decided("user", "session"),
+      decided("policy", "session"),
+      decided("policy"),
+      end(1),
+    ];
+    const { items } = chatTimeline({ events, status: "idle" });
+    expect(items[1]?.kind === "steps" && items[1].steps.map((step) => step.text)).toEqual([
+      "allowed for this session by user / npm test",
+      "allowed for this session / npm test",
+      "allowed by policy / npm test",
+    ]);
+  });
+
   it("replaces the local echo once the prompt is recorded, without a duplicate", () => {
     const pendingPrompt = { text: "Second", afterTurn: 1 };
     const before = chatTimeline({ events: [prompt(1, "First")], status: "idle", pendingPrompt });

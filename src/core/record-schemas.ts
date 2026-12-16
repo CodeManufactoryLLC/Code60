@@ -154,6 +154,11 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     kind: toolKindSchema,
     decision: z.enum(["allowed", "denied"]),
     by: z.enum(["policy", "user"]),
+    /**
+     * "session" when a session rule allowed the request (by "policy") or the person made one (by
+     * "user") (`SEC-2.2.7`). Absent otherwise; older readers ignore it.
+     */
+    rule: z.literal("session").optional(),
     /** Absent on events written before permission options were recorded. */
     options: z
       .array(z.object({ optionId: z.string(), name: z.string(), kind: z.string() }))

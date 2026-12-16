@@ -30,6 +30,14 @@ export interface Block {
 
 type CompactionEvent = Extract<RunEvent, { type: "compaction" }>;
 
+/** Who decided a permission request, naming a session rule when one was made or used. */
+function permissionMeta(
+  event: Pick<Extract<RunEvent, { type: "permission" }>, "decision" | "by" | "rule">,
+): string {
+  if (event.rule !== "session") return `${event.decision} by ${event.by}`;
+  return event.by === "user" ? "allowed for this session by user" : "allowed for this session";
+}
+
 /** How one compaction state reads in the chat. */
 function compactionBlock(event: CompactionEvent): Pick<Block, "text" | "detail" | "tone"> {
   const { text, tone } = {
@@ -140,15 +148,17 @@ export function transcript(events: readonly RunEvent[]): Block[] {
         blocks.push(block);
         continue;
       }
-      case "permission":
-        text = `${event.decision} by ${event.by} / ${event.title}`;
+      case "permission": {
+        const meta = permissionMeta(event);
+        text = `${meta} / ${event.title}`;
         blocks.push({
           key: String(index),
           type: event.type,
           text,
-          step: { title: event.title, meta: `${event.decision} by ${event.by}` },
+          step: { title: event.title, meta },
         });
         continue;
+      }
       case "notice":
         blocks.push({
           key: String(index),
