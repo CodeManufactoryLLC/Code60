@@ -90,6 +90,7 @@ function specEntry(
     approved: spec ? specStepsApproved(spec.steps) : false,
     ...(item ? { builds: { done: builds, limit: buildLimit } } : {}),
     ...(item?.workflowId ? { workflowId: item.workflowId } : {}),
+    ...(item?.provider ? { provider: item.provider } : {}),
     ...(item?.pull
       ? {
           pull: {
@@ -154,7 +155,10 @@ export class FactoryTools {
         const request = { ...identity, taskId: task.id, revision: task.revision };
         const board =
           input.action === "queue"
-            ? await this.hosts.factory.queue(request, "relay")
+            ? await this.hosts.factory.queue(
+                { ...request, ...(input.provider ? { provider: input.provider } : {}) },
+                "relay",
+              )
             : input.action === "continue"
               ? await this.hosts.factory.resume(request, "relay")
               : await this.hosts.tasks.move(
@@ -200,6 +204,8 @@ export class FactoryTools {
         buildsPerSpec: settings.maxAttempts,
         reviewsPerBuild: settings.maxReviews,
         merges: settings.autoMerge,
+        ...(settings.provider ? { buildWith: settings.provider } : {}),
+        ...(factory.providers ? { providers: factory.providers } : {}),
         ...(factory.lastStartedAt ? { lastStartedAt: factory.lastStartedAt } : {}),
         ...(factory.checkedAt ? { checkedAt: factory.checkedAt } : {}),
         ...(factory.pullAsked ? { pullAsked: true as const } : {}),

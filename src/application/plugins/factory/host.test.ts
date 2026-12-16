@@ -3156,6 +3156,55 @@ describe("Relay's Factory tools (SEC-2.3.9)", () => {
   });
 });
 
+describe("Relay's Factory tools and providers", () => {
+  const relay = async (
+    plugins: HostPlugins,
+    name: "code60_factory_status" | "code60_factory_control",
+    args: unknown,
+  ) => plugins.factoryTool(name, args, scope) as Promise<Record<string, unknown>>;
+
+  it("lists the providers and queues a spec with the one Relay names, with the page's checks", async () => {
+    const context = await building({ provider: "claude" });
+    const task = await readyTask(context, "Inbox alerts");
+    const first = (await relay(
+      context.plugins,
+      "code60_factory_status",
+      {},
+    )) as unknown as FactoryStatusResult;
+    expect(first.factory).toMatchObject({ buildWith: "claude", providers: context.providers });
+    const revision = first.specs[0]?.revision ?? 0;
+    const queue = (provider: string) =>
+      relay(context.plugins, "code60_factory_control", {
+        action: "queue",
+        specId: task.specId,
+        revision,
+        provider,
+      });
+    await expect(queue("gemini")).rejects.toThrow("Gemini CLI is not connected.");
+    await expect(queue("")).rejects.toThrow("Invalid Factory request at provider");
+    expect(await queue("codex")).toMatchObject({ spec: { stage: "Queued" } });
+    expect(await context.item(task.id)).toMatchObject({
+      provider: "codex",
+      note: "Queued by Relay.",
+    });
+    const after = (await relay(
+      context.plugins,
+      "code60_factory_status",
+      {},
+    )) as unknown as FactoryStatusResult;
+    expect(after.specs[0]).toMatchObject({ specId: task.specId, provider: "codex" });
+    await context.tick();
+    expect(context.started[0]?.provider).toBe("codex");
+  });
+
+  it("refuses a provider on any step but queue", async () => {
+    const context = await building();
+    await expect(
+      relay(context.plugins, "code60_factory_control", { action: "pull_now", provider: "codex" }),
+    ).rejects.toThrow("Invalid Factory request");
+  });
+});
+
 describe("Factory provider", () => {
   it("builds a spec with the provider it was queued with, over the Factory's", async () => {
     const context = await building({ provider: "claude" });
