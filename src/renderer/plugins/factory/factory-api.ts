@@ -10,6 +10,7 @@ import type {
   FactoryTaskRequest,
   ProjectTaskBoard,
   QueueFactoryTask,
+  ResumeFactoryTask,
   SaveFactorySettings,
   SetFactoryEnabled,
   WorkflowRead,
@@ -25,7 +26,7 @@ export interface FactoryApi {
   /** Adds a Ready task to the end of the project's queue; returns the project's tasks. */
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** Lets the Factory go on with a task in Needs attention from where it stopped. */
-  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
+  resume(request: ResumeFactoryTask): Promise<ProjectTaskBoard>;
   /** Lets the project's Factory pull from its queue now; returns its Factory. */
   pullNow(request: FactoryIdentity): Promise<Factory>;
   /** What the reviewer has written so far in a task's running review; null when none runs. */

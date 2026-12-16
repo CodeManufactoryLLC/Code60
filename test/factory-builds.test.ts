@@ -651,6 +651,32 @@ describe("Factory builds as workflows", () => {
     });
   });
 
+  it("starts a build with the provider the Factory names, over Code60's default", async () => {
+    const { workflows, builds, input } = await setup();
+    const build = { ...input(), provider: "codex" };
+    expect(await builds.start(build)).toBe("started");
+    expect((await workflows.readScheduledState(build.workflowId))?.definition.provider).toBe(
+      "codex",
+    );
+    await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+  });
+
+  it("lists Code60's providers for the Factory to check, and none unless given", async () => {
+    const { workflows, delivery } = await setup();
+    const listed = [{ id: "codex", name: "Codex", ready: false }];
+    expect(
+      factoryBuilds(
+        workflows,
+        () => "claude",
+        delivery,
+        () => listed,
+      ).providers(),
+    ).toBe(listed);
+    expect(factoryBuilds(workflows, () => "claude", delivery).providers()).toEqual([]);
+  });
+
   it("refuses to start without a verified provider", async () => {
     const none = await setup(null);
     await expect(none.builds.start(none.input())).rejects.toThrow(

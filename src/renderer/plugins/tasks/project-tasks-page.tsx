@@ -300,6 +300,7 @@ export function ProjectTasksPage({
         />
       )}
       {work.dialog}
+      {work.queueDialog}
       <p className="sr-only" role="status" aria-live="polite">
         {session.announcement}
       </p>

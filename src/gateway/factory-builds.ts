@@ -11,6 +11,7 @@ import {
   FACTORY_REVIEW_DIFF_LIMIT,
   type GithubChecks,
   type GithubFactoryPullState,
+  type WorkflowProviderOption,
 } from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
 import { userErrorMessage } from "../platform/index.js";
@@ -63,8 +64,11 @@ export function factoryBuilds(
   >,
   defaultProvider: () => string | null,
   delivery: FactoryDelivery,
+  /** Code60's providers, to check one a spec or its Factory names. */
+  providers: () => readonly WorkflowProviderOption[] = () => [],
 ): FactoryBuilds {
   return {
+    providers,
     push: async ({ repository, workflowId, branch, target, message }) => {
       await workflows.commitScheduled(workflowId, message);
       return delivery.pushFactoryBranch(repository, branch, target);
@@ -160,7 +164,8 @@ export function factoryBuilds(
       }
     },
     start: async (input) => {
-      const provider = defaultProvider();
+      // The Factory checked the provider it names just now; without one, Code60's default.
+      const provider = input.provider ?? defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
       try {
         await workflows.startScheduled({

@@ -22,6 +22,8 @@ export interface SettingsDraft {
   autoMerge: boolean;
   requireChecks: boolean;
   holdProtectedPaths: boolean;
+  /** The provider of Build with; empty for Code60's default. */
+  provider: string;
 }
 
 export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
@@ -38,7 +40,33 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   autoMerge: settings.autoMerge,
   requireChecks: settings.requireChecks,
   holdProtectedPaths: settings.holdProtectedPaths,
+  provider: settings.provider ?? "",
 });
+
+/** One choice of Build with, or of the provider a spec is queued with. */
+export interface ProviderChoice {
+  value: string;
+  label: string;
+}
+
+/**
+ * The choices of Build with: Code60's default first, then each provider, one that is not connected
+ * marked so. A saved provider Code60 no longer lists stays, so the form never drops it unseen.
+ */
+export function buildWithChoices(
+  providers: NonNullable<Factory["providers"]>,
+  saved: string,
+): ProviderChoice[] {
+  const listed = providers.map(({ id, name, ready }) => ({
+    value: id,
+    label: ready ? name : `${name} (not connected)`,
+  }));
+  const kept =
+    saved && !providers.some((entry) => entry.id === saved)
+      ? [{ value: saved, label: `${saved} (not available)` }]
+      : [];
+  return [{ value: "", label: "Code60's default provider" }, ...listed, ...kept];
+}
 
 /** The merge methods GitHub offers, in the order the form lists them. */
 export const MERGE_METHODS = ["squash", "merge", "rebase"] as const;
@@ -92,7 +120,9 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
   const protectedPaths = draft.protectedPaths.trim();
   if (protectedPaths.length > FACTORY_LIMITS.protectedPaths)
     return longest("protectedPaths", FACTORY_LIMITS.protectedPaths);
+  const provider = draft.provider.trim();
   return {
+    ...(provider ? { provider } : {}),
     mergeMethod: mergeMethod as FactorySettings["mergeMethod"],
     protectedPaths,
     autoMerge: draft.autoMerge,
@@ -137,6 +167,8 @@ interface FactoryStageSpec {
   pull?: number | undefined;
   /** The workflow Open Workflow shows; absent while there is none to show. */
   workflowId?: string | undefined;
+  /** The provider the spec was queued with, by name; absent for the Factory's own. */
+  provider?: string | undefined;
 }
 
 /** One stage of a Factory and the specs in it, in the order the page lists them. */
@@ -172,6 +204,7 @@ const DRAFTING_NOTES: Partial<Record<ProjectTask["status"], string>> = {
  */
 export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): FactoryStage[] {
   const items = new Map(factory.items.map((item) => [item.taskId, item]));
+  const names = new Map((factory.providers ?? []).map(({ id, name }) => [id, name]));
   const stages: { id: FactoryStage["id"]; name: string; holds(task: ProjectTask): boolean }[] = [
     {
       id: "drafting",
@@ -208,6 +241,7 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
           // The item's workflowId is always the latest run, a repair included; the first build's
           // buildWorkflowId is never shown.
           workflowId: WORKFLOW_STAGES.has(id) ? item?.workflowId : undefined,
+          provider: item?.provider && (names.get(item.provider) ?? item.provider),
         };
       }),
   }));
@@ -285,7 +319,15 @@ export const SETTINGS_GROUPS = ["build", "review", "merge"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
-  build: ["baseBranch", "checkCommand", "everyMinutes", "maxMinutes", "maxAttempts", "autoApprove"],
+  build: [
+    "baseBranch",
+    "provider",
+    "checkCommand",
+    "everyMinutes",
+    "maxMinutes",
+    "maxAttempts",
+    "autoApprove",
+  ],
   review: ["maxReviews", "reviewNotes"],
   merge: ["autoMerge", "mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
 };

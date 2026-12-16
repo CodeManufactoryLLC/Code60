@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { connectedProviders } from "./ask-drawer-model.js";
 import { useAskStore } from "./ask-store.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -614,7 +615,7 @@ export function AppPages(props: AppPagesProps) {
         key={databaseKey}
         api={factoryApi(api)}
         tasks={projectTasksApi(api)}
-        specs={taskSpecs(api, openSpec)}
+        specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
         runs={lineRuns(api, database ? snapshot.databaseEpoch : undefined)}
         workflow={(workflowId, shown) => (
           <WorkflowView
@@ -637,7 +638,7 @@ export function AppPages(props: AppPagesProps) {
           snapshot={snapshot}
           active={!splash && tabs.active === "projects"}
           focus={projectFocus}
-          specs={taskSpecs(api, openSpec)}
+          specs={taskSpecs(api, openSpec, connectedProviders(snapshot.agentSetup))}
           factory={{ api: factoryApi(api), onOpenWorkflow }}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, openConversation)}

@@ -500,18 +500,24 @@ export async function startGateway(options: GatewayOptions = {}) {
     () => application.workflowProviders().defaultProvider,
   );
   application.plugins.attachFactoryBuilds(
-    factoryBuilds(workflows, () => application.workflowProviders().defaultProvider, {
-      pushFactoryBranch: (...input) => application.githubPage.pushFactoryBranch(...input),
-      fetchFactoryBase: (...input) => application.githubPage.fetchFactoryBase(...input),
-      openFactoryPullRequest: (...input) => application.githubPage.openFactoryPullRequest(...input),
-      commentFactoryPullRequest: (...input) =>
-        application.githubPage.commentFactoryPullRequest(...input),
-      review: factoryReviewer.review,
-      factoryPull: (...input) => application.githubPage.factoryPull(...input),
-      factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
-      factoryStageLabel: (...input) => application.githubPage.factoryStageLabel(...input),
-      factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
-    }),
+    factoryBuilds(
+      workflows,
+      () => application.workflowProviders().defaultProvider,
+      {
+        pushFactoryBranch: (...input) => application.githubPage.pushFactoryBranch(...input),
+        fetchFactoryBase: (...input) => application.githubPage.fetchFactoryBase(...input),
+        openFactoryPullRequest: (...input) =>
+          application.githubPage.openFactoryPullRequest(...input),
+        commentFactoryPullRequest: (...input) =>
+          application.githubPage.commentFactoryPullRequest(...input),
+        review: factoryReviewer.review,
+        factoryPull: (...input) => application.githubPage.factoryPull(...input),
+        factoryCommitChecks: (...input) => application.githubPage.factoryCommitChecks(...input),
+        factoryStageLabel: (...input) => application.githubPage.factoryStageLabel(...input),
+        factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
+      },
+      () => application.workflowProviders().providers,
+    ),
   );
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;

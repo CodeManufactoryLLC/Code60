@@ -1,7 +1,8 @@
 import { Checkbox, InlineNotification, NumberInput, SelectItem } from "@carbon/react";
-import { FACTORY_LIMITS } from "../../../bridge/index.js";
+import { FACTORY_LIMITS, type Factory } from "../../../bridge/index.js";
 import { Select, Textarea, TextInput } from "../../kit.js";
 import {
+  buildWithChoices,
   MERGE_METHODS,
   type SettingsDraft,
   type SettingsGroup,
@@ -38,6 +39,7 @@ export function FactoryFields({
   draft,
   problem,
   heading = true,
+  providers,
   onChange,
 }: {
   group: SettingsGroup;
@@ -45,6 +47,8 @@ export function FactoryFields({
   problem: SettingsProblem | undefined;
   /** The wizard names the group in its steps, so it leaves the heading out. */
   heading?: boolean;
+  /** Code60's providers, for Build with; without them the field is left out. */
+  providers?: Factory["providers"];
   onChange(patch: Partial<SettingsDraft>): void;
 }) {
   const invalid = (field: keyof SettingsDraft) =>
@@ -76,6 +80,19 @@ export function FactoryFields({
           onChange={(event) => onChange({ baseBranch: event.target.value })}
           {...invalid("baseBranch")}
         />
+        {providers && (
+          <Select
+            labelText="Build with"
+            helperText="A spec queued with a provider of its own uses that one."
+            value={draft.provider}
+            onChange={(event) => onChange({ provider: event.target.value })}
+            {...invalid("provider")}
+          >
+            {buildWithChoices(providers, draft.provider).map((choice) => (
+              <SelectItem key={choice.value} value={choice.value} text={choice.label} />
+            ))}
+          </Select>
+        )}
         <TextInput
           labelText="Check command"
           value={draft.checkCommand}
