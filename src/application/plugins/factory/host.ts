@@ -23,6 +23,7 @@ import {
   QUEUE_FROM_STATUS,
   QUEUE_STATUS,
   type QueueFactoryTask,
+  renderFactoryBaseUpdate,
   renderFactoryRepair,
   type SaveFactorySettings,
   type SetFactoryEnabled,
@@ -211,6 +212,7 @@ export class HostFactory {
           const {
             stage: _stage,
             repairing,
+            updating: _updating,
             commenting: _commenting,
             merging: _merging,
             ...rest
@@ -599,6 +601,7 @@ export class HostFactory {
         stage: undefined,
         asked: false,
         repairing: false,
+        updating: false,
         commenting: false,
         merging: false,
         note: `Stopped: the task was moved out of ${item.stage === "deploy" ? "Deploying" : "In review"}.`,
@@ -650,7 +653,12 @@ export class HostFactory {
     }
     let review: FactoryReview;
     try {
-      const diff = await builds.diff(item.workflowId, item.buildWorkflowId ?? item.workflowId);
+      const diff = await builds.diff(
+        item.workflowId,
+        item.buildWorkflowId ?? item.workflowId,
+        // After a base update: against the base branch as merged, not where the build started.
+        ...(item.baseCommit ? [item.baseCommit] : []),
+      );
       if (diff.head !== commit)
         throw new Error("The branch changed after it was pushed, so it was not reviewed.");
       if (diff.truncated)
@@ -742,12 +750,16 @@ export class HostFactory {
       await this.attention(project, taskId, "The spec or the review of this task is gone.");
       return;
     }
+    // After a base update the repair resolves what that merge left, not a review's findings.
+    const round = item.updating ? (item.updates ?? 1) : (item.reviews ?? 1);
     const { workflowId } = item;
     if (!workflowId) {
       await this.attention(project, taskId, "The record of this task's build is missing.");
       return;
     }
-    const repair = renderFactoryRepair(item.findings);
+    const repair = item.updating
+      ? renderFactoryBaseUpdate(settings.baseBranch, item.findings.split("\n"))
+      : renderFactoryRepair(item.findings);
     // Saved before the repair starts, so a restart in between finds the claim.
     await this.change(project, taskId, "factory-review", {
       repairing: true,
@@ -760,7 +772,7 @@ export class HostFactory {
         tasks: [
           {
             ...repair,
-            name: `${repair.name} ${item.reviews ?? 1}`.slice(0, 200),
+            name: `${repair.name} ${round}`.slice(0, 200),
             checks: settings.checkCommand ? [settings.checkCommand] : [],
           },
         ],
@@ -797,6 +809,7 @@ export class HostFactory {
   ): Promise<void> {
     const { taskId, workflowId } = item;
     if (!workflowId) return;
+    const settings = this.factory().state(project).settings;
     const state = await builds.state(workflowId);
     const at = this.ports.now();
     if (state !== "completed") {
@@ -818,12 +831,17 @@ export class HostFactory {
         workflowId,
         branch,
         target: `${FACTORY_BRANCH_PREFIX}${taskId}`,
-        message: `Repair after review ${item.reviews ?? 1}`,
+        message: item.updating
+          ? "Merge the base branch"
+          : `Repair after review ${item.reviews ?? 1}`,
       });
     } catch (error) {
-      await this.attention(project, taskId, `The repair was not pushed. ${message(error)}`, {
-        sent: sent({ kind: "push", outcome: "failed" }),
-      });
+      await this.attention(
+        project,
+        taskId,
+        `${item.updating ? "The merge with the base branch" : "The repair"} was not pushed. ${message(error)}`,
+        { sent: sent({ kind: "push", outcome: "failed" }) },
+      );
       return;
     }
     if (commit === item.commit) {
@@ -836,7 +854,99 @@ export class HostFactory {
       commit,
       headBranch: branch,
       sent: sent({ kind: "push", commit, outcome: "done" }),
-      note: `Pushed repair ${item.reviews ?? 1}. Waiting for the reviewer.`,
+      ...(item.updating
+        ? {
+            updating: false,
+            findings: undefined,
+            note: `Pushed the merge with ${settings.baseBranch.slice(0, 100)}. Waiting for the reviewer.`,
+          }
+        : { note: `Pushed repair ${item.reviews ?? 1}. Waiting for the reviewer.` }),
+    });
+  }
+
+  /**
+   * Brings the branch of an approved pull request up to its base branch, when GitHub says the two
+   * no longer merge (SEC-4.5.17). The base branch is read from GitHub and merged into the build's
+   * branch on this computer. A clean merge is pushed at the next step; files Git could not
+   * combine become a repair in the build's own workflow first. Either way the reviewer reads the
+   * new commit before anything is merged, and the number of updates of one build is limited.
+   */
+  private async updateBase(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+    read: Awaited<ReturnType<FactoryBuilds["pull"]>>,
+  ): Promise<void> {
+    const { taskId, pull, workflowId } = item;
+    const base = this.factory().state(project).settings.baseBranch;
+    const name = base.slice(0, 100);
+    const done = item.updates ?? 0;
+    const why = read.mergeable === "conflict" ? "conflicts with" : "is behind";
+    if (!workflowId) {
+      await this.attention(project, taskId, "The record of this task's build is missing.");
+      return;
+    }
+    if (read.base !== base) {
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} merges into ${read.base.slice(0, 100)}, but the Factory's base branch is ${name}. Change one of them.`,
+      );
+      return;
+    }
+    if (done >= FACTORY_LIMITS.baseUpdates) {
+      await this.attention(
+        project,
+        taskId,
+        `Pull request ${pull} still ${why} ${name} after Code60 merged ${name} into it ${plural(done, "time")}, which is the limit.`,
+      );
+      return;
+    }
+    // Saved first, so a restart in between finds the claim and takes the step again.
+    await this.change(project, taskId, "factory-review", {
+      updating: true,
+      merging: false,
+      mergeAsked: false,
+      note: `Pull request ${pull} ${why} ${name}. Merging ${name} into its branch.`,
+    });
+    let updated: Awaited<ReturnType<FactoryBuilds["update"]>>;
+    try {
+      updated = await builds.update({ repository: project, workflowId, base });
+    } catch (error) {
+      await this.attention(
+        project,
+        taskId,
+        `The branch of pull request ${pull} was not brought up to ${name}. ${message(error)}`,
+        { updating: false },
+      );
+      return;
+    }
+    // A person may have stopped the Factory while Git worked.
+    const now = this.factory().itemOfTask(project, taskId);
+    if (
+      !this.factory().state(project).enabled ||
+      this.task(project, taskId)?.status !== "factory-review" ||
+      now?.stage !== "merge" ||
+      !now.updating
+    )
+      return;
+    const files = updated.conflicts.slice(0, FACTORY_LIMITS.conflictFiles);
+    const findings = files.join("\n").slice(0, FACTORY_LIMITS.findingsText);
+    await this.change(project, taskId, "factory-review", {
+      stage: "repair",
+      // A clean merge has nothing to repair: the next step pushes it.
+      repairing: findings === "",
+      findings: findings || undefined,
+      baseCommit: updated.base,
+      updates: done + 1,
+      // The reviewer reads the new commit, on top of the reviews a person allowed.
+      extraReviews: (item.extraReviews ?? 0) + 1,
+      approvedCommit: undefined,
+      startedAt: this.ports.now(),
+      note:
+        findings === ""
+          ? `Merged ${name} into the branch of pull request ${pull}. Pushing it for another review.`
+          : `Merging ${name} into the branch of pull request ${pull} left conflicts in ${plural(updated.conflicts.length, "file")}. A repair resolves them.`,
     });
   }
 
@@ -899,9 +1009,15 @@ export class HostFactory {
       await wait(`Pull request ${pull} is in the merge queue.`);
       return;
     }
+    const stale = state.mergeable === "conflict" || state.mergeable === "behind";
     if (item.mergeAsked) {
       // GitHub may take a moment to show a merge or a queue entry it just accepted.
       if (Date.parse(at) - Date.parse(item.startedAt ?? at) < MERGE_SETTLE_MS) return;
+      // A queue puts a pull request back when the base branch moved under it and they conflict.
+      if (state.mergeable === "conflict" && state.head === approvedCommit) {
+        await this.updateBase(project, item, builds, state);
+        return;
+      }
       await this.attention(
         project,
         taskId,
@@ -915,6 +1031,11 @@ export class HostFactory {
         taskId,
         `Pull request ${pull} changed after the reviewer approved commit ${approvedCommit.slice(0, 7)}, so it was not merged.`,
       );
+      return;
+    }
+    // Whoever merges it, a pull request that no longer merges is brought up to its base first.
+    if (stale) {
+      await this.updateBase(project, item, builds, state);
       return;
     }
     if (!settings.autoMerge) {
@@ -931,6 +1052,7 @@ export class HostFactory {
           item.workflowId ?? "",
           item.buildWorkflowId ?? item.workflowId ?? "",
           approvedCommit,
+          ...(item.baseCommit ? [item.baseCommit] : []),
         );
         held = paths.find((path) => factoryProtectedPath(path, settings.protectedPaths));
       } catch (error) {
@@ -965,6 +1087,10 @@ export class HostFactory {
           `The checks of pull request ${pull} did not pass within ${limit} minutes, so it was not merged.`,
         );
       else await wait(`Approved. Waiting for the checks of pull request ${pull}.`);
+      return;
+    }
+    if (state.mergeable === "unknown" && !late) {
+      await wait(`Approved. Waiting for GitHub to say whether pull request ${pull} can be merged.`);
       return;
     }
     // Saved before GitHub is asked, so a restart in between does not ask again.
@@ -1134,6 +1260,9 @@ export class HostFactory {
         findings: undefined,
         commenting: undefined,
         repairing: undefined,
+        updating: undefined,
+        updates: undefined,
+        baseCommit: undefined,
         merging: undefined,
         mergeAsked: undefined,
         mergeCommit: undefined,
@@ -1420,11 +1549,26 @@ export class HostFactory {
         return pull && item.approvedCommit
           ? {
               status: "factory-review",
-              patch: { stage: "merge", merging: false, mergeAsked: false, startedAt },
+              // Going on allows as many base updates again as the limit.
+              patch: {
+                stage: "merge",
+                merging: false,
+                mergeAsked: false,
+                updating: false,
+                updates: undefined,
+                startedAt,
+              },
               note: `Continued: pull request ${pull} is read again before it is merged.`,
             }
           : undefined;
       case "repair":
+        // A base update that stopped goes on where it was: its repair, or the push of its merge.
+        if (pull && commit && item.updating)
+          return {
+            status: "factory-review",
+            patch: { stage: "repair", repairing: !item.findings, commenting: false },
+            note: "Continued: the merge with the base branch goes on.",
+          };
         return pull && commit && item.findings
           ? {
               status: "factory-review",

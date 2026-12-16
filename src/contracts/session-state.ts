@@ -78,11 +78,20 @@ export const sessionStateSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** What the agent reports about the session itself. Absent in records written before it was kept. */
+  info: z
+    .object({
+      title: z.string().max(1024).nullable(),
+      updatedAt: z.string().max(64).nullable(),
+      reportedAt,
+    })
+    .nullable()
+    .optional(),
 });
 export type SessionState = z.infer<typeof sessionStateSchema>;
 
 export function emptySessionState(): SessionState {
-  return { model: null, usage: null, modes: null };
+  return { model: null, usage: null, modes: null, info: null };
 }
 
 const offers = (

@@ -41,6 +41,7 @@ describe("Project Factory rules", () => {
       "SEC-4.5.13",
       "SEC-4.5.14",
       "SEC-4.5.16",
+      "SEC-4.5.17",
     ])
       expect(security.split("\n").filter((line) => line.startsWith(`- \`${id}\` `))).toHaveLength(
         1,

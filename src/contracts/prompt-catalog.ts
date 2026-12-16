@@ -9,6 +9,8 @@
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import {
+  FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
+  FACTORY_BASE_UPDATE_VERIFY,
   FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE,
   FACTORY_REPAIR_VERIFY,
   FACTORY_REVIEW_TEMPLATE,
@@ -101,6 +103,7 @@ export const READONLY_PROMPT_IDS = [
   "utility.workflow-draft",
   "utility.factory-review",
   "workflow.factory-repair",
+  "workflow.factory-base-update",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
   "workflow.worker",
@@ -669,6 +672,19 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
       `Verification, to the verifier: ${FACTORY_REPAIR_VERIFY}`,
     ].join("\n\n"),
     ["findings"],
+  ),
+  readOnlyEntry(
+    "workflow.factory-base-update",
+    "workflow",
+    "Factory base update task",
+    "The one workflow task a conflicting merge of the base branch becomes: its instructions for the worker and what its verifier checks.",
+    "Factory (background)",
+    "Built by the Factory from the files Git could not merge.",
+    [
+      `Instructions, to the worker: ${FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE}`,
+      `Verification, to the verifier: ${FACTORY_BASE_UPDATE_VERIFY}`,
+    ].join("\n\n"),
+    ["base", "files"],
   ),
 
   readOnlyEntry(

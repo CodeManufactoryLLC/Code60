@@ -77,6 +77,8 @@ export class ChatSession {
   title: string | undefined;
   archived = false;
   titleAttempted = false;
+  /** Who set `title`. A `person` title is never replaced by an agent or fallback title. */
+  titleSource: "person" | "agent" | "fallback" | undefined = undefined;
   titleTask: { abort: AbortController; done: Promise<void> } | undefined;
   plans: PlanStore | undefined;
   planScope: string | undefined;

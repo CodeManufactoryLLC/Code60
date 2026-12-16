@@ -41,6 +41,8 @@ const checkpoint = z.strictObject({
   eventStart: z.number().int().nonnegative().optional(),
   continuityKey: z.string().max(32_768).optional(),
   title: z.string().max(160).nullable().optional(),
+  /** Who set `title`. Absent in checkpoints saved before titles recorded their source. */
+  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
   plans: z.array(planSchema).max(100).default([]),
   workers: z
     .array(
@@ -233,6 +235,7 @@ export class ChatCheckpoints {
       | "eventStart"
       | "continuityKey"
       | "title"
+      | "titleSource"
     > &
       Partial<Pick<ChatCheckpoint, "plans" | "workers" | "references" | "files">> & {
         directProjects?: string[];

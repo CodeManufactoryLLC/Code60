@@ -93,6 +93,7 @@ async function setup(defaultProvider: string | null = "claude") {
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
+    fetchFactoryBase: vi.fn(async () => "b".repeat(40)),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
     review: vi.fn(),
@@ -118,10 +119,10 @@ async function setup(defaultProvider: string | null = "claude") {
   return {
     workflows,
     builds,
-    delivery,
-    repo,
     input,
     git,
+    repo,
+    delivery,
     checkCalls,
     hold: () => {
       hang = true;
@@ -441,6 +442,69 @@ describe("Factory builds as workflows", () => {
     // Nothing is left to remove, and nothing throws.
     await builds.tidy(build.taskId);
     expect(await workflows.removeScheduled(build.taskId)).toBe(0);
+  });
+
+  it("merges a moved base branch into the build's branch, and has a repair of the same run resolve it (SEC-4.5.17)", async () => {
+    const { workflows, builds, input, git, repo, delivery } = await setup();
+    const build = input();
+    const done = () =>
+      vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+        timeout: BUILD_WAIT_MS,
+      });
+    await builds.start(build);
+    await done();
+    const worktree = (await workflows.readScheduledState(build.workflowId))?.worktree ?? "";
+    await fs.writeFile(join(worktree, "README.md"), "# Built\n");
+    await fs.writeFile(join(worktree, "inbox.ts"), "export const unread = 1;\n");
+    const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
+
+    // The base branch moved under the pull request: the same line, and a file of its own.
+    await fs.writeFile(join(repo, "README.md"), "# Moved\n");
+    await fs.writeFile(join(repo, "other.ts"), "export const other = 1;\n");
+    git("add", ".");
+    git("commit", "-m", "Landed meanwhile");
+    const base = git("rev-parse", "main");
+    delivery.fetchFactoryBase.mockResolvedValue(base);
+
+    const update = { repository: repo, workflowId: build.workflowId, base: "main" };
+    expect(await builds.update(update)).toEqual({ base, conflicts: ["README.md"] });
+    const merged = git("rev-parse", `refs/heads/${build.branch}`);
+    expect(git("rev-list", "--parents", "-1", merged).split(" ")).toEqual([merged, built, base]);
+    expect(await fs.readFile(join(worktree, "README.md"), "utf8")).toContain("<<<<<<< HEAD");
+    // Asked again before the repair ran, it names the same files and merges nothing more.
+    expect(await builds.update(update)).toEqual({ base, conflicts: ["README.md"] });
+    expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(merged);
+
+    // The repair is one more task of the run that built the task, in the same worktree.
+    expect(
+      await builds.repair({
+        workflowId: build.workflowId,
+        tasks: [
+          {
+            name: "Resolve the merge with the base branch 1",
+            instructions: "Resolve",
+            verify: "Resolved",
+            checks: [],
+          },
+        ],
+      }),
+    ).toBe("started");
+    await done();
+    await fs.writeFile(join(worktree, "README.md"), "# Built and moved\n");
+    const resolved = await workflows.commitScheduled(build.workflowId, "Merge the base branch");
+    expect(git("merge-base", "--is-ancestor", base, resolved)).toBe("");
+    expect(await builds.update(update)).toEqual({ base, conflicts: [] });
+
+    // Against the base as merged, a review sees the task's change and not the base branch's.
+    const diff = await builds.diff(build.workflowId, build.workflowId, base);
+    expect(diff.head).toBe(resolved);
+    expect(diff.text).toContain("inbox.ts");
+    expect(diff.text).not.toContain("other.ts");
+    expect((await builds.diff(build.workflowId, build.workflowId)).text).toContain("other.ts");
+    expect(await builds.paths(build.workflowId, build.workflowId, resolved, base)).toEqual([
+      "README.md",
+      "inbox.ts",
+    ]);
   });
 
   it("repairs in the build's own run, records its steps there, and lets the run decide a stopped step", async () => {

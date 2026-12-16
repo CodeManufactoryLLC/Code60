@@ -5,6 +5,7 @@ import {
   CODE_MODE_TOOL_DEFINITIONS,
   DEFAULT_OPERATING_CONTRACT_CLAUSES,
   DEFAULT_PROMPT_TEMPLATES,
+  FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE,
   FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE,
   findPromptCatalogEntry,
   GLOBAL_RULES_LIMIT,
@@ -26,6 +27,7 @@ import {
   RESUME_NOTICE_TEMPLATE,
   renderCodeModeToolText,
   renderCustomAssistantInstructions,
+  renderFactoryBaseUpdate,
   renderFactoryRepair,
   renderGlobalRules,
   renderPrompt,
@@ -43,12 +45,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(11);
-    expect(READONLY_PROMPT_IDS).toHaveLength(47);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(58);
-    expect(PROMPT_CATALOG).toHaveLength(58);
+    expect(READONLY_PROMPT_IDS).toHaveLength(48);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(59);
+    expect(PROMPT_CATALOG).toHaveLength(59);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(58);
+    expect(unique.size).toBe(59);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -192,6 +194,25 @@ describe("Factory repair task", () => {
       FACTORY_REPAIR_INSTRUCTIONS_TEMPLATE.replace(
         "{{findings}}",
         "- inbox.ts: Counts read alerts.",
+      ),
+    );
+  });
+});
+
+describe("Factory base update task", () => {
+  it("renders workflow.factory-base-update with the catalog's two texts", () => {
+    const entry = findPromptCatalogEntry("workflow.factory-base-update");
+    if (entry?.editable !== false)
+      throw new Error("workflow.factory-base-update must be read-only");
+    const task = renderFactoryBaseUpdate("main", ["src/inbox.ts", "$& notes.md"]);
+    expect(entry.builtInText).toBe(
+      `Instructions, to the worker: ${FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE}\n\nVerification, to the verifier: ${task.verify}`,
+    );
+    // Paths are inserted literally, never read as a replacement pattern.
+    expect(task.instructions).toBe(
+      FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE.replace("{{base}}", "main").replace(
+        "{{files}}",
+        () => "- src/inbox.ts\n- $& notes.md",
       ),
     );
   });
