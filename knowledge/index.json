@@ -519,7 +519,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/runtime-flows.md",
       "lines": 45,
-      "bytes": 2890,
+      "bytes": 3110,
       "code_refs": [
         "architecture/structurizr/views/dynamic.dsl",
         "src/gateway/server.ts",
@@ -546,7 +546,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/deployment.md",
       "lines": 56,
-      "bytes": 4622,
+      "bytes": 4715,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -1053,13 +1053,14 @@
       "domain": "operations",
       "kind": "runbook",
       "status": "active",
-      "summary": "Turn on private-LAN access, pair another device with a single-use code, transfer control, and understand the trust and network limits of Remote Access (Beta).",
+      "summary": "Turn on private-LAN access, pair another device with a single-use code, manage remembered devices, transfer control, and understand the trust and network limits of Remote Access (Beta).",
       "updated": "2026-12-15",
       "path": "knowledge/operations/getting-started/remote-access.md",
-      "lines": 49,
-      "bytes": 2501,
+      "lines": 63,
+      "bytes": 3884,
       "code_refs": [
         "src/gateway/lan-publisher.ts",
+        "src/gateway/lan-devices.ts",
         "src/gateway/pairing.ts"
       ],
       "related": [
@@ -1231,7 +1232,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
       "lines": 95,
-      "bytes": 9788,
+      "bytes": 10230,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1380,8 +1381,8 @@
       "summary": "Frequently asked questions on Code60's browser, API, process, MCP, and packaging safeguards and how Code60 handles secrets.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/security-and-secrets.md",
-      "lines": 69,
-      "bytes": 6400,
+      "lines": 71,
+      "bytes": 6831,
       "code_refs": [
         "src/gateway/server.ts",
         "src/application/mcp-gateway.ts",

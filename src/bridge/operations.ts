@@ -408,6 +408,8 @@ export const OPERATIONS = {
     .returns<Bridge.WebServerStatus>()
     .accepts<{ enabled: boolean }>(),
   "web-server-code": op(unchecked).returns<Bridge.WebServerCode>().accepts<undefined>().noReplay(),
+  "web-server-devices": op(unchecked).returns<Bridge.LanDevices>().accepts<undefined>(),
+  "web-server-forget": op(unchecked).returns<Bridge.LanDevices>().accepts<Bridge.LanDeviceForget>(),
   "preview-ports": op(unchecked).returns<Bridge.PreviewPorts>().accepts<undefined>(),
   /** Contributor dev telemetry from the browser (SEC-3.3): write-only, refused while it is off. */
   "dev-telemetry-ingest": op(parseDevTelemetryIngest).returns<void>().noReplay(),
@@ -431,6 +433,8 @@ export const SERVER_OPERATIONS = [
   "web-server-status",
   "web-server-enabled",
   "web-server-code",
+  "web-server-devices",
+  "web-server-forget",
   "preview-ports",
   "dev-telemetry-ingest",
 ] as const satisfies readonly OperationName[];

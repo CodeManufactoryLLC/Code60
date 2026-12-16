@@ -448,6 +448,42 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "No format stamp (VER-4.1.1, VER-4.1.5).",
   },
   {
+    id: "last-port",
+    label: "Last loopback port (last-port.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/bridge/gateway.ts", "LAST_PORT_FORMAT"),
+      source("src/gateway/last-port.ts", "format > LAST_PORT_FORMAT"),
+    ],
+    mismatch:
+      "A file from a newer Code60 is left untouched and the backend binds an ephemeral port; a damaged file is replaced.",
+  },
+  {
+    id: "lan-devices",
+    label: "Remembered Remote Access devices (lan-devices.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/bridge/web-server.ts", "LAN_DEVICES_FORMAT"),
+      source("src/gateway/lan-devices.ts", "format > LAN_DEVICES_FORMAT"),
+    ],
+    mismatch:
+      "A file from a newer Code60 is left untouched and its devices must pair with a code again; an unreadable file is kept until Forget all replaces it.",
+  },
+  {
+    id: "lan-device-credential",
+    label: "Remembered Remote Access device credential in browser storage",
+    kind: "store",
+    scheme: "key",
+    public: false,
+    sources: [source("src/renderer/browser-client.ts", '"code60.lanDevice.v1"')],
+    mismatch:
+      "A page reading another key finds no credential and asks for a pairing code; a credential the backend no longer knows is removed.",
+  },
+  {
     id: "relay-queue",
     label: "Queued Relay messages (queue.json)",
     kind: "store",

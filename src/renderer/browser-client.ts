@@ -5,6 +5,7 @@ import {
   connectionStatusSchema,
   GATEWAY_LIMITS,
   type GatewayFrame,
+  lanDeviceForgottenMessage,
   type OperationInput,
   type OperationName,
   type OperationResult,
@@ -125,17 +126,76 @@ export function validatePairingCode(raw: string, lan: boolean, complete = false)
   return null;
 }
 
-export const pairBrowser = (code: string) => {
+/** Browser storage a remembered LAN device credential lives in; injectable for tests. */
+type DeviceStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+/**
+ * Origin-scoped persistent storage for this LAN device's credential (SEC-1.4.22). Never a URL,
+ * cookie or session storage, and never sent anywhere but the body of `/api/device`.
+ */
+const lanDeviceKey = "code60.lanDevice.v1";
+const deviceStorage = (): DeviceStorage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+const deviceCredential = /^[a-f0-9]{64}$/;
+
+export const pairBrowser = async (code: string, storage = deviceStorage()) => {
   const compact = code.replace(/\s+/g, "");
   const digits = compact.replaceAll("-", "");
   const normalized = /^\d{6}$/.test(digits)
     ? `${digits.slice(0, 3)}-${digits.slice(3)}`
     : compact.toLowerCase();
-  return browserRequest<BrowserSession>("/api/pair", null, {
+  const { device, ...session } = await browserRequest<BrowserSession>("/api/pair", null, {
     code: normalized,
     version: PAGE_VERSION,
   });
+  if (device && deviceCredential.test(device)) {
+    try {
+      storage?.setItem(lanDeviceKey, device);
+    } catch {
+      // Without persistent storage this tab still works; other tabs ask for a code.
+    }
+  }
+  return session;
 };
+/**
+ * A new tab session for a LAN device that paired before, or null when this browser has no
+ * remembered device. A credential the backend no longer knows is removed, so the page asks for
+ * a pairing code; any other failure is reported as it is.
+ */
+export async function resumeLanDevice(storage = deviceStorage()): Promise<BrowserSession | null> {
+  let device: string | null = null;
+  try {
+    device = storage?.getItem(lanDeviceKey) ?? null;
+  } catch {
+    return null;
+  }
+  if (!device) return null;
+  if (!deviceCredential.test(device)) {
+    forgetLanDevice(storage);
+    return null;
+  }
+  try {
+    return await browserRequest<BrowserSession>("/api/device", null, {
+      device,
+      version: PAGE_VERSION,
+    });
+  } catch (cause) {
+    if (!(cause instanceof Error) || cause.message !== lanDeviceForgottenMessage) throw cause;
+    forgetLanDevice(storage);
+    return null;
+  }
+}
+function forgetLanDevice(storage: DeviceStorage | null) {
+  try {
+    storage?.removeItem(lanDeviceKey);
+  } catch {
+    // Nothing more to do: the backend refuses the credential anyway.
+  }
+}
 /** The reload message when the backend runs another Code60 version than this page (VER-3.1.1). */
 export const otherBuild = (backend: string | number): string | undefined =>
   backend === PAGE_VERSION ? undefined : buildMismatchMessage(PAGE_VERSION, backend);
@@ -207,6 +267,8 @@ export function createBrowserClient(
     webServerStatus: () => call("web-server-status"),
     setWebServerEnabled: (request) => call("web-server-enabled", request),
     createWebServerCode: () => call("web-server-code"),
+    lanDevices: () => call("web-server-devices"),
+    forgetLanDevices: (request) => call("web-server-forget", request),
     previewPorts: () => call("preview-ports"),
     modelDefault: (request) => call("model-default", request),
     setCodeModeOff: (request) => call("code-mode-off", request),

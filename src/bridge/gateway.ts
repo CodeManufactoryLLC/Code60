@@ -185,6 +185,17 @@ export const pairingRequestSchema = z.strictObject({
   code: z.string().regex(/^(?:[a-f0-9]{16}|[0-9]{3}-?[0-9]{3})$/),
   version: buildVersionSchema,
 });
+/**
+ * A remembered LAN device's credential (SEC-1.4.22): 32 random bytes as hex, sent only in the
+ * body of `/api/device`, never in a URL, cookie or header.
+ */
+export const lanDeviceRequestSchema = z.strictObject({
+  device: z.string().regex(/^[a-f0-9]{64}$/),
+  version: buildVersionSchema,
+});
+/** The refusal of a device credential that is unknown, forgotten or from another LAN address. */
+export const lanDeviceForgottenMessage =
+  "This device is no longer paired with Code60. Enter a new pairing code.";
 export const connectionRequestSchema = z.strictObject({ version: buildVersionSchema });
 export const connectionStatusSchema = z.strictObject({
   version: buildVersionSchema,
@@ -226,6 +237,13 @@ export const gatewaySettingsSchema = z.strictObject({
   webServerEnabled: z.boolean().optional(),
 });
 export type GatewaySettings = z.infer<typeof gatewaySettingsSchema>;
+/** Format of `last-port.json`, the loopback port the backend reuses when it starts again. */
+export const LAST_PORT_FORMAT = 1;
+export const lastPortFileSchema = z.strictObject({
+  format: z.literal(LAST_PORT_FORMAT),
+  /** Never a privileged port (SEC-1.1.1). */
+  port: z.number().int().min(1024).max(65535),
+});
 export const chooserRequestSchema = z.strictObject({
   id: z.uuid(),
   directory: z.uuid().optional(),
@@ -250,4 +268,10 @@ export interface BrowserSession {
   controlling: boolean;
   /** The backend's Code60 version; a page from another version reconnects instead of resuming. */
   version: string;
+  /**
+   * Only in the reply to a LAN pairing: the device credential the page keeps in origin-scoped
+   * storage so new tabs and a restarted backend connect without a code (SEC-1.4.22). The page
+   * removes it before saving the session.
+   */
+  device?: string;
 }

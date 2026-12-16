@@ -1,0 +1,56 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { formatDateTime } from "./date-format.js";
+import { lanDeviceDetail, PairedDevices } from "./web-server.js";
+
+describe("paired device details", () => {
+  const device = {
+    id: "11111111-1111-4111-8111-111111111111",
+    label: "Safari on iPhone",
+    origin: "http://192.168.50.20:47994",
+    pairedAt: Date.UTC(2026, 11, 1, 9),
+    lastSeenAt: Date.UTC(2026, 11, 14, 18, 30),
+    sessions: 0,
+  };
+  it("says when a device was last used and paired", () => {
+    expect(lanDeviceDetail(device)).toBe(
+      `Last used ${formatDateTime(device.lastSeenAt)}. Paired ${formatDateTime(device.pairedAt)}.`,
+    );
+  });
+});
+
+describe("paired devices list", () => {
+  const device = {
+    id: "11111111-1111-4111-8111-111111111111",
+    label: "Safari on iPhone",
+    origin: "http://192.168.50.20:47994",
+    pairedAt: Date.UTC(2026, 11, 1, 9),
+    lastSeenAt: Date.UTC(2026, 11, 14, 18, 30),
+    sessions: 1,
+  };
+  const render = (devices: Parameters<typeof PairedDevices>[0]["devices"]) =>
+    renderToStaticMarkup(<PairedDevices devices={devices} busy={false} onForget={() => {}} />);
+
+  it("says when no device is paired and offers nothing to forget", () => {
+    const html = render({ devices: [], error: null });
+    expect(html).toContain("No paired devices");
+    expect(html).not.toContain("Forget");
+  });
+  it("offers Forget per device and Forget all only for several devices", () => {
+    const one = render({ devices: [device], error: null });
+    expect(one).toContain("Safari on iPhone");
+    expect(one).toContain("http://192.168.50.20:47994");
+    expect(one).toContain('aria-label="Forget Safari on iPhone"');
+    expect(one).not.toContain("Forget all");
+    const two = render({
+      devices: [device, { ...device, id: "22222222-2222-4222-8222-222222222222" }],
+      error: null,
+    });
+    expect(two).toContain("Forget all");
+  });
+  it("shows why devices are unavailable and offers Forget all to start over", () => {
+    const html = render({ devices: [], error: "Paired devices could not be read." });
+    expect(html).toContain("Paired devices could not be read.");
+    expect(html).toContain("Forget all");
+  });
+});

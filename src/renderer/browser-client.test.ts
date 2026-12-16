@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { lanDeviceForgottenMessage } from "../bridge/index.js";
 import {
   backendConnectionMessage,
   browserRequest,
   createBrowserClient,
   isConnectionLoss,
   normalizePairingInput,
+  pairBrowser,
+  resumeLanDevice,
   validatePairingCode,
 } from "./browser-client.js";
 import { readOnlyMessage } from "./read-only-window.js";
@@ -65,6 +68,86 @@ describe("browserRequest failures", () => {
     reply("null", 200);
     await expect(browserRequest("/api/operation", null, {})).resolves.toBeNull();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("remembered LAN device credential (SEC-1.4.22)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const memoryStorage = (initial: Record<string, string> = {}) => {
+    const values = new Map(Object.entries(initial));
+    return {
+      values,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+      removeItem: (key: string) => {
+        values.delete(key);
+      },
+    };
+  };
+  const credential = "ab".repeat(32);
+  const session = { token: "cd".repeat(32), generation: 1, controlling: true, version: "1" };
+  const replies = (...bodies: [number, unknown][]) => {
+    const calls: { path: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init: RequestInit) => {
+        calls.push({ path, init });
+        const [status, body] = bodies.shift() ?? [500, {}];
+        return new Response(JSON.stringify(body), { status });
+      }),
+    );
+    return calls;
+  };
+
+  it("keeps the credential from a LAN pairing in persistent storage, not in the session", async () => {
+    const storage = memoryStorage();
+    replies([200, { ...session, device: credential }]);
+    const paired = await pairBrowser("123456", storage);
+    expect(paired).toEqual(session);
+    expect(storage.values.get("code60.lanDevice.v1")).toBe(credential);
+    // A local pairing has no credential, so nothing is stored.
+    const local = memoryStorage();
+    replies([200, session]);
+    expect(await pairBrowser("aabbccdd00112233", local)).toEqual(session);
+    expect(local.values.size).toBe(0);
+  });
+
+  it("connects a new tab with the credential in the request body only", async () => {
+    const storage = memoryStorage({ "code60.lanDevice.v1": credential });
+    const calls = replies([200, session]);
+    expect(await resumeLanDevice(storage)).toEqual(session);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe("/api/device");
+    expect(calls[0]?.path).not.toContain(credential);
+    expect(calls[0]?.init.credentials).toBe("omit");
+    expect(JSON.stringify(calls[0]?.init.headers)).not.toContain(credential);
+    expect(JSON.parse(String(calls[0]?.init.body))).toMatchObject({ device: credential });
+    // Without a remembered device nothing is sent.
+    const none = replies();
+    expect(await resumeLanDevice(memoryStorage())).toBeNull();
+    expect(none).toHaveLength(0);
+  });
+
+  it("drops a forgotten or malformed credential but keeps it through other failures", async () => {
+    const forgotten = memoryStorage({ "code60.lanDevice.v1": credential });
+    replies([403, { error: lanDeviceForgottenMessage }]);
+    expect(await resumeLanDevice(forgotten)).toBeNull();
+    expect(forgotten.values.size).toBe(0);
+
+    const limited = memoryStorage({ "code60.lanDevice.v1": credential });
+    replies([429, { error: "Too many pairing attempts. Wait one minute." }]);
+    await expect(resumeLanDevice(limited)).rejects.toThrow("Too many pairing attempts");
+    expect(limited.values.get("code60.lanDevice.v1")).toBe(credential);
+
+    const malformed = memoryStorage({ "code60.lanDevice.v1": "not-a-credential" });
+    const calls = replies();
+    expect(await resumeLanDevice(malformed)).toBeNull();
+    expect(calls).toHaveLength(0);
+    expect(malformed.values.size).toBe(0);
   });
 });
 
