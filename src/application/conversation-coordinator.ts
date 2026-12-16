@@ -168,8 +168,11 @@ export class ConversationCoordinator {
    * Weak keys: an entry dropped by a rewind or a removed task takes its origin with it.
    */
   private readonly origins = new WeakMap<SavedWorkerEntry, WorkerOrigin>();
-  /** Workers being resumed: the run is not active yet, so they must not be released meanwhile. */
-  private readonly resuming = new Set<string>();
+  /**
+   * Workers being resumed, with how many resumes are in flight: the run is not active yet, so
+   * they must not be released meanwhile. A count, so one failed resume cannot unpin another.
+   */
+  private readonly resuming = new Map<string, number>();
   private updateTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: CoordinationDeps) {
@@ -260,7 +263,7 @@ export class ConversationCoordinator {
    * until `resumed`, because its run is not active until the resume has started it.
    */
   reinstate(id: string, worker: Worker): Worker {
-    this.resuming.add(id);
+    this.resuming.set(id, (this.resuming.get(id) ?? 0) + 1);
     const registered = this.registry.get(id);
     if (registered) return registered;
     this.registry.set(id, worker);
@@ -269,7 +272,9 @@ export class ConversationCoordinator {
 
   /** The resume started its run or failed, so ordinary release rules apply again. */
   resumed(id: string): void {
-    this.resuming.delete(id);
+    const count = (this.resuming.get(id) ?? 0) - 1;
+    if (count > 0) this.resuming.set(id, count);
+    else this.resuming.delete(id);
   }
 
   /**

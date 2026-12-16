@@ -110,7 +110,7 @@ export interface HostRunsPorts {
   changed(projectId?: string | null): void;
 }
 
-type RunMemory = Pick<ProjectState, "events" | "pending" | "replies">;
+type RunMemory = Pick<ProjectState, "events" | "pending">;
 
 /** How a run event reached the host: `persisted` is false when its log write failed or was late. */
 type Delivery = { readonly persisted: boolean };
@@ -119,15 +119,15 @@ type Delivery = { readonly persisted: boolean };
 const unsaved = new WeakSet<SequencedEvent>();
 
 /**
- * Drops ended project runs' live events, pending entries and reply summaries. Every reader of
- * them merges with the run's saved event log, and a restore or handoff publishes the saved
- * events again, so the transcript, search and reply counts read the same as after a reload.
+ * Drops ended project runs' live events and pending entries. Every reader of them merges with
+ * the run's saved event log, and a restore or handoff publishes the saved events again, so the
+ * transcript and search read the same as after a reload. The reply summary is three numbers and
+ * the run list shows it, so it stays; a restore rebuilds it from the saved log.
  */
 export function releaseRuns(state: RunMemory, runIds: ReadonlySet<string>): void {
   if (!runIds.size) return;
   state.events = state.events.filter((entry) => !runIds.has(entry.event.runId));
   state.pending = state.pending.filter((entry) => !runIds.has(entry.event.runId));
-  for (const id of runIds) state.replies.delete(id);
 }
 
 export function releaseRun(state: RunMemory, runId: string): void {
@@ -164,9 +164,11 @@ export function settleHistory(
     [...state.batches.keys()].flatMap((batch) => batch.runs().map((view) => view.id)),
   );
   for (const entry of state.events) if (unsaved.has(entry)) kept.add(entry.event.runId);
-  // Every published event creates its run's reply summary, so these are all runs held here.
+  const held = new Set<string>();
+  for (const entry of state.events) held.add(entry.event.runId);
+  for (const entry of state.pending) held.add(entry.event.runId);
   const released = new Set(
-    [...state.replies.keys()].filter((id) => {
+    [...held].filter((id) => {
       const record = records.get(id);
       return !kept.has(id) && record !== undefined && !ACTIVE_STATUSES.has(record.status);
     }),
@@ -340,6 +342,8 @@ export class HostRuns {
       const key = JSON.stringify(entry.event);
       existing.set(key, (existing.get(key) ?? 0) + 1);
     }
+    // A released run kept only its reply summary; rebuild it from the saved log published here.
+    if (!existing.size) this.ports.projects.current.state.replies.get(runId)?.reset();
     for (const event of events) {
       const key = JSON.stringify(event);
       const count = existing.get(key) ?? 0;
@@ -405,12 +409,21 @@ export class HostRuns {
   /** Restores the run's ACP session and sends the message, or hands off to a fresh session. */
   async continueRun(workspace: Workspace, id: string, text: string): Promise<RecoveryActionResult> {
     await this.ports.git.requireGitRun(id);
-    const restored = await this.resumeRun(workspace, id);
-    if (restored.type === "handoff-required")
-      return this.handoffRun(workspace, id, text, restored.reason);
-    restored.orchestrator.reply(id, text);
-    this.ports.changed();
-    return { type: "restored" };
+    // A released chat worker is registered again first, so the restored or handed-off run's
+    // events reach its chat. It stays pinned until the run has started.
+    const conversations = this.ports.projects.current.state.conversations;
+    const worker = conversations.worker(id);
+    if (worker) conversations.reinstate(id, worker);
+    try {
+      const restored = await this.resumeRun(workspace, id);
+      if (restored.type === "handoff-required")
+        return await this.handoffRun(workspace, id, text, restored.reason);
+      restored.orchestrator.reply(id, text);
+      this.ports.changed();
+      return { type: "restored" };
+    } finally {
+      if (worker) conversations.resumed(id);
+    }
   }
 
   async resumeRun(

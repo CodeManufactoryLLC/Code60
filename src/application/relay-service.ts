@@ -1587,6 +1587,8 @@ export class RelayService {
       references: message.references ?? [],
       files: message.files ?? [],
       before: await this.store.boundary(),
+      // Every task this connection began, kept or released. Relay rewind never reads it back: it
+      // stops the chat, which clears the tasks and this count, and reconnects with none.
       taskCount: this.tasks.size + this.releasedTasks,
       eventRunId: run.id,
       eventStart: this.revision + 1,

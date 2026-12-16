@@ -1176,6 +1176,9 @@ export class HostChatTools {
         this.ports.requireEnabled(
           this.ports.projects.current.state.conversations.worker(id)?.provider ?? "",
         );
+        // A worker released while ended and restarted elsewhere is registered again, so the
+        // task change is kept and its turns report to this chat.
+        worker = this.ports.projects.current.state.conversations.reinstate(id, worker);
         const previous = worker.taskId;
         worker.taskId = session.taskId;
         try {
@@ -1183,6 +1186,8 @@ export class HostChatTools {
         } catch (cause) {
           worker.taskId = previous;
           throw cause;
+        } finally {
+          this.ports.projects.current.state.conversations.resumed(id);
         }
         await this.ports.planning.associatePlanWorker(session, id, assignment);
         this.ports.persistChatSoon(session);

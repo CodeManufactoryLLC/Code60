@@ -1819,6 +1819,7 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
 });
 type RelayInternals = {
   tasks: Map<string, unknown>;
+  releasedTasks: number;
   replies: Map<string, string>;
   reported: Map<string, number>;
   workerReplies: Map<string, unknown>;
@@ -1946,23 +1947,35 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
 });
 it("rewinds the latest request after earlier tasks were released", async () => {
   relay = create(undefined, vi.fn(), async () => true);
+  const begin = vi.spyOn(ChatCheckpoints.prototype, "begin");
   await connect();
   const id = required(relay.snapshot().run).id;
   for (const text of ["Kept one", "Kept two", "Rewound request"]) {
     await relay.action({ type: "send", id, text });
     await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   }
-  expect(internals(relay).tasks.size).toBeLessThan(3);
+  const state = internals(relay);
+  // Earlier tasks were released; the count still covers every task the connection began.
+  expect(state.tasks.size).toBeLessThan(3);
+  expect(state.releasedTasks).toBeGreaterThan(0);
+  expect(begin.mock.calls.map(([input]) => input.taskCount)).toEqual([0, 1, 2]);
   const checkpointId = required(relay.snapshot().checkpoint).id;
   expect(
     await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false }),
   ).toEqual({ type: "rewound", checkpointId, text: "Rewound request" });
+  // Rewind reconnects with no tasks and a fresh count; it never trims tasks by the saved count.
+  expect(state.tasks.size).toBe(0);
+  expect(state.releasedTasks).toBe(0);
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   const nextId = required(relay.snapshot().run).id;
   await relay.action({ type: "send", id: nextId, text: "After rewind" });
   await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(1));
   expect(agents.sessions[1]?.prompts[0]).toContain("Kept two");
   expect(agents.sessions[1]?.prompts[0]).not.toContain("Rewound request");
+  // The next checkpoint counts from the new connection, and only its own task is held.
+  expect(begin.mock.calls.at(-1)?.[0].taskCount).toBe(0);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(state.tasks.size).toBe(1);
 });
 it("still refuses a message when 1,024 tasks are all referenced, and accepts it once they are released", async () => {
   await connect();
