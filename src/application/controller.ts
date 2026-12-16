@@ -158,6 +158,10 @@ export interface DesktopStorage {
 }
 
 const message = diagnosticMessage;
+
+/** Project warnings kept in memory and shown, newest last. */
+export const MAX_PROJECT_WARNINGS = 100;
+
 /** Owns one workspace and independent batches. All history mutations are serialized. */
 export class ApplicationHost {
   readonly mcp: McpManagement;
@@ -1381,6 +1385,9 @@ export class ApplicationHost {
       // the revision captured here so its predecessor matches what listeners received.
       const revision = this.revision;
       const previousRevision = this.publishedRevision;
+      // Warnings are pushed from many places; each publish keeps only the newest.
+      for (const { state } of this.projectHost.all())
+        state.warnings.splice(0, state.warnings.length - MAX_PROJECT_WARNINGS);
       this.details.publish(revision);
       const snapshot = this.listeners.size
         ? { ...this.snapshot(false), revision, previousRevision }

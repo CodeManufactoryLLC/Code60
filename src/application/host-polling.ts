@@ -30,6 +30,7 @@ import type { HostChats } from "./host-chats.js";
 import type { HostMemoryExtraction } from "./host-memory-extraction.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostProviders } from "./host-providers.js";
+import { settleHistory } from "./host-runs.js";
 import type { HostSearch } from "./host-search.js";
 import type { DesktopPreferences } from "./preferences.js";
 import type { ProjectDatabase } from "./projects.js";
@@ -178,23 +179,7 @@ export class HostPolling {
       const history = await listRuns(commandDeps(this.ports.deps, workspace));
       if (current() && this.ports.projects.current.state.workspace === workspace) {
         this.ports.projects.current.state.history = history;
-        const records = new Map(history.map(({ record }) => [record.id, record]));
-        // An overlapping read may predate completion. Retain terminal views until history agrees.
-        for (const [batch, state] of this.ports.projects.current.state.batches) {
-          if (
-            !state.active &&
-            batch.runs().every((view) => {
-              const record = records.get(view.id);
-              return (
-                record?.status === view.status &&
-                record.turns === view.turns &&
-                record.reason === view.reason &&
-                record.lastStopReason === view.lastStopReason
-              );
-            })
-          )
-            this.ports.projects.current.state.batches.delete(batch);
-        }
+        settleHistory(this.ports.projects.current.state);
       }
       return;
     }

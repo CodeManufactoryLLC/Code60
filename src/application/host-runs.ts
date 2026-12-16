@@ -54,7 +54,7 @@ import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostGit } from "./host-git.js";
 import type { HostPlans } from "./host-plans.js";
-import type { HostBatch, ProjectOwner, Projects } from "./host-project-state.js";
+import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -108,6 +108,71 @@ export interface HostRunsPorts {
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
   /** Publishes a new snapshot for the current project, or the one named. */
   changed(projectId?: string | null): void;
+}
+
+type RunMemory = Pick<ProjectState, "events" | "pending" | "replies">;
+
+/** How a run event reached the host: `persisted` is false when its log write failed or was late. */
+type Delivery = { readonly persisted: boolean };
+
+/** Live events whose saved copy may be missing: the only copy, so their runs are never released. */
+const unsaved = new WeakSet<SequencedEvent>();
+
+/**
+ * Drops ended project runs' live events, pending entries and reply summaries. Every reader of
+ * them merges with the run's saved event log, and a restore or handoff publishes the saved
+ * events again, so the transcript, search and reply counts read the same as after a reload.
+ */
+export function releaseRuns(state: RunMemory, runIds: ReadonlySet<string>): void {
+  if (!runIds.size) return;
+  state.events = state.events.filter((entry) => !runIds.has(entry.event.runId));
+  state.pending = state.pending.filter((entry) => !runIds.has(entry.event.runId));
+  for (const id of runIds) state.replies.delete(id);
+}
+
+export function releaseRun(state: RunMemory, runId: string): void {
+  releaseRuns(state, new Set([runId]));
+}
+
+/**
+ * Called after the run history is read. Evicts each inactive batch whose views the history
+ * now agrees with (an overlapping read may predate completion, so a terminal view is retained
+ * until then), then releases every run that is no longer in a kept batch and whose saved
+ * record is terminal. A run with no record yet, still active, or with an event its log may
+ * lack keeps its live events.
+ */
+export function settleHistory(
+  state: Pick<ProjectState, "batches" | "history"> & RunMemory,
+): ReadonlySet<string> {
+  const records = new Map(state.history.map(({ record }) => [record.id, record]));
+  for (const [batch, entry] of state.batches) {
+    if (
+      !entry.active &&
+      batch.runs().every((view) => {
+        const record = records.get(view.id);
+        return (
+          record?.status === view.status &&
+          record.turns === view.turns &&
+          record.reason === view.reason &&
+          record.lastStopReason === view.lastStopReason
+        );
+      })
+    )
+      state.batches.delete(batch);
+  }
+  const kept = new Set(
+    [...state.batches.keys()].flatMap((batch) => batch.runs().map((view) => view.id)),
+  );
+  for (const entry of state.events) if (unsaved.has(entry)) kept.add(entry.event.runId);
+  // Every published event creates its run's reply summary, so these are all runs held here.
+  const released = new Set(
+    [...state.replies.keys()].filter((id) => {
+      const record = records.get(id);
+      return !kept.has(id) && record !== undefined && !ACTIVE_STATUSES.has(record.status);
+    }),
+  );
+  releaseRuns(state, released);
+  return released;
 }
 
 /** Project worker runs: batches, event publication, recovery, handoff, diffs and human run actions. */
@@ -196,9 +261,11 @@ export class HostRuns {
   async mergedEvents(
     workspace: Workspace,
     runId: string,
-    live: readonly SequencedEvent[] = this.ports.projects.current.state.events,
+    given?: readonly SequencedEvent[],
   ): Promise<RunEvent[]> {
     const disk = await workspace.store.readEvents(runId);
+    // Read after the disk read: releasing ended runs replaces the live list meanwhile.
+    const live = given ?? this.ports.projects.current.state.events;
     const counts = new Map<string, number>();
     for (const event of disk) {
       const key = JSON.stringify(event);
@@ -214,7 +281,7 @@ export class HostRuns {
     return disk;
   }
 
-  publishEvent(event: RunEvent): void {
+  publishEvent(event: RunEvent, delivery?: Delivery): void {
     let replies = this.ports.projects.current.state.replies.get(event.runId);
     if (!replies) {
       replies = new ConversationReplies();
@@ -223,6 +290,7 @@ export class HostRuns {
     replies.event(event);
     this.ports.changed();
     const entry = { revision: this.ports.revision(), event };
+    if (delivery?.persisted === false) unsaved.add(entry);
     this.ports.projects.current.state.events.push(entry);
     this.ports.projects.current.state.pending.push(entry);
     if (
@@ -284,7 +352,9 @@ export class HostRuns {
     const batch: HostBatch = {
       active: true,
       disposers: [
-        orchestrator.onEvent(this.ports.projects.bind((event) => this.publishEvent(event))),
+        orchestrator.onEvent(
+          this.ports.projects.bind((event, delivery) => this.publishEvent(event, delivery)),
+        ),
         orchestrator.onChange(this.ports.projects.bind(() => this.ports.changed())),
         orchestrator.onWarning(
           this.ports.projects.bind((warning) => {
@@ -384,8 +454,8 @@ export class HostRuns {
       return { type: "handoff-required", reason: diagnosticMessage(error) };
     }
     const priorEvents = await workspace.store.readEvents(id);
-    const emitted: RunEvent[] = [];
-    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
+    const emitted: [RunEvent, Delivery][] = [];
+    const off = prepared.orchestrator.onEvent((event, delivery) => emitted.push([event, delivery]));
     let result: RecoveryResult;
     try {
       result = await prepared.orchestrator.restore(id);
@@ -400,7 +470,7 @@ export class HostRuns {
       throw new Error("The app is stopping");
     }
     this.publishPriorEvents(id, priorEvents);
-    for (const event of emitted) this.publishEvent(event);
+    for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
     this.activateBatch(prepared.orchestrator, workspace);
     try {
       this.ports.projects.current.state.history = await listRuns(
@@ -443,8 +513,8 @@ export class HostRuns {
       priorEvents,
       effectivePrompts(prepared.config.prompts, saved)["handoff.summary"],
     );
-    const emitted: RunEvent[] = [];
-    const off = prepared.orchestrator.onEvent((event) => emitted.push(event));
+    const emitted: [RunEvent, Delivery][] = [];
+    const off = prepared.orchestrator.onEvent((event, delivery) => emitted.push([event, delivery]));
     try {
       await prepared.orchestrator.handoff(id, summary, text, reason);
     } catch (error) {
@@ -457,7 +527,7 @@ export class HostRuns {
       throw new Error("The app is stopping");
     }
     this.publishPriorEvents(id, priorEvents);
-    for (const event of emitted) this.publishEvent(event);
+    for (const [event, delivery] of emitted) this.publishEvent(event, delivery);
     this.activateBatch(prepared.orchestrator, workspace);
     try {
       this.ports.projects.current.state.history = await listRuns(
