@@ -50,7 +50,22 @@ export const FACTORY_LIMITS = {
   baseUpdates: 3,
   /** Files of one base update that conflict, as listed in its repair task. */
   conflictFiles: 100,
+  /** Characters of a running review's reply kept in memory to watch; the latest are kept. */
+  reviewStream: 20_000,
 } as const;
+
+/**
+ * What the reviewer has written so far in a review that is running now, for a person to watch.
+ * Untrusted model output: shown as plain text, never as markdown or links. Kept in memory only.
+ */
+export const factoryReviewStreamSchema = z
+  .strictObject({
+    text: z.string().max(FACTORY_LIMITS.reviewStream),
+    /** Earlier text was dropped to keep the stream within its limit. */
+    truncated: z.boolean(),
+  })
+  .nullable();
+export type FactoryReviewStream = z.infer<typeof factoryReviewStreamSchema>;
 
 /** Branches the Factory builds on: `code60/factory-<task id>`. Nothing else may use the prefix. */
 export const FACTORY_BRANCH_PREFIX = "code60/factory-";

@@ -105,6 +105,7 @@ function factoryHandlers(host: HostFactory): Handlers<"factory"> {
     queue: (input) => host.queue(input),
     resume: (input) => host.resume(input),
     pullNow: (input) => host.pullNow(input),
+    reviewStream: (input) => host.reviewStream(input),
   };
 }
 

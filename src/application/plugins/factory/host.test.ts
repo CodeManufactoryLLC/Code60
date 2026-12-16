@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  FactoryReview,
-  FactoryReviewInput,
-  FactorySettings,
-  FactoryStageLabel,
-  ProjectTaskBoard,
-  Spec,
-  SpecToolResult,
+import {
+  FACTORY_LIMITS,
+  type FactoryReview,
+  type FactoryReviewInput,
+  type FactorySettings,
+  type FactoryStageLabel,
+  type ProjectTaskBoard,
+  type Spec,
+  type SpecToolResult,
 } from "../../../bridge/index.js";
 import {
   HostPlugins,
@@ -482,7 +483,10 @@ async function building(saved?: Partial<FactorySettings>) {
       head: COMMIT,
     })),
     review: vi.fn(
-      async (_input: FactoryReviewInput): Promise<FactoryReview> => ({
+      async (
+        _input: FactoryReviewInput,
+        _onText?: (chunk: string) => void,
+      ): Promise<FactoryReview> => ({
         decision: "approve",
         summary: "It does what the spec asks.",
         findings: [],
@@ -1115,13 +1119,16 @@ describe("Factory review and repair", () => {
     await tick();
     const build = started[0]?.workflowId;
     expect(builds.diff).toHaveBeenCalledExactlyOnceWith(build, build);
-    expect(builds.review).toHaveBeenCalledExactlyOnceWith({
-      title: "Inbox alerts",
-      intent: expect.any(String),
-      requirements: expect.any(Array),
-      notes: "Never change the public API.",
-      diff: "diff --git a/inbox.ts b/inbox.ts",
-    });
+    expect(builds.review).toHaveBeenCalledExactlyOnceWith(
+      {
+        title: "Inbox alerts",
+        intent: expect.any(String),
+        requirements: expect.any(Array),
+        notes: "Never change the public API.",
+        diff: "diff --git a/inbox.ts b/inbox.ts",
+      },
+      expect.any(Function),
+    );
     expect(await statusOf(task.id)).toBe("factory-review");
     const approved = await item(task.id);
     expect(approved).toMatchObject({
@@ -1281,6 +1288,108 @@ describe("Factory review and repair", () => {
     expect(stopped?.note).toBe("Stopped: the Factory was turned off.");
     expect(stopped).not.toHaveProperty("stage");
     expect(stopped).not.toHaveProperty("findings");
+  });
+
+  describe("the reviewer's live stream", () => {
+    const streamOf = (
+      plugins: ReturnType<typeof host>["plugins"],
+      taskId: string,
+      epoch = identity.databaseEpoch,
+    ) => plugins.invoke("factory", "reviewStream", { ...identity, databaseEpoch: epoch, taskId });
+
+    it("shows the reviewer's text while it reads, then nothing once the review ends", async () => {
+      const { plugins, builds, tick, task } = await opened();
+      const seen: unknown[] = [];
+      builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("Reading inbox.ts. ");
+        seen.push(await streamOf(plugins, task.id));
+        onText?.("[Approve](https://evil.example)");
+        seen.push(await streamOf(plugins, task.id));
+        // Another database's request never sees it.
+        seen.push(await streamOf(plugins, task.id, 2));
+        return { decision: "approve", summary: "Fine.", findings: [] };
+      });
+      expect(await streamOf(plugins, task.id)).toBeNull();
+      await tick();
+      expect(seen).toEqual([
+        { text: "Reading inbox.ts. ", truncated: false },
+        // Kept as the text it is: the page shows it as plain text.
+        { text: "Reading inbox.ts. [Approve](https://evil.example)", truncated: false },
+        null,
+      ]);
+      expect(await streamOf(plugins, task.id)).toBeNull();
+    });
+
+    it("keeps only the latest text within its limit", async () => {
+      const { plugins, builds, tick, task } = await opened();
+      let read: unknown;
+      builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("a".repeat(FACTORY_LIMITS.reviewStream));
+        onText?.("bc");
+        read = await streamOf(plugins, task.id);
+        return { decision: "approve", summary: "Fine.", findings: [] };
+      });
+      await tick();
+      expect(read).toEqual({
+        text: `${"a".repeat(FACTORY_LIMITS.reviewStream - 2)}bc`,
+        truncated: true,
+      });
+    });
+
+    it("drops the stream with the verdict when a person stops the review (SEC-2.3.7)", async () => {
+      const { plugins, builds, tick, factory, task } = await opened();
+      const seen: unknown[] = [];
+      builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("Reading. ");
+        await plugins.invoke("factory", "setEnabled", {
+          ...identity,
+          enabled: false,
+          revision: (await factory()).revision,
+        });
+        onText?.("More after the stop.");
+        seen.push(await streamOf(plugins, task.id));
+        return CHANGES;
+      });
+      await tick();
+      expect(seen).toEqual([null]);
+      expect(builds.comment).not.toHaveBeenCalled();
+
+      // Moved out of In review while the reviewer reads: nothing more is shown.
+      const second = await opened();
+      second.builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("Reading. ");
+        seen.push(await streamOf(second.plugins, second.task.id));
+        await second.back(second.task.id);
+        onText?.("After the move.");
+        seen.push(await streamOf(second.plugins, second.task.id));
+        return CHANGES;
+      });
+      await second.tick();
+      expect(seen.slice(1)).toEqual([{ text: "Reading. ", truncated: false }, null]);
+      expect(second.builds.comment).not.toHaveBeenCalled();
+    });
+
+    it("drops the stream of a review that did not finish", async () => {
+      const { plugins, builds, tick, statusOf, task } = await opened();
+      builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("Half a verdict");
+        throw new Error("The reviewer's answer could not be read");
+      });
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      expect(await streamOf(plugins, task.id)).toBeNull();
+    });
+
+    it("refuses a request that is not one task of the project", async () => {
+      const { plugins } = await opened();
+      await expect(
+        plugins.invoke("factory", "reviewStream", { ...identity, taskId: "not-an-id" }),
+      ).rejects.toThrow();
+      await expect(
+        plugins.invoke("factory", "reviewStream", { ...identity, taskId: randomUUID(), more: 1 }),
+      ).rejects.toThrow();
+      expect(await streamOf(plugins, randomUUID())).toBeNull();
+    });
   });
 
   it("stops the repair when a person moves the task Back to Ready (SEC-2.3.7)", async () => {

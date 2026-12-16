@@ -88,7 +88,7 @@ export function factoryBuilds(
       }
       return { base: commit, conflicts: merged.conflicts };
     },
-    review: (input) => delivery.review(input),
+    review: (input, onText) => delivery.review(input, onText),
     paths: (workflowId, from, commit, base) =>
       workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {
@@ -245,7 +245,7 @@ export function factoryReviewer(
   const folder = new HelperDirectory();
   const stopped = new AbortController();
   return {
-    review: async (input) => {
+    review: async (input, onText) => {
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
       return reviewFactoryChange(
@@ -253,6 +253,8 @@ export function factoryReviewer(
         resolve(provider, await folder.use()),
         input,
         stopped.signal,
+        undefined,
+        onText,
       );
     },
     stop: async () => {
