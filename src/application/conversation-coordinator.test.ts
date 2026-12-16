@@ -162,6 +162,10 @@ describe("conversation coordination", () => {
     // While the resume starts its run the old view still looks ended; it must not be released.
     h.coordinator.releaseEnded();
     expect(h.coordinator.workers.get("worker")).toBe(resumed);
+    // Two resumes overlapped; the first to finish leaves it pinned for the other.
+    h.coordinator.resumed("worker");
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.get("worker")).toBe(resumed);
     h.coordinator.resumed("worker");
     h.view.status = "running";
     h.coordinator.trackWorker({

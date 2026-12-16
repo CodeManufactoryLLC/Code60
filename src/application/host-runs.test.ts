@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DesktopRun, SequencedEvent } from "../bridge/index.js";
 import type { Orchestrator, RunEvent, RunStatus, RunView, Workspace } from "../core/index.js";
+import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { HostBatch, ProjectState } from "./host-project-state.js";
 import {
@@ -10,6 +11,7 @@ import {
   releaseRuns,
   settleHistory,
 } from "./host-runs.js";
+import { captureTask } from "./task-context.js";
 
 type State = Pick<ProjectState, "batches" | "history" | "events" | "pending" | "replies">;
 
@@ -59,10 +61,11 @@ const held = (value: State, runId: string) => ({
   pending: value.pending.filter((entry) => entry.event.runId === runId).length,
   replies: value.replies.has(runId),
 });
-const released = { events: 0, pending: 0, replies: false };
+/** A released run keeps only its reply summary, which the run list shows. */
+const released = { events: 0, pending: 0, replies: true };
 
 describe("releasing ended project runs", () => {
-  it("releases an evicted batch's events, pending events and reply summary, and only that run's", () => {
+  it("releases an evicted batch's events and pending events, and only that run's", () => {
     const value = state([message("a", "done"), ended("a"), message("b", "working")]);
     const finished = batch(view("a", "finished"));
     const live = batch(view("b", "running"));
@@ -199,6 +202,35 @@ describe("releasing ended project runs", () => {
     expect(held(value, "b")).toEqual(released);
   });
 
+  it("keeps the reply count the run list shows for a released run", () => {
+    const value = state([]);
+    const runs = publisher(value);
+    const transcript: RunEvent[] = [
+      { type: "prompt", runId: "a", at, turn: 1, text: "go" } as RunEvent,
+      message("a", "first reply"),
+      { type: "turnEnd", runId: "a", at, turn: 1 } as RunEvent,
+      { type: "prompt", runId: "a", at, turn: 2, text: "more" } as RunEvent,
+      message("a", "second reply"),
+      ended("a"),
+    ];
+    for (const event of transcript) runs.publishEvent(event, { persisted: true });
+    // The project snapshot reads `replies.get(id)?.snapshot()` for each run in history.
+    const shown = value.replies.get("a")?.snapshot();
+    expect(shown).toEqual({ count: 2, lastTurn: 2 });
+    value.history = [record("a", "finished")];
+
+    expect([...settleHistory(value)]).toEqual(["a"]);
+    expect(held(value, "a")).toEqual(released);
+    expect(value.replies.get("a")?.snapshot()).toEqual(shown);
+    // Later refreshes do not see it as held again.
+    expect(settleHistory(value).size).toBe(0);
+    expect(value.replies.get("a")?.snapshot()).toEqual(shown);
+
+    // A restore republishes the saved log; the summary is rebuilt, not counted twice.
+    runs.publishPriorEvents("a", transcript);
+    expect(value.replies.get("a")?.snapshot()).toEqual(shown);
+  });
+
   it("rebuilds a released run's events and reply count from its saved log on restore", () => {
     const transcript = [message("a", "reply"), ended("a")];
     const value = state([]);
@@ -214,5 +246,98 @@ describe("releasing ended project runs", () => {
 
     expect(value.events.map((entry) => entry.event)).toEqual(transcript);
     expect(value.replies.get("a")?.snapshot()).toEqual(replies);
+  });
+});
+
+describe("restarting a released chat worker", () => {
+  /** A chat whose worker ended after turn 1, was reported and then released. */
+  function releasedWorker() {
+    const view = { id: "worker", status: "running", turns: 1, stopping: false } as RunView;
+    const chat = { id: "chat", status: "idle", stopping: false } as RunView;
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: (id) => (id === "worker" ? view : undefined),
+      closing: () => false,
+      changed: () => {},
+      formatUpdates: JSON.stringify,
+      deliver: () => Promise.resolve(true),
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [chat] } as Orchestrator;
+    const task = captureTask("Build", 1, "/project");
+    session.tasks.push(task);
+    session.taskId = task.id;
+    coordinator.register("worker", session, "/project", "codex", "builder");
+    const value = Object.assign(state([]), { conversations: coordinator, reviews: undefined });
+    let revision = 0;
+    const runs = new HostRuns({
+      projects: { current: { state: value } },
+      git: { requireGitRun: async () => {} },
+      changed: () => {},
+      revision: () => ++revision,
+    } as unknown as HostRunsPorts);
+    const status = (turn: number, status: RunStatus = "finished"): RunEvent =>
+      ({ type: "status", runId: "worker", at, turn, status }) as RunEvent;
+    const prompt = (turn: number): RunEvent =>
+      ({ type: "prompt", runId: "worker", at, turn, text: `turn ${turn}` }) as RunEvent;
+    runs.publishEvent(prompt(1));
+    view.status = "finished";
+    runs.publishEvent(status(1));
+    session.inbox = [];
+    coordinator.releaseEnded();
+    expect(coordinator.workers.has("worker")).toBe(false);
+    return { coordinator, session, task, view, runs, status, prompt };
+  }
+
+  it("registers it again on handoff, so the new run's turns reach the chat's task and inbox", async () => {
+    const h = releasedWorker();
+    vi.spyOn(h.runs, "resumeRun").mockResolvedValue({
+      type: "handoff-required",
+      reason: "no saved session",
+    });
+    // The handoff publishes the new run's events, as the orchestrator listener does.
+    vi.spyOn(h.runs, "handoffRun").mockImplementation(async () => {
+      // Still pinned while the handoff starts the run, though the old view looks ended.
+      h.coordinator.releaseEnded();
+      expect(h.coordinator.workers.has("worker")).toBe(true);
+      h.view.status = "running";
+      h.view.turns = 2;
+      h.runs.publishEvent(h.prompt(2));
+      return { type: "handoff-started" };
+    });
+
+    expect(await h.runs.continueRun({} as Workspace, "worker", "carry on")).toEqual({
+      type: "handoff-started",
+    });
+
+    expect(h.task.workers.map((entry) => entry.turn)).toEqual([1, 2]);
+    h.view.status = "finished";
+    h.runs.publishEvent(h.status(2));
+    expect(h.session.inbox.map((update) => [update.runId, update.turn, update.taskId])).toEqual([
+      ["worker", 2, h.task.id],
+    ]);
+    h.coordinator.stop();
+  });
+
+  it("unpins it when the retry fails, so it can be released again", async () => {
+    const h = releasedWorker();
+    vi.spyOn(h.runs, "resumeRun").mockRejectedValue(new Error("restore failed"));
+
+    await expect(h.runs.continueRun({} as Workspace, "worker", "retry")).rejects.toThrow(
+      "restore failed",
+    );
+
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(false);
+    h.coordinator.stop();
+  });
+
+  it("leaves project runs that no chat dispatched alone", async () => {
+    const h = releasedWorker();
+    vi.spyOn(h.runs, "resumeRun").mockRejectedValue(new Error("restore failed"));
+    await expect(h.runs.continueRun({} as Workspace, "manual", "retry")).rejects.toThrow();
+    expect(h.coordinator.workers.size).toBe(0);
+    h.coordinator.stop();
   });
 });
