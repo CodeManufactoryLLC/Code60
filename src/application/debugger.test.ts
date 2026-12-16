@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DEBUG_LIMITS,
   DEBUG_STATE_FORMAT,
   DEFAULT_HEARTBEAT_POLICY,
   type DebugSnapshot,
@@ -346,6 +347,7 @@ function repairHarness(
   const briefs: string[] = [];
   let relayReady = options.relay ?? false;
   let relayAccepts = true;
+  let relayBusy = false;
   let reported: { events: IncidentEvent[]; settled: { resolved: string[] } } | undefined;
   const restarted: string[] = [];
   let wake: (() => void) | undefined;
@@ -360,6 +362,7 @@ function repairHarness(
       : {
           relay: {
             ready: () => relayReady,
+            busy: () => relayBusy,
             brief: async (text: string) => {
               if (!relayAccepts) return false;
               briefs.push(text);
@@ -427,9 +430,10 @@ function repairHarness(
       await settled(service);
       await service.climb();
     },
-    setRelay(ready: boolean, accepts = true) {
+    setRelay(ready: boolean, accepts = true, busy = false) {
       relayReady = ready;
       relayAccepts = accepts;
+      relayBusy = busy;
     },
     /** What the reporter answers when a pushed failure is checked again. */
     setReported(events: IncidentEvent[], resolved: string[] = []) {
@@ -916,6 +920,33 @@ describe("Supervisor ladder", () => {
     await h.service.observeEvents("scheduler", [], { resolved: [], subjects: new Set(["other"]) });
     expect(h.service.snapshot().open).toHaveLength(0);
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "cleared" });
+  });
+
+  it("waits for a busy Relay and briefs it as soon as it frees up (#807)", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, {}, { relay: false });
+    await h.service.start();
+    h.setRelay(false, true, true);
+    h.service.relayChanged();
+    await h.service.observeEvents("scheduler", [JOB_FAILED], NONE);
+    // Busy well past the Relay window: the case stays with Relay, unbriefed.
+    await h.advance(DEBUG_LIMITS.relayMinutes + 30);
+    expect(h.service.snapshot().open[0]).toMatchObject({
+      owner: "relay",
+      next: { action: "brief_relay" },
+    });
+    expect(h.briefs).toHaveLength(0);
+    // Relay frees up: the change alone runs a pass, without waiting for the ladder's timer.
+    h.setRelay(true);
+    h.service.relayChanged();
+    await vi.waitFor(() =>
+      expect(h.service.snapshot().open[0]).toMatchObject({
+        owner: "relay",
+        next: { action: "await_relay" },
+      }),
+    );
+    expect(h.briefs).toHaveLength(1);
+    expectSound(h.service);
   });
 
   it("goes to a person when Relay is off, unreachable or refuses the brief", async () => {

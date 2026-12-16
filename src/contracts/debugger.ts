@@ -36,6 +36,11 @@ export const DEBUG_LIMITS = {
   relayBriefs: 2,
   /** How long Relay has to act on one brief. */
   relayMinutes: 20,
+  /**
+   * How long a case waits for a busy Relay (in a turn, or with other work first) before it goes
+   * to a person. An unreachable Relay hands it on after `relayMinutes`.
+   */
+  relayBusyMinutes: 120,
   /** System-started Relay turns allowed in any 24 hours, across all cases. */
   relayDailyBriefs: 12,
   /** How often a case waiting on a person is checked again. */

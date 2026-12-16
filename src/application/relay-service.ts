@@ -381,6 +381,20 @@ export class RelayService {
   }
 
   /**
+   * Whether Relay is connected and only busy: in a turn, interrupted for a person's message,
+   * changing mode, or with a brief already waiting. It can take a brief once that work ends. A
+   * person's Stop or Cancel (which hold the system lane), a storage failure or a lost connection
+   * is not busy: Relay cannot be told then.
+   */
+  systemBusy(): boolean {
+    const run = this.chat?.runs()[0];
+    if (this.identity || this.closing || this.systemHeld || this.storageFailed) return false;
+    if (!this.incidents || !run) return false;
+    if (run.status !== "idle") return ACTIVE_STATUSES.has(run.status);
+    return run.stopping || run.modeChanging || this.systemInbox.length > 0;
+  }
+
+  /**
    * Starts one Relay turn with an automatic incident brief. Resolves true once Relay accepted
    * the prompt and false when it could not be delivered; a brief is never queued behind other
    * work or sent twice.

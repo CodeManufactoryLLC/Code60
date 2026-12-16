@@ -269,8 +269,8 @@ export class ApplicationHost {
       this.chatTools.attachIncidents(tools);
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
-    brief: (text: string): Promise<boolean> =>
-      this.closing ? Promise.resolve(false) : this.relay.briefRelay(text),
+    busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
+    brief: async (text: string): Promise<boolean> => !this.closing && this.relay.briefRelay(text),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;

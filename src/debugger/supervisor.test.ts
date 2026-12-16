@@ -213,6 +213,47 @@ describe("ladder placement", () => {
     });
   });
 
+  it("keeps waiting for a busy Relay until the busy window ends (#807)", () => {
+    const busy = { relayReady: false, relayBusy: true };
+    let state = superviseCases(open([job(1)]), ctx(0, busy)).state;
+    expect(dueLadderSteps(state, ctx(0, busy))).toEqual([]);
+    // Past the Relay window a busy Relay keeps the case: it can be told at its next free turn.
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayMinutes + 5, busy)).state;
+    expect(state.cases[0]).toMatchObject({ owner: "relay", next: { action: "brief_relay" } });
+    expect(ladderViolations(state)).toEqual([]);
+    // Free again: the brief is due at once.
+    expect(dueLadderSteps(state, ctx(30))).toEqual([
+      { kind: "brief", caseIds: [state.cases[0]?.id] },
+    ]);
+    // Unreachable after a busy stretch: the case goes to a person straight away.
+    expect(superviseCases(state, ctx(30, { relayReady: false })).state.cases[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "relay_unavailable" },
+    });
+    // Busy for the whole busy window: the case goes to a person too.
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayBusyMinutes - 1, busy)).state;
+    expect(state.cases[0]?.owner).toBe("relay");
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayBusyMinutes, busy)).state;
+    expect(state.cases[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "relay_unavailable" },
+    });
+    expect(ladderViolations(state)).toEqual([]);
+  });
+
+  it("hands a busy Relay's case on when Relay has no turns left today", () => {
+    let state = open([job(1)]);
+    for (let turn = 0; turn < DEBUG_LIMITS.relayDailyBriefs; turn++)
+      state = recordRelayBrief(state, [], at(turn - 60));
+    const busy = { relayReady: false, relayBusy: true };
+    state = superviseCases(state, ctx(0, busy)).state;
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayMinutes, busy)).state;
+    expect(state.cases[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "relay_daily_budget" },
+    });
+  });
+
   it("carries at most five cases in one Relay turn and respects the daily limit", () => {
     let state = superviseCases(open([1, 2, 3, 4, 5, 6, 7].map((n) => job(n))), ctx(0)).state;
     const [step] = dueLadderSteps(state, ctx(0));
