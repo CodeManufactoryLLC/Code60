@@ -47,7 +47,7 @@ import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
 import { PageTitleNavigationContext } from "./page-title.js";
 import { PAGE_VERSION } from "./page-version.js";
-import { pageWidth } from "./page-width.js";
+import { hasPageHeader, pageWidth } from "./page-width.js";
 import {
   ALL_PROJECTS,
   FactoryPage,
@@ -917,6 +917,7 @@ export function AppPages(props: AppPagesProps) {
         className="product-page-grid"
         data-chat-active={tabs.active === "chat" || undefined}
         data-mission-control-active={tabs.active === "mission-control" || undefined}
+        data-factory-active={tabs.active === "factory" || undefined}
       >
         {renderedPages.map(({ id }) => {
           const Shell = id === "chat" || id === "mission-control" ? "div" : Card;
@@ -945,7 +946,7 @@ export function AppPages(props: AppPagesProps) {
               hidden={tabs.active !== id}
             >
               <PagePanelContent hidden={tabs.active !== id} scope={panelScope}>
-                {id !== "chat" && id !== "mission-control" && (
+                {hasPageHeader(id) && (
                   <ContentHeaderSlot
                     fallback={
                       id === "settings" && settingsSection

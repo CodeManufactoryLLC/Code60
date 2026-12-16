@@ -16,7 +16,6 @@ import {
   Edge,
   ErrorNotice,
   Icon,
-  PageTitle,
   type Rectangle,
   WorkflowStagesBar,
 } from "../../kit.js";
@@ -190,7 +189,7 @@ function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
 
 /**
  * The line as a flowchart: a card per stage, the pipeline from Draft down to Done, Needs attention
- * beside the stages that can stop for a person, and Running beside the queue for specs run by
+ * beside the stages that can stop for a person, and Running level with it for specs run by
  * hand. The arrows follow the cards as they are laid out; a narrow page stacks the cards in
  * order without arrows.
  */
@@ -297,8 +296,8 @@ export function FactoryLineFlow({
 }
 
 /**
- * The line: every stage as a flowchart of cards with its specs from every project, and New spec in
- * the page's header. A spec's title opens it on the Specs page; its Actions change it in its project.
+ * The line: every stage as a flowchart of cards with its specs from every project, and New spec on
+ * Draft's + button. A spec's title opens it on the Specs page; its Actions change it in its project.
  */
 export function FactoryLine({
   read,
@@ -328,12 +327,6 @@ export function FactoryLine({
 }) {
   return (
     <div className="factory-line">
-      <PageTitle
-        page="factory"
-        primaryAction={
-          onNew && { id: "factory-new-spec", label: "New spec", disabled: newDisabled, run: onNew }
-        }
-      />
       {read.state === "loading" && <p className="empty">Reading every project's specs…</p>}
       {read.state === "failed" && <ErrorNotice message={read.error} />}
       {omitted > 0 && (

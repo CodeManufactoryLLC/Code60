@@ -26,7 +26,8 @@ export const LINE_PLACES: Readonly<Record<ProjectTaskStatus, { column: number; r
   // Building, review and deploying can each stop for a person, so it spans their rows.
   "factory-attention": { column: 2, row: "4 / 7" },
   // A Ready spec run by hand skips the queue and the Factory, and lands in Done.
-  running: { column: 3, row: "3 / 7" },
+  // It sits level with Needs attention, across the same rows.
+  running: { column: 3, row: "4 / 7" },
 };
 
 /**

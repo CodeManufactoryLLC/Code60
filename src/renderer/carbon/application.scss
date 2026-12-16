@@ -1068,7 +1068,8 @@
       &:active { background: transparent; }
     }
     .product-page-grid[data-chat-active],
-    .product-page-grid[data-mission-control-active] {
+    .product-page-grid[data-mission-control-active],
+    .product-page-grid[data-factory-active] {
       max-inline-size: none;
       padding-inline: 0;
       .page-panel { margin-inline: 0; padding: 0; }
