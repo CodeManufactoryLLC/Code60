@@ -125,6 +125,33 @@ describe("one review of a Factory change", () => {
     }
   });
 
+  it("streams the reply to a watcher as it arrives, and only text within its limit (SEC-2.3.6)", async () => {
+    const chunks: string[] = [];
+    const agents = new FakeAgents((_, session) => {
+      session.update({ type: "message", text: approve.slice(0, 10) });
+      session.update({ type: "message", text: approve.slice(10) });
+      return "end_turn";
+    });
+    const signal = new AbortController().signal;
+    // The watcher sees the reply; only the parsed whole reply decides the verdict.
+    expect(
+      await reviewFactoryChange(agents, spec, input, signal, 60_000, (chunk) => chunks.push(chunk)),
+    ).toMatchObject({ decision: "approve" });
+    expect(chunks.join("")).toBe(approve);
+    expect(agents.specs[0]?.mcpServers).toEqual([]);
+
+    const long: string[] = [];
+    const over = new FakeAgents((_, session) => {
+      session.update({ type: "message", text: "Reading. " });
+      session.update({ type: "message", text: "x".repeat(60_000) });
+      return "end_turn";
+    });
+    await expect(
+      reviewFactoryChange(over, spec, input, signal, 60_000, (chunk) => long.push(chunk)),
+    ).rejects.toThrow("longer than its limit");
+    expect(long).toEqual(["Reading. "]);
+  });
+
   it("refuses a change it could not read whole, before any provider starts", async () => {
     const agents = new FakeAgents();
     await expect(
@@ -169,6 +196,21 @@ describe("the reviewer the gateway gives the Factory", () => {
       expect(resolve).toHaveBeenCalledExactlyOnceWith("claude", cwd);
       expect(cwd).toMatch(/code60-helper-.*private$/);
       expect(agents.specs[0]?.cwd).toBe(cwd);
+    } finally {
+      await reviewer.stop();
+    }
+  });
+
+  it("passes the reviewer's text on to whoever watches the review", async () => {
+    const reviewer = factoryReviewer(
+      answering(approve),
+      (provider, cwd) => ({ name: provider, command: ["fake"], cwd }),
+      () => "claude",
+    );
+    const chunks: string[] = [];
+    try {
+      await reviewer.review(input, (chunk) => chunks.push(chunk));
+      expect(chunks).toEqual([approve]);
     } finally {
       await reviewer.stop();
     }

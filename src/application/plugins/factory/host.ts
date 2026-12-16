@@ -12,6 +12,8 @@ import {
   type FactoryIdentity,
   type FactoryItem,
   type FactoryReview,
+  type FactoryReviewStream,
+  type FactoryTaskRequest,
   factoryProtectedPath,
   factoryStageLabel,
   isFactoryStatus,
@@ -35,6 +37,7 @@ import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
 import type { FactoryBuildState, FactoryBuilds } from "./builds.js";
+import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
 /** How the Factory tells the Projects page that it changed its tasks. */
@@ -58,6 +61,13 @@ const message = (error: unknown) =>
 const PULL_BODY = 60_000;
 
 /** The body of a build's pull request: the intent and the requirements a person approved. */
+/**
+ * The branch of a task's build, here and on GitHub: its own `code60/factory-<workflow id>`, saved
+ * when it starts. A build started before builds had branches of their own uses the task's.
+ */
+const buildBranch = (item: FactoryItem): string =>
+  item.headBranch ?? `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
+
 function pullRequestBody(spec: Spec): string {
   const requirements = spec.requirements.map(
     (requirement) => `- **${requirement.id} ${requirement.title}**: ${requirement.text}`,
@@ -128,6 +138,8 @@ export class HostFactory {
   private loaded: readonly string[] = [];
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
+  /** The reviewer's text while a review runs, to watch; memory only. */
+  private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -204,6 +216,8 @@ export class HostFactory {
       );
       // A Pull now does not outlast the Factory being turned off.
       if (!request.enabled) this.pullNowAsked.delete(project);
+      // A stopped review's text is dropped with its verdict (SEC-2.3.7).
+      if (!request.enabled) this.reviewStreams.dropProject(project);
       // Turning the Factory off stops what it is building, reviewing or repairing (SEC-2.3.7).
       if (!request.enabled)
         for (const item of factory
@@ -434,7 +448,7 @@ export class HostFactory {
    * branch, the base and the commit come from saved state alone (SEC-2.3.5).
    */
   private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
-    const branch = `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
+    const branch = buildBranch(item);
     const at = this.ports.now();
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
@@ -652,6 +666,7 @@ export class HostFactory {
       return;
     }
     let review: FactoryReview;
+    const stream = this.reviewStreams.open(project, taskId, this.epoch);
     try {
       const diff = await builds.diff(
         item.workflowId,
@@ -663,23 +678,29 @@ export class HostFactory {
         throw new Error("The branch changed after it was pushed, so it was not reviewed.");
       if (diff.truncated)
         throw new Error("The change is too large for the reviewer to read whole.");
-      review = await builds.review({
-        title: spec.title,
-        intent: spec.intent,
-        requirements: spec.requirements.map(
-          (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
-        ),
-        notes: settings.reviewNotes,
-        diff: diff.text,
-      });
+      review = await builds.review(
+        {
+          title: spec.title,
+          intent: spec.intent,
+          requirements: spec.requirements.map(
+            (requirement) => `${requirement.id} ${requirement.title}: ${requirement.text}`,
+          ),
+          notes: settings.reviewNotes,
+          diff: diff.text,
+        },
+        stream.append,
+      );
     } catch (error) {
       await this.attention(project, taskId, `The review did not finish. ${message(error)}`);
       return;
+    } finally {
+      stream.close();
     }
     // A person may have stopped the Factory while the reviewer read.
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "review" ||
       now.commit !== commit
@@ -809,14 +830,14 @@ export class HostFactory {
     // A repair is part of the build's own run and branch. One started before that was so is a
     // workflow of its own, on a branch named after it.
     const own = item.buildWorkflowId !== undefined && item.buildWorkflowId !== workflowId;
-    const branch = `${FACTORY_BRANCH_PREFIX}${own ? workflowId : taskId}`;
+    const branch = own ? `${FACTORY_BRANCH_PREFIX}${workflowId}` : buildBranch(item);
     let commit: string;
     try {
       commit = await builds.push({
         repository: project,
         workflowId,
         branch,
-        target: `${FACTORY_BRANCH_PREFIX}${taskId}`,
+        target: buildBranch(item),
         message: item.updating
           ? "Merge the base branch"
           : `Repair after review ${item.reviews ?? 1}`,
@@ -911,6 +932,7 @@ export class HostFactory {
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "merge" ||
       !now.updating
@@ -1225,7 +1247,35 @@ export class HostFactory {
         await this.change(project, task.id, "factory-attention", { note: message(error) });
         continue;
       }
+      // Every build starts from the base branch as GitHub has it now, never from a local branch
+      // that nothing keeps current (SEC-4.5.17). Until GitHub can be read the task waits in
+      // Queued, and no build is counted.
+      let baseCommit: string;
+      try {
+        baseCommit = await builds.base(project, settings.baseBranch);
+      } catch (error) {
+        const note =
+          `Waiting: the base branch ${settings.baseBranch.slice(0, 100)} could not be read from GitHub. ${message(error)}`.slice(
+            0,
+            FACTORY_LIMITS.note,
+          );
+        if (note !== item.note) await this.change(project, task.id, null, { note });
+        return;
+      }
+      // A person may have stopped the Factory or taken the task back while GitHub was read.
+      const current = this.factory().itemOfTask(project, task.id);
+      if (
+        !this.factory().state(project).enabled ||
+        this.task(project, task.id)?.status !== "factory-queued" ||
+        current?.approvedRevision !== spec.revision ||
+        this.factory().state(project).settings.baseBranch !== settings.baseBranch
+      )
+        return;
       const workflowId = randomUUID();
+      // Each build has a branch of its own, here and on GitHub. A spec built again after Back to
+      // Ready or a stop would otherwise meet its earlier build's branch: Git will not make a
+      // worktree for a branch that is already there, and a push never replaces one.
+      const branch = `${FACTORY_BRANCH_PREFIX}${workflowId}`;
       // Saved before the workflow starts, so a restart in between finds the claim.
       await this.change(project, task.id, "factory-building", {
         workflowId,
@@ -1240,7 +1290,7 @@ export class HostFactory {
         repository: undefined,
         stage: undefined,
         buildWorkflowId: undefined,
-        headBranch: undefined,
+        headBranch: branch,
         reviews: undefined,
         approvedCommit: undefined,
         findings: undefined,
@@ -1262,7 +1312,8 @@ export class HostFactory {
           name: spec.title,
           repository: project,
           baseBranch: settings.baseBranch,
-          branch: `${FACTORY_BRANCH_PREFIX}${task.id}`,
+          baseCommit,
+          branch,
           tasks,
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
@@ -1271,6 +1322,7 @@ export class HostFactory {
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
+            headBranch: undefined,
             attempts,
             startedAt: undefined,
             building: false,
@@ -1387,6 +1439,28 @@ export class HostFactory {
       throw new Error("This project's queue is empty.");
     this.pullNowAsked.add(project);
     return this.read(project);
+  }
+
+  /**
+   * What the reviewer has written so far in the running review of one task, for a person to
+   * watch. Null unless the project is open, its Factory is on and the task is in In review with
+   * its review running; a stream whose task was stopped or moved is dropped here, like its verdict
+   * (SEC-2.3.7).
+   */
+  reviewStream(request: FactoryTaskRequest): FactoryReviewStream {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const project = this.ports.project(request);
+    const { taskId } = request;
+    if (
+      !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
+      this.task(project, taskId)?.status !== "factory-review" ||
+      this.factory().itemOfTask(project, taskId)?.stage !== "review"
+    ) {
+      this.reviewStreams.drop(project, taskId);
+      return null;
+    }
+    return this.reviewStreams.read(project, taskId, request.databaseEpoch);
   }
 
   queue(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
@@ -1619,6 +1693,7 @@ export class HostFactory {
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());
+    this.reviewStreams.drop(project, taskId);
     if (item.building || repairing || item.asked) await this.cancel(item);
     this.ports.changed();
   }

@@ -56,7 +56,8 @@ describe("Project Factory rules", () => {
       ([name, capability]) => name.includes("factory") || capability === "factory",
     );
     expect(agentTools).toEqual([]);
-    // The page reaches seven methods; none of them approves a spec step or starts a build.
+    // The page reaches eight methods; none of them approves a spec step or starts a build, and
+    // the review stream only reads.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
       "get",
       "listAll",
@@ -65,6 +66,7 @@ describe("Project Factory rules", () => {
       "queue",
       "resume",
       "pullNow",
+      "reviewStream",
     ]);
   });
 

@@ -77,7 +77,7 @@ async function setup(defaultProvider: string | null = "claude") {
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
-    fetchFactoryBase: vi.fn(async () => "b".repeat(40)),
+    fetchFactoryBase: vi.fn(async (_directory: string, _base: string) => "b".repeat(40)),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
     review: vi.fn(),
@@ -95,6 +95,8 @@ async function setup(defaultProvider: string | null = "claude") {
     name: "Inbox alerts",
     repository: repo,
     baseBranch: "main",
+    // As the Factory's fetch of GitHub's base branch would return it.
+    baseCommit: git("rev-parse", "refs/heads/main"),
     branch: `code60/factory-${workflowId}`,
     tasks: [{ name: "Add the store", instructions: "Add it", verify: "It exists", checks: [] }],
     autoApprove: false,
@@ -135,6 +137,49 @@ describe("Factory builds as workflows", () => {
     expect(record?.snapshot?.accepted[0]?.verdict.ran).toEqual([
       { command: "npm run check", exitCode: 0, durationMs: 3 },
     ]);
+  });
+
+  it("starts a build from exactly the commit fetched from GitHub, never the local branch (SEC-4.5.17)", async () => {
+    const { workflows, builds, input, git, repo, delivery } = await setup();
+    const local = git("rev-parse", "HEAD");
+    await fs.writeFile(join(repo, "README.md"), "# Base, as GitHub has it\n");
+    git("commit", "-am", "pushed from elsewhere");
+    const fetched = git("rev-parse", "HEAD");
+    // The person's main checkout never moved; only the fetch brought GitHub's commit in.
+    git("reset", "--hard", local);
+    delivery.fetchFactoryBase.mockResolvedValueOnce(fetched);
+
+    expect(await builds.base(repo, "main")).toBe(fetched);
+    expect(delivery.fetchFactoryBase).toHaveBeenCalledExactlyOnceWith(repo, "main");
+    const build = { ...input(), baseCommit: fetched };
+    expect(await builds.start(build)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(build.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    const record = await workflows.readScheduledState(build.workflowId);
+    expect(record?.baseline).toBe(fetched);
+    expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(fetched);
+    expect(git("rev-parse", "refs/heads/main")).toBe(local);
+  });
+
+  it("refuses a base commit that is not a full hash or not in the repository", async () => {
+    const { builds, input } = await setup();
+    await expect(builds.start({ ...input(), baseCommit: "main" })).rejects.toThrow(
+      "The base commit is not a full hash.",
+    );
+    await expect(builds.start({ ...input(), baseCommit: "c".repeat(40) })).rejects.toThrow(
+      "The base commit is not in this repository.",
+    );
+  });
+
+  it("passes on the words of a fetch that failed", async () => {
+    const { builds, repo, delivery } = await setup();
+    delivery.fetchFactoryBase.mockRejectedValueOnce(
+      new Error("Git could not read the branch main of acme/widgets on GitHub."),
+    );
+    await expect(builds.base(repo, "main")).rejects.toThrow(
+      "Git could not read the branch main of acme/widgets on GitHub.",
+    );
   });
 
   it("runs a build on the Factory's branch and reports how it ended", async () => {
@@ -187,7 +232,11 @@ describe("Factory builds as workflows", () => {
     ).rejects.toThrow("Unknown workflow");
 
     // A repair starts from the build's branch, and its diff is read against the build's start.
-    const repair = { ...input(), baseBranch: build.branch };
+    const repair = {
+      ...input(),
+      baseBranch: build.branch,
+      baseCommit: git("rev-parse", `refs/heads/${build.branch}`),
+    };
     expect(await builds.start(repair)).toBe("started");
     await vi.waitFor(async () => expect(await builds.state(repair.workflowId)).toBe("completed"), {
       timeout: BUILD_WAIT_MS,
@@ -403,14 +452,10 @@ describe("Factory builds as workflows", () => {
     });
   });
 
-  it("refuses to start without a verified provider or a base branch", async () => {
+  it("refuses to start without a verified provider", async () => {
     const none = await setup(null);
     await expect(none.builds.start(none.input())).rejects.toThrow(
       "Connect a verified provider first.",
-    );
-    const { builds, input } = await setup();
-    await expect(builds.start({ ...input(), baseBranch: "missing" })).rejects.toThrow(
-      "The base branch missing does not exist in this repository. Change it in the Factory's settings.",
     );
   });
 });

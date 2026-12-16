@@ -36,3 +36,12 @@ describe("factoryApi.readWorkflow", () => {
     );
   });
 });
+
+describe("factoryApi.reviewStream", () => {
+  it("reads one task's live review through the Factory plugin", async () => {
+    const fake = { pluginCall: vi.fn(async () => null), workflow: vi.fn() };
+    const request = { databaseEpoch: 2, projectId: runId, taskId: runId };
+    await expect(factoryApi(fake as never).reviewStream(request)).resolves.toBeNull();
+    expect(fake.pluginCall).toHaveBeenCalledExactlyOnceWith("factory", "reviewStream", request);
+  });
+});
