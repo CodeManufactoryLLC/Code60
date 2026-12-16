@@ -23,6 +23,7 @@ import { samePath } from "../platform/index.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import { GitSetup } from "./git-setup.js";
 import type { Projects } from "./host-project-state.js";
+import { replaceHistory } from "./host-runs.js";
 import type { ProjectDatabase } from "./projects.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 
@@ -116,8 +117,9 @@ export class HostGit {
         this.ports.env,
         true,
       );
-      this.ports.projects.current.state.history = await listRuns(
-        commandDeps(this.ports.deps, this.ports.projects.current.state.workspace),
+      replaceHistory(
+        this.ports.projects.current.state,
+        await listRuns(commandDeps(this.ports.deps, this.ports.projects.current.state.workspace)),
       );
     }
   }
@@ -197,7 +199,7 @@ export class HostGit {
             this.ports.projects.current.state.gitState = state;
             if (workspace && history) {
               this.ports.projects.current.state.workspace = workspace;
-              this.ports.projects.current.state.history = history;
+              replaceHistory(this.ports.projects.current.state, history);
               this.ports.poller.invalidate(["history", "worktrees", "files"]);
             }
             if (state.status === "ready") this.ports.codebase.trackRepository(project);

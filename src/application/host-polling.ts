@@ -30,7 +30,7 @@ import type { HostChats } from "./host-chats.js";
 import type { HostMemoryExtraction } from "./host-memory-extraction.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostProviders } from "./host-providers.js";
-import { settleHistory } from "./host-runs.js";
+import { replaceHistory, settleHistory } from "./host-runs.js";
 import type { HostSearch } from "./host-search.js";
 import type { DesktopPreferences } from "./preferences.js";
 import type { ProjectDatabase } from "./projects.js";
@@ -178,7 +178,7 @@ export class HostPolling {
       const workspace = this.ports.requireWorkspace();
       const history = await listRuns(commandDeps(this.ports.deps, workspace));
       if (current() && this.ports.projects.current.state.workspace === workspace) {
-        this.ports.projects.current.state.history = history;
+        replaceHistory(this.ports.projects.current.state, history);
         settleHistory(this.ports.projects.current.state);
         this.ports.projects.current.state.conversations.releaseEnded();
       }
