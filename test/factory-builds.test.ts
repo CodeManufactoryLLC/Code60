@@ -77,7 +77,10 @@ async function setup(defaultProvider: string | null = "claude") {
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
-    fetchFactoryBase: vi.fn(async (_directory: string, _base: string) => "b".repeat(40)),
+    // As GitHub would answer: the tip of the base branch, which the fetch brings into the project.
+    fetchFactoryBase: vi.fn(async (_directory: string, base: string) =>
+      git("rev-parse", `refs/heads/${base}`),
+    ),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
     review: vi.fn(),
