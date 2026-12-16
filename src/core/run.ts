@@ -1364,7 +1364,7 @@ export class Run {
     this.withdrawPending();
     this.settleDispatch(false);
     await statusSaved;
-    this.emit({ type: "note", text: note, detail: text });
+    this.emit({ type: "note", text: note, detail: text, tone: "warning" });
     if (this.shutdownRequested)
       return this.end({ status: "cancelled", reason: "cancelled before dispatch" });
     if (this.session === undefined)
