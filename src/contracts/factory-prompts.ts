@@ -6,8 +6,12 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
-/** Characters of a diff one review reads. A longer diff is not reviewed at all (SEC-2.3.6). */
-export const FACTORY_REVIEW_DIFF_LIMIT = 150_000;
+/**
+ * Characters of a diff one review reads. A longer diff is not reviewed at all (SEC-2.3.6).
+ * At three characters a token, the diff, the prompt around it and the longest reply the reviewer
+ * may give still fit in a 128k-token context window, a common size for the models providers run.
+ */
+export const FACTORY_REVIEW_DIFF_LIMIT = 300_000;
 
 /** The Factory reviewer's one prompt (utility.factory-review). */
 export const FACTORY_REVIEW_TEMPLATE = [

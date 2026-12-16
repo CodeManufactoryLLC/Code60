@@ -152,6 +152,17 @@ describe("one review of a Factory change", () => {
     expect(long).toEqual(["Reading. "]);
   });
 
+  it("reads a diff as long as its limit, which leaves room in a 128k-token window", async () => {
+    const diff = "x".repeat(FACTORY_REVIEW_DIFF_LIMIT);
+    // The whole prompt and the longest reply (60,000 characters) at three characters a token.
+    const tokens = (renderFactoryReview({ ...input, diff }).length + 60_000) / 3;
+    expect(tokens).toBeLessThan(128_000);
+    const agents = answering(approve);
+    await expect(
+      reviewFactoryChange(agents, spec, { ...input, diff }, new AbortController().signal),
+    ).resolves.toMatchObject({ decision: "approve" });
+  });
+
   it("refuses a change it could not read whole, before any provider starts", async () => {
     const agents = new FakeAgents();
     await expect(
