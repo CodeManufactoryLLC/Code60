@@ -25,6 +25,7 @@ import {
 import {
   DEFAULT_PROMPT_TEMPLATES,
   isStagedWorkflow,
+  planExtension,
   renderGlobalRules,
   renderResumeNotice,
   renderWorkflowBarrierRepair,
@@ -1193,17 +1194,11 @@ export class WorkflowEngine {
     if (this.closing) throw new Error("Workflow engine is stopping.");
     if (r.status !== "completed" || this.settling.has(id))
       throw new Error("Only a completed workflow can be given more tasks.");
-    const last = Math.max(0, ...r.plan.tasks.map((task) => stageOf(task)));
-    const staged = isStagedWorkflow(r.plan.tasks);
-    const added = tasks.map((task, index) =>
-      taskSchema.parse(
-        { ...(task as object), ...(staged ? { stage: last + 1 + index } : {}) },
-        { jitless: true },
-      ),
+    // In a staged run every task works in a lane and is merged from it: an added task gets a
+    // stage after the last one, and an id and a lane unless the caller placed it already.
+    const added = planExtension(r.plan.tasks, tasks as readonly WorkflowTaskPlacement[]).map(
+      (task) => taskSchema.parse(task, { jitless: true }),
     );
-    // In a staged run every task works in a lane and is merged from it; an added task the caller
-    // did not place (the Factory's repair) gets an id and the lane of the run's last task.
-    if (staged) placeTasks(r.plan.tasks, added);
     if (added.length === 0 || r.plan.tasks.length + added.length > 100)
       throw new Error("A workflow holds at most 100 tasks.");
     this.apply(r, { type: "extended", tasks: added });

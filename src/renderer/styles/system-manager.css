@@ -3,9 +3,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  max-width: 1440px;
   width: 100%;
-  margin-inline: auto;
   padding: 0 var(--page-padding) 16px;
   overflow: auto;
   scrollbar-gutter: stable;

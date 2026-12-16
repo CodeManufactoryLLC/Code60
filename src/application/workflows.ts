@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   branchNameSchema,
+  completeStagedTasks,
   isStagedWorkflow,
   parseWorkflowRequest,
+  planExtension,
   type WorkflowActor,
   type WorkflowDraft,
   type WorkflowDraftDefinition,
@@ -72,15 +74,54 @@ const recordSchema = z.strictObject({
   updatedAt: z.string().max(100).optional(),
   state: z.enum(["preparing", "preparation_failed", "starting", "submitted", "uncertain"]),
 });
-const registrySchema = z.strictObject({
+/** The registry file around its records; each record is then checked on its own. */
+const registryEnvelopeSchema = z.strictObject({
   format: z.literal(2),
-  entries: z.array(recordSchema).max(WORKFLOW_HISTORY_LIMIT),
+  entries: z.array(z.unknown()).max(WORKFLOW_HISTORY_LIMIT),
 });
 const ended = (record: WorkflowRecord) =>
   record.state === "preparation_failed" ||
   (!record.stopPending &&
     record.snapshot &&
     ["completed", "failed", "cancelled"].includes(record.snapshot.status));
+
+/** A workflow record that failed its check on save, and the first reason why. */
+export interface WorkflowRecordProblem {
+  workflowId: string;
+  issue: string;
+}
+
+/** What the person reads on a workflow whose record could not be saved. */
+const workflowRecordProblemNote = (issue: string) =>
+  `This workflow's record could not be saved: ${issue}`;
+
+/** The issue reported for a saved record that still fails its check when the registry loads. */
+const unreadableRecordIssue = (issue: string) => `the saved record cannot be read (${issue})`;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A raw saved record with a missing id or lane filled in on its staged tasks, as older versions
+ * wrote a repair task with a stage only. Anything else comes back as it was.
+ */
+const completeSavedRecord = (raw: unknown): unknown => {
+  if (!isObject(raw) || !isObject(raw.definition)) return raw;
+  const tasks = raw.definition.tasks;
+  if (!Array.isArray(tasks) || !tasks.every(isObject)) return raw;
+  try {
+    return { ...raw, definition: { ...raw.definition, tasks: completeStagedTasks(tasks) } };
+  } catch {
+    return raw;
+  }
+};
+
+const firstIssue = (error: z.ZodError) => {
+  const issue = error.issues[0];
+  if (!issue) return "the record is not valid";
+  const path = issue.path.map(String).join(".");
+  return (path ? `${path}: ${issue.message}` : issue.message).slice(0, 240);
+};
 
 export interface WorkflowProviderPorts {
   list(): { providers: WorkflowProviderOption[]; defaultProvider: string | null };
@@ -203,6 +244,21 @@ export class DesktopWorkflows {
     { requestId: string; abort: AbortController; done: Promise<unknown> }
   >();
   private entries: WorkflowRecord[] = [];
+  /** The last written copy of each record, by workflow id. */
+  private saved = new Map<string, WorkflowRecord>();
+  /** Records that failed their check on save and are held at their saved copy. */
+  private problems = new Map<string, WorkflowRecordProblem>();
+  /**
+   * Saved records that failed their check on load. They are never run or changed, and each is
+   * written back as it was found, at the place it was found.
+   */
+  private unreadable: { id: string; index: number; raw: unknown; issue: string }[] = [];
+  /** How many save passes have started, and the pass in which each record last failed. */
+  private passes = 0;
+  private refused = new Map<string, { pass: number; issue: string }>();
+  private readonly problemObservers = new Set<
+    (workflowId: string, problem: WorkflowRecordProblem | null) => void
+  >();
   private previous: unknown;
   private loading: Promise<void> | undefined;
   private release: (() => Promise<void>) | undefined;
@@ -410,8 +466,41 @@ export class DesktopWorkflows {
     };
   }
 
+  /**
+   * Tells the listener once when a workflow's record cannot be saved, and once with `null`
+   * when that record next saves.
+   */
+  subscribeRecordProblems(
+    listener: (workflowId: string, problem: WorkflowRecordProblem | null) => void,
+  ): () => void {
+    this.problemObservers.add(listener);
+    return () => {
+      this.problemObservers.delete(listener);
+    };
+  }
+
+  /** The workflow records that could not be saved and are held at their last saved copy. */
+  recordProblems(): WorkflowRecordProblem[] {
+    return [...this.problems.values()].map((problem) => ({ ...problem }));
+  }
+
+  private notifyProblemObservers(workflowId: string, problem: WorkflowRecordProblem | null) {
+    for (const listener of this.problemObservers) {
+      try {
+        listener(workflowId, problem ? { ...problem } : null);
+      } catch {
+        /* Observer failures must not disrupt saving. */
+      }
+    }
+  }
+
   workflowName(recordId: string): string | undefined {
-    return this.entries.find((entry) => entry.id === recordId)?.name;
+    const record = this.entries.find((entry) => entry.id === recordId);
+    if (record) return record.name;
+    const raw = this.unreadable.find((entry) => entry.id === recordId)?.raw;
+    return isObject(raw) && typeof raw.name === "string" && raw.name
+      ? raw.name.slice(0, 160)
+      : undefined;
   }
 
   workflowIds(): string[] {
@@ -447,7 +536,7 @@ export class DesktopWorkflows {
       if (this.closed) throw new Error("Workflows is closing");
       await this.load();
       await this.syncActiveFromEngine();
-      if (this.entries.length >= WORKFLOW_HISTORY_LIMIT)
+      if (this.entries.length + this.unreadable.length >= WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       const path = await realpath(input.repository);
       const repo = await this.deps.git.repoInfo(path);
@@ -499,7 +588,7 @@ export class DesktopWorkflows {
         state: "preparing",
       };
       this.entries.push(record);
-      await this.save();
+      await this.save(record.id);
       try {
         await mkdir(dirname(record.worktree), { recursive: true });
         await this.deps.git.addWorktree(
@@ -513,10 +602,10 @@ export class DesktopWorkflows {
         );
         record.worktreeIdentity = await workflowDirectoryIdentity(record.worktree);
         record.state = "starting";
-        await this.save();
+        await this.save(record.id);
       } catch {
         record.state = "preparation_failed";
-        await this.save();
+        await this.save(record.id);
         throw new Error(
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
@@ -562,7 +651,7 @@ export class DesktopWorkflows {
           await this.target(record);
           const latest = (await this.loadedEngine()).status(record.snapshot.runId);
           this.snapshot(record, latest);
-          await this.save();
+          await this.save(record.id);
         } catch {
           /* Preserve last known persisted state when inspection cannot read live status. */
         }
@@ -581,13 +670,13 @@ export class DesktopWorkflows {
         return record ? structuredClone(record) : null;
       if (!record.stopPending) {
         record.stopPending = true;
-        await this.save();
+        await this.save(record.id);
       }
       const nextSnapshot = await (await this.loadedEngine()).cancel(record.snapshot.runId);
       this.snapshot(record, nextSnapshot);
       if (["cancelled", "completed", "failed"].includes(record.snapshot.status))
         delete record.stopPending;
-      await this.save();
+      await this.save(record.id);
       this.notifyWorkflowObservers(record.id, record.snapshot);
       return structuredClone(record);
     });
@@ -616,20 +705,35 @@ export class DesktopWorkflows {
       )
         throw new WorkflowCheckoutBusyError();
       await this.target(record);
-      const next = (await this.loadedEngine()).extend(record.snapshot.runId, tasks);
-      // The record lists the tasks as the run now holds them, each where the run placed it.
-      record.definition.tasks = [
-        ...record.definition.tasks,
-        ...tasks.map((task, index) => {
-          const placed = next.tasks.at(index - tasks.length);
-          return {
-            ...task,
-            ...(placed?.stage === undefined ? {} : { stage: placed.stage }),
-            ...(placed?.id === undefined ? {} : { id: placed.id }),
-            ...(placed?.lane === undefined ? {} : { lane: placed.lane }),
-          };
-        }),
-      ];
+      const runId = record.snapshot.runId;
+      const engine = await this.loadedEngine();
+      // Placed once, so the record and the run hold the same ids, stages and lanes.
+      const placed = planExtension(record.definition.tasks, tasks);
+      const previous = record.definition.tasks;
+      const extended = recordSchema.safeParse({
+        ...record,
+        definition: { ...record.definition, tasks: [...previous, ...placed] },
+      });
+      if (!extended.success) throw new Error(workflowRecordProblemNote(firstIssue(extended.error)));
+      // Saved before the run is given the tasks: a repair never runs without a record of it.
+      // Changed in place, because the engine listener holds this record.
+      record.definition.tasks = [...previous, ...placed];
+      try {
+        await this.save(record.id);
+      } catch (error) {
+        record.definition.tasks = previous;
+        throw error;
+      }
+      let next: WorkflowSnapshot;
+      try {
+        next = engine.extend(runId, placed);
+      } catch (error) {
+        // The run refused the tasks: no saved record may describe a repair that is not running.
+        // The run's own refusal is what the caller hears, also when this save fails too.
+        record.definition.tasks = previous;
+        await this.save(record.id).catch(() => {});
+        throw error;
+      }
       this.snapshot(record, next);
       await this.save();
       this.notifyWorkflowObservers(record.id, next);
@@ -862,10 +966,37 @@ export class DesktopWorkflows {
           },
         );
         if (raw !== undefined) {
-          this.entries = structuredClone(registrySchema.parse(raw).entries) as WorkflowRecord[];
-          if (new Set(this.entries.map((entry) => entry.id)).size !== this.entries.length)
+          const entries: WorkflowRecord[] = [];
+          const unreadable: typeof this.unreadable = [];
+          registryEnvelopeSchema.parse(raw).entries.forEach((saved, index) => {
+            // Older versions saved a repair task with a stage but no id or lane.
+            const parsed = recordSchema.safeParse(completeSavedRecord(saved));
+            if (parsed.success) {
+              entries.push(structuredClone(parsed.data) as WorkflowRecord);
+              return;
+            }
+            unreadable.push({ id: "", index, raw: saved, issue: firstIssue(parsed.error) });
+          });
+          const ids = new Set(entries.map((entry) => entry.id));
+          if (ids.size !== entries.length)
             throw new Error("Duplicate workflow registry identities");
+          for (const entry of unreadable) {
+            // Reported under its own id when it has one that no other record uses.
+            const own = isObject(entry.raw) ? z.uuid().safeParse(entry.raw.id) : undefined;
+            entry.id = own?.success && !ids.has(own.data) ? own.data : randomUUID();
+            ids.add(entry.id);
+          }
+          this.entries = entries;
+          this.unreadable = unreadable;
+          this.saved = new Map(entries.map((entry) => [entry.id, structuredClone(entry)]));
           this.previous = raw;
+          // One record that cannot be read is reported like one that cannot be saved; the
+          // others load and run as usual.
+          for (const { id, issue } of unreadable) {
+            const problem = { workflowId: id, issue: unreadableRecordIssue(issue) };
+            this.problems.set(id, problem);
+            this.notifyProblemObservers(id, problem);
+          }
         }
       } catch (error) {
         await this.release?.();
@@ -884,12 +1015,77 @@ export class DesktopWorkflows {
     }
   }
 
-  private async save() {
+  /**
+   * Writes the registry one record at a time. A record that fails its check is written as its
+   * last saved copy (or left out when it was never saved), is put back to that copy in memory,
+   * and is reported once; every other record is still saved. Throws only when `changed`, the
+   * record the caller just changed, is the one that failed, or when the write itself fails.
+   */
+  private async save(changed?: string) {
+    // A save queued earlier (the engine listener's) may meet the caller's change first and undo
+    // it; the caller is still told, so it never carries on with a change that was not kept.
+    const since = this.passes;
     const write = this.saveChain.then(async () => {
-      const parsed = registrySchema.parse({ format: 2 as const, entries: this.entries });
-      const normalized = JSON.parse(JSON.stringify(parsed)) as unknown;
+      const pass = ++this.passes;
+      const written: WorkflowRecord[] = [];
+      const valid = new Map<string, WorkflowRecord>();
+      const failed: { entry: WorkflowRecord; issue: string }[] = [];
+      for (const entry of this.entries) {
+        const parsed = recordSchema.safeParse(entry);
+        if (parsed.success) {
+          const copy = JSON.parse(JSON.stringify(parsed.data)) as WorkflowRecord;
+          valid.set(entry.id, copy);
+          written.push(copy);
+          continue;
+        }
+        failed.push({ entry, issue: firstIssue(parsed.error) });
+        const last = this.saved.get(entry.id);
+        if (last) written.push(last);
+      }
+      // The failed change does not stay in memory, whether or not the write below succeeds.
+      const raised: WorkflowRecordProblem[] = [];
+      for (const { entry, issue } of failed) {
+        this.refused.set(entry.id, { pass, issue });
+        const last = this.saved.get(entry.id);
+        if (!last) {
+          // Never saved: there is no copy to go back to and nothing on disk to link to.
+          this.entries = this.entries.filter((candidate) => candidate !== entry);
+          continue;
+        }
+        // In place: callers and the engine listener hold this object.
+        for (const key of Object.keys(entry))
+          delete (entry as unknown as Record<string, unknown>)[key];
+        Object.assign(entry, structuredClone(last));
+        const problem = { workflowId: entry.id, issue };
+        if (!this.problems.has(entry.id)) raised.push(problem);
+        this.problems.set(entry.id, problem);
+      }
+      for (const problem of raised) this.notifyProblemObservers(problem.workflowId, problem);
+      const mine = changed === undefined ? undefined : this.refused.get(changed);
+      const own = mine && mine.pass > since ? mine.issue : undefined;
+      // A record that could not be read on load goes back as it was found.
+      for (const { index, raw } of this.unreadable)
+        written.splice(Math.min(index, written.length), 0, raw as WorkflowRecord);
+      if (written.length > WORKFLOW_HISTORY_LIMIT)
+        throw new Error("Workflow history limit reached");
+      const normalized = { format: 2 as const, entries: written };
       await writePrivateJson(join(this.root, "registry.json"), normalized, this.previous, maximum);
       this.previous = normalized;
+      for (const [id, copy] of valid) {
+        // A record held at its saved copy has not saved again until a new version is written.
+        if (this.problems.has(id) && JSON.stringify(copy) !== JSON.stringify(this.saved.get(id))) {
+          this.problems.delete(id);
+          this.notifyProblemObservers(id, null);
+        }
+        this.saved.set(id, copy);
+      }
+      for (const id of [...this.saved.keys()]) {
+        if (valid.has(id) || failed.some(({ entry }) => entry.id === id)) continue;
+        this.saved.delete(id);
+        this.refused.delete(id);
+        if (this.problems.delete(id)) this.notifyProblemObservers(id, null);
+      }
+      if (own !== undefined) throw new Error(workflowRecordProblemNote(own));
     });
     this.saveChain = write.catch(() => {});
     await write;
@@ -991,7 +1187,11 @@ export class DesktopWorkflows {
 
   private record(id: string) {
     const record = this.entries.find((entry) => entry.id === id);
-    if (!record) throw new Error("Unknown workflow");
+    if (!record) {
+      const held = this.unreadable.find((entry) => entry.id === id);
+      if (held) throw new Error(`This workflow's record cannot be read: ${held.issue}`);
+      throw new Error("Unknown workflow");
+    }
     return record;
   }
 
@@ -1090,16 +1290,16 @@ export class DesktopWorkflows {
         },
       );
       this.snapshot(record, result);
-      await this.save();
+      await this.save(record.id);
       return structuredClone(record);
     } catch (error) {
       if (error instanceof WorkflowProviderError) {
         record.state = "uncertain";
-        await this.save();
+        await this.save(record.id);
         throw error;
       }
       record.state = "uncertain";
-      await this.save();
+      await this.save(record.id);
       throw new Error(
         "Workflow start is unconfirmed. Keep this worktree and recover the same request; do not create a duplicate.",
       );
@@ -1574,7 +1774,7 @@ export class DesktopWorkflows {
       if (approval.recordId) return structuredClone(this.record(approval.recordId));
       await this.syncActiveFromEngine();
       await this.identity(approval.choice);
-      if (this.entries.length >= WORKFLOW_HISTORY_LIMIT)
+      if (this.entries.length + this.unreadable.length >= WORKFLOW_HISTORY_LIMIT)
         throw new Error("Workflow history limit reached");
       if (
         this.entries.some(
@@ -1602,7 +1802,13 @@ export class DesktopWorkflows {
       };
       this.entries.push(record);
       approval.recordId = id;
-      await this.save();
+      try {
+        await this.save(record.id);
+      } catch (error) {
+        // A record that was refused is gone; the approval can be used again.
+        if (!this.entries.includes(record)) delete approval.recordId;
+        throw error;
+      }
       try {
         const tasks = this.deps.git.tasks;
         if (!tasks) throw new Error("Current-file snapshots are unavailable");
@@ -1620,10 +1826,10 @@ export class DesktopWorkflows {
         );
         record.worktreeIdentity = await workflowDirectoryIdentity(record.worktree);
         record.state = "starting";
-        await this.save();
+        await this.save(record.id);
       } catch {
         record.state = "preparation_failed";
-        await this.save();
+        await this.save(record.id);
         throw new Error(
           "Worktree preparation failed before workflow dispatch. Evidence and any partial worktree were retained.",
         );
@@ -1680,20 +1886,29 @@ export class DesktopWorkflows {
       return this.submit(record);
     }
     if (request.action === "read") {
+      // The note is on the workflow until its record next saves, and on the read that saves it,
+      // so a problem that clears at once is still shown there.
+      const held = () => {
+        const problem = this.problems.get(record.id);
+        return problem ? { note: workflowRecordProblemNote(problem.issue) } : {};
+      };
+      const before = held();
       if (!record.snapshot) {
-        const res: WorkflowRead = { record: structuredClone(record) };
+        const res: WorkflowRead = { record: structuredClone(record), ...before };
         return res;
       }
       try {
         await this.target(record);
         const latest = (await this.loadedEngine()).status(record.snapshot.runId);
         this.snapshot(record, latest);
-        await this.save();
-        const res: WorkflowRead = { record: structuredClone(record) };
+        await this.save(record.id);
+        const res: WorkflowRead = { record: structuredClone(record), ...before, ...held() };
         return res;
       } catch (error) {
         const res: WorkflowRead = {
           record: structuredClone(record),
+          ...before,
+          ...held(),
           error: error instanceof Error ? error.message : String(error),
         };
         return res;
@@ -1717,7 +1932,7 @@ export class DesktopWorkflows {
       throw new Error("Stop acknowledgement is pending");
     if (request.action === "cancel" && !record.stopPending) {
       record.stopPending = true;
-      await this.save();
+      await this.save(record.id);
     }
     let nextSnapshot: unknown;
     switch (request.action) {
@@ -1743,7 +1958,7 @@ export class DesktopWorkflows {
       ["cancelled", "completed", "failed"].includes(record.snapshot.status)
     )
       delete record.stopPending;
-    await this.save();
+    await this.save(record.id);
     if (record.snapshot) this.notifyWorkflowObservers(record.id, record.snapshot);
     return structuredClone(record);
   }
