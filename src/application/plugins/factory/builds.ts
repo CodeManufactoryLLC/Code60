@@ -69,6 +69,8 @@ export interface FactoryBuilds {
   base(repository: string, base: string): Promise<string>;
   /** Code60's providers, each marked ready once it is connected, to check one a build names. */
   providers(): readonly WorkflowProviderOption[];
+  /** Code60's default provider, which a build runs with when it names none; null for none. */
+  defaultProvider?(): string | null;
   /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;

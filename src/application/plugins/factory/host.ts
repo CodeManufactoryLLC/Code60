@@ -1487,9 +1487,12 @@ export class HostFactory {
       // Ready or a stop would otherwise meet its earlier build's branch: Git will not make a
       // worktree for a branch that is already there, and a push never replaces one.
       const branch = `${FACTORY_BRANCH_PREFIX}${workflowId}`;
+      // The provider this build runs with, saved so the page can say which one it is.
+      const runWith = provider ?? builds.defaultProvider?.() ?? undefined;
       // Saved before the workflow starts, so a restart in between finds the claim.
       await this.change(project, task.id, "factory-building", {
         workflowId,
+        builtWith: runWith,
         builtRevision: spec.revision,
         attempts: attempts + 1,
         startedAt: now,
@@ -1530,7 +1533,7 @@ export class HostFactory {
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
           ...(settings.checkCommand ? { checkCommand: settings.checkCommand } : {}),
-          ...(provider ? { provider } : {}),
+          ...(runWith ? { provider: runWith } : {}),
         });
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
@@ -1949,7 +1952,9 @@ export class HostFactory {
 
   private read(project: string): Factory {
     const factory = this.factory();
-    const providers = this.builds()?.providers();
+    const builds = this.builds();
+    const providers = builds?.providers();
+    const defaultProvider = builds?.defaultProvider?.();
     const names = new Map(
       this.tasks()
         .projectTasks(project)
@@ -1966,6 +1971,7 @@ export class HostFactory {
       ...(providers
         ? { providers: providers.map(({ id, name, ready }) => ({ id, name, ready })) }
         : {}),
+      ...(defaultProvider ? { defaultProvider } : {}),
     };
   }
 

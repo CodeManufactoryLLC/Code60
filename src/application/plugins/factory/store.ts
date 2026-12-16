@@ -66,6 +66,7 @@ const itemColumns =
 type Build = Pick<
   FactoryItem,
   | "provider"
+  | "builtWith"
   | "workflowId"
   | "builtRevision"
   | "attempts"
@@ -120,6 +121,7 @@ const readItem = (row: Record<string, unknown>): FactoryItem => ({
 
 const buildOf = ({
   provider,
+  builtWith,
   workflowId,
   builtRevision,
   attempts,
@@ -153,6 +155,7 @@ const buildOf = ({
   extraReviews,
 }: FactoryItem): Build => ({
   ...(provider ? { provider } : {}),
+  ...(builtWith ? { builtWith } : {}),
   ...(asked ? { asked } : {}),
   ...(labels ? { labels } : {}),
   ...(stoppedAt ? { stoppedAt } : {}),

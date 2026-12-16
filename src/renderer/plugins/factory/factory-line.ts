@@ -1,11 +1,13 @@
 import {
   type AllProjectTasks,
+  type Factory,
   PROJECT_TASK_STATUS_LIST,
   type ProjectTask,
   type ProjectTaskStatus,
   type WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
+import { type SpecProvider, specProvider } from "./factory-model.js";
 
 /** One spec on the line: its title, its project and when it last changed. */
 export interface LineRow {
@@ -18,6 +20,8 @@ export interface LineRow {
   task: ProjectTask;
   /** The workflow building or running the spec, once read; its progress shows on the card. */
   run?: WorkflowRecord | undefined;
+  /** The provider that builds the spec, once its project's Factory is read. */
+  provider?: SpecProvider | undefined;
 }
 
 /** The most characters of a spec's title a card of the line shows before its ellipsis. */
@@ -72,4 +76,37 @@ export function factoryLine(all: AllProjectTasks, projects: readonly PluginProje
     rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title));
     return { stage: id, name, rows };
   });
+}
+
+/** The stages whose specs the Factory builds, so each names the provider that builds it. */
+export const PROVIDER_STAGES: ReadonlySet<ProjectTaskStatus> = new Set<ProjectTaskStatus>([
+  "factory-queued",
+  "factory-building",
+  "factory-review",
+  "factory-deploying",
+  "factory-attention",
+]);
+
+/**
+ * The line's groups with each spec the Factory builds naming its provider, from its project's
+ * Factory in `factories`; a spec whose Factory is not read yet names none.
+ */
+export function withProviders(
+  groups: readonly LineGroup[],
+  factories: ReadonlyMap<string, Factory>,
+): LineGroup[] {
+  return groups.map((group) =>
+    PROVIDER_STAGES.has(group.stage)
+      ? {
+          ...group,
+          rows: group.rows.map((row) => {
+            const factory = factories.get(row.projectId);
+            const item = factory?.items.find((entry) => entry.taskId === row.task.id);
+            const provider =
+              factory && specProvider(factory, item, group.stage === "factory-queued");
+            return provider ? { ...row, provider } : row;
+          }),
+        }
+      : group,
+  );
 }

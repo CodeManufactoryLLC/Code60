@@ -69,6 +69,7 @@ export function factoryBuilds(
 ): FactoryBuilds {
   return {
     providers,
+    defaultProvider,
     push: async ({ repository, workflowId, branch, target, message }) => {
       await workflows.commitScheduled(workflowId, message);
       return delivery.pushFactoryBranch(repository, branch, target);

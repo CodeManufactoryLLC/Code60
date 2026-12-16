@@ -677,6 +677,12 @@ describe("Factory builds as workflows", () => {
     expect(factoryBuilds(workflows, () => "claude", delivery).providers()).toEqual([]);
   });
 
+  it("names Code60's default provider, so the Factory can say which one a build runs with", async () => {
+    const { workflows, delivery } = await setup();
+    expect(factoryBuilds(workflows, () => "claude", delivery).defaultProvider?.()).toBe("claude");
+    expect(factoryBuilds(workflows, () => null, delivery).defaultProvider?.()).toBeNull();
+  });
+
   it("refuses to start without a verified provider", async () => {
     const none = await setup(null);
     await expect(none.builds.start(none.input())).rejects.toThrow(

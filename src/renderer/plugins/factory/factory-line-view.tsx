@@ -22,6 +22,7 @@ import {
 } from "../../kit.js";
 import { LINE_STACK_AFTER, type LineGroup, type LineRow, lineTitle } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { buildsWith } from "./factory-model.js";
 import { hasStream } from "./factory-stream.js";
 
 /** Opens a spec's stream in a dialog. */
@@ -130,6 +131,12 @@ export function FactoryLineStage({
                       </AppButton>
                     )}
                   </div>
+                  {row.provider && (
+                    <p className="factory-line-provider" title={buildsWith(row.provider)}>
+                      <span className="sr-only">Builds with </span>
+                      {row.provider.name}
+                    </p>
+                  )}
                   {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                   {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
                 </li>

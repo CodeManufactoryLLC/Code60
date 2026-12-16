@@ -459,6 +459,8 @@ async function building(saved?: Partial<FactorySettings>) {
   ];
   const builds = {
     providers: vi.fn(() => providers),
+    /** None unless a test names one. */
+    defaultProvider: vi.fn((): string | null => null),
     base: vi.fn(async (_repository: string, _base: string) => FETCHED),
     start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy"> => {
       started.push(input);
@@ -3262,5 +3264,45 @@ describe("Factory provider", () => {
     await context.tick();
     expect(context.builds.base).not.toHaveBeenCalled();
     expect((await context.item(task.id))?.note).toContain("Code60 has no provider named codex.");
+  });
+
+  it("saves the provider each build started with, whichever one chose it", async () => {
+    const context = await building({ provider: "codex" });
+    context.builds.defaultProvider.mockReturnValue("claude");
+    // The spec's own, over the Factory's Build with and Code60's default.
+    const task = await readyTask(context, "Inbox alerts");
+    await context.enqueue(task.id, "claude");
+    await context.tick();
+    expect(context.started[0]).toMatchObject({ taskId: task.id, provider: "claude" });
+    expect(await context.item(task.id)).toMatchObject({ provider: "claude", builtWith: "claude" });
+  });
+
+  it("starts with Code60's default when neither the spec nor the Factory names one, and says so", async () => {
+    const context = await building();
+    context.builds.defaultProvider.mockReturnValue("claude");
+    const task = await context.queue("Inbox alerts");
+    expect((await context.factory()).defaultProvider).toBe("claude");
+    await context.tick();
+    // The default is passed on, so the build runs with the provider it saved.
+    expect(context.started[0]).toMatchObject({ taskId: task.id, provider: "claude" });
+    expect(await context.item(task.id)).toMatchObject({ builtWith: "claude" });
+    expect((await context.factory()).items[0]).toMatchObject({ builtWith: "claude" });
+  });
+
+  it("saves the Factory's Build with as the provider a build started with", async () => {
+    const context = await building({ provider: "codex" });
+    context.builds.defaultProvider.mockReturnValue("claude");
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    expect(await context.item(task.id)).toMatchObject({ builtWith: "codex" });
+  });
+
+  it("names no default provider while Code60 has none", async () => {
+    const context = await building();
+    const task = await context.queue("Inbox alerts");
+    expect(await context.factory()).not.toHaveProperty("defaultProvider");
+    await context.tick();
+    expect(context.started[0]).not.toHaveProperty("provider");
+    expect(await context.item(task.id)).not.toHaveProperty("builtWith");
   });
 });

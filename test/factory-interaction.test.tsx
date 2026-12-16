@@ -648,6 +648,59 @@ describe("Factory line", () => {
     expect(page.api.pullNow).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
   });
 
+  it("names the provider of each spec the Factory builds, reading the Factories of their projects", async () => {
+    const line: AllProjectTasks = {
+      boards: [
+        {
+          projectId,
+          tasks: [
+            spec("Login", "factory-building", "2026-12-02T00:00:00.000Z"),
+            spec("Inbox", "factory-queued", "2026-12-01T00:00:00.000Z"),
+            spec("Draft", "ready", "2026-12-01T00:00:00.000Z"),
+          ],
+        },
+      ],
+      omitted: 0,
+    };
+    const factory: Factory = {
+      ...on,
+      defaultProvider: "claude",
+      providers: [
+        { id: "claude", name: "Claude Code", ready: true },
+        { id: "codex", name: "Codex", ready: true },
+      ],
+      items: [
+        // Started with Codex; queued with Codex for its next build.
+        { taskId: "Login-task", specId: "Login-spec", builtWith: "codex" },
+        { taskId: "Inbox-task", specId: "Inbox-spec" },
+      ],
+    };
+    const page = setup({ allTasks: vi.fn(async () => line), get: vi.fn(async () => factory) });
+    await page.load();
+    await settle();
+    expect(page.api.get).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
+    const read = page.render().find((node) => node.type === FactoryLineWork)?.props.read as {
+      groups: LineGroup[];
+    };
+    const providerOf = (stage: string) =>
+      read.groups.find((group) => group.stage === stage)?.rows[0]?.provider;
+    expect(providerOf("factory-building")).toEqual({ name: "Codex", from: "build" });
+    expect(providerOf("factory-queued")).toEqual({ name: "Claude Code", from: "default" });
+    // Draft and Ready name none: the provider is chosen when a spec is queued.
+    expect(providerOf("ready")).toBeUndefined();
+  });
+
+  it("reads no Factory while no spec is queued or in the Factory's hands", async () => {
+    const line: AllProjectTasks = {
+      boards: [{ projectId, tasks: [spec("Draft", "ready", "2026-12-01T00:00:00.000Z")] }],
+      omitted: 0,
+    };
+    const page = setup({ allTasks: vi.fn(async () => line) });
+    await page.load();
+    await settle();
+    expect(page.api.get).not.toHaveBeenCalled();
+  });
+
   it("says why the line could not be read", async () => {
     const page = setup({ allTasks: vi.fn(async () => Promise.reject(new Error("No database."))) });
     await page.load();
@@ -749,6 +802,23 @@ describe("Factory line", () => {
     // A building spec whose workflow was read shows its progress, as Mission Control does.
     const building0 = building.rows[0];
     if (!building0) throw new Error("Building has a spec.");
+    // A spec whose provider is known names it under its title; hover and screen readers say why.
+    const named = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: {
+            ...building,
+            rows: [{ ...building0, provider: { name: "Codex", from: "spec" } }],
+          },
+          onOpenSpec,
+        }),
+      ),
+    );
+    const label = named.find((node) => node.props.className === "factory-line-provider");
+    expect(label?.props.title).toBe("Builds with Codex (chosen when queued)");
+    expect(text(label as (typeof named)[number])).toBe("Builds with Codex");
+    expect(plainStage.some((node) => node.props.className === "factory-line-provider")).toBe(false);
+    harness().unmount();
     const run = { id: "wf", name: "Login" } as unknown as NonNullable<LineRow["run"]>;
     const progress = elements(
       harness().render(() =>
@@ -1145,25 +1215,70 @@ describe("Open Workflow on a project's Factory", () => {
       expect(api[name], name).not.toHaveBeenCalled();
   };
 
-  it("says which provider a spec builds with, by name", () => {
+  it("says which provider builds a spec, by name, and where that choice comes from", () => {
+    const providers = [
+      { id: "claude", name: "Claude Code", ready: true },
+      { id: "codex", name: "Codex", ready: true },
+    ];
+    const shown = (
+      status: ProjectTask["status"],
+      item: Factory["items"][number],
+      factory: Partial<Factory> = {},
+    ) =>
+      factoryStages([task(status)], { ...building, providers, ...factory, items: [item] }).find(
+        (stage) => stage.specs.length > 0,
+      )?.specs[0]?.buildsWith;
+    // Queued: the provider it would start with now, and why.
+    expect(shown("factory-queued", { taskId, specId, provider: "codex" })).toBe(
+      "Builds with Codex (chosen when queued)",
+    );
+    const setting = { settings: { ...building.settings, provider: "codex" } };
+    expect(shown("factory-queued", { taskId, specId }, setting)).toBe(
+      "Builds with Codex (the Factory's Build with)",
+    );
+    expect(shown("factory-queued", { taskId, specId }, { defaultProvider: "claude" })).toBe(
+      "Builds with Claude Code (Code60's default)",
+    );
+    // A queued spec says what it would start with now, not what its last build started with.
+    expect(
+      shown(
+        "factory-queued",
+        { taskId, specId, builtWith: "claude" },
+        { defaultProvider: "claude", ...setting },
+      ),
+    ).toBe("Builds with Codex (the Factory's Build with)");
+    // Once started: the provider the build started with, whatever the settings say since.
+    expect(
+      shown(
+        "factory-building",
+        { taskId, specId, workflowId: "workflow-1", builtWith: "codex" },
+        {
+          defaultProvider: "claude",
+        },
+      ),
+    ).toBe("Builds with Codex");
+    // A build an older release started saved none: the same order as Queued stands in.
+    expect(
+      shown(
+        "factory-review",
+        { taskId, specId, workflowId: "workflow-1" },
+        { defaultProvider: "claude" },
+      ),
+    ).toBe("Builds with Claude Code (Code60's default)");
+    // Without Code60's list the id stands in for the name; with nothing to name, nothing shows.
+    expect(
+      shown("factory-building", { taskId, specId, builtWith: "codex" }, { providers: undefined }),
+    ).toBe("Builds with codex");
+    expect(shown("factory-building", { taskId, specId })).toBeUndefined();
     const stages = factoryStages([task("factory-building")], {
       ...building,
-      items: [{ taskId, specId, workflowId: "workflow-1", provider: "codex" }],
-      providers: [{ id: "codex", name: "Codex", ready: true }],
+      providers,
+      items: [{ taskId, specId, workflowId: "workflow-1", builtWith: "codex" }],
     });
     const card = stages.find((stage) => stage.id === "factory-building");
     if (!card) throw new Error("No Building stage");
-    expect(card.specs[0]?.provider).toBe("Codex");
-    const shown = elements(FactoryStageCard({ stage: card, onOpenSpec: undefined }));
-    expect(shown.some((node) => text(node) === "Builds with Codex")).toBe(true);
-    // Without Code60's list the id stands in for the name.
-    const unnamed = factoryStages([task("factory-building")], {
-      ...building,
-      items: [{ taskId, specId, provider: "codex" }],
-    });
-    expect(unnamed.find((stage) => stage.id === "factory-building")?.specs[0]?.provider).toBe(
-      "codex",
-    );
+    const nodes = elements(FactoryStageCard({ stage: card, onOpenSpec: undefined }));
+    expect(nodes.some((node) => text(node) === "Builds with Codex")).toBe(true);
   });
 
   it("opens a found workflow once, and writes nothing", async () => {
