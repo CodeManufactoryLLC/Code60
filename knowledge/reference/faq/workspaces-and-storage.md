@@ -63,7 +63,7 @@ Each task belongs to one project folder. Code60 saves tasks in the connected dat
 Each build fetches the tip of the project's base branch from GitHub and starts from that commit. It works on its own `code60/factory-<workflow id>` branch, so a spec can build again.
 
 - **GitHub out of reach:** The spec waits in Queued with a note, and Code60 tries again every 30 seconds. The wait uses none of the spec's builds.
-- **A pull request that conflicts:** The Factory merges the base branch into the build's branch, a repair task resolves the conflicts, and the reviewer reads the result. This happens at most three times for each build.
+- **A pull request that conflicts:** The Factory merges the base branch into the build's branch, and a repair task resolves the conflicts. The reviewer then reads the result, at most three times for each build.
 - **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
 
 ## Data and Storage

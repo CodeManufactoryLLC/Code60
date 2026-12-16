@@ -76,7 +76,7 @@ Code60 runs only the check command in a Factory's settings. It never runs a chec
 
 Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
 
-- **Relay's actions:** It reads a project's Factory line, approves a spec when all of its steps have text, and uses **Queue**, **Continue**, **Back to Ready** and **Pull now** as the page does.
+- **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**.
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
 

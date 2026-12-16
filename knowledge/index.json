@@ -1324,7 +1324,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/workspaces-and-storage.md",
       "lines": 103,
-      "bytes": 8893,
+      "bytes": 8885,
       "code_refs": [
         "src/git/tasks.ts",
         "src/application/health-check.ts",
@@ -1492,7 +1492,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/plans-workflows-and-schedules.md",
       "lines": 124,
-      "bytes": 9560,
+      "bytes": 9550,
       "code_refs": [
         "src/core/workflow-engine.ts",
         "src/core/workflow-machine.ts",
