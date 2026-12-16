@@ -200,6 +200,103 @@
     }
   }
 
+  // More than three specs sit as a stack: the most recent on top, the next two peeking out below
+  // it as narrower slivers, the rest tucked away. The stack opens in place while the pointer is
+  // over it or focus is inside it, so Tab walks every spec. Hidden cards stay readable to screen
+  // readers: only their content's opacity changes, never their visibility.
+  .factory-line-stacked {
+    gap: 0;
+
+    > .factory-line-spec {
+      position: relative;
+      overflow: hidden;
+      max-block-size: 20rem;
+      transition:
+        max-block-size 175ms ease,
+        margin 175ms ease,
+        padding 175ms ease,
+        border-width 175ms ease,
+        border-color 175ms ease;
+
+      > * {
+        transition: opacity 175ms ease;
+      }
+    }
+
+    > .factory-line-spec:first-child {
+      z-index: 3;
+    }
+
+    > .factory-line-spec:not(:first-child) {
+      // Tucked under the card above it, showing only its lower edge.
+      margin-block-start: -1px;
+      max-block-size: 0.5rem;
+      padding-block: 0;
+      // A stronger edge than an open card's, so the slivers read as cards beneath.
+      border-color: var(--cds-border-strong-01);
+      border-start-start-radius: 0;
+      border-start-end-radius: 0;
+
+      > * {
+        opacity: 0;
+      }
+    }
+
+    > .factory-line-spec:nth-child(2) {
+      z-index: 2;
+      margin-inline: space.$spacing-03;
+    }
+
+    > .factory-line-spec:nth-child(3) {
+      z-index: 1;
+      margin-inline: space.$spacing-05;
+    }
+
+    > .factory-line-spec:nth-child(n + 4) {
+      max-block-size: 0;
+      border-block-width: 0;
+    }
+
+    &:hover,
+    &:focus-within {
+      > .factory-line-spec:not(:first-child) {
+        margin: space.$spacing-03 0 0;
+        max-block-size: 20rem;
+        padding-block: space.$spacing-03;
+        border-block-width: 1px;
+        border-color: var(--cds-border-subtle-02);
+        border-radius: 0.5rem;
+
+        > * {
+          opacity: 1;
+        }
+      }
+    }
+
+    // Without a pointer that hovers, the stack stays open.
+    @media (hover: none) {
+      > .factory-line-spec:not(:first-child) {
+        margin: space.$spacing-03 0 0;
+        max-block-size: none;
+        padding-block: space.$spacing-03;
+        border-block-width: 1px;
+        border-color: var(--cds-border-subtle-02);
+        border-radius: 0.5rem;
+
+        > * {
+          opacity: 1;
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      > .factory-line-spec,
+      > .factory-line-spec > * {
+        transition: none;
+      }
+    }
+  }
+
   .factory-line-spec-head {
     display: flex;
     align-items: center;
