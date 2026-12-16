@@ -43,6 +43,8 @@ export const FACTORY_LIMITS = {
   branch: 200,
   check: 2_000,
   note: 500,
+  /** Git's or GitHub's own words behind a note: the bound of the backend's user error text. */
+  detail: 2_048,
   everyMinutes: 1_440,
   maxMinutes: 10_080,
   maxAttempts: 10,
@@ -320,6 +322,12 @@ export const factoryItemSchema = z.strictObject({
   sent: z.array(factorySentSchema).max(FACTORY_LIMITS.sent).optional(),
   /** Why the task is where it is, in words for the person. */
   note: z.string().max(FACTORY_LIMITS.note).optional(),
+  /**
+   * The words of the failure behind `note`, such as Git's output for a failed push (SEC-4.5.11),
+   * redacted and bounded by the backend. For the person only: never sent to an agent, a workflow's
+   * coordinator, or a log. Cleared whenever the note changes.
+   */
+  detail: z.string().max(FACTORY_LIMITS.detail).optional(),
   /** The task's name when the Factory was read; not saved with the item. */
   taskName: z.string().max(500).optional(),
 });

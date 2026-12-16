@@ -5,6 +5,7 @@ import {
   githubWriteTitle,
 } from "../src/application/github.js";
 import { GITHUB_LIMITS } from "../src/bridge/index.js";
+import { publicErrorMessage } from "../src/gateway/public-error.js";
 import { credentialRequestSchema } from "../src/platform/credential-protocol.js";
 import {
   fakeGithub,
@@ -554,9 +555,12 @@ describe("GithubService reads across projects (SEC-4.5.15)", () => {
       pullRequests: [],
       mergedPullRequests: [],
     });
-    const text = JSON.stringify(projects);
+    // GitHub's own words reach the page only as the failed project's detail (SEC-4.5.8).
+    expect(projects[2]?.detail).toBe("Resource not accessible SECRET-TEXT");
+    const text = JSON.stringify(projects.map(({ detail: _detail, ...project }) => project));
     for (const hidden of [TOKEN, "SECRET-TEXT", "evil.example", "/widgets", "ENOENT"])
       expect(text).not.toContain(hidden);
+    expect(JSON.stringify(projects)).not.toContain(TOKEN);
     // Read only (SEC-4.5.4); the two projects of acme/widgets share one read of each kind.
     expect(github.requests.every(readOnlyRequest)).toBe(true);
     const widgets = github.requests.filter(({ url, body }) =>
@@ -644,9 +648,12 @@ describe("GithubService agent tools", () => {
       [1, "sha1"],
       [2, "sha2"],
     ]);
-    await expect(
-      service.tool("code60_github_pull_requests", { number: 2 }, "/repo"),
-    ).rejects.toThrow("does not have permission");
+    const refused = await service
+      .tool("code60_github_pull_requests", { number: 2 }, "/repo")
+      .catch((error: unknown) => error);
+    expect((refused as Error).message).toContain("does not have permission");
+    // What the agent's tool call gets back is the fixed message, never GitHub's words (SEC-4.5.7).
+    expect(publicErrorMessage(refused)).not.toContain("Resource not accessible");
     expect(await service.tool("code60_github_issues", undefined, "/repo")).toMatchObject({
       issues: [{ number: 5 }],
     });
@@ -858,6 +865,8 @@ describe("GithubService writes", () => {
       done: false,
       problem: "conflict",
       uncertain: false,
+      // GitHub's own words, for the page only (SEC-4.5.8).
+      detail: "Pull Request is not mergeable",
     });
     await service.overview("/repo");
     github.state.offline = true;
@@ -1078,8 +1087,14 @@ describe("GithubService agent writes", () => {
     origin.url = "https://github.com/acme/widgets";
     github.state.routes["/repos/acme/widgets/pulls/1/merge"] = () =>
       json({ message: "Head branch was modified" }, 409);
-    await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
+    const refusal = await service.agentWrite("/repo", merge, approve).catch((error) => error);
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).message).toBe(
       "GitHub refused this change in the item's current state.",
+    );
+    // An agent's tool never gets GitHub's own words (SEC-4.5.7), not even beside the message.
+    expect(JSON.stringify({ ...refusal, message: (refusal as Error).message })).not.toContain(
+      "Head branch was modified",
     );
     github.state.offline = true;
     await expect(service.agentWrite("/repo", merge, approve)).rejects.toThrow(
@@ -1157,6 +1172,7 @@ describe("GithubService changes through the Code60 GitHub App", () => {
       done: false,
       problem: "app-not-installed",
       uncertain: false,
+      detail: "Resource not accessible by integration",
     });
     expect(changes()).toHaveLength(2);
   });

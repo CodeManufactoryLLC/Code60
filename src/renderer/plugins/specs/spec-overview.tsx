@@ -121,6 +121,9 @@ export function SpecActivity({
         </dl>
       )}
       {!answers && item?.note && <p>{item.note}</p>}
+      {!answers && item?.note && item.detail && (
+        <pre className="spec-note-detail">{item.detail}</pre>
+      )}
       {entries.length > 0 && (
         <ol className="spec-timeline">
           {entries.map((entry, index) => (

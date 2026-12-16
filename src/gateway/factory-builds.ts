@@ -13,6 +13,7 @@ import {
   type GithubFactoryPullState,
 } from "../contracts/index.js";
 import { reviewFactoryChange } from "../core/index.js";
+import { userErrorMessage } from "../platform/index.js";
 
 /** How a finished build leaves Code60: the application's push and its one pull request call. */
 export interface FactoryDelivery {
@@ -82,9 +83,14 @@ export function factoryBuilds(
       let merged: Awaited<ReturnType<typeof workflows.mergeScheduledBase>>;
       try {
         merged = await workflows.mergeScheduledBase(workflowId, commit);
-      } catch {
-        // Git's own words help nobody; the branch is as it was.
-        throw new Error(`Git could not merge the branch ${base.slice(0, 100)} into the build.`);
+      } catch (error) {
+        // The branch is as it was. The message stays fixed for the workflow; Git's own words,
+        // redacted and bounded, go beside it to the person only (SEC-4.5.17).
+        const detail = userErrorMessage(error);
+        throw Object.assign(
+          new Error(`Git could not merge the branch ${base.slice(0, 100)} into the build.`),
+          detail === undefined ? {} : { detail },
+        );
       }
       return { base: commit, conflicts: merged.conflicts };
     },

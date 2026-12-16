@@ -53,6 +53,17 @@ const plural = (count: number, word: string) => (count === 1 ? `1 ${word}` : `${
 
 const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
+/**
+ * The failure's own words that a step's error carries beside its fixed message, such as Git's
+ * output for a failed push, already redacted and bounded (SEC-4.5.11, SEC-4.5.17). Saved for the
+ * person on the task only; the note, which a workflow's coordinator reads, stays fixed.
+ */
+const detailOf = (error: unknown): { detail?: string } => {
+  const detail = (error as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" && detail !== ""
+    ? { detail: detail.slice(0, FACTORY_LIMITS.detail) }
+    : {};
+};
 
 /** GitHub's own limit for a pull request body is 65536 characters. */
 const PULL_BODY = 60_000;
@@ -215,6 +226,7 @@ export class HostFactory {
             updating: _updating,
             commenting: _commenting,
             merging: _merging,
+            detail: _detail,
             ...rest
           } = item;
           factory.saveItem(
@@ -453,7 +465,7 @@ export class HostFactory {
           project,
           item.taskId,
           `Built on ${branch}, but not pushed. ${message(error)}`,
-          { sent: sent({ kind: "push", outcome: "failed" }) },
+          { sent: sent({ kind: "push", outcome: "failed" }), ...detailOf(error) },
         );
         return;
       }
@@ -826,7 +838,7 @@ export class HostFactory {
         project,
         taskId,
         `${item.updating ? "The merge with the base branch" : "The repair"} was not pushed. ${message(error)}`,
-        { sent: sent({ kind: "push", outcome: "failed" }) },
+        { sent: sent({ kind: "push", outcome: "failed" }), ...detailOf(error) },
       );
       return;
     }
@@ -903,7 +915,7 @@ export class HostFactory {
         project,
         taskId,
         `The branch of pull request ${pull} was not brought up to ${name}. ${message(error)}`,
-        { updating: false },
+        { updating: false, ...detailOf(error) },
       );
       return;
     }
@@ -1314,6 +1326,8 @@ export class HostFactory {
             ? { stoppedAt: undefined }
             : {};
       const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
+      // The words behind a note belong to that note alone.
+      if ("note" in patch && !("detail" in patch)) delete saved.detail;
       factory.saveItem(project, saved, at);
       // What is done with a finished build is recorded on its workflow, which is its one record.
       const delivering = saved.commit !== undefined || saved.stage !== undefined;
@@ -1499,6 +1513,7 @@ export class HostFactory {
           building: next.status === "factory-building",
           stoppedAt: undefined,
           note: next.note,
+          detail: undefined,
         },
         at,
       );
@@ -1616,6 +1631,7 @@ export class HostFactory {
       merging: _merging,
       approvedRevision: _approved,
       stoppedAt: _stopped,
+      detail: _detail,
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());

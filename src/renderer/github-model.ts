@@ -40,6 +40,8 @@ export interface GithubWriteNotice {
   text: string;
   /** GitHub refused because the Code60 GitHub App is not installed: the page links to install it. */
   install?: true;
+  /** GitHub's own words for a refused change, redacted by the backend. */
+  detail?: string;
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
@@ -142,7 +144,7 @@ const verb: Record<GithubWrite["action"], string> = {
   "rerun-failed": "rerun the failed checks of",
 };
 
-/** What the page says after a change on GitHub, from the backend's fixed result. */
+/** What the page says after a change on GitHub, from the backend's result. */
 export function githubWriteNotice(
   write: GithubWrite,
   result: GithubWriteResult,
@@ -171,6 +173,7 @@ export function githubWriteNotice(
     kind: "error",
     text: `Could not ${verb[write.action]} ${name}: ${reason}`,
     ...(result.problem === "app-not-installed" ? { install: true as const } : {}),
+    ...(result.detail ? { detail: `GitHub said: ${result.detail}` } : {}),
   };
 }
 

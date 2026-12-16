@@ -133,6 +133,8 @@ export function attentionAnswers(
   ].filter(Boolean);
   return [
     { label: "Detected", value: item?.note ?? "The Factory stopped work on this spec." },
+    // Git's or GitHub's own words behind the note, redacted by the backend.
+    ...(item?.detail ? [{ label: "Error", value: item.detail }] : []),
     { label: "Escalated to", value: "You" },
     { label: "Handled", value: "Not yet" },
     { label: "Next", value: "Back to Ready, then Add to Factory queue" },

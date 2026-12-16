@@ -8,6 +8,7 @@ import {
   type ConfirmationId,
 } from "../bridge/index.js";
 import { type CloneRepositoryOps, cloneRepository } from "../core/index.js";
+import { userErrorMessage } from "../platform/index.js";
 
 export interface CloneCode60Options {
   /** True only for the Code60 container runtimes; elsewhere the tool reports unavailable. */
@@ -39,6 +40,8 @@ export class CloneCode60Service {
   private active: { abort: AbortController; done: Promise<void> } | undefined;
   private working = false;
   private failure: string | null = null;
+  /** Git's words for the last failure, redacted and bounded, for the page only (SEC-1.2.11). */
+  private failureDetail: string | null = null;
 
   constructor(private readonly options: CloneCode60Options) {
     this.url = options.url ?? CODE60_REPOSITORY_URL;
@@ -50,8 +53,9 @@ export class CloneCode60Service {
     state: CloneCode60Status["state"],
     destination: string | null,
     message: string | null,
+    detail: string | null = null,
   ): CloneCode60Status {
-    return { state, repositoryUrl: this.url, destination, message };
+    return { state, repositoryUrl: this.url, destination, message, detail };
   }
 
   private async root(): Promise<string | undefined> {
@@ -79,12 +83,13 @@ export class CloneCode60Service {
       const checkout = await lstat(join(destination, ".git")).catch(() => undefined);
       if (entry.isDirectory() && checkout) {
         this.failure = null;
+        this.failureDetail = null;
         return this.status("cloned", destination, null);
       }
       return this.status("blocked", destination, BLOCKED);
     }
     return this.failure
-      ? this.status("failed", destination, this.failure)
+      ? this.status("failed", destination, this.failure, this.failureDetail)
       : this.status("ready", destination, null);
   }
 
@@ -104,6 +109,7 @@ export class CloneCode60Service {
         );
         if (!confirmed) return;
         this.failure = null;
+        this.failureDetail = null;
         abort.signal.throwIfAborted();
         const root = await this.root();
         if (!root) throw new Error("Workspace root is unavailable.");
@@ -122,6 +128,9 @@ export class CloneCode60Service {
             : /already exists/i.test(text)
               ? null
               : "Clone failed. Check network access to GitHub and try again.";
+        // Git's own words help the person see why; they reach only this page (SEC-1.2.11).
+        this.failureDetail =
+          this.failure && !abort.signal.aborted ? (userErrorMessage(error) ?? null) : null;
       }
     })();
     this.active = { abort, done };

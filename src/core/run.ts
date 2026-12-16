@@ -8,6 +8,7 @@ import {
   type AgentUpdate,
   type PermissionAnswer,
   type PermissionRequest,
+  providerErrorDetail,
 } from "../agents/index.js";
 import {
   emitLog,
@@ -1166,6 +1167,7 @@ export class Run {
       if (cause instanceof AgentStartError && cause.stderrTail !== "") {
         this.emit({ type: "stderr", text: diagnosticText(cause.stderrTail, 64 * 1024) });
       }
+      this.showProviderError(cause);
       if (timedOut) return this.end({ status: "timed_out", reason: error.message });
       // The agent finished starting after shutdown began; the kernel already stopped it.
       if (error instanceof SessionStartCancelledError)
@@ -1561,6 +1563,7 @@ export class Run {
         cause === "timeout" ? "timed_out" : cause ? "cancelled" : "failed",
         clock.now().getTime() - this.turnStarted,
       );
+      if (cause === undefined) this.showProviderError(failure);
       // The agent never answered the cancellation; the pause still completes.
       if (this.record.pausing !== undefined && !this.shutdownRequested)
         return this.enterPaused(true, { turn, completedAt });
@@ -1715,6 +1718,17 @@ export class Run {
     this.memory?.dispose();
     this.settlePauseWaiters();
     this.resolveFinished();
+  }
+
+  /**
+   * Shows the person the provider's own words for a failed start or turn, redacted and bounded,
+   * as a note on their private run record (SEC-3.1.5). The run's reason, which agents and
+   * orchestrators read, keeps the fixed message, and the diagnostic log records only the outcome.
+   */
+  private showProviderError(error: unknown): void {
+    const detail = providerErrorDetail(error);
+    if (detail !== undefined)
+      this.emit({ type: "note", text: "The agent reported an error.", detail });
   }
 
   /** Stops the turn's deadline and grace timer and the active clock. */

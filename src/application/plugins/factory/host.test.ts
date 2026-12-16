@@ -1017,6 +1017,29 @@ describe("Factory delivery", () => {
     expect(builds.openPullRequest).not.toHaveBeenCalled();
   });
 
+  it("keeps Git's words for the person beside the fixed note, never for the workflow (SEC-4.5.11)", async () => {
+    const { builds, tick, item, statusOf, task, branch, back } = await built();
+    const words = "remote: Permission to acme/widgets.git denied to code60-github-plugin[bot].";
+    builds.push.mockRejectedValueOnce(
+      Object.assign(new Error("Git could not push the branch to origin."), { detail: words }),
+    );
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const note = `Built on ${branch}, but not pushed. Git could not push the branch to origin.`;
+    expect(await item(task.id)).toMatchObject({ note, detail: words });
+    // What the workflow's coordinator and its record are told stays the fixed note.
+    for (const call of [...builds.stopped.mock.calls, ...builds.report.mock.calls]) {
+      expect(JSON.stringify(call)).not.toContain("Permission to");
+    }
+    expect(builds.stopped.mock.calls.some((call) => call[2] === note)).toBe(true);
+    // The words belong to that note alone: a new note leaves them behind.
+    await back(task.id);
+    const ready = await item(task.id);
+    expect(ready?.note).toBe("Stopped: a person moved it back to Ready.");
+    expect(ready).not.toHaveProperty("detail");
+  });
+
   it("reports a refused pull request, and an unanswered one as unknown, without asking again", async () => {
     const refused = await built();
     refused.builds.openPullRequest.mockResolvedValueOnce({

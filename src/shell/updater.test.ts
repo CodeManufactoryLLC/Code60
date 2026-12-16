@@ -1,5 +1,6 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import {
   feedFile,
   manifestName,
@@ -338,11 +339,55 @@ describe("update requests (SEC-4.4.4)", () => {
       });
       expect(bad.ports.confirm).not.toHaveBeenCalled();
       expect(bad.ports.download).not.toHaveBeenCalled();
-      expect(JSON.stringify(bad.ports.tell.mock.calls)).not.toContain("PRIVATE");
+      // The state, which the tray and the command line show, stays fixed (SEC-4.4.8).
+      expect(JSON.stringify(bad.states)).not.toContain("PRIVATE");
     }
   });
 
-  it("installs nothing when the check or the verified download fails, with a fixed message", async () => {
+  it("tells the person what the update source said, redacted and bounded, and nothing else (SEC-4.4.8)", async () => {
+    const token = ["ghp", "Ab9x".repeat(10)].join("_");
+    const unreachable = fixture();
+    unreachable.ports.check.mockRejectedValueOnce(
+      new Error(
+        `HttpError: 404 "method: GET url: https://user:${token}@github.example/releases" ${"x".repeat(5000)}`,
+      ),
+    );
+    expect(await unreachable.updater.request("ask")).toEqual({
+      kind: "failed",
+      reason: "Code60 could not reach the update source.",
+    });
+    const [title, detail] = unreachable.ports.tell.mock.calls[0] as unknown as [string, string];
+    expect(title).toBe("No update was installed");
+    expect(detail).toMatch(
+      /^Code60 could not reach the update source\.\n\nDetails: HttpError: 404/,
+    );
+    expect(detail).not.toContain(token);
+    const said = detail.slice(detail.indexOf("Details: ") + "Details: ".length);
+    expect(Buffer.byteLength(said)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
+    // Nothing but the fixed reason is in the state the shell logs and shows in the tray.
+    expect(JSON.stringify(unreachable.states)).not.toContain("HttpError");
+
+    // The command-line request shows no dialog, so the update source's words go nowhere.
+    const given = fixture();
+    given.ports.check.mockRejectedValueOnce(new Error("PRIVATE_FEED_TEXT"));
+    await given.updater.request("given");
+    expect(given.ports.tell).not.toHaveBeenCalled();
+    expect(JSON.stringify(given.states)).not.toContain("PRIVATE");
+
+    // The publisher check's own refusal has nothing of the update source's to show.
+    const refused = fixture({
+      publisher: "Example LLC",
+      signers: ["Someone Else"],
+      answers: [true],
+    });
+    await refused.updater.request("ask");
+    expect(refused.ports.tell).toHaveBeenCalledWith(
+      "No update was installed",
+      "The update could not be downloaded or verified, so it was not installed.",
+    );
+  });
+
+  it("installs nothing when the check or the verified download fails, with a fixed state", async () => {
     const unreachable = fixture();
     unreachable.ports.check.mockRejectedValueOnce(new Error("PRIVATE_FEED_TEXT"));
     expect(await unreachable.updater.request("ask")).toMatchObject({ kind: "failed" });
@@ -351,7 +396,9 @@ describe("update requests (SEC-4.4.4)", () => {
     expect(await rejected.updater.request("ask")).toMatchObject({ kind: "failed" });
     for (const f of [unreachable, rejected]) {
       expect(f.ports.install).not.toHaveBeenCalled();
-      expect(JSON.stringify([f.states, f.ports.tell.mock.calls])).not.toContain("PRIVATE");
+      expect(JSON.stringify(f.states)).not.toContain("PRIVATE");
+      // Only the dialog the person asked for shows the update source's words (SEC-4.4.8).
+      expect(JSON.stringify(f.ports.tell.mock.calls)).toContain("Details: PRIVATE_");
     }
   });
 

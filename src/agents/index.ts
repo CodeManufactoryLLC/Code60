@@ -16,6 +16,14 @@ export { connectMcpUpstream } from "./mcp-transport.js";
 export type * from "./types.js";
 export { AgentStartError, TOOL_KINDS } from "./types.js";
 
+/**
+ * The provider's own words for a failed start or turn, redacted and bounded, for the person
+ * only (SEC-3.1.5); undefined when the error carries none. Never for a run's reason or an agent.
+ */
+export function providerErrorDetail(error: unknown): string | undefined {
+  return error instanceof AcpError || error instanceof AgentStartError ? error.detail : undefined;
+}
+
 /** How long to wait for buffered agent output after the process exits. */
 const DRAIN_MS = 1_000;
 /** Longest wait for an agent to answer ACP `session/close` before its process is stopped. */
@@ -80,6 +88,7 @@ export function createAgents(options: {
         proc.stderrTail(),
         error instanceof AcpError && error.authRequired,
         error instanceof AcpRestoreUnavailableError,
+        error instanceof AcpError && !signal?.aborted ? error.detail : undefined,
       );
     } finally {
       signal?.removeEventListener("abort", onAbort);

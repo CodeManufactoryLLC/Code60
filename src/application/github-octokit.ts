@@ -11,6 +11,7 @@ import {
   type GithubProblem,
   type GithubPullRequest,
 } from "../bridge/index.js";
+import { userErrorMessage } from "../platform/index.js";
 import { GithubError, type GithubPort, summarizeChecks } from "./github-port.js";
 
 /** The only origin the GitHub integration ever sends the token to (SEC-4.5.3). */
@@ -144,9 +145,41 @@ function retryAt(headers: Headers, now: number): number {
 }
 
 /**
+ * GitHub's own words in an error response: its `message` and the messages of its `errors`, as
+ * the person may see them on the GitHub page, redacted and bounded (SEC-4.5.8). Undefined without
+ * a response from GitHub, or without words in it.
+ */
+function responseDetail(error: unknown): string | undefined {
+  const failure = error as { name?: unknown; response?: { data?: unknown } };
+  if (!(error instanceof Error) || failure.name !== "HttpError") return undefined;
+  const data = failure.response?.data;
+  if (typeof data === "string") return userErrorMessage(data);
+  if (!data || typeof data !== "object") return undefined;
+  const words: string[] = [];
+  const { message, errors } = data as { message?: unknown; errors?: unknown };
+  if (typeof message === "string") words.push(message);
+  if (Array.isArray(errors))
+    for (const entry of errors.slice(0, 20)) {
+      const text =
+        typeof entry === "string"
+          ? entry
+          : typeof entry?.message === "string"
+            ? entry.message
+            : typeof entry?.code === "string"
+              ? [entry.resource, entry.field, entry.code]
+                  .filter((part) => typeof part === "string")
+                  .join(" ")
+              : "";
+      if (text) words.push(text);
+    }
+  return userErrorMessage(words.join("\n"));
+}
+
+/**
  * The fixed problem for an Octokit failure. Octokit reports an HTTP status as `HttpError` and a
  * transport failure as status 500 without a response; its message may carry response text, so
- * only the status and the rate-limit headers are read.
+ * only the status and the rate-limit headers decide the problem. GitHub's own words ride beside
+ * it as `detail`, for the person only.
  */
 function problem(error: unknown, now: number): GithubError {
   const failure = error as { name?: unknown; status?: unknown; response?: { headers?: unknown } };
@@ -155,14 +188,15 @@ function problem(error: unknown, now: number): GithubError {
       ? failure.status
       : 500;
   const headers = (failure.response?.headers ?? {}) as Headers;
+  const detail = responseDetail(error);
   const limited =
     status === 429 ||
     (status === 403 && (headers["x-ratelimit-remaining"] === "0" || "retry-after" in headers));
-  if (limited) return new GithubError("rate-limited", retryAt(headers, now));
-  if (status === 401) return new GithubError("unauthorized");
-  if (status === 403) return new GithubError("forbidden");
-  if (status === 404) return new GithubError("not-found");
-  return new GithubError(status >= 500 ? "network" : "invalid-response");
+  if (limited) return new GithubError("rate-limited", retryAt(headers, now), false, detail);
+  if (status === 401) return new GithubError("unauthorized", null, false, detail);
+  if (status === 403) return new GithubError("forbidden", null, false, detail);
+  if (status === 404) return new GithubError("not-found", null, false, detail);
+  return new GithubError(status >= 500 ? "network" : "invalid-response", null, false, detail);
 }
 
 /**
@@ -177,9 +211,9 @@ function writeProblem(error: unknown, now: number): GithubError {
     error.name === "HttpError" &&
     [405, 409, 422].includes(status as number)
   )
-    return new GithubError("conflict");
+    return new GithubError("conflict", null, false, responseDetail(error));
   const read = problem(error, now);
-  return read.problem === "network" ? new GithubError("network", null, true) : read;
+  return read.problem === "network" ? new GithubError("network", null, true, read.detail) : read;
 }
 
 const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled", "startup_failure"]);

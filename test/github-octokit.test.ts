@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GITHUB_OVERVIEW_QUERY, octokitGithub } from "../src/application/github-octokit.js";
 import { GithubError, parseGithubRemote, summarizeChecks } from "../src/application/github-port.js";
 import { GITHUB_REST_API_VERSION } from "../src/bridge/index.js";
+import { USER_ERROR_TEXT_BYTES } from "../src/platform/index.js";
 import { fakeGithub, issueFixture, json, pullFixture } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -589,6 +590,47 @@ describe("octokitGithub writes", () => {
       })
       .catch((cause: unknown) => cause);
     expect((unchanged as GithubError).problem).toBe("conflict");
+  });
+
+  it("keeps GitHub's own words, redacted and bounded, beside the fixed message (SEC-4.5.8)", async () => {
+    const merge = { action: "merge", number: 7, method: "merge", head: HEAD } as const;
+    const leaked = ["ghs", "Ab9x".repeat(9)].join("_");
+    const answer = json(
+      {
+        message: `Validation Failed: token ${leaked} rejected`,
+        errors: [
+          { resource: "PullRequest", field: "base", code: "invalid" },
+          { message: 'Required status check "ci" is expected.' },
+        ],
+        documentation_url: "https://docs.github.com/rest",
+      },
+      422,
+    );
+    const error = await octokitGithub(async () => answer.clone())
+      .write(TOKEN, repository, merge)
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(GithubError);
+    const failure = error as GithubError;
+    expect(failure.problem).toBe("conflict");
+    // The message, which agent tools and logs get, stays fixed.
+    expect(failure.message).toBe("GitHub refused this change in the item's current state.");
+    expect(failure.detail).toContain("Validation Failed");
+    expect(failure.detail).toContain("PullRequest base invalid");
+    expect(failure.detail).toContain('Required status check "ci" is expected.');
+    expect(failure.detail).not.toContain(leaked);
+    const long = await octokitGithub(async () => json({ message: "x".repeat(10_000) }, 404))
+      .write(TOKEN, repository, merge)
+      .catch((cause: unknown) => cause as GithubError);
+    expect(Buffer.byteLength((long as GithubError).detail ?? "")).toBeLessThanOrEqual(
+      USER_ERROR_TEXT_BYTES,
+    );
+    // A failure with no answer from GitHub has no words of GitHub's to show.
+    const silent = await octokitGithub(async () => {
+      throw new Error("socket hang up");
+    })
+      .write(TOKEN, repository, merge)
+      .catch((cause: unknown) => cause as GithubError);
+    expect((silent as GithubError).detail).toBeUndefined();
   });
 });
 
