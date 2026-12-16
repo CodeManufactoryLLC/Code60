@@ -6,6 +6,8 @@ import type {
   ApplicationClient,
   Factory,
   FactoryIdentity,
+  FactoryReviewStream,
+  FactoryTaskRequest,
   ProjectTaskBoard,
   QueueFactoryTask,
   SaveFactorySettings,
@@ -26,6 +28,8 @@ export interface FactoryApi {
   resume(request: QueueFactoryTask): Promise<ProjectTaskBoard>;
   /** Lets the project's Factory pull from its queue now; returns its Factory. */
   pullNow(request: FactoryIdentity): Promise<Factory>;
+  /** What the reviewer has written so far in a task's running review; null when none runs. */
+  reviewStream(request: FactoryTaskRequest): Promise<FactoryReviewStream>;
   /** The project's tasks, read from the Tasks plugin for the stages of the detail page. */
   tasks(request: FactoryIdentity): Promise<ProjectTaskBoard>;
   /** Every known project's specs, for the line. */
@@ -54,6 +58,7 @@ export function factoryApi(client: Pick<ApplicationClient, "pluginCall" | "workf
       queue: (request) => client.pluginCall("factory", "queue", request),
       resume: (request) => client.pluginCall("factory", "resume", request),
       pullNow: (request) => client.pluginCall("factory", "pullNow", request),
+      reviewStream: (request) => client.pluginCall("factory", "reviewStream", request),
       tasks: (request) => client.pluginCall("tasks", "list", request),
       allTasks: (request) => client.pluginCall("tasks", "listAll", request),
       readWorkflow: async (id) => {

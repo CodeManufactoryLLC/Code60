@@ -88,7 +88,8 @@ export function factoryBuilds(
       }
       return { base: commit, conflicts: merged.conflicts };
     },
-    review: (input) => delivery.review(input),
+    base: (repository, base) => delivery.fetchFactoryBase(repository, base),
+    review: (input, onText) => delivery.review(input, onText),
     paths: (workflowId, from, commit, base) =>
       workflows.readScheduledPathsFrom(workflowId, from, commit, base),
     pull: async (repository, number) => {
@@ -161,6 +162,8 @@ export function factoryBuilds(
           name: input.name,
           repository: input.repository,
           baseBranch: input.baseBranch,
+          // Fetched from GitHub just now: never a local branch, which may be far behind.
+          baseCommit: input.baseCommit,
           branch: input.branch,
           provider,
           tasks: input.tasks,
@@ -179,11 +182,6 @@ export function factoryBuilds(
         });
       } catch (error) {
         if (error instanceof WorkflowCheckoutBusyError) return "busy";
-        // Git's own words for a base branch that is not there help nobody.
-        if (error instanceof Error && error.message.includes("unknown revision"))
-          throw new Error(
-            `The base branch ${input.baseBranch} does not exist in this repository. Change it in the Factory's settings.`,
-          );
         throw error;
       }
       return "started";
@@ -245,7 +243,7 @@ export function factoryReviewer(
   const folder = new HelperDirectory();
   const stopped = new AbortController();
   return {
-    review: async (input) => {
+    review: async (input, onText) => {
       const provider = defaultProvider();
       if (!provider) throw new Error("Connect a verified provider first.");
       return reviewFactoryChange(
@@ -253,6 +251,8 @@ export function factoryReviewer(
         resolve(provider, await folder.use()),
         input,
         stopped.signal,
+        undefined,
+        onText,
       );
     },
     stop: async () => {
