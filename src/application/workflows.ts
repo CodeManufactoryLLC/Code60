@@ -193,6 +193,12 @@ export interface ScheduledWorkflowStartInput {
   baseBranch: string;
   /** The branch the workflow works on; `code60/workflow-<id>` when absent. */
   branch?: string;
+  /**
+   * The exact commit to start from, in place of the local `baseBranch`: the Factory's fetch of
+   * GitHub's base branch, made immediately before (SEC-4.5.17). A full hash already in the
+   * project's objects; only backend callers set it.
+   */
+  baseCommit?: string;
   /** Minutes of running time for the whole workflow; absent for no limit. */
   workflowTimeoutMinutes?: number;
   provider: string;
@@ -542,7 +548,7 @@ export class DesktopWorkflows {
       )
         throw new WorkflowCheckoutBusyError();
       await this.preflight(path);
-      const baseline = await this.deps.git.resolveCommit(path, `refs/heads/${input.baseBranch}`);
+      const baseline = await this.scheduledBaseline(path, input.baseBranch, input.baseCommit);
       this.providers.resolve(input.provider, path);
       const staged = isStagedWorkflow(input.tasks);
       const roles = workflowRoleSettings(staged, input.provider, input.roles ?? {});
@@ -614,6 +620,19 @@ export class DesktopWorkflows {
         this.trustedChecks.delete(record.id);
       }
     });
+  }
+
+  /** The commit a scheduled workflow starts from: see `ScheduledWorkflowStartInput`. */
+  private async scheduledBaseline(
+    path: string,
+    baseBranch: string,
+    commit?: string,
+  ): Promise<string> {
+    if (commit === undefined) return this.deps.git.resolveCommit(path, `refs/heads/${baseBranch}`);
+    if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("The base commit is not a full hash.");
+    const found = await this.deps.git.resolveCommit(path, commit).catch(() => undefined);
+    if (found !== commit) throw new Error("The base commit is not in this repository.");
+    return commit;
   }
 
   async readScheduledState(

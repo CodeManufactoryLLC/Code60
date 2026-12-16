@@ -58,6 +58,13 @@ const message = (error: unknown) =>
 const PULL_BODY = 60_000;
 
 /** The body of a build's pull request: the intent and the requirements a person approved. */
+/**
+ * The branch of a task's build, here and on GitHub: its own `code60/factory-<workflow id>`, saved
+ * when it starts. A build started before builds had branches of their own uses the task's.
+ */
+const buildBranch = (item: FactoryItem): string =>
+  item.headBranch ?? `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
+
 function pullRequestBody(spec: Spec): string {
   const requirements = spec.requirements.map(
     (requirement) => `- **${requirement.id} ${requirement.title}**: ${requirement.text}`,
@@ -434,7 +441,7 @@ export class HostFactory {
    * branch, the base and the commit come from saved state alone (SEC-2.3.5).
    */
   private async deliver(project: string, item: FactoryItem, builds: FactoryBuilds): Promise<void> {
-    const branch = `${FACTORY_BRANCH_PREFIX}${item.taskId}`;
+    const branch = buildBranch(item);
     const at = this.ports.now();
     const sent = (entry: Omit<Sent, "at">): Sent[] =>
       [...(item.sent ?? []), { ...entry, at }].slice(-FACTORY_LIMITS.sent);
@@ -823,14 +830,14 @@ export class HostFactory {
     // A repair is part of the build's own run and branch. One started before that was so is a
     // workflow of its own, on a branch named after it.
     const own = item.buildWorkflowId !== undefined && item.buildWorkflowId !== workflowId;
-    const branch = `${FACTORY_BRANCH_PREFIX}${own ? workflowId : taskId}`;
+    const branch = own ? `${FACTORY_BRANCH_PREFIX}${workflowId}` : buildBranch(item);
     let commit: string;
     try {
       commit = await builds.push({
         repository: project,
         workflowId,
         branch,
-        target: `${FACTORY_BRANCH_PREFIX}${taskId}`,
+        target: buildBranch(item),
         message: item.updating
           ? "Merge the base branch"
           : `Repair after review ${item.reviews ?? 1}`,
@@ -1239,7 +1246,35 @@ export class HostFactory {
         await this.change(project, task.id, "factory-attention", { note: message(error) });
         continue;
       }
+      // Every build starts from the base branch as GitHub has it now, never from a local branch
+      // that nothing keeps current (SEC-4.5.17). Until GitHub can be read the task waits in
+      // Queued, and no build is counted.
+      let baseCommit: string;
+      try {
+        baseCommit = await builds.base(project, settings.baseBranch);
+      } catch (error) {
+        const note =
+          `Waiting: the base branch ${settings.baseBranch.slice(0, 100)} could not be read from GitHub. ${message(error)}`.slice(
+            0,
+            FACTORY_LIMITS.note,
+          );
+        if (note !== item.note) await this.change(project, task.id, null, { note });
+        return;
+      }
+      // A person may have stopped the Factory or taken the task back while GitHub was read.
+      const current = this.factory().itemOfTask(project, task.id);
+      if (
+        !this.factory().state(project).enabled ||
+        this.task(project, task.id)?.status !== "factory-queued" ||
+        current?.approvedRevision !== spec.revision ||
+        this.factory().state(project).settings.baseBranch !== settings.baseBranch
+      )
+        return;
       const workflowId = randomUUID();
+      // Each build has a branch of its own, here and on GitHub. A spec built again after Back to
+      // Ready or a stop would otherwise meet its earlier build's branch: Git will not make a
+      // worktree for a branch that is already there, and a push never replaces one.
+      const branch = `${FACTORY_BRANCH_PREFIX}${workflowId}`;
       // Saved before the workflow starts, so a restart in between finds the claim.
       await this.change(project, task.id, "factory-building", {
         workflowId,
@@ -1254,7 +1289,7 @@ export class HostFactory {
         repository: undefined,
         stage: undefined,
         buildWorkflowId: undefined,
-        headBranch: undefined,
+        headBranch: branch,
         reviews: undefined,
         approvedCommit: undefined,
         findings: undefined,
@@ -1276,7 +1311,8 @@ export class HostFactory {
           name: spec.title,
           repository: project,
           baseBranch: settings.baseBranch,
-          branch: `${FACTORY_BRANCH_PREFIX}${task.id}`,
+          baseCommit,
+          branch,
           tasks,
           autoApprove: settings.autoApprove,
           maxMinutes: settings.maxMinutes,
@@ -1285,6 +1321,7 @@ export class HostFactory {
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
+            headBranch: undefined,
             attempts,
             startedAt: undefined,
             building: false,
