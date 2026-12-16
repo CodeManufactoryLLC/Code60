@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -57,6 +57,14 @@ Each task belongs to one project folder. Code60 saves tasks in the connected dat
 - **Adding a task from the full list:** The task dialog asks which project the task belongs to.
 - **Stopping or forgetting a project:** Tasks stay when you stop a project's work or forget the project. A forgotten project's tasks come back when you add that folder again.
 - **Who can change tasks:** Only people using Code60 can change tasks. Agents, workers, and MCP clients cannot read or change them.
+
+### Where does a Factory build start, and how can I watch it?
+
+Each build fetches the tip of the project's base branch from GitHub and starts from that commit. It works on its own `code60/factory-<workflow id>` branch, so a spec can build again.
+
+- **GitHub out of reach:** The spec waits in Queued with a note, and Code60 tries again every 30 seconds. The wait uses none of the spec's builds.
+- **A pull request that conflicts:** The Factory merges the base branch into the build's branch, a repair task resolves the conflicts, and the reviewer reads the result. This happens at most three times for each build.
+- **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
 
 ## Data and Storage
 

@@ -25,7 +25,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.20` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -72,6 +72,14 @@ Code60 runs only the check command in a Factory's settings. It never runs a chec
 - **A check that fails:** The task goes back to its worker with the end of the command's output.
 - **Plan checks:** The verifier must report each check in a plan as a pass. Code60 does not run them, because an agent can write a plan.
 
+### Can Relay run the Factory?
+
+Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
+
+- **Relay's actions:** It reads a project's Factory line, approves a spec when all of its steps have text, and uses **Queue**, **Continue**, **Back to Ready** and **Pull now** as the page does.
+- **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
+- **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
+
 ## Scheduled Jobs
 
 ### Can I still create or run Scheduled Jobs?
@@ -98,7 +106,7 @@ Not by default. **Scheduled Jobs** never retry occurrences that fail, time out, 
 
 The **Retry failed work** switch on the **Debugger** page lets **Relay** run a failed job again, once for each failure. The switch starts off because each retry uses the provider behind **Relay**. A job that could not start never gets a retry.
 
-The same switch lets **Relay** put a spec from **Needs attention** back in the **Factory** queue, once for each stop. It uses the revision you approved. It is refused when the spec changed after your approval or used up its builds.
+**Relay** can also put a spec from **Needs attention** back in the **Factory** queue itself, with no switch. See [Can Relay run the Factory?](#can-relay-run-the-factory).
 
 Single-prompt jobs run one headless turn, while workflow jobs still apply their own in-run verification, repair passes, and fresh-session retries within that single run. Concurrency lanes enforce per-type limits and allow at most one active job per repository checkout.
 
