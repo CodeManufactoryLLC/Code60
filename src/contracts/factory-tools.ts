@@ -45,12 +45,19 @@ export const FACTORY_UNTRUSTED_NOTICE =
 
 const uuid = z.uuid();
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+/** A provider's id, as `code60_factory_status` lists it. */
+const provider = z.string().trim().min(1).max(128);
 
 const factoryToolSchemas = {
   code60_factory_status: z.strictObject({}),
   code60_approve_spec: z.strictObject({ specId: uuid, revision }),
   code60_factory_control: z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("queue"), specId: uuid, revision }),
+    z.strictObject({
+      action: z.literal("queue"),
+      specId: uuid,
+      revision,
+      provider: provider.optional(),
+    }),
     z.strictObject({ action: z.literal("continue"), specId: uuid, revision }),
     z.strictObject({ action: z.literal("back_to_ready"), specId: uuid, revision }),
     z.strictObject({ action: z.literal("pull_now") }),
@@ -91,6 +98,8 @@ export interface FactoryToolSpec {
   workflowId?: string;
   /** The pull request the Factory opened. */
   pull?: { number: number; repository?: string };
+  /** The provider the spec was queued with; absent for the Factory's own. */
+  provider?: string;
   /** Where the work stopped, for a spec in Needs attention that can be continued. */
   stoppedAt?: string;
   /** The build's workflow waits with a question only an answer in that workflow settles. */
@@ -115,6 +124,10 @@ export interface FactoryStatusResult {
     buildsPerSpec: number;
     reviewsPerBuild: number;
     merges: boolean;
+    /** The Factory's own provider, its Build with setting; absent for Code60's default. */
+    buildWith?: string;
+    /** Code60's providers a spec can be queued with, each marked ready once connected. */
+    providers?: { id: string; name: string; ready: boolean }[];
     lastStartedAt?: string;
     checkedAt?: string;
     pullAsked?: true;
@@ -170,7 +183,7 @@ export const MCP_FACTORY_TOOL_DEFINITIONS = [
     name: "code60_factory_control" as const,
     title: "Take a Factory step",
     description:
-      "Take one of the Factory page's steps, with every check the page's button makes. queue: put an approved spec in Ready last in the queue; its builds count toward the spec's limit. continue: let a spec in Needs attention go on from where it stopped (the push, pull request, review, repair, merge or checks after it) without building again; a spec that stopped at its limit of reviews is allowed as many again. back_to_ready: take a spec out of the queue, or stop its build, review or merge and move it to Ready (to Draft when it is not approved); what was sent stays on record. pull_now: have the Factory start the first queued spec at its next check instead of waiting out its minutes between builds. queue, continue and back_to_ready name the spec and its revision; pull_now names neither.",
+      "Take one of the Factory page's steps, with every check the page's button makes. queue: put an approved spec in Ready last in the queue; its builds count toward the spec's limit. continue: let a spec in Needs attention go on from where it stopped (the push, pull request, review, repair, merge or checks after it) without building again; a spec that stopped at its limit of reviews is allowed as many again, but one that stopped again for the same finding after a continue is not helped by another: move it back to Ready and queue it to build again, or ask the person. back_to_ready: take a spec out of the queue, or stop its build, review or merge and move it to Ready (to Draft when it is not approved); what was sent stays on record. pull_now: have the Factory start the first queued spec at its next check instead of waiting out its minutes between builds. queue, continue and back_to_ready name the spec and its revision; pull_now names neither. queue may also name provider, a ready provider's id from code60_factory_status, to build the spec with it instead of the Factory's own; name one only when the person asked for that provider, and when it is not ready, tell them instead of choosing another.",
     properties: {
       action: {
         type: "string",
@@ -179,6 +192,11 @@ export const MCP_FACTORY_TOOL_DEFINITIONS = [
       },
       specId: { ...specIdInput, description: `${specIdInput.description} Not for pull_now.` },
       revision: { ...revisionInput, description: `${revisionInput.description} Not for pull_now.` },
+      provider: {
+        type: "string",
+        description:
+          "Only for queue, and only when the person asked for a provider: its id from code60_factory_status.",
+      },
     },
     required: ["action"],
     readOnly: false,
