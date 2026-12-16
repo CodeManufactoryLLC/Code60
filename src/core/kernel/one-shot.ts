@@ -28,6 +28,11 @@ export interface OneShotOptions extends TurnOptions {
    * every other permission request is denied. Absent: every request is denied.
    */
   allow?: ((request: PermissionRequest) => boolean) | undefined;
+  /**
+   * Opt-in: called with each reply chunk as it arrives, once it fits `outputLimit`. Only the
+   * Factory reviewer passes it, so a person can watch the review; the result is still `text`.
+   */
+  onText?: ((chunk: string) => void) | undefined;
 }
 
 export interface OneShotResult {
@@ -59,7 +64,7 @@ export async function oneShot(
     signal.throwIfAborted();
     const allow = options.allow;
     bindPermissions(session, allow ? (request) => (allow(request) ? "allow" : "deny") : denyAll);
-    output = collectOutput(session, options.outputLimit, options.onOverflow);
+    output = collectOutput(session, options.outputLimit, options.onOverflow, options.onText);
     const stopReason = await promptTurn(session, prompt, signal, options);
     signal.throwIfAborted();
     return { stopReason, text: output.text() };
