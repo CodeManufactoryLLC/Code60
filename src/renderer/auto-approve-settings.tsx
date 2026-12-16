@@ -73,8 +73,8 @@ export function AutoApproveSettings({
                 <span id={`${id}-label`}>Auto-approve permission requests</span>
                 <ControlDescription id={`${id}-description`}>
                   Applies to Relay, Custom Assistants, project chats and their workers. When off,
-                  choose Allow once or Deny in the conversation that asks. Manual runs and scheduled
-                  automations keep their own policies.
+                  choose Allow once, Allow for this session or Deny in the conversation that asks.
+                  Manual runs and scheduled automations keep their own policies.
                 </ControlDescription>
               </span>
             }

@@ -102,7 +102,7 @@ export class HostSnapshots {
         const title = chat?.title?.trim() || `Chat ${chatIndex + 1}`;
         return projectName ? `${projectName}: ${title}` : title;
       }
-      const worker = owner.state.conversations.workers.get(runId);
+      const worker = owner.state.conversations.worker(runId);
       let liveAgent: string | undefined;
       for (const batch of owner.state.batches.keys()) {
         const found = batch.runs().find((run) => run.id === runId);
@@ -505,9 +505,15 @@ export class HostSnapshots {
           ),
       ],
       workers: [
-        ...this.ports.projects
-          .all()
-          .flatMap((owner) => [...owner.state.conversations.workers.keys()]),
+        ...this.ports.projects.all().flatMap((owner) => [
+          ...new Set([
+            // Registrations of replaced chats too, plus each chat's released workers.
+            ...owner.state.conversations.workers.keys(),
+            ...owner.state.conversations.sessions.flatMap((session) => [
+              ...owner.state.conversations.generationWorkers(session).keys(),
+            ]),
+          ]),
+        ]),
         ...(relayWorkers?.runs.map((run) => run.record.id) ?? []),
       ],
       orchestration: { ...this.ports.orchestration() },

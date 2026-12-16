@@ -87,7 +87,9 @@ export function githubTokenExpiring(connection: GithubView["connection"], now: n
 /** True when the backend holds a sign-in, so it can be removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
-  (connection.status === "connected" || connection.status === "temporary");
+  (connection.status === "connected" ||
+    connection.status === "temporary" ||
+    connection.status === "container");
 
 /** True when the held sign-in works, so repository data can be read. */
 export const githubCanRead = (connection: GithubView["connection"]): boolean =>
@@ -98,7 +100,20 @@ export const githubNeedsMemory = (connection: GithubView["connection"]): boolean
   typeof connection === "object" &&
   (connection.status === "locked" ||
     connection.status === "unavailable" ||
-    connection.status === "temporary");
+    connection.status === "temporary" ||
+    connection.status === "container");
+
+/**
+ * True when the keychain cannot store the sign-in and the backend runs in a Code60 container, so
+ * Sign In is the consent to keep it in the container's private storage (SEC-4.5.1). Sign In Until
+ * Restart keeps it in RAM instead.
+ */
+export const githubKeepsInContainer = (connection: GithubView["connection"]): boolean =>
+  typeof connection === "object" &&
+  connection.containerStorage === true &&
+  (connection.status === "locked" ||
+    connection.status === "unavailable" ||
+    connection.status === "container");
 
 /** GitHub owner and repository names are case-insensitive. */
 export const githubRepositoryKey = (repository: GithubRepository): string =>
@@ -398,11 +413,18 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       await overview(token, repositories, true);
     },
     disconnect: () => change({ action: "disconnect" }),
-    /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */
-    signIn: () =>
+    /**
+     * Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub.
+     * `memory` keeps it in RAM until restart even where a container could keep it.
+     */
+    signIn: (keep?: "memory") =>
       change({
         action: "sign-in",
-        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
+        ...(keep !== "memory" && githubKeepsInContainer(view.connection)
+          ? { container: true }
+          : githubNeedsMemory(view.connection)
+            ? { temporary: true }
+            : {}),
       }),
     cancelSignIn: () => change({ action: "cancel-sign-in" }),
     /**

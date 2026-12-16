@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type AgentApp,
   type ContentBlock,
@@ -177,6 +178,34 @@ interface KnownToolCall {
   script?: string | undefined;
   /** Internal structured MCP tool name for permission matching; omitted from RunEvents. */
   mcpTool?: string | undefined;
+  /** The digest of the call's latest reported input (`inputDigestOf`); omitted from RunEvents. */
+  inputDigest?: string | undefined;
+}
+
+/** The same value with every object's keys in sorted order, so equal inputs serialize equally. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value === null || typeof value !== "object") return value;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return Object.fromEntries(entries.map(([key, item]) => [key, canonical(item)]));
+}
+
+/**
+ * A SHA-256 digest of a tool call's exact input as canonical JSON, for matching a session rule
+ * to the same request only (`SEC-2.2.7`). Undefined when the agent reported no input, so such a
+ * request can never match a rule.
+ */
+function inputDigestOf(rawInput: unknown): string | undefined {
+  if (rawInput === undefined || rawInput === null) return undefined;
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(canonical(rawInput));
+  } catch {
+    return undefined;
+  }
+  return text === undefined ? undefined : createHash("sha256").update(text).digest("hex");
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -381,8 +410,10 @@ export function mapUpdate(
       if (call.mcpTool === undefined) delete call.mcpTool;
       const script = scriptOf(call.mcpTool, update.rawInput);
       if (script !== undefined) call.script = script;
+      const digest = inputDigestOf(update.rawInput);
+      if (digest !== undefined) call.inputDigest = digest;
       toolCalls.set(update.toolCallId, call);
-      const { mcpTool: _tool, script: _script, ...emitted } = call;
+      const { mcpTool: _tool, script: _script, inputDigest: _digest, ...emitted } = call;
       const codeMode = scriptCallMark(call);
       return { type: "toolCall", toolCallId: update.toolCallId, ...emitted, ...codeMode };
     }
@@ -402,8 +433,10 @@ export function mapUpdate(
         scriptOf(call.mcpTool, update.rawInput) ??
         (call.mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
       if (script !== undefined) call.script = script;
+      const digest = inputDigestOf(update.rawInput) ?? known?.inputDigest;
+      if (digest !== undefined) call.inputDigest = digest;
       toolCalls.set(update.toolCallId, call);
-      const { mcpTool: _tool, script: _script, ...emitted } = call;
+      const { mcpTool: _tool, script: _script, inputDigest: _digest, ...emitted } = call;
       const codeMode = scriptCallMark(call);
       return { type: "toolCall", toolCallId: update.toolCallId, ...emitted, ...codeMode };
     }
@@ -614,6 +647,8 @@ async function connectSession(
         const script =
           scriptOf(mcpTool, toolCall.rawInput) ??
           (mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
+        // The request's own input, or the input of the tool call it follows (SEC-2.2.7).
+        const inputDigest = inputDigestOf(toolCall.rawInput) ?? known?.inputDigest;
         const answer = await new Promise<PermissionAnswer | undefined>((resolve, reject) => {
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
           (permissionHandler as PermissionHandler)(
@@ -623,6 +658,7 @@ async function connectSession(
               kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
               ...(script === undefined ? {} : { script }),
+              ...(inputDigest === undefined ? {} : { inputDigest }),
               options: params.options.map((option) => ({
                 optionId: option.optionId,
                 name: option.name,
@@ -633,7 +669,8 @@ async function connectSession(
           ).then(resolve, reject);
         });
         if (answer === undefined || controller.signal.aborted) return CANCELLED;
-        // Only once-only options are ever selected (SEC-2.2.1); without one, cancel (SEC-2.2.2).
+        // Only once-only options are ever selected (SEC-2.2.1), also for a request a session
+        // rule of Code60's own allows; without one, cancel (SEC-2.2.2).
         const option = params.options.find(
           (o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"),
         );

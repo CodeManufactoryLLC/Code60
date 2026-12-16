@@ -1032,7 +1032,14 @@ const objectError = (issue: { code: string }) =>
   issue.code === "unrecognized_keys" ? "Unknown field" : "Expected an object";
 const booleanSchema = z.boolean({ error: "Expected a boolean" });
 const configurationIdSchema = boundedString("configuration ID", 80).pipe(runIdSchema);
-const permissionAnswerSchema = z.enum(["allow", "deny"], { error: "Invalid answer" });
+/**
+ * A person's answer to a permission ask. "allow-session" also lets Code60 allow the same request
+ * again in that agent session, and "revoke" names such a session rule to end it (`SEC-2.2.7`).
+ * The agent is still answered only with a once-only option (`SEC-2.2.1`).
+ */
+const permissionAnswerSchema = z.enum(["allow", "allow-session", "deny", "revoke"], {
+  error: "Invalid answer",
+});
 const permissionIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}#\d+$/, "Invalid permission ID")

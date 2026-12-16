@@ -35,6 +35,36 @@ export interface TurnOptions {
   exitError?: () => unknown;
 }
 
+/** Each session's exit state and the turns now waiting on it. */
+const exits = new WeakMap<AgentSession, { exited: boolean; waiting: Set<() => void> }>();
+
+/**
+ * Calls `onExit` once the session exits, or at once if it already has. The session's exit promise
+ * gets one listener for its whole life, however many turns wait on it; the returned function stops
+ * the wait.
+ */
+function awaitExit(session: AgentSession, onExit: () => void): () => void {
+  let exit = exits.get(session);
+  if (!exit) {
+    const created = { exited: false, waiting: new Set<() => void>() };
+    const settle = () => {
+      created.exited = true;
+      for (const waiter of created.waiting) waiter();
+      created.waiting.clear();
+    };
+    void session.exited.then(settle, settle);
+    exits.set(session, created);
+    exit = created;
+  }
+  if (exit.exited) {
+    onExit();
+    return () => {};
+  }
+  const { waiting } = exit;
+  waiting.add(onExit);
+  return () => waiting.delete(onExit);
+}
+
 /**
  * Sends one prompt and resolves with its stop reason. Rejects as soon as `signal` aborts, even if
  * the agent never answers, and never reads completion from agent text.
@@ -52,19 +82,28 @@ export async function promptTurn(
     if (signal.aborted) onAbort();
   });
   const { exitError } = options;
+  let stopWaiting = () => {};
   try {
     return await Promise.race([
       session.prompt(prompt),
       aborted,
       ...(exitError
         ? [
-            session.exited.then(() => {
-              throw exitError();
+            new Promise<never>((_, reject) => {
+              stopWaiting = awaitExit(session, () => {
+                // A throwing error factory rejects only this turn, never the other waiters.
+                try {
+                  reject(exitError());
+                } catch (error) {
+                  reject(error);
+                }
+              });
             }),
           ]
         : []),
     ]);
   } finally {
     signal.removeEventListener("abort", onAbort);
+    stopWaiting();
   }
 }

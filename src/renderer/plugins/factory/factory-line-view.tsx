@@ -20,7 +20,7 @@ import {
   type Rectangle,
   WorkflowStagesBar,
 } from "../../kit.js";
-import type { LineGroup, LineRow } from "./factory-line.js";
+import { LINE_STACK_AFTER, type LineGroup, type LineRow, lineTitle } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 import { hasStream } from "./factory-stream.js";
 
@@ -37,7 +37,9 @@ export type LineRead =
 
 /**
  * One stage of the line as a card of the flowchart: its name, then each spec as a card of its own,
- * titled with its project, with the spec's Actions when the line offers them. An empty stage shows
+ * titled with the spec's title alone (cut to `LINE_TITLE_LIMIT` characters), with the spec's
+ * Actions when the line offers them. More than `LINE_STACK_AFTER` specs sit as a stack, the most
+ * recent on top, that opens while the pointer is over it or focus is in it. An empty stage shows
  * only its name. Given `onNew` (Draft's card), a + button beside the name adds a spec.
  */
 export function FactoryLineStage({
@@ -82,18 +84,26 @@ export function FactoryLineStage({
             {aside}
           </CardNodeTitle>
           {group.rows.length > 0 && (
-            <ul className="factory-line-specs" aria-labelledby={heading}>
+            <ul
+              className={
+                group.rows.length > LINE_STACK_AFTER
+                  ? "factory-line-specs factory-line-stacked"
+                  : "factory-line-specs"
+              }
+              aria-labelledby={heading}
+            >
               {group.rows.map((row) => (
                 <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
                   <div className="factory-line-spec-head">
-                    {/* A long title is cut short with an ellipsis; hovering shows all of it. */}
+                    {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
                     <button
                       type="button"
                       className="factory-line-open"
-                      title={`${row.project}: ${row.title}`}
+                      aria-label={row.title}
+                      title={`${row.title}\nProject: ${row.project}`}
                       onClick={() => onOpenSpec(row.projectId, row.specId)}
                     >
-                      {`${row.project}: ${row.title}`}
+                      {lineTitle(row.title)}
                     </button>
                     {onWatch && hasStream(group.stage, row) && (
                       <AppButton
@@ -121,9 +131,7 @@ export function FactoryLineStage({
                     )}
                   </div>
                   {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
-                  {row.run && (
-                    <WorkflowStagesBar record={row.run} name={`${row.project}: ${row.title}`} />
-                  )}
+                  {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
                 </li>
               ))}
             </ul>

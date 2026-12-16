@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApplicationHost } from "../src/application/controller.js";
+import { githubSignInFile } from "../src/application/github-sign-in-file.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import { loadedProjects } from "../src/bridge/index.js";
@@ -33,9 +34,13 @@ afterEach(async () => {
   );
 });
 
-async function fixture(keychain = fakeKeychain()) {
-  const dir = await fs.mkdtemp(join(tmpdir(), "code60-github-controller-"));
-  directories.push(dir);
+async function fixture(
+  keychain = fakeKeychain(),
+  /** `container`: the backend runs in a Code60 container; `dir`: reuse a restarted one's state. */
+  options: { container?: boolean; dir?: string } = {},
+) {
+  const dir = options.dir ?? (await fs.mkdtemp(join(tmpdir(), "code60-github-controller-")));
+  if (!options.dir) directories.push(dir);
   const github = fakeGithub(TOKEN, { "/user": () => json({ login: "octo", name: "Octo" }) });
   const agents = new FakeAgents();
   const controller = new ApplicationHost(
@@ -55,11 +60,12 @@ async function fixture(keychain = fakeKeychain()) {
       detectAgent: vi.fn(async () => {}),
       providerCredentials: keychain.port,
       githubFetch: github.network,
+      ...(options.container ? { githubContainerStorage: true } : {}),
     },
   );
   controllers.push(controller);
   await controller.restore();
-  return { controller, agents, github, keychain };
+  return { controller, agents, github, keychain, dir };
 }
 
 it("keeps the GitHub sign-in write-only and out of snapshots and agent processes", async () => {
@@ -103,6 +109,86 @@ it("keeps the GitHub sign-in write-only and out of snapshots and agent processes
   expect([...keychain.secrets.keys()]).toEqual([GITHUB_KEYCHAIN_KEY]);
   expect((await controller.githubPage.github({ action: "disconnect" })).status).toBe("missing");
   expect(keychain.secret()).toBeNull();
+});
+
+/** Every file under `root` whose contents name `secret`, other than the sign-in file itself. */
+async function filesNaming(root: string, secret: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || entry.name === "sign-in.json") continue;
+    const path = join(entry.parentPath, entry.name);
+    if ((await fs.readFile(path, "utf8")).includes(secret)) found.push(path);
+  }
+  return found;
+}
+
+it("keeps a container's GitHub sign-in across a restart and out of snapshots, logs and agent processes (SEC-4.5.1)", async () => {
+  const first = await fixture(fakeKeychain("unavailable"), { container: true });
+  expect(await first.controller.githubPage.github({ action: "status" })).toEqual({
+    status: "unavailable",
+    account: null,
+    problem: null,
+    app: { slug: "code60-github-plugin" },
+    containerStorage: true,
+  });
+  // A finished sign-in, as the device flow keeps it with consent (github-container-sign-in.test.ts).
+  const signInDirectory = join(first.dir, "state", "code60", "github");
+  await githubSignInFile(signInDirectory).write({
+    kind: "app",
+    accessToken: TOKEN,
+    expiresAt: null,
+    refreshToken: null,
+    refreshExpiresAt: null,
+  });
+  await first.controller.shutdown(true);
+
+  const { controller, agents, github, dir } = await fixture(fakeKeychain("unavailable"), {
+    container: true,
+    dir: first.dir,
+  });
+  const connected = await controller.githubPage.github({ action: "status" });
+  expect(connected).toMatchObject({
+    status: "container",
+    account: { login: "octo", name: "Octo" },
+    problem: null,
+  });
+  expect(github.requests.map((request) => request.authorization)).toEqual([`Bearer ${TOKEN}`]);
+  expect(JSON.stringify(connected)).not.toContain(TOKEN);
+  expect(JSON.stringify(controller.snapshot())).not.toContain(TOKEN);
+  // SEC-4.5.3: no agent process receives the token in its environment or arguments.
+  await controller.providers.beginAgentSetup({ mode: "primary" });
+  const sessionId = controller.snapshot().agentSetup?.session?.id ?? "";
+  await controller.providers.attemptAgentSetup({ sessionId, provider: "claude" }).catch(() => {});
+  expect(agents.specs.length).toBeGreaterThan(0);
+  expect(JSON.stringify(agents.specs)).not.toContain(TOKEN);
+  // Diagnostics, preferences and configuration under the state and config homes never hold it.
+  expect(await filesNaming(dir, TOKEN)).toEqual([]);
+
+  expect((await controller.githubPage.github({ action: "disconnect" })).status).toBe("unavailable");
+  await expect(fs.lstat(join(signInDirectory, "sign-in.json"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+});
+
+it("ignores a container sign-in file outside a Code60 container", async () => {
+  const { controller, github, dir } = await fixture(fakeKeychain("unavailable"));
+  await githubSignInFile(join(dir, "state", "code60", "github")).write({
+    kind: "app",
+    accessToken: TOKEN,
+    expiresAt: null,
+    refreshToken: null,
+    refreshExpiresAt: null,
+  });
+  expect(await controller.githubPage.github({ action: "status" })).toEqual({
+    status: "unavailable",
+    account: null,
+    problem: null,
+    app: { slug: "code60-github-plugin" },
+  });
+  await expect(
+    controller.githubPage.github({ action: "sign-in", container: true }),
+  ).rejects.toThrow("not running in its container");
+  expect(github.requests).toEqual([]);
 });
 
 it("never sends a personal access token an earlier release stored, and asks to sign in again", async () => {

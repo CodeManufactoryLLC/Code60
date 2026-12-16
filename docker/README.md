@@ -90,7 +90,7 @@ Code60 takes the key out of its own environment at startup, keeps it only in mem
 
 ## GitHub sign-in
 
-A container has no keychain, so GitHub sign-in (**Settings → GitHub → Sign In with GitHub**) is kept in backend memory, and you sign in again after the container restarts.
+A container has no keychain, so **Settings → GitHub → Sign In with GitHub** keeps the sign-in, with your consent, in an owner-only file in the `/home/node` volume, and it survives container restarts. Any program running in the container, agents included, can read that file, as it can read the providers' own logins there, so keep the volume private. Choose **Sign In Until Restart** to keep the sign-in in memory only; **Disconnect** deletes the file.
 
 ## Security and pairing
 

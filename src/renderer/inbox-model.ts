@@ -10,6 +10,7 @@ import { loadedProjects } from "../bridge/index.js";
 import type { PendingPermission } from "../core/index.js";
 import { errorMessage } from "./error-message.js";
 import { pathLabel } from "./path-label.js";
+import type { ApprovalAnswer } from "./pending-approvals.js";
 
 /**
  * Key prefixes the alert producers give live alerts. The renderer reads them only to sort an
@@ -160,13 +161,14 @@ export function alertProject(
 }
 
 /**
- * Answers a live approval through the same path the transcript uses. Only "allow" and "deny"
- * exist, and the backend maps them to the once-only options (SEC-2.2.1).
+ * Answers a live approval through the same path the transcript uses. The backend maps every
+ * answer to a once-only option (SEC-2.2.1); "allow-session" also makes a rule Code60 holds for
+ * the rest of that agent session (SEC-2.2.7).
  */
 export function answerInboxApproval(
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">,
   approval: InboxApproval,
-  answer: "allow" | "deny",
+  answer: ApprovalAnswer,
   projectId?: string,
 ): Promise<unknown> {
   return approval.route === "chat"
@@ -334,7 +336,7 @@ export function inboxCommand(event: InboxKeyEvent): InboxCommand | null {
 export type InboxEffect =
   | { type: "select"; id: string | null }
   | { type: "open"; item: InboxItem }
-  | { type: "answer"; item: InboxItem; approval: InboxApproval; answer: "allow" | "deny" }
+  | { type: "answer"; item: InboxItem; approval: InboxApproval; answer: ApprovalAnswer }
   | { type: "dismiss"; item: InboxItem }
   | { type: "mark-read"; item: InboxItem }
   | { type: "mark-unread"; item: InboxItem }
@@ -368,7 +370,7 @@ export function inboxEffect(
 export interface InboxHandlers {
   select(id: string | null): void;
   open(alert: AlertRecord): void;
-  answer(item: InboxItem, answer: "allow" | "deny"): void;
+  answer(item: InboxItem, answer: ApprovalAnswer): void;
   dismiss(id: string): void;
   markRead(id: string): void;
   markUnread(id: string): void;
@@ -439,7 +441,7 @@ export interface AnswerStatus {
 export async function answerWithStatus(
   api: Pick<ApplicationClient, "action" | "orchestrationChatAction">,
   item: InboxItem,
-  answer: "allow" | "deny",
+  answer: ApprovalAnswer,
   status: AnswerStatus,
 ): Promise<void> {
   if (!item.approval) return;

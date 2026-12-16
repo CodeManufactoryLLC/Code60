@@ -36,6 +36,7 @@ import {
 } from "./github-device.js";
 import { octokitGithub } from "./github-octokit.js";
 import { GithubError, type GithubPort, parseGithubRemote } from "./github-port.js";
+import { type GithubSignInFile, githubSignInFile } from "./github-sign-in-file.js";
 
 /** Fixed keychain address of the GitHub sign-in (SEC-4.5.1). */
 const address = {
@@ -55,16 +56,28 @@ export function dropRetiredGithubToken(env: NodeJS.ProcessEnv): void {
   delete env[RETIRED_TOKEN_ENV];
 }
 
-/** The keychain could not store the sign-in; the caller may offer explicitly accepted temporary RAM. */
+/**
+ * The keychain could not store the sign-in; the caller may offer explicitly accepted temporary
+ * RAM, or in a Code60 container the container's private storage.
+ */
 export class GithubKeychainError extends Error {
-  constructor(readonly status: "locked" | "unavailable") {
+  constructor(
+    readonly status: "locked" | "unavailable",
+    container = false,
+  ) {
+    const where = container
+      ? "in this container's private storage, or in memory until the backend restarts"
+      : "in memory until the backend restarts";
     super(
       status === "locked"
-        ? "The system keychain is locked. Unlock it, or keep the sign-in in memory until the backend restarts."
-        : "The system keychain is unavailable. Keep the sign-in in memory until the backend restarts.",
+        ? `The system keychain is locked. Unlock it, or keep the sign-in ${where}.`
+        : `The system keychain is unavailable. Keep the sign-in ${where}.`,
     );
   }
 }
+
+/** Where a new sign-in goes when the keychain cannot keep it; each needs the person's consent. */
+type Fallback = "none" | "memory" | "container";
 
 type Stored = GithubConnectionState["status"];
 
@@ -93,11 +106,16 @@ function deserialize(secret: string): GithubAppCredential | null {
 }
 
 /**
- * Write-only storage of the GitHub sign-in in the OS keychain, with an explicitly accepted
- * backend-RAM fallback for hosts without one (SEC-4.5.1). Nothing stored is returned outside the
- * backend. A RAM copy takes precedence over the keychain: it is newer whenever both exist.
+ * Write-only storage of the GitHub sign-in in the OS keychain, with explicitly accepted fallbacks
+ * for hosts without one (SEC-4.5.1): backend RAM until restart, or, in a Code60 container, a
+ * private file in the container's persistent home. Nothing stored is returned outside the
+ * backend. A RAM copy takes precedence: it is newer whenever another exists. A keychain entry
+ * comes before the file, which is written only while the keychain cannot be used.
  */
-function githubTokenStore(credentials: CredentialStorePort | undefined) {
+function githubTokenStore(
+  credentials: CredentialStorePort | undefined,
+  file: GithubSignInFile | undefined,
+) {
   let temporary: GithubAppCredential | null = null;
   const keychain = async (signal?: AbortSignal) => {
     if (!credentials) return { status: "unavailable" as const };
@@ -107,6 +125,15 @@ function githubTokenStore(credentials: CredentialStorePort | undefined) {
       return { status: "unavailable" as const };
     }
   };
+  const keychainWrite = async (credential: GithubAppCredential, signal?: AbortSignal) => {
+    try {
+      if (credentials)
+        return (
+          await credentials({ action: "set", ...address, secret: serialize(credential) }, signal)
+        ).status;
+    } catch {}
+    return "unavailable" as const;
+  };
   return {
     async read(
       signal?: AbortSignal,
@@ -115,6 +142,15 @@ function githubTokenStore(credentials: CredentialStorePort | undefined) {
       const result = await keychain(signal);
       if (result.status === "available" && result.secret)
         return { credential: deserialize(result.secret), status: "connected" };
+      if (file) {
+        const kept = await file.read();
+        // A file that cannot be used is reported as a rejected sign-in, and is never sent.
+        if (kept.state !== "absent")
+          return {
+            credential: kept.state === "stored" ? kept.credential : null,
+            status: "container",
+          };
+      }
       return {
         credential: null,
         status:
@@ -125,30 +161,69 @@ function githubTokenStore(credentials: CredentialStorePort | undefined) {
               : "unavailable",
       };
     },
+    /** Whether a sign-in may later be written to the container's file (`SEC-4.5.1`). */
+    async checkContainer(): Promise<void> {
+      if (!file)
+        throw new Error(
+          "Code60 is not running in its container, so it cannot keep the GitHub sign-in in container storage.",
+        );
+      await file.check();
+    },
     async write(
       credential: GithubAppCredential,
-      acceptTemporary: boolean,
+      fallback: Fallback,
       signal?: AbortSignal,
     ): Promise<void> {
-      let status: "available" | "locked" | "unavailable" | "uncertain" = "unavailable";
-      try {
-        if (credentials)
-          status = (
-            await credentials({ action: "set", ...address, secret: serialize(credential) }, signal)
-          ).status;
-      } catch {
-        status = "unavailable";
-      }
+      const status = await keychainWrite(credential, signal);
       if (status === "available") {
+        temporary = null;
+        // The keychain entry now comes first; a file from a time without one is out of date.
+        await file?.remove().catch(() => {});
+        return;
+      }
+      if (fallback === "container" && file) {
+        await file.write(credential);
         temporary = null;
         return;
       }
-      if (!acceptTemporary)
-        throw new GithubKeychainError(status === "locked" ? "locked" : "unavailable");
+      if (fallback !== "memory")
+        throw new GithubKeychainError(status === "locked" ? "locked" : "unavailable", !!file);
       temporary = credential;
+    },
+    /**
+     * Keep a renewed pair, before it is used, wherever the sign-in was kept (SEC-4.5.10). GitHub
+     * already spent the old refresh token, so when neither the keychain nor the file takes the new
+     * pair it stays in RAM until restart, and the file's spent pair goes.
+     */
+    async renewed(credential: GithubAppCredential, signal?: AbortSignal): Promise<void> {
+      if ((await keychainWrite(credential, signal)) === "available") {
+        temporary = null;
+        await file?.remove().catch(() => {});
+        return;
+      }
+      if (!temporary && file && (await file.read()).state === "stored") {
+        try {
+          await file.write(credential);
+          return;
+        } catch {
+          await file.remove().catch(() => {});
+        }
+      }
+      temporary = credential;
+    },
+    /**
+     * Remove the container's file when it still holds `credential`: GitHub refused it or it
+     * expired, so the person signs in again. A newer sign-in in it stays.
+     */
+    async discard(credential: GithubAppCredential): Promise<void> {
+      if (!file) return;
+      const kept = await file.read();
+      if (kept.state === "stored" && kept.credential.accessToken === credential.accessToken)
+        await file.remove().catch(() => {});
     },
     async clear(signal?: AbortSignal): Promise<void> {
       temporary = null;
+      await file?.remove();
       let status = "unavailable";
       try {
         if (credentials)
@@ -156,7 +231,7 @@ function githubTokenStore(credentials: CredentialStorePort | undefined) {
       } catch {
         status = "unavailable";
       }
-      // Without a keychain there is nothing persistent to remove; the RAM copy is already gone.
+      // Without a keychain there is nothing more to remove; the RAM copy and the file are gone.
       if (status === "locked" || status === "uncertain")
         throw new Error("Could not remove the GitHub sign-in from the system keychain.");
     },
@@ -166,6 +241,11 @@ function githubTokenStore(credentials: CredentialStorePort | undefined) {
 export interface GithubServiceOptions {
   /** OS keychain. Omit on hosts without one: a sign-in then needs consent to stay in RAM. */
   credentials?: CredentialStorePort;
+  /**
+   * The private directory of `code60Paths(env).githubSignIn`, given only when the backend runs
+   * in a Code60 container: with consent, a sign-in the keychain cannot keep is kept there.
+   */
+  containerDirectory?: string;
   /** Guarded network boundary; the only collaborator tests replace. */
   fetch: typeof fetch;
   /** URL of the project's `origin` remote, or null. */
@@ -239,9 +319,17 @@ export class GithubService {
   private renewing: Promise<GithubAppCredential> | null = null;
   /** Counts connection changes, so a renewal or sign-in that a change overtook stores nothing. */
   private generation = 0;
+  /** The backend runs in a Code60 container, which may keep a sign-in in private storage. */
+  private readonly containerStorage: boolean;
 
   constructor(private readonly options: GithubServiceOptions) {
-    this.tokens = githubTokenStore(options.credentials);
+    this.containerStorage = options.containerDirectory !== undefined;
+    this.tokens = githubTokenStore(
+      options.credentials,
+      options.containerDirectory === undefined
+        ? undefined
+        : githubSignInFile(options.containerDirectory),
+    );
     this.now = options.now ?? Date.now;
     this.client = octokitGithub(options.fetch, this.now);
     this.app = options.app === undefined ? GITHUB_APP : options.app;
@@ -265,9 +353,17 @@ export class GithubService {
       this.account = null;
       await tokens.clear(signal);
     }
-    if (action.action === "sign-in") await this.startSignIn(action.temporary === true, signal);
+    if (action.action === "sign-in") {
+      if (action.temporary && action.container)
+        throw new Error("Choose one place to keep the GitHub sign-in.");
+      await this.startSignIn(
+        action.container ? "container" : action.temporary ? "memory" : "none",
+        signal,
+      );
+    }
     const extra = {
       ...(this.app ? { app: { slug: this.app.slug } } : {}),
+      ...(this.containerStorage ? { containerStorage: true as const } : {}),
       ...(this.signIn ? { signIn: this.signIn.view } : {}),
     };
     const { credential, status, problem } = await this.current(signal);
@@ -297,13 +393,15 @@ export class GithubService {
    * enters on github.com, and the backend asks GitHub at the interval it sets until the user
    * has answered or the code expires. The device code never leaves the backend.
    */
-  private async startSignIn(temporary: boolean, signal?: AbortSignal): Promise<void> {
+  private async startSignIn(fallback: Fallback, signal?: AbortSignal): Promise<void> {
     const tokens = this.tokens;
     if (!this.login) throw new Error("This build of Code60 has no GitHub App to sign in with.");
-    // Refuse before GitHub is asked when the keychain could not keep the result.
-    if (!temporary) {
+    // Refuse before GitHub is asked when nothing could keep the result.
+    if (fallback === "container") await tokens.checkContainer();
+    if (fallback === "none") {
       const { status } = await tokens.read(signal);
-      if (status === "locked" || status === "unavailable") throw new GithubKeychainError(status);
+      if (status === "locked" || status === "unavailable")
+        throw new GithubKeychainError(status, this.containerStorage);
     }
     const code = await this.login.start(signal);
     const stop = new AbortController();
@@ -311,12 +409,12 @@ export class GithubService {
       view: { state: "waiting", userCode: code.userCode, expiresAt: iso(code.expiresAt) ?? "" },
       stop,
     };
-    void this.waitForSignIn(code, temporary, stop.signal);
+    void this.waitForSignIn(code, fallback, stop.signal);
   }
 
   private async waitForSignIn(
     code: GithubDeviceCode,
-    temporary: boolean,
+    fallback: Fallback,
     signal: AbortSignal,
   ): Promise<void> {
     const login = this.login;
@@ -345,7 +443,7 @@ export class GithubService {
         if (answer.state !== "done") return end({ state: "failed", reason: answer.state });
         const account = await this.client.account(answer.credential.accessToken, signal);
         signal.throwIfAborted();
-        await tokens.write(answer.credential, temporary);
+        await tokens.write(answer.credential, fallback);
         this.generation++;
         this.forget();
         this.account = account;
@@ -372,7 +470,11 @@ export class GithubService {
     // A malformed sign-in, or a personal access token an earlier release stored, is never sent:
     // report it as rejected, so the person signs in again.
     if (!credential)
-      return { credential: null, status, problem: status === "connected" ? "unauthorized" : null };
+      return {
+        credential: null,
+        status,
+        problem: status === "connected" || status === "container" ? "unauthorized" : null,
+      };
     if (credential.expiresAt === null) return { credential, status, problem: null };
     if (credential.expiresAt - this.now() > RENEW_BEFORE_MS)
       return { credential, status, problem: null };
@@ -382,6 +484,10 @@ export class GithubService {
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
       if (this.now() < credential.expiresAt) return { credential, status, problem: null };
+      // GitHub refused the expired sign-in, or its refresh token expired too: the container's
+      // file no longer holds a usable sign-in, so it goes (SEC-4.5.1).
+      if (status === "container" && error.problem === "unauthorized")
+        await tokens.discard(credential);
       return { credential: null, status, problem: error.problem };
     }
   }
@@ -403,7 +509,7 @@ export class GithubService {
         const renewed = await this.login.refresh(credential.refreshToken);
         // A connection change while renewing wins: the renewed sign-in is dropped.
         if (generation !== this.generation) throw new GithubError("unauthorized");
-        await this.tokens.write(renewed, true);
+        await this.tokens.renewed(renewed);
         return renewed;
       } finally {
         this.renewing = null;

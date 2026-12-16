@@ -1989,6 +1989,13 @@ describe("WorkflowEngine", () => {
           const tasks = [...twoLanes, task("T3", 2, "Lane A", ["T1", "T2"])];
           const run = await engine.start(staged("coordinated", tasks));
           await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+          // The coordinator's briefings go with the ended workflow's other state (REQ-5).
+          const inner = engine as unknown as Record<string, Map<string, unknown>>;
+          await until(() =>
+            expect(
+              ["ledgers", "clocks", "briefings"].filter((name) => inner[name]?.has(run.runId)),
+            ).toEqual([]),
+          );
           await engine.close();
 
           expect(points).toEqual(["stage_start", "stage_barrier", "stage_start", "stage_barrier"]);
@@ -3699,6 +3706,153 @@ describe("WorkflowEngine", () => {
       expect((await engine.pause(run.runId)).status).toBe("paused");
       expect(continues).toBe(1);
       expect(engine.status(run.runId).attempts).toEqual([]);
+    });
+  });
+
+  describe("releasing an ended workflow (REQ-5, REQ-6)", () => {
+    const reply = (emit: TurnContext["emit"], prompt: string) =>
+      emit({
+        type: "message",
+        text: JSON.stringify(
+          prompt.includes("Implement the assigned task")
+            ? { kind: "result", summary: "ok" }
+            : { kind: "verdict", decision: "accept", reason: "good" },
+        ),
+      });
+    const plan = (key: string, extra: object = {}) => ({
+      repository: repo,
+      provider: "claude",
+      confirmed: true as const,
+      idempotencyKey: key,
+      tasks: [{ name: "Task", instructions: "I", verify: "V" }],
+      ...extra,
+    });
+    /** Which of the engine's per-workflow maps still hold an entry for the workflow. */
+    const held = (id: string) => {
+      const inner = engine as unknown as Record<string, Map<string, unknown>>;
+      return ["ledgers", "clocks", "budgets", "briefings"].filter((name) => inner[name]?.has(id));
+    };
+    /** Every event has the next sequence number: none was lost or numbered twice. */
+    const inOrder = async (id: string) => {
+      if (!engine) throw new Error("no engine");
+      const all = await engine.events(id, 0);
+      for (let page = all; page.length === 100; all.push(...page))
+        page = await engine.events(id, all.at(-1)?.sequence ?? 0);
+      expect(all.map((event) => event.sequence)).toEqual(all.map((_, index) => index + 1));
+      return all;
+    };
+
+    it("keeps a running workflow's state, and lets go of it once the workflow completes", async () => {
+      let open: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { agents } = createStubAgents(async ({ prompt, emit }) => {
+        if (prompt.includes("Implement the assigned task")) await gate;
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("release-completed", { workflowTimeoutMinutes: 60 }));
+      await until(() => expect(held(run.runId)).toEqual(["ledgers", "clocks", "budgets"]));
+      open();
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() => expect(held(run.runId)).toEqual([]));
+
+      // Its status and events are read from the saved record and the store.
+      const done = engine.status(run.runId);
+      expect(done).toMatchObject({ status: "completed", result: "ok" });
+      expect(done.verdict?.decision).toBe("accept");
+      const events = await inOrder(run.runId);
+      expect(events.map((event) => event.kind)).toEqual([
+        "started",
+        "session_started",
+        "turn_started",
+        "submitted",
+        "session_started",
+        "turn_started",
+        "verdict",
+        "task_accepted",
+      ]);
+      expect(held(run.runId)).toEqual([]);
+    });
+
+    it("rebuilds a released workflow's ledger and clock when it is given more tasks", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("release-extend"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() => expect(held(run.runId)).toEqual([]));
+      const before = (await inOrder(run.runId)).length;
+
+      // A Factory continue: more tasks in the same run.
+      engine.extend(run.runId, [{ name: "Repair", instructions: "Fix it", verify: "V" }]);
+      expect(held(run.runId)).toContain("ledgers");
+      await until(() => expect(engine?.status(run.runId).accepted).toHaveLength(2));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() => expect(held(run.runId)).toEqual([]));
+      // The rebuilt ledger went on from the saved cursor.
+      expect((await inOrder(run.runId)).length).toBeGreaterThan(before);
+    });
+
+    it("releases a completed workflow again after each delivery step, and keeps it while one is decided", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("release-delivery"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() => expect(held(run.runId)).toEqual([]));
+
+      expect(engine.deliveryReport(run.runId, "push", "Pushed.").delivery).toMatchObject([
+        { stage: "push", note: "Pushed." },
+      ]);
+      await until(() => expect(held(run.runId)).toEqual([]));
+      expect((await inOrder(run.runId)).at(-1)).toMatchObject({
+        kind: "delivery",
+        detail: { stage: "push", note: "Pushed." },
+      });
+
+      // The engine decides the stopped step; the run is completed and delivering meanwhile.
+      const deciding = engine.deliveryStopped(run.runId, "push", "No network.");
+      expect(await deciding).toBe("continue");
+      await until(() => expect(held(run.runId)).toEqual([]));
+      // Asked the second time: the run waits, paused, and keeps its state.
+      expect(await engine.deliveryStopped(run.runId, "push", "No network.")).toBe("asked");
+      expect(engine.status(run.runId).status).toBe("paused");
+      expect(held(run.runId)).toContain("ledgers");
+      expect(engine.resume(run.runId).status).toBe("completed");
+      await until(() => expect(held(run.runId)).toEqual([]));
+      const kinds = (await inOrder(run.runId)).map((event) => event.kind);
+      expect(kinds.slice(-3)).toEqual(["limit_raised", "needs_input", "answered"]);
+    });
+
+    it("releases a cancelled workflow once it has settled", async () => {
+      const { agents } = createStubAgents(async () => new Promise<never>(() => {}));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("release-cancelled"));
+      await until(() => expect(engine?.status(run.runId).activeTaskIndex).toBe(0));
+      expect((await engine.cancel(run.runId)).status).toBe("cancelled");
+      await until(() => expect(held(run.runId)).toEqual([]));
+      expect((await inOrder(run.runId)).map((event) => event.kind)).toContain("cancelled");
+    });
+
+    it("holds nothing for a workflow that had ended before a restart, and goes on with it", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("release-restart", { workflowTimeoutMinutes: 60 }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      const { limits } = engine.status(run.runId);
+      expect(limits).toMatchObject([{ kind: "time", allowed: 60 }]);
+      await engine.close();
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      await until(() => expect(held(run.runId)).toEqual([]));
+      expect(engine.status(run.runId)).toMatchObject({ status: "completed", limits });
+      const before = (await inOrder(run.runId)).length;
+      engine.extend(run.runId, [{ name: "Repair", instructions: "Fix it", verify: "V" }]);
+      await until(() => expect(engine?.status(run.runId).accepted).toHaveLength(2));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await until(() => expect(held(run.runId)).toEqual([]));
+      expect((await inOrder(run.runId)).length).toBeGreaterThan(before);
     });
   });
 

@@ -707,6 +707,8 @@ export class WorkflowEngine {
       if (this.closing) return;
       this.reconcile(r);
     }
+    // A workflow that had ended before the restart holds nothing in memory.
+    for (const r of this.runs.values()) this.releaseEnded(r);
     // A child left open by a process that is gone was interrupted; nothing else is known.
     for (const record of records) {
       if (record.parent === undefined || CHILD_OVER.has(record.status)) continue;
@@ -899,6 +901,8 @@ export class WorkflowEngine {
           // Subscribers hear of a step once it is in the ledger (section 2.6).
           deliver: (event) => {
             if (this.notifying.delete(event)) this.notifyListeners(r.id);
+            // An ended workflow's last event lets go of what it held in memory.
+            this.releaseEnded(r);
           },
           appendFailed: (error) =>
             this.warn(`could not write events for workflow ${r.id}: ${diagnostic(error)}`),
@@ -1083,6 +1087,8 @@ export class WorkflowEngine {
     for (const slot of r.slots) this.turns.get(slot)?.deadline?.sync();
     const coordinator = this.coordinators.get(r.id);
     if (coordinator) this.turns.get(coordinator)?.deadline?.sync();
+    // The stopped clock of an ended workflow is in `r.activeMs` now; it need not stay.
+    this.releaseEnded(r);
   }
 
   /**
@@ -1247,6 +1253,7 @@ export class WorkflowEngine {
         granted = await this.grant(r, "delivery", { stage, reason: why }, tries);
       } finally {
         this.delivering.delete(id);
+        this.releaseEnded(r);
         this.permit(r);
         const coordinator = this.coordinators.get(id);
         if (coordinator) {
@@ -1432,6 +1439,24 @@ export class WorkflowEngine {
     }
     this.wake(r);
     return this.status(id);
+  }
+
+  /**
+   * Releases an ended workflow's ledger, active-time clock, deadline and coordinator briefings
+   * once its events are delivered (REQ-5). Nothing is lost: `ledger` and `clock` rebuild them
+   * from the record's cursor and active time, as on load, and the status and events of an ended
+   * workflow are read from the record and the store (REQ-6). A workflow that is still settling
+   * or deciding a delivery step keeps them; an event emitted meanwhile asks again once delivered.
+   */
+  private releaseEnded(r: StoredRun): void {
+    const ended = () =>
+      isTerminal(r.status) && !this.settling.has(r.id) && !this.delivering.has(r.id);
+    if (!ended()) return;
+    const ledger = this.ledgers.get(r.id);
+    const cursor = r.cursor;
+    void (ledger?.stream.drained() ?? Promise.resolve()).then(() => {
+      if (ended() && r.cursor === cursor && this.ledgers.get(r.id) === ledger) this.forget(r.id);
+    });
   }
 
   private forget(id: string): void {
@@ -1760,6 +1785,7 @@ export class WorkflowEngine {
         await this.pumps.get(id);
       } finally {
         this.settling.delete(id);
+        this.releaseEnded(r);
       }
     }
     return this.status(id);

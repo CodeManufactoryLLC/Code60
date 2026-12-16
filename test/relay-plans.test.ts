@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ExecutionHost, type ExecutionOwner } from "../src/application/execution-host.js";
+import { PlanStore } from "../src/application/plans.js";
 import { RelayPlans } from "../src/application/relay-plans.js";
 import type { PlanCreate } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
@@ -191,3 +192,89 @@ it("does not capture a direct-only plan even without Git", async () => {
   expect(snapshot).not.toHaveBeenCalled();
   expect(host.list()).toEqual([]);
 });
+it("releases a retired worker's plan assignment once its plan task records it, and reads the saved plan after", async () => {
+  const plan = await plans.create(proposal(), owner);
+  await plans.running(
+    await plans.action({
+      type: "accept",
+      chatId: owner.id,
+      planId: plan.id,
+      revision: plan.revision,
+    }),
+  );
+  const taskId = required(plan.tasks[2]).id;
+  const worker = await host.dispatch(
+    owner,
+    {
+      requestId: "direct",
+      cwd: join(root, "direct"),
+      workspaceMode: "direct",
+      provider: "claude",
+      prompt: "Edit",
+      planTaskId: taskId,
+    },
+    DEFAULT_CONFIG,
+  );
+  const expected = { planId: plan.id, planTaskId: taskId };
+  // Keep case: the plan task does not record the worker yet, so its assignment stays.
+  const mutate = vi
+    .spyOn(PlanStore.prototype, "mutate")
+    .mockRejectedValueOnce(new Error("Plan write failed"));
+  await expect(plans.associate(worker, taskId)).rejects.toThrow("Plan write failed");
+  mutate.mockRestore();
+  expect(plans.release(worker.id)).toBe(false);
+  expect(plans.assignment(worker.id)).toEqual(expected);
+  // Release case: once the saved plan records it, the entry goes and readers use the plan.
+  await plans.associate(worker, taskId);
+  expect(plans.get(plan.id).tasks[2]?.workerIds).toEqual([worker.id]);
+  expect(plans.release(worker.id)).toBe(true);
+  expect(plans.release(worker.id)).toBe(true);
+  expect((plans as unknown as { assignments: Map<string, unknown> }).assignments.size).toBe(0);
+  expect(plans.assignment(worker.id)).toEqual(expected);
+  expect(plans.assignment("unknown")).toBeUndefined();
+  // Progress for the released worker still checks its plan task against the saved plan.
+  await expect(
+    plans.update(
+      {
+        planId: plan.id,
+        revision: plans.get(plan.id).revision,
+        operation: "progress",
+        taskId: required(plan.tasks[0]).id,
+        state: "in_progress",
+        note: "Started",
+        workerIds: [worker.id],
+      },
+      owner,
+    ),
+  ).rejects.toThrow("Worker does not belong");
+  await expect(
+    plans.update(
+      {
+        planId: plan.id,
+        revision: plans.get(plan.id).revision,
+        operation: "progress",
+        taskId,
+        state: "in_progress",
+        note: "Started",
+        workerIds: [worker.id],
+      },
+      owner,
+    ),
+  ).resolves.toMatchObject({ id: plan.id });
+});
+it("keeps a plan's originating task referenced until the plan is dismissed or completed", async () => {
+  expect(plans.taskIds()).toEqual(new Set());
+  const plan = await plans.create(proposal(), owner);
+  expect(plans.taskIds()).toEqual(new Set([owner.taskId]));
+  await plans.action({
+    type: "dismiss",
+    chatId: owner.id,
+    planId: plan.id,
+    revision: plan.revision,
+  });
+  expect(plans.taskIds()).toEqual(new Set());
+});
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Missing test fixture value");
+  return value;
+}

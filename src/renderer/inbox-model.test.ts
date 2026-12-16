@@ -201,6 +201,17 @@ describe("approval lookup", () => {
       answer: "allow",
       projectId: project,
     });
+    // "Allow for this session" takes the same path; the backend decides whether it applies.
+    await answerInboxApproval(
+      api,
+      { route: "worker", runId: "w", permission: permission("w#4", "w") },
+      "allow-session",
+    );
+    expect(api.action).toHaveBeenLastCalledWith({
+      type: "permission",
+      id: "w#4",
+      answer: "allow-session",
+    });
   });
 });
 

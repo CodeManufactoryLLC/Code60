@@ -342,12 +342,13 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
       specsPage(page).getByRole("region", { name: "Export orders", exact: true }),
     ).toBeVisible();
 
-    // The line lists it in Draft with its project, and its Actions are the Projects list's.
+    // The line lists it in Draft by its title, its project on hover, and its Actions are the
+    // Projects list's.
     main = await openFactoryPage();
     const draft = main.getByRole("region", { name: "Draft", exact: true });
-    await expect(
-      draft.getByRole("button", { name: "factory-one: Export orders", exact: true }),
-    ).toBeVisible();
+    const exportOrders = draft.getByRole("button", { name: "Export orders", exact: true });
+    await expect(exportOrders).toBeVisible();
+    await expect(exportOrders).toHaveAttribute("title", "Export orders\nProject: factory-one");
     await page.screenshot({ path: test.info().outputPath("factory-line.png"), fullPage: true });
     await taskMenu(page, "Export orders", "Edit");
     const edit = page.getByRole("dialog", { name: "Edit spec", exact: true });
@@ -379,9 +380,9 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     main = await openFactoryPage();
     await taskMenu(page, "Export all orders", "Delete");
     await page.getByRole("button", { name: "Delete task", exact: true }).click();
-    await expect(
-      main.getByRole("button", { name: "factory-one: Export all orders", exact: true }),
-    ).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Export all orders", exact: true })).toHaveCount(
+      0,
+    );
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
   } finally {
     await fixture.close();

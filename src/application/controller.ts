@@ -93,7 +93,7 @@ import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import { HostProviders } from "./host-providers.js";
 import { HostRag } from "./host-rag.js";
-import { HostReviews } from "./host-reviews.js";
+import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
@@ -143,6 +143,12 @@ export interface DesktopStorage {
   openRouterEnvironmentKey?: string | null;
   /** Network boundary of the GitHub integration; defaults to the guarded fetch (SEC-4.5.3). */
   githubFetch?: typeof fetch;
+  /**
+   * The backend runs in a Code60 container (the image's gateway or the development container),
+   * so a GitHub sign-in the keychain cannot keep may, with consent, be kept in the container's
+   * private storage (SEC-4.5.1).
+   */
+  githubContainerStorage?: boolean;
   ragModelRoot?: string;
   ragExecutor?: RagExecutor;
   decisionExecutor?: DecisionExecutor;
@@ -158,6 +164,10 @@ export interface DesktopStorage {
 }
 
 const message = diagnosticMessage;
+
+/** Project warnings kept in memory and shown, newest last. */
+export const MAX_PROJECT_WARNINGS = 100;
+
 /** Owns one workspace and independent batches. All history mutations are serialized. */
 export class ApplicationHost {
   readonly mcp: McpManagement;
@@ -438,6 +448,7 @@ export class ApplicationHost {
               ),
           ) ??
           false),
+      openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
@@ -588,6 +599,9 @@ export class ApplicationHost {
       : undefined;
     this.githubService = new GithubService({
       ...(storage.providerCredentials ? { credentials: storage.providerCredentials } : {}),
+      ...(storage.githubContainerStorage
+        ? { containerDirectory: code60Paths(env).githubSignIn }
+        : {}),
       fetch:
         storage.githubFetch ??
         guardedFetch({ credentials: true, maximumBytes: 4 * 1024 * 1024, timeoutMs: 20_000 }),
@@ -1381,6 +1395,9 @@ export class ApplicationHost {
       // the revision captured here so its predecessor matches what listeners received.
       const revision = this.revision;
       const previousRevision = this.publishedRevision;
+      // Warnings are pushed from many places; each publish keeps only the newest.
+      for (const { state } of this.projectHost.all())
+        state.warnings.splice(0, state.warnings.length - MAX_PROJECT_WARNINGS);
       this.details.publish(revision);
       const snapshot = this.listeners.size
         ? { ...this.snapshot(false), revision, previousRevision }
@@ -1962,7 +1979,7 @@ export class ApplicationHost {
         throw new Error(`Unknown worker run: ${runId}`);
       }
     }
-    const label = owner.state.conversations.workers.get(runId)?.label ?? record.agent;
+    const label = owner.state.conversations.worker(runId)?.label ?? record.agent;
     return this.terminals.open(
       {
         cwd: record.worktree || workspace.dir,

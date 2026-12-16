@@ -180,6 +180,75 @@ export class McpRuntime {
     { targetId: string; flight?: Promise<void> | undefined }
   >();
   private readonly failures = new Map<string, McpFailure>();
+  /**
+   * The current config revision of each `${targetId}:${serverId}`, with the number of the read
+   * that found it. Observations, authentication facts and failures recorded for any other
+   * revision of that server are pruned, and a late write for another revision is dropped.
+   * Revisions have no order, so a read replaces the recorded one only when it started later.
+   */
+  private readonly revisions = new Map<string, { revision: string; read: number }>();
+  /** Numbers each configuration read when it starts. */
+  private reads = 0;
+  /** Records one per-revision fact unless another revision of that server is current. */
+  private remember<T>(
+    map: Map<string, T>,
+    targetId: string,
+    serverId: string,
+    revision: string,
+    value: T,
+  ) {
+    const current = this.revisions.get(`${targetId}:${serverId}`);
+    if (current === undefined || current.revision === revision)
+      map.set(`${targetId}:${serverId}:${revision}`, value);
+  }
+  /** Deletes a target's facts for a server that is no longer configured or a stale revision. */
+  private prune(targetId: string) {
+    const prefix = `${targetId}:`;
+    for (const map of [this.observations, this.authenticationFacts, this.failures])
+      for (const key of map.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const split = rest.lastIndexOf(":");
+        const current = this.revisions.get(`${prefix}${rest.slice(0, split)}`);
+        if (current !== undefined && current.revision !== rest.slice(split + 1)) map.delete(key);
+      }
+  }
+  /** Notes the current revision of one server, found by read number `read`. */
+  private advance(targetId: string, serverId: string, revision: string, read: number) {
+    const key = `${targetId}:${serverId}`;
+    const known = this.revisions.get(key);
+    if (known !== undefined && (known.read > read || known.revision === revision)) return;
+    this.revisions.set(key, { revision, read });
+    this.prune(targetId);
+  }
+  /**
+   * Notes a whole target's configuration found by read number `read`: each listed server's
+   * revision, and every other server of that target as removed, so its facts are dropped too.
+   */
+  private reconcile(targetId: string, revision: string, servers: readonly string[], read: number) {
+    const prefix = `${targetId}:`;
+    // A removed server has no current revision; a later read may have added it back.
+    const removed = { revision: "", read };
+    for (const map of [this.observations, this.authenticationFacts, this.failures])
+      for (const key of map.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const id = rest.slice(0, rest.lastIndexOf(":"));
+        const known = this.revisions.get(`${prefix}${id}`);
+        if (!servers.includes(id) && (known === undefined || known.read < read))
+          this.revisions.set(`${prefix}${id}`, removed);
+      }
+    for (const serverId of servers) {
+      const known = this.revisions.get(`${prefix}${serverId}`);
+      if (known === undefined || known.read < read)
+        this.revisions.set(`${prefix}${serverId}`, { revision, read });
+    }
+    this.prune(targetId);
+    // Forget removed servers once nothing of theirs is left; a late write is then kept only until
+    // the next read of this target.
+    for (const [key, known] of this.revisions)
+      if (key.startsWith(prefix) && known === removed) this.revisions.delete(key);
+  }
   failureStatus(targetId: string) {
     return [...this.failures]
       .filter(([key]) => key.startsWith(`${targetId}:`))
@@ -389,7 +458,8 @@ export class McpRuntime {
           mcpFailure: { code: "limit", stage: "initialize" },
         });
       let prepared: Awaited<ReturnType<McpAuthentication["prepare"]>> | undefined;
-      const key = `${targetId}:${serverId}:${revision}`;
+      const note = (fact: AuthenticationObservation) =>
+        this.remember(this.authenticationFacts, targetId, serverId, revision, fact);
       const needsCredentials =
         (definition.type === "http" && definition.auth.type === "oauth") ||
         Object.values(definition.type === "stdio" ? definition.env : definition.headers).some(
@@ -413,13 +483,13 @@ export class McpRuntime {
               ...(prepared.fetch ? { fetch: prepared.fetch } : {}),
             }
           : this.bindings(definition);
-        this.authenticationFacts.set(key, needsCredentials ? "authenticated" : "not-required");
+        note(needsCredentials ? "authenticated" : "not-required");
       } catch (error) {
         if (error instanceof CredentialFailure || error === AUTH_REQUIRED) {
-          this.authenticationFacts.set(key, "required");
+          note("required");
           throw AUTH_REQUIRED;
         }
-        this.authenticationFacts.set(key, "failed");
+        note("failed");
         throw error;
       }
       signal.throwIfAborted();
@@ -507,9 +577,23 @@ export class McpRuntime {
       };
       try {
         if (this.closed) throw new Error();
+        const read = ++this.reads;
         const snapshot = await capture();
         if (this.closed || signal?.aborted) throw new Error("MCP initialization cancelled");
         session.targetId = snapshot.project?.projectId ?? snapshot.user.targetId;
+        this.reconcile(
+          snapshot.user.targetId,
+          snapshot.user.revision,
+          Object.keys(snapshot.user.document.servers),
+          read,
+        );
+        if (snapshot.project)
+          this.reconcile(
+            snapshot.project.projectId,
+            snapshot.project.revision,
+            Object.keys(snapshot.project.document.servers),
+            read,
+          );
         const approved =
           snapshot.project &&
           (await this.approval(snapshot.project.projectId, snapshot.project.revision));
@@ -552,8 +636,11 @@ export class McpRuntime {
                 // routine disconnect.
                 if (instance.status !== "failed") {
                   instance.status = "disconnected";
-                  this.observations.set(
-                    `${instance.targetId}:${instance.id}:${instance.revision}`,
+                  this.remember(
+                    this.observations,
+                    instance.targetId,
+                    instance.id,
+                    instance.revision,
                     "disconnected",
                   );
                 }
@@ -569,8 +656,11 @@ export class McpRuntime {
                 void instance.cleanup.catch(() => {
                   instance.cleanup = undefined;
                   instance.status = "cleanup-unresolved";
-                  this.observations.set(
-                    `${instance.targetId}:${instance.id}:${instance.revision}`,
+                  this.remember(
+                    this.observations,
+                    instance.targetId,
+                    instance.id,
+                    instance.revision,
                     "cleanup-unresolved",
                   );
                   this.changed();
@@ -640,18 +730,27 @@ export class McpRuntime {
                       stage: credentialFailure ? "authentication" : "call",
                     });
                     if (failure.code === "authentication" || failure.code === "scope")
-                      this.authenticationFacts.set(
-                        `${instance.targetId}:${instance.id}:${instance.revision}`,
+                      this.remember(
+                        this.authenticationFacts,
+                        instance.targetId,
+                        instance.id,
+                        instance.revision,
                         failure.code === "scope" ? "failed" : "required",
                       );
-                    this.failures.set(
-                      `${instance.targetId}:${instance.id}:${instance.revision}`,
+                    this.remember(
+                      this.failures,
+                      instance.targetId,
+                      instance.id,
+                      instance.revision,
                       failure,
                     );
                     if (!callSignal.aborted && instance.status === "connected") {
                       instance.status = "failed";
-                      this.observations.set(
-                        `${instance.targetId}:${status.id}:${instance.revision}`,
+                      this.remember(
+                        this.observations,
+                        instance.targetId,
+                        status.id,
+                        instance.revision,
                         "failed",
                       );
                       void instance.close().catch(() => {});
@@ -676,8 +775,11 @@ export class McpRuntime {
                 if (instance.status !== "connected") return;
                 instance.status = "failed";
                 const failure: McpFailure = { code: "network", stage: "call" };
-                this.failures.set(
-                  `${instance.targetId}:${instance.id}:${instance.revision}`,
+                this.remember(
+                  this.failures,
+                  instance.targetId,
+                  instance.id,
+                  instance.revision,
                   failure,
                 );
                 warning(mcpFailureGuidance(failure));
@@ -721,14 +823,20 @@ export class McpRuntime {
                       ? "cleanup"
                       : "initialize",
               });
-              this.failures.set(
-                `${instance.targetId}:${instance.id}:${instance.revision}`,
+              this.remember(
+                this.failures,
+                instance.targetId,
+                instance.id,
+                instance.revision,
                 failure,
               );
               warning(mcpFailureGuidance(failure));
             }
-            this.observations.set(
-              `${instance.targetId}:${status.id}:${instance.revision}`,
+            this.remember(
+              this.observations,
+              instance.targetId,
+              status.id,
+              instance.revision,
               instance.status,
             );
           }),
@@ -827,6 +935,8 @@ export class McpRuntime {
   }) {
     if (this.closed || this.tests.has(input.requestId) || this.tests.size >= 256)
       throw new Error("MCP test unavailable or already exists");
+    // The caller checked this revision against storage just before the test started.
+    this.advance(input.targetId, input.serverId, input.revision, ++this.reads);
     const controller = new AbortController();
     let settled!: () => void;
     const done = new Promise<void>((resolve) => {
@@ -887,7 +997,13 @@ export class McpRuntime {
         }),
       };
       if (result.failure)
-        this.failures.set(`${input.targetId}:${input.serverId}:${input.revision}`, result.failure);
+        this.remember(
+          this.failures,
+          input.targetId,
+          input.serverId,
+          input.revision,
+          result.failure,
+        );
     }
     try {
       if (upstream) {
@@ -914,7 +1030,7 @@ export class McpRuntime {
     revision: string,
     outcome: "connected" | "authentication-required" | "failed" | "cancelled",
   ) {
-    if (outcome !== "cancelled") this.observations.set(`${targetId}:${id}:${revision}`, outcome);
+    if (outcome !== "cancelled") this.remember(this.observations, targetId, id, revision, outcome);
     this.changed();
   }
   cancelTest(page: string, requestId: string) {

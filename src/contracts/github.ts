@@ -25,9 +25,14 @@ export const GITHUB_LIMITS = {
 const connectionAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("disconnect") }),
-  // Start GitHub sign-in (device flow). `temporary` is explicit consent to keep the sign-in in
-  // backend RAM when no keychain is usable.
-  z.strictObject({ action: z.literal("sign-in"), temporary: z.boolean().optional() }),
+  // Start GitHub sign-in (device flow). When no keychain is usable, `temporary` is explicit
+  // consent to keep the sign-in in backend RAM until restart, and `container` is explicit consent
+  // to keep it in the private storage of the Code60 container the backend runs in (SEC-4.5.1).
+  z.strictObject({
+    action: z.literal("sign-in"),
+    temporary: z.boolean().optional(),
+    container: z.boolean().optional(),
+  }),
   z.strictObject({ action: z.literal("cancel-sign-in") }),
 ]);
 export type GithubConnectionAction = z.infer<typeof connectionAction>;
@@ -54,8 +59,11 @@ export interface GithubAccount {
   name: string | null;
 }
 export interface GithubConnectionState {
-  /** Where the sign-in is: the keychain, backend RAM, nowhere, or an unusable keychain. */
-  status: "connected" | "temporary" | "missing" | "locked" | "unavailable";
+  /**
+   * Where the sign-in is: the keychain, backend RAM, the container's private storage, nowhere,
+   * or an unusable keychain.
+   */
+  status: "connected" | "temporary" | "container" | "missing" | "locked" | "unavailable";
   /** The account GitHub reports for the sign-in; null without one or on a problem. */
   account: GithubAccount | null;
   problem: GithubProblem | null;
@@ -66,6 +74,11 @@ export interface GithubConnectionState {
   token?: { expiresAt: string | null };
   /** The Code60 GitHub App that sign-in goes through; absent when this build has none. */
   app?: { slug: string };
+  /**
+   * True when the backend runs in a Code60 container, so a sign-in may be kept in the container's
+   * private storage when no keychain is usable (SEC-4.5.1). Absent everywhere else.
+   */
+  containerStorage?: true;
   /** A GitHub sign-in waiting for the user, or why the last one ended without connecting. */
   signIn?: GithubSignIn;
 }

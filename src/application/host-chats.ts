@@ -142,14 +142,16 @@ export class HostChats {
           throw new Error("The reference belongs to another chat");
         return store;
       }),
-    checkpointWorkers: (session) =>
-      [...this.ports.projects.current.state.conversations.workers]
-        .filter(([, worker]) => worker.generation === session.chatGeneration)
-        .map(([runId]) => {
-          const view = this.ports.liveView(runId);
-          const live = view && (view.status === "running" || view.status === "waiting");
-          return { runId, turn: (view?.turns ?? 0) + (live ? 0 : 1) };
-        }),
+    checkpointWorkers: (session) => {
+      const conversations = this.ports.projects.current.state.conversations;
+      return [...conversations.generationWorkers(session)].map(([runId, worker]) => {
+        const view = this.ports.liveView(runId);
+        const live = view && (view.status === "running" || view.status === "waiting");
+        // A released worker ended after its last saved turn.
+        const turns = view?.turns ?? (conversations.workers.has(runId) ? 0 : worker.reportedTurn);
+        return { runId, turn: turns + (live ? 0 : 1) };
+      });
+    },
     workspaceDir: () => this.ports.projects.current.state.workspace?.dir ?? null,
     ensureChatHistory: (session) => this.ensureChatHistory(session),
     chatCheckpoints: (session) => this.chatCheckpoints(session),
@@ -1127,9 +1129,9 @@ export class HostChats {
     const targets = [
       ...new Set([
         ...checkpoint.operations.map((entry) => entry.project),
-        ...[...this.ports.projects.current.state.conversations.workers.values()]
-          .filter((worker) => worker.generation === session.chatGeneration)
-          .map((worker) => worker.directory),
+        ...[
+          ...this.ports.projects.current.state.conversations.generationWorkers(session).values(),
+        ].map((worker) => worker.directory),
       ]),
     ];
     if (
@@ -1148,9 +1150,7 @@ export class HostChats {
       // Queued dispatches run behind this action and will reject their retired scope.
       await this.ports.ragIndex.cancelRag();
       const workers = new Set(
-        [...this.ports.projects.current.state.conversations.workers]
-          .filter(([, worker]) => worker.generation === session.chatGeneration)
-          .map(([id]) => id),
+        this.ports.projects.current.state.conversations.generationWorkers(session).keys(),
       );
       await checkpoints.retainWorkers(checkpoint.id, [...workers]);
       await Promise.all([

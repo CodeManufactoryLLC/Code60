@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Orchestrator, RunView } from "../core/index.js";
-import { ConversationCoordinator } from "./conversation-coordinator.js";
+import type { Orchestrator, RunEvent, RunView } from "../core/index.js";
+import { ConversationCoordinator, type Worker } from "./conversation-coordinator.js";
+import type { PlanStore } from "./plans.js";
 import { captureTask } from "./task-context.js";
 
 function harness() {
@@ -47,6 +48,54 @@ function harness() {
     },
   };
 }
+/** A chat with one task whose dispatched worker ran turn 1, ready to end. */
+function ended() {
+  const views = new Map<string, RunView>();
+  const view = { id: "worker", status: "running", turns: 1, stopping: false } as RunView;
+  views.set("worker", view);
+  const chat = { id: "chat", status: "idle", stopping: false } as RunView;
+  const deliver = vi.fn(() => Promise.resolve(true));
+  const state = { review: false };
+  const coordinator = new ConversationCoordinator({
+    directory: () => "/project",
+    view: (id) => views.get(id),
+    closing: () => false,
+    changed: vi.fn(),
+    formatUpdates: JSON.stringify,
+    deliver,
+    openReview: () => state.review,
+  });
+  const session = coordinator.current;
+  session.chat = { runs: () => [chat] } as Orchestrator;
+  const task = captureTask("Build", 1, "/project");
+  session.tasks.push(task);
+  session.taskId = task.id;
+  coordinator.register("worker", session, "/project", "codex", "builder");
+  coordinator.trackWorker({
+    type: "prompt",
+    runId: "worker",
+    at: "2026-01-01",
+    turn: 1,
+    text: "Build it",
+  } as RunEvent);
+  return Object.assign(state, {
+    coordinator,
+    session,
+    task,
+    view,
+    views,
+    deliver,
+    finish: () => {
+      view.status = "finished";
+      coordinator.trackWorker({
+        type: "status",
+        runId: "worker",
+        at: "2026-01-01",
+        status: "finished",
+      });
+    },
+  });
+}
 afterEach(() => vi.useRealTimers());
 
 describe("conversation coordination", () => {
@@ -67,6 +116,115 @@ describe("conversation coordination", () => {
     expect(h.session.workerScope).not.toBe(originalScope);
     h.end();
     expect(h.session.inbox).toEqual([]);
+    h.coordinator.stop();
+  });
+  it("releases an ended worker once nothing refers to it, and rebuilds it from the saved task", async () => {
+    vi.useFakeTimers();
+    const h = ended();
+    // Keep case: its update is still queued for the chat.
+    h.finish();
+    expect(h.session.inbox.map((update) => update.runId)).toEqual(["worker"]);
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    // Release case: delivering the update leaves nothing that needs the registration.
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.session.inbox).toEqual([]);
+    expect(h.coordinator.workers.has("worker")).toBe(false);
+    // The list, read and resume tools, labels and rewind read the saved task instead.
+    const saved = {
+      taskId: h.task.id,
+      generation: h.session.chatGeneration,
+      directory: "/project",
+      provider: "codex",
+      label: "builder",
+      reportedTurn: 1,
+      reply: "",
+    };
+    expect(h.coordinator.ownedWorker("worker", h.session)).toEqual(saved);
+    expect(h.coordinator.worker("worker")).toEqual(saved);
+    expect(h.coordinator.ownedWorkerIds(h.session, "/project")).toEqual(["worker"]);
+    expect(h.coordinator.ownedWorkerIds(h.session, "/elsewhere")).toEqual([]);
+    // Rewind and the snapshot's worker list still see the released worker.
+    expect([...h.coordinator.generationWorkers(h.session)]).toEqual([["worker", saved]]);
+    expect(h.coordinator.dispatchedWorkers(h.session, "/project").get("worker")).toBe("builder");
+    expect(h.coordinator.workerOwner("worker", "/project")).toBe(h.session);
+    expect(() => h.coordinator.ownedWorker("worker", h.coordinator.create())).toThrow(
+      "No worker with this ID",
+    );
+    // Resuming registers it again, and only its next turn wakes the chat.
+    const resumed = h.coordinator.reinstate(
+      "worker",
+      h.coordinator.ownedWorker("worker", h.session),
+    );
+    expect(h.coordinator.reinstate("worker", { ...saved })).toBe(resumed);
+    expect(h.coordinator.workers.get("worker")).toBe(resumed);
+    // While the resume starts its run the old view still looks ended; it must not be released.
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.get("worker")).toBe(resumed);
+    // Two resumes overlapped; the first to finish leaves it pinned for the other.
+    h.coordinator.resumed("worker");
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.get("worker")).toBe(resumed);
+    h.coordinator.resumed("worker");
+    h.view.status = "running";
+    h.coordinator.trackWorker({
+      type: "prompt",
+      runId: "worker",
+      at: "2026-01-01",
+      turn: 2,
+      text: "More",
+    } as RunEvent);
+    expect(h.task.workers.map((entry) => entry.turn)).toEqual([1, 2]);
+    h.view.turns = 2;
+    h.finish();
+    expect(h.session.inbox.map((update) => update.turn)).toEqual([2]);
+    h.coordinator.stop();
+  });
+  it("keeps an ended worker registered while an active plan, a queued update or an open review needs it", () => {
+    const h = ended();
+    h.finish();
+    h.session.inbox = [];
+    h.review = true;
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    h.review = false;
+    const plan = { id: "plan", tasks: [{ id: "step", workerIds: ["worker"] }] };
+    h.session.plans = { active: () => plan } as unknown as PlanStore;
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    plan.tasks = [];
+    (h.coordinator.workers.get("worker") as Worker).planId = "plan";
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    h.session.plans = undefined;
+    // A live worker stays too.
+    h.view.status = "idle";
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(true);
+    h.view.status = "finished";
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(false);
+    h.coordinator.stop();
+  });
+  it("keeps an ended worker its saved tasks do not record, and drops released ownership on rewind", () => {
+    const h = ended();
+    // A worker with no saved task entry has nothing to be rebuilt from.
+    h.coordinator.register("untracked", h.session, "/project", "claude");
+    h.views.set("untracked", { ...h.view, id: "untracked" });
+    // A saved entry restored from an earlier launch grants no ownership.
+    h.task.workers.push({ runId: "restored", turn: 1 });
+    expect(h.coordinator.worker("restored")).toBeUndefined();
+    h.finish();
+    h.session.inbox = [];
+    h.coordinator.releaseEnded();
+    expect([...h.coordinator.workers.keys()]).toEqual(["untracked"]);
+    expect(h.coordinator.ownedWorker("worker", h.session).label).toBe("builder");
+    h.coordinator.forgetWorkers(h.session);
+    expect(h.coordinator.workers.size).toBe(0);
+    expect(h.coordinator.worker("worker")).toBeUndefined();
+    expect(h.coordinator.generationWorkers(h.session).size).toBe(0);
+    expect(() => h.coordinator.ownedWorker("worker", h.session)).toThrow("No worker with this ID");
     h.coordinator.stop();
   });
   it("keeps worker updates queued and pauses delivery when the chat refuses dispatch", async () => {

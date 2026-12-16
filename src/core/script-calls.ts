@@ -35,6 +35,14 @@ export class ScriptCalls {
     return saved;
   }
 
+  /**
+   * Forgets every open call. A turn that ends or is cancelled leaves calls the provider never
+   * closed, and none of them can still run a script; the ties already made are kept.
+   */
+  endTurn(): void {
+    this.open.clear();
+  }
+
   /** The run event for one report, under the call that ran its script when that is known. */
   event(report: ScriptCallReport): Extract<RunEventBody, { type: "scriptCall" }> {
     const toolCallId = this.parent(report);
