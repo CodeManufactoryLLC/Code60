@@ -431,6 +431,9 @@ export async function startGateway(options: GatewayOptions = {}) {
       providerCredentials: credentials,
       openRouterEnvironmentKey,
       ...(options.githubFetch ? { githubFetch: options.githubFetch } : {}),
+      // A container's home is persistent private user state (SEC-4.2.7), so a GitHub sign-in may
+      // be kept there with consent when no keychain is usable (SEC-4.5.1).
+      githubContainerStorage: Boolean(options.container) || env.CODE60_DEV_CONTAINER === "1",
       mcpRuntime: {
         connect: connectMcpUpstream,
         expose: async (input) => {

@@ -94,6 +94,11 @@ export function code60Paths(env: Env) {
     /** Contributor dev telemetry (SEC-3.3); written only when `CODE60_DEV_TELEMETRY=1`. */
     devTelemetry: join(state, "dev-telemetry"),
     alerts: join(state, "alerts"),
+    /**
+     * The GitHub sign-in, only in a Code60 container with no usable keychain and only after the
+     * person's consent (SEC-4.5.1). A private directory holding `sign-in.json`.
+     */
+    githubSignIn: join(state, "github"),
     browserNpmCache: join(state, "browser-npm-cache"),
     /** `$XDG_DATA_HOME/code60`: installed releases, databases and managed providers. */
     data,

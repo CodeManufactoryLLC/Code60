@@ -15,6 +15,7 @@ import {
   type GithubView,
   githubCanRead,
   githubHasToken,
+  githubKeepsInContainer,
   githubNeedsMemory,
   githubRepositoryKey,
   githubRepositoryLabel,
@@ -70,6 +71,8 @@ function backend(
     status?: GithubConnectionState["status"];
     repositories?: GithubRepositories;
     listing?: boolean;
+    /** The backend runs in a Code60 container that can keep a sign-in (SEC-4.5.1). */
+    container?: boolean;
   } = {},
 ) {
   const calls: unknown[] = [];
@@ -84,7 +87,8 @@ function backend(
     /** Answers for the next writes, before success; an Error is thrown, a function gates. */
     writes: [] as (GithubWriteResult | Error | (() => Promise<GithubWriteResult>))[],
   };
-  const stored = () => world.status === "connected" || world.status === "temporary";
+  const stored = () =>
+    world.status === "connected" || world.status === "temporary" || world.status === "container";
   const api = {
     github: async (action: GithubConnectionAction) => {
       calls.push(action);
@@ -101,6 +105,7 @@ function backend(
       return {
         ...state(world.status, stored() ? { login: "octo", name: null } : null, world.problem),
         ...(world.signIn ? { signIn: world.signIn } : {}),
+        ...(options.container ? { containerStorage: true as const } : {}),
       };
     },
     ...(options.listing === false
@@ -168,7 +173,7 @@ it("knows which states hold a sign-in, which can read, and which need memory con
   expect(githubHasToken("loading")).toBe(false);
   expect(githubHasToken("failed")).toBe(false);
   expect(githubHasToken(state("missing"))).toBe(false);
-  for (const status of ["connected", "temporary"] as const) {
+  for (const status of ["connected", "temporary", "container"] as const) {
     expect(githubHasToken(state(status))).toBe(true);
     expect(githubCanRead(state(status))).toBe(true);
     // A rejected sign-in is still stored, so it can be removed or signed in again, but nothing is read.
@@ -180,8 +185,20 @@ it("knows which states hold a sign-in, which can read, and which need memory con
   expect(githubNeedsMemory(state("connected"))).toBe(false);
   expect(githubNeedsMemory(state("missing"))).toBe(false);
   expect(githubNeedsMemory("loading")).toBe(false);
-  for (const status of ["locked", "unavailable", "temporary"] as const)
+  for (const status of ["locked", "unavailable", "temporary", "container"] as const)
     expect(githubNeedsMemory(state(status))).toBe(true);
+  // Only a backend in a Code60 container offers its private storage, and only without a keychain.
+  const inContainer = (status: GithubConnectionState["status"]) => ({
+    ...state(status),
+    containerStorage: true as const,
+  });
+  for (const status of ["locked", "unavailable", "container"] as const) {
+    expect(githubKeepsInContainer(inContainer(status))).toBe(true);
+    expect(githubKeepsInContainer(state(status))).toBe(false);
+  }
+  for (const status of ["connected", "temporary", "missing"] as const)
+    expect(githubKeepsInContainer(inContainer(status))).toBe(false);
+  expect(githubKeepsInContainer("loading")).toBe(false);
 });
 
 it("names a repository's projects only when that adds something", () => {
@@ -467,6 +484,21 @@ it("sends memory consent with a sign-in only when the backend reported no usable
   await stored.model.load();
   expect(await stored.model.signIn()).toBe(true);
   expect(stored.calls[1]).toEqual({ action: "sign-in" });
+});
+
+it("sends container consent in a Code60 container with no keychain, unless the person chose memory", async () => {
+  const container = backend({ status: "unavailable", container: true });
+  await container.model.load();
+  expect(await container.model.signIn()).toBe(true);
+  expect(container.calls[1]).toEqual({ action: "sign-in", container: true });
+  await container.model.cancelSignIn();
+  expect(await container.model.signIn("memory")).toBe(true);
+  expect(container.calls.at(-1)).toEqual({ action: "sign-in", temporary: true });
+  // A keychain that works keeps the sign-in, container or not.
+  const keychain = backend({ status: "missing", container: true });
+  await keychain.model.load();
+  await keychain.model.signIn();
+  expect(keychain.calls[1]).toEqual({ action: "sign-in" });
 });
 
 it("keeps the connection and reports the backend's message when a change fails", async () => {

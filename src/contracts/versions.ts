@@ -376,6 +376,16 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "An index with another version fails validation.",
   },
   {
+    id: "github-sign-in-file",
+    label: "GitHub sign-in kept in a Code60 container's private storage (github/sign-in.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [source("src/application/github-sign-in-file.ts", "GITHUB_SIGN_IN_FORMAT")],
+    mismatch:
+      "A file in another format is reported as a rejected sign-in and never sent; a newer one is never changed, and signing in again is refused until the person removes it.",
+  },
+  {
     id: "user-keymap",
     label: "User keyboard shortcuts",
     kind: "store",
