@@ -693,6 +693,7 @@ export class HostFactory {
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "review" ||
       now.commit !== commit
@@ -924,6 +925,7 @@ export class HostFactory {
     const now = this.factory().itemOfTask(project, taskId);
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       now?.stage !== "merge" ||
       !now.updating
@@ -1404,8 +1406,8 @@ export class HostFactory {
 
   /**
    * What the reviewer has written so far in the running review of one task, for a person to
-   * watch. Null unless the project's Factory is on and the task is in In review with its review
-   * running; a stream whose task was stopped or moved is dropped here, like its verdict
+   * watch. Null unless the project is open, its Factory is on and the task is in In review with
+   * its review running; a stream whose task was stopped or moved is dropped here, like its verdict
    * (SEC-2.3.7).
    */
   reviewStream(request: FactoryTaskRequest): FactoryReviewStream {
@@ -1414,6 +1416,7 @@ export class HostFactory {
     const { taskId } = request;
     if (
       !this.factory().state(project).enabled ||
+      !this.loaded.includes(project) ||
       this.task(project, taskId)?.status !== "factory-review" ||
       this.factory().itemOfTask(project, taskId)?.stage !== "review"
     ) {

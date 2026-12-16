@@ -1367,6 +1367,17 @@ describe("Factory review and repair", () => {
       await second.tick();
       expect(seen.slice(1)).toEqual([{ text: "Reading. ", truncated: false }, null]);
       expect(second.builds.comment).not.toHaveBeenCalled();
+
+      // The project is closed while the reviewer reads.
+      const third = await opened();
+      third.builds.review.mockImplementationOnce(async (_input, onText) => {
+        onText?.("Reading. ");
+        await third.tick([]);
+        seen.push(await streamOf(third.plugins, third.task.id));
+        return CHANGES;
+      });
+      await third.tick();
+      expect(seen.at(-1)).toBeNull();
     });
 
     it("drops the stream of a review that did not finish", async () => {
