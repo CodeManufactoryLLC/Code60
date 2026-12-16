@@ -240,16 +240,17 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(main.getByRole("tab")).toHaveCount(0);
     // The line lists every stage, with or without specs, and has no stage filter.
     const stages = main.getByRole("heading", { level: 2 });
+    // Each stage's name is followed by how many specs it holds: none yet.
     await expect(stages).toHaveText([
-      "Draft",
-      "Ready",
-      "Queued",
-      "Building",
-      "In review",
-      "Deploying",
-      "Running",
-      "Needs attention",
-      "Done",
+      "Draft (0)",
+      "Ready (0)",
+      "Queued (0)",
+      "Building (0)",
+      "In review (0)",
+      "Deploying (0)",
+      "Running (0)",
+      "Needs attention (0)",
+      "Done (0)",
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
