@@ -699,6 +699,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     updateHeartbeatPolicy: (policy) => heartbeat.handle({ action: "updatePolicy", policy }),
     relay: {
       ready: () => application.escalation.ready(),
+      busy: () => application.escalation.busy(),
       brief: (text) => application.escalation.brief(text),
     },
     readEvents: (origin) => readIncidents(origin),
@@ -975,6 +976,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         ]),
       );
       syncApplicationAlerts(snapshot);
+      debuggerService.relayChanged();
       emit("update", snapshot);
     }, true),
     application.mcp.subscribe(() => emit("mcp-changed")),

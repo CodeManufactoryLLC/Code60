@@ -1462,13 +1462,17 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
   // Without incident tools attached, Relay is not a rung on the ladder.
   expect(relay.systemReady()).toBe(false);
+  expect(relay.systemBusy()).toBe(false);
   expect(await relay.systemBrief("Brief before connect")).toBe(false);
   relay.attachIncidents({ call });
   await connect();
   expect(relay.systemReady()).toBe(true);
+  expect(relay.systemBusy()).toBe(false);
   // No human request was ever sent: the system lane needs none.
   const first = relay.systemBrief("Incident brief one");
   expect(relay.systemReady()).toBe(false);
+  // Busy, not unreachable: a later brief can still reach it (#807).
+  expect(relay.systemBusy()).toBe(true);
   expect(await relay.systemBrief("Incident brief two")).toBe(false);
   expect(await first).toBe(true);
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
@@ -1482,6 +1486,8 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   // A person's Cancel holds the lane even though Relay is idle; their next Send releases it.
   await relay.action({ type: "cancel", id: required(relay.snapshot().run).id });
   expect(relay.systemReady()).toBe(false);
+  // A person's Cancel is not busy: Relay cannot be told until their next Send.
+  expect(relay.systemBusy()).toBe(false);
   expect(await relay.systemBrief("Incident brief held")).toBe(false);
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
@@ -1494,6 +1500,7 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   // Stop disconnects Relay; the lane stays shut until the person restarts it.
   await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
   expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
+  expect(relay.systemBusy()).toBe(false);
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   expect(relay.systemReady()).toBe(true);

@@ -30,6 +30,11 @@ export interface LadderContext {
   autonomy: Readonly<Record<DebugAutonomyDomain, boolean>> | null;
   /** Whether Relay can take a brief right now. */
   relayReady: boolean;
+  /**
+   * Whether Relay is connected and only busy: in a turn, or with other work due first. A busy
+   * Relay is not unreachable; it can take a brief once its work ends.
+   */
+  relayBusy?: boolean;
 }
 
 export type LadderStep =
@@ -112,11 +117,14 @@ function place(item: DebugCase, state: DebugPersistedState, ctx: LadderContext):
       return { owner: "person", action: "await_person", reason: "relay_budget" };
   }
   // Waiting to be briefed. If Relay stays unreachable, or has no turns left today, for a whole
-  // Relay window, stop waiting: a case never sits with Relay while Relay cannot be told.
+  // Relay window, stop waiting: a case never sits with Relay while Relay cannot be told. A busy
+  // Relay can still be told at its next free turn, so it keeps the case for the longer busy
+  // window instead (#807); a brief is never queued behind its work (SEC-1.3.9).
   if (item.next?.action === "brief_relay") {
-    const waitedSince = Date.parse(item.next.by);
-    if (now >= waitedSince + DEBUG_LIMITS.relayMinutes * MINUTE_MS) {
-      if (!ctx.relayReady)
+    const waited = now - Date.parse(item.next.by);
+    if (waited >= DEBUG_LIMITS.relayMinutes * MINUTE_MS) {
+      const busy = ctx.relayBusy === true && waited < DEBUG_LIMITS.relayBusyMinutes * MINUTE_MS;
+      if (!ctx.relayReady && !busy)
         return { owner: "person", action: "await_person", reason: "relay_unavailable" };
       if (relayTurnsLeft(state, ctx.now) === 0)
         return { owner: "person", action: "await_person", reason: "relay_daily_budget" };
