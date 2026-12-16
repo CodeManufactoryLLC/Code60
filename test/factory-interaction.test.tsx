@@ -747,13 +747,9 @@ describe("Factory line", () => {
         ]),
     ).toEqual(groups.map((group) => [group.stage, LINE_PLACES[group.stage].column]));
     harness().unmount();
-    // New spec is the page header's primary action, with the title Factory.
-    const title = shown.find((node) => node.type === PageTitle)?.props;
-    expect(title?.page).toBe("factory");
-    expect(title?.primaryAction).toMatchObject({ label: "New spec", disabled: false });
+    // The page has no title or header button: New spec is Draft's + button alone.
+    expect(shown.some((node) => node.type === PageTitle)).toBe(false);
     expect(button(shown, "New spec")).toBeUndefined();
-    call((title?.primaryAction as { run?(): void } | undefined)?.run);
-    expect(onNew).toHaveBeenCalledOnce();
     // The line has no stage filter.
     expect(shown.some((node) => node.props.id === "factory-line-stage")).toBe(false);
     expect(text(shown.find((node) => node.props.className === "factory-line-omitted"))).toBe(
@@ -792,7 +788,6 @@ describe("Factory line", () => {
         }),
       ),
     );
-    expect(plain.find((node) => node.type === PageTitle)?.props.primaryAction).toBeUndefined();
     expect(plain.some((node) => node.props.className === "factory-line-omitted")).toBe(false);
     const plainStage = elements(
       harness().render(() => FactoryLineStage({ group: building, onOpenSpec })),

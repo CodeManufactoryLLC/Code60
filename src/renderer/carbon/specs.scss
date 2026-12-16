@@ -52,14 +52,17 @@
     padding-block-start: space.$spacing-05;
   }
 
-  // The Factory page's line: a table per stage, New spec in the page's header. The page is the one
-  // scroll.
+  // The Factory page's line: the flowchart fills the page below the app header, and the page is
+  // the one scroll when the cards need more room.
   .factory-line {
     // The flowchart stacks by the width it has, not the window's.
     container-type: inline-size;
-    display: grid;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     gap: space.$spacing-07;
-    padding-block-start: space.$spacing-05;
+    // Half an inch above the diagram; the grid paper behind it still spans the whole page.
+    padding: 0.5in space.$spacing-05 space.$spacing-05;
   }
 
   .factory-line-omitted {
@@ -69,7 +72,7 @@
   }
 
   // The line as a flowchart: the pipeline down the wide first column, Needs attention beside the
-  // stages that can stop for a person, and Running beside the queue. The arrows are drawn under
+  // stages that can stop for a person, and Running level with it. The arrows are drawn under
   // the cards from where the cards land. No stage card is narrower than $line-card-min.
   $line-card-min: 16rem;
 
@@ -80,7 +83,14 @@
       minmax($line-card-min, 2fr) minmax($line-card-min, 1fr)
       minmax($line-card-min, 1fr);
     gap: space.$spacing-09 space.$spacing-10;
-    align-items: start;
+    align-items: stretch;
+    // The diagram is at most 1000px wide and centred on the page; the grid paper is not.
+    inline-size: 100%;
+    max-inline-size: 1000px;
+    margin-inline: auto;
+    // The flowchart takes the page's height; its rows share what the cards leave over.
+    flex: 1;
+    grid-auto-rows: minmax(min-content, 1fr);
   }
 
   .factory-line-place {
@@ -90,9 +100,10 @@
     grid-row: var(--line-row);
     min-inline-size: 0;
 
-    // Needs attention sits level with the middle of the stages that lead to it; Running starts
-    // beside the queue.
-    &[data-stage='factory-attention'] {
+    // Needs attention sits level with the middle of the stages that lead to it, and Running sits
+    // level with it.
+    &[data-stage='factory-attention'],
+    &[data-stage='running'] {
       align-self: center;
     }
   }
@@ -104,9 +115,14 @@
     overflow: visible;
     pointer-events: none;
 
-    // Thicker than Carbon's hairline, so the flow reads at a glance.
+    // Thicker than Carbon's hairline, so the flow reads at a glance, in the theme's colour.
     .cds--cc--edge__inner {
       stroke-width: 2px;
+      stroke: var(--cds-button-primary);
+    }
+
+    .cds--cc--marker {
+      fill: var(--cds-button-primary);
     }
   }
 
@@ -340,6 +356,7 @@
   @container (max-width: 56rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, 1fr);
+      grid-auto-rows: auto;
     }
 
     .factory-line-place {

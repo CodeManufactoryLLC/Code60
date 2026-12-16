@@ -28,3 +28,15 @@ const fullWidthPages: ReadonlySet<RenderedPageId> = new Set<RenderedPageId>([
 export function pageWidth(id: RenderedPageId): "full" | undefined {
   return fullWidthPages.has(id) ? "full" : undefined;
 }
+
+/** Pages whose body is the whole panel, with no heading of the shell's above it. */
+const headerlessPages: ReadonlySet<RenderedPageId> = new Set<RenderedPageId>([
+  "chat",
+  "mission-control",
+  "factory",
+]);
+
+/** Whether the shell puts a heading above the page's body. */
+export function hasPageHeader(id: RenderedPageId): boolean {
+  return !headerlessPages.has(id);
+}

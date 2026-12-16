@@ -253,10 +253,15 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     ]);
     await expect(main.locator(".factory-line-spec")).toHaveCount(0);
     await expect(main.getByLabel("Stage")).toHaveCount(0);
-    // The page is titled Factory, and New spec sits in its header.
+    // The page has no title or header button: New spec is Draft's + button alone.
     const panel = page.locator("#panel-factory");
-    await expect(panel.getByRole("heading", { level: 1 })).toHaveText("Factory");
-    await expect(panel.getByRole("button", { name: "New spec", exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { level: 1 })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "New spec", exact: true })).toHaveCount(0);
+    await expect(
+      panel
+        .getByRole("region", { name: "Draft", exact: true })
+        .getByRole("button", { name: "Add spec", exact: true }),
+    ).toBeVisible();
 
     // Projects shows one project at a time, with no All projects choice.
     await projectsTab(page);
@@ -320,12 +325,11 @@ test("browser: each project's Factory is on its Settings tab, and the Line chang
     await expect(detail.getByRole("switch", { name: "Factory", exact: true })).toBeChecked();
     await expect(page.getByRole("dialog", { name: "New Factory" })).toHaveCount(0);
 
-    // New spec on the line asks for the project and opens the new spec in the spec editor. The
-    // header's New spec and Draft's + open the same dialog.
+    // New spec on the line asks for the project and opens the new spec in the spec editor.
     main = await openFactoryPage();
-    await page
-      .locator("#panel-factory")
-      .getByRole("button", { name: "New spec", exact: true })
+    await main
+      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await expect(editor).toBeVisible();

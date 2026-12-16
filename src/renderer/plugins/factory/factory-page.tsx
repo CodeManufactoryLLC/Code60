@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { AllProjectTasks, Factory, Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button as AppButton, errorMessage, PageTitle } from "../../kit.js";
+import { Button as AppButton, errorMessage } from "../../kit.js";
 import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
@@ -140,10 +140,7 @@ export function FactoryPage({
     <main className="specs-page specs-page--scroll factory-page" aria-label="Factory">
       <div className="specs-main">
         {needs ? (
-          <>
-            <PageTitle page="factory" />
-            {needs}
-          </>
+          needs
         ) : (
           <FactoryLineWork
             api={tasks}
