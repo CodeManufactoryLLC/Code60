@@ -5,6 +5,7 @@ import {
   codebaseSearchToolsForRole,
   type McpCodebaseToolDefinition,
 } from "./codebase-search.js";
+import { isFactoryTool, MCP_FACTORY_TOOL_DEFINITIONS } from "./factory-tools.js";
 import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
 import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
@@ -18,7 +19,13 @@ import { MCP_WORKFLOW_TOOL_DEFINITIONS } from "./workflow-tools.js";
  * Custom Assistants name the project with a `project` argument, the absolute folder of a known
  * project, the way their codebase search names a `cwd`.
  */
-const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set(["spec", "workflow", "github", "table"]);
+const PROJECT_TOOL_KINDS: ReadonlySet<string> = new Set([
+  "spec",
+  "workflow",
+  "github",
+  "table",
+  "factory",
+]);
 
 /** Whether a tool acts on one project, so Relay's call of it names the project. */
 export function isProjectTool(name: string): boolean {
@@ -56,12 +63,14 @@ export function splitProjectArgument(args: unknown): {
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
  * person never has to find the assistant that can do something (`SEC-1.3.8`, `SEC-1.3.11`,
- * `SEC-4.5.7`). They differ only in how a call names its target: a project chat's project tools
- * act on its own project, while Relay and Custom Assistants name a project folder, dispatch
- * workers to an explicit `cwd`, and keep plans that name each task's target.
+ * `SEC-4.5.7`), except the Factory tools, which only the built-in Relay gets because it alone
+ * answers for the Factory's result (`SEC-2.3.9`). They differ only in how a call names its
+ * target: a project chat's project tools act on its own project, while Relay and Custom
+ * Assistants name a project folder, dispatch workers to an explicit `cwd`, and keep plans that
+ * name each task's target.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
-  if (role === "project") return MCP_TOOL_DEFINITIONS;
+  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => !isFactoryTool(tool.name));
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
@@ -75,7 +84,9 @@ export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
     "code60_address_feedback",
   ]);
   const allowed = new Set(
-    MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter((name) => !projectChatControl.has(name)),
+    MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
+      (name) => !projectChatControl.has(name) && (role === "relay" || !isFactoryTool(name)),
+    ),
   );
   return MCP_TOOL_DEFINITIONS.filter((tool) => allowed.has(tool.name)).map((tool) => {
     const codebaseTool = relayCodebase.get(tool.name as McpCodebaseToolDefinition["name"]);
@@ -245,6 +256,7 @@ export type McpToolDefinition =
   | (typeof MCP_INCIDENT_TOOL_DEFINITIONS)[number]
   | (typeof MCP_MEMORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_FACTORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_TIMER_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
@@ -827,6 +839,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_INCIDENT_TOOL_DEFINITIONS,
   ...MCP_MEMORY_TOOL_DEFINITIONS,
   ...MCP_SPEC_TOOL_DEFINITIONS,
+  ...MCP_FACTORY_TOOL_DEFINITIONS,
   ...MCP_TIMER_TOOL_DEFINITIONS,
   ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,

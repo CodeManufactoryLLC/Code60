@@ -1,4 +1,5 @@
 import {
+  type FactoryTool,
   PLUGINS,
   type PluginCall,
   type PluginEnabled,
@@ -16,6 +17,7 @@ import {
 import type { FactoryBuilds } from "./factory/builds.js";
 import { type FactoryAttention, HostFactory } from "./factory/host.js";
 import { FACTORY_MIGRATIONS } from "./factory/store.js";
+import { type FactoryToolScope, FactoryTools } from "./factory/tools.js";
 import { HostOpenSpec } from "./openspec/host.js";
 import { PAIRING_MIGRATIONS, TaskSpecPairs } from "./pairs.js";
 import type { PluginHostPorts } from "./ports.js";
@@ -27,6 +29,7 @@ import { TASKS_MIGRATIONS } from "./tasks/store.js";
 
 export type { FactoryBuildState, FactoryBuilds } from "./factory/builds.js";
 export type { FactoryAttention } from "./factory/host.js";
+export type { FactoryToolScope } from "./factory/tools.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export { readProjectText } from "./project-text.js";
 export type { SpecToolScope } from "./specs/host.js";
@@ -138,6 +141,7 @@ export class HostPlugins {
   readonly #specs: HostSpecs;
   readonly #tasks: HostProjectTasks;
   readonly #factory: HostFactory;
+  readonly #factoryTools: FactoryTools;
   #builds: FactoryBuilds | undefined;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
@@ -189,6 +193,12 @@ export class HostPlugins {
     this.#specs = new HostSpecs(specs, pairs);
     this.#tasks = new HostProjectTasks(tasks, pairs, {
       release: (project, taskId, note) => factory.release(project, taskId, note),
+    });
+    this.#factoryTools = new FactoryTools({
+      ports,
+      factory,
+      specs: this.#specs,
+      tasks: this.#tasks,
     });
     this.#handlers = {
       tasks: tasksHandlers(this.#tasks),
@@ -289,6 +299,14 @@ export class HostPlugins {
    */
   async specTool(name: SpecTool, args: unknown, scope: SpecToolScope): Promise<unknown> {
     return this.#specs.tool(name, args, scope);
+  }
+
+  /**
+   * The built-in Relay's Factory tool call (SEC-2.3.9), in the known project `scope` names. Only
+   * the built-in Relay is offered these tools; the caller refuses everyone else.
+   */
+  async factoryTool(name: FactoryTool, args: unknown, scope: FactoryToolScope): Promise<unknown> {
+    return this.#factoryTools.call(name, args, scope);
   }
 
   /** Typed call for in-process callers such as tests. */

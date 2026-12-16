@@ -5,6 +5,7 @@ import type {
   FactoryReviewInput,
   FactorySettings,
   FactoryStageLabel,
+  FactoryStatusResult,
   ProjectTaskBoard,
   Spec,
   SpecToolResult,
@@ -2556,5 +2557,144 @@ describe("every project's Factory", () => {
     expect(await list()).toEqual({
       factories: [{ projectId: identity.projectId, enabled: false }],
     });
+  });
+});
+
+describe("Relay's Factory tools (SEC-2.3.9)", () => {
+  const relay = async (
+    plugins: HostPlugins,
+    name: "code60_factory_status" | "code60_approve_spec" | "code60_factory_control",
+    args: unknown,
+    project = scope,
+  ) => plugins.factoryTool(name, args, project) as Promise<Record<string, unknown>>;
+  const status = async (plugins: HostPlugins) =>
+    (await relay(plugins, "code60_factory_status", {})) as unknown as FactoryStatusResult;
+
+  it("approves a written spec, queues it and continues it where it stopped, as the page does", async () => {
+    const context = await building();
+    const { plugins, tick, finish, item, statusOf, builds, tool } = context;
+    const task = await context.addTask("Inbox alerts");
+    // The loop has seen the project open, as Pull now needs.
+    await tick();
+
+    // A draft allows nothing until its steps are written; then Relay may approve it.
+    expect((await status(plugins)).specs).toMatchObject([
+      { specId: task.specId, stage: "Draft", written: false, approved: false, actions: [] },
+    ]);
+    const written = await writeAll({ tool }, task.specId);
+    expect((await status(plugins)).specs[0]).toMatchObject({
+      revision: written.revision,
+      written: true,
+      actions: ["approve"],
+    });
+    await expect(
+      relay(plugins, "code60_approve_spec", {
+        specId: task.specId,
+        revision: written.revision - 1,
+      }),
+    ).rejects.toThrow("Review the latest version");
+    const approved = await relay(plugins, "code60_approve_spec", {
+      specId: task.specId,
+      revision: written.revision,
+    });
+    const revision = written.revision + 1;
+    expect(approved).toMatchObject({
+      untrusted: true,
+      spec: { specId: task.specId, revision, stage: "Ready" },
+    });
+
+    // Queueing names the revision Relay read, and records that Relay did it.
+    await expect(
+      relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: task.specId,
+        revision: written.revision,
+      }),
+    ).rejects.toThrow(`This spec is at revision ${revision} now.`);
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Queued" } });
+    expect(await item(task.id)).toMatchObject({
+      approvedRevision: revision,
+      note: "Queued by Relay.",
+    });
+    expect((await status(plugins)).factory.canPullNow).toBe(true);
+    await relay(plugins, "code60_factory_control", { action: "pull_now" });
+    expect((await status(plugins)).factory.pullAsked).toBe(true);
+
+    // The build stops at its push; Relay sees where and lets it go on without building again.
+    await tick();
+    finish("completed");
+    builds.push.mockRejectedValueOnce(new Error("Git could not push the branch to origin."));
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await status(plugins)).specs[0]).toMatchObject({
+      stage: "Needs attention",
+      stoppedAt: "build",
+      builds: { done: 1, limit: 3 },
+      actions: ["continue", "back_to_ready"],
+    });
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "continue",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Building" } });
+    expect((await item(task.id))?.note).toBe("Continued by Relay: the build goes on.");
+    await tick();
+    expect(builds.push).toHaveBeenCalledTimes(2);
+
+    // Back to Ready stops what runs for it and says Relay did it (SEC-2.3.7).
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "back_to_ready",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Ready" } });
+    expect((await item(task.id))?.note).toBe("Stopped: Relay moved it back to Ready.");
+    expect(builds.cancel).toHaveBeenCalled();
+  });
+
+  it("takes only the steps the page allows, and only in a project the database knows", async () => {
+    const context = await building();
+    const { plugins } = context;
+    const task = await context.addTask("Dark mode");
+    await context.tick();
+    const spec = { specId: task.specId, revision: 1 };
+    await expect(
+      relay(plugins, "code60_factory_control", { action: "queue", ...spec }),
+    ).rejects.toThrow("Only a Ready spec can be added to the Factory queue.");
+    await expect(
+      relay(plugins, "code60_factory_control", { action: "continue", ...spec }),
+    ).rejects.toThrow("Only a spec in Needs attention can be continued.");
+    await expect(relay(plugins, "code60_approve_spec", spec)).rejects.toThrow(
+      "The spec cannot be approved yet",
+    );
+    await expect(relay(plugins, "code60_factory_control", { action: "pull_now" })).rejects.toThrow(
+      "This project's queue is empty.",
+    );
+    await expect(
+      relay(plugins, "code60_factory_status", {}, { project: "/elsewhere", epoch: 1 }),
+    ).rejects.toThrow("This project is not one the database knows.");
+    await expect(
+      relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: randomUUID(),
+        revision: 1,
+      }),
+    ).rejects.toThrow("This spec no longer exists in this project.");
+  });
+
+  it("says when the Factory is off, which only a person changes (SEC-2.3.1)", async () => {
+    const { plugins } = host();
+    const read = await status(plugins);
+    expect(read.factory).toMatchObject({ enabled: false, canPullNow: false });
+    expect(read.next).toContain("Only a person turns it on");
   });
 });
