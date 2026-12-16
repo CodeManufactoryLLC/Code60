@@ -5,7 +5,7 @@ domain: operations
 kind: reference
 status: active
 summary: Build, run and smoke-test the unsigned Electron desktop package for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64.
-updated: 2026-12-02
+updated: 2026-12-15
 code_refs:
   - scripts/package-desktop.mjs
   - scripts/test-desktop.mjs
@@ -77,7 +77,8 @@ Because the debugger fuses are off, the test drives the package by process and a
 
 The app can update itself from GitHub Releases, under the rules of `SEC-4.4`. The decisions are in `src/shell/updater.ts`; packaging writes `update-policy.json` into the application archive with the feed, the Windows publisher and the Linux metadata key the package trusts.
 
-- Nothing is checked, downloaded or installed unless the user chooses **Check for updates…** in the Code60 menu, or runs `Code60 --update`. From the menu, the download and the restart are each confirmed.
+- Nothing is downloaded or installed unless the user chooses **Check for updates…** in the Code60 menu, or runs `Code60 --update`. From the menu, the download and the restart are each confirmed.
+- **Check for updates automatically**, beside it in the menu, is off by default. When the user turns it on, the app checks release metadata about two minutes after it starts and then once a day, one check at a time. A newer verified release is announced once, with a system notification and the menu entry **Download Code60 <version>…**; clicking either leads into the same confirmed download and install. A failed automatic check shows no dialog. The choice is kept in `preferences/shell-preferences.json` under Electron's per-user data folder, private to the user (format `SHELL_PREFERENCES_FORMAT`); the backend, the browser, the environment and the command line cannot set it. A build that cannot verify an update shows the setting disabled and never checks.
 - A package is verified before it runs: by Authenticode publisher on Windows, by code signature on macOS, and on Linux by a SHA-512 listed in `update-<os>-<arch>.json`, whose Ed25519 signature (`.sig`, written by `scripts/update-manifest.mjs`) must verify against the key in the package.
 - A build with nothing to verify against does not update itself and says so. That is every build today: the packages are unsigned, and no release key exists yet. `deb` installs are updated by installing a newer package.
 

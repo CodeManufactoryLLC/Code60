@@ -407,6 +407,16 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "No format stamp for the file as a whole (VER-4.1.1).",
   },
   {
+    id: "shell-preferences",
+    label: "Desktop shell preferences (shell-preferences.json)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [source("src/shell/preferences.ts", "SHELL_PREFERENCES_FORMAT")],
+    mismatch:
+      "A file in another format is read as the defaults, so automatic update checks stay off.",
+  },
+  {
     id: "user-config",
     label: "User configuration (config.json)",
     kind: "store",
