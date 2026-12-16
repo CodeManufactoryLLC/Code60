@@ -5,10 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopWorkflows, type FactoryBuilds } from "../src/application/index.js";
+import {
+  HostPlugins,
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  sqliteStore,
+} from "../src/application/plugins/index.js";
+import type { FactoryReview, Spec, SpecToolResult, WorkflowRecord } from "../src/bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../src/core/index.js";
 import { factoryBuilds, startFactoryLoop } from "../src/gateway/factory-builds.js";
 import { createGit } from "../src/git/index.js";
-import { FakeAgents } from "./fakes.js";
+import { FakeAgents, type FakeSession } from "./fakes.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -39,16 +46,25 @@ async function setup(defaultProvider: string | null = "claude") {
     XDG_STATE_HOME: join(root, "state"),
   };
   let hang = false;
-  const agents = new FakeAgents((text, session) => {
-    if (hang) return "hang";
+  /** A staged plan's coordinator changes nothing: no briefings, and every stage passes. */
+  const coordinated = (text: string) =>
+    text.includes('"point":"stage_barrier"')
+      ? { kind: "stage", decision: "pass" }
+      : { kind: "briefing", briefings: [] };
+  const answer = (text: string, session: FakeSession) =>
     session.update({
       type: "message",
       text: JSON.stringify(
-        text.includes("Independently verify")
-          ? { kind: "verdict", decision: "accept", reason: "Verified" }
-          : { kind: "result", summary: "Built" },
+        text.startsWith("You coordinate a workflow")
+          ? coordinated(text)
+          : text.includes("Independently verify")
+            ? { kind: "verdict", decision: "accept", reason: "Verified" }
+            : { kind: "result", summary: "Built" },
       ),
     });
+  const agents = new FakeAgents((text, session) => {
+    if (hang) return "hang";
+    answer(text, session);
     return "end_turn";
   });
   /** Check commands the engine ran itself, with the folder each ran in. */
@@ -77,7 +93,10 @@ async function setup(defaultProvider: string | null = "claude") {
   cleanups.push(() => workflows.close());
   const delivery = {
     pushFactoryBranch: vi.fn(async () => "a".repeat(40)),
-    fetchFactoryBase: vi.fn(async (_directory: string, _base: string) => "b".repeat(40)),
+    // As GitHub would answer: the tip of the base branch, which the fetch brings into the project.
+    fetchFactoryBase: vi.fn(async (_directory: string, base: string) =>
+      git("rev-parse", `refs/heads/${base}`),
+    ),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     commentFactoryPullRequest: vi.fn(async () => ({ done: true, uncertain: false })),
     review: vi.fn(),
@@ -113,8 +132,188 @@ async function setup(defaultProvider: string | null = "claude") {
     hold: () => {
       hang = true;
     },
+    /** Ends every turn that `hold` kept open, with the answer it would have given. */
+    release: () => {
+      hang = false;
+      for (const session of agents.sessions.filter((entry) => entry.turnActive)) {
+        answer(session.prompts.at(-1) ?? "", session);
+        session.endTurn("end_turn");
+      }
+    },
   };
 }
+
+/** A staged build, its review and its repair run several agent turns and Git merges. */
+const STAGED_LINE_TEST_MS = 60_000;
+
+/**
+ * A project's Factory over an in-memory database, building with the real workflow service: only
+ * GitHub and the reviewer are fakes.
+ */
+async function factoryLine() {
+  const base = await setup();
+  const { workflows, builds, delivery, repo, git } = base;
+  const db = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(":memory:");
+  cleanups.push(async () => db.close());
+  db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const store = sqliteStore(db);
+  migratePlugins(store, PLUGIN_MIGRATIONS);
+  const identity = { projectId: randomUUID(), databaseEpoch: 1 };
+  let seconds = 0;
+  let minutes = 0;
+  const plugins = new HostPlugins({
+    project: () => repo,
+    knownProjects: () => [{ id: identity.projectId, path: repo }],
+    assertDatabase: () => undefined,
+    write: (_epoch, operation) => operation(),
+    storage: () => store,
+    confirm: async () => true,
+    now: () => new Date(Date.UTC(2026, 11, 15, 0, minutes, seconds++)).toISOString(),
+    readProjectText: () => Promise.reject(new Error("Not used here")),
+    changed: () => undefined,
+    switches: { read: async () => ({ factory: true }), write: async () => undefined },
+  });
+  // The fake origin holds whatever the task's local branch holds when the Factory pushes.
+  delivery.pushFactoryBranch.mockImplementation((async (_directory: string, branch: string) =>
+    git("rev-parse", `refs/heads/${branch}`)) as never);
+  delivery.review.mockResolvedValue({
+    decision: "approve",
+    summary: "It does what the spec asks.",
+    findings: [],
+  } satisfies FactoryReview);
+  // One pull request at a time is enough here: it is at whatever was pushed last.
+  delivery.factoryPull.mockImplementation(async () => ({
+    state: "open",
+    head: await delivery.pushFactoryBranch.mock.results.at(-1)?.value,
+    inQueue: false,
+    mergeCommit: null,
+    checks: { state: "success" },
+  }));
+  delivery.factoryCommitChecks.mockResolvedValue({ state: "success" });
+  plugins.attachFactoryBuilds(builds);
+  const factory = () => plugins.invoke("factory", "get", identity);
+  await plugins.invoke("factory", "setEnabled", {
+    ...identity,
+    enabled: true,
+    revision: (await factory()).revision,
+  });
+  const tool = async (name: string, args: unknown) =>
+    (await plugins.specTool(name as never, args, { project: repo, epoch: 1 })) as SpecToolResult;
+  const taskOf = async (id: string) => {
+    const task = (await plugins.invoke("tasks", "list", identity)).tasks.find(
+      (entry) => entry.id === id,
+    );
+    if (!task) throw new Error(`No task ${id}`);
+    return task;
+  };
+  /** A spec whose plan has two stages, written by a chat, approved and queued by a person. */
+  const queue = async (name: string) => {
+    const board = await plugins.invoke("tasks", "save", {
+      ...identity,
+      name,
+      description: "",
+      tags: [],
+    });
+    const task = board.tasks.find((entry) => entry.name === name);
+    if (!task) throw new Error(`No task named ${name}`);
+    let spec: Spec = (await tool("code60_read_spec", { specId: task.specId })).spec;
+    for (const content of [
+      { requirements: STAGED_SPEC.requirements },
+      { design: STAGED_SPEC.design },
+      { plan: STAGED_SPEC.plan },
+    ])
+      spec = (
+        await tool("code60_update_spec", {
+          specId: task.specId,
+          revision: spec.revision,
+          ...content,
+        })
+      ).spec;
+    await plugins.invoke("specs", "approve", { ...identity, id: spec.id, revision: spec.revision });
+    await plugins.invoke("factory", "queue", {
+      ...identity,
+      taskId: task.id,
+      revision: (await taskOf(task.id)).revision,
+    });
+    return { id: task.id, branch: `code60/factory-${task.id}` };
+  };
+  const item = async (taskId: string) => {
+    const found = (await factory()).items.find((entry) => entry.taskId === taskId);
+    if (!found) throw new Error(`No Factory item for ${taskId}`);
+    return found;
+  };
+  const completed = (workflowId: string) =>
+    vi.waitFor(async () => expect(await builds.state(workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+  /** What the agents would have left in the build's worktree. */
+  const change = async (workflowId: string, text: string) => {
+    const record = await workflows.readScheduledState(workflowId);
+    await fs.writeFile(join(record?.worktree ?? "", "inbox.ts"), text);
+  };
+  /** Builds the queued spec, pushes it and opens its pull request: it waits for its review. */
+  const open = async (taskId: string) => {
+    await tick();
+    const workflowId = (await item(taskId)).workflowId ?? "";
+    await completed(workflowId);
+    await change(workflowId, "export const unread = 1;\n");
+    await tick();
+    await tick();
+    expect(await item(taskId)).toMatchObject({ stage: "review", pull: 12 });
+    return workflowId;
+  };
+  const tick = () => plugins.factoryTick([repo], identity.databaseEpoch);
+  const savedRegistry = async () =>
+    (
+      JSON.parse(await fs.readFile(join(workflows.root, "registry.json"), "utf8")) as {
+        entries: WorkflowRecord[];
+      }
+    ).entries;
+  return {
+    ...base,
+    queue,
+    open,
+    tick,
+    item,
+    completed,
+    change,
+    savedRegistry,
+    statusOf: async (id: string) => (await taskOf(id)).status,
+    wait: (more: number) => {
+      minutes += more;
+    },
+  };
+}
+
+const STAGED_SPEC = {
+  requirements: [
+    {
+      id: "REQ-1.1",
+      title: "List waiting runs",
+      section: "Inbox",
+      text: "When a run waits, the app shall list it.",
+    },
+  ],
+  design: {
+    summary: "A store keeps the list.",
+    sections: [{ title: "Store", requirementIds: ["REQ-1.1"], body: "Builds from run events." }],
+  },
+  plan: {
+    stages: ["Store", "Page"].map((name, index) => ({
+      name,
+      tasks: [
+        {
+          id: `T${index + 1}`,
+          title: `Add the ${name.toLowerCase()}`,
+          lane: "Lane A",
+          requirementIds: ["REQ-1.1"],
+          needs: [],
+          details: "",
+        },
+      ],
+    })),
+  },
+};
 
 describe("Factory builds as workflows", () => {
   it("has the engine run only the check command saved in the Factory's settings", async () => {
@@ -458,6 +657,189 @@ describe("Factory builds as workflows", () => {
       "Connect a verified provider first.",
     );
   });
+});
+
+describe("Factory repair of a staged build, end to end", () => {
+  const CHANGES: FactoryReview = {
+    decision: "changes",
+    summary: "The unread count is wrong.",
+    findings: [{ file: "inbox.ts", problem: "The count includes read alerts." }],
+  };
+
+  it(
+    "saves the repair with id, stage and lane, keeps the spec in review, then pushes and reviews again",
+    async () => {
+      const line = await factoryLine();
+      const { workflows, delivery, git, hold, release, tick, item, statusOf } = line;
+      const task = await line.queue("Inbox alerts");
+      const build = await line.open(task.id);
+      const built = (await item(task.id)).commit;
+      const staged = [
+        { id: "T1", stage: 1, lane: "Lane A" },
+        { id: "T2", stage: 2, lane: "Lane A" },
+      ];
+      expect((await workflows.readScheduledState(build))?.definition.tasks).toMatchObject(staged);
+
+      // The reviewer asks for changes: the findings are posted and the repair is next.
+      delivery.review.mockResolvedValueOnce(CHANGES);
+      await tick();
+      expect(await item(task.id)).toMatchObject({ stage: "repair", reviews: 1 });
+      const attention = vi.fn();
+      const problems = workflows.subscribeRecordProblems(attention);
+
+      // The repair starts in the build's own run, and is held open so its running state is seen.
+      hold();
+      await tick();
+      expect(await line.builds.state(build)).toBe("running");
+      const repair = { id: "R1", stage: 3, lane: "Lane A", name: "Fix what the review found 1" };
+      // The record on disk, the record in memory and the run hold the same placed task.
+      const saved = (await line.savedRegistry()).find((entry) => entry.id === build);
+      expect(saved?.definition.tasks).toMatchObject([...staged, repair]);
+      const record = await workflows.readScheduledState(build);
+      expect(record?.definition.tasks).toEqual(saved?.definition.tasks);
+      const engine = await (
+        workflows as unknown as {
+          loadedEngine(): Promise<{
+            status(id: string): NonNullable<WorkflowRecord["snapshot"]>;
+          }>;
+        }
+      ).loadedEngine();
+      const running = engine.status(record?.snapshot?.runId ?? "").tasks;
+      expect(running.map(({ id, stage, lane, name }) => ({ id, stage, lane, name }))).toEqual(
+        saved?.definition.tasks.map(({ id, stage, lane, name }) => ({ id, stage, lane, name })),
+      );
+      expect(new Set(running.map((entry) => entry.id)).size).toBe(3);
+
+      // While the repair runs the spec stays in review, with nothing flagged and nothing pushed.
+      for (let checks = 0; checks < 2; checks++) {
+        expect(await statusOf(task.id)).toBe("factory-review");
+        expect(await item(task.id)).toMatchObject({
+          stage: "repair",
+          repairing: true,
+          workflowId: build,
+        });
+        await tick();
+      }
+      expect(delivery.pushFactoryBranch).toHaveBeenCalledOnce();
+      expect(delivery.review).toHaveBeenCalledOnce();
+      expect(attention).not.toHaveBeenCalled();
+      expect(workflows.recordProblems()).toEqual([]);
+
+      // The finished repair is pushed to the spec's branch and sent back to the reviewer.
+      release();
+      await line.completed(build);
+      await line.change(build, "export const unread = 2;\n");
+      await tick();
+      // The branch the build delivered on, as the Factory saved it.
+      const branch = (await item(task.id)).headBranch ?? task.branch;
+      const fixed = git("rev-parse", `refs/heads/${branch}`);
+      expect(fixed).not.toBe(built);
+      expect(git("rev-parse", `${fixed}~1`)).toBe(built);
+      expect(git("log", "-1", "--format=%s", fixed)).toBe("Repair after review 1");
+      expect(delivery.pushFactoryBranch).toHaveBeenLastCalledWith(line.repo, branch, branch);
+      const pushed = await item(task.id);
+      expect(pushed).toMatchObject({ stage: "review", commit: fixed, headBranch: branch });
+      expect(pushed).not.toHaveProperty("repairing");
+      expect(await statusOf(task.id)).toBe("factory-review");
+
+      await tick();
+      expect(delivery.review).toHaveBeenCalledTimes(2);
+      expect(delivery.review.mock.calls[1]?.[0]).toMatchObject({
+        diff: expect.stringContaining("+export const unread = 2;"),
+      });
+      expect(await statusOf(task.id)).toBe("factory-review");
+      expect(await item(task.id)).toMatchObject({ approvedCommit: fixed, reviews: 2 });
+      // The repair ran once, in the one run of the build.
+      const done = await workflows.readScheduledState(build);
+      expect(done?.snapshot).toMatchObject({ runId: record?.snapshot?.runId, status: "completed" });
+      expect(done?.snapshot?.tasks.map((entry) => entry.state)).toEqual([
+        "accepted",
+        "accepted",
+        "accepted",
+      ]);
+      problems();
+    },
+    STAGED_LINE_TEST_MS,
+  );
+
+  it(
+    "starts and saves a second spec's build while another workflow's record is invalid",
+    async () => {
+      const line = await factoryLine();
+      const { workflows, tick, item } = line;
+      const first = await line.queue("Inbox alerts");
+      const firstBuild = await line.open(first.id);
+      // Approved and waiting for a person to merge: the Factory may take the next spec.
+      await tick();
+      await tick();
+      const waiting = await item(first.id);
+      expect(waiting).toMatchObject({ stage: "merge" });
+      expect(waiting.note).toContain("Waiting for a person to merge pull request 12.");
+      // The Factory writes that note on the build's workflow without waiting for it: once it is
+      // on disk, nothing else changes the first record.
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await line.savedRegistry())
+              .find((entry) => entry.id === firstBuild)
+              ?.snapshot?.delivery?.at(-1)?.note,
+          ).toBe(waiting.note),
+        { timeout: BUILD_WAIT_MS },
+      );
+      const reports: Parameters<Parameters<typeof workflows.subscribeRecordProblems>[0]>[] = [];
+      const problems = workflows.subscribeRecordProblems((workflowId, problem) =>
+        reports.push([workflowId, problem]),
+      );
+      const held = (workflows as unknown as { entries: WorkflowRecord[] }).entries.find(
+        (entry) => entry.id === firstBuild,
+      );
+      if (!held) throw new Error("The first build is not in memory");
+      const savedName = held.name;
+
+      // The first record turns invalid in memory just as the second spec's build is started.
+      const start = workflows.startScheduled.bind(workflows);
+      const starting = vi.spyOn(workflows, "startScheduled").mockImplementationOnce((input) => {
+        held.name = "x".repeat(200);
+        return start(input);
+      });
+      const second = await line.queue("Dark mode");
+      line.wait(20);
+      await tick();
+      expect(starting).toHaveBeenCalledOnce();
+      const started = await item(second.id);
+      expect(started).toMatchObject({ building: true });
+      expect(started).not.toHaveProperty("note");
+      expect(await line.statusOf(second.id)).toBe("factory-building");
+      const secondBuild = started.workflowId ?? "";
+      expect(secondBuild).not.toBe(firstBuild);
+
+      // The second build is on disk; the first record is on disk and in memory as last saved.
+      const written = await line.savedRegistry();
+      expect(written.map((entry) => entry.id).sort()).toEqual([firstBuild, secondBuild].sort());
+      expect(written.find((entry) => entry.id === firstBuild)?.name).toBe(savedName);
+      expect(held.name).toBe(savedName);
+      // Said once, with the workflow and the reason.
+      expect(reports).toHaveLength(1);
+      expect(reports[0]?.[0]).toBe(firstBuild);
+      expect(reports[0]?.[1]?.issue).toContain("name");
+      expect(workflows.recordProblems()).toEqual([reports[0]?.[1]]);
+
+      // The running build's progress keeps being saved while that record is still reported.
+      await line.completed(secondBuild);
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await line.savedRegistry()).find((entry) => entry.id === secondBuild)?.snapshot
+              ?.status,
+          ).toBe("completed"),
+        { timeout: BUILD_WAIT_MS },
+      );
+      expect(reports).toHaveLength(1);
+      expect(await item(first.id)).toMatchObject({ ...waiting, workflowId: firstBuild });
+      problems();
+    },
+    STAGED_LINE_TEST_MS,
+  );
 });
 
 describe("Factory loop", () => {

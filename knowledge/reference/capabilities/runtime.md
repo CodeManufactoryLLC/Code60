@@ -46,7 +46,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.
-- Limits: The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. The unsigned desktop previews check GitHub Releases only when asked, and stay on their version until packages are signed; install a newer package over the old one.
+- Limits: The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. Desktop apps check GitHub Releases when asked, or daily if Check for updates automatically is on (off by default; downloads stay confirmed). Unsigned previews never check: install a newer package.
 - Pages: none
 - Settings sections: `updates`
 - Tools: none
@@ -115,7 +115,7 @@ Schema version: 1
 - Access: Header → Alerts bell; Sidebar → Inbox; Settings → Notifications
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: Allow once or Deny; Allow for this session covers repeats; Done dismisses.
+- Confirmation: Allow once, per session or Deny; Done dismisses.
 - Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11). Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.
 - Pages: `inbox`
 - Settings sections: `notifications`

@@ -14,6 +14,7 @@ export type TrayAction =
   | "require-pairing"
   | "show-pairing-code"
   | "update"
+  | "check-for-updates-automatically"
   | "quit";
 
 export interface TrayModel {
@@ -24,6 +25,11 @@ export interface TrayModel {
   requirePairing: boolean | null;
   /** The update entry: its label for the current update state, and whether it can be chosen. */
   update?: { label: string; enabled: boolean };
+  /**
+   * The opt-in automatic update check (SEC-4.4.4): whether it is on, and whether this build can
+   * verify an update at all (SEC-4.4.6). A build that cannot shows it off and disabled.
+   */
+  checkForUpdates?: { on: boolean; supported: boolean };
   /** How many alerts wait for the user (SEC-1.6.11); absent or 0 shows nothing. */
   needsYou?: number;
 }
@@ -78,6 +84,17 @@ export function trayMenu(model: TrayModel): TrayItem[] {
     },
     { kind: "separator" },
     ...(model.update ? [{ kind: "action", id: "update", ...model.update } as const] : []),
+    ...(model.checkForUpdates
+      ? [
+          {
+            kind: "toggle",
+            id: "check-for-updates-automatically",
+            label: "Check for updates automatically",
+            enabled: model.checkForUpdates.supported,
+            checked: model.checkForUpdates.supported && model.checkForUpdates.on,
+          } as const,
+        ]
+      : []),
     {
       kind: "action",
       id: "quit",

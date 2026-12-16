@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, shown as a tag above the message field that you can remove; the steps only you may take (Approve, Add to Factory queue, a permission request's choices) stay on the page itself.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. Relay alone answers for each Factory's result: it approves written specs, queues, continues, moves back to Ready, pulls now and answers waiting builds, with the page's checks. In the Ask drawer on a spec or workflow page, each message carries that page as a tag above the message field that you can remove; what only you may do (a Factory's switch and settings, a permission request's choices) stays on the page.
 - Access: Sidebar → Chats, or header → Ask (Mod+K)
 - Prerequisite: provider
 - Agent access: existing-tools
@@ -86,7 +86,7 @@ Schema version: 1
 - Access: Settings → Auto-Approve
 - Prerequisite: none
 - Agent access: human-only
-- Confirmation: When off, choose Allow once, Allow for this session or Deny in the requesting conversation. Allow for this session allows the same exact request again until the session ends or Stop allowing; never for GitHub changes or scripts. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.
+- Confirmation: When off, choose Allow once, Allow for this session (exact repeats only) or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.
 - Limits: Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.
 - Pages: none
 - Settings sections: `auto-approve`

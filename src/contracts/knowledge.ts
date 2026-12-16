@@ -291,7 +291,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "relay",
     "Relay",
-    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, shown as a tag above the message field that you can remove; the steps only you may take (Approve, Add to Factory queue, a permission request's choices) stay on the page itself.",
+    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. Relay alone answers for each Factory's result: it approves written specs, queues, continues, moves back to Ready, pulls now and answers waiting builds, with the page's checks. In the Ask drawer on a spec or workflow page, each message carries that page as a tag above the message field that you can remove; what only you may do (a Factory's switch and settings, a permission request's choices) stays on the page.",
     "Sidebar → Chats, or header → Ask (Mod+K)",
     "provider",
     "existing-tools",
@@ -443,7 +443,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "Defaults on. Changes apply to new ACP requests in live and future sessions. Pending requests still need an answer. Manual runs and scheduled automations have separate policies. A GitHub switch defaults off; the trust prompt's opt-out sets both off.",
-    "When off, choose Allow once, Allow for this session or Deny in the requesting conversation. Allow for this session allows the same exact request again until the session ends or Stop allowing; never for GitHub changes or scripts. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.",
+    "When off, choose Allow once, Allow for this session (exact repeats only) or Deny in the requesting conversation. The Workspace approval count opens a waiting conversation, including archived project chats with a pending request.",
   ),
   feature(
     "web-server",
@@ -658,7 +658,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Updates",
     "none",
     "human-only",
-    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. The unsigned desktop previews check GitHub Releases only when asked, and stay on their version until packages are signed; install a newer package over the old one.",
+    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. Desktop apps check GitHub Releases when asked, or daily if Check for updates automatically is on (off by default; downloads stay confirmed). Unsigned previews never check: install a newer package.",
     "Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.",
   ),
   feature(
@@ -731,7 +731,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them (SEC-1.6.11). Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.",
-    "Allow once or Deny; Allow for this session covers repeats; Done dismisses.",
+    "Allow once, per session or Deny; Done dismisses.",
   ),
   feature(
     "activity",
@@ -858,6 +858,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_read_spec: "specs",
   code60_update_spec: "specs",
   code60_write_full_spec: "specs",
+  code60_factory_status: "factory",
+  code60_approve_spec: "factory",
+  code60_factory_control: "factory",
   code60_list_workflows: "workflows",
   code60_read_workflow: "workflows",
   code60_read_workflow_events: "workflows",

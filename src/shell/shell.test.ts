@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +6,12 @@ import { createFakeHost } from "../platform/index.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
 import { statusPage, TITLE_BAR_OVERLAY, trayMenu, windowBackground } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
+import {
+  parseShellPreferences,
+  readShellPreferences,
+  SHELL_PREFERENCES_FORMAT,
+  writeShellPreferences,
+} from "./preferences.js";
 import {
   backendEnvironment,
   QUIT_SWITCH,
@@ -202,6 +208,30 @@ describe("tray menu", () => {
     expect(find(starting, "show-pairing-code")).toMatchObject({ enabled: false });
   });
 
+  it("offers the automatic update check off by default, and never where updates cannot be verified", () => {
+    const base = { backend: ready, startAtLogin: false, requirePairing: false } as const;
+    expect(find(trayMenu(base), "check-for-updates-automatically")).toBeUndefined();
+    expect(
+      find(
+        trayMenu({ ...base, checkForUpdates: { on: false, supported: true } }),
+        "check-for-updates-automatically",
+      ),
+    ).toMatchObject({ kind: "toggle", enabled: true, checked: false });
+    expect(
+      find(
+        trayMenu({ ...base, checkForUpdates: { on: true, supported: true } }),
+        "check-for-updates-automatically",
+      ),
+    ).toMatchObject({ enabled: true, checked: true });
+    // A build that cannot verify an update shows it off and disabled, whatever was saved.
+    expect(
+      find(
+        trayMenu({ ...base, checkForUpdates: { on: true, supported: false } }),
+        "check-for-updates-automatically",
+      ),
+    ).toMatchObject({ enabled: false, checked: false });
+  });
+
   it("builds a status page that cannot carry markup from its text", () => {
     const page = statusPage("Could not start", '<script>alert("x")</script> & more');
     expect(page.startsWith("data:text/html;charset=utf-8,")).toBe(true);
@@ -300,4 +330,66 @@ describe("starting at login", () => {
       expect(enabled).toBe(false);
     },
   );
+});
+
+describe("shell preferences", () => {
+  const directories: string[] = [];
+  afterEach(async () => {
+    for (const directory of directories.splice(0))
+      await rm(directory, { recursive: true, force: true });
+  });
+  const preferencesDirectory = async () => {
+    const root = await mkdtemp(join(tmpdir(), "code60-shell-preferences-"));
+    directories.push(root);
+    return join(root, "preferences");
+  };
+
+  it("checks for updates automatically only after the user turns it on", async () => {
+    const directory = await preferencesDirectory();
+    expect(await readShellPreferences(directory)).toEqual({ checkForUpdates: false });
+    await writeShellPreferences(directory, { checkForUpdates: true });
+    expect(await readShellPreferences(directory)).toEqual({ checkForUpdates: true });
+    const file = join(directory, "shell-preferences.json");
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      format: SHELL_PREFERENCES_FORMAT,
+      checkForUpdates: true,
+    });
+    await writeShellPreferences(directory, { checkForUpdates: false });
+    expect(await readShellPreferences(directory)).toEqual({ checkForUpdates: false });
+    // Saved in one step: no staged file is left behind.
+    expect(await readdir(directory)).toEqual(["shell-preferences.json"]);
+    if (process.platform !== "win32") {
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+      expect((await stat(directory)).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "ignores a preferences file that others could have written",
+    async () => {
+      const directory = await preferencesDirectory();
+      await writeShellPreferences(directory, { checkForUpdates: true });
+      await chmod(join(directory, "shell-preferences.json"), 0o666);
+      expect(await readShellPreferences(directory)).toEqual({ checkForUpdates: false });
+    },
+  );
+
+  it.each([
+    null,
+    "on",
+    {},
+    { checkForUpdates: true },
+    { format: 2, checkForUpdates: true },
+    { format: SHELL_PREFERENCES_FORMAT, checkForUpdates: "true" },
+    { format: SHELL_PREFERENCES_FORMAT, checkForUpdates: 1 },
+  ])("treats anything but an explicit choice as off: %j", (value) => {
+    expect(parseShellPreferences(value)).toEqual({ checkForUpdates: false });
+  });
+
+  it("treats an unreadable file as off", async () => {
+    const directory = await preferencesDirectory();
+    await writeShellPreferences(directory, { checkForUpdates: true });
+    await writeFile(join(directory, "shell-preferences.json"), "not json", { mode: 0o600 });
+    expect(await readShellPreferences(directory)).toEqual({ checkForUpdates: false });
+  });
 });

@@ -22,7 +22,7 @@
 
     .heartbeat-notification {
       margin-block-end: space.$spacing-05;
-      max-inline-size: none;
+      max-inline-size: var(--page-content-max);
     }
 
     .heartbeat-status-section {
@@ -59,11 +59,18 @@
       gap: space.$spacing-03;
     }
 
+    // The card hugs its few facts instead of stretching across the table's width.
     .heartbeat-timing-strip {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-      gap: space.$spacing-05;
+      inline-size: fit-content;
+      max-inline-size: min(100%, var(--page-content-max));
       margin: 0;
+
+      // Two classes on the card outrank the shared metadata grid rule.
+      &.entity-metadata-card .entity-metadata-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: space.$spacing-05 space.$spacing-08;
+      }
 
       dt {
         @include type.type-style('label-01');
@@ -234,6 +241,7 @@
     }
 
     .heartbeat-policy-grid {
+      max-inline-size: var(--page-content-max);
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
       gap: space.$spacing-06;
