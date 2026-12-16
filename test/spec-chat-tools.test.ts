@@ -27,6 +27,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
   const specTool = vi.fn((_name: string, _args: unknown, scope: unknown) =>
     exclusive(async () => ({ saved: scope, spec: { id: CREATED } })),
   );
+  const factoryTool = vi.fn(async (_name: string, _args: unknown, scope: unknown) => ({ scope }));
   const persistChatSoon = vi.fn();
   const changed = vi.fn();
   const ports = {
@@ -42,6 +43,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
     chatExclusive: (_session: ChatSession, operation: () => Promise<unknown>) =>
       exclusive(operation),
     specTool,
+    factoryTool,
     persistChatSoon,
     changed,
   } as unknown as HostChatToolsPorts;
@@ -49,6 +51,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
   const session = { spec } as ChatSession;
   return {
     specTool,
+    factoryTool,
     persistChatSoon,
     changed,
     session,
@@ -120,6 +123,23 @@ describe("project tools Relay calls in a project", () => {
     await expect(tools.callProjectTool("code60_set_timer", {}, undefined)).rejects.toThrow(
       "code60_set_timer is not a project tool",
     );
+  });
+
+  it("runs Relay's Factory tools in the project scope, and never a project chat's (SEC-2.3.9)", async () => {
+    const { tools, factoryTool, call } = harness("/repo");
+    await tools.callProjectTool("code60_factory_status", {}, undefined);
+    expect(factoryTool).toHaveBeenCalledWith(
+      "code60_factory_status",
+      {},
+      { project: "/repo", epoch: 7 },
+    );
+    await expect(call("code60_factory_control", { action: "pull_now" })).rejects.toThrow(
+      "Only Relay runs the Factory",
+    );
+    expect(factoryTool).toHaveBeenCalledTimes(1);
+    await expect(
+      harness(null).tools.callProjectTool("code60_factory_status", {}, undefined),
+    ).rejects.toThrow("Open a project before working on its Factory");
   });
 
   it("routes incident tools to the attached incident desk, and says when there is none", async () => {

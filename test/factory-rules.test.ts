@@ -10,13 +10,19 @@ import {
   FACTORY_PROTECTED_PATHS,
   FACTORY_STAGE_LABEL_SET,
   FACTORY_STAGE_LABELS,
+  FACTORY_TOOL_ACTIONS,
+  FACTORY_TOOLS,
   factoryProtectedPath,
   factorySettingsSchema,
   factoryStageLabel,
   findPromptCatalogEntry,
   githubFactoryPullSchema,
+  isFactoryTool,
+  MCP_FACTORY_TOOL_DEFINITIONS,
   MCP_SPEC_TOOL_DEFINITIONS,
+  mcpToolsForRole,
   parseFactoryReview,
+  parseFactoryToolArgs,
   parseGithubWriteRequest,
   parseIncidentArgs,
   SAFETY_CRITICAL_PROMPT_IDS,
@@ -36,6 +42,7 @@ describe("Project Factory rules", () => {
       "SEC-2.3.6",
       "SEC-2.3.7",
       "SEC-2.3.8",
+      "SEC-2.3.9",
       "SEC-4.5.11",
       "SEC-4.5.12",
       "SEC-4.5.13",
@@ -48,14 +55,20 @@ describe("Project Factory rules", () => {
       );
   });
 
-  it("shows its page by default and has no agent tool (SEC-2.3.1)", () => {
+  it("shows its page by default, and no agent tool turns it on or changes it (SEC-2.3.1)", () => {
     // Only the page is on by default; each project's Factory starts off (factory host tests).
     expect(FACTORY_PLUGIN.defaultEnabled).toBe(true);
-    expect(FACTORY_PLUGIN.capability.agentAccess).toBe("human-only");
-    const agentTools = Object.entries(TOOL_CAPABILITIES).filter(
-      ([name, capability]) => name.includes("factory") || capability === "factory",
-    );
-    expect(agentTools).toEqual([]);
+    expect(FACTORY_PLUGIN.capability.agentAccess).toBe("existing-tools");
+    const agentTools = Object.entries(TOOL_CAPABILITIES)
+      .filter(([name, capability]) => name.includes("factory") || capability === "factory")
+      .map(([name]) => name);
+    expect(agentTools).toEqual([...FACTORY_TOOLS]);
+    // Relay's steps are the page's own; none turns a Factory on or off or saves its settings.
+    expect(FACTORY_TOOL_ACTIONS).toEqual(["queue", "continue", "back_to_ready", "pull_now"]);
+    for (const tool of MCP_FACTORY_TOOL_DEFINITIONS)
+      expect(Object.keys(tool.inputSchema.properties)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/enable|setting|limit|branch|commit/i)]),
+      );
     // The page reaches eight methods; none of them approves a spec step or starts a build, and
     // the review stream only reads.
     expect(Object.keys(FACTORY_METHODS)).toEqual([
@@ -84,8 +97,48 @@ describe("Project Factory rules", () => {
     for (const extra of [{ specId: id }, { revision: 2 }, { status: "factory-queued" }])
       expect(() => parseIncidentArgs("code60_incident_repair", { id, ...extra })).toThrow();
     const rule = security.split("\n").find((line) => line.startsWith("- `SEC-2.3.2` "));
-    expect(rule).toContain("Approving a spec step stays a person's alone");
+    expect(rule).toContain("Outside `SEC-2.3.9`, approving a spec step stays a person's alone");
     expect(rule).toContain("Retry failed work");
+  });
+
+  it("gives the Factory tools to the built-in Relay alone, naming a spec and its revision (SEC-2.3.9)", () => {
+    const names = (role: "relay" | "assistant" | "project") =>
+      mcpToolsForRole(role)
+        .map((tool) => tool.name)
+        .filter((name) => isFactoryTool(name));
+    expect(names("relay")).toEqual([...FACTORY_TOOLS]);
+    expect(names("assistant")).toEqual([]);
+    expect(names("project")).toEqual([]);
+    // Relay names the project's folder, like its other project tools (SEC-4.5.7).
+    for (const tool of mcpToolsForRole("relay").filter((each) => isFactoryTool(each.name)))
+      expect(tool.inputSchema.required).toContain("project");
+    const specId = "01900000-0000-4000-8000-000000000001";
+    for (const action of ["queue", "continue", "back_to_ready"] as const) {
+      expect(
+        parseFactoryToolArgs("code60_factory_control", { action, specId, revision: 2 }),
+      ).toEqual({ action, specId, revision: 2 });
+      // A step names its spec and the revision Relay read, and nothing it could steer.
+      expect(() => parseFactoryToolArgs("code60_factory_control", { action, specId })).toThrow();
+      for (const extra of [
+        { status: "factory-queued" },
+        { index: 0 },
+        { branch: "main" },
+        { taskId: specId },
+      ])
+        expect(() =>
+          parseFactoryToolArgs("code60_factory_control", { action, specId, revision: 2, ...extra }),
+        ).toThrow();
+    }
+    for (const action of ["enable", "disable", "settings", "approve"])
+      expect(() =>
+        parseFactoryToolArgs("code60_factory_control", { action, specId, revision: 2 }),
+      ).toThrow();
+    expect(() =>
+      parseFactoryToolArgs("code60_approve_spec", { specId, revision: 1, step: "plan" }),
+    ).toThrow();
+    const rule = security.split("\n").find((line) => line.startsWith("- `SEC-2.3.9` "));
+    expect(rule).toContain("MUST NOT be offered to Custom Assistants, project chats or workers");
+    expect(rule).toContain("No tool MAY turn a Factory on or off or change its settings");
   });
 
   it("defaults to denying what a build asks for, within fixed limits (SEC-2.3.3, SEC-2.3.4)", () => {
