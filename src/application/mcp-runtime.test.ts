@@ -561,6 +561,113 @@ describe("MCP runtime ownership and policy", () => {
     }
     expect(inputs).toHaveLength(1);
   });
+  describe("per-revision facts", () => {
+    const at = (rev: string, servers: Record<string, typeof definition>) => async () =>
+      ({
+        role: "relay",
+        user: { targetId, revision: rev, document: { version: 1, servers } },
+      }) as McpRuntimeSnapshot;
+    const open = (capture: () => Promise<McpRuntimeSnapshot>) =>
+      runtime.factory(capture, () => {})(context());
+    const facts = (server: string, rev: string) => ({
+      connection: runtime.observation(targetId, server, rev),
+      authentication: runtime.authenticationObservation(targetId, server, rev),
+    });
+    const failing = () => {
+      ports.connect = async () => {
+        throw Object.assign(new Error("private upstream output"), {
+          mcpFailure: { code: "network", stage: "initialize" },
+        });
+      };
+    };
+
+    it("drops an old revision's facts when the server's revision changes and keeps the current ones", async () => {
+      failing();
+      await open(at(revision, { fixture: definition }));
+      expect(facts("fixture", revision)).toEqual({
+        connection: "failed",
+        authentication: "not-required",
+      });
+      expect(runtime.failureStatus(targetId)).toHaveLength(1);
+      ports.connect = async () => ({ tools: [], call: async () => ({}), close: async () => {} });
+      await open(at(nextRevision, { fixture: definition }));
+      expect(facts("fixture", revision)).toEqual({
+        connection: "not-tested",
+        authentication: "not-checked",
+      });
+      expect(facts("fixture", nextRevision)).toEqual({
+        connection: "connected",
+        authentication: "not-required",
+      });
+      expect(runtime.failureStatus(targetId)).toEqual([]);
+      // Opening the same revision again keeps what is known about it.
+      await open(at(nextRevision, { fixture: definition }));
+      expect(facts("fixture", nextRevision).connection).toBe("connected");
+    });
+
+    it("drops a removed server's facts and keeps the remaining server's current ones", async () => {
+      failing();
+      await open(at(revision, { fixture: definition, other: definition }));
+      expect(runtime.failureStatus(targetId)).toHaveLength(2);
+      await open(at(nextRevision, { other: definition }));
+      expect(facts("fixture", revision).connection).toBe("not-tested");
+      expect(facts("other", revision).connection).toBe("not-tested");
+      expect(facts("other", nextRevision).connection).toBe("failed");
+      expect(runtime.failureStatus(targetId)).toHaveLength(1);
+    });
+
+    it("keeps another target's facts and drops a late write from a session on an old revision", async () => {
+      const first = await open(at(revision, { fixture: definition }));
+      runtime.noteTest(projectId, "fixture", revision, "failed");
+      await open(at(nextRevision, { fixture: definition }));
+      // The old session closes after the change; its revision is no longer recorded.
+      await first.close();
+      expect(facts("fixture", revision).connection).toBe("not-tested");
+      expect(facts("fixture", nextRevision).connection).toBe("connected");
+      expect(runtime.observation(projectId, "fixture", revision)).toBe("failed");
+    });
+
+    it("keeps the newer revision when a read that started earlier finishes later", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // This session reads the old revision, then stalls before it is noted.
+      const slow = open(async () => {
+        const value = await at(revision, { fixture: definition })();
+        await gate;
+        return value;
+      });
+      await open(at(nextRevision, { fixture: definition }));
+      release();
+      await slow;
+      expect(facts("fixture", nextRevision).connection).toBe("connected");
+      expect(facts("fixture", revision).connection).toBe("not-tested");
+      // Writes for the current revision are still recorded.
+      runtime.noteTest(targetId, "fixture", nextRevision, "failed");
+      expect(facts("fixture", nextRevision).connection).toBe("failed");
+    });
+
+    it("drops older facts when a discovery test runs against a new revision", async () => {
+      runtime.noteTest(targetId, "fixture", revision, "failed");
+      runtime.noteTest(targetId, "other", revision, "connected");
+      const request = {
+        targetId,
+        serverId: "fixture",
+        revision: nextRevision,
+        definition,
+        cwd: directory,
+        page: "page",
+        requestId: randomUUID(),
+      };
+      expect(await runtime.test(request)).toEqual({ connection: "connected", tools: 1 });
+      runtime.noteTest(targetId, "fixture", nextRevision, "connected");
+      expect(facts("fixture", revision).connection).toBe("not-tested");
+      expect(facts("fixture", nextRevision).connection).toBe("connected");
+      // Only the tested server is known to have changed.
+      expect(facts("other", revision).connection).toBe("connected");
+    });
+  });
   it("records test outcomes once per identical request and never silently relaunches an uncertain cleanup", async () => {
     const request = {
       targetId,

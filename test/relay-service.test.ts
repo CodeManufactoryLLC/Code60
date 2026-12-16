@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ChatCheckpoints } from "../src/application/chat-checkpoints.js";
 import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
@@ -1815,4 +1816,150 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
   await vi.waitFor(() => expect(session().prompts).toHaveLength(3));
   expect(session().prompts[2]).toContain("first in line");
   await vi.waitFor(() => expect(worker()).not.toHaveProperty("queued"));
+});
+type RelayInternals = {
+  tasks: Map<string, unknown>;
+  replies: Map<string, string>;
+  reported: Map<string, number>;
+  workerReplies: Map<string, unknown>;
+  retiring: Set<string>;
+  toolHolds: Map<string, number>;
+  inbox: { taskId?: string; runId: string }[];
+  feedback: { reviewId: string; batchId: string; taskId: string; text: string }[];
+  pruneTasks(): void;
+};
+const internals = (service: RelayService) => service as unknown as RelayInternals;
+/** Long enough for 1,100 real Relay turns with private checkpoint writes. */
+const MANY_MESSAGES_BUDGET_MS = 60_000;
+it(
+  "accepts more than 1,024 human messages while finished tasks are released",
+  async () => {
+    // Checkpoints have their own 100-request limit; this test isolates the task limit.
+    const begin = vi
+      .spyOn(ChatCheckpoints.prototype, "begin")
+      .mockImplementation(async () => randomUUID());
+    await connect();
+    const id = required(relay.snapshot().run).id;
+    for (let index = 0; index < 1_100; index++) {
+      await relay.action({ type: "send", id, text: `Message ${index}` });
+      await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { interval: 1 });
+    }
+    expect(agents.sessions[0]?.prompts).toHaveLength(1_100);
+    expect(relay.snapshot().error).toBeNull();
+    // The newest task and the one current when it was sent; the next send releases the latter.
+    expect(internals(relay).tasks.size).toBe(2);
+    internals(relay).pruneTasks();
+    expect(internals(relay).tasks.size).toBe(1);
+    // Checkpoints still count every task the connection began, released or not.
+    expect(begin.mock.calls.map(([input]) => input.taskCount)).toEqual(
+      Array.from({ length: 1_100 }, (_, index) => index),
+    );
+  },
+  MANY_MESSAGES_BUDGET_MS,
+);
+it("keeps tasks a listed worker, queued update, pending feedback or running tool call refers to, and releases the rest", async () => {
+  agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Dispatching task" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const first = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: first.scope,
+    requestId: "kept",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: "Keep working",
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true));
+  for (const text of ["Second", "Third", "Fourth"]) {
+    await relay.action({ type: "send", id, text });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  }
+  const state = internals(relay);
+  state.pruneTasks();
+  const current = String((await tool("code60_get_context")).taskId);
+  expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
+  const entry = required(state.tasks.get(current));
+  for (const taskId of ["queued", "feedback", "tool", "finished"]) state.tasks.set(taskId, entry);
+  state.toolHolds.set("tool", 1);
+  state.inbox.push({ taskId: "queued", runId: "other" });
+  state.feedback.push({ reviewId: "review", batchId: "batch", taskId: "feedback", text: "Fix" });
+  state.pruneTasks();
+  expect(state.tasks.has("queued")).toBe(true);
+  expect(state.tasks.has("feedback")).toBe(true);
+  expect(state.tasks.has("tool")).toBe(true);
+  expect(state.tasks.has("finished")).toBe(false);
+  state.toolHolds.delete("tool");
+  state.inbox.length = 0;
+  state.feedback.length = 0;
+  state.pruneTasks();
+  expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
+  // The listed worker's task still authorizes follow-ups from a later request.
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  const later = await tool("code60_get_context");
+  expect(
+    await tool("code60_send_agent", { scope: later.scope, runId: worker.runId, prompt: "More" }),
+  ).toMatchObject({ taskId: later.taskId });
+});
+it("releases a retired worker's reply excerpt and reported turn once its final update is delivered", async () => {
+  agents.script = (_text, session) => {
+    if (session.pid === 1000) return "end_turn";
+    session.update({ type: "message", text: "Worker reply" });
+    return "hang";
+  };
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Start work" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const { scope } = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope,
+    requestId: "retired",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: "Finish once",
+  });
+  const runId = String(worker.runId);
+  const state = internals(relay);
+  await vi.waitFor(() => expect(state.replies.get(runId)).toBe("Worker reply"));
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(2));
+  expect(agents.sessions[0]?.prompts[1]).toContain("Worker reply");
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  // An idle worker can still take follow-ups, so nothing is released yet.
+  expect(state.reported.get(runId)).toBe(1);
+  const { scope: next } = await tool("code60_get_context");
+  await tool("code60_stop_agent", { scope: next, runId });
+  await vi.waitFor(() => expect(state.retiring.size).toBe(0));
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await vi.waitFor(() => expect(state.inbox).toHaveLength(0));
+  expect(state.replies.has(runId)).toBe(false);
+  expect(state.reported.has(runId)).toBe(false);
+  // The worker is still in the worker view, so its reply counters stay.
+  const view = relay.workerSnapshot().runs.find((run) => run.record.id === runId);
+  expect(view?.replies?.count).toBeGreaterThan(0);
+  expect(state.workerReplies.has(runId)).toBe(true);
+});
+it("rewinds the latest request after earlier tasks were released", async () => {
+  relay = create(undefined, vi.fn(), async () => true);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  for (const text of ["Kept one", "Kept two", "Rewound request"]) {
+    await relay.action({ type: "send", id, text });
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  }
+  expect(internals(relay).tasks.size).toBeLessThan(3);
+  const checkpointId = required(relay.snapshot().checkpoint).id;
+  expect(
+    await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false }),
+  ).toEqual({ type: "rewound", checkpointId, text: "Rewound request" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const nextId = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id: nextId, text: "After rewind" });
+  await vi.waitFor(() => expect(agents.sessions[1]?.prompts).toHaveLength(1));
+  expect(agents.sessions[1]?.prompts[0]).toContain("Kept two");
+  expect(agents.sessions[1]?.prompts[0]).not.toContain("Rewound request");
 });

@@ -191,3 +191,51 @@ it("does not capture a direct-only plan even without Git", async () => {
   expect(snapshot).not.toHaveBeenCalled();
   expect(host.list()).toEqual([]);
 });
+it("keeps a listed worker's plan assignment and releases it once the worker is no longer listed", async () => {
+  const plan = await plans.create(proposal(), owner);
+  await plans.running(
+    await plans.action({
+      type: "accept",
+      chatId: owner.id,
+      planId: plan.id,
+      revision: plan.revision,
+    }),
+  );
+  const taskId = required(plan.tasks[2]).id;
+  const worker = await host.dispatch(
+    owner,
+    {
+      requestId: "direct",
+      cwd: join(root, "direct"),
+      workspaceMode: "direct",
+      provider: "claude",
+      prompt: "Edit",
+      planTaskId: taskId,
+    },
+    DEFAULT_CONFIG,
+  );
+  await plans.associate(worker, taskId);
+  const expected = { planId: plan.id, planTaskId: taskId };
+  plans.retain(new Set([worker.id]));
+  expect(plans.assignment(worker.id)).toEqual(expected);
+  plans.retain(new Set());
+  expect(plans.assignment(worker.id)).toBeUndefined();
+  // The saved plan still records the worker on its task.
+  expect(plans.get(plan.id).tasks[2]?.workerIds).toEqual([worker.id]);
+});
+it("keeps a plan's originating task referenced until the plan is dismissed or completed", async () => {
+  expect(plans.taskIds()).toEqual(new Set());
+  const plan = await plans.create(proposal(), owner);
+  expect(plans.taskIds()).toEqual(new Set([owner.taskId]));
+  await plans.action({
+    type: "dismiss",
+    chatId: owner.id,
+    planId: plan.id,
+    revision: plan.revision,
+  });
+  expect(plans.taskIds()).toEqual(new Set());
+});
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Missing test fixture value");
+  return value;
+}

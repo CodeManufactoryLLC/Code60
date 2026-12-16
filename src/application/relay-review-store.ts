@@ -32,6 +32,8 @@ export class RelayReviewStore {
   readonly liveSubmissions = new Set<string>();
   private readonly groups = new Map<string, string>();
   private readonly assignments = new Map<string, Assignment>();
+  /** Group keys that still have released workers, so the group outlives its last live entry. */
+  private readonly released = new Set<string>();
   /**
    * Reviews already assigned to a worker whose record creation or index publication has not
    * finished. A failed write leaves the assignment in place, so the next attempt must still
@@ -94,10 +96,33 @@ export class RelayReviewStore {
       ? { reviewId: found.reviewId, targetId: found.targetId, turn: found.turn }
       : undefined;
   }
+  /**
+   * Releases the assignments of workers no longer listed: nothing reads them once a worker has
+   * left the worker view. An entry whose record or index write is unfinished stays, so a retry can
+   * still complete it. Groups stay: later workers of the same task and target still join the
+   * same review.
+   */
+  retain(listed: ReadonlySet<string>): void {
+    for (const [runId, found] of this.assignments) {
+      if (listed.has(runId) || !found.workerSaved || this.unpublished.has(found.reviewId)) continue;
+      this.assignments.delete(runId);
+      this.released.add(found.key);
+    }
+  }
+  /** Releases the review groups of a human task that can no longer dispatch workers. */
+  releaseTask(taskId: string): void {
+    for (const key of [...this.groups.keys(), ...this.released]) {
+      if ((JSON.parse(key) as unknown[])[1] !== taskId) continue;
+      if ([...this.assignments.values()].some((item) => item.key === key)) continue;
+      this.groups.delete(key);
+      this.released.delete(key);
+    }
+  }
   reset(): void {
     this.epoch++;
     this.groups.clear();
     this.assignments.clear();
+    this.released.clear();
     this.unpublished.clear();
     this.liveSubmissions.clear();
   }
@@ -172,6 +197,7 @@ export class RelayReviewStore {
         previous &&
         previous.key !== key &&
         ![...this.assignments.values()].some((item) => item.key === previous.key) &&
+        !this.released.has(previous.key) &&
         this.groups.get(previous.key) === previous.reviewId
       )
         this.groups.delete(previous.key);

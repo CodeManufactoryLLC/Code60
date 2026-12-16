@@ -115,3 +115,22 @@ describe("script calls", () => {
     expect(calls.event(report("s1", "k1")).toolCallId).toBeUndefined();
   });
 });
+
+describe("script calls at turn end", () => {
+  it("forgets calls a cancelled turn left open and keeps ties already made", () => {
+    const calls = new ScriptCalls();
+    calls.observe(execute("t1", "pending", { key: "k1" }));
+    calls.observe(execute("t2", "in_progress", { key: "k2" }));
+    expect(calls.event(report("s1", "k1")).toolCallId).toBe("t1");
+    // The turn is cancelled: neither call ever reports a final status.
+    calls.endTurn();
+    expect((calls as unknown as { open: Map<string, unknown> }).open.size).toBe(0);
+    // A script with the dropped call's key no longer lands under it.
+    expect(calls.event(report("s2", "k2")).toolCallId).toBeUndefined();
+    // A record that trails a script matched during the turn still finds its call.
+    expect(calls.event(report("s1", "k1", 1)).toolCallId).toBe("t1");
+    // The next turn's calls match as before.
+    calls.observe(execute("t3", "pending", { key: "k3" }));
+    expect(calls.event(report("s3", "k3")).toolCallId).toBe("t3");
+  });
+});
