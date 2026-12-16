@@ -170,9 +170,12 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     comment: vi.fn(async () => "done" as const),
     paths: vi.fn(async () => ["a.ts"]),
     tidy: vi.fn(async () => {}),
+    update: vi.fn(async () => ({ base: COMMIT, conflicts: [] })),
     pull: vi.fn(async () => ({
       state: merged ? ("merged" as const) : ("open" as const),
       head: COMMIT,
+      base: "main",
+      mergeable: "yes" as const,
       inQueue: false,
       mergeCommit: merged ? MERGED : null,
       checks: "success" as const,

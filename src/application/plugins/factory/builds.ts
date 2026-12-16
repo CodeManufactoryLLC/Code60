@@ -80,17 +80,27 @@ export interface FactoryBuilds {
   push(input: FactoryPush): Promise<string>;
   /** Asks GitHub once for the build's pull request (SEC-4.5.4). Never throws. */
   openPullRequest(repository: string, pull: FactoryPull): Promise<FactoryPullOutcome>;
-  /** Everything `workflowId` holds against the commit the build `from` started at. */
+  /**
+   * Everything `workflowId` holds against the commit the build `from` started at, or against
+   * `base`, the commit of the base branch that was merged into it since (SEC-4.5.17).
+   */
   diff(
     workflowId: string,
     from: string,
+    base?: string,
   ): Promise<{ text: string; truncated: boolean; head: string }>;
+  /**
+   * Brings the completed build's branch up to the base branch (SEC-4.5.17): reads the tip of
+   * `base` from GitHub and merges it into the branch, on this computer only. Nothing is pushed.
+   * Throws with words for the person.
+   */
+  update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
   /** One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person. */
   review(input: FactoryReviewInput): Promise<FactoryReview>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */
   comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
-  /** Every path `commit` changes against the commit the build `from` started at. */
-  paths(workflowId: string, from: string, commit: string): Promise<string[]>;
+  /** Every path `commit` changes against the commit the build `from` started at, or `base`. */
+  paths(workflowId: string, from: string, commit: string, base?: string): Promise<string[]>;
   /** The pull request as GitHub has it now. Throws when GitHub cannot be read. */
   pull(repository: string, number: number): Promise<FactoryPullRead>;
   /**
@@ -116,9 +126,28 @@ export interface FactoryBuilds {
 /** All checks of a commit together: `none` when nothing reported on it. */
 export type FactoryChecks = "success" | "failure" | "pending" | "none";
 
+/** Every value comes from the Factory's saved state and settings (SEC-2.3.5). */
+export interface FactoryBaseUpdate {
+  repository: string;
+  workflowId: string;
+  /** The base branch a person saved for the Factory. */
+  base: string;
+}
+
+export interface FactoryBaseUpdated {
+  /** The commit of the base branch that the task's branch now holds. */
+  base: string;
+  /** Files that were committed with conflicts for a repair to resolve; none for a clean merge. */
+  conflicts: string[];
+}
+
 export interface FactoryPullRead {
   state: "open" | "closed" | "merged";
   head: string;
+  /** The branch the pull request merges into. */
+  base: string;
+  /** Whether the head still merges into that branch, as GitHub has worked it out. */
+  mergeable: "yes" | "conflict" | "behind" | "unknown";
   inQueue: boolean;
   mergeCommit: string | null;
   checks: FactoryChecks;

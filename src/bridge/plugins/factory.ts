@@ -30,6 +30,7 @@ export {
   factoryProtectedPath,
   factoryStageLabel,
   isFactoryStatus,
+  renderFactoryBaseUpdate,
   renderFactoryRepair,
 } from "../../contracts/index.js";
 

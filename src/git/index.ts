@@ -111,6 +111,23 @@ export interface Git {
     signal?: AbortSignal,
   ): Promise<void>;
   /**
+   * The Factory's fetch (SEC-4.5.17): reads the tip of the branch `base` of the GitHub repository
+   * `to` into the project's own objects and returns that commit. It signs in as the push does,
+   * from an empty repository of its own, and changes no branch and no working tree.
+   */
+  fetchFactoryBase?(
+    repoDir: string,
+    base: string,
+    to: FactoryPushTarget,
+    signal?: AbortSignal,
+  ): Promise<string>;
+  /**
+   * The Factory's base update (SEC-4.5.17): merges the commit `base` into the `code60/factory-*`
+   * branch checked out in `worktree`. Where Git cannot combine a file, the merge is committed as
+   * Git left it, with conflict markers, and those files are listed for a repair to resolve.
+   */
+  mergeFactoryBase?(worktree: string, branch: string, base: string): Promise<FactoryBaseMerge>;
+  /**
    * Staged workflows: merges the `code60/*` branch `from` into the `code60/*` branch `into`
    * checked out in `worktree`. On a conflict the merge is left in place, with conflict markers
    * in the listed files, until it is committed or aborted.
@@ -133,6 +150,23 @@ export interface Git {
 type BranchMerge = { commit: string } | { conflicts: string[] };
 
 const BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * How merging the base branch into a Factory branch went: the tip of the branch afterwards, and
+ * the files that were committed with conflicts left to resolve (none for a clean merge).
+ * `merged` is false when the branch already held that commit and nothing changed.
+ */
+interface FactoryBaseMerge {
+  commit: string;
+  merged: boolean;
+  conflicts: string[];
+}
+
+/** A branch the Factory may fetch: a plain branch name, never an option or another kind of ref. */
+const FACTORY_BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+/** The first line of a base merge that was committed with conflicts; its body lists the files. */
+const FACTORY_CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
+const FACTORY_MERGE_SUBJECT = "Merge the base branch";
 
 /** The only branches Code60 ever pushes: those a Factory created (SEC-4.5.11). */
 const FACTORY_BRANCH_RE = /^code60\/factory-[a-f0-9-]{36}$/;
@@ -626,6 +660,157 @@ export function createGit(options: CreateGitOptions = {}): Git {
       } finally {
         await rm(temporary, { recursive: true, force: true });
       }
+    },
+
+    async fetchFactoryBase(repoDir, base, to, signal) {
+      if (!FACTORY_BASE_RE.test(base) || /\.\.|\/\/|\/$|\.lock$|\/\./.test(base))
+        throw new Error("refusing to fetch: not a branch name");
+      const { owner, name } = to.repository;
+      if (!GITHUB_OWNER_RE.test(owner) || !GITHUB_NAME_RE.test(name) || /^\.\.?$/.test(name))
+        throw new Error("refusing to fetch: not a GitHub repository");
+      if (!PUSH_TOKEN_RE.test(to.token)) throw new Error("refusing to fetch: not a GitHub token");
+      const common = (
+        await runGit(["rev-parse", "--path-format=absolute", "--git-common-dir"], repoDir)
+      ).trim();
+      const objects = join(normalize(common), "objects");
+      // As the push: an empty repository of its own, so nothing a project's agents can write
+      // (configuration, hooks) sees the token. It borrows the project's objects, and names the
+      // project's own commits so that GitHub sends only what is missing.
+      const temporary = await mkdtemp(join(tmpdir(), "code60-factory-fetch-"));
+      try {
+        const global = join(temporary, "config");
+        const gitDir = join(temporary, "fetch.git");
+        await writeFile(global, "");
+        const quiet = pushEnvironment(gitDir, global);
+        await runGit(["init", "--quiet", "--bare", "--template="], temporary, {
+          env: quiet,
+          signal,
+        });
+        await mkdir(join(gitDir, "objects", "info"), { recursive: true });
+        await writeFile(join(gitDir, "objects", "info", "alternates"), `${objects}\n`);
+        const known = (
+          await runGit(
+            ["for-each-ref", "--count=64", "--sort=-committerdate", "--format=%(objectname)"],
+            repoDir,
+          )
+        )
+          .split("\n")
+          .filter((line) => COMMIT_RE.test(line));
+        for (const [index, commit] of [...new Set(known)].entries())
+          await runGit(["update-ref", `refs/known/${index}`, commit], temporary, { env: quiet });
+        await runGit(
+          [
+            "-c",
+            `core.hooksPath=${hostPlatform().nullDevice}`,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            pushUrl(to.repository),
+            `+refs/heads/${base}:refs/heads/fetched`,
+          ],
+          temporary,
+          { env: pushEnvironment(gitDir, global, to.token), timeoutMs: PUSH_TIMEOUT_MS, signal },
+        );
+        const commit = (
+          await runGit(
+            ["rev-parse", "--verify", "--quiet", "refs/heads/fetched^{commit}"],
+            temporary,
+            {
+              env: quiet,
+            },
+          )
+        ).trim();
+        if (!COMMIT_RE.test(commit)) throw new Error("the fetch returned no commit");
+        // No token from here on: a local copy into the project's objects, kept alive by a ref
+        // of Code60's own until the merge holds it.
+        await runGit(
+          [
+            "-c",
+            `core.hooksPath=${hostPlatform().nullDevice}`,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            gitDir,
+            "+refs/heads/fetched:refs/code60/factory-base",
+          ],
+          repoDir,
+          { timeoutMs: PUSH_TIMEOUT_MS, signal },
+        );
+        return commit;
+      } finally {
+        await rm(temporary, { recursive: true, force: true });
+      }
+    },
+
+    async mergeFactoryBase(worktree, branch, base) {
+      if (!FACTORY_BRANCH_RE.test(branch)) throw new Error(`refusing to merge into '${branch}'`);
+      if (!COMMIT_RE.test(base)) throw new Error("refusing to merge: not a full commit hash");
+      await assertCheckedOut(worktree, branch);
+      // A merge that a restart cut short is started again from the branch as it was.
+      if (await mergeInProgress(worktree)) await runGit(["merge", "--abort"], worktree);
+      const head = async () => (await runGit(["rev-parse", "HEAD"], worktree)).trim();
+      const held = await runGit(["merge-base", "--is-ancestor", base, "HEAD"], worktree).then(
+        () => true,
+        () => false,
+      );
+      if (held) {
+        // Merged before. A tip that is still the commit with conflicts says which files are open.
+        const [subject, ...body] = (
+          await runGit(["log", "-1", "--format=%B", "HEAD"], worktree)
+        ).split("\n");
+        const conflicts =
+          subject === FACTORY_CONFLICT_SUBJECT ? body.filter((line) => line !== "") : [];
+        return { commit: await head(), merged: false, conflicts };
+      }
+      const env = await ownIdentity(worktree);
+      try {
+        await runGit(
+          [
+            ...ownCommit(),
+            "-c",
+            "merge.conflictStyle=diff3",
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "--no-verify",
+            "-m",
+            FACTORY_MERGE_SUBJECT,
+            base,
+          ],
+          worktree,
+          { env },
+        );
+      } catch (error) {
+        const conflicts = (await runGit(["diff", "--name-only", "--diff-filter=U", "-z"], worktree))
+          .split("\0")
+          .filter(Boolean);
+        // Anything but a conflict left nothing to resolve: report it as it is.
+        if (conflicts.length === 0) throw error;
+        if (conflicts.some((file) => file.includes("\n"))) {
+          await runGit(["merge", "--abort"], worktree);
+          throw new Error("a file in conflict has a line break in its name");
+        }
+        // Committed as Git left it, so that a repair task can resolve the files like any others.
+        await runGit(["add", "-A", "--", "."], worktree);
+        await runGit(
+          [
+            ...ownCommit(),
+            "commit",
+            "--quiet",
+            "--no-verify",
+            "-m",
+            `${FACTORY_CONFLICT_SUBJECT}\n\n${conflicts.join("\n")}`,
+          ],
+          worktree,
+          { env },
+        );
+        return { commit: await head(), merged: true, conflicts };
+      }
+      return { commit: await head(), merged: true, conflicts: [] };
     },
 
     async mergeBranch(worktree, into, from, message) {

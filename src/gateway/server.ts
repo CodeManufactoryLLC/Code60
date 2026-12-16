@@ -487,6 +487,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   application.plugins.attachFactoryBuilds(
     factoryBuilds(workflows, () => application.workflowProviders().defaultProvider, {
       pushFactoryBranch: (...input) => application.githubPage.pushFactoryBranch(...input),
+      fetchFactoryBase: (...input) => application.githubPage.fetchFactoryBase(...input),
       openFactoryPullRequest: (...input) => application.githubPage.openFactoryPullRequest(...input),
       commentFactoryPullRequest: (...input) =>
         application.githubPage.commentFactoryPullRequest(...input),

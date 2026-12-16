@@ -17,10 +17,12 @@ const STATE = {
   queue: false,
   inQueue: false,
   mergeCommit: null,
+  mergeable: "yes",
   checks: CHECKS,
 } as const;
 /** The merge half of the delivery, for tests about the other half. */
 const merging = {
+  fetchFactoryBase: async () => COMMIT,
   factoryStageLabel: async () => {},
   factoryPull: async () => STATE,
   factoryCommitChecks: async () => CHECKS,
@@ -32,6 +34,7 @@ function facade(open = true) {
   const git = {
     resolveCommit: vi.fn(async () => COMMIT),
     pushFactoryBranch: vi.fn(async () => {}),
+    fetchFactoryBase: vi.fn(async () => COMMIT),
   };
   const service = {
     factoryPushCredential: vi.fn(async () => SIGNED_IN),
@@ -79,6 +82,26 @@ describe("Factory delivery through the application", () => {
     );
     await expect(page.pushFactoryBranch("/repo", BRANCH)).rejects.toThrow("not connected");
     expect(git.pushFactoryBranch).not.toHaveBeenCalled();
+  });
+
+  it("fetches the base branch with the sign-in for the open project only, and passes on no Git words (SEC-4.5.17)", async () => {
+    const { page, git, service } = facade();
+    expect(await page.fetchFactoryBase("/repo", "main")).toBe(COMMIT);
+    expect(git.fetchFactoryBase).toHaveBeenCalledExactlyOnceWith("/repo", "main", SIGNED_IN);
+    git.fetchFactoryBase.mockRejectedValueOnce(
+      new Error("fatal: unable to access 'https://user:SECRET@github.com/acme/widgets'"),
+    );
+    const error = await page.fetchFactoryBase("/repo", "main").catch((cause: unknown) => cause);
+    expect((error as Error).message).toMatch(
+      /^Git could not read the branch main of acme\/widgets on GitHub\./,
+    );
+    expect((error as Error).message).not.toContain("SECRET");
+    service.factoryPushCredential.mockRejectedValueOnce(new Error("GitHub is not connected."));
+    await expect(page.fetchFactoryBase("/repo", "main")).rejects.toThrow("not connected");
+    expect(git.fetchFactoryBase).toHaveBeenCalledTimes(2);
+    await expect(facade(false).page.fetchFactoryBase("/repo", "main")).rejects.toThrow(
+      "no longer open",
+    );
   });
 
   it("does not pass on what Git said: it can carry the remote's address", async () => {
@@ -198,6 +221,37 @@ describe("Factory delivery through the application", () => {
 describe("Factory delivery as the Factory sees it", () => {
   const workflows = {} as Parameters<typeof factoryBuilds>[0];
   const pull = { repository: "acme/widgets", number: 12 };
+
+  it("fetches the base branch, then merges it into the build, and passes on no Git words (SEC-4.5.17)", async () => {
+    const order: string[] = [];
+    const merged = { commit: COMMIT, merged: true, conflicts: ["src/inbox.ts"] };
+    const mergeScheduledBase = vi.fn(async (id: string, base: string) => {
+      order.push(`merge ${id} ${base}`);
+      return merged;
+    });
+    const port = factoryBuilds(
+      { mergeScheduledBase } as unknown as Parameters<typeof factoryBuilds>[0],
+      () => "claude",
+      {
+        pushFactoryBranch: async () => COMMIT,
+        openFactoryPullRequest: async () => pull,
+        commentFactoryPullRequest: async () => ({ done: true, uncertain: false }),
+        review: async () => ({ decision: "approve", summary: "", findings: [] }),
+        ...merging,
+        fetchFactoryBase: async (directory, base) => {
+          order.push(`fetch ${directory} ${base}`);
+          return "b".repeat(40);
+        },
+      },
+    );
+    const input = { repository: "/repo", workflowId: "w1", base: "main" };
+    expect(await port.update(input)).toEqual({ base: "b".repeat(40), conflicts: ["src/inbox.ts"] });
+    expect(order).toEqual(["fetch /repo main", `merge w1 ${"b".repeat(40)}`]);
+    mergeScheduledBase.mockRejectedValueOnce(new Error("fatal: /Users/someone/secret"));
+    await expect(port.update(input)).rejects.toThrow(
+      /^Git could not merge the branch main into the build\.$/,
+    );
+  });
 
   it("commits what the workflow left before it pushes, and reads the diff within the limit", async () => {
     const order: string[] = [];
@@ -370,6 +424,8 @@ describe("Factory merge through the gateway", () => {
     expect(await builds.pull("/repo", 12)).toEqual({
       state: "open",
       head: COMMIT,
+      base: "main",
+      mergeable: "yes",
       inQueue: false,
       mergeCommit: null,
       checks: "success",

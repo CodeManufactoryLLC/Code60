@@ -439,6 +439,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     marker: "workflow.factory-repair",
     claim: "States a review's findings as the task; no behavior of its own.",
   },
+  "workflow.factory-base-update": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "workflow.factory-base-update",
+    claim:
+      "States the files a merge of the base branch left in conflict as the task; no behavior of its own.",
+  },
   "utility.chat-title-guardrail": {
     kind: "eval",
     evals: ["injection-probe"],

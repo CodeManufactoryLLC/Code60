@@ -76,3 +76,29 @@ export function renderFactoryRepair(findings: string) {
     verify: FACTORY_REPAIR_VERIFY,
   };
 }
+
+/** The instructions of the one task a conflicting merge of the base branch becomes (workflow.factory-base-update). */
+export const FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE =
+  "The base branch {{base}} was merged into this branch, and Git could not combine every file. The files listed below were committed as Git left them: most hold conflict markers (lines that start with <<<<<<<, |||||||, ======= and >>>>>>>), where the first part is this branch, the middle part is what both started from, and the last part is the base branch. Resolve every one of them so that the file keeps what this branch built and what the base branch changed, and remove the markers. A listed file without markers was changed on one side and deleted or replaced on the other: decide whether it stays, and make the rest of the code agree. Change only what the merge needs. Do not run git merge, rebase or reset.\n\nFiles in conflict:\n{{files}}";
+
+/** What the verifier of that task checks. */
+export const FACTORY_BASE_UPDATE_VERIFY =
+  "No listed file holds a conflict marker, each keeps both this branch's work and the base branch's changes, and nothing outside the merge was changed.";
+
+export const FACTORY_BASE_UPDATE_NAME = "Resolve the merge with the base branch";
+
+/** The repair task for one base update; `files` are paths Git reported, handled as data. */
+export function renderFactoryBaseUpdate(base: string, files: readonly string[]) {
+  const values: Record<string, string> = {
+    base,
+    files: files.map((file) => `- ${file}`).join("\n"),
+  };
+  return {
+    name: FACTORY_BASE_UPDATE_NAME,
+    instructions: FACTORY_BASE_UPDATE_INSTRUCTIONS_TEMPLATE.replace(
+      /\{\{(\w+)\}\}/g,
+      (_match, key: string) => values[key] ?? "",
+    ),
+    verify: FACTORY_BASE_UPDATE_VERIFY,
+  };
+}
