@@ -101,7 +101,8 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
     await openFactory(page);
     await page
       .locator("#panel-factory")
-      .getByRole("button", { name: "New spec", exact: true })
+      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill(title);
