@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
+import { userErrorMessage } from "../platform/index.js";
 
 // Every decision about application updates (SEC-4.4). Electron's updater is reached only through
 // the ports below, which `main.ts` supplies; nothing here downloads or runs anything by itself.
@@ -267,23 +268,54 @@ export interface UpdatePorts {
   confirm(step: "download" | "install", version: string): Promise<boolean>;
   /** Tells the person the outcome of a check they asked for. */
   tell(message: string, detail: string): Promise<void>;
+  /**
+   * Lets the person know that an automatic check found a newer, verified release. It only points
+   * them at the menu entry; the download and the install are still confirmed there.
+   */
+  announce(version: string): void;
 }
 
-/** Fixed, user-facing reasons. Feed and network text never reaches the user or a log. */
+/**
+/**
+ * Who started a request. `ask` is the menu entry, which confirms the download and the install;
+ * `given` is the command-line switch, the user's consent to the whole update; `background` is
+ * the opt-in automatic check, which reads release metadata and never downloads (SEC-4.4.4).
+ */
+export type UpdateConsent = "ask" | "given" | "background";
+
+/**
+ * Fixed, user-facing reasons: the state, the tray and the command line say only these. Feed and
+ * network text never reaches a log or the backend (SEC-4.4.8).
+ */
 const REASONS = {
   check: "Code60 could not reach the update source.",
   verify: "The update could not be verified, so it was not installed.",
   download: "The update could not be downloaded or verified, so it was not installed.",
 } as const;
 
+/** The publisher check's own refusal, which has no words of the update source's to show. */
+const WRONG_PUBLISHER = new Error("publisher");
+
 /**
- * Takes one update from request to install. Nothing happens until the user asks (SEC-4.4.4): a
- * check needs the menu entry or the command-line switch, and with the menu entry the download
- * and the install are each confirmed again.
+ * What the dialog says: the fixed reason, then what the update source or the network said, after
+ * credential redaction and within a bound (SEC-4.4.8). Only the person at this computer sees it.
+ */
+function told(reason: string, error: unknown): string {
+  const said = error === WRONG_PUBLISHER ? undefined : userErrorMessage(error);
+  return said === undefined ? reason : `${reason}\n\nDetails: ${said}`;
+}
+
+/**
+ * Takes one update from request to install. Nothing is downloaded or installed until the user
+ * asks (SEC-4.4.4): with the menu entry the download and the install are each confirmed, and the
+ * command-line switch is consent to both. An automatic check, which the user turns on, stops
+ * once it knows whether a verified newer release exists.
  */
 export class Updater {
   #state: UpdateState;
   #busy = false;
+  /** The last version the user was offered, so an automatic check announces each one once. */
+  #announced: string | null = null;
 
   constructor(
     private readonly options: {
@@ -311,15 +343,18 @@ export class Updater {
 
   /**
    * Runs the next step for the current state. `consent: "given"` is the command-line request,
-   * which goes from check to install without a dialog; `"ask"` is the menu entry.
+   * which goes from check to install without a dialog; `"ask"` is the menu entry;
+   * `"background"` is an automatic check, which shows no dialog and downloads nothing.
    */
-  async request(consent: "ask" | "given"): Promise<UpdateState> {
+  async request(consent: UpdateConsent): Promise<UpdateState> {
     const { support, ports } = this.options;
     if (!support.supported) {
       if (consent === "ask") await ports.tell("Code60 cannot update itself", support.reason);
       return this.#state;
     }
     if (this.#busy) return this.#state;
+    // A downloaded update waits for the user; an automatic check has nothing to add.
+    if (consent === "background" && this.#state.kind === "ready") return this.#state;
     this.#busy = true;
     try {
       return await this.#run(consent);
@@ -328,7 +363,7 @@ export class Updater {
     }
   }
 
-  async #run(consent: "ask" | "given"): Promise<UpdateState> {
+  async #run(consent: UpdateConsent): Promise<UpdateState> {
     const { ports, policy, currentVersion, support } = this.options;
     const publisher = support.supported ? support.publisher : undefined;
     const ask = consent === "ask";
@@ -338,8 +373,8 @@ export class Updater {
       let offer: UpdateOffer | null;
       try {
         offer = await ports.check();
-      } catch {
-        if (ask) await ports.tell("No update was installed", REASONS.check);
+      } catch (error) {
+        if (ask) await ports.tell("No update was installed", told(REASONS.check, error));
         return this.#set({ kind: "failed", reason: REASONS.check });
       }
       if (!offer || !newerVersion(currentVersion, offer.version)) {
@@ -347,17 +382,28 @@ export class Updater {
         return this.#set({ kind: "current" });
       }
       if (policy?.metadataKey) {
+        let failure: unknown;
         const signed = await ports
           .manifest()
           .then(({ body, signature }) => verifyManifest(body, signature, policy.metadataKey ?? ""))
-          .catch(() => null);
+          .catch((error: unknown) => {
+            failure = error;
+            return null;
+          });
         if (!signed || !offerMatches(signed, offer)) {
-          if (ask) await ports.tell("No update was installed", REASONS.verify);
+          if (ask) await ports.tell("No update was installed", told(REASONS.verify, failure));
           return this.#set({ kind: "failed", reason: REASONS.verify });
         }
       }
       version = offer.version;
       this.#set({ kind: "available", version });
+      // Each version is announced once, and never one the user has already been offered.
+      const unseen = this.#announced !== version;
+      this.#announced = version;
+      if (consent === "background") {
+        if (unseen) ports.announce(version);
+        return this.#state;
+      }
       if (ask && !(await ports.confirm("download", version))) return this.#state;
       this.#set({ kind: "downloading", version });
       try {
@@ -367,11 +413,11 @@ export class Updater {
           const signers = await Promise.all(files.map((file) => ports.publisher(file)));
           if (files.length === 0 || signers.some((signer) => signer !== publisher)) {
             await ports.discard(files).catch(() => {});
-            throw new Error("publisher");
+            throw WRONG_PUBLISHER;
           }
         }
-      } catch {
-        if (ask) await ports.tell("No update was installed", REASONS.download);
+      } catch (error) {
+        if (ask) await ports.tell("No update was installed", told(REASONS.download, error));
         return this.#set({ kind: "failed", reason: REASONS.download });
       }
       this.#set({ kind: "ready", version });
@@ -379,5 +425,85 @@ export class Updater {
     if (ask && !(await ports.confirm("install", version))) return this.#state;
     ports.install();
     return this.#state;
+  }
+}
+
+/** How long after the shell starts the first automatic check waits. */
+export const AUTOMATIC_CHECK_DELAY_MS = 2 * 60_000;
+/** The least time between two automatic checks. */
+export const AUTOMATIC_CHECK_INTERVAL_MS = 24 * 60 * 60_000;
+
+/** A clock and a one-shot timer; the default is the process's own. */
+export interface ScheduleTimers {
+  now(): number;
+  /** Runs `run` once after `milliseconds`; the returned function cancels it. */
+  after(milliseconds: number, run: () => void): () => void;
+}
+
+const processTimers: ScheduleTimers = {
+  now: () => Date.now(),
+  after(milliseconds, run) {
+    const timer = setTimeout(run, milliseconds);
+    // A pending check never keeps the shell alive.
+    timer.unref?.();
+    return () => clearTimeout(timer);
+  },
+};
+
+/**
+ * The opt-in automatic update check (SEC-4.4.4). While it is on, it checks once shortly after
+ * the shell starts and then at most once a day, one check at a time. It is off until `set(true)`,
+ * which the shell calls only for the user's saved choice in a build that can verify an update.
+ */
+export class AutomaticUpdateChecks {
+  #enabled = false;
+  #cancel: (() => void) | null = null;
+  #inFlight = false;
+  #lastStarted: number | null = null;
+  readonly #timers: ScheduleTimers;
+
+  constructor(
+    private readonly options: {
+      /** Runs one automatic check. Its failure is the Updater's to report, never thrown here. */
+      check(): Promise<unknown>;
+      timers?: ScheduleTimers;
+    },
+  ) {
+    this.#timers = options.timers ?? processTimers;
+  }
+
+  get enabled(): boolean {
+    return this.#enabled;
+  }
+
+  /** Turns automatic checks on or off. Turning them on again never checks sooner than due. */
+  set(enabled: boolean): void {
+    this.#enabled = enabled;
+    this.#cancel?.();
+    this.#cancel = null;
+    if (enabled && !this.#inFlight) this.#schedule();
+  }
+
+  #schedule(): void {
+    const due =
+      this.#lastStarted === null
+        ? AUTOMATIC_CHECK_DELAY_MS
+        : Math.max(0, this.#lastStarted + AUTOMATIC_CHECK_INTERVAL_MS - this.#timers.now());
+    this.#cancel = this.#timers.after(due, () => void this.#tick());
+  }
+
+  async #tick(): Promise<void> {
+    this.#cancel = null;
+    if (!this.#enabled || this.#inFlight) return;
+    this.#inFlight = true;
+    this.#lastStarted = this.#timers.now();
+    try {
+      await this.options.check();
+    } catch {
+      // Silent: the Updater keeps only its fixed reason, shown in the menu (SEC-4.4.8).
+    } finally {
+      this.#inFlight = false;
+      if (this.#enabled && !this.#cancel) this.#schedule();
+    }
   }
 }

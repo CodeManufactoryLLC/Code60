@@ -34,7 +34,10 @@ export interface InteractionsOptions {
 type PendingResult = string | boolean | PickResult | ConfirmProjectResult | null;
 
 type Pending = {
-  owner: string;
+  /** The page that may answer; absent while a decision waits for the page it was handed to. */
+  owner: string | undefined;
+  /** The browser session a handed-off decision waits for (SEC-1.2.3). */
+  heir?: string;
   interaction: Interaction;
   chooser?: HostChooser;
   richResult?: boolean;
@@ -43,7 +46,13 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-/** Human decisions are bound to the authenticated request and invalidated on detach. */
+/** The browser session an owner (`<session>:<generation>:<client>`) belongs to. */
+const sessionOf = (owner: string) => owner.split(":")[0] ?? "";
+
+/**
+ * Human decisions are bound to the authenticated request and invalidated on detach, except
+ * that an explicit control takeover hands pending confirmations to the new controlling page.
+ */
 export class Interactions {
   private readonly active = new Set<string>();
   private roots: string[];
@@ -64,6 +73,45 @@ export class Interactions {
 
   attach(owner: string) {
     this.active.add(owner);
+    const session = sessionOf(owner);
+    for (const pending of this.pending.values())
+      if (pending.heir === session) {
+        pending.owner = owner;
+        delete pending.heir;
+      }
+  }
+
+  /**
+   * Explicit control takeover (SEC-1.2.3): confirmations the previous controlling session owns,
+   * or still waits to receive, move to the session taking control and are shown to its page
+   * when that page attaches. Host file choosers stay with the page that opened them, so the
+   * caller's detach cancels them.
+   */
+  handOff(fromSession: string, toSession: string) {
+    if (fromSession === toSession) return;
+    for (const [id, pending] of this.pending) {
+      if (pending.chooser) continue;
+      if (pending.owner !== undefined && sessionOf(pending.owner) === fromSession) {
+        this.ended(pending.owner, id);
+        pending.owner = undefined;
+        pending.heir = toSession;
+      } else if (pending.heir === fromSession) pending.heir = toSession;
+    }
+  }
+
+  /** Cancels decisions still waiting for a session (all sessions when none is named). */
+  revokeHandOffs(session?: string) {
+    for (const [id, pending] of this.pending)
+      if (pending.heir !== undefined && (session === undefined || pending.heir === session))
+        this.settle(id, pending, null);
+  }
+
+  private settle(id: string, pending: Pending, value: PendingResult) {
+    if (this.pending.get(id) !== pending) return;
+    clearTimeout(pending.timer);
+    this.pending.delete(id);
+    if (pending.owner !== undefined) this.ended(pending.owner, id);
+    pending.resolve(value);
   }
 
   /** Live-update configured workspace roots for future choosers without cancelling active runs. */
@@ -98,12 +146,7 @@ export class Interactions {
 
   private scheduleExpiration(pending: Pending, delayMs: number) {
     clearTimeout(pending.timer);
-    pending.timer = setTimeout(() => {
-      if (this.pending.get(pending.interaction.id) !== pending) return;
-      this.pending.delete(pending.interaction.id);
-      this.ended(pending.owner, pending.interaction.id);
-      pending.resolve(null);
-    }, delayMs);
+    pending.timer = setTimeout(() => this.settle(pending.interaction.id, pending, null), delayMs);
   }
 
   private refreshChooserTimer(pending: Pending) {
@@ -134,11 +177,10 @@ export class Interactions {
         richResult,
         createdAt,
         resolve,
-        timer: setTimeout(() => {
-          this.pending.delete(interaction.id);
-          this.ended(owner, interaction.id);
-          resolve(null);
-        }, GATEWAY_LIMITS.interactionMs),
+        timer: setTimeout(
+          () => this.settle(interaction.id, pending, null),
+          GATEWAY_LIMITS.interactionMs,
+        ),
         ...(interaction.kind === "pick"
           ? {
               chooser: new HostChooser(this.roots, interaction.picker, {
@@ -275,26 +317,19 @@ export class Interactions {
         acknowledgeWarning: answer.accepted && answer.acknowledgeWarning === true,
       };
     }
-    if (this.pending.get(answer.id) !== pending) throw new Error("Confirmation expired.");
-    clearTimeout(pending.timer);
-    this.pending.delete(answer.id);
-    this.ended(owner, answer.id);
-    pending.resolve(result);
+    if (this.pending.get(answer.id) !== pending || pending.owner !== owner)
+      throw new Error("Confirmation expired.");
+    this.settle(answer.id, pending, result);
   }
 
   detach(owner: string) {
     this.active.delete(owner);
     for (const [id, pending] of this.pending)
-      if (pending.owner === owner) {
-        clearTimeout(pending.timer);
-        this.pending.delete(id);
-        this.ended(owner, id);
-        pending.resolve(null);
-      }
+      if (pending.owner === owner) this.settle(id, pending, null);
   }
 
   close() {
     this.active.clear();
-    for (const pending of this.pending.values()) this.detach(pending.owner);
+    for (const [id, pending] of this.pending) this.settle(id, pending, null);
   }
 }

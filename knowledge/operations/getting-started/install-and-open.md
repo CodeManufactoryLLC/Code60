@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Run the Docker image or a desktop preview, open the browser interface, control pairing and browser sessions, stop the backend, and update to a newer release.
-updated: 2026-12-09
+updated: 2026-12-15
 code_refs:
   - src/management/cli.ts
   - src/gateway/pairing.ts
@@ -46,7 +46,7 @@ Unsigned desktop previews for macOS, Windows and Linux are attached to each [Git
 
 Inside the container, or in a source checkout, `code60 open` prints the address of the running backend and opens it. It never starts a backend.
 
-- Each browser gets its own session. **Take control** explicitly replaces the current controlling window, and refresh reconnects the same tab.
+- Each browser gets its own session. **Take control** explicitly replaces the current controlling window, and refresh reconnects the same tab. Confirmations waiting in the previous window move to the new one (`SEC-1.2.3`), and the previous window keeps its last page on screen, read-only, with **Take control** above it (`SEC-1.2.2`).
 - Pairing codes are skipped by default. With pairing off, any browser on this computer can connect.
 
 ## 3. Require a pairing code

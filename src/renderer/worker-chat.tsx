@@ -51,6 +51,7 @@ export function WorkerChat({
   elementId,
   compact = false,
   continueTemplate,
+  onBusyChange,
 }: {
   api: ApplicationClient;
   run: DesktopRun;
@@ -71,6 +72,11 @@ export function WorkerChat({
   compact?: boolean;
   /** The effective `task.continue-after-limit` template; the built-in text when absent. */
   continueTemplate?: string | undefined;
+  /**
+   * Called when a reply, continue or cancel request starts or settles, and with `false` on
+   * unmount, so the owner never releases this chat while a request is in flight.
+   */
+  onBusyChange?: ((id: string, busy: boolean) => void) | undefined;
 }) {
   const id = run.record.id;
   const titleId = useId();
@@ -78,6 +84,18 @@ export function WorkerChat({
   const draftState = useChatDraft(draftKey);
   const { draft } = draftState;
   const { error, busy, act } = useWorkerActions(api, id);
+  // The latest callback, so a new function from the owner never re-reports the same state.
+  const busyChange = useRef(onBusyChange);
+  busyChange.current = onBusyChange;
+  useEffect(() => {
+    busyChange.current?.(id, busy);
+  }, [id, busy]);
+  useEffect(
+    () => () => {
+      busyChange.current?.(id, false);
+    },
+    [id],
+  );
   const openPage = useOpenPage();
   const [visible, setVisible] = useState(300);
   const [follow, setFollow] = useState(0);

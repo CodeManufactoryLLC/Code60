@@ -1551,6 +1551,39 @@ it("runs project tools in the project folder a call names, and lists the known p
   );
   await expect(tool("code60_list_specs", {})).rejects.toThrow("Name the project's absolute folder");
   expect(call).toHaveBeenCalledTimes(1);
+  // The built-in Relay runs the Factory in the project a call names (SEC-2.3.9).
+  await tool("code60_factory_status", { project: "/work/app" });
+  expect(call).toHaveBeenLastCalledWith(
+    "code60_factory_status",
+    {},
+    expect.objectContaining({ project: "/work/app" }),
+  );
+});
+it("refuses the Factory tools to a Custom Assistant (SEC-2.3.9)", async () => {
+  const deps = defaultDeps();
+  const assistant = new RelayService(
+    { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "assistant-state") },
+    vi.fn(),
+    { confirm: async () => false },
+    undefined,
+    { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
+  );
+  services.push(assistant);
+  const call = vi.fn(async () => ({ specs: [] }));
+  assistant.attachProjectTools({ list: () => ["/work/app"], call });
+  await assistant.sync("claude", {
+    ...DEFAULT_CONFIG,
+    agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
+  });
+  await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
+  for (const name of ["code60_factory_status", "code60_approve_spec", "code60_factory_control"])
+    await expect(tool(name, { project: "/work/app" })).rejects.toThrow(
+      "Only Relay runs the Factory",
+    );
+  expect(call).not.toHaveBeenCalled();
+  // Its other project tools still work.
+  expect(await tool("code60_list_specs", { project: "/work/app" })).toEqual({ specs: [] });
 });
 it("keeps its own timers", async () => {
   await connect();

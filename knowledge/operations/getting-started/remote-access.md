@@ -30,7 +30,7 @@ Remote Access lets a phone, tablet or second computer on the same private networ
 2. The page shows the current LAN URL, for example `http://192.168.0.16:47994`, and a single-use six-digit pairing code valid for sixty seconds.
 3. Open that URL on the other device and enter the code. Codes appear as `123-456`; enter them with or without the hyphen.
 
-**New code** replaces the previous code. **Take control** explicitly transfers control of the shared app.
+**New code** replaces the previous code. **Take control** explicitly transfers control of the shared app; confirmations waiting in the other window move with it, and that window stays readable until it takes control back.
 
 The device is now remembered at that URL. New tabs on it connect without a code, and so does the same tab after Code60 restarts or after Remote Access is turned off and on again.
 

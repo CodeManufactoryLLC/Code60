@@ -56,6 +56,17 @@ const plural = (count: number, word: string) => (count === 1 ? `1 ${word}` : `${
 
 const message = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, FACTORY_LIMITS.note);
+/**
+ * The failure's own words that a step's error carries beside its fixed message, such as Git's
+ * output for a failed push, already redacted and bounded (SEC-4.5.11, SEC-4.5.17). Saved for the
+ * person on the task only; the note, which a workflow's coordinator reads, stays fixed.
+ */
+const detailOf = (error: unknown): { detail?: string } => {
+  const detail = (error as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" && detail !== ""
+    ? { detail: detail.slice(0, FACTORY_LIMITS.detail) }
+    : {};
+};
 
 /** GitHub's own limit for a pull request body is 65536 characters. */
 const PULL_BODY = 60_000;
@@ -122,11 +133,15 @@ const REPAIR_STOPPED: Partial<Record<FactoryBuildState, string>> = {
 const stoppedAt = (item: FactoryItem): FactoryItem["stoppedAt"] =>
   item.repairing ? "repair" : (item.stage ?? (item.workflowId ? "build" : undefined));
 
+/** Who takes a step of the Factory page: a person, or the built-in Relay's tool (SEC-2.3.9). */
+export type FactoryActor = "person" | "relay";
+
 /**
  * One Factory per project. A person queues a Ready task with `queue`; `tick` builds
  * the first queued task and follows the build through its Factory statuses. Only a person in the
- * page reaches `setEnabled`, `saveSettings` and `queue`; no agent tool leads here (SEC-2.3.1,
- * SEC-2.3.2). `requeue` is reached only by the Debugger's catalog repair for a spec's case.
+ * page reaches `setEnabled` and `saveSettings` (SEC-2.3.1); `queue`, `resume` and `pullNow` are
+ * also reached by the built-in Relay's Factory tools (SEC-2.3.2, SEC-2.3.9). `requeue` is reached
+ * only by the Debugger's catalog repair for a spec's case.
  */
 export class HostFactory {
   private ticking = false;
@@ -229,6 +244,7 @@ export class HostFactory {
             updating: _updating,
             commenting: _commenting,
             merging: _merging,
+            detail: _detail,
             ...rest
           } = item;
           factory.saveItem(
@@ -467,7 +483,7 @@ export class HostFactory {
           project,
           item.taskId,
           `Built on ${branch}, but not pushed. ${message(error)}`,
-          { sent: sent({ kind: "push", outcome: "failed" }) },
+          { sent: sent({ kind: "push", outcome: "failed" }), ...detailOf(error) },
         );
         return;
       }
@@ -804,7 +820,21 @@ export class HostFactory {
           note: "Waiting to repair: another workflow is using this project's checkout.",
         });
     } catch (error) {
-      await this.attention(project, taskId, `The repair could not start. ${message(error)}`);
+      // A repair that runs despite the error is followed, not flagged; an unreadable state
+      // counts as not running.
+      const running = await builds.state(workflowId).then(
+        (state) => state === "running",
+        () => false,
+      );
+      if (running)
+        await this.change(project, taskId, "factory-review", {
+          repairing: true,
+          note: `Repair running; its record could not be saved: ${message(error)}`.slice(
+            0,
+            FACTORY_LIMITS.note,
+          ),
+        });
+      else await this.attention(project, taskId, `The repair could not start. ${message(error)}`);
     }
   }
 
@@ -847,7 +877,7 @@ export class HostFactory {
         project,
         taskId,
         `${item.updating ? "The merge with the base branch" : "The repair"} was not pushed. ${message(error)}`,
-        { sent: sent({ kind: "push", outcome: "failed" }) },
+        { sent: sent({ kind: "push", outcome: "failed" }), ...detailOf(error) },
       );
       return;
     }
@@ -924,7 +954,7 @@ export class HostFactory {
         project,
         taskId,
         `The branch of pull request ${pull} was not brought up to ${name}. ${message(error)}`,
-        { updating: false },
+        { updating: false, ...detailOf(error) },
       );
       return;
     }
@@ -1259,7 +1289,10 @@ export class HostFactory {
             0,
             FACTORY_LIMITS.note,
           );
-        if (note !== item.note) await this.change(project, task.id, null, { note });
+        // Git's own words go beside the fixed note, for the person only (SEC-4.5.17).
+        const detail = detailOf(error);
+        if (note !== item.note || detail.detail !== item.detail)
+          await this.change(project, task.id, null, { note, ...detail });
         return;
       }
       // A person may have stopped the Factory or taken the task back while GitHub was read.
@@ -1366,6 +1399,8 @@ export class HostFactory {
             ? { stoppedAt: undefined }
             : {};
       const saved: FactoryItem = { ...item, building, ...stopped, ...patch };
+      // The words behind a note belong to that note alone.
+      if ("note" in patch && !("detail" in patch)) delete saved.detail;
       factory.saveItem(project, saved, at);
       // What is done with a finished build is recorded on its workflow, which is its one record.
       const delivering = saved.commit !== undefined || saved.stage !== undefined;
@@ -1463,7 +1498,8 @@ export class HostFactory {
     return this.reviewStreams.read(project, taskId, request.databaseEpoch);
   }
 
-  queue(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
+  /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
+  queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -1474,7 +1510,7 @@ export class HostFactory {
         throw new Error("Only a Ready spec can be added to the Factory queue.");
       const spec = this.specOf(project, task.specId);
       if (!spec || !approved(spec)) throw new Error("Approve the spec before you queue it.");
-      this.enqueue(project, task, spec);
+      this.enqueue(project, task, spec, by === "relay" ? "Queued by Relay." : undefined);
       return { tasks: this.tasks().projectTasks(project) };
     });
   }
@@ -1513,7 +1549,7 @@ export class HostFactory {
   }
 
   /** Puts a task last in Queued at its spec's current revision. Runs inside the caller's write. */
-  private enqueue(project: string, task: ProjectTask, spec: Spec): void {
+  private enqueue(project: string, task: ProjectTask, spec: Spec, note?: string): void {
     const at = this.ports.now();
     const factory = this.factory();
     const linked = factory.itemOfTask(project, task.id);
@@ -1529,6 +1565,7 @@ export class HostFactory {
           : {}),
         // What was sent for the task stays on record (SEC-2.3.8).
         ...(linked?.sent ? { sent: linked.sent } : {}),
+        ...(note ? { note } : {}),
       },
       at,
     );
@@ -1548,7 +1585,7 @@ export class HostFactory {
    * review reads the pushed commit again. A task that stopped at its limit of reviews is allowed
    * as many again.
    */
-  resume(request: QueueFactoryTask): Promise<ProjectTaskBoard> {
+  resume(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -1572,7 +1609,9 @@ export class HostFactory {
           ...next.patch,
           building: next.status === "factory-building",
           stoppedAt: undefined,
-          note: next.note,
+          note:
+            by === "relay" ? next.note.replace(/^Continued:/, "Continued by Relay:") : next.note,
+          detail: undefined,
         },
         at,
       );
@@ -1690,6 +1729,7 @@ export class HostFactory {
       merging: _merging,
       approvedRevision: _approved,
       stoppedAt: _stopped,
+      detail: _detail,
       ...rest
     } = item;
     factory.saveItem(project, { ...rest, building: false, asked: false, note }, this.ports.now());

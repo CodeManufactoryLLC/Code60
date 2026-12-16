@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DiagnosticTail, diagnosticMessage, diagnosticText } from "./diagnostics.js";
+import {
+  DiagnosticTail,
+  diagnosticMessage,
+  diagnosticText,
+  USER_ERROR_TEXT_BYTES,
+  userErrorMessage,
+  userErrorText,
+} from "./diagnostics.js";
 
 // Assemble PEM markers at runtime so repository secret scanning does not flag synthetic fixtures.
 const pem = (edge: "BEGIN" | "END", kind = "") => `-----${edge} ${kind}PRIVATE KEY-----`;
@@ -132,5 +139,49 @@ describe("bounded diagnostic stderr", () => {
     for (let i = 0; i < 50; i++) tail.push(Buffer.from("😀界\n"));
     expect(Buffer.byteLength(tail.toString())).toBeLessThanOrEqual(128);
     expect(tail.toString()).not.toContain("\uFFFD");
+  });
+});
+
+describe("error text shown to the person", () => {
+  const token = ["ghs", "_", "Ab9x".repeat(9)].join("");
+
+  it("redacts credentials, including the Authorization header the Factory's Git runs with", () => {
+    const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+    const input = [
+      "remote: Permission to owner/name.git denied to code60-github-plugin[bot].",
+      `fatal: unable to access 'https://x-access-token:${token}@github.com/owner/name.git/': The requested URL returned error: 403`,
+      `http.https://github.com/.extraheader=Authorization: Basic ${basic}`,
+      `trace: Authorization: Bearer ${token}`,
+    ].join("\n");
+    const shown = userErrorText(input);
+    expect(shown).not.toContain(token);
+    expect(shown).not.toContain(basic);
+    expect(shown).toContain("Permission to owner/name.git denied");
+    expect(shown).toContain("The requested URL returned error: 403");
+  });
+
+  it("is at most the byte bound of valid UTF-8, cut after redaction", () => {
+    const long = `${"界😀".repeat(2000)} ${token}`;
+    const shown = userErrorText(long);
+    expect(Buffer.byteLength(shown)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
+    expect(shown.endsWith("…")).toBe(true);
+    expect(shown).not.toContain("\uFFFD");
+    expect(Buffer.from(shown).toString("utf8")).toBe(shown);
+    for (const limit of [1, 3, 4, 5, 64])
+      expect(Buffer.byteLength(userErrorText("界".repeat(100), limit))).toBeLessThanOrEqual(limit);
+    // A credential cut by the bound is redacted before the cut, so no prefix of it is left.
+    const edge = userErrorText(`${"x".repeat(20)} ${token}`, 30);
+    expect(edge).not.toContain("ghs_");
+  });
+
+  it("drops terminal escapes and control characters, keeping lines", () => {
+    expect(userErrorText("\u001b[31merror:\u001b[0m one\r\ntwo\u0007  ")).toBe("error: one\ntwo");
+  });
+
+  it("reads an error's message, and has nothing for an empty one", () => {
+    expect(userErrorMessage(new Error(`push failed ${token}`))).toBe("push failed [REDACTED]");
+    expect(userErrorMessage("plain words")).toBe("plain words");
+    expect(userErrorMessage(new Error("   "))).toBeUndefined();
+    expect(userErrorMessage({ message: "not an error" })).toBeUndefined();
   });
 });

@@ -22,7 +22,7 @@
 
     .debugger-notification {
       margin-block-end: space.$spacing-05;
-      max-inline-size: none;
+      max-inline-size: var(--page-content-max);
     }
 
     .debugger-section {
@@ -51,18 +51,12 @@
       inline-size: min(100%, 38rem);
     }
 
+    // The table spans the page; the switches stay a Settings-width list of rows.
     .debugger-autonomy {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-      gap: space.$spacing-05;
-    }
+      max-inline-size: 46rem;
 
-    .debugger-autonomy-item {
-      display: grid;
-      gap: space.$spacing-02;
-
-      p {
-        margin: 0;
+      .settings-row {
+        padding-inline: 0;
       }
     }
 

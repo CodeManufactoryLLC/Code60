@@ -1,6 +1,10 @@
 import { generateKeyPairSync, sign } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import {
+  AUTOMATIC_CHECK_DELAY_MS,
+  AUTOMATIC_CHECK_INTERVAL_MS,
+  AutomaticUpdateChecks,
   feedFile,
   manifestName,
   newerVersion,
@@ -233,6 +237,7 @@ describe("update requests (SEC-4.4.4)", () => {
       install: vi.fn(),
       confirm: vi.fn(async () => answers.shift() ?? false),
       tell: vi.fn(async () => {}),
+      announce: vi.fn(),
     } satisfies UpdatePorts;
     const states: UpdateState[] = [];
     const updater = new Updater({
@@ -338,11 +343,55 @@ describe("update requests (SEC-4.4.4)", () => {
       });
       expect(bad.ports.confirm).not.toHaveBeenCalled();
       expect(bad.ports.download).not.toHaveBeenCalled();
-      expect(JSON.stringify(bad.ports.tell.mock.calls)).not.toContain("PRIVATE");
+      // The state, which the tray and the command line show, stays fixed (SEC-4.4.8).
+      expect(JSON.stringify(bad.states)).not.toContain("PRIVATE");
     }
   });
 
-  it("installs nothing when the check or the verified download fails, with a fixed message", async () => {
+  it("tells the person what the update source said, redacted and bounded, and nothing else (SEC-4.4.8)", async () => {
+    const token = ["ghp", "Ab9x".repeat(10)].join("_");
+    const unreachable = fixture();
+    unreachable.ports.check.mockRejectedValueOnce(
+      new Error(
+        `HttpError: 404 "method: GET url: https://user:${token}@github.example/releases" ${"x".repeat(5000)}`,
+      ),
+    );
+    expect(await unreachable.updater.request("ask")).toEqual({
+      kind: "failed",
+      reason: "Code60 could not reach the update source.",
+    });
+    const [title, detail] = unreachable.ports.tell.mock.calls[0] as unknown as [string, string];
+    expect(title).toBe("No update was installed");
+    expect(detail).toMatch(
+      /^Code60 could not reach the update source\.\n\nDetails: HttpError: 404/,
+    );
+    expect(detail).not.toContain(token);
+    const said = detail.slice(detail.indexOf("Details: ") + "Details: ".length);
+    expect(Buffer.byteLength(said)).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
+    // Nothing but the fixed reason is in the state the shell logs and shows in the tray.
+    expect(JSON.stringify(unreachable.states)).not.toContain("HttpError");
+
+    // The command-line request shows no dialog, so the update source's words go nowhere.
+    const given = fixture();
+    given.ports.check.mockRejectedValueOnce(new Error("PRIVATE_FEED_TEXT"));
+    await given.updater.request("given");
+    expect(given.ports.tell).not.toHaveBeenCalled();
+    expect(JSON.stringify(given.states)).not.toContain("PRIVATE");
+
+    // The publisher check's own refusal has nothing of the update source's to show.
+    const refused = fixture({
+      publisher: "Example LLC",
+      signers: ["Someone Else"],
+      answers: [true],
+    });
+    await refused.updater.request("ask");
+    expect(refused.ports.tell).toHaveBeenCalledWith(
+      "No update was installed",
+      "The update could not be downloaded or verified, so it was not installed.",
+    );
+  });
+
+  it("installs nothing when the check or the verified download fails, with a fixed state", async () => {
     const unreachable = fixture();
     unreachable.ports.check.mockRejectedValueOnce(new Error("PRIVATE_FEED_TEXT"));
     expect(await unreachable.updater.request("ask")).toMatchObject({ kind: "failed" });
@@ -351,7 +400,9 @@ describe("update requests (SEC-4.4.4)", () => {
     expect(await rejected.updater.request("ask")).toMatchObject({ kind: "failed" });
     for (const f of [unreachable, rejected]) {
       expect(f.ports.install).not.toHaveBeenCalled();
-      expect(JSON.stringify([f.states, f.ports.tell.mock.calls])).not.toContain("PRIVATE");
+      expect(JSON.stringify(f.states)).not.toContain("PRIVATE");
+      // Only the dialog the person asked for shows the update source's words (SEC-4.4.8).
+      expect(JSON.stringify(f.ports.tell.mock.calls)).toContain("Details: PRIVATE_");
     }
   });
 
@@ -410,6 +461,66 @@ describe("update requests (SEC-4.4.4)", () => {
     expect(second.kind).toBe("checking");
   });
 
+  it("an automatic check reads metadata only and announces each newer version once", async () => {
+    const f = fixture({ answers: [true, true] });
+    expect(await f.updater.request("background")).toEqual({ kind: "available", version: "1.2.4" });
+    expect(f.ports.check).toHaveBeenCalledOnce();
+    expect(f.ports.announce).toHaveBeenCalledExactlyOnceWith("1.2.4");
+    // No dialog, no download, no install: those wait for the menu entry and its confirmations.
+    for (const port of [f.ports.confirm, f.ports.tell, f.ports.download, f.ports.install])
+      expect(port).not.toHaveBeenCalled();
+    // The next day's check finds the same release and stays quiet.
+    await f.updater.request("background");
+    expect(f.ports.check).toHaveBeenCalledTimes(2);
+    expect(f.ports.announce).toHaveBeenCalledOnce();
+    // The menu entry then leads into the confirmed download and the confirmed install.
+    await f.updater.request("ask");
+    expect(f.ports.confirm.mock.calls).toEqual([
+      ["download", "1.2.4"],
+      ["install", "1.2.4"],
+    ]);
+    expect(f.ports.install).toHaveBeenCalledOnce();
+  });
+
+  it("an automatic check stays silent when nothing is newer or the check fails", async () => {
+    const current = fixture({ offer: null });
+    expect(await current.updater.request("background")).toEqual({ kind: "current" });
+    const unreachable = fixture();
+    unreachable.ports.check.mockRejectedValueOnce(new Error("PRIVATE_FEED_TEXT"));
+    expect(await unreachable.updater.request("background")).toEqual({
+      kind: "failed",
+      reason: "Code60 could not reach the update source.",
+    });
+    const k = keys();
+    const policy = { feed: github, metadataKey: k.metadataKey, releaseSigned: false };
+    const forged = fixture({ policy, manifest: async () => keys().signed(offer) });
+    expect(await forged.updater.request("background")).toMatchObject({ kind: "failed" });
+    for (const f of [current, unreachable, forged]) {
+      for (const port of [f.ports.tell, f.ports.confirm, f.ports.announce, f.ports.download])
+        expect(port).not.toHaveBeenCalled();
+      expect(JSON.stringify(f.states)).not.toContain("PRIVATE");
+    }
+  });
+
+  it("an automatic check never checks in a build that cannot verify, nor after a download", async () => {
+    const unsupported = fixture({ supported: false });
+    await unsupported.updater.request("background");
+    for (const port of Object.values(unsupported.ports)) expect(port).not.toHaveBeenCalled();
+
+    const ready = fixture({ answers: [true, false] });
+    await ready.updater.request("ask");
+    expect(await ready.updater.request("background")).toEqual({ kind: "ready", version: "1.2.4" });
+    expect(ready.ports.check).toHaveBeenCalledOnce();
+    expect(ready.ports.install).not.toHaveBeenCalled();
+  });
+
+  it("does not announce a version the user was already offered from the menu", async () => {
+    const f = fixture({ answers: [false] });
+    await f.updater.request("ask");
+    await f.updater.request("background");
+    expect(f.ports.announce).not.toHaveBeenCalled();
+  });
+
   it("labels the menu entry for each state", () => {
     expect(updateMenuLabel({ kind: "idle" })).toEqual({
       label: "Check for updates…",
@@ -420,5 +531,95 @@ describe("update requests (SEC-4.4.4)", () => {
     expect(updateMenuLabel({ kind: "available", version: "1.2.4" }).label).toContain("1.2.4");
     expect(updateMenuLabel({ kind: "ready", version: "1.2.4" }).label).toContain("Restart");
     expect(updateMenuLabel({ kind: "unsupported", reason: "x" }).enabled).toBe(true);
+  });
+});
+
+describe("automatic update checks (SEC-4.4.4)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function schedule(check: () => Promise<unknown> = async () => {}) {
+    // The process's own clock and timers, faked.
+    vi.useFakeTimers();
+    const run = vi.fn(check);
+    return { run, checks: new AutomaticUpdateChecks({ check: run }) };
+  }
+
+  it("is off by default and makes no request", async () => {
+    const { run, checks } = schedule();
+    expect(checks.enabled).toBe(false);
+    checks.set(true);
+    expect(checks.enabled).toBe(true);
+    checks.set(false);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS * 3);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("checks shortly after start and then once a day while on", async () => {
+    const { run, checks } = schedule();
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_DELAY_MS - 1);
+    expect(run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS - 1);
+    expect(run).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops when turned off, and turning it on again never checks sooner than a day", async () => {
+    const { run, checks } = schedule();
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_DELAY_MS);
+    expect(run).toHaveBeenCalledOnce();
+    checks.set(false);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS * 2);
+    expect(run).toHaveBeenCalledOnce();
+    // A day has passed since the last check, so the next one is due at once.
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(2);
+    // Toggling again right away does not start another.
+    checks.set(false);
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS - 1);
+    expect(run).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs one check at a time and keeps going after a failure", async () => {
+    let finish: () => void = () => {};
+    const { run, checks } = schedule(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_DELAY_MS);
+    expect(run).toHaveBeenCalledOnce();
+    // Toggling while a check is in flight starts no second one, however long it takes.
+    checks.set(false);
+    checks.set(true);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS * 2);
+    expect(run).toHaveBeenCalledOnce();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // The check that hung for two days was the last one, so the next is due now.
+    expect(run).toHaveBeenCalledTimes(2);
+
+    run.mockImplementation(async () => {
+      throw new Error("unreachable");
+    });
+    finish();
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS);
+    expect(run).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(AUTOMATIC_CHECK_INTERVAL_MS);
+    expect(run).toHaveBeenCalledTimes(4);
   });
 });

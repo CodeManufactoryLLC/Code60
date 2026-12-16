@@ -39,7 +39,7 @@ describe("project scope ownership", () => {
   it("creates independent owners for A → B → A, including the same path in another database", () => {
     const firstA = new ProjectScope("/db", "/a");
     firstA.set("setup", true);
-    firstA.set("visitedWorkers", { workspace: firstA.workspace, ids: ["old"] });
+    firstA.set("workerSelection", { workspace: firstA.workspace, id: "old" });
     const current = firstA.capture();
     firstA.dispose();
     const b = new ProjectScope("/db", "/b");
@@ -49,7 +49,9 @@ describe("project scope ownership", () => {
     expect(secondA).not.toBe(firstA);
     expect(current()).toBe(false);
     expect(secondA.snapshot().setup).toBe(false);
-    expect(secondA.snapshot().visitedWorkers.ids).toEqual([]);
+    expect(secondA.snapshot().workerSelection).toBeUndefined();
+    // Which worker chats stay rendered is the chat workspace's kept list, not the scope's.
+    expect(secondA.snapshot()).not.toHaveProperty("visitedWorkers");
     expect(b.workspace).not.toBe(secondA.workspace);
     expect(otherDb.identity).not.toBe(secondA.identity);
   });

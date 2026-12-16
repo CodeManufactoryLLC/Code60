@@ -131,6 +131,8 @@ interface FactoryStageSpec {
   name: string;
   /** Why the task is where it is, in the Factory's words. */
   note?: string | undefined;
+  /** The failure's own words behind the note, such as Git's for a failed push; redacted. */
+  detail?: string | undefined;
   /** The pull request the Factory opened for it. */
   pull?: number | undefined;
   /** The workflow Open Workflow shows; absent while there is none to show. */
@@ -201,6 +203,7 @@ export function factoryStages(tasks: readonly ProjectTask[], factory: Factory): 
           specId: task.specId,
           name: task.name,
           note: item?.note ?? (id === "drafting" ? DRAFTING_NOTES[task.status] : undefined),
+          detail: item?.note ? item.detail : undefined,
           pull: item?.pull,
           // The item's workflowId is always the latest run, a repair included; the first build's
           // buildWorkflowId is never shown.

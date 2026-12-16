@@ -31,7 +31,14 @@ export {
   startDevTelemetry,
   telemetryPreview,
 } from "./dev-telemetry.js";
-export { DiagnosticTail, diagnosticMessage, diagnosticText } from "./diagnostics.js";
+export {
+  DiagnosticTail,
+  diagnosticMessage,
+  diagnosticText,
+  USER_ERROR_TEXT_BYTES,
+  userErrorMessage,
+  userErrorText,
+} from "./diagnostics.js";
 export { computeDiskUsedPercent, readDiskUsedPercent } from "./disk-monitor.js";
 export { environmentValue, mergeSearchPath, setEnvironmentPath, userHome } from "./environment.js";
 export {

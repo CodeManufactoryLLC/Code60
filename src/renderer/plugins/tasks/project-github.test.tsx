@@ -106,6 +106,14 @@ describe("a project's GitHub tabs", () => {
       title: "Could not read app's issues.",
       message: "The backend stopped.",
     });
+    // GitHub's own words, redacted by the backend, follow the fixed reason.
+    expect(
+      githubTabView(
+        ready({ state: "failed", problem: "forbidden", detail: "Resource not accessible" }),
+        "app",
+        "issues",
+      ),
+    ).toMatchObject({ message: expect.stringMatching(/GitHub said: Resource not accessible$/) });
     // A ready read without a repository is a failure too.
     expect(githubTabView(ready({ repository: null }), "app", "issues").kind).toBe("failed");
     const html = pulls(ready({ state: "failed", problem: "network" }));

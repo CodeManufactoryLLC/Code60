@@ -41,6 +41,45 @@ export function diagnosticMessage(error: unknown, limit = 4096): string {
   return diagnosticText(error instanceof Error ? error.message : String(error), limit);
 }
 
+/** The most UTF-8 bytes of an error's own text that are shown to the person. */
+export const USER_ERROR_TEXT_BYTES = 2048;
+/** Longest raw text redacted for the person; more is cut first, far beyond what is shown. */
+const USER_ERROR_INPUT = 64 * 1024;
+/** Terminal escape sequences, and control characters other than tab and line break. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is its purpose.
+const CONTROLS = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-_]|[\u0000-\u0008\u000b-\u001f\u007f]/g;
+const ELLIPSIS = "…";
+
+/**
+ * The text of a failure (a provider's error, Git's output, GitHub's or an update source's answer)
+ * as it may be shown to the person in the browser or a dialog, and kept on their private run or
+ * task record: credential redaction first (SEC-3.1.3), then at most `limit` bytes of valid UTF-8.
+ * Never for an agent, a tool result, a prompt, or a diagnostic record (SEC-3.2.4, SEC-3.2.5).
+ */
+export function userErrorText(text: string, limit = USER_ERROR_TEXT_BYTES): string {
+  const redacted = diagnosticText(text.slice(0, USER_ERROR_INPUT), Number.POSITIVE_INFINITY)
+    .replace(CONTROLS, "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  const bytes = Buffer.from(redacted);
+  if (bytes.length <= limit) return redacted;
+  const mark = limit >= Buffer.byteLength(ELLIPSIS) ? ELLIPSIS : "";
+  let end = Math.max(0, limit - Buffer.byteLength(mark));
+  // Never end inside a character: step back over continuation bytes to the start of one.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return `${bytes.subarray(0, end).toString("utf8")}${mark}`;
+}
+
+/** {@link userErrorText} of an error's message, or undefined when it has no text to show. */
+export function userErrorMessage(
+  error: unknown,
+  limit = USER_ERROR_TEXT_BYTES,
+): string | undefined {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const text = userErrorText(raw, limit);
+  return text === "" ? undefined : text;
+}
+
 /** Retains bounded stderr without clipping away a credential's identifying prefix. */
 export class DiagnosticTail {
   private readonly decoder = new StringDecoder("utf8");

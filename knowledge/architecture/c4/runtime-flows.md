@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: End-to-end runtime interaction sequences modeled in Structurizr views/dynamic.dsl.
-updated: 2026-11-30
+updated: 2026-12-15
 code_refs:
   - architecture/structurizr/views/dynamic.dsl
   - src/gateway/server.ts
@@ -26,7 +26,7 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 
 ## 1. `flow-browser-session` — Browser Auth, Single-Controller Lease & SSE
 1. Browser opens `http://127.0.0.1:<port>`, checks `GET /api/connection`, and authenticates via `POST /api/connect` (local default) or `POST /api/pair` (when pairing is enabled).
-2. Browser claims mutation authority with `POST /api/control` (detaching any prior controller with a `control-lost` SSE event).
+2. Browser claims mutation authority with `POST /api/control` (detaching any prior controller with a `control-lost` SSE event; that page's pending confirmations move to the new controller, which receives them when its event stream attaches, while its choosers and setup attempts are cancelled).
 3. Browser holds `GET /api/events` (SSE with 15s heartbeats and resync snapshots) and submits validated mutations to `POST /api/operation` with UUID idempotency receipts.
 
 ## 2. `flow-agent-orchestration` — Chat Dispatch, Worktree & MCP Sidecar

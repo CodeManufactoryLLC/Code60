@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CODE60_CLONE_DIRECTORY, CODE60_REPOSITORY_URL } from "../bridge/index.js";
+import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import { CloneCode60Service } from "./clone-code60.js";
 
 let base: string;
@@ -57,6 +58,7 @@ describe("Clone Code60 service", () => {
       repositoryUrl: CODE60_REPOSITORY_URL,
       destination: join(root, CODE60_CLONE_DIRECTORY),
       message: null,
+      detail: null,
     });
   });
 
@@ -111,15 +113,34 @@ describe("Clone Code60 service", () => {
     expect(await readFile(join(root, "code60", "keep.txt"), "utf8")).toBe("mine");
   });
 
-  it("shows a fixed failure message without raw Git output, then recovers on retry", async () => {
+  it("shows a fixed failure message with Git's own words beside it, then recovers on retry", async () => {
     const broken = service({ url: join(base, "missing-source") });
     const failed = await broken.handle({ action: "clone" }, yes);
     expect(failed.state).toBe("failed");
     expect(failed.message).toBe("Clone failed. Check network access to GitHub and try again.");
     expect(failed.message).not.toContain(base);
+    // Git's words reach the page apart from the fixed message (SEC-1.2.11).
+    expect(failed.detail).toMatch(/^git clone failed: /);
+    expect(failed.detail).toContain("missing-source");
     expect(await readdir(root)).toEqual([]);
     const retried = await service().handle({ action: "clone" }, yes);
     expect(retried.state).toBe("cloned");
+    expect(retried.detail).toBeNull();
+  });
+
+  it("redacts and bounds Git's words before they reach the page", async () => {
+    const token = ["ghp", "Ab9x".repeat(10)].join("_");
+    const failed = await service({
+      clone: async () => {
+        throw new Error(
+          `git clone failed: fatal: could not read from https://user:${token}@github.com/x.git ${"y".repeat(5000)}`,
+        );
+      },
+    }).handle({ action: "clone" }, yes);
+    expect(failed.state).toBe("failed");
+    expect(failed.detail).toContain("fatal: could not read from");
+    expect(failed.detail).not.toContain(token);
+    expect(Buffer.byteLength(failed.detail ?? "")).toBeLessThanOrEqual(USER_ERROR_TEXT_BYTES);
   });
 
   it("runs one clone at a time and cancels it on close", async () => {
@@ -144,6 +165,7 @@ describe("Clone Code60 service", () => {
     const final = await first;
     expect(final.state).toBe("failed");
     expect(final.message).toBe("Clone was cancelled.");
+    expect(final.detail).toBeNull();
     expect(await readdir(root)).toEqual([]);
   });
 });

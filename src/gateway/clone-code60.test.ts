@@ -111,6 +111,7 @@ it("reports the fixed checkout as ready in the container and rejects unexpected 
     repositoryUrl: "https://github.com/CodeManufactoryLLC/code60.git",
     destination: join(f.workspaces, "code60"),
     message: null,
+    detail: null,
   });
   for (const body of [
     { action: "status", url: "https://example.invalid/x.git" },

@@ -579,7 +579,7 @@ export class GithubService {
       return result("ready", { repository, pullRequests, issues, checkedAt: shared.finishedAt() });
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
-      return result("failed", { repository, problem: error.problem });
+      return result("failed", { repository, problem: error.problem, ...shown(error) });
     }
   }
 
@@ -642,9 +642,11 @@ export class GithubService {
         });
       } catch (error) {
         if (signal?.aborted) throw error;
-        // Only fixed problems leave the backend, never the text of an unexpected failure.
-        const problem = error instanceof GithubError ? error.problem : "invalid-response";
-        return result("failed", { repository, problem });
+        // A fixed problem, with GitHub's own words beside it for the page (SEC-4.5.8); never the
+        // text of an unexpected failure.
+        if (!(error instanceof GithubError))
+          return result("failed", { repository, problem: "invalid-response" });
+        return result("failed", { repository, problem: error.problem, ...shown(error) });
       }
     };
     const found: GithubProjectOverview[] = [];
@@ -918,7 +920,7 @@ export class GithubService {
       if (!(error instanceof GithubError)) throw error;
       if (error.uncertain) changed();
       const known = await this.explain(error, token, repository, signal);
-      return { done: false, problem: known.problem, uncertain: known.uncertain };
+      return { done: false, problem: known.problem, uncertain: known.uncertain, ...shown(error) };
     }
   }
 
@@ -997,6 +999,13 @@ export class GithubService {
     return { ...base, pullRequest: { ...pull, checks: checks.summary } };
   }
 }
+
+/**
+ * GitHub's own words for a failure, already redacted and bounded, for a result the GitHub page
+ * shows (SEC-4.5.8). An agent's tool gets the fixed message only (SEC-4.5.7).
+ */
+const shown = (error: GithubError): { detail?: string } =>
+  error.detail ? { detail: error.detail } : {};
 
 const COMMENT_PREVIEW = 2_000;
 /** What the user is asked to allow: the change, the item and the repository, in plain words. */

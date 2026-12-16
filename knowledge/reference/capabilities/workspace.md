@@ -143,7 +143,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.
-- Limits: Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and failures show fixed messages, not Git output. No Git credentials are used.
+- Limits: Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and a failure shows a fixed message with Git's own words below it, credentials redacted and cut to 2 KiB. No Git credentials are used.
 - Pages: `clone-code60`
 - Settings sections: none
 - Tools: none

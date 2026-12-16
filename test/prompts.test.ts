@@ -11,6 +11,7 @@ import {
   GLOBAL_RULES_LIMIT,
   GLOBAL_RULES_TEMPLATE,
   INTERNAL_PROMPT_IDS,
+  MCP_FACTORY_TOOL_DEFINITIONS,
   OPERATING_CONTRACT_CLAUSE_IDS,
   operatingContractClausePromptId,
   PROMPT_CATALOG,
@@ -29,6 +30,7 @@ import {
   renderCustomAssistantInstructions,
   renderFactoryBaseUpdate,
   renderFactoryRepair,
+  renderFactoryToolText,
   renderGlobalRules,
   renderPrompt,
   renderRelayAcceptedPlanPrompt,
@@ -45,12 +47,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(11);
-    expect(READONLY_PROMPT_IDS).toHaveLength(48);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(59);
-    expect(PROMPT_CATALOG).toHaveLength(59);
+    expect(READONLY_PROMPT_IDS).toHaveLength(49);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(60);
+    expect(PROMPT_CATALOG).toHaveLength(60);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(59);
+    expect(unique.size).toBe(60);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -141,6 +143,14 @@ describe("resume notice", () => {
     if (entry?.editable !== false) throw new Error("context.code-mode-tools must be read-only");
     expect(entry.builtInText).toBe(renderCodeModeToolText());
     for (const tool of CODE_MODE_TOOL_DEFINITIONS)
+      expect(entry.builtInText).toContain(`${tool.name}: ${tool.description}`);
+  });
+
+  it("catalogues context.factory-tools as the Factory tool descriptions Relay is sent", () => {
+    const entry = findPromptCatalogEntry("context.factory-tools");
+    if (entry?.editable !== false) throw new Error("context.factory-tools must be read-only");
+    expect(entry.builtInText).toBe(renderFactoryToolText());
+    for (const tool of MCP_FACTORY_TOOL_DEFINITIONS)
       expect(entry.builtInText).toContain(`${tool.name}: ${tool.description}`);
   });
 

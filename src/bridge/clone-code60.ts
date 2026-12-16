@@ -31,6 +31,11 @@ export interface CloneCode60Status {
   repositoryUrl: string;
   /** Absolute checkout path inside the workspace root, or null when unavailable. */
   destination: string | null;
-  /** Fixed, allowlisted message only; never raw Git output. */
+  /** Fixed, allowlisted message. */
   message: string | null;
+  /**
+   * For a failed clone: Git's own words, redacted and bounded by the backend (SEC-1.2.11), for
+   * the person on this page only. Null when there are none.
+   */
+  detail: string | null;
 }

@@ -15,6 +15,7 @@ import {
   FACTORY_REPAIR_VERIFY,
   FACTORY_REVIEW_TEMPLATE,
 } from "./factory-prompts.js";
+import { renderFactoryToolText } from "./factory-tools.js";
 import {
   CHAT_TITLE_GUARDRAIL,
   GLOBAL_RULES_TEMPLATE,
@@ -89,6 +90,7 @@ export const READONLY_PROMPT_IDS = [
   "context.global-rules",
   "context.resume-notice",
   "context.code-mode-tools",
+  "context.factory-tools",
   "task.context",
   "task.timer-wake",
   "worker.updates.relay",
@@ -403,6 +405,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Chats & workers with Code Mode",
     "Tool descriptions state fixed sandbox rules and limits enforced by Code60.",
     renderCodeModeToolText(),
+  ),
+  readOnlyEntry(
+    "context.factory-tools",
+    "context",
+    "Factory tool descriptions",
+    "Describes the built-in Relay's Factory tools: reading a project's line, approving a written spec, and taking the Factory page's steps on a spec (SEC-2.3.9).",
+    "Relay",
+    "Tool descriptions state what Relay answers for and the checks Code60 enforces on every step.",
+    renderFactoryToolText(),
   ),
 
   // Task

@@ -6,6 +6,7 @@ import {
   type FactoryReviewInput,
   type FactorySettings,
   type FactoryStageLabel,
+  type FactoryStatusResult,
   type ProjectTaskBoard,
   type Spec,
   type SpecToolResult,
@@ -844,6 +845,7 @@ describe("Factory tick", () => {
     );
     expect(waiting).not.toHaveProperty("attempts");
     expect(waiting).not.toHaveProperty("workflowId");
+    expect(waiting).not.toHaveProperty("detail");
 
     // GitHub answers at the next check, and the build starts from what it sent.
     await tick();
@@ -851,6 +853,30 @@ describe("Factory tick", () => {
     expect(started[0]?.baseCommit).toBe(FETCHED);
     expect(await statusOf(task.id)).toBe("factory-building");
     expect((await item(task.id))?.attempts).toBe(1);
+  });
+
+  it("keeps Git's words for a failed fetch before a build beside the fixed note (SEC-4.5.17)", async () => {
+    const { builds, started, queue, tick, item, statusOf } = await building();
+    const words = "fatal: unable to access 'https://github.com/acme/widgets.git/': 403";
+    builds.base.mockRejectedValueOnce(
+      Object.assign(new Error("Git could not read the branch main of acme/widgets on GitHub."), {
+        detail: words,
+      }),
+    );
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-queued");
+    expect(await item(task.id)).toMatchObject({
+      note: "Waiting: the base branch main could not be read from GitHub. Git could not read the branch main of acme/widgets on GitHub.",
+      detail: words,
+    });
+    // Nothing a workflow reads carries Git's words.
+    for (const call of [...builds.stopped.mock.calls, ...builds.report.mock.calls])
+      expect(JSON.stringify(call)).not.toContain("unable to access");
+    // Once GitHub answers, the build starts and the words go with the note.
+    await tick();
+    expect(started).toHaveLength(1);
+    expect(await item(task.id)).not.toHaveProperty("detail");
   });
 
   it("starts nothing when a person takes the task back while GitHub is read (SEC-2.3.7)", async () => {
@@ -1115,6 +1141,29 @@ describe("Factory delivery", () => {
       sent: [{ kind: "push", outcome: "failed" }],
     });
     expect(builds.openPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps Git's words for the person beside the fixed note, never for the workflow (SEC-4.5.11)", async () => {
+    const { builds, tick, item, statusOf, task, branch, back } = await built();
+    const words = "remote: Permission to acme/widgets.git denied to code60-github-plugin[bot].";
+    builds.push.mockRejectedValueOnce(
+      Object.assign(new Error("Git could not push the branch to origin."), { detail: words }),
+    );
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    const note = `Built on ${branch}, but not pushed. Git could not push the branch to origin.`;
+    expect(await item(task.id)).toMatchObject({ note, detail: words });
+    // What the workflow's coordinator and its record are told stays the fixed note.
+    for (const call of [...builds.stopped.mock.calls, ...builds.report.mock.calls]) {
+      expect(JSON.stringify(call)).not.toContain("Permission to");
+    }
+    expect(builds.stopped.mock.calls.some((call) => call[2] === note)).toBe(true);
+    // The words belong to that note alone: a new note leaves them behind.
+    await back(task.id);
+    const ready = await item(task.id);
+    expect(ready?.note).toBe("Stopped: a person moved it back to Ready.");
+    expect(ready).not.toHaveProperty("detail");
   });
 
   it("reports a refused pull request, and an unanswered one as unknown, without asking again", async () => {
@@ -1609,6 +1658,95 @@ describe("Factory review and repair", () => {
     expect((await broken.item(broken.task.id))?.note).toBe(
       "The repair could not start. Connect a verified provider first.",
     );
+    expect((await broken.item(broken.task.id))?.workflowId).toBe(broken.started[0]?.workflowId);
+    expect(await broken.item(broken.task.id)).not.toHaveProperty("repairing");
+  });
+
+  it("keeps following a repair that runs although its start threw, then pushes and reviews again", async () => {
+    const { builds, started, repairs, tick, item, statusOf, finish, task, branch } = await opened();
+    builds.review.mockResolvedValueOnce(CHANGES);
+    await tick();
+    // The run took the repair, and then saving its record failed.
+    builds.repair.mockImplementationOnce(async (input) => {
+      await builds.repair(input);
+      throw new Error("The workflow registry is not valid.");
+    });
+    await tick();
+    const build = started[0]?.workflowId;
+    expect(repairs).toHaveLength(1);
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(await item(task.id)).toMatchObject({
+      stage: "repair",
+      repairing: true,
+      workflowId: build,
+      note: "Repair running; its record could not be saved: The workflow registry is not valid.",
+    });
+
+    // It stays in review for as long as the repair runs, and no second repair starts.
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-review");
+    expect(repairs).toHaveLength(1);
+    expect(started).toHaveLength(1);
+    expect(builds.push).toHaveBeenCalledOnce();
+
+    finish("completed");
+    builds.push.mockResolvedValueOnce(FIXED);
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    await tick();
+    expect(builds.push).toHaveBeenLastCalledWith({
+      repository: "/repo",
+      workflowId: build,
+      branch,
+      target: branch,
+      message: "Repair after review 1",
+    });
+    expect(await item(task.id)).toMatchObject({ stage: "review", commit: FIXED });
+    expect(await item(task.id)).not.toHaveProperty("repairing");
+    await tick();
+    expect(builds.review).toHaveBeenCalledTimes(2);
+    expect(builds.diff).toHaveBeenLastCalledWith(build, build);
+  });
+
+  it("moves a repair that threw to Needs attention when it is not running or cannot be asked", async () => {
+    const cases: [string, (context: Awaited<ReturnType<typeof opened>>) => void][] = [
+      [
+        "not taken",
+        ({ builds }) =>
+          builds.repair.mockRejectedValueOnce(new Error("Connect a verified provider first.")),
+      ],
+      [
+        "failed",
+        ({ builds }) =>
+          builds.repair.mockImplementationOnce(async (input) => {
+            await builds.repair(input);
+            builds.state.mockResolvedValueOnce("failed");
+            throw new Error("Connect a verified provider first.");
+          }),
+      ],
+      [
+        "unreadable",
+        ({ builds }) =>
+          builds.repair.mockImplementationOnce(async (input) => {
+            await builds.repair(input);
+            builds.state.mockRejectedValueOnce(new Error("Unknown workflow"));
+            throw new Error("Connect a verified provider first.");
+          }),
+      ],
+    ];
+    for (const [name, arrange] of cases) {
+      const context = await opened();
+      context.builds.review.mockResolvedValueOnce(CHANGES);
+      await context.tick();
+      arrange(context);
+      await context.tick();
+      expect(await context.statusOf(context.task.id), name).toBe("factory-attention");
+      const after = await context.item(context.task.id);
+      expect(after?.note, name).toBe(
+        "The repair could not start. Connect a verified provider first.",
+      );
+      expect(after?.workflowId, name).toBe(context.started[0]?.workflowId);
+      expect(after, name).not.toHaveProperty("repairing");
+    }
   });
 });
 
@@ -2676,5 +2814,144 @@ describe("every project's Factory", () => {
     expect(await list()).toEqual({
       factories: [{ projectId: identity.projectId, enabled: false }],
     });
+  });
+});
+
+describe("Relay's Factory tools (SEC-2.3.9)", () => {
+  const relay = async (
+    plugins: HostPlugins,
+    name: "code60_factory_status" | "code60_approve_spec" | "code60_factory_control",
+    args: unknown,
+    project = scope,
+  ) => plugins.factoryTool(name, args, project) as Promise<Record<string, unknown>>;
+  const status = async (plugins: HostPlugins) =>
+    (await relay(plugins, "code60_factory_status", {})) as unknown as FactoryStatusResult;
+
+  it("approves a written spec, queues it and continues it where it stopped, as the page does", async () => {
+    const context = await building();
+    const { plugins, tick, finish, item, statusOf, builds, tool } = context;
+    const task = await context.addTask("Inbox alerts");
+    // The loop has seen the project open, as Pull now needs.
+    await tick();
+
+    // A draft allows nothing until its steps are written; then Relay may approve it.
+    expect((await status(plugins)).specs).toMatchObject([
+      { specId: task.specId, stage: "Draft", written: false, approved: false, actions: [] },
+    ]);
+    const written = await writeAll({ tool }, task.specId);
+    expect((await status(plugins)).specs[0]).toMatchObject({
+      revision: written.revision,
+      written: true,
+      actions: ["approve"],
+    });
+    await expect(
+      relay(plugins, "code60_approve_spec", {
+        specId: task.specId,
+        revision: written.revision - 1,
+      }),
+    ).rejects.toThrow("Review the latest version");
+    const approved = await relay(plugins, "code60_approve_spec", {
+      specId: task.specId,
+      revision: written.revision,
+    });
+    const revision = written.revision + 1;
+    expect(approved).toMatchObject({
+      untrusted: true,
+      spec: { specId: task.specId, revision, stage: "Ready" },
+    });
+
+    // Queueing names the revision Relay read, and records that Relay did it.
+    await expect(
+      relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: task.specId,
+        revision: written.revision,
+      }),
+    ).rejects.toThrow(`This spec is at revision ${revision} now.`);
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Queued" } });
+    expect(await item(task.id)).toMatchObject({
+      approvedRevision: revision,
+      note: "Queued by Relay.",
+    });
+    expect((await status(plugins)).factory.canPullNow).toBe(true);
+    await relay(plugins, "code60_factory_control", { action: "pull_now" });
+    expect((await status(plugins)).factory.pullAsked).toBe(true);
+
+    // The build stops at its push; Relay sees where and lets it go on without building again.
+    await tick();
+    finish("completed");
+    builds.push.mockRejectedValueOnce(new Error("Git could not push the branch to origin."));
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    expect((await status(plugins)).specs[0]).toMatchObject({
+      stage: "Needs attention",
+      stoppedAt: "build",
+      builds: { done: 1, limit: 3 },
+      actions: ["continue", "back_to_ready"],
+    });
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "continue",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Building" } });
+    expect((await item(task.id))?.note).toBe("Continued by Relay: the build goes on.");
+    await tick();
+    expect(builds.push).toHaveBeenCalledTimes(2);
+
+    // Back to Ready stops what runs for it and says Relay did it (SEC-2.3.7).
+    expect(
+      await relay(plugins, "code60_factory_control", {
+        action: "back_to_ready",
+        specId: task.specId,
+        revision,
+      }),
+    ).toMatchObject({ spec: { stage: "Ready" } });
+    expect((await item(task.id))?.note).toBe("Stopped: Relay moved it back to Ready.");
+    expect(builds.cancel).toHaveBeenCalled();
+  });
+
+  it("takes only the steps the page allows, and only in a project the database knows", async () => {
+    const context = await building();
+    const { plugins } = context;
+    const task = await context.addTask("Dark mode");
+    await context.tick();
+    const spec = { specId: task.specId, revision: 1 };
+    await expect(
+      relay(plugins, "code60_factory_control", { action: "queue", ...spec }),
+    ).rejects.toThrow("Only a Ready spec can be added to the Factory queue.");
+    await expect(
+      relay(plugins, "code60_factory_control", { action: "continue", ...spec }),
+    ).rejects.toThrow("Only a spec in Needs attention can be continued.");
+    await expect(relay(plugins, "code60_approve_spec", spec)).rejects.toThrow(
+      "The spec cannot be approved yet",
+    );
+    await expect(relay(plugins, "code60_factory_control", { action: "pull_now" })).rejects.toThrow(
+      "This project's queue is empty.",
+    );
+    await expect(
+      relay(plugins, "code60_factory_status", {}, { project: "/elsewhere", epoch: 1 }),
+    ).rejects.toThrow("This project is not one the database knows.");
+    await expect(
+      relay(plugins, "code60_factory_control", {
+        action: "queue",
+        specId: randomUUID(),
+        revision: 1,
+      }),
+    ).rejects.toThrow("This spec no longer exists in this project.");
+  });
+
+  it("says when the Factory is off, which only a person changes (SEC-2.3.1)", async () => {
+    const { plugins } = host();
+    const read = await status(plugins);
+    expect(read.factory).toMatchObject({ enabled: false, canPullNow: false });
+    expect(read.next).toContain("Only a person turns it on");
   });
 });

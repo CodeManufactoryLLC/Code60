@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { InlineNotification } from "@carbon/react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
   type BrowserSession,
   confirmationPresentation,
@@ -31,6 +32,12 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { FolderFacts, GIT_NONE, GIT_READY } from "./folder-facts.js";
 import { Modal } from "./modal.js";
+import {
+  READ_ONLY_NOTICE_CLASS,
+  ReadOnlyWindow,
+  readOnlyNotice,
+  takeControlLabel,
+} from "./read-only-window.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
 
@@ -183,6 +190,11 @@ export function BrowserApp() {
   const [ready, setReady] = useState(false);
   const [requirePairing, setRequirePairing] = useState(true);
   const [client, setClient] = useState<ReturnType<typeof createBrowserClient>>();
+  // A window another window took control from keeps its page, read-only (SEC-1.2.2).
+  const [, rendered] = useReducer((count: number) => count + 1, 0);
+  const [readOnlyWindow] = useState(
+    () => new ReadOnlyWindow<ReturnType<typeof createBrowserClient>>(rendered),
+  );
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [error, setError] = useState("");
@@ -195,14 +207,18 @@ export function BrowserApp() {
     () => ({ connected, epoch: connectionEpoch }),
     [connected, connectionEpoch],
   );
-  const establish = useCallback((value: BrowserSession | null) => {
-    saveBrowserSession(value);
-    setSession(value);
-    setClient(undefined);
-    setConnected(false);
-    setConnectionEpoch((current) => current + 1);
-    setInteractions([]);
-  }, []);
+  const establish = useCallback(
+    (value: BrowserSession | null) => {
+      saveBrowserSession(value);
+      setSession(value);
+      setClient(undefined);
+      setConnected(false);
+      setConnectionEpoch((current) => current + 1);
+      setInteractions([]);
+      readOnlyWindow.established(Boolean(value));
+    },
+    [readOnlyWindow],
+  );
   const bootstrap = useCallback(async () => {
     setBusy(true);
     setError("");
@@ -261,6 +277,7 @@ export function BrowserApp() {
       if (frame.event === "interaction-ended") {
         setInteractions((current) => current.filter((entry) => entry.id !== frame.value));
       }
+      if (frame.event === "control-lost") readOnlyWindow.controlLost(next);
       if (frame.event === "control-lost") establish({ ...session, controlling: false });
       if (frame.event === "session-reset") {
         establish(null);
@@ -283,6 +300,7 @@ export function BrowserApp() {
       });
     });
     void next.ready.then(() => {
+      if (!disposed) readOnlyWindow.show(next);
       if (!disposed) setClient(next);
     });
     return () => {
@@ -291,7 +309,9 @@ export function BrowserApp() {
       next.stop();
       setClient(undefined);
     };
-  }, [session, establish, bootstrap]);
+  }, [session, establish, bootstrap, readOnlyWindow]);
+  const { view, readOnly } = readOnlyWindow.view(client, connectionState, Boolean(session));
+  useEffect(() => readOnlyWindow.guard(document, readOnly), [readOnlyWindow, readOnly]);
   const codeValidation = validatePairingCode(code, lanPairing, codeTouched);
   const codeIncomplete = Boolean(validatePairingCode(code, lanPairing, true));
   const pair = async () => {
@@ -335,7 +355,7 @@ export function BrowserApp() {
         )}
       </main>
     );
-  if (!session?.controlling)
+  if (!session?.controlling && !view)
     return (
       <main className="browser-pairing">
         <h1>
@@ -409,16 +429,39 @@ export function BrowserApp() {
     );
   return (
     <>
-      {client && (
-        <ConnectionStateContext.Provider value={connectionState}>
+      {readOnly && (
+        <div className={READ_ONLY_NOTICE_CLASS}>
+          <InlineNotification
+            kind="info"
+            role={readOnlyWindow.attention ? "alert" : "status"}
+            lowContrast
+            hideCloseButton
+            title={readOnlyNotice.title}
+            subtitle={readOnlyWindow.attention ? readOnlyNotice.attention : readOnlyNotice.subtitle}
+          >
+            {error && <ErrorNotice message={error} />}
+          </InlineNotification>
+          <AppButton
+            variant="primary"
+            type="button"
+            disabled={busy || Boolean(session?.controlling)}
+            onClick={takeControl}
+          >
+            {takeControlLabel(busy, Boolean(session?.controlling))}
+          </AppButton>
+        </div>
+      )}
+      {view && (
+        <ConnectionStateContext.Provider value={view.connection}>
           <App
-            api={client.api}
+            key={readOnlyWindow.key(view.client)}
+            api={view.client.api}
             preferences={preferences}
-            connected={connected}
+            connected={view.connection.connected}
             backendControls={
               <div className="backend-controls">
-                {!connected && <span role="status">Reconnecting…</span>}
-                {!connected && (
+                {!view.connection.connected && <span role="status">Reconnecting…</span>}
+                {!view.connection.connected && (
                   <AppButton
                     className="small ghost"
                     type="button"
@@ -467,7 +510,7 @@ export function BrowserApp() {
           <p>{link.url}</p>
         </Modal>
       )}
-      {interactions[0] && (
+      {interactions[0] && session && (
         <BrowserInteraction
           key={interactions[0].id}
           session={session}
