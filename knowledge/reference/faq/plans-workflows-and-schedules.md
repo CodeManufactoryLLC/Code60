@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 Plans versus Workflows, provider planning modes, and Scheduled Jobs execution and recovery.
-updated: 2026-12-15
+updated: 2026-12-16
 code_refs:
   - src/core/workflow-engine.ts
   - src/core/workflow-machine.ts
@@ -25,7 +25,7 @@ tags:
 
 # FAQ: Plans, Workflows, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-16`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans and Workflows
@@ -77,6 +77,7 @@ Code60 runs only the check command in a Factory's settings. It never runs a chec
 Yes. **Relay** answers for each spec from its approval to its merge, and needs no switch or confirmation for each step.
 
 - **Relay's actions:** It reads a project's Factory line and approves a spec when all of its steps have text. It also uses **Queue**, **Continue**, **Back to Ready** and **Pull now**.
+- **Provider:** When you ask for a provider, such as "have Codex build it", **Relay** queues the spec with it. If that provider is not connected, **Relay** tells you instead of choosing another.
 - **Checks:** Each action names the spec revision that Relay read. Code60 refuses it when the spec changes in the meantime. The spec's note says when Relay acted.
 - **People only:** A person turns a Factory on or off, changes its settings and limits, and answers permission requests. Custom Assistants and project chats get none of these tools.
 

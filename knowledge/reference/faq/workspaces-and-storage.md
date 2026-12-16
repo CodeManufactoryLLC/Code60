@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-15
+updated: 2026-12-16
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-16`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -65,6 +65,10 @@ Each build fetches the tip of the project's base branch from GitHub and starts f
 - **GitHub out of reach:** The spec waits in Queued with a note, and Code60 tries again every 30 seconds. The wait uses none of the spec's builds.
 - **A pull request that conflicts:** The Factory merges the base branch into the build's branch, and a repair task resolves the conflicts. The reviewer then reads the result, at most three times for each build.
 - **Watch:** From Building to Done, a spec on the Factory line shows **Watch**. It opens the build's workflow, and while the spec is In review, the reviewer's text as it arrives.
+- **Who builds it:** The provider chosen when you add the spec to the queue builds it. Otherwise the project's **Build with** setting applies, then Code60's default provider. The line names the provider on each spec's card.
+- **A provider that is not connected:** The spec waits in Queued with a note, and the next queued spec may build first. The reviewer always uses Code60's default provider.
+- **Tokens:** Each spec's card shows the estimated tokens its builds, repairs and reviews used, failed attempts included. Select it to see them by stage.
+- **Large reviews:** One review reads a change of up to 300,000 characters. A larger change stops in Needs attention.
 
 ## Data and Storage
 

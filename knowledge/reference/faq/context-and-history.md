@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.21` · **Last update:** `2026-12-15`
+> **Applies to:** Code60 `v1.0.0-alpha.22` · **Last update:** `2026-12-15`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
