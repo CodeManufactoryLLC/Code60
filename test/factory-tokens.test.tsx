@@ -245,6 +245,8 @@ describe("Factory token counts", () => {
     const all: AllProjectTasks = { boards: [{ projectId, tasks: [task] }], omitted: 0 } as never;
     const api = {
       allTasks: vi.fn(async () => all),
+      // The line reads the Factory of a project with specs from Queued on, for their provider.
+      get: vi.fn(async () => ({ enabled: false, revision: 1, settings: {}, items: [] })),
       tokens: vi.fn(async () => ({ specs: [{ specId, totalTokens: 9 }] })),
       specTokens: vi.fn(async () => spent),
     } as unknown as FactoryApi;
