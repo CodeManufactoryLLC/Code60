@@ -249,6 +249,28 @@
     }
   }
 
+  // Watch: the reviewer's text while its review runs, as plain wrapped text. It grows with the
+  // dialog, which stays the only scrolling surface.
+  .factory-review-stream {
+    margin-block-end: space.$spacing-05;
+  }
+
+  .factory-review-stream-label {
+    @include type.type-style('label-01');
+    margin: 0 0 space.$spacing-03;
+    color: var(--cds-text-secondary);
+  }
+
+  .factory-review-stream-text {
+    @include type.type-style('code-01');
+    margin: 0;
+    padding: space.$spacing-04;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--cds-text-primary);
+    background: var(--cds-layer-01);
+  }
+
   // The detail page: each stage's specs, a spec's Factory note under its name, and Save.
   .factory-stage-specs {
     display: flex;

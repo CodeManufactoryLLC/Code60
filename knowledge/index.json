@@ -1668,7 +1668,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/factory.md",
       "lines": 38,
-      "bytes": 5526,
+      "bytes": 5710,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
