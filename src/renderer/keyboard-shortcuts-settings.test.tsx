@@ -128,35 +128,35 @@ afterEach(() => {
 describe("Keyboard Shortcuts settings handlers", () => {
   it("records new keys for a command and saves them", async () => {
     const { render, save } = page();
-    run(one(render(), labelled("Change Poll project data")))();
-    const recorder = () => one(render(), labelled("New keys for Poll project data"));
+    run(one(render(), labelled("Change Refresh projects")))();
+    const recorder = () => one(render(), labelled("New keys for Refresh projects"));
     const keys = recorder().props.onKeyDown as (event: ReturnType<typeof press>) => void;
     const ignored = press("Tab");
     keys(ignored);
     expect(ignored.preventDefault).not.toHaveBeenCalled();
-    keys(press("p", { metaKey: true, shiftKey: true }));
+    keys(press("y", { metaKey: true, shiftKey: true }));
     (recorder().props.onKeyDown as typeof keys)(press("Enter"));
     expect(save).toHaveBeenCalledWith({
       version: 1,
-      bindings: [{ command: "project.poll", keys: ["Mod+Shift+P"] }],
+      bindings: [{ command: "project.poll", keys: ["Mod+Shift+Y"] }],
     });
     await vi.waitFor(() =>
-      expect(all(render(), text("Poll project data is now ⇧⌘P."))).toHaveLength(1),
+      expect(all(render(), text("Refresh projects is now ⇧⌘Y."))).toHaveLength(1),
     );
     const tree = render();
-    expect(all(tree, labelled("New keys for Poll project data"))).toHaveLength(0);
-    expect(all(tree, text("Poll project data is now ⇧⌘P."))).toHaveLength(1);
+    expect(all(tree, labelled("New keys for Refresh projects"))).toHaveLength(0);
+    expect(all(tree, text("Refresh projects is now ⇧⌘Y."))).toHaveLength(1);
   });
 
   it("cancels recording with Escape and returns focus to Change", () => {
     const { render, save } = page();
-    run(one(render(), labelled("Change Poll project data")))();
+    run(one(render(), labelled("Change Refresh projects")))();
     (
-      one(render(), labelled("New keys for Poll project data")).props.onKeyDown as (
+      one(render(), labelled("New keys for Refresh projects")).props.onKeyDown as (
         event: ReturnType<typeof press>,
       ) => void
     )(press("Escape"));
-    expect(all(render(), labelled("New keys for Poll project data"))).toHaveLength(0);
+    expect(all(render(), labelled("New keys for Refresh projects"))).toHaveLength(0);
     expect(focus).toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
@@ -164,9 +164,9 @@ describe("Keyboard Shortcuts settings handlers", () => {
   it("asks before taking keys from another command, then replaces or cancels", async () => {
     const { render, save } = page();
     const clash = () => {
-      run(one(render(), labelled("Change Poll project data")))();
+      run(one(render(), labelled("Change Refresh projects")))();
       const keys = () =>
-        one(render(), labelled("New keys for Poll project data")).props.onKeyDown as (
+        one(render(), labelled("New keys for Refresh projects")).props.onKeyDown as (
           event: ReturnType<typeof press>,
         ) => void;
       keys()(press("b", { metaKey: true }));
@@ -177,7 +177,7 @@ describe("Keyboard Shortcuts settings handlers", () => {
     clash();
     expect(all(render(), text("⌘B is used by Toggle product navigation."))).toHaveLength(1);
     run(one(render(), text("Cancel")))();
-    expect(all(render(), labelled("New keys for Poll project data"))).toHaveLength(0);
+    expect(all(render(), labelled("New keys for Refresh projects"))).toHaveLength(0);
     clash();
     run(one(render(), text("Replace")))();
     expect(save).toHaveBeenCalledWith(
@@ -189,7 +189,7 @@ describe("Keyboard Shortcuts settings handlers", () => {
       }),
     );
     await vi.waitFor(() =>
-      expect(all(render(), text("Poll project data is now ⌘B."))).toHaveLength(1),
+      expect(all(render(), text("Refresh projects is now ⌘B."))).toHaveLength(1),
     );
   });
 

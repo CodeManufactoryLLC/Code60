@@ -23,6 +23,7 @@ import { type Plan, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
+import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
@@ -328,7 +329,8 @@ it("rewinds worker memory only for the request's Relay generation", async () => 
       workspaceMode: "direct",
       prompt: "Current evidence",
     });
-    expect(relay.execution.list().map((worker) => worker.id)).toContain(old.runId);
+    // Stop ended the earlier generation's worker, so the next dispatch freed it (issue 676).
+    expect(relay.execution.list().map((worker) => worker.id)).toEqual([current.runId]);
     await relay.action({
       type: "undo-request",
       id,
@@ -1429,6 +1431,32 @@ it("labels Relay chat and worker sessions without leaking full filesystem paths"
   expect(relay.sessionLabel(workerId)).toBe("Relay worker: Parser fix (target)");
   expect(relay.sessionLabel(workerId)).not.toContain(root);
 });
+it("reconnects for Maintenance only when Relay is down and no person stopped it", async () => {
+  let failing = true;
+  relay = create(async () => {
+    if (failing) throw new Error("Storage is not ready");
+  });
+  const config = { ...DEFAULT_CONFIG, agents: { claude: required(DEFAULT_CONFIG.agents.claude) } };
+  // Never connected and no failure on record: Maintenance starts nothing by itself.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  await relay.sync("claude", config).catch(() => {});
+  await vi.waitFor(() => expect(relay.snapshot().error).not.toBeNull());
+  expect(relay.snapshot().run).toBeNull();
+  // The cause is still there: the attempt is made and reported as not connected.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  expect(relay.snapshot().error).not.toBeNull();
+  failing = false;
+  expect(await relay.reconnectIfDown()).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), {
+    timeout: UNIT_CONDITION_WAIT_MS,
+  });
+  expect(relay.snapshot().error).toBeNull();
+  // A connected Relay is left alone, and so is one a person stopped.
+  expect(await relay.reconnectIfDown()).toBe(false);
+  await relay.action({ type: "stop", id: required(relay.snapshot().run).id });
+  expect(await relay.reconnectIfDown()).toBe(false);
+  expect(relay.snapshot().run).toBeNull();
+});
 it("starts an incident turn only while idle, never queues it, and holds it after Stop", async () => {
   const call = vi.fn(async (name: string, args: unknown) => ({ outcome: "ok", name, args }));
   // Without incident tools attached, Relay is not a rung on the ladder.
@@ -1482,7 +1510,7 @@ it("does not start an incident turn while Relay is working, and holds the lane a
   expect(relay.systemReady()).toBe(false);
   expect(await relay.systemBrief("Incident brief after stop all")).toBe(false);
 });
-it("refuses incident tools and incident turns for a Custom Assistant", async () => {
+it("gives a Custom Assistant the incident tools but never an incident turn", async () => {
   const deps = defaultDeps();
   const assistant = new RelayService(
     { ...deps, agents, git: new FakeGit(), processes: new FakeProcesses() },
@@ -1506,6 +1534,252 @@ it("refuses incident tools and incident turns for a Custom Assistant", async () 
     .at(-1)
     ?.mcpServers?.flatMap((server) => ("env" in server ? (server.env ?? []) : []));
   expect(env).toContainEqual({ name: "CODE60_MCP_ROLE", value: "assistant" });
-  await expect(tool("code60_incident_list")).rejects.toThrow("Incident tools are unavailable");
-  expect(call).not.toHaveBeenCalled();
+  // One tool set for every orchestrator; the Supervisor's briefs still go to the built-in Relay.
+  expect(await tool("code60_incident_list")).toEqual({ outcome: "ok" });
+  expect(call).toHaveBeenCalledWith("code60_incident_list", {});
+});
+it("runs project tools in the project folder a call names, and lists the known projects", async () => {
+  const call = vi.fn(async () => ({ workflows: [] }));
+  relay.attachProjectTools({ list: () => ["/work/app"], call });
+  await connect();
+  expect(await tool("code60_get_context")).toMatchObject({ projects: ["/work/app"] });
+  expect(await tool("code60_list_workflows", { project: "/work/app" })).toEqual({ workflows: [] });
+  expect(call).toHaveBeenCalledWith(
+    "code60_list_workflows",
+    {},
+    expect.objectContaining({ project: "/work/app" }),
+  );
+  await expect(tool("code60_list_specs", {})).rejects.toThrow("Name the project's absolute folder");
+  expect(call).toHaveBeenCalledTimes(1);
+});
+it("keeps its own timers", async () => {
+  await connect();
+  const set = (await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 })) as {
+    timerId: string;
+  };
+  expect(set.timerId).toMatch(/^timer-/);
+  expect(await tool("code60_list_timers")).toMatchObject({
+    timers: [expect.objectContaining({ timerId: set.timerId, note: "Check the deploy" })],
+  });
+  expect(await tool("code60_cancel_timer", { timerId: set.timerId })).toEqual({
+    cancelled: set.timerId,
+  });
+});
+
+it("wakes itself with a due timer as one automatic message, once the person has written", async () => {
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  // Relay waits for the person's first message before any automatic turn (SEC-1.3.11).
+  await relay.action({ type: "send", id, text: "Watch the deploy" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  try {
+    await tool("code60_set_timer", { note: "Check the deploy", delaySeconds: 600 });
+    await vi.advanceTimersByTimeAsync(601_000);
+    await vi.waitFor(() =>
+      expect(relayAgent().prompts.filter((text) => text.includes("Check the deploy"))).toHaveLength(
+        1,
+      ),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** Relay with human turns containing HANG held open until the test ends them. */
+async function busyRelay() {
+  agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "HANG first" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("running"));
+  return id;
+}
+const relayAgent = () => required(agents.sessions[0]);
+const queuedTexts = () => relay.snapshot().queued?.map((item) => [item.text, item.state]) ?? [];
+
+it("queues human requests during a Relay turn and sends them in order, each with its own checkpoint", async () => {
+  const id = await busyRelay();
+  const first = relay.snapshot().checkpoint;
+  expect(first?.turn).toBe(1);
+  await relay.action({ type: "send", id, text: "HANG second" });
+  await relay.action({ type: "send", id, text: "third", delivery: "queue" });
+  expect(queuedTexts()).toEqual([
+    ["HANG second", "waiting"],
+    ["third", "waiting"],
+  ]);
+  expect(relay.snapshot().checkpoint?.id).toBe(first?.id);
+  // Relay still has no database commands, queued or not.
+  await expect(relay.action({ type: "send", id, text: "x", command: "review" })).rejects.toThrow(
+    "Relay does not use database command overrides.",
+  );
+  relayAgent().endTurn("end_turn");
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(2));
+  expect(relayAgent().prompts[1]).toContain("HANG second");
+  await vi.waitFor(() => expect(relay.snapshot().checkpoint?.turn).toBe(2));
+  expect(relay.snapshot().checkpoint?.id).not.toBe(first?.id);
+  relayAgent().endTurn("end_turn");
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
+  expect(relayAgent().prompts[2]).toContain("third");
+  await vi.waitFor(() => expect(relay.snapshot().checkpoint?.turn).toBe(3));
+  expect(relay.snapshot()).not.toHaveProperty("queued");
+});
+
+it("holds the Relay queue after Stop, drops incident briefs for queued requests, and resumes", async () => {
+  relay.attachIncidents({ call: vi.fn(async () => ({})) });
+  const id = await busyRelay();
+  await relay.action({ type: "send", id, text: "HANG held" });
+  await relay.action({ type: "cancel", id });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await relay.action({ type: "history", id, before: null });
+  expect(relayAgent().prompts).toHaveLength(1);
+  expect(relay.snapshot()).toMatchObject({ queueHeld: true, queued: [{ state: "held" }] });
+  await relay.action({ type: "resume-queue", id });
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(2));
+  expect(relayAgent().prompts[1]).toContain("HANG held");
+  // A queued request takes the next idle turn ahead of an incident brief.
+  await relay.action({ type: "send", id, text: "next request" });
+  relayAgent().endTurn("end_turn");
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(await relay.systemBrief("Incident brief")).toBe(false);
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
+  expect(relayAgent().prompts[2]).toContain("next request");
+  expect(relayAgent().prompts.join("\n")).not.toContain("Incident brief");
+});
+
+it("Send now cancels the Relay turn, sends next, and the queue follows", async () => {
+  const id = await busyRelay();
+  await relay.action({ type: "send", id, text: "queued request" });
+  await relay.action({ type: "send", id, text: "HANG now", delivery: "interrupt" });
+  expect(relayAgent().cancels).toBe(1);
+  expect(relayAgent().prompts[1]).toContain("HANG now");
+  expect(relay.snapshot()).toMatchObject({
+    run: { status: "running", turns: 2 },
+    checkpoint: { turn: 2 },
+    updates: { paused: false },
+    queued: [{ text: "queued request", state: "waiting" }],
+  });
+  relayAgent().onCancel = "ignore";
+  const second = relay.action({ type: "send", id, text: "HANG again", delivery: "interrupt" });
+  await vi.waitFor(() => expect(relayAgent().cancels).toBe(2));
+  await expect(
+    relay.action({ type: "send", id, text: "third", delivery: "interrupt" }),
+  ).rejects.toThrow("Send now is already stopping the current turn");
+  relayAgent().endTurn("cancelled");
+  await second;
+  expect(relayAgent().prompts[2]).toContain("HANG again");
+  const item = required(relay.snapshot().queued?.[0]);
+  relayAgent().onCancel = "end";
+  await relay.action({ type: "send-queued-now", id, itemId: item.id });
+  expect(relayAgent().prompts[3]).toContain("queued request");
+  expect(relay.snapshot()).not.toHaveProperty("queued");
+});
+
+it("queues human replies to a busy Relay worker and sends them when it is idle", async () => {
+  agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
+  await connect();
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const { scope } = await tool("code60_get_context");
+  const id = (
+    await tool("code60_dispatch_agent", {
+      scope,
+      requestId: "queued-replies",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "HANG worker task",
+    })
+  ).runId as string;
+  const worker = () => relay.workerSnapshot().runs.find((run) => run.record.id === id);
+  const session = () =>
+    required(agents.sessions[agents.specs.findIndex((spec) => spec.cwd === join(root, "target"))]);
+  await vi.waitFor(() => expect(session().turnActive).toBe(true));
+  await relay.workerAction({ type: "reply", id, text: "HANG follow-up" });
+  await relay.workerAction({ type: "reply", id, text: "last" });
+  expect(worker()?.queued?.map((item) => item.text)).toEqual(["HANG follow-up", "last"]);
+  session().endTurn("end_turn");
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(2));
+  expect(session().prompts[1]).toContain("HANG follow-up");
+  await relay.workerAction({ type: "cancel", id });
+  await vi.waitFor(() => expect(worker()?.view?.status).toBe("idle"));
+  expect(worker()).toMatchObject({ queueHeld: true, queued: [{ text: "last", state: "held" }] });
+  await relay.workerAction({ type: "reply", id, text: "HANG resumed" });
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(3));
+  await relay.workerAction({ type: "reply", id, text: "now", delivery: "interrupt" });
+  expect(session().prompts[3]).toContain("now");
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(5));
+  expect(session().prompts[4]).toContain("last");
+  expect(worker()).not.toHaveProperty("queued");
+});
+
+it("brings a saved Relay queue back held after a restart and never sends it by itself", async () => {
+  const id = await busyRelay();
+  await relay.action({ type: "send", id, text: "Saved for later" });
+  const saved = join(root, "state", "code60", "relay", "queue.json");
+  await vi.waitFor(async () => expect(await readFile(saved, "utf8")).toContain("Saved for later"));
+  await relay.shutdown(true);
+  const before = agents.sessions.length;
+  agents.script = () => "end_turn";
+  relay = create();
+  await connect();
+  const restarted = required(agents.sessions.at(-1));
+  expect(agents.sessions).toHaveLength(before + 1);
+  expect(relay.snapshot()).toMatchObject({
+    queueHeld: true,
+    queued: [{ text: "Saved for later", state: "held" }],
+  });
+  // An action behind any scheduled delivery: nothing was sent on the reconnect.
+  await relay.action({
+    type: "history",
+    id: required(relay.snapshot().run?.id),
+    before: null,
+  });
+  expect(restarted.prompts).toEqual([]);
+  // A reconnect in the same process keeps the queue held too.
+  await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  expect(relay.snapshot()).toMatchObject({ queueHeld: true, queued: [{ state: "held" }] });
+  expect(agents.sessions.flatMap((session) => session.prompts).join("\n")).not.toContain(
+    "Saved for later",
+  );
+  // Resuming sends it.
+  await relay.action({ type: "resume-queue", id: required(relay.snapshot().run).id });
+  await vi.waitFor(() =>
+    expect(required(agents.sessions.at(-1)).prompts.join("\n")).toContain("Saved for later"),
+  );
+});
+
+it("sends an already-queued Relay worker reply now, ahead of the rest of its queue", async () => {
+  agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
+  await connect();
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const { scope } = await tool("code60_get_context");
+  const id = (
+    await tool("code60_dispatch_agent", {
+      scope,
+      requestId: "queued-send-now",
+      cwd: join(root, "target"),
+      workspaceMode: "direct",
+      prompt: "HANG worker task",
+    })
+  ).runId as string;
+  const worker = () => relay.workerSnapshot().runs.find((run) => run.record.id === id);
+  const session = () =>
+    required(agents.sessions[agents.specs.findIndex((spec) => spec.cwd === join(root, "target"))]);
+  await vi.waitFor(() => expect(session().turnActive).toBe(true));
+  await relay.workerAction({ type: "reply", id, text: "first in line" });
+  await relay.workerAction({ type: "reply", id, text: "HANG urgent" });
+  const urgent = required(worker()?.queued?.[1]);
+  await relay.workerAction({ type: "send-queued-now", id, itemId: urgent.id });
+  expect(session().cancels).toBe(1);
+  expect(session().prompts).toHaveLength(2);
+  expect(session().prompts[1]).toContain("HANG urgent");
+  expect(worker()?.queued?.map((item) => [item.text, item.state])).toEqual([
+    ["first in line", "waiting"],
+  ]);
+  session().endTurn("end_turn");
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(3));
+  expect(session().prompts[2]).toContain("first in line");
+  await vi.waitFor(() => expect(worker()).not.toHaveProperty("queued"));
 });

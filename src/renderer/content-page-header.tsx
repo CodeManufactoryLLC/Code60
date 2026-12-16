@@ -130,6 +130,8 @@ export function ContentPageHeader({
   primaryAction,
   actionBarItems,
   triggerRef: _triggerRef,
+  breadcrumb,
+  state,
   portal,
   pending = false,
 }: {
@@ -141,6 +143,10 @@ export function ContentPageHeader({
   primaryAction?: PrimaryPageAction | undefined;
   actionBarItems?: ReactNode | undefined;
   triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
+  /** Above the title, on its own row. */
+  breadcrumb?: ReactNode | undefined;
+  /** Plain words beside the title, such as where the shown item stands. */
+  state?: string | undefined;
   portal: boolean | undefined;
   pending?: boolean | undefined;
 }) {
@@ -171,11 +177,22 @@ export function ContentPageHeader({
     Boolean(actionBarItems) ||
     menuActions.length > 0 ||
     (Boolean(primaryAction) && !collapsePrimary);
+  const heading = (
+    <Heading id={id} className="content-page-title">
+      <span className="page-title-text">{title}</span>
+    </Heading>
+  );
   const content = (
     <header className="content-page-heading" inert={pending || undefined}>
-      <Heading id={id} className="content-page-title">
-        <span className="page-title-text">{title}</span>
-      </Heading>
+      {breadcrumb && <div className="content-page-breadcrumb">{breadcrumb}</div>}
+      {state ? (
+        <div className="content-page-title-group">
+          {heading}
+          <p className="content-page-state">{state}</p>
+        </div>
+      ) : (
+        heading
+      )}
       {showHeaderControls && (
         <div className="content-page-header-actions">
           {actionBarItems && <div className="content-page-action-bar">{actionBarItems}</div>}

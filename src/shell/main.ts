@@ -51,7 +51,7 @@ import {
 } from "./updater.js";
 
 // Electron glue only. Every decision lives in the modules imported above, which have unit tests;
-// this file is exercised by the packaged smoke test (KB-ARCH-010, layer L2).
+// this file is exercised by the packaged smoke test (layer L2).
 
 const env = process.env;
 // Contributor dev telemetry (SEC-3.3): a no-op unless CODE60_DEV_TELEMETRY=1.

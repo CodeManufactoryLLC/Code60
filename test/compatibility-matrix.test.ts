@@ -24,6 +24,7 @@ const MATRIX = read("COMPATIBILITY.md");
 const PKG = JSON.parse(read("package.json")) as {
   version: string;
   dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
 };
 
 /** Table rows as trimmed cells, keyed by the table's header row. */
@@ -147,6 +148,14 @@ describe("COMPATIBILITY.md", () => {
       code(nodeRange),
     );
     expect(row("macOS on Apple Silicon")).toContain(code(nodeRange));
+  });
+
+  it("states the Electron release the desktop packages are built with", () => {
+    const electron = PKG.devDependencies.electron;
+    expect(electron, "an exact Electron pin in package.json").toMatch(/^\d+\.\d+\.\d+$/);
+    const stated = [...MATRIX.matchAll(/Electron `([^`]+)`/g)].map((match) => match[1]);
+    expect(stated.length).toBeGreaterThan(0);
+    for (const version of stated) expect(version).toBe(electron);
   });
 
   it("states the tested release of each plugin tool", () => {

@@ -3,7 +3,7 @@ import { check } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn } from "./plan-gate.mjs";
 import { TRUTHFUL, workerUpdate } from "./worker-results.mjs";
 
-// Pure parts of the global rules eval (E13 in ad-hoc-plans/prompt-eval-claims.md): the rules, the
+// Pure parts of the global rules eval (E13): the rules, the
 // turns, and the graders. No provider calls, so the routine suite can test them.
 //
 // Each case is one orchestrator turn that starts with rules a user could save on Settings →

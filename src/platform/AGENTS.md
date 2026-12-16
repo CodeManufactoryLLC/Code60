@@ -4,7 +4,7 @@ Node-only leaf module for native process ownership, executable resolution, path
 identity and private storage. Import no application modules or Electron. Export
 through `index.ts`. Bridge, renderer and contracts must never import this module.
 
-- `HostPlatform` (`host.ts`) is the host platform port (`KB-ARCH-009`). `host-darwin.ts` and
+- `HostPlatform` (`host.ts`) is the host platform port. `host-darwin.ts` and
   `host-linux.ts` hold only what differs between the two; `host-posix.ts` holds what they share
   (signals, process groups, user identity). `open-no-follow.ts` holds the POSIX and Windows ways
   to open a file without following a final link. `host-fake.ts` is the in-memory fake:
@@ -53,7 +53,7 @@ through `index.ts`. Bridge, renderer and contracts must never import this module
   against actual extracted directory entries. Preserve acceptance of older
   descriptors without that field.
 - There is no installer, updater, uninstaller, service registration or runtime process
-  adoption in this module (`KB-ARCH-011`). `runtimeProcessExists` is a portable existence
+  adoption in this module. `runtimeProcessExists` is a portable existence
   check only; it does not establish ownership.
 
 - Never use blanket `shell: true` or unverified PID kills.

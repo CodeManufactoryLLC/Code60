@@ -1,0 +1,4 @@
+# Copied in by render.mjs from the capture, the repository's fonts and the app icon.
+public/
+out/
+node_modules/

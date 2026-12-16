@@ -124,8 +124,7 @@ or repair.
 
 The gateway registers no operating-system service and has no update or uninstall
 operations (`SEC-1.2.7`, `SEC-4.4.2`). Do not add service control, release
-acquisition or installation ownership here; the desktop shell will own supervision
-(`KB-ARCH-008`).
+acquisition or installation ownership here; the desktop shell will own supervision.
 
 
 Provider installation/authentication operations accept strict catalog/session/attempt

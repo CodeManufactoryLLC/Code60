@@ -1,4 +1,4 @@
-// Code60 Windows host helper (KB-ARCH-009 section 2.4): the operating-system primitives Node
+// Code60 Windows host helper: the operating-system primitives Node
 // cannot reach on Windows, as a standalone executable with no Node or Electron ABI coupling.
 //
 // Usage: code60-host <operation> [arguments...]

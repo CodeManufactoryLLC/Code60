@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
 import type {
   Action,
   ActionResult,
@@ -11,7 +12,13 @@ import type {
   SequencedEvent,
   StartRequest,
 } from "../bridge/index.js";
-import { emitLog, parseDiffIdentity, parseDiffRequest, parseRunSettings } from "../bridge/index.js";
+import {
+  emitLog,
+  isChatQueueAction,
+  parseDiffIdentity,
+  parseDiffRequest,
+  parseRunSettings,
+} from "../bridge/index.js";
 import type { ModeChange } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
@@ -33,7 +40,12 @@ import {
   stopRun,
   type Workspace,
 } from "../core/index.js";
-import { diagnosticMessage } from "../platform/index.js";
+import {
+  diagnosticMessage,
+  privateDirectory,
+  readPrivateJson,
+  writePrivateJson,
+} from "../platform/index.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import type { DesktopDialogs } from "./controller.js";
@@ -48,11 +60,13 @@ import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
+import { MAX_QUEUE_FILE_BYTES, QueueFile, restoreQueue } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import type { ApplicationTerminals } from "./terminals.js";
+import { WorkerMessages } from "./worker-messages.js";
 
 /** What project runs and batches read from the application host that owns them. */
 export interface HostRunsPorts {
@@ -60,7 +74,7 @@ export interface HostRunsPorts {
   env: Readonly<Record<string, string | undefined>>;
   dialogs: DesktopDialogs;
   projects: Projects;
-  relay: RelayRuntime | undefined;
+  relay: RelayRuntime;
   memory: MemoryService;
   modelDefaults: ModelDefaults;
   diffReads: DiffReadsType;
@@ -99,6 +113,84 @@ export interface HostRunsPorts {
 /** Project worker runs: batches, event publication, recovery, handoff, diffs and human run actions. */
 export class HostRuns {
   constructor(private readonly ports: HostRunsPorts) {}
+
+  /** Human replies queued while a project worker's turn runs. */
+  readonly workerMessages = new WorkerMessages({
+    queues: () => this.ports.projects.current.state.workerQueues,
+    exclusive: (_runId, operation) => this.ports.exclusive(operation),
+    orchestrator: (runId) => this.liveBatch(runId),
+    send: (runId, text) => this.sendReply(runId, text),
+    save: () => this.saveWorkerQueues(),
+    changed: () => this.ports.changed(),
+    closing: () => this.ports.closing(),
+  });
+  private readonly queueFiles = new Map<string, QueueFile>();
+
+  private queueFile(): QueueFile | undefined {
+    const store = this.ports.projects.current.state.workspace?.store;
+    if (!store) return undefined;
+    // Next to the run records, so the queue stays with the runs it belongs to.
+    const path = join(dirname(store.dir), "worker-queues.json");
+    let file = this.queueFiles.get(path);
+    if (!file) {
+      file = new QueueFile(path, {
+        read: (target) => readPrivateJson(target, MAX_QUEUE_FILE_BYTES),
+        write: async (target, value, previous) => {
+          await privateDirectory(dirname(target));
+          await writePrivateJson(target, value, previous, MAX_QUEUE_FILE_BYTES);
+        },
+      });
+      this.queueFiles.set(path, file);
+    }
+    return file;
+  }
+
+  /** Loads the open project's saved worker queues, all held: nothing sends after a restart. */
+  async loadWorkerQueues(): Promise<void> {
+    const state = this.ports.projects.current.state;
+    try {
+      for (const [runId, queue] of (await this.queueFile()?.load()) ?? []) {
+        const restored = { queue: [], queueHeld: false, queueDraining: false, interrupting: false };
+        restoreQueue(restored, queue);
+        state.workerQueues.set(runId, restored);
+      }
+    } catch (cause) {
+      state.warnings.push(`Queued worker replies could not be read: ${diagnosticMessage(cause)}`);
+    }
+  }
+
+  private saveWorkerQueues(): void {
+    const state = this.ports.projects.current.state;
+    void this.queueFile()
+      ?.save(state.workerQueues)
+      .catch((cause: unknown) => {
+        state.warnings.push(
+          `Queued worker replies could not be saved: ${diagnosticMessage(cause)}`,
+        );
+        this.ports.changed();
+      });
+  }
+
+  /** Waits for worker queue saves already started, so shutdown never leaves one writing. */
+  async settleQueueWrites(): Promise<void> {
+    await Promise.all([...this.queueFiles.values()].map((file) => file.settled()));
+  }
+
+  /** A human reply to an idle project worker. Call inside the action queue. */
+  private async sendReply(id: string, text: string): Promise<void> {
+    this.ports.requireWorkspace();
+    if (!this.ports.projects.current.state.history.some((run) => run.record.id === id))
+      throw new Error("Unknown run in this workspace");
+    const orchestrator = this.liveBatch(id);
+    if (!orchestrator) throw new Error("This run is not controlled by this app");
+    await this.ports.git.requireGitRun(id);
+    await this.ports.enabledConfig();
+    this.ports.requireEnabled(
+      this.ports.projects.current.state.history.find((run) => run.record.id === id)?.record.agent ??
+        "",
+    );
+    orchestrator.reply(id, text);
+  }
 
   /** Recorded events plus live events not yet written to the event log. */
   async mergedEvents(
@@ -159,6 +251,7 @@ export class HostRuns {
       }
     }
     this.ports.projects.current.state.conversations.trackWorker(event);
+    if (event.type === "status" && event.status === "idle") this.workerMessages.drain(event.runId);
     if (
       event.type === "turnEnd" ||
       (event.type === "status" &&
@@ -381,7 +474,7 @@ export class HostRuns {
   async start(request: StartRequest): Promise<string[]> {
     const owner =
       request.projectId === undefined
-        ? this.ports.projects.implied()
+        ? this.ports.projects.callerScope()
         : this.ports.projects.byId(request.projectId);
     if (request.projectId !== undefined && request.databaseEpoch !== owner.epoch)
       throw new Error("The launch database changed.");
@@ -559,7 +652,7 @@ export class HostRuns {
       .find((owner) => owner.state.history.some((run) => run.record.id === request.id));
     try {
       return this.ports.projects.run(
-        owner ?? this.ports.projects.implied("The diff workspace is no longer current"),
+        owner ?? this.ports.projects.callerScope("The diff workspace is no longer current"),
         () => this.readProjectDiff(request),
       );
     } catch (cause) {
@@ -611,10 +704,39 @@ export class HostRuns {
   }
 
   async cancelDiffReads(): Promise<void> {
-    await Promise.allSettled([
-      this.ports.diffReads.cancel(),
-      this.ports.relay?.cancelReviewReads(),
-    ]);
+    await Promise.allSettled([this.ports.diffReads.cancel(), this.ports.relay.cancelReviewReads()]);
+  }
+
+  /**
+   * The owner of a run action, never the project shown: the project the action names, the
+   * caller's own scope when it holds the run, Relay for its workers, or the one open project
+   * that holds the run. Historical ids can repeat across projects; an ambiguous id must name
+   * its project.
+   */
+  private actionOwner(action: Action): ProjectOwner | "relay" {
+    if (action.projectId !== undefined) return this.ports.projects.byId(action.projectId);
+    const holds = (owner: ProjectOwner) =>
+      action.type === "permission"
+        ? [...owner.state.batches.keys()].some((batch) =>
+            batch.runs().some((run) => run.pending.some((pending) => pending.id === action.id)),
+          )
+        : owner.state.history.some((run) => run.record.id === action.id);
+    const scope = this.ports.projects.scope;
+    if (scope && holds(scope)) return scope;
+    if (this.ports.relay.handlesWorkerAction(action)) return "relay";
+    const holders = this.ports.projects.all().filter(holds);
+    if (holders.length > 1)
+      throw new Error(
+        "This session ID is used in more than one open project. Choose it from its project.",
+      );
+    return (
+      holders[0] ??
+      this.ports.projects.callerScope(
+        action.type === "permission"
+          ? "This approval request is no longer pending"
+          : "This session is no longer open",
+      )
+    );
   }
 
   cancelProjectDiffReads(): Promise<void> {
@@ -622,34 +744,21 @@ export class HostRuns {
   }
 
   action(action: Action): Promise<ActionResult> {
-    // Historical IDs can repeat across projects. The caller's scope, or outside one the
-    // project shown, owns its read; Relay and background-owner routing remain the fallback.
-    const shown = this.ports.projects.scopeOrSelected;
-    const localRead =
-      action.type === "events" && shown.state.history.some((run) => run.record.id === action.id);
-    if (!localRead && this.ports.relay?.handlesWorkerAction(action))
-      return this.ports.relay.workerAction(action);
-    const found = localRead
-      ? shown
-      : this.ports.projects
-          .all()
-          .find((owner) =>
-            action.type === "permission"
-              ? [...owner.state.batches.keys()].some((batch) =>
-                  batch
-                    .runs()
-                    .some((run) => run.pending.some((pending) => pending.id === action.id)),
-                )
-              : owner.state.history.some((run) => run.record.id === action.id),
-          );
     let owner: ProjectOwner;
     try {
-      owner = found ?? this.ports.projects.implied("This session is no longer open");
+      const target = this.actionOwner(action);
+      if (target === "relay") return this.ports.relay.workerAction(action);
+      owner = target;
     } catch (cause) {
       return Promise.reject(cause);
     }
     if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.action(action));
+    if (isChatQueueAction(action)) return this.workerMessages.queueAction(action);
+    if (action.type === "reply")
+      return this.workerMessages
+        .reply(action.id, action.text, action.delivery)
+        .then(() => undefined);
     if (action.type === "permission") {
       if (this.ports.closing()) return Promise.reject(new Error("The app is stopping"));
       const answered = [...this.ports.projects.current.state.batches].some(
@@ -713,26 +822,24 @@ export class HostRuns {
             outcome: result.discarded ? "succeeded" : "cancelled",
             durationMs: Date.now() - began,
           });
+          if (result.discarded && this.ports.projects.current.state.workerQueues.delete(action.id))
+            this.saveWorkerQueues();
           this.ports.projects.current.state.history = await listRuns(cmd);
           break;
         }
         case "stop":
+          this.workerMessages.hold(action.id);
           await stopRun(cmd, action.id);
           this.ports.projects.current.state.history = await listRuns(cmd);
           break;
         default:
           if (!orchestrator?.runs().some((run) => run.id === action.id))
             throw new Error("This run is not controlled by this app");
-          if (action.type === "reply") {
-            await this.ports.git.requireGitRun(action.id);
-            await this.ports.enabledConfig();
-            this.ports.requireEnabled(
-              this.ports.projects.current.state.history.find((run) => run.record.id === action.id)
-                ?.record.agent ?? "",
-            );
-            orchestrator.reply(action.id, action.text);
-          } else if (action.type === "finish") orchestrator.finish(action.id);
-          else if (!orchestrator.cancelTurn(action.id)) throw new Error("No turn is in progress");
+          if (action.type === "finish") orchestrator.finish(action.id);
+          else {
+            this.workerMessages.hold(action.id);
+            if (!orchestrator.cancelTurn(action.id)) throw new Error("No turn is in progress");
+          }
       }
       this.ports.changed();
     });

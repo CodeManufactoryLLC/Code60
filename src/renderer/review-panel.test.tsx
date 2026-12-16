@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApplicationClient, Review, ReviewContent } from "../bridge/index.js";
-import { ReviewPanel } from "./review-panel.js";
+import { attachDiffSelection, ReviewPanel } from "./review-panel.js";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("./review-content.js", () => ({ useReviewFile: read }));
@@ -197,4 +197,14 @@ it("renders a changed-files filter when a revision touches more than 5 files", (
   const html = render({ revisions: [{ ...revision, files: many }] });
   expect(html).toContain("Filter changed files");
   expect(html).toContain("src/file-11.ts");
+});
+
+it("asks for the chat when a selection has no open chat to go to", () => {
+  expect(
+    attachDiffSelection({ id: "review", chatId: "closed-chat" }, "revision", file, {
+      side: "modified",
+      start: 1,
+      end: 2,
+    }),
+  ).toEqual({ text: "Open the chat to attach this", tone: "error" });
 });

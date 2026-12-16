@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { MCP_CONNECTOR_TEMPLATES, type McpConnectorDocument } from "../bridge/index.js";
 import { McpForm, mcpFormDocument, mcpFormFields } from "./mcp-form.js";
+import { PRIVACY_POLICY_URL } from "./sharing-notice.js";
 
 const base: McpConnectorDocument = {
   version: 1,
@@ -101,4 +102,27 @@ it("rejects OAuth/Authorization conflicts and supports explicit metadata URL reg
   expect(() => mcpFormDocument(fields, base, "docs")).toThrow(
     "Invalid MCP connector configuration",
   );
+});
+
+it("tells the user what a new server can receive, but not when editing one", () => {
+  const form = (originalId?: string) =>
+    renderToStaticMarkup(
+      <McpForm
+        initial={mcpFormFields(originalId ?? "", originalId ? base.servers.docs : undefined)}
+        base={base}
+        originalId={originalId}
+        templates={MCP_CONNECTOR_TEMPLATES}
+        busy={false}
+        stale={false}
+        onSave={() => {}}
+        onCancel={() => {}}
+        onReload={() => {}}
+      />,
+    );
+  const notice = form().match(/<p class="sharing-notice">([\s\S]*?)<\/p>/)?.[1] ?? "";
+  expect(notice).toContain("Agents can send this server your prompts, code and files");
+  expect(notice).toContain("Remove it any time.");
+  expect(notice).toContain(`href="${PRIVACY_POLICY_URL}"`);
+  expect(notice).not.toMatch(/[—·]/);
+  expect(form("docs")).not.toContain("sharing-notice");
 });

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,37 @@ import { createFakeAgent } from "./fixtures/fake-agent-app.mjs";
 
 const FAKE_AGENT = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures/fake-agent.mjs");
 const steps = (...s: unknown[]) => JSON.stringify(s);
+
+// A dependency-free ACP agent over stdio for session/close tests. CLOSE_AGENT_MODE picks the
+// behaviour: "answer" advertises close and answers it, "hang" advertises close, never answers
+// and ignores SIGTERM, "none" does not advertise close. Each close it receives goes to the log;
+// the agent can only write that line while its process is still running.
+const CLOSE_AGENT = `
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const log = process.argv[2];
+const mode = process.env.CLOSE_AGENT_MODE;
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+if (mode === "hang") {
+  process.on("SIGTERM", () => {});
+  setInterval(() => {}, 2 ** 30); // stay alive after stdin closes, until SIGKILL
+}
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "initialize")
+    send({ id, result: {
+      protocolVersion: params.protocolVersion,
+      agentCapabilities: mode === "none" ? {} : { sessionCapabilities: { close: {} } },
+      authMethods: [],
+    } });
+  else if (method === "session/new") send({ id, result: { sessionId: "close-session" } });
+  else if (method === "session/prompt") appendFileSync(log, "prompt\\n"); // never answered
+  else if (method === "session/close") {
+    appendFileSync(log, "close " + params.sessionId + "\\n");
+    if (mode !== "hang") send({ id, result: {} });
+  } else if (id !== undefined) send({ id, error: { code: -32601, message: "Method not found" } });
+});
+`;
 
 function alive(pid: number): boolean {
   try {
@@ -338,5 +369,68 @@ describe("agent processes", () => {
     expect(alive(session.pid)).toBe(false);
     expect(alive(grandchild)).toBe(false);
     await expect(turn).rejects.toThrow();
+  });
+
+  describe("session/close on stop", () => {
+    /** Grace given to the hanging-agent stop; the stop may take at most this plus 2 s. */
+    const HANG_GRACE_MS = 500;
+    const CLOSE_WAIT_BUDGET_MS = 2_000;
+
+    async function startCloseAgent(mode: "answer" | "hang" | "none") {
+      const script = join(dir, "close-agent.mjs");
+      const log = join(dir, "close-agent.log");
+      await writeFile(script, CLOSE_AGENT);
+      await writeFile(log, "");
+      const session = await createAgents({ clientVersion: "0.0.0-test" }).start({
+        name: "fake",
+        command: [process.execPath, script, log],
+        cwd: dir,
+        env: { ...(process.env as Record<string, string>), CLOSE_AGENT_MODE: mode },
+      });
+      sessions.push(session);
+      const lines = async () => (await readFile(log, "utf8")).split("\n").filter(Boolean);
+      return { session, lines };
+    }
+
+    it("sends session/close to an agent advertising close before its process exits", async () => {
+      const { session, lines } = await startCloseAgent("answer");
+      await session.stop();
+      expect(alive(session.pid)).toBe(false);
+      expect(await lines()).toEqual(["close close-session"]);
+    });
+
+    it("does not send session/close to an agent that does not advertise it", async () => {
+      const { session, lines } = await startCloseAgent("none");
+      await session.stop();
+      expect(alive(session.pid)).toBe(false);
+      expect(await lines()).toEqual([]);
+    });
+
+    it("still stops an agent that hangs on close, within grace plus 2 s", async () => {
+      const { session, lines } = await startCloseAgent("hang");
+      const started = Date.now();
+      await session.stop(HANG_GRACE_MS);
+      expect(Date.now() - started).toBeLessThan(HANG_GRACE_MS + CLOSE_WAIT_BUDGET_MS);
+      expect(alive(session.pid)).toBe(false);
+      expect(await lines()).toEqual(["close close-session"]);
+    });
+
+    it("sends no session/close while a prompt turn is in progress", async () => {
+      const { session, lines } = await startCloseAgent("answer");
+      const turn = session.prompt("hi");
+      turn.catch(() => {});
+      await vi.waitFor(async () => expect(await lines()).toEqual(["prompt"]));
+      await session.stop();
+      expect(alive(session.pid)).toBe(false);
+      expect(await lines()).toEqual(["prompt"]);
+      await expect(turn).rejects.toThrow();
+    });
+
+    it("sends no session/close on a forced stop", async () => {
+      const { session, lines } = await startCloseAgent("answer");
+      await session.stop(0);
+      expect(alive(session.pid)).toBe(false);
+      expect(await lines()).toEqual([]);
+    });
   });
 });

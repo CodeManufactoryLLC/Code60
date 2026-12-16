@@ -18,7 +18,9 @@ function render(
     agentSetup: { complete: true },
     orchestration: { provider: "fake" },
     database: "/projects.sqlite",
-    projects: [{ path: "/projects/recent", openedAt: "2026-11-11T10:00:00Z" }],
+    knownProjects: [
+      { id: "stored-recent", path: "/projects/recent", openedAt: "2026-11-11T10:00:00Z" },
+    ],
     active: false,
     ...changes,
   } as Snapshot;
@@ -84,15 +86,11 @@ describe("splash entry", () => {
     expect(render({}, true, "", "system")).toContain('aria-label="Dark mode" aria-pressed="true"');
   });
 
-  it("groups the workspace setup subtitle beneath the wordmark and describes the splash with it", () => {
+  it("shows only the wordmark and its action, with no subtitle", () => {
     const html = render();
-    const subtitleId = html.match(/aria-describedby="([^"]+)"/)?.[1];
-    expect(subtitleId).toBeDefined();
     expect(html).toContain('class="splash-lockup');
-    expect(html).toContain(`<p id="${subtitleId}" class="splash-subtitle">Workspace setup</p>`);
-    expect(html.indexOf('class="splash-subtitle"')).toBeGreaterThan(
-      html.indexOf('class="wordmark splash-title"'),
-    );
+    expect(html).not.toContain("splash-subtitle");
+    expect(html).not.toContain("aria-describedby");
   });
 
   it("ignores all legacy background preferences without reading or writing storage", () => {

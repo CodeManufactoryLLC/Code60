@@ -1,6 +1,11 @@
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
-import { describe, expect, it } from "vitest";
-import { ACP_PROTOCOL_VERSIONS, CODE_MODE_LIMITS, codeModeScriptKey } from "../contracts/index.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ACP_PROTOCOL_VERSIONS,
+  AGENT_NOTICE_LIMITS,
+  CODE_MODE_LIMITS,
+  codeModeScriptKey,
+} from "../contracts/index.js";
 import {
   ACP_PROTOCOL_VERSION,
   AcpRestoreUnavailableError,
@@ -76,6 +81,8 @@ function fakeAgent(
   authElicitation = false,
   protocolVersion = 1,
   authState = "unknown",
+  /** Per-method answer: never respond, or respond with this JSON-RPC error. */
+  answers: Record<string, "hang" | { code: number; message: string }> = {},
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -125,6 +132,12 @@ function fakeAgent(
         });
       }
       if (request.id === undefined) continue;
+      const answer = answers[method];
+      if (answer === "hang") continue;
+      if (answer !== undefined) {
+        await writer.write({ jsonrpc: "2.0", id: request.id, error: answer } as Rpc);
+        continue;
+      }
       if (method === "session/prompt" && promptError !== undefined) {
         await writer.write({
           jsonrpc: "2.0",
@@ -321,6 +334,133 @@ describe("MCP tool attribution", () => {
   });
 });
 
+describe("session notices", () => {
+  const notice = (extra: Record<string, unknown>): SessionUpdate =>
+    ({ sessionUpdate: "notice", severity: "warning", title: "Budget", ...extra }) as SessionUpdate;
+
+  it("maps a notice to its own update, never to message text", () => {
+    expect(mapUpdate(notice({ description: "Context is 90% full" }), new Map())).toEqual({
+      type: "notice",
+      severity: "warning",
+      title: "Budget",
+      description: "Context is 90% full",
+    });
+  });
+
+  it("reads an unknown severity as info and drops a notice without a title", () => {
+    expect(mapUpdate(notice({ severity: "critical" }), new Map())).toMatchObject({
+      severity: "info",
+    });
+    expect(mapUpdate(notice({ title: "  " }), new Map())).toBeUndefined();
+    expect(mapUpdate(notice({ description: null }), new Map())).not.toHaveProperty("description");
+  });
+
+  it("clips untrusted notice text and keeps markup as plain text", () => {
+    const mapped = mapUpdate(
+      notice({
+        title: `<img src=x onerror=alert(1)>${"t".repeat(AGENT_NOTICE_LIMITS.title)}`,
+        description: "d".repeat(AGENT_NOTICE_LIMITS.description + 10),
+      }),
+      new Map(),
+    );
+    expect(mapped).toMatchObject({ type: "notice" });
+    if (mapped?.type !== "notice") return;
+    expect(mapped.title.startsWith("<img src=x onerror=alert(1)>")).toBe(true);
+    expect(mapped.title).toHaveLength(AGENT_NOTICE_LIMITS.title);
+    expect(mapped.description).toHaveLength(AGENT_NOTICE_LIMITS.description);
+  });
+});
+
+describe("context compaction", () => {
+  const update = (extra: Record<string, unknown>): SessionUpdate =>
+    ({ sessionUpdate: "compaction_update", compactionId: "c1", ...extra }) as SessionUpdate;
+  const chunk = (text: string, compactionId = "c1"): SessionUpdate => ({
+    sessionUpdate: "compaction_summary_chunk",
+    compactionId,
+    content: { type: "text", text },
+  });
+
+  it("follows a compaction from in progress to completed with its summary", () => {
+    const compactions = new Map();
+    expect(mapUpdate(update({ status: "in_progress" }), new Map(), compactions)).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "in_progress",
+    });
+    // Chunks extend the summary quietly; the next status carries it.
+    expect(mapUpdate(chunk("first "), new Map(), compactions)).toBeUndefined();
+    expect(mapUpdate(chunk("second"), new Map(), compactions)).toBeUndefined();
+    expect(mapUpdate(update({ status: "completed" }), new Map(), compactions)).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "completed",
+      summary: "first second",
+    });
+  });
+
+  it("applies summary and error as patches", () => {
+    const compactions = new Map();
+    mapUpdate(
+      update({ status: "in_progress", summary: [{ type: "text", text: "draft" }] }),
+      new Map(),
+      compactions,
+    );
+    expect(
+      mapUpdate(update({ status: "failed", error: "model refused" }), new Map(), compactions),
+    ).toEqual({
+      type: "compaction",
+      compactionId: "c1",
+      status: "failed",
+      summary: "draft",
+      error: "model refused",
+    });
+    expect(
+      mapUpdate(update({ status: "failed", summary: null, error: null }), new Map(), compactions),
+    ).toEqual({ type: "compaction", compactionId: "c1", status: "failed" });
+  });
+
+  it("starts an in-progress compaction from a first-seen summary chunk", () => {
+    expect(mapUpdate(chunk("hello", "c2"), new Map(), new Map())).toEqual({
+      type: "compaction",
+      compactionId: "c2",
+      status: "in_progress",
+      summary: "hello",
+    });
+  });
+
+  it("reads an unknown status as in progress", () => {
+    expect(mapUpdate(update({ status: "paused" }), new Map(), new Map())).toMatchObject({
+      status: "in_progress",
+    });
+  });
+
+  it("delivers notices and compactions through the real ACP transport", async () => {
+    const agent = fakeAgent({});
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    const updates: AgentUpdate[] = [];
+    session.onUpdate((update) => updates.push(update));
+    try {
+      await agent.toolUpdate({
+        sessionUpdate: "notice",
+        severity: "error",
+        title: "Out of credit",
+      });
+      await agent.toolUpdate({
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+      });
+      await expect
+        .poll(() => updates.filter((entry) => entry.type !== "acp").map((entry) => entry.type))
+        .toEqual(["notice", "compaction"]);
+      expect(updates.some((entry) => entry.type === "message")).toBe(false);
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+});
+
 describe("TailBuffer", () => {
   it("keeps only the last bytes", () => {
     const tail = new TailBuffer(5);
@@ -389,7 +529,7 @@ describe("ACP session restoration", () => {
       {
         protocolVersion: ACP_PROTOCOL_VERSION,
         clientInfo: { name: "code60", version: "0.2.3-test" },
-        clientCapabilities: {},
+        clientCapabilities: { session: { notices: {}, compaction: {} } },
       },
     );
     session.close();
@@ -612,6 +752,141 @@ describe("ACP session restoration", () => {
       }),
     ).rejects.toBeInstanceOf(AcpRestoreUnavailableError);
     expect(agent.seen).not.toContain("session/new");
+    agent.close();
+  });
+});
+
+describe("ACP session close", () => {
+  const open = (agent: ReturnType<typeof fakeAgent>) =>
+    openSession(agent.stream, { cwd: "/tmp", agentName: "claude" });
+  const closeAdvertised = { sessionCapabilities: { close: {} } };
+
+  it("sends session/close with the session id when the agent advertises close", async () => {
+    const agent = fakeAgent(closeAdvertised);
+    const session = await open(agent);
+    expect(session.closeSupported).toBe(true);
+    await session.shutdown(2000);
+    const close = agent.received.find((r) => r.method === "session/close");
+    expect(close?.params).toEqual({ sessionId: "new-session" });
+    session.close();
+    agent.close();
+  });
+
+  it("never sends session/close when the agent does not advertise it", async () => {
+    for (const capabilities of [{}, { sessionCapabilities: { close: null } }]) {
+      const agent = fakeAgent(capabilities);
+      const session = await open(agent);
+      expect(session.closeSupported).toBe(false);
+      await session.shutdown(2000);
+      await session.prompt("flush");
+      expect(agent.seen).not.toContain("session/close");
+      session.close();
+      agent.close();
+    }
+  });
+
+  it("stops waiting when the agent never answers close", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/close": "hang",
+    });
+    const session = await open(agent);
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const done = session.shutdown(50).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(49);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(agent.seen).toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("resolves without throwing when the agent answers close with an error", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/close": { code: -32603, message: "PRIVATE close failure" },
+    });
+    const session = await open(agent);
+    await expect(session.shutdown(2000)).resolves.toBeUndefined();
+    expect(agent.seen).toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("resolves without sending when the transport has already closed", async () => {
+    const agent = fakeAgent(closeAdvertised);
+    const session = await open(agent);
+    session.close();
+    await session.closed;
+    await expect(session.shutdown(2000)).resolves.toBeUndefined();
+    expect(agent.seen).not.toContain("session/close");
+    agent.close();
+  });
+
+  it("skips close during a busy turn and on a forced stop", async () => {
+    const agent = fakeAgent(closeAdvertised, undefined, false, 1, "unknown", {
+      "session/prompt": "hang",
+    });
+    const session = await open(agent);
+    await session.shutdown(0);
+    await session.shutdown(-1);
+    const turn = session.prompt("long turn");
+    turn.catch(() => {});
+    await vi.waitFor(() => expect(agent.seen).toContain("session/prompt"));
+    await session.shutdown(2000);
+    expect(agent.seen).not.toContain("session/close");
+    session.close();
+    agent.close();
+  });
+
+  it("maps a -32002 restore refusal to restore unavailable without provider text", async () => {
+    for (const [capabilities, method] of [
+      [{ sessionCapabilities: { resume: {} } }, "session/resume"],
+      [{ loadSession: true }, "session/load"],
+    ] as const) {
+      const agent = fakeAgent(capabilities, undefined, false, 1, "unknown", {
+        [method]: { code: -32002, message: "PRIVATE /Users/someone/session missing" },
+      });
+      const restored = restoreSession(agent.stream, {
+        cwd: "/worktree/run-1",
+        agentName: "claude",
+        sessionId: "saved-session",
+      });
+      await expect(restored).rejects.toBeInstanceOf(AcpRestoreUnavailableError);
+      await expect(restored).rejects.toMatchObject({
+        message: "agent 'claude' no longer has this session",
+      });
+      agent.close();
+    }
+  });
+
+  it("keeps the generic mapping for other restore errors", async () => {
+    const agent = fakeAgent(
+      { sessionCapabilities: { resume: {} } },
+      undefined,
+      false,
+      1,
+      "unknown",
+      {
+        "session/resume": { code: -32603, message: "PRIVATE internal" },
+      },
+    );
+    const restored = restoreSession(agent.stream, {
+      cwd: "/worktree/run-1",
+      agentName: "claude",
+      sessionId: "saved-session",
+    });
+    await expect(restored).rejects.not.toBeInstanceOf(AcpRestoreUnavailableError);
+    await expect(restored).rejects.toMatchObject({
+      message: expect.not.stringContaining("PRIVATE"),
+    });
     agent.close();
   });
 });

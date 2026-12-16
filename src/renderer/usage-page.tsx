@@ -1,7 +1,5 @@
 import { Download } from "@carbon/icons-react";
 import {
-  Accordion,
-  AccordionItem,
   Button,
   Dropdown,
   InlineNotification,
@@ -65,12 +63,21 @@ const CONFIDENCE_LABELS: Record<
   UsageConfidence,
   { label: string; tagType: "green" | "blue" | "gray" }
 > = {
-  exact: { label: "Exact", tagType: "green" },
-  derived: { label: "Derived", tagType: "blue" },
-  lower_bound: { label: "Lower bound", tagType: "gray" },
+  exact: { label: "Reported", tagType: "green" },
+  derived: { label: "Estimated", tagType: "blue" },
+  lower_bound: { label: "Minimum", tagType: "gray" },
 };
 
 const TURN_PAGE_SIZE = 50;
+
+/** The Confidence filter's name for a measurement confidence. */
+export function confidenceLabel(item: string | null): string {
+  if (item === "all") return "All";
+  if (item === "exact") return "Reported";
+  if (item === "derived") return "Estimated";
+  if (item === "lower_bound") return "Minimum";
+  return "";
+}
 
 function formatNumber(value: number): string {
   return Math.round(value).toLocaleString("en-US");
@@ -409,7 +416,6 @@ export function UsagePage({
         <InlineNotification
           kind="warning"
           title="Could not open usage history."
-          subtitle="Agents keep running normally."
           lowContrast
           hideCloseButton
         />
@@ -472,19 +478,13 @@ export function UsagePage({
 
           <Dropdown
             id="usage-confidence-select"
-            titleText="Confidence tier"
-            label="Confidence tier"
+            titleText="Confidence"
+            label="Confidence"
             size="sm"
             className="usage-filter-select"
             items={["all", "exact", "derived", "lower_bound"]}
             selectedItem={confidenceFilter}
-            itemToString={(item) => {
-              if (item === "all") return "All tiers";
-              if (item === "exact") return "Exact (ACP reported)";
-              if (item === "derived") return "Derived (context / wave)";
-              if (item === "lower_bound") return "Lower bound (wire text)";
-              return "";
-            }}
+            itemToString={confidenceLabel}
             onChange={({ selectedItem }) => {
               if (selectedItem) {
                 setConfidenceFilter(selectedItem);
@@ -511,10 +511,7 @@ export function UsagePage({
           <TabPanel>
             <section className="usage-section">
               {!report || report.providers.length === 0 ? (
-                <div className="usage-empty">
-                  No turns recorded in the selected window. Run any chat, worker, workflow, or
-                  scheduled job to populate token estimates.
-                </div>
+                <div className="usage-empty">No usage in this period.</div>
               ) : (
                 <TableContainer className="usage-table-wrap">
                   <Table size="md" aria-label="Usage by provider">
@@ -958,10 +955,6 @@ export function UsagePage({
                                     <div className="usage-detail-group">
                                       <h3 className="usage-detail-title">Estimation Breakdown</h3>
                                       <dl className="usage-detail-list">
-                                        <dt>Method</dt>
-                                        <dd className="usage-mono">{turn.estimate.method}</dd>
-                                        <dt>Estimator</dt>
-                                        <dd>v{turn.estimate.estimatorVersion}</dd>
                                         <dt>New input</dt>
                                         <dd>{formatNumber(turn.estimate.newInputTokens)} tok</dd>
                                         <dt>Cached / re-read</dt>
@@ -992,16 +985,8 @@ export function UsagePage({
                                             ? formatNumber(turn.context.windowSize)
                                             : "—"}
                                         </dd>
-                                        <dt>usage_update count</dt>
-                                        <dd>
-                                          {turn.context.updatesCount} (
-                                          {turn.context.snapshots.length} distinct)
-                                        </dd>
-                                        <dt>Tool calls / waves</dt>
-                                        <dd>
-                                          {turn.observed.toolCallCount} calls in{" "}
-                                          {turn.observed.toolWaves} waves
-                                        </dd>
+                                        <dt>Tool calls</dt>
+                                        <dd>{turn.observed.toolCallCount}</dd>
                                         <dt>Observed chars</dt>
                                         <dd>
                                           prompt {formatNumber(turn.observed.promptChars)}, msg{" "}
@@ -1034,7 +1019,7 @@ export function UsagePage({
                                         )}
                                         {turn.reported && (
                                           <>
-                                            <dt>ACP reported</dt>
+                                            <dt>Reported</dt>
                                             <dd>
                                               in {formatNumber(turn.reported.inputTokens)}, out{" "}
                                               {formatNumber(turn.reported.outputTokens)}, cache{" "}
@@ -1389,33 +1374,6 @@ export function UsagePage({
           </TabPanel>
         </TabPanels>
       </Tabs>
-
-      <Accordion className="usage-methodology">
-        <AccordionItem title="How Code60 estimates tokens (3-tier methodology &amp; privacy)">
-          <p>
-            <strong>Tier 1: Exact (acp_reported):</strong> Uses provider-reported input,
-            cached-read, output, and thought token counts from ACP <code>PromptResponse.usage</code>{" "}
-            whenever the adapter emits them.
-          </p>
-          <p>
-            <strong>Tier 2: Derived (usage_update_sum / context_wave_model):</strong> Uses ACP{" "}
-            <code>usage_update</code> context occupancy snapshots and observed tool-call waves to
-            separate net context growth from repeated context re-reads across internal tool loops.
-          </p>
-          <p>
-            <strong>Tier 3: Lower bound (text_lower_bound):</strong> Estimates tokens from observed
-            ACP wire bytes (~4.0 B/token prose, ~3.4 B/token code) when a provider emits no usage
-            metadata. Hidden harness system prompts and unstreamed local tool outputs are invisible
-            across ACP.
-          </p>
-          <p>
-            <strong>Privacy:</strong> Local storage at{" "}
-            <code>$XDG_STATE_HOME/code60/usage/usage.sqlite</code> retains only timestamps,
-            provider/model IDs, surface roles, opaque IDs, and numeric counts, never prompts,
-            replies, source code, or file paths.
-          </p>
-        </AccordionItem>
-      </Accordion>
     </section>
   );
 }

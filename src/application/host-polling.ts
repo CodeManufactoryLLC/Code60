@@ -28,7 +28,7 @@ import { samePath } from "../platform/index.js";
 import { readFiles } from "./files.js";
 import type { HostChats } from "./host-chats.js";
 import type { HostMemoryExtraction } from "./host-memory-extraction.js";
-import type { Projects } from "./host-project-state.js";
+import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostProviders } from "./host-providers.js";
 import type { HostSearch } from "./host-search.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -48,10 +48,11 @@ export interface HostPollingPorts {
   search: HostSearch;
   chats: HostChats;
   /** True when the application-owned Relay runtime is present. */
-  relayMode(): boolean;
   hasActiveWork(): boolean;
   /** True while the current project has a live batch. */
   active(): boolean;
+  /** Whether a view watches this project; a watched project polls as if shown. */
+  watched(owner: ProjectOwner): boolean;
   readonly database: ProjectDatabase | undefined;
   requireDatabase(): ProjectDatabase;
   /** Checks the database epoch a request captured. */
@@ -116,14 +117,22 @@ export class HostPolling {
           ),
       };
     }
-    // Polling follows the view: the scoped project, or outside a scope the project shown.
-    const owner = this.ports.projects.scopeOrSelected;
+    // Polling follows the views: the project shown and every project a view watches.
+    return this.projectPollOwner(this.ports.projects.scopeOrApplication);
+  }
+
+  /** Every loaded project's poll owner, for the snapshot's per-project sources. */
+  projectPollOwners(): PollOwner[] {
+    return this.ports.projects.all().map((owner) => this.projectPollOwner(owner));
+  }
+
+  private projectPollOwner(owner: ProjectOwner): PollOwner {
     return {
       scope: { kind: "target", id: owner.id },
       keys: ["history", "worktrees", "files"],
       alive: () => !owner.closed && owner.epoch === this.ports.projects.databaseEpoch,
       active: () => [...owner.state.batches.values()].some((batch) => batch.active),
-      visible: () => owner === this.ports.projects.selected,
+      visible: () => this.ports.watched(owner),
       available: (source) =>
         source === "files" ? owner.state.fileContext !== null : owner.state.workspace !== undefined,
       read: (source, current) =>
@@ -149,7 +158,7 @@ export class HostPolling {
       const owner = this.ports.projects.current;
       const visible = () =>
         current() &&
-        owner === this.ports.projects.selected &&
+        this.ports.watched(owner) &&
         this.visibility.visible &&
         this.visibility.worktrees;
       const worktrees = await readWorktrees(this.ports.deps, workspace, {
@@ -234,35 +243,24 @@ export class HostPolling {
 
   async setFileContext(value: FileContext | null): Promise<void> {
     const context = parseFileContext(value);
-    if (this.ports.relayMode() && context && context.projectId === undefined)
+    if (context && context.projectId === undefined)
       throw new Error("File context requires the project instance and database epoch");
-    // Only clearing the file view may omit the project: it clears the view that is shown.
+    // Any open project's file view, whichever project is shown. Only clearing may omit the
+    // project, and then only outside a project (a project's view is cleared by its identity).
     const owner = context?.projectId
       ? this.ports.projects.byId(context.projectId)
-      : this.ports.projects.scopeOrSelected;
+      : (this.ports.projects.scope ?? this.ports.projects.fallback);
     if (context?.databaseEpoch !== undefined && context.databaseEpoch !== owner.epoch)
       throw new Error("The file context database changed");
     return this.ports.projects.run(owner, async () => {
       this.ports.projects.assertCurrent(owner);
-      if (this.ports.relayMode() && context === null && this.ports.projects.current.state.workspace)
+      if (context === null && this.ports.projects.current.state.workspace)
         throw new Error("Deactivate a file context using its project identity");
-      if (
-        this.ports.relayMode() &&
-        context?.active !== false &&
-        owner !== this.ports.projects.selected
-      )
-        throw new Error("This project file view is inactive");
       const workspace = this.ports.projects.current.state.workspace;
       if (context) await this.validateFileRoot(context);
       this.ports.projects.assertCurrent(owner);
       if (this.ports.projects.current.state.workspace !== workspace)
         throw new Error("The open project has changed.");
-      if (
-        this.ports.relayMode() &&
-        context?.active !== false &&
-        owner !== this.ports.projects.selected
-      )
-        throw new Error("This project file view is inactive");
       const active = context?.active === false ? null : context;
       if (JSON.stringify(active) === JSON.stringify(this.ports.projects.current.state.fileContext))
         return;
@@ -285,11 +283,8 @@ export class HostPolling {
       if (keys.some((key) => key !== "config"))
         this.ports.assertDatabaseRequest(identity.databaseEpoch);
       if (keys.some((key) => key === "history" || key === "worktrees" || key === "files")) {
-        if (this.ports.relayMode() && !identity.projectId)
-          throw new Error("This poll needs the current project identity");
-        const owner = identity.projectId
-          ? this.ports.projects.byId(identity.projectId)
-          : this.ports.projects.implied("This poll needs the current project identity");
+        if (!identity.projectId) throw new Error("This poll needs the current project identity");
+        const owner = this.ports.projects.byId(identity.projectId);
         this.ports.projects.assertCurrent(owner);
         if (identity.databaseEpoch !== undefined && identity.databaseEpoch !== owner.epoch)
           throw new Error("The polling database changed");

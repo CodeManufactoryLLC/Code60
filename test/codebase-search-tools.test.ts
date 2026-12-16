@@ -264,7 +264,7 @@ describe("vector codebase search tool exposure across all six surfaces", () => {
       }
 
       // 4b. With the Code Mode experiment on, a worker gets the script server in place of
-      // `code60-code` and reaches the same search from a script (KB-ARCH-018).
+      // `code60-code` and reaches the same search from a script.
       const context = {
         runId: "worker-2",
         provider: "fake",

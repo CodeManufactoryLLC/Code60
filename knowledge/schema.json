@@ -98,7 +98,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["normative", "adr", "subsystem", "runbook", "reference"]
+          "enum": ["normative", "subsystem", "runbook", "reference"]
         },
         "status": {
           "type": "string",

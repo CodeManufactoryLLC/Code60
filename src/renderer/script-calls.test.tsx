@@ -107,7 +107,7 @@ describe("a script's tool calls", () => {
     const html = renderToStaticMarkup(
       <ChatSteps id="s" steps={blocks} expanded onToggle={vi.fn()} />,
     );
-    expect(html).toContain('<span class="sr-only">Script tool call: </span>');
+    expect(html).toContain('<span class="sr-only">Tool: </span>');
     expect(html).not.toContain("chat-step-calls");
   });
 

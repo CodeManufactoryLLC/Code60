@@ -26,7 +26,7 @@ export function decide(
 }
 
 /**
- * The base policy of the kernel's permission chain (KB-ARCH-013 section 2.4): a narrowly scoped
+ * The base policy of the kernel's permission chain: a narrowly scoped
  * structured override first, then the flags, auto-approval preference and configured rules of
  * `decide`. Restricting policies are chained after it and can only make the verdict stricter.
  */

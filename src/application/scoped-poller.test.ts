@@ -4,7 +4,7 @@ import { type PollOwner, ScopedPoller } from "./scoped-poller.js";
 
 afterEach(() => vi.useRealTimers());
 
-function setup() {
+function setup(loaded: readonly string[] = []) {
   let selected = "a";
   let database = "1";
   const closed = new Set<string>();
@@ -28,7 +28,19 @@ function setup() {
       read: (source, current) => reads(id, source, current),
     };
   };
-  const poller = new ScopedPoller(resolve, () => {});
+  const target = (id: string): PollOwner => {
+    const previous = selected;
+    selected = id;
+    const owner = resolve("history");
+    selected = previous;
+    return owner;
+  };
+  const poller = new ScopedPoller(
+    resolve,
+    () => {},
+    undefined,
+    () => loaded.map(target),
+  );
   return {
     poller,
     reads,
@@ -185,6 +197,34 @@ it("bounds retained scopes and reclaims only closed scopes", async () => {
     await poller.poll("history");
     select("another");
     await expect(poller.poll("history")).rejects.toThrow("Too many polling scopes");
+  } finally {
+    poller.stop();
+  }
+});
+
+it("reports every loaded project's own sources, scoped to its project", async () => {
+  const { poller, reads, closed } = setup(["a", "b"]);
+  try {
+    await poller.poll("history");
+    const projects = () =>
+      (poller.snapshot().projects ?? []).map((source) => [source.scope?.id, source.key]);
+    expect(projects()).toEqual([
+      ["a", "history"],
+      ["a", "worktrees"],
+      ["a", "files"],
+      ["b", "history"],
+      ["b", "worktrees"],
+      ["b", "files"],
+    ]);
+    expect(
+      poller.snapshot().projects?.find((source) => source.scope?.id === "a")?.polledAt,
+    ).not.toBeNull();
+    expect(reads.mock.calls.map(([id, key]) => [id, key])).toEqual([["a", "history"]]);
+    // A closed project leaves the list; shutdown keeps the last list readable.
+    closed.add("b");
+    expect(projects().map(([id]) => id)).toEqual(["a", "a", "a"]);
+    poller.stop();
+    expect(poller.snapshot().projects?.every((source) => source.nextAt === null)).toBe(true);
   } finally {
     poller.stop();
   }

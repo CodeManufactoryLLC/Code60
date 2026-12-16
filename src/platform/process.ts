@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { resolveCommand } from "./command.js";
 import { devTelemetry } from "./dev-telemetry.js";
@@ -63,11 +63,80 @@ function streams(child: ChildProcessWithoutNullStreams) {
   return { stdin: child.stdin, stdout: child.stdout, stderr: child.stderr };
 }
 
+export interface OwnedProcessOptions {
+  /**
+   * Ends the program and everything in its process group when this process dies without
+   * stopping it, as when it crashes or is killed. Windows always does this: the helper's Job
+   * Object ends the tree once this process is gone. POSIX runs a small watcher for it.
+   */
+  endWithOwner?: boolean;
+}
+
+/**
+ * The watcher's script. Its input is a pipe from this process, and nothing else holds the
+ * pipe's other end. A release line means the group is gone and the watcher is no longer needed.
+ * End of input without one means this process died, because the operating system closed its
+ * end: the watcher then stops the group politely, and forces what is left after five seconds.
+ */
+const OWNER_WATCH = [
+  "IFS= read -r line && exit 0",
+  'kill -s TERM -- "-$1" 2>/dev/null || exit 0',
+  "n=0",
+  'while [ "$n" -lt 5 ] && kill -s 0 -- "-$1" 2>/dev/null; do sleep 1; n=$((n + 1)); done',
+  'kill -s KILL -- "-$1" 2>/dev/null',
+  "exit 0",
+].join("\n");
+
+/** How often a released program's group is checked for being gone. */
+const GROUP_GONE_POLL_MS = 1_000;
+
+export interface OwnerWatch {
+  /** The watcher's process ID, or undefined when it could not start. */
+  readonly pid: number | undefined;
+  /** Lets the watcher exit without signalling anything; call once the group is gone. */
+  release(): void;
+}
+
+/**
+ * Starts a watcher, in a session of its own so a terminal's signals never reach it, that ends
+ * `group` if this process dies before releasing it. Release it only once the group is gone: a
+ * process ID is never reused while its group exists, so the watcher can never signal a later
+ * group that happens to reuse the identifier.
+ */
+export function watchOwner(group: number): OwnerWatch {
+  let watcher: ChildProcess | undefined;
+  try {
+    watcher = spawn("/bin/sh", ["-c", OWNER_WATCH, "code60-owner-watch", String(group)], {
+      // Nothing of this process's environment, and no hold on any working directory.
+      cwd: "/",
+      env: { PATH: "/usr/bin:/bin" },
+      detached: true,
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+  } catch {
+    // Without a watcher the next start still stops the agent, once its run is proven to own it.
+    return { pid: undefined, release() {} };
+  }
+  watcher.on("error", () => {});
+  watcher.stdin?.on("error", () => {});
+  // The watcher never keeps this process running.
+  watcher.unref();
+  const input = watcher.stdin;
+  return {
+    pid: watcher.pid,
+    release() {
+      if (input === null || input.destroyed || input.writableEnded) return;
+      input.end("release\n");
+    },
+  };
+}
+
 async function posixProcess(
   file: string,
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
+  options: OwnedProcessOptions,
 ): Promise<OwnedProcess> {
   const child = spawn(file, args, {
     cwd,
@@ -94,6 +163,18 @@ async function posixProcess(
   let deadline = Number.POSITIVE_INFINITY;
   let stopping: Promise<void> | undefined;
   let terminationSent = false;
+  const watch = options.endWithOwner ? watchOwner(pid) : undefined;
+  if (watch !== undefined) {
+    // Descendants can outlive the program; the watcher stays until the whole group is gone.
+    void exited.then(() => {
+      const timer = setInterval(() => {
+        if (signalGroup(pid, 0)) return;
+        clearInterval(timer);
+        watch.release();
+      }, GROUP_GONE_POLL_MS);
+      timer.unref();
+    });
+  }
   return {
     pid,
     ...streams(child),
@@ -115,6 +196,7 @@ async function posixProcess(
             throw new Error("Process group cleanup exceeded seven seconds");
           await sleep(25);
         }
+        watch?.release();
         child.stdin.destroy();
         child.stdout.destroy();
         child.stderr.destroy();
@@ -207,13 +289,14 @@ export async function spawnOwnedProcess(
   command: readonly [string, ...string[]],
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: OwnedProcessOptions = {},
 ): Promise<OwnedProcess> {
   const telemetry = devTelemetry();
-  if (!telemetry.enabled) return startOwnedProcess(command, cwd, env);
+  if (!telemetry.enabled) return startOwnedProcess(command, cwd, env, options);
   // Contributor dev telemetry (SEC-3.3): start to exit of every owned process, never its env.
   const span = telemetry.span("process.spawn", { argv: command, cwd });
   try {
-    const owned = await startOwnedProcess(command, cwd, env);
+    const owned = await startOwnedProcess(command, cwd, env, options);
     span.set({ pid: owned.pid });
     void owned.exited.then((exit) =>
       span.end({ code: exit.code, signal: exit.signal }, exit.code === 0 ? "ok" : "failed"),
@@ -229,9 +312,10 @@ async function startOwnedProcess(
   command: readonly [string, ...string[]],
   cwd: string,
   env: NodeJS.ProcessEnv,
+  options: OwnedProcessOptions,
 ): Promise<OwnedProcess> {
   const resolved = await resolveCommand(command, env);
   return process.platform === "win32"
     ? helperOwnedProcess(resolved.file, resolved.args, cwd, env, [windowsHelperPath()])
-    : posixProcess(resolved.file, resolved.args, cwd, env);
+    : posixProcess(resolved.file, resolved.args, cwd, env, options);
 }

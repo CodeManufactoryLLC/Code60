@@ -2,7 +2,7 @@ import { z } from "zod";
 
 z.config({ jitless: true });
 
-/** Limits of a staged plan (KB-ARCH-017 section 2.1). */
+/** Limits of a staged plan. */
 export const WORKFLOW_STAGE_LIMITS = { stages: 12, lane: 40, id: 32, needs: 20 } as const;
 /** The lanes a person can choose: Lane A to Lane L, as in a spec's plan. */
 export const WORKFLOW_LANES: readonly string[] = Array.from(

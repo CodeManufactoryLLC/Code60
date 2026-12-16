@@ -18,6 +18,13 @@ export { AgentStartError, TOOL_KINDS } from "./types.js";
 
 /** How long to wait for buffered agent output after the process exits. */
 const DRAIN_MS = 1_000;
+/** Longest wait for an agent to answer ACP `session/close` before its process is stopped. */
+const CLOSE_TIMEOUT_MS = 2_000;
+/**
+ * The grace `proc.stop()` uses when none is given. It mirrors the `stop(graceMs = 5_000)`
+ * default in `src/platform/process.ts`; keep the two in step.
+ */
+const DEFAULT_GRACE_MS = 5_000;
 
 export function createAgents(options: {
   clientVersion: string;
@@ -95,6 +102,8 @@ export function createAgents(options: {
       prompt: (text) => session.prompt(text),
       cancel: () => session.cancel(),
       async stop(graceMs) {
+        // Best effort and never rejects; a forced stop (grace 0) skips it.
+        await session.shutdown(Math.min(graceMs ?? DEFAULT_GRACE_MS, CLOSE_TIMEOUT_MS));
         session.close();
         await proc.stop(graceMs);
       },

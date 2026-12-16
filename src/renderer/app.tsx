@@ -14,6 +14,7 @@ import {
   availableCommands,
   type DesktopRun,
   emptyUserKeymap,
+  loadedProjects,
   type UserKeymap,
 } from "../bridge/index.js";
 import { AgentSetupWizard } from "./agent-setup.js";
@@ -23,10 +24,12 @@ import { appCommands } from "./app-commands.js";
 import { AppDialogs } from "./app-dialogs.js";
 import { AppFooter } from "./app-footer.js";
 import { AppMenus } from "./app-menus.js";
-import { useErrorToast, withNotification } from "./app-notifications.js";
-import type { AppPagesProps } from "./app-page-props.js";
+import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
+import { AskDrawer, openInChats } from "./ask-drawer.js";
+import { askRelayChat } from "./ask-drawer-model.js";
+import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -49,17 +52,25 @@ import { pageAvailable, pageHidden, type RenderedPageId, showPlugins } from "./n
 import { useNavigationActions } from "./navigation-actions.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
-import { OpenPageContext } from "./open-page.js";
+import {
+  OpenChatContext,
+  OpenPageContext,
+  OpenWorkflowContext,
+  type WorkflowTarget,
+} from "./open-page.js";
 import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
+import { workflowSpec } from "./plugins/index.js";
 import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
-import { useResumeDestination } from "./resume-destination.js";
+import { resumeFallback, useResumeDestination } from "./resume-destination.js";
+import { bindRunProjects } from "./run-project.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
+import { useServiceDots } from "./service-status.js";
 import { createSessionCommands } from "./session-commands.js";
 import {
   shortcutCommands,
@@ -79,13 +90,20 @@ import {
   toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
+import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
+import {
+  openSpecAlert,
+  openWorkflowSpec,
+  type SpecRequest,
+  specAlertActions,
+} from "./spec-alert.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
-import { initialTabs, type SettingsSectionId, updateTabs } from "./tabs.js";
+import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
+import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
-import type { WorkflowPageRequest } from "./workflow-template-form.js";
 
 export function App({
   api: transport,
@@ -100,30 +118,53 @@ export function App({
 }) {
   usePressFeedback();
   const [error, setError] = useState("");
-  const { state: appState, accept } = useDesktopSnapshot(transport, setError);
+  // Live views fail again on every resubscription; the same failure is toasted once (#615).
+  const backgroundFailure = useBackgroundFailure(setError);
+  const { state: appState, accept } = useDesktopSnapshot(transport, backgroundFailure);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
-  const [tabs, setTabs] = useState(initialTabs);
+  const [ownTabs, setTabs] = useState(initialTabs);
+  // Home opens the Factory once a database is connected (`openedPage`).
+  const tabs = openedTabs(ownTabs, appState?.snapshot.database ?? null);
   const projectNavigationPending = useRef(false);
-  const state = useScopedDetails(
-    transport,
-    appState,
-    setError,
-    detailWorkerId,
-    !isNavigationHome(tabs.active) && !projectNavigationPending.current,
+  // The chat this window shows is its own choice, not a selection held by the backend.
+  const [shownChatKey, setShownChat] = useState<ShownChat>();
+  // The project this window showed last, which Relay's chats keep showing.
+  const lastProject = useRef<string>(undefined);
+  const ask = useMemo(() => new AskStore(), []);
+  const askState = useAskState(ask);
+  const state = useShownView(
+    useScopedDetails(
+      transport,
+      appState,
+      backgroundFailure,
+      detailWorkerId,
+      !isNavigationHome(tabs.active) && !projectNavigationPending.current,
+      shownChatKey,
+      lastProject.current,
+      // Sessions, Worktrees, Events and Messages list every loaded project's details.
+      tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
+      // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
+      askState.open ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
+    ),
+    shownChatKey,
+    lastProject,
   );
   const snapshot = state?.snapshot;
   // Settings → Plugins: navigation reads plugin states while this render builds it.
   showPlugins(snapshot?.plugins);
   const backendReady = snapshot !== undefined;
   const updates = useUpdates(transport, snapshot?.versions.code60);
+  const runs = useRef(snapshot?.runs);
+  runs.current = snapshot?.runs;
   const api = useMemo(
-    () => bindDatabaseWrites(transport, snapshot?.databaseEpoch),
+    () =>
+      bindRunProjects(bindDatabaseWrites(transport, snapshot?.databaseEpoch), () => runs.current),
     [transport, snapshot?.databaseEpoch],
   );
   const providerManagement = useProviderManagement(api, snapshot);
 
   const [chatHistoryOpen, setChatHistoryOpen] = useState(true);
-  const [requestedWorkflow, setRequestedWorkflow] = useState<WorkflowPageRequest | null>(null);
+  const [requestedSpec, setRequestedSpec] = useState<SpecRequest>();
   const [palette, setPalette] = useState(false);
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
@@ -173,6 +214,7 @@ export function App({
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
   const { splash, splashReady, setSetupOpen, enterApp, returnSplash } = useSplashEntry(snapshot);
   const alerts = useAlerts(transport, !splash && connected !== false);
+  const services = useServiceDots(transport, !splash && connected !== undefined, connected);
   const returnToSplash = () => {
     returnSplash();
     setError("");
@@ -197,6 +239,7 @@ export function App({
     fileBrowser,
     transcripts,
     selectWorker,
+    showProject,
     openChat,
     fileAction,
     browseFiles,
@@ -215,6 +258,7 @@ export function App({
     onWorkerSelection: setDetailWorkerId,
     navigationPending: projectNavigationPending.current,
     onChatNavigation: (request) => history.expectChat(request),
+    onShowChat: setShownChat,
   });
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
@@ -250,9 +294,9 @@ export function App({
       pageHidden(current.active) ? updateTabs(current, { type: "select", id: "chat" }) : current,
     );
   }, [pluginStates]);
-  const run = snapshot?.runs.find((item) => item.record.id === selected);
+  const shown = shownPage(tabs);
   useKnowledgeNavigation(transport, {
-    page: tabs.active,
+    page: shown,
     settingsSection,
     splash,
     workerId,
@@ -269,6 +313,8 @@ export function App({
     ],
     [state?.projectViews, snapshot?.runs],
   );
+  // The Sessions page selects runs of any project.
+  const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const selectPage = (id: import("./navigation.js").PageId) => {
     setMenu(undefined);
@@ -285,7 +331,7 @@ export function App({
     tabs,
     database,
     databaseEpoch: snapshot?.databaseEpoch,
-    projects: snapshot?.openProjects ?? [],
+    projects: loadedProjects(snapshot ?? {}),
     chats: snapshot?.chats ?? [],
     runs: navigationRuns,
     selectedId: navigationSelectedId,
@@ -293,6 +339,7 @@ export function App({
     onSection: setSettingsSection,
     selectWorker,
     onArchived: () => notify("Chat archived."),
+    showChat: setShownChat,
     onNavigate: (target) => history.expectTarget(target),
   });
   const history = useHistoryNavigation({
@@ -309,26 +356,19 @@ export function App({
       ? `code60.resume.${JSON.stringify(database)}`
       : undefined,
     history,
-    builtinRelayId(snapshot?.chats ?? []),
+    resumeFallback(database, builtinRelayId(snapshot?.chats ?? [])),
     setError,
   );
 
   useLayoutEffect(() => {
-    // Reveal nested sidebar ancestors before focus, without waiting for another frame.
+    // Focus the shown page's sidebar row, or its panel, without waiting for another frame.
     // Leave focus free on the Chat tab so the active composer can receive it directly.
     if (splash || tabs.active === "chat") return;
+    // A Settings section, like any destination without a sidebar row, focuses its page.
     const id =
-      tabs.active === "settings" && settingsSection !== null
-        ? `tab-settings-${settingsSection}`
-        : sidebarPageElementId(tabs.active);
-    return focusNavigation(
-      tabs.active === "automations"
-        ? "jobs-page-heading"
-        : document.getElementById(id)
-          ? id
-          : `panel-${tabs.active}`,
-    );
-  }, [tabs.active, settingsSection, splash]);
+      settingsSection !== null && tabs.active === "settings" ? "" : sidebarPageElementId(shown);
+    return focusNavigation(id && document.getElementById(id) ? id : `panel-${tabs.active}`);
+  }, [tabs.active, shown, settingsSection, splash]);
 
   // The keymap is shared by every window; reading it again on focus picks up another window's
   // changes. `keymapAttempt` retries after a failed read.
@@ -360,12 +400,14 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
+    showChat: setShownChat,
   });
   const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
       directory,
+      projectId: snapshot?.projectId,
       act,
       openChat,
       browseFiles,
@@ -386,7 +428,6 @@ export function App({
     notify,
     snapshot,
     database,
-    directory,
     run,
     sessionCommands,
     setSetup,
@@ -436,6 +477,7 @@ export function App({
           closeMenus();
           setShortcutsOpen(true);
         },
+        toggleAsk: () => ask.toggle(),
         notify: (text) => notify(text, "info"),
       }),
     ],
@@ -467,18 +509,46 @@ export function App({
     if (!(await navigation.open({ kind: "conversation", id })))
       throw new Error("Could not open Relay. Try again shortly.");
   };
-  const openWorkflow = (workflowId: string) => {
-    setRequestedWorkflow({ id: workflowId, nonce: Date.now() });
-    void navigation.open({ kind: "page", id: "workflows" });
+  const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
+  // A workflow is shown on the Workflow tab of the spec it builds.
+  const openWorkflow = (workflowId: string) =>
+    void openWorkflowSpec(
+      workflowId,
+      database,
+      snapshot?.databaseEpoch,
+      (epoch, id) => workflowSpec(api, epoch, id),
+      specAlerts,
+    );
+  const openWorkflowTarget = (target: WorkflowTarget) => openWorkflow(target.workflowId);
+  const openConversation = (id: string) => {
+    setChatHistoryOpen(true);
+    const matchedChat = snapshot?.chats.find(
+      (chat) => chat.run?.id === id || chat.conversationId === id,
+    );
+    const resolvedId = (matchedChat && conversationId(matchedChat)) ?? id;
+    void navigation.open({ kind: "conversation", id: resolvedId }).then((opened) => {
+      if (!opened) notify("That conversation is no longer open.", "error");
+    });
   };
-  const draftWorkflow: AppPagesProps["onDraftWorkflow"] = (draft, created) => {
-    setRequestedWorkflow({ draft, created, nonce: Date.now() });
-    void navigation.open({ kind: "page", id: "workflows" });
-  };
-  const openPage = (page: RenderedPageId) => {
+  // Stable functions for the contexts below, as `openPage` is, so hidden pages skip rendering.
+  const latestOpenWorkflow = useRef(openWorkflowTarget);
+  latestOpenWorkflow.current = openWorkflowTarget;
+  const openWorkflowContext = useCallback(
+    (target: WorkflowTarget) => latestOpenWorkflow.current(target),
+    [],
+  );
+  const latestOpenChat = useRef(openConversation);
+  latestOpenChat.current = openConversation;
+  const openChatContext = useCallback((id: string) => latestOpenChat.current(id), []);
+  const openPageNow = (page: RenderedPageId) => {
     if (pageAvailable(page, database)) void navigation.open({ kind: "page", id: page });
     else notify("Connect to a database first.", "error");
   };
+  // Hidden pages read this from context. A new function on each render would re-render every one
+  // of them on every snapshot, past the boundary that otherwise lets a hidden page skip rendering.
+  const latestOpenPage = useRef(openPageNow);
+  latestOpenPage.current = openPageNow;
+  const openPage = useCallback((page: RenderedPageId) => latestOpenPage.current(page), []);
   const openAlert = (alert: AlertRecord) => {
     if (!alert.read) void alerts.markRead(alert.id);
     const target = alert.target;
@@ -497,17 +567,12 @@ export function App({
       case "custom-agent":
         void navigation.open({ kind: "custom-agent", id: target.id });
         return;
-      case "conversation": {
-        setChatHistoryOpen(true);
-        const matchedChat = snapshot?.chats.find(
-          (chat) => chat.run?.id === target.id || chat.conversationId === target.id,
-        );
-        const resolvedId = (matchedChat && conversationId(matchedChat)) ?? target.id;
-        void navigation.open({ kind: "conversation", id: resolvedId }).then((opened) => {
-          if (!opened) notify("That conversation is no longer open.", "error");
-        });
+      case "conversation":
+        openConversation(target.id);
         return;
-      }
+      case "spec":
+        openSpecAlert(target, database, specAlerts);
+        return;
       case "page":
         if (!pageAvailable(target.id, database)) {
           notify("Connect to a database first.", "error");
@@ -527,8 +592,6 @@ export function App({
       workerId={workerId}
       busy={busy}
       connectDatabase={connectDatabase}
-      navigation={navigation}
-      navigationRuns={navigationRuns}
       updates={updates}
       openUpdates={openUpdates}
       closeWorkspace={close}
@@ -604,6 +667,7 @@ export function App({
         hidden={splash}
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
+        data-ask-open={(!splash && askState.open) || undefined}
       >
         {!splash && (
           <PageTabBar
@@ -621,6 +685,7 @@ export function App({
               onViewAll: () => selectPage("inbox"),
             }}
             commands={() => openPalette(null)}
+            ask={{ open: askState.open, onToggle: () => ask.toggle() }}
             navigationOpen={navigationOpen}
             onNavigationOpenChange={setNavigationOpen}
             workspace={(close) => (
@@ -630,6 +695,7 @@ export function App({
               </>
             )}
             connected={connected}
+            services={services}
             theme={theme}
             onThemeChange={setTheme}
             tabs={tabs}
@@ -676,11 +742,11 @@ export function App({
           attempt={databaseAttempt}
           notify={notify}
           openChat={openChat}
+          showProject={showProject}
           openReview={openReview}
           openRelay={openRelay}
-          requestedWorkflow={requestedWorkflow}
+          requestedSpec={requestedSpec}
           onOpenWorkflow={openWorkflow}
-          onDraftWorkflow={draftWorkflow}
           chatHistoryOpen={chatHistoryOpen}
           onChatHistoryOpenChange={setChatHistoryOpen}
           act={act}
@@ -689,6 +755,16 @@ export function App({
           alerts={alerts}
           openAlert={openAlert}
         />
+        {!splash && askState.open && (
+          <AskDrawer
+            api={api}
+            state={state}
+            ask={askState}
+            onClose={() => ask.setOpen(false)}
+            onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
+            onCopied={() => notify("Copied.")}
+          />
+        )}
       </div>
       {splash && backendControls}
       {!splash &&
@@ -720,12 +796,22 @@ export function App({
     </div>
   );
   return (
-    <KeymapContext.Provider value={keymap}>
-      <KeymapStoreContext.Provider value={keymapStore}>
-        <ItemCommandsContext.Provider value={itemCommands}>
-          <OpenPageContext.Provider value={openPage}>{content}</OpenPageContext.Provider>
-        </ItemCommandsContext.Provider>
-      </KeymapStoreContext.Provider>
-    </KeymapContext.Provider>
+    <AskStoreContext.Provider value={ask}>
+      <KeymapContext.Provider value={keymap}>
+        <KeymapStoreContext.Provider value={keymapStore}>
+          <ItemCommandsContext.Provider value={itemCommands}>
+            <OpenPageContext.Provider value={openPage}>
+              <OpenWorkflowContext.Provider value={openWorkflowContext}>
+                <OpenChatContext.Provider value={openChatContext}>
+                  <ShowChatContext.Provider value={setShownChat}>
+                    {content}
+                  </ShowChatContext.Provider>
+                </OpenChatContext.Provider>
+              </OpenWorkflowContext.Provider>
+            </OpenPageContext.Provider>
+          </ItemCommandsContext.Provider>
+        </KeymapStoreContext.Provider>
+      </KeymapContext.Provider>
+    </AskStoreContext.Provider>
   );
 }

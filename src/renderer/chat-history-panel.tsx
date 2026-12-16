@@ -15,6 +15,7 @@ import type {
   OrchestrationChat,
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
+import type { AssistantManager } from "./chat-history-assistants.js";
 import { buildChatHistorySections, type ChatHistoryItem } from "./chat-history-model.js";
 import {
   chatHistoryRailBox,
@@ -36,7 +37,7 @@ export interface ChatHistoryPanelProps {
   conversationVisible: boolean;
   chats: readonly OrchestrationChat[];
   runs: readonly DesktopRun[];
-  openProjects: readonly OpenProject[] | undefined;
+  loadedProjects: readonly OpenProject[] | undefined;
   customAgents: readonly CustomAgentSummary[];
   selectedId: string | undefined;
   database: string | null;
@@ -49,6 +50,8 @@ export interface ChatHistoryPanelProps {
   idPrefix?: string;
   onConversationActivated?: (item: ChatHistoryItem) => void;
   onNewChatStarted?: () => void;
+  /** Custom Assistants are created and changed in this history. */
+  assistants?: AssistantManager | undefined;
 }
 
 export function ChatHistoryPanel({
@@ -58,7 +61,7 @@ export function ChatHistoryPanel({
   conversationVisible,
   chats,
   runs,
-  openProjects,
+  loadedProjects,
   customAgents,
   selectedId,
   database,
@@ -71,6 +74,7 @@ export function ChatHistoryPanel({
   idPrefix,
   onConversationActivated,
   onNewChatStarted,
+  assistants,
 }: ChatHistoryPanelProps) {
   const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
@@ -179,24 +183,26 @@ export function ChatHistoryPanel({
       buildChatHistorySections({
         chats,
         runs,
-        openProjects,
+        loadedProjects,
         customAgents,
         selectedId,
         chatOpen,
         database,
         pending: navigation.pending,
         unreadById,
+        manageAssistants: assistants !== undefined,
       }),
     [
       chats,
       runs,
-      openProjects,
+      loadedProjects,
       customAgents,
       selectedId,
       chatOpen,
       database,
       navigation.pending,
       unreadById,
+      assistants,
     ],
   );
 
@@ -213,7 +219,7 @@ export function ChatHistoryPanel({
         <CarbonChatHistory
           sections={sections}
           collapsedGroups={collapsedGroups}
-          openProjects={openProjects ?? []}
+          loadedProjects={loadedProjects ?? []}
           database={database}
           busy={busy}
           navigation={navigation}
@@ -224,6 +230,7 @@ export function ChatHistoryPanel({
           idPrefix={idPrefix}
           onConversationActivated={onConversationActivated}
           onNewChatStarted={onNewChatStarted}
+          assistants={assistants}
         />
       </Suspense>
       {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}
@@ -236,7 +243,6 @@ export function ChatHistoryPanel({
         aria-valuemin={minChatHistoryWidth}
         aria-valuemax={maxChatHistoryWidth}
         aria-valuenow={width}
-        title="Drag to resize chat history (Left/Right arrows; double-click to reset)"
         {...chatHistoryResizeHandlers({
           width,
           rail: () => chatHistoryRailBox(railRef.current),

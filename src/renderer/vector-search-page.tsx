@@ -313,21 +313,6 @@ export function VectorSearchPage({
         <TabPanels>
           <TabPanel>
             <div className="vector-search-section">
-              <div className="vector-search-toolbar">
-                <div className="vector-search-meta">
-                  {overview ? (
-                    <>
-                      <span>{overview.model}</span>
-                      {overview.storeBytes > 0 && (
-                        <span>, {formatBytes(overview.storeBytes)} on disk</span>
-                      )}
-                    </>
-                  ) : (
-                    <span>Loading index state…</span>
-                  )}
-                </div>
-              </div>
-
               {error && <ErrorNotice className="vector-search-banner" message={error} />}
 
               {repositories.length === 0 ? (
@@ -434,22 +419,12 @@ export function VectorSearchPage({
                                       <dl className="vector-search-detail-list">
                                         <dt>Repository</dt>
                                         <dd className="vector-search-mono">{repo.topLevel}</dd>
-                                        <dt>Common Git dir</dt>
-                                        <dd className="vector-search-mono">
-                                          {repo.commonDir || "—"}
-                                        </dd>
                                         <dt>Ref</dt>
                                         <dd className="vector-search-mono">{repo.ref}</dd>
                                         <dt>Commit</dt>
                                         <dd className="vector-search-mono">{repo.commit ?? "—"}</dd>
                                         <dt>Fetch status</dt>
                                         <dd>{formatFetchStatus(repo.fetchStatus)}</dd>
-                                        {repo.fetchWarning && (
-                                          <>
-                                            <dt>Fetch warning</dt>
-                                            <dd>{repo.fetchWarning}</dd>
-                                          </>
-                                        )}
                                         {repo.lastError && (
                                           <>
                                             <dt>Last error</dt>
@@ -587,8 +562,18 @@ export function VectorSearchPage({
                     </span>
                     {searchResult.fetchWarning && <span> ({searchResult.fetchWarning})</span>}
                   </div>
+                  {searchResult.folder?.notice && (
+                    <InlineNotification
+                      className="vector-search-banner"
+                      kind="info"
+                      lowContrast
+                      hideCloseButton
+                      title="Search covers the folder as it is"
+                      subtitle={searchResult.folder.notice}
+                    />
+                  )}
                   {searchResult.hits.length === 0 ? (
-                    <p className="vector-search-empty">No matching code chunks.</p>
+                    <p className="vector-search-empty">No matches.</p>
                   ) : (
                     searchResult.hits.map((hit) => (
                       <article

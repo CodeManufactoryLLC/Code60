@@ -10,7 +10,7 @@ const task = (id: string, stage: number, lane: string, needs: string[] = []) => 
   needs,
 });
 
-describe("workflow stages (KB-ARCH-017 section 2.1)", () => {
+describe("workflow stages", () => {
   it("offers a person the lanes of a spec's plan", () => {
     expect(WORKFLOW_LANES).toEqual(SPEC_LANES);
   });
@@ -80,5 +80,14 @@ describe("workflow stages (KB-ARCH-017 section 2.1)", () => {
     expect(draft([fields]).success).toBe(true);
     expect(draft([{ ...fields, ...task("T1", 1, "Lane A") }]).success).toBe(true);
     expect(draft([{ ...fields, lane: "Lane A" }]).success).toBe(false);
+  });
+});
+
+describe("workflow draft reply", () => {
+  it("reads a null draft as a question with no draft", () => {
+    const reply = workflowDraftReplySchema.parse({ message: "Which files?", draft: null });
+    expect(reply).toEqual({ message: "Which files?" });
+    expect("draft" in reply && reply.draft !== undefined).toBe(false);
+    expect(workflowDraftReplySchema.safeParse({ message: "m", draft: "none" }).success).toBe(false);
   });
 });

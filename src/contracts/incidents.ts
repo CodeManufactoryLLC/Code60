@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   DEBUG_LIMITS,
+  type DebugDeepLink,
   type DebugEventCode,
   type DebugOwner,
   type DebugRepairId,
@@ -11,7 +12,7 @@ import {
 z.config({ jitless: true });
 
 /**
- * Relay's part of the escalation ladder (ad-hoc-plans/autonomy-supervisor-design.md, rung 3).
+ * Relay's part of the escalation ladder (rung 3).
  * The Supervisor hands Relay a brief for each case it could not repair, and Relay acts on it
  * through these tools. They are offered to the built-in Relay only, never to Custom Assistants,
  * project chats or workers (`SEC-1.3.8`), and they can do nothing the repair catalog cannot.
@@ -90,6 +91,7 @@ export interface IncidentToolResult {
     | "ok"
     | "resolved"
     | "still_failing"
+    | "retry_started"
     | "repair_unavailable"
     | "asked"
     | "not_found"
@@ -134,7 +136,7 @@ export const MCP_INCIDENT_TOOL_DEFINITIONS = [
     name: "code60_incident_repair" as const,
     title: "Repair an incident",
     description:
-      "Run the one catalog repair that fits this incident, then check again. Only repairs Code60 already runs by itself are available, under the same switches and hourly budget; you cannot choose another action. Returns repair_unavailable with the reason when none may run.",
+      "Run the one catalog repair that fits this incident, then check again. Only repairs Code60 already runs by itself are available, under the same switches and hourly budget; you cannot choose another action. Returns repair_unavailable with the reason when none may run, and retry_started when the repair started failed work again: its result arrives later, so do not wait for it.",
     properties: idInput,
     required: ["id"],
     readOnly: false,
@@ -185,5 +187,5 @@ export interface IncidentEvent {
   summary: string;
   observedAt: string;
   howToFix?: string;
-  link?: { kind: "page" | "settings" | "relay"; id: string; label: string };
+  link?: DebugDeepLink;
 }

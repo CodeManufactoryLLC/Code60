@@ -172,7 +172,7 @@ jobs:
       - uses: ./.github/actions/docker-image-acceptance
         with: { evidence-name: docker-acceptance-evidence, retention-days: 7 }
   platform:
-    # L1 of KB-ARCH-010: the whole platform module, adapter contract included, on every operating
+    # Layer L1 of the cross-platform CI: the whole platform module, adapter contract included, on every operating
     # system that has an adapter. No Electron and no packaging. The timeout is the layer's budget,
     # so growth fails the job.
     needs: impact

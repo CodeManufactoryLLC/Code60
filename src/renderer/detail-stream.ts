@@ -41,7 +41,19 @@ export function mergeDetailFrame(
   const expanded = expandDetail(runBase(previous), wire);
   // The stream rereads on a gap before merging, so only a superseded frame reaches this.
   if (typeof expanded === "string") return previous ?? wire;
-  return withRunBase(mergeExpandedFrame(previous, expanded.frame), expanded.base);
+  return withRunBase(liveEventsOnly(mergeExpandedFrame(previous, expanded.frame)), expanded.base);
+}
+/**
+ * A project frame keeps only the events of its live runs. A finished run's transcript is read
+ * from its saved log when a page shows it, so streamed events need not outlive the run.
+ */
+function liveEventsOnly(frame: DetailFrame): DetailFrame {
+  if (frame.closed || frame.payload.kind !== "project") return frame;
+  const live = new Set(frame.payload.liveIds);
+  const events = frame.payload.events.filter((entry) => live.has(entry.event.runId));
+  return events.length === frame.payload.events.length
+    ? frame
+    : { ...frame, payload: { ...frame.payload, events } };
 }
 function mergeExpandedFrame(previous: DetailFrame | undefined, frame: DetailFrame): DetailFrame {
   if (

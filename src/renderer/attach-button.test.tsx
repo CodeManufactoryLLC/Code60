@@ -13,7 +13,7 @@ describe("chat attachment button", () => {
   it("renders a labeled, keyboard-reachable paperclip with a multi-file picker", () => {
     const html = renderToStaticMarkup(<AttachButton disabled={false} onFiles={() => {}} />);
     expect(html).toContain('aria-label="Attach files"');
-    expect(html).toContain('data-tooltip="Attach text or code files"');
+    expect(html).toContain('data-tooltip="Attach"');
     expect(html).toContain('type="file"');
     expect(html).toContain("multiple");
     expect(html).not.toMatch(/<button[^>]*disabled/);

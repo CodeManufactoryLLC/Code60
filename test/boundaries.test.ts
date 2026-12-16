@@ -22,7 +22,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   renderer: ["bridge", "core"],
   bridge: ["core", "contracts", "search"],
   core: ["agents", "git", "contracts", "platform"],
-  // KB-ARCH-013 Phase 8: retrieval, usage accounting and the debugger sit beside core, never in it.
+  // retrieval, usage accounting and the debugger sit beside core, never in it.
   search: ["core", "agents", "contracts"],
   usage: ["contracts", "platform"],
   debugger: ["contracts"],
@@ -40,12 +40,12 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 const PACKAGE_OWNERS: Readonly<Record<string, string | readonly string[]>> = {
   "@agentclientprotocol/sdk": ["agents", "commuter"],
   "@earendil-works/pi-ai": "commuter",
-  // KB-ARCH-018: the script sandbox stays behind the Code Mode port in application.
+  // the script sandbox stays behind the Code Mode port in application.
   "@earendil-works/pi-codemode": "application",
   "@earendil-works/pi-coding-agent": "commuter",
   "@modelcontextprotocol/sdk": "agents",
   "@napi-rs/keyring": "platform",
-  // KB-ARCH-015: Octokit stays behind the GitHub port in application.
+  // Octokit stays behind the GitHub port in application.
   "@octokit/core": "application",
   react: "renderer",
   "react-dom": "renderer",
@@ -71,11 +71,11 @@ interface SubmoduleRule {
  * themselves, and the rest of their module reaches them only through their index.js.
  */
 const SUBMODULES: Readonly<Record<string, SubmoduleRule>> = {
-  // KB-ARCH-013: the execution kernel knows no product concept.
+  // the execution kernel knows no product concept.
   "core/kernel": { modules: ["agents", "git", "contracts", "platform"] },
-  // KB-ARCH-016: plugin hosts reach the application only through PluginHostPorts.
+  // plugin hosts reach the application only through PluginHostPorts.
   "application/plugins": { modules: ["bridge", "platform"] },
-  // KB-ARCH-016: plugin views reach the rest of the renderer only through its kit.
+  // plugin views reach the rest of the renderer only through its kit.
   "renderer/plugins": {
     modules: ["bridge", "core"],
     packages: ["react", "react-dom", "@carbon/react"],
@@ -238,7 +238,7 @@ describe("module boundaries", () => {
     expect(findViolations(readSources(SRC))).toEqual([]);
   });
 
-  it("keeps retrieval, usage accounting and the debugger beside core, never inside it (KB-ARCH-013)", () => {
+  it("keeps retrieval, usage accounting and the debugger beside core, never inside it", () => {
     const f = (module: string, text: string) => ({ path: join(SRC, module, "x.ts"), text });
     expect(
       findViolations([
@@ -337,7 +337,7 @@ describe("module boundaries", () => {
     ).not.toEqual([]);
   });
 
-  it("keeps the execution kernel free of other core files and reachable only through its index (KB-ARCH-013)", () => {
+  it("keeps the execution kernel free of other core files and reachable only through its index", () => {
     const kernel = (text: string, name = "x.ts") => ({
       path: join(SRC, "core", "kernel", name),
       text,
@@ -374,7 +374,7 @@ describe("module boundaries", () => {
     ]);
   });
 
-  it("keeps plugin hosts behind their ports and plugin views behind the renderer kit (KB-ARCH-016)", () => {
+  it("keeps plugin hosts behind their ports and plugin views behind the renderer kit", () => {
     const host = (text: string, name = "x.ts") => ({
       path: join(SRC, "application", "plugins", "tasks", name),
       text,

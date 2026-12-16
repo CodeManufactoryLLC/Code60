@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // The merge gate is Linux: unit checks, browser journeys, and acceptance of the image built from
-// the Linux payload. The platform suite is the only one that leaves Linux (KB-ARCH-010): it runs
+// the Linux payload. The platform suite is the only one that leaves Linux: it runs
 // the host adapter contract on every supported operating system, and only when a change can
 // affect operating-system behavior.
 const suites = ["check", "browser", "docker"];
@@ -30,7 +30,7 @@ function forPath(path) {
     return everything;
   if (
     /^(?:[A-Z][A-Z0-9_-]*\.md|src\/[a-z]+\/AGENTS\.md)$/.test(path) ||
-    /^(?:docs|knowledge|ad-hoc-plans|\.factory\/skills)\/.+\.md$/.test(path) ||
+    /^(?:docs|knowledge|\.factory\/skills)\/.+\.md$/.test(path) ||
     /^knowledge\/(?:index|schema)\.json$/.test(path) ||
     /^architecture\/structurizr\/.+\.dsl$/.test(path) ||
     /^\.devcontainer\/README\.md$/.test(path) ||

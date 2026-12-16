@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { GitReadiness, Snapshot } from "../bridge/index.js";
+import { loadedProjects } from "../bridge/index.js";
 import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
 
 /** Provider checks that touch the host's executable search path and launch probes. */
@@ -58,7 +59,7 @@ export class HostHealth {
       status: "ready" | "no_commits" | "not_repository" | "error";
     }>
   > {
-    const open = this.ports.summary().openProjects ?? [];
+    const open = loadedProjects(this.ports.summary());
     return Promise.all(
       open.map(async (project) => {
         try {

@@ -103,14 +103,17 @@ test("MCP runtime: future enablement, test confirmation, approval, disconnect an
     await expect(page.getByLabel("MCP connection controls")).toContainText("fixture: connected");
     await openChat(page);
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill(
       JSON.stringify([{ message: "MCP turn is active" }, { hang: "cancellable" }]),
     );
     await composer.press("Enter");
     await expect(chat).toContainText("MCP turn is active");
     await expect(chat.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-    const relayId = (await page.evaluate(() => window.code60.snapshot())).chat.run?.id;
+    // The window shows Relay's chat; the backend does not select it, so find it by kind.
+    const relayId = (await page.evaluate(() => window.code60.snapshot())).chats.find(
+      (entry) => entry.kind === "relay" && !entry.customAgentId,
+    )?.run?.id;
     if (!relayId) throw new Error("Relay session missing");
     await apps(page);
     const liveSession = page.getByRole("group", {

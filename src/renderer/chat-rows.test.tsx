@@ -78,7 +78,7 @@ describe("step summary", () => {
     expect(html).toContain('aria-label="MCP server: Unknown"');
     expect(html).toContain('<span class="sr-only">Thinking: </span>');
     expect(html).toContain("Checking &lt;evidence&gt;");
-    expect(html).toContain('<span class="sr-only">Automatic worker update: </span>');
+    expect(html).toContain('<span class="sr-only">Update: </span>');
     expect(html).toContain('<span class="sr-only">Permission: </span>');
     expect(html).toContain(
       'class="chat-step search-match" data-type="thought" data-event-index="4" tabindex="-1"',
@@ -100,10 +100,9 @@ describe("notices and status", () => {
     const info = renderToStaticMarkup(
       <ChatNotice
         tone="info"
-        label="Provider handoff"
+        label="Switched provider"
         text="Handed off"
         detail="Earlier work"
-        detailLabel="Handoff summary"
         eventIndex={7}
         className="search-match"
         tabIndex={-1}
@@ -111,8 +110,8 @@ describe("notices and status", () => {
     );
     expect(info).toContain('class="chat-notice search-match" data-tone="info"');
     expect(info).toContain('data-event-index="7" tabindex="-1" role="status"');
-    expect(info).toContain('<span class="sr-only">Provider handoff: </span>');
-    expect(info).toContain("<summary>Handoff summary</summary><pre>Earlier work</pre>");
+    expect(info).toContain('<span class="sr-only">Switched provider: </span>');
+    expect(info).toContain("<summary>Details</summary><pre>Earlier work</pre>");
     expect(info).not.toContain("chat-notice-actions");
     expect(renderToStaticMarkup(<ChatNotice tone="warning" text="Careful" />)).toContain(
       'data-tone="warning" role="status"',
@@ -239,7 +238,7 @@ describe("transcript", () => {
     expect(html).toContain(">Undo</button>");
     expect(html).toContain('class="event message search-match" data-event-index="2" tabindex="-1"');
     expect(html).toContain("<pre>warning</pre>");
-    expect(html).toContain("<summary>Handoff summary</summary>");
+    expect(html).toContain("<summary>Details</summary>");
     expect(html).toContain("<p>2 files changed</p>");
     expect(html).toContain(">Allow once</button>");
     expect(html).toContain(">Retry</button>");
@@ -269,6 +268,45 @@ describe("transcript", () => {
     // A conversation that has never been shown keeps its rows unrendered.
     expect(render({ active: false })).not.toContain('class="chat-row"');
     expect(render({ onAnswer: undefined })).not.toContain("Allow once");
+  });
+
+  it("shows agent notices and compactions in the one notice style, as plain text", () => {
+    const html = render({
+      target: undefined,
+      items: [
+        {
+          kind: "note",
+          id: "t1:m0",
+          index: 1,
+          block: {
+            key: "1",
+            type: "notice",
+            text: "<b>Budget</b>",
+            tone: "warning",
+            detail: "Context is 90% full",
+          },
+        },
+        {
+          kind: "note",
+          id: "t1:m1",
+          index: 2,
+          block: {
+            key: "2",
+            type: "compaction",
+            text: "Could not compact the conversation context",
+            tone: "error",
+            detail: "refused",
+          },
+        },
+      ],
+    });
+    expect(html).toContain('class="chat-notice" data-tone="warning" data-event-index="1"');
+    expect(html).toContain("Agent notice: </span>");
+    expect(html).toContain("&lt;b&gt;Budget&lt;/b&gt;");
+    expect(html).not.toContain("<b>Budget</b>");
+    expect(html).toContain("<pre>Context is 90% full</pre>");
+    expect(html).toContain('data-tone="error" data-event-index="2" role="alert"');
+    expect(html).toContain("Context compaction: </span>");
   });
 
   it("lets a recorded prompt be replaced, as by review feedback", () => {

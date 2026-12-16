@@ -14,7 +14,6 @@ code_refs:
 related:
   - KB-GOV-004
   - KB-OPS-013
-  - KB-ARCH-010
 tags:
   - git
   - branching
@@ -84,7 +83,7 @@ When a next minor and a next major are both open, the major branch picks up the 
 ## Ship a next release branch
 
 1. Sync with `main` one last time (see above).
-2. Check that the **Desktop packages** run (`desktop.yml`, layer L2 of `KB-ARCH-010`) passed on the branch's latest commit. It runs on every merge into a `next/` branch.
+2. Check that the **Desktop packages** run (`desktop.yml`, layer L2 of the cross-platform CI) passed on the branch's latest commit. It runs on every merge into a `next/` branch.
 3. Open a pull request from `next/<major>.<minor>` to `main`. It goes through the merge queue like any other change and lands as one squashed commit; its pull request keeps the full list of commits.
 4. Prepare and tag the release from `main` with `npm version <minor|major>` ([Releasing Code60](releasing.md)).
 5. Delete `next/<major>.<minor>`. `main` now holds its work as a different commit, so the branch cannot be reused. `main` becomes the new release line, and the following minor or major starts a new `next/` branch.

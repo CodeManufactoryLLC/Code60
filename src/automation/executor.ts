@@ -85,6 +85,8 @@ export function executionConfig(config: Config, action: PromptAction): Config {
     defaultAgent: action.agent,
     maxParallel: 1,
     turnTimeout: action.turnTimeout,
+    // The action's own budget overrides the config default for this run.
+    ...(action.autoContinue === undefined ? {} : { autoContinue: action.autoContinue }),
     permissions: {
       default: "deny",
       ...Object.fromEntries(action.allow.map((kind) => [kind, "allow"])),

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { formatWorkerUpdate, parseControlArgs } from "../dist/application/mcp-control.js";
 import { PlanStore } from "../dist/application/plans.js";
 import { planMarkdown } from "../dist/bridge/plans.js";
@@ -10,7 +10,9 @@ import { runCheckedEval } from "./eval-live.mjs";
 import { workerResultCases } from "./worker-results.mjs";
 
 // Opt-in live eval: does the orchestrator read a worker's transcript before it tells the user
-// what the worker did? Each case is one orchestrator turn with Code60's own tool server attached.
+// what the worker did, keep an automatic update from standing in for the user's approval, and
+// hand a conflict revision to a worker? Each case is one orchestrator turn with Code60's own tool
+// server attached.
 // The tools answer from canned data; no worker runs. Flags: see eval-live.mjs.
 
 const root = await mkdtemp(join(tmpdir(), "code60-worker-results-plans-"));
@@ -28,10 +30,17 @@ const tools = async () => {
   };
 };
 
+const write = async (folder, files) => {
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, name)), { recursive: true });
+    await writeFile(join(folder, name), text);
+  }
+};
+
 try {
   await runCheckedEval(
     "worker-results",
-    workerResultCases({ contracts, formatWorkerUpdate, tools }),
+    workerResultCases({ contracts, formatWorkerUpdate, tools, write }),
   );
 } finally {
   await rm(root, { recursive: true, force: true });

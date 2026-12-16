@@ -20,10 +20,6 @@
   background: transparent;
 }
 
-.app:has(.sidebar[data-open="false"]) {
-  --sidebar-reveal: 0;
-}
-
 /* One decorative layer owns the complete window backdrop; foregrounds stay sharp. */
 .window-background {
   position: fixed;
@@ -32,16 +28,6 @@
   background: var(--workspace-background);
   opacity: var(--window-background-opacity);
   pointer-events: none;
-}
-
-.app:has(.sidebar) > :is(.window-drag-strip, .database-notice, .app-workspace) {
-  position: relative;
-  z-index: 1;
-}
-
-/* No opaque paint beneath the live alpha layer. The splash retains its own fill. */
-body:has(.app .window-background) {
-  background: transparent;
 }
 
 /* Native window controls keep their own drag strip above the workspace. */
@@ -63,12 +49,6 @@ body:has(.app .window-background) {
   min-width: 0;
   min-height: 0;
   margin: 0 var(--page-margin) 0 var(--sidebar-left-inset);
-}
-
-.app-workspace:has(> .sidebar) {
-  grid-template-rows:
-    minmax(var(--workspace-top-inset, var(--app-titlebar-height)), max-content)
-    minmax(0, 1fr);
 }
 
 .workspace-header {

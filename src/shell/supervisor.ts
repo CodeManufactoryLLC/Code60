@@ -51,7 +51,7 @@ export interface SupervisorOptions {
 const DEFAULTS = { startupMs: 60_000, pollMs: 100, restarts: 3, stopGraceMs: 15_000 };
 
 /**
- * Starts, watches and stops the one backend this shell owns (KB-ARCH-008 section 2.3). The shell
+ * Starts, watches and stops the one backend this shell owns. The shell
  * holds no project, run or credential logic: it only knows whether a backend answers, and where.
  *
  * If a backend already runs against the same state (for example one started from a source

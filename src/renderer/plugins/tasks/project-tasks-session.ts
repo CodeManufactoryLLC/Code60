@@ -1,58 +1,52 @@
 import {
   type ApplicationClient,
-  DEFAULT_PROJECT_TASK_COLUMNS,
   type DeleteProjectTask,
-  type DeleteProjectTaskColumn,
-  type PlaceProjectTask,
-  type PlaceProjectTaskColumn,
+  type MoveProjectTask,
   type ProjectTask,
   type ProjectTaskBoard,
-  type ProjectTaskColumn,
   type ProjectTaskIdentity,
-  type ProjectTaskStatus,
+  type ProjectTaskMove,
+  projectTaskStatusName,
+  QUEUE_STATUS,
+  type ReorderProjectTask,
   type SaveProjectTask,
-  type SaveProjectTaskColumn,
 } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import {
-  columnIndex,
-  columnName,
-  columnTasks,
+  groupIndex,
+  type IssueRef,
+  issueSpecRequest,
   optimisticPlace,
   placeAnnouncement,
+  queuedTasks,
   samePlace,
+  specOfIssue,
   type TaskDraft,
   taskSaveRequest,
-  tasksByStatus,
 } from "./project-tasks-model.js";
 
-/** The Project Tasks plugin's methods, as the page calls them. Each returns the board. */
+/** The Projects plugin's methods, as the page calls them. Each returns the project's tasks. */
 export interface ProjectTasksApi {
   projectTasks(request: ProjectTaskIdentity): Promise<ProjectTaskBoard>;
   saveProjectTask(request: SaveProjectTask): Promise<ProjectTaskBoard>;
-  placeProjectTask(request: PlaceProjectTask): Promise<ProjectTaskBoard>;
+  moveProjectTask(request: MoveProjectTask): Promise<ProjectTaskBoard>;
+  reorderProjectTask(request: ReorderProjectTask): Promise<ProjectTaskBoard>;
   /** Asks for confirmation; null when declined. */
   deleteProjectTask(request: DeleteProjectTask): Promise<ProjectTaskBoard | null>;
-  saveProjectTaskColumn(request: SaveProjectTaskColumn): Promise<ProjectTaskBoard>;
-  placeProjectTaskColumn(request: PlaceProjectTaskColumn): Promise<ProjectTaskBoard>;
-  /** Asks for confirmation; null when declined. */
-  deleteProjectTaskColumn(request: DeleteProjectTaskColumn): Promise<ProjectTaskBoard | null>;
 }
 
 const adapters = new WeakMap<object, ProjectTasksApi>();
 
-/** Project Tasks over `plugin-call`; one adapter per client, so page sessions stay stable. */
+/** Projects over `plugin-call`; one adapter per client, so page sessions stay stable. */
 export function projectTasksApi(client: Pick<ApplicationClient, "pluginCall">): ProjectTasksApi {
   let api = adapters.get(client);
   if (!api) {
     api = {
       projectTasks: (request) => client.pluginCall("tasks", "list", request),
       saveProjectTask: (request) => client.pluginCall("tasks", "save", request),
-      placeProjectTask: (request) => client.pluginCall("tasks", "place", request),
+      moveProjectTask: (request) => client.pluginCall("tasks", "move", request),
+      reorderProjectTask: (request) => client.pluginCall("tasks", "reorder", request),
       deleteProjectTask: (request) => client.pluginCall("tasks", "delete", request),
-      saveProjectTaskColumn: (request) => client.pluginCall("tasks", "saveColumn", request),
-      placeProjectTaskColumn: (request) => client.pluginCall("tasks", "placeColumn", request),
-      deleteProjectTaskColumn: (request) => client.pluginCall("tasks", "deleteColumn", request),
     };
     adapters.set(client, api);
   }
@@ -63,20 +57,14 @@ const failureText = (failure: string, cause: unknown) =>
   `${failure} ${errorMessage(cause, "Try again.")}`;
 
 const identityKey = (identity: ProjectTaskIdentity) =>
-  `${identity.projectId ?? ""}:${identity.projectPath ?? ""}:${identity.databaseEpoch ?? ""}`;
-
-const defaultColumns = (): ProjectTaskColumn[] =>
-  DEFAULT_PROJECT_TASK_COLUMNS.map((column) => ({ ...column }));
+  `${identity.projectId ?? ""}:${identity.databaseEpoch ?? ""}`;
 
 /**
- * Owns one Projects page's columns, task list and requests. A result is applied only while the
+ * Owns one Projects page's task list and requests. A result is applied only while the
  * page still shows the project and database instance it was requested for.
  */
 export class ProjectTasksSession {
-  columns: ProjectTaskColumn[] = defaultColumns();
   tasks: ProjectTask[] = [];
-  /** Columns only the project's Factory fills; empty when it is off. */
-  locked: readonly string[] = [];
   loaded = false;
   busy = false;
   error = "";
@@ -90,15 +78,18 @@ export class ProjectTasksSession {
     private readonly publish: () => void,
   ) {}
 
+  /** Whether the session holds this project and database instance. */
+  shows(identity: ProjectTaskIdentity): boolean {
+    return identityKey(identity) === this.key;
+  }
+
   /** Switches to another project or database instance and drops results for the old one. */
   show(identity: ProjectTaskIdentity | undefined): void {
     const key = identity ? identityKey(identity) : "";
     if (key === this.key) return;
     this.key = key;
     this.generation++;
-    this.columns = defaultColumns();
     this.tasks = [];
-    this.locked = [];
     this.loaded = false;
     this.busy = false;
     this.error = "";
@@ -122,59 +113,89 @@ export class ProjectTasksSession {
     this.publish();
   }
 
+  /**
+   * Shows a project whose tasks the Line already read with every project's tasks, so a spec
+   * of any project can be changed at once. Leaves them alone while a write is pending.
+   */
+  adopt(identity: ProjectTaskIdentity, board: ProjectTaskBoard): void {
+    this.show(identity);
+    if (this.busy) return;
+    this.apply(board);
+    this.loaded = true;
+    this.publish();
+  }
+
   /** Resolves true when saved, so the dialog can close. */
   save(identity: ProjectTaskIdentity, draft: TaskDraft, existing?: ProjectTask): Promise<boolean> {
-    return this.mutate(identity, "Could not save task.", () =>
+    return this.mutate(identity, "Could not save the spec.", () =>
       this.api.saveProjectTask(taskSaveRequest(draft, identity, existing)),
     );
   }
 
   /**
-   * Puts a task at `index` of the `status` column. Resolves false without a request when the
-   * task would stay where it is, while another write is pending, or when the save fails.
+   * Make spec on a GitHub issue: reads the issue's body with `body` when given, then creates a spec
+   * linked to the issue. A body that cannot be read leaves the spec with the title alone. Resolves
+   * the new spec's task, or undefined when nothing was created.
    */
-  async place(
+  async makeSpec(
     identity: ProjectTaskIdentity,
-    task: ProjectTask,
-    status: ProjectTaskStatus,
-    index: number,
-  ): Promise<boolean> {
+    issue: IssueRef,
+    body?: () => Promise<string>,
+  ): Promise<ProjectTask | undefined> {
+    if (this.busy || identityKey(identity) !== this.key) return undefined;
+    const current = this.capture();
+    this.busy = true;
+    this.error = "";
+    this.publish();
+    const text = body ? await body().catch(() => "") : "";
+    // Another project shown meanwhile cleared busy; nothing is created for this one.
+    if (!current()) return undefined;
+    this.busy = false;
+    const saved = await this.mutate(identity, "Could not create the spec.", () =>
+      this.api.saveProjectTask(issueSpecRequest(identity, issue, text)),
+    );
+    return saved ? specOfIssue(this.tasks, issue.number) : undefined;
+  }
+
+  /** Back to Ready or Mark done. Resolves true when the move was saved. */
+  move(identity: ProjectTaskIdentity, task: ProjectTask, to: ProjectTaskMove): Promise<boolean> {
+    const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
+    return this.mutate(identity, "Could not move the spec.", () =>
+      this.api.moveProjectTask({ ...identity, id: live.id, revision: live.revision, to }),
+    );
+  }
+
+  /**
+   * Puts a queued task at `index` of the Factory's queue. Resolves false without a request when
+   * the task would stay where it is, while another write is pending, or when the save fails.
+   */
+  async reorder(identity: ProjectTaskIdentity, task: ProjectTask, index: number): Promise<boolean> {
     const live = this.tasks.find((entry) => entry.id === task.id) ?? task;
     if (
       this.busy ||
       identityKey(identity) !== this.key ||
-      samePlace(
-        columnTasks(tasksByStatus(this.tasks, this.columns), live.status),
-        live,
-        status,
-        index,
-      )
+      live.status !== QUEUE_STATUS ||
+      samePlace(queuedTasks(this.tasks), live, index)
     )
       return false;
     const previous = this.board();
-    this.tasks = optimisticPlace(previous.tasks, this.columns, live.id, status, index);
+    this.tasks = optimisticPlace(previous.tasks, live.id, QUEUE_STATUS, index);
     const placed = await this.mutate(
       identity,
-      "Could not move task.",
+      "Could not move the spec.",
       () =>
-        this.api.placeProjectTask({
-          ...identity,
-          id: live.id,
-          status,
-          revision: live.revision,
-          index,
-        }),
+        this.api.reorderProjectTask({ ...identity, id: live.id, revision: live.revision, index }),
       previous,
     );
     if (placed) {
-      const column = columnTasks(tasksByStatus(this.tasks, this.columns), status);
-      const position = columnIndex(column, live);
+      const queue = queuedTasks(this.tasks);
+      const position = groupIndex(queue, live);
       if (position >= 0) {
         this.announcement = placeAnnouncement(
           live,
           position,
-          column.length,
-          columnName(this.columns, status),
+          queue.length,
+          projectTaskStatusName(QUEUE_STATUS),
         );
         this.publish();
       }
@@ -183,49 +204,8 @@ export class ProjectTasksSession {
   }
 
   remove(identity: ProjectTaskIdentity, task: ProjectTask): Promise<boolean> {
-    return this.mutate(identity, "Could not delete task.", () =>
+    return this.mutate(identity, "Could not delete the spec.", () =>
       this.api.deleteProjectTask({ ...identity, id: task.id }),
-    );
-  }
-
-  /** Adds a column at the end (no column given) or renames one; true when saved. */
-  saveColumn(identity: ProjectTaskIdentity, name: string, column?: ProjectTaskColumn) {
-    return this.mutate(
-      identity,
-      column ? "Could not rename column." : "Could not add column.",
-      () =>
-        this.api.saveProjectTaskColumn({
-          ...identity,
-          name: name.trim(),
-          ...(column ? { id: column.id } : {}),
-        }),
-    );
-  }
-
-  /** Moves a column to `index`, showing the new order at once and restoring it on failure. */
-  placeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn, index: number) {
-    if (this.busy || identityKey(identity) !== this.key) return Promise.resolve(false);
-    const previous = this.board();
-    const others = this.columns.filter((entry) => entry.id !== column.id);
-    const position = Math.min(Math.max(0, index), others.length);
-    this.columns = others.toSpliced(position, 0, column);
-    return this.mutate(
-      identity,
-      "Could not move column.",
-      () => this.api.placeProjectTaskColumn({ ...identity, id: column.id, index: position }),
-      previous,
-    ).then((placed) => {
-      if (placed) {
-        this.announcement = `Moved column ${column.name} to position ${position + 1} of ${this.columns.length}.`;
-        this.publish();
-      }
-      return placed;
-    });
-  }
-
-  removeColumn(identity: ProjectTaskIdentity, column: ProjectTaskColumn): Promise<boolean> {
-    return this.mutate(identity, "Could not delete column.", () =>
-      this.api.deleteProjectTaskColumn({ ...identity, id: column.id }),
     );
   }
 
@@ -240,8 +220,8 @@ export class ProjectTasksSession {
   }
 
   /**
-   * Runs an action of another plugin on a task, such as the Factory's Write spec, then reads
-   * the board again. Resolves true when the action succeeded.
+   * Runs an action of another plugin on a task, such as the Factory's queue, then reads the
+   * project's tasks again. Resolves true when the action succeeded.
    */
   async act(
     identity: ProjectTaskIdentity,
@@ -255,17 +235,11 @@ export class ProjectTasksSession {
   }
 
   private board(): ProjectTaskBoard {
-    return {
-      columns: this.columns,
-      tasks: this.tasks,
-      ...(this.locked.length ? { locked: [...this.locked] } : {}),
-    };
+    return { tasks: this.tasks };
   }
 
   private apply(board: ProjectTaskBoard): void {
-    this.columns = board.columns;
     this.tasks = board.tasks;
-    this.locked = board.locked ?? [];
   }
 
   private async mutate(

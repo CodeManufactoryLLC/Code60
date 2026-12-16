@@ -26,7 +26,7 @@ describe("GitReadinessNotice", () => {
         onCheck={() => {}}
       />,
     );
-    expect(html).toContain("Set up Git to enable workers and change review");
+    expect(html).toContain("Git is not set up");
     expect(html).toContain("This folder is not a Git repository.");
     expect(html).not.toContain("Ask the assistant to initialize Git");
     expect(html).toContain(">Set up Git<");

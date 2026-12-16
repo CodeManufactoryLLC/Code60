@@ -92,22 +92,17 @@ export function prependPage(
 }
 
 /** What the top of the conversation says about the saved messages above it, if anything. */
-export function scrollbackStatus(state: Scrollback, limit = RELAY_HISTORY_DISPLAY_LIMIT) {
+export function scrollbackStatus(state: Scrollback) {
   if (state.loading) return { tone: "info" as const, text: "Loading earlier messages…" };
   if (state.error)
     return {
       tone: "warning" as const,
-      text: `Earlier messages couldn’t be loaded. Scroll up to try again. ${state.error}`,
+      text: "Earlier messages could not be loaded.",
     };
   if (state.damaged)
     return {
       tone: "warning" as const,
       text: "Earlier messages can’t be read. Check Relay storage in Health Check.",
-    };
-  if (state.capped)
-    return {
-      tone: "info" as const,
-      text: `Showing the latest ${limit} saved messages. Older messages stay saved on disk.`,
     };
   if (state.incomplete && state.cursor === null && state.messages.length)
     return {

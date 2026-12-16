@@ -38,6 +38,8 @@ export interface GithubView {
 export interface GithubWriteNotice {
   kind: "success" | "warning" | "error";
   text: string;
+  /** GitHub refused because the Code60 GitHub App is not installed: the page links to install it. */
+  install?: true;
 }
 /** How often the page reads the open project's repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
@@ -59,19 +61,20 @@ export const initialGithubView: GithubView = {
 };
 
 export const githubProblemText: Record<GithubProblem, string> = {
-  unauthorized: "GitHub rejected the token",
-  forbidden: "The token does not have permission",
-  "not-found": "Repository not found, or the token cannot read it",
+  unauthorized: "GitHub no longer accepts this sign-in",
+  forbidden: "This sign-in does not have permission",
+  "not-found": "Repository not found, or this sign-in cannot read it",
   "rate-limited": "GitHub rate limit reached",
   network: "Could not reach GitHub",
   "invalid-response": "GitHub sent an unexpected response",
   conflict: "GitHub refused this change in the item's current state",
+  "app-not-installed": "The Code60 GitHub App is not installed on this repository",
 };
 
-/** How long before a token expires the page starts warning about it. */
+/** How long before the sign-in ends the page starts warning about it. */
 const githubExpiryWarningMs = 7 * 24 * 60 * 60 * 1000;
 
-/** True when the working token expires within `githubExpiryWarningMs` of `now`. */
+/** True when the working sign-in ends within `githubExpiryWarningMs` of `now`. */
 export function githubTokenExpiring(connection: GithubView["connection"], now: number): boolean {
   const expiresAt = typeof connection === "object" ? connection.token?.expiresAt : null;
   if (!expiresAt) return false;
@@ -79,22 +82,16 @@ export function githubTokenExpiring(connection: GithubView["connection"], now: n
   return !Number.isNaN(time) && time - now <= githubExpiryWarningMs;
 }
 
-/** True when the backend holds a token, so it can be replaced, removed or rechecked. */
+/** True when the backend holds a sign-in, so it can be removed or rechecked. */
 export const githubHasToken = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
-  (connection.status === "connected" ||
-    connection.status === "temporary" ||
-    connection.status === "environment");
+  (connection.status === "connected" || connection.status === "temporary");
 
-/** True when the held token works, so repository data can be read. */
+/** True when the held sign-in works, so repository data can be read. */
 export const githubCanRead = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" && githubHasToken(connection) && connection.problem === null;
 
-/** True when the operator owns the token through the backend environment: nothing to type or press. */
-export const githubReadOnly = (connection: GithubView["connection"]): boolean =>
-  typeof connection === "object" && connection.status === "environment";
-
-/** True when the keychain cannot store a token, so Connect is the consent to keep it in RAM. */
+/** True when the keychain cannot store the sign-in, so Sign In is the consent to keep it in RAM. */
 export const githubNeedsMemory = (connection: GithubView["connection"]): boolean =>
   typeof connection === "object" &&
   (connection.status === "locked" ||
@@ -121,19 +118,16 @@ export function githubRepositoryLabel(target: GithubRepositoryTarget): string {
   return `${name} (${labels.slice(0, 3).join(", ")}${more})`;
 }
 
-/** The pick made on the page, else the sidebar's project, else the first repository. */
+/** The pick made on the page, else the first repository. No project is assumed. */
 export function resolveGithubRepository(
   list: GithubRepositories,
-  choice: { chosen: string | null; selectedProjectId: string | null },
+  chosen: string | null,
 ): GithubRepositoryTarget | null {
   const targets = list.repositories;
   return (
-    (choice.chosen
-      ? targets.find((target) => githubRepositoryKey(target.repository) === choice.chosen)
+    (chosen
+      ? targets.find((target) => githubRepositoryKey(target.repository) === chosen)
       : undefined) ??
-    targets.find((target) =>
-      target.projects.some((project) => project.projectId === choice.selectedProjectId),
-    ) ??
     targets[0] ??
     null
   );
@@ -170,10 +164,14 @@ export function githubWriteNotice(
   if (result.uncertain)
     return {
       kind: "warning",
-      text: `No answer came back from GitHub, so the change to ${name} may or may not have happened. Check the list before trying again.`,
+      text: `No answer came back from GitHub, so the change to ${name} may or may not have happened.`,
     };
   const reason = result.problem ? githubProblemText[result.problem] : "GitHub refused the change";
-  return { kind: "error", text: `Could not ${verb[write.action]} ${name}: ${reason}` };
+  return {
+    kind: "error",
+    text: `Could not ${verb[write.action]} ${name}: ${reason}`,
+    ...(result.problem === "app-not-installed" ? { install: true as const } : {}),
+  };
 }
 
 type Api = Pick<
@@ -187,9 +185,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
   let live = true;
   /** Bumped whenever a newer read supersedes the ones in flight; stale replies are dropped. */
   let sequence = 0;
-  /** The repository picked on the page. It lasts until the sidebar selects another project. */
+  /** The repository picked on the page. It lasts while one of its projects stays open. */
   let chosen: string | null = null;
-  let sidebar: string | null = null;
   let loaded = false;
   const set = (next: Partial<GithubView>) => {
     view = { ...view, ...next };
@@ -202,8 +199,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     list: GithubRepositories,
     target: GithubRepositoryTarget,
   ): GithubOverviewRequest | undefined => {
-    const project =
-      target.projects.find((entry) => entry.projectId === sidebar) ?? target.projects[0];
+    const project = target.projects[0];
     return project
       ? { projectId: project.projectId, databaseEpoch: list.databaseEpoch }
       : undefined;
@@ -232,7 +228,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     try {
       const repositories = await api.githubRepositories();
       if (token !== sequence) return undefined;
-      const target = resolveGithubRepository(repositories, { chosen, selectedProjectId: sidebar });
+      const target = resolveGithubRepository(repositories, chosen);
       const selected = target ? githubRepositoryKey(target.repository) : null;
       // A pick whose projects have all closed no longer holds.
       if (chosen !== selected) chosen = null;
@@ -264,9 +260,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     background = false,
   ): Promise<void> => {
     if (!api.githubOverview) return set({ refreshing: false });
-    const target = repositories
-      ? resolveGithubRepository(repositories, { chosen, selectedProjectId: sidebar })
-      : null;
+    const target = repositories ? resolveGithubRepository(repositories, chosen) : null;
     // Projects are open but none has a GitHub repository: there is nothing to read.
     if (repositories && !target && repositories.otherProjects > 0)
       return set({ overview: null, refreshing: false, error: "" });
@@ -313,13 +307,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
 
   const change = async (action: Parameters<NonNullable<Api["github"]>>[0]): Promise<boolean> => {
     // Never send a change before the backend has answered, two at once, or one it will refuse.
-    if (
-      !api.github ||
-      view.pending ||
-      typeof view.connection !== "object" ||
-      githubReadOnly(view.connection)
-    )
-      return false;
+    if (!api.github || view.pending || typeof view.connection !== "object") return false;
     const token = ++sequence;
     set({ pending: true, changeError: "", refreshing: false });
     try {
@@ -345,16 +333,12 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
 
   return {
     /**
-     * Read the connection, then the repository when the token works. `selectedProjectId` is the
-     * sidebar's project: the default repository, and the one the page returns to when it changes.
+     * Read the connection, then the repository when the token works: the one picked on the page,
+     * else the first. No project shown elsewhere in the window decides it.
      */
-    load: async (context: { selectedProjectId?: string | null } = {}) => {
+    load: async () => {
       live = true;
-      const selectedProjectId = context.selectedProjectId ?? null;
-      // The most recent signal wins: a pick on the page holds until the sidebar moves on.
-      if (loaded && sidebar !== selectedProjectId) chosen = null;
       loaded = true;
-      sidebar = selectedProjectId;
       const token = ++sequence;
       // A read this load supersedes never reports back, so its progress flag ends here.
       if (view.refreshing) set({ refreshing: false });
@@ -385,10 +369,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
           return;
         }
         if (token !== sequence) return;
-        const target = resolveGithubRepository(repositories, {
-          chosen,
-          selectedProjectId: sidebar,
-        });
+        const target = resolveGithubRepository(repositories, chosen);
         const selected = target ? githubRepositoryKey(target.repository) : null;
         // A project opened, closed or lost its remote: read the page again from the top.
         if (
@@ -400,7 +381,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       }
       await overview(token, repositories, false, true);
     },
-    /** Show another open repository; the pick is kept while the sidebar stays where it is. */
+    /** Show another open repository; the pick is kept while one of its projects stays open. */
     select: async (key: string) => {
       const repositories = view.repositories;
       if (!repositories || key === view.selected || view.pending) return;
@@ -412,16 +393,6 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       const token = ++sequence;
       set({ selected: key, overview: null, refreshing: true, error: "" });
       await overview(token, repositories, true);
-    },
-    /** Connect with trimmed text. Resolves true once the backend accepted the token. */
-    connect: (text: string): Promise<boolean> => {
-      const value = text.trim();
-      if (!value) return Promise.resolve(false);
-      return change({
-        action: "connect",
-        token: value,
-        ...(githubNeedsMemory(view.connection) ? { temporary: true } : {}),
-      });
     },
     disconnect: () => change({ action: "disconnect" }),
     /** Start GitHub sign-in; the backend then waits for the user to enter the code on GitHub. */
@@ -458,7 +429,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (!request) {
         const notice: GithubWriteNotice = {
           kind: "error",
-          text: "Open this repository's project in Code60 before changing it on GitHub",
+          text: "Open the project in Code60 first",
         };
         set({ writeNotice: notice });
         return notice;

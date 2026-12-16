@@ -18,13 +18,13 @@ import {
   GithubPage,
   githubAppInstallUrl,
   githubCount,
-  githubFineGrainedTokenUrl,
   githubIssueActions,
   githubIssueColumns,
   githubPullRequestActions,
   githubPullRequestColumns,
   sortGithubRows,
 } from "./github-page.js";
+import { PRIVACY_POLICY_URL } from "./sharing-notice.js";
 
 const connected: GithubConnectionState = {
   status: "connected",
@@ -144,8 +144,8 @@ const render = (view: Partial<GithubView>, dialog: GithubDialog = null, writes =
     <GithubContent
       view={{ ...initialGithubView, ...view }}
       dialog={dialog}
-      onConnect={async () => true}
       onDisconnect={() => {}}
+      onSignIn={() => {}}
       onRefresh={() => {}}
       onSelect={() => {}}
       onDialog={() => {}}
@@ -177,14 +177,19 @@ it("shows only progress or a retry while the connection is unknown or could not 
   plain(loading + failed);
 });
 
-it("offers write-only token entry and nothing else while not connected", () => {
-  const html = render({ connection: { status: "missing", account: null, problem: null } });
-  expect(html).toContain('aria-label="GitHub token"');
-  expect(html).toContain("Personal access token");
-  expect(html).toContain('type="password"');
-  expect(html).toContain('autoComplete="new-password"');
-  expect(html).toContain(">Connect<");
-  // Nothing to refresh, replace or remove, and no repository, before a token exists.
+it("offers only GitHub sign-in while not connected", () => {
+  const missing = {
+    status: "missing",
+    account: null,
+    problem: null,
+    app: { slug: "code60" },
+  } as const;
+  const html = render({ connection: missing });
+  expect(html).toContain(">Sign In with GitHub<");
+  // No token is ever typed into the page (SEC-4.5.2).
+  for (const absent of ["<form", 'type="password"', "Personal access token", "Replace Token"])
+    expect(html).not.toContain(absent);
+  // Nothing to refresh or remove, and no repository, before a sign-in exists.
   for (const absent of [
     "Last checked",
     ">Actions<",
@@ -197,28 +202,31 @@ it("offers write-only token entry and nothing else while not connected", () => {
   for (const borrowed of ["providers-page", "openrouter-key", "provider-row", "navigation-list"])
     expect(html).not.toContain(borrowed);
   for (const status of ["locked", "unavailable"] as const) {
-    const noKeychain = render({ connection: { status, account: null, problem: null } });
-    expect(noKeychain).toContain(">Keep until restart<");
-    expect(noKeychain).toContain(`The system keychain is ${status}.`);
-    expect(noKeychain).toContain("The token is kept in memory until the backend restarts.");
+    const noKeychain = render({ connection: { ...missing, status } });
+    expect(noKeychain).toContain(">Sign In Until Restart<");
+    expect(noKeychain).toContain(`Keychain ${status}.`);
+    expect(noKeychain).toContain("The sign-in is kept in memory until restart.");
   }
   const refused = render({
-    connection: { status: "missing", account: null, problem: null },
-    changeError: "GitHub rejected the token",
+    connection: missing,
+    changeError: "The system keychain is locked.",
   });
-  expect(refused).toContain("GitHub rejected the token");
-  expect(refused).toMatch(/data-invalid|aria-invalid="true"/);
-  plain(html + refused);
+  expect(refused).toContain("The system keychain is locked.");
+  // A build without the Code60 GitHub App says it cannot sign in, and offers nothing else.
+  const noApp = render({ connection: { status: "missing", account: null, problem: null } });
+  expect(noApp).toContain("This build of Code60 cannot sign in to GitHub");
+  expect(noApp).not.toContain("Sign In with GitHub");
+  plain(html + refused + noApp);
 });
 
-it("summarizes the connection and keeps Replace Token and Disconnect under Actions", () => {
+it("summarizes the connection and keeps Disconnect under Actions", () => {
   const html = shown();
   expect(html).toContain('aria-label="GitHub connection"');
   expect(html).toContain("Octo Cat (octo)");
   expect(html).toContain("Saved in the system keychain");
   expect(html).toContain("Last checked:");
   expect(html).toContain(">Actions<");
-  // The token form is not on the page once connected (UX-1.3.1); it opens from Actions.
+  expect(html).not.toContain("Replace Token");
   expect(html).not.toContain("<form");
   expect(html).not.toContain('type="password"');
   expect(shown({ connection: { ...connected, status: "temporary" } })).toContain(
@@ -230,33 +238,11 @@ it("summarizes the connection and keeps Replace Token and Disconnect under Actio
   plain(html);
 });
 
-it("shows an environment token as read-only: repository data, but no Actions menu and no form", () => {
-  const environment: GithubConnectionState = { ...connected, status: "environment" };
-  const html = shown({ connection: environment });
-  expect(html).toContain("Set in the backend environment (CODE60_GITHUB_TOKEN)");
-  expect(html).toContain("Last checked:");
-  expect(html).toContain("Pull Requests (5)");
-  for (const absent of ["Actions", "<form", '<input type="password"', "Disconnect"])
-    expect(html).not.toContain(absent);
-  // A stored token keeps its Actions menu; only the environment one loses it.
-  expect(shown()).toContain("Actions");
-  const rejected = shown({
-    connection: { ...environment, account: null, problem: "unauthorized" },
-  });
-  expect(rejected).toContain("GitHub rejected the token");
-  expect(rejected).toContain(
-    "Change CODE60_GITHUB_TOKEN in the backend environment, then restart the backend.",
-  );
-  expect(rejected).not.toContain("Replace Token");
-  expect(rejected).not.toContain("Pull Requests");
-  plain(html + rejected);
-});
-
-it("keeps a rejected stored token replaceable and removable, and reads nothing with it", () => {
+it("keeps a rejected sign-in removable and reads nothing with it", () => {
   const html = shown({ connection: { ...connected, account: null, problem: "unauthorized" } });
-  expect(html).toContain("GitHub rejected the token");
-  expect(html).toContain(">Replace Token<");
+  expect(html).toContain("GitHub no longer accepts this sign-in");
   expect(html).toContain("Actions");
+  expect(html).not.toContain("Replace Token");
   // It does not look healthy: no account, no repository, no lists.
   for (const absent of ["Octo Cat", "Pull Requests", "Open on GitHub", "<table"])
     expect(html).not.toContain(absent);
@@ -510,34 +496,15 @@ it("states every repository state, read failure and listing failure in fixed tex
   plain(none + failed + thrown + listing + reading);
 });
 
-it("replaces the token from a dialog and confirms a disconnect with where the token is", () => {
-  const replace = shown({}, "replace");
-  expect(replace).toContain("Replace Token");
-  expect(replace).toContain('aria-label="GitHub token"');
-  expect(replace).toContain('type="password"');
-  expect(replace).toContain(">Cancel<");
-  expect(replace).toContain(">Replace<");
-  // The dialog's submit belongs to the dialog's form.
-  expect(replace).toMatch(
-    /<button[^>]*form="[^"]+"[^>]*type="submit"|<button[^>]*type="submit"[^>]*form="[^"]+"/,
-  );
-  const memory = shown({ connection: { ...connected, status: "temporary" } }, "replace");
-  expect(memory).toContain(">Keep until restart<");
-  const refused = shown({ changeError: "GitHub rejected the token" }, "replace");
-  expect(refused).toContain("GitHub rejected the token");
-
+it("confirms a disconnect in a dialog", () => {
   const disconnect = shown({}, "disconnect");
   expect(disconnect).toContain("Disconnect GitHub?");
-  expect(disconnect).toContain("The token is removed from the system keychain.");
   expect(disconnect).toContain("cds--btn--danger");
-  expect(shown({ connection: { ...connected, status: "temporary" } }, "disconnect")).toContain(
-    "The token is removed from backend memory.",
-  );
   // A failed disconnect is reported on the page once its dialog has closed.
-  expect(shown({ changeError: "Could not remove the GitHub token" })).toContain(
-    "Could not remove the GitHub token",
+  expect(shown({ changeError: "Could not remove the GitHub sign-in" })).toContain(
+    "Could not remove the GitHub sign-in",
   );
-  plain(replace + disconnect);
+  plain(disconnect);
 });
 
 it("offers changes on each row only when the backend can make them", () => {
@@ -620,7 +587,7 @@ it("finishes a comment and confirms a merge or close in a dialog that names the 
   expect(comment).toContain("Comment on Issue #20");
   expect(comment).toContain("Broken &lt;i&gt;thing&lt;/i&gt;");
   expect(comment).toContain("<textarea");
-  expect(comment).toContain("Posted on GitHub as the connected account.");
+  expect(comment).not.toContain("Posted on GitHub");
   // Nothing typed yet: the submit waits for text.
   expect(comment).toMatch(/<button[^>]*disabled=""[^>]*>Comment<\/button>/);
 
@@ -675,53 +642,58 @@ it("reports a change's outcome above the lists once no dialog is open", () => {
   expect(unknown).toContain("cds--inline-notification--warning");
 });
 
-it("shows the token's type and expiry, warns a week ahead, and steers to fine-grained tokens", () => {
+it("links to installing the Code60 app when GitHub refused a change because it is missing", () => {
+  const refused = {
+    kind: "error",
+    text: "Could not comment on issue #5: The Code60 GitHub App is not installed on this repository",
+    install: true,
+  } as const;
+  const signedIn = { ...connected, app: { slug: "code60" } };
+  const page = shown({ connection: signedIn, writeNotice: refused }, null, true);
+  expect(page).toMatch(
+    new RegExp(
+      `<a href="${githubAppInstallUrl("code60")}"[^>]*>Install the Code60 app on this repository</a>`,
+    ),
+  );
+  plain(page);
+  // Without the app in this build there is nothing to link to; other refusals never link.
+  expect(shown({ writeNotice: refused }, null, true)).not.toContain("Install the Code60 app");
+  expect(
+    shown(
+      { connection: signedIn, writeNotice: { kind: "error", text: "Could not reach GitHub" } },
+      null,
+      true,
+    ),
+  ).not.toContain("Install the Code60 app");
+});
+
+it("shows when the sign-in ends and warns a week ahead", () => {
   const now = Date.parse("2026-12-05T12:00:00Z");
-  const page = (token: NonNullable<GithubConnectionState["token"]>, status = connected.status) =>
+  const page = (token: NonNullable<GithubConnectionState["token"]>) =>
     renderToStaticMarkup(
       <GithubContent
-        view={{ ...initialGithubView, connection: { ...connected, status, token } }}
+        view={{
+          ...initialGithubView,
+          connection: { ...connected, app: { slug: "code60" }, token },
+        }}
         now={now}
-        onConnect={async () => true}
         onDisconnect={() => {}}
+        onSignIn={() => {}}
         onRefresh={() => {}}
         onSelect={() => {}}
         onDialog={() => {}}
       />,
     );
-  const lasting = page({ kind: "fine-grained", expiresAt: "2027-03-01T00:00:00.000Z" });
-  expect(lasting).toContain("Token type");
-  expect(lasting).toContain("Fine-grained");
-  expect(lasting).toContain("Expires");
-  expect(lasting).not.toContain("The GitHub token expires");
-  expect(lasting).not.toContain("classic token");
-
-  const soon = page({ kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" });
-  expect(soon).toContain("The GitHub token expires");
-  expect(soon).toContain("Replace it before then");
-  expect(soon).toContain(">Replace Token<");
-  // An environment token is changed where it is set, so there is no button for it.
-  const environment = page(
-    { kind: "fine-grained", expiresAt: "2026-12-10T00:00:00.000Z" },
-    "environment",
-  );
-  expect(environment).toContain("Change CODE60_GITHUB_TOKEN");
-
-  const classic = page({ kind: "classic", expiresAt: null });
-  expect(classic).toContain("Classic");
-  expect(classic).toContain(">Never<");
-  expect(classic).toContain("A classic token can reach every repository this account can");
-  expect(classic).toContain(`href="${githubFineGrainedTokenUrl}"`);
-  // A token of another kind names no type.
-  expect(page({ kind: "other", expiresAt: null })).not.toContain("Token type");
-  plain(lasting + soon + environment + classic);
-});
-
-it("explains which token to create while not connected", () => {
-  const html = render({ connection: { status: "missing", account: null, problem: null } });
-  expect(html).toContain(`href="${githubFineGrainedTokenUrl}"`);
-  expect(html).toContain("write access to Pull requests, Issues,");
-  plain(html);
+  const lasting = page({ expiresAt: "2027-03-01T00:00:00.000Z" });
+  expect(lasting).toContain("Ends");
+  expect(lasting).not.toContain("Token type");
+  expect(lasting).not.toContain("The GitHub sign-in ends");
+  const soon = page({ expiresAt: "2026-12-10T00:00:00.000Z" });
+  expect(soon).toContain("The GitHub sign-in ends");
+  expect(soon).toContain(">Sign In Again<");
+  expect(soon).not.toContain("Replace Token");
+  expect(page({ expiresAt: null })).toContain(">Never<");
+  plain(lasting + soon);
 });
 
 it("offers GitHub sign-in only when the backend has the Code60 app, then shows the code to enter", () => {
@@ -736,7 +708,6 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
       <GithubContent
         view={{ ...initialGithubView, connection }}
         now={Date.parse("2026-12-05T12:00:00Z")}
-        onConnect={async () => true}
         onDisconnect={() => {}}
         onRefresh={() => {}}
         onSelect={() => {}}
@@ -746,14 +717,14 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
     );
   const missing = { status: "missing", account: null, problem: null } as const;
   const app = { slug: "code60" };
-  // Without the app, or without a backend that can sign in, only the token form shows.
-  expect(signInPage(missing)).not.toContain("Sign In with GitHub");
+  // Without the app, or without a backend that can sign in, there is nothing to sign in with.
+  expect(signInPage(missing)).toContain("This build of Code60 cannot sign in to GitHub");
   expect(signInPage({ ...missing, app }, {})).not.toContain("Sign In with GitHub");
 
   const offer = signInPage({ ...missing, app });
   expect(offer).toContain(">Sign In with GitHub<");
   expect(offer).toContain(`href="${githubAppInstallUrl("code60")}"`);
-  expect(offer).toContain('aria-label="GitHub token"');
+  expect(offer).not.toContain('aria-label="GitHub token"');
 
   const waiting = signInPage({
     ...missing,
@@ -773,9 +744,8 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
   const signedIn = signInPage({
     ...connected,
     app,
-    token: { kind: "app", expiresAt: "2026-12-08T00:00:00.000Z" },
+    token: { expiresAt: "2026-12-08T00:00:00.000Z" },
   });
-  expect(signedIn).toContain("GitHub sign-in");
   expect(signedIn).toContain(">Choose repositories<");
   expect(signedIn).toContain("The GitHub sign-in ends");
   expect(signedIn).toContain(">Sign In Again<");
@@ -785,4 +755,16 @@ it("offers GitHub sign-in only when the backend has the Code60 app, then shows t
   const rejected = signInPage({ ...connected, account: null, problem: "unauthorized", app });
   expect(rejected).toContain(">Sign In Again<");
   plain(offer + waiting + denied + signedIn + rejected);
+});
+
+it("tells the user what GitHub receives before they connect, and how to disconnect", () => {
+  const html = render({ connection: { status: "missing", account: null, problem: null } });
+  const notice = html.match(/<p class="sharing-notice">([\s\S]*?)<\/p>/)?.[1] ?? "";
+  expect(notice).toContain("reads your pull requests, issues and checks from GitHub");
+  expect(notice).toContain("sends it the comments and changes you make");
+  expect(notice).toContain("Disconnect any time from Actions on this page.");
+  expect(notice).toContain(`href="${PRIVACY_POLICY_URL}"`);
+  plain(notice);
+  // Once connected, the page has Disconnect under Actions instead.
+  expect(shown()).not.toContain("sharing-notice");
 });

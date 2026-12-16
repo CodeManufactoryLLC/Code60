@@ -26,6 +26,7 @@ export async function fixturePage(browser: Browser, directory: string) {
         ".css": "text/css",
         ".svg": "image/svg+xml",
         ".woff2": "font/woff2",
+        ".ttf": "font/ttf",
       }[extname(path)] ?? "application/octet-stream";
     void readFile(path).then(
       (bytes) => {

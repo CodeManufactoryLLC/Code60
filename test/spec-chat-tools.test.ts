@@ -53,6 +53,7 @@ function harness(directory: string | null = "/repo", spec?: { id?: string }) {
     changed,
     session,
     heldOnEntry,
+    tools,
     call: (name: string, args: unknown) => tools.callChatTool(name, args, session),
   };
 }
@@ -98,19 +99,39 @@ describe("spec tools in a project chat", () => {
     expect(persistChatSoon).not.toHaveBeenCalled();
   });
 
-  it("keeps a spec chat to its own spec", async () => {
+  it("lets a spec chat create or change another spec, as the person asks", async () => {
     const { call, specTool } = harness("/repo", { id: CREATED });
-    await expect(
-      call("code60_create_spec", { title: "Add", intent: "Add notes." }),
-    ).rejects.toThrow(
-      `This chat works on spec ${CREATED}. To start another spec, ask the person to select New spec on the Specs page.`,
-    );
-    await expect(call("code60_update_spec", update(OTHER))).rejects.toThrow(
-      `This chat works on spec ${CREATED} and can change only that spec.`,
-    );
-    expect(specTool).not.toHaveBeenCalled();
-    await call("code60_update_spec", update(CREATED));
+    await call("code60_create_spec", { title: "Add", intent: "Add notes." });
+    await call("code60_update_spec", update(OTHER));
     await call("code60_read_spec", { specId: OTHER });
-    expect(specTool).toHaveBeenCalledTimes(2);
+    expect(specTool).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("project tools Relay calls in a project", () => {
+  it("runs a spec tool in the project scope, and refuses a tool that is not a project tool", async () => {
+    const { tools, specTool } = harness("/repo");
+    await tools.callProjectTool("code60_read_spec", { specId: CREATED }, undefined);
+    expect(specTool).toHaveBeenCalledWith(
+      "code60_read_spec",
+      { specId: CREATED },
+      { project: "/repo", epoch: 7 },
+    );
+    await expect(tools.callProjectTool("code60_set_timer", {}, undefined)).rejects.toThrow(
+      "code60_set_timer is not a project tool",
+    );
+  });
+
+  it("routes incident tools to the attached incident desk, and says when there is none", async () => {
+    const { tools, session } = harness("/repo");
+    await expect(tools.callChatTool("code60_incident_list", {}, session)).rejects.toThrow(
+      "Incident tools are unavailable",
+    );
+    const call = vi.fn(async () => ({ cases: [] }));
+    tools.attachIncidents({ call });
+    await expect(tools.callChatTool("code60_incident_list", {}, session)).resolves.toEqual({
+      cases: [],
+    });
+    expect(call).toHaveBeenCalledWith("code60_incident_list", {});
   });
 });

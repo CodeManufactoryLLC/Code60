@@ -22,8 +22,32 @@ export interface CodebaseTreeEntry {
   size: number;
 }
 
+/** How far a folder's `HEAD` is from the remote default branch, from local refs only. */
+interface CodebaseFolderUpstream {
+  /** Short name of the remote-tracking ref, such as `origin/main`. */
+  name: string;
+  commit: string;
+  /** Commits on the remote branch that the folder does not have. */
+  behind: number;
+  /** Commits in the folder that the remote branch does not have. */
+  ahead: number;
+}
+
+/** The checkout a worker starts from: its `HEAD` plus how it differs from the remote and from disk. */
+export interface CodebaseFolderState {
+  topLevel: string;
+  commonDir: string;
+  /** Checked-out branch, or `HEAD` when detached. */
+  branch: string;
+  commit: string;
+  upstream: CodebaseFolderUpstream | null;
+  /** Changed, staged and untracked entries `git status` reports; untracked directories count once. */
+  uncommittedFiles: number;
+}
+
 export interface CodebaseGitOps {
   syncMainBranch(repoDir: string, options?: SyncMainBranchOptions): Promise<CodebaseMainSnapshot>;
+  folderState(repoDir: string, signal?: AbortSignal): Promise<CodebaseFolderState>;
   listTreeFiles(
     repoDir: string,
     commit: string,
@@ -269,6 +293,80 @@ export async function syncMainBranch(
   throw new Error("Git repository has no commits yet");
 }
 
+async function repositoryRoots(
+  repoDir: string,
+  signal?: AbortSignal,
+): Promise<{ topLevel: string; commonDir: string }> {
+  try {
+    const out = await runGit(
+      ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+      repoDir,
+      { signal },
+    );
+    const lines = out.trim().split("\n");
+    if (!lines[0] || !lines[1]) throw new Error("Could not determine the Git repository");
+    return { topLevel: normalize(lines[0]), commonDir: normalize(lines[1]) };
+  } catch (error) {
+    if (error instanceof GitError) throw new Error("Target directory is not a Git repository");
+    throw error;
+  }
+}
+
+async function folderUpstream(
+  topLevel: string,
+  head: string,
+  signal?: AbortSignal,
+): Promise<CodebaseFolderUpstream | null> {
+  let branch = "main";
+  let commit = await tryRevParseCommit(topLevel, "refs/remotes/origin/main", signal);
+  if (!commit) {
+    const originHead = await resolveOriginHeadBranch(topLevel, signal);
+    if (!originHead) return null;
+    branch = originHead;
+    commit = await tryRevParseCommit(topLevel, `refs/remotes/origin/${originHead}`, signal);
+    if (!commit) return null;
+  }
+  try {
+    const out = await runGit(
+      ["rev-list", "--left-right", "--count", `${head}...${commit}`],
+      topLevel,
+      { signal },
+    );
+    const [ahead, behind] = out.trim().split(/\s+/).map(Number);
+    if (!Number.isSafeInteger(ahead) || !Number.isSafeInteger(behind)) return null;
+    return { name: `origin/${branch}`, commit, behind: behind ?? 0, ahead: ahead ?? 0 };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    // Unrelated histories or a shallow clone: the distance is unknown, not zero.
+    return null;
+  }
+}
+
+/**
+ * Reads the checkout in `repoDir` without a fetch and without touching its working files, index,
+ * HEAD or branches: the commit workers start from, its distance from the remote default branch
+ * as last fetched, and the number of uncommitted entries.
+ */
+export async function folderState(
+  repoDir: string,
+  signal?: AbortSignal,
+): Promise<CodebaseFolderState> {
+  signal?.throwIfAborted();
+  const { topLevel, commonDir } = await repositoryRoots(repoDir, signal);
+  const commit = await tryRevParseCommit(topLevel, "HEAD", signal);
+  if (!commit) throw new Error("Git repository has no commits yet");
+  const branch = await currentBranchName(topLevel, signal);
+  const upstream = await folderUpstream(topLevel, commit, signal);
+  // `--no-optional-locks` keeps `status` from refreshing the user's index on disk.
+  const status = await runGit(
+    ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"],
+    topLevel,
+    { signal },
+  );
+  const uncommittedFiles = status.split("\0").filter((entry) => entry.length > 0).length;
+  return { topLevel, commonDir, branch, commit, upstream, uncommittedFiles };
+}
+
 export function parseLsTreeOutput(output: string): CodebaseTreeEntry[] {
   const entries: CodebaseTreeEntry[] = [];
   for (const record of output.split("\0")) {
@@ -412,6 +510,7 @@ export function readBlobs(
 
 export const codebaseGit: CodebaseGitOps = {
   syncMainBranch,
+  folderState,
   listTreeFiles,
   readBlobs,
 };

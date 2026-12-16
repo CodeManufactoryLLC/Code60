@@ -178,11 +178,11 @@ it("allows only the sole connected primary to disconnect and shows an empty stat
   const html = renderToStaticMarkup(
     <ProvidersPage snapshot={none as Snapshot} api={api} management={management} />,
   );
-  expect(html).toContain("No providers are connected.");
+  expect(html).toContain("No providers.");
   expect(html).not.toContain("<li");
   expect(
     renderToStaticMarkup(<ProvidersPage snapshot={snapshot} api={api} management={management} />),
-  ).not.toContain("No providers are connected.");
+  ).not.toContain("No providers.");
 });
 
 it("shows write-only OpenRouter key management only on the Code60 Agent row", () => {
@@ -243,10 +243,8 @@ it("offers key entry only after the backend confirms an editable status", () => 
   const failed = renderToStaticMarkup(<ReadOnlyKeyRow state="failed" />);
   expect(failed).toContain("Could not read the key status");
   expect(failed).not.toContain("keychain");
-  // Docker fixes the environment when the container is created, so a restart is not enough.
   const environment = renderToStaticMarkup(<ReadOnlyKeyRow state="environment" />);
-  expect(environment).toContain("OPENROUTER_API_KEY");
-  expect(environment).toContain("recreate the container");
+  expect(environment).toContain("Set by environment");
 });
 
 it("renders write-only key entry for each confirmed editable status", () => {

@@ -26,28 +26,11 @@
   padding-right: 8px;
 }
 
-.app:has(.window-background) .app-footer {
-  background: transparent;
-}
-
-.app:has(.sidebar[data-open="false"]) .footer-sidebar {
-  flex-basis: auto;
-  flex-shrink: 1;
-  max-width: min(420px, calc(100vw - 140px));
-}
-
 .update-indicator {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-
-.footer-note {
-  font: 11px var(--font);
-  --letter-spacing: normal;
-  color: var(--warning-text);
-  white-space: nowrap;
 }
 
 .footer-polling {
@@ -99,7 +82,7 @@
   min-width: 0;
 }
 
-.app-footer > :is(.update-indicator, .footer-note),
+.app-footer > .update-indicator,
 .footer-polling > .poll-timestamp {
   min-height: 0;
   height: var(--app-footer-content-height);

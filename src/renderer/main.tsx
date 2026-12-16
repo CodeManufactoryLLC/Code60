@@ -14,7 +14,6 @@ import "./fonts/oxanium/oxanium.css";
 import "./style.css";
 import "./carbon/application.scss";
 import "./carbon/chat.scss";
-import "./carbon/scheduled-jobs.scss";
 import "./carbon/health-check.scss";
 import "./carbon/github.scss";
 import "./carbon/heartbeat.scss";
@@ -26,6 +25,7 @@ import "./carbon/openspec.scss";
 import "./carbon/specs.scss";
 import "./carbon/project-tasks.scss";
 import "./carbon/inbox.scss";
+import "./carbon/ask.scss";
 
 document.documentElement.classList.add("carbon-app");
 watchTitleBarArea(window, document.documentElement.style);

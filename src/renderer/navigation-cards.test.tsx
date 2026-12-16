@@ -34,7 +34,7 @@ it("opens the selected destination through Carbon controls with independent avai
   expect(html).toContain("cds--btn--ghost");
   expect(button(html, "Open First")).not.toContain('disabled=""');
   expect(button(html, "Open Second")).toContain('disabled=""');
-  expect(button(html, "Open Second")).toContain('title="Connect to a database first"');
+  expect(button(html, "Open Second")).toContain('title="No database"');
   control(tree, "Open First").props.onClick();
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(cards[0]);
   expect(html).not.toContain('data-slot="card"');
@@ -68,9 +68,7 @@ it("keeps creation context-labelled and disabled while navigation is pending", (
     />,
   );
   expect(button(html, "New Session in A")).toContain('disabled=""');
-  expect(button(html, "New Session in A")).toContain(
-    'title="Wait for the current action to finish"',
-  );
+  expect(button(html, "New Session in A")).toContain('title="Busy"');
   expect(html).not.toContain('tabindex="-1"');
 });
 

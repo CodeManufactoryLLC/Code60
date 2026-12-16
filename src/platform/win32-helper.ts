@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The Windows host helper (`native/windows/code60-host.cpp`, KB-ARCH-009 section 2.4): a
+ * The Windows host helper (`native/windows/code60-host.cpp`): a
  * standalone executable for what Node cannot ask Windows itself. `scripts/build-native.mjs`
  * builds it into `dist/platform`. Each call is one short-lived process with an argument array,
  * never a shell string.

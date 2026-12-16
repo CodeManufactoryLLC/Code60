@@ -25,8 +25,9 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep Home, Search, Chat and Assistants as top-level rows, then Automations, Integrations, Knowledge, Prompts, System, Settings, Contributor Tools and Experiments in Carbon SideNavMenu disclosures. Give every destination one sidebar row and order destinations inside a group alphanumerically. Use compact heading typography above indented destination rows. Reveal the active route on navigation and preserve manual toggles during background updates. Keep enabled
-  projects and conversations directly reachable. Use Home and Apps as task indexes.
+- Keep exactly seven top-level sidebar rows, in this order: Inbox, Factory, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
+  projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
+  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the Factory's tab pages (Workflows, Scheduled Jobs) keep resolving through `navigation.ts`; `page-redirects.test.ts` proves every id opens a rendered page.
   Use one descriptive heading per destination. Keep install, login, verification,
   retry and cancel controls at the relevant provider step. Preserve saved decorative
   appearance values and honor the shared interface text size and system color theme.
@@ -75,7 +76,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
 
-- Apps → Memory is application-wide and database-independent. Persist its
+- System → Memory is application-wide and database-independent. Persist its
   controls through main, not local storage. Expose only the application-wide
   Memory On/Off switch, immediate-save retention selector and Manage memories
   navigation to the shared Data Viewer. No daily learning allowance, pipeline,
@@ -84,7 +85,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   switch’s accessible description; retain scope and retention descriptions for assistive technology.
   Show search repair only on an actual indexing failure.
 - The Memories browser pages main-owned records, filters by project/type/state
-  and is also available as a database-independent shared table under Apps →
+  and is also available as a database-independent shared table under System →
   Data Viewer → Memories, with the grid-nine icon. Keep its cursor pages bounded;
   keep store-wide selectors beside the title, apart from page-local table controls.
   Preserve filters and paging across navigation, defer hidden reads and reuse
@@ -116,7 +117,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Relay never offers New global chat, rename or archive. Connection Retry does
   not resume tasks. Show the live conversation without a separate historical
   transcript panel, history paging buttons or historical message Copy controls.
-  Its file panel must not silently follow the selected project; hide that panel
+  Its file panel must not silently follow any project; hide that panel
   until an explicit Relay workspace/target view is selected.
 - Show unavailable Relay history saving as a nonblocking status warning:
   “History isn’t being saved. Recent messages may be unavailable after restart.”
@@ -147,33 +148,27 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   must warn that Undo also rewinds manual edits. Interrupted Undo blocks Send
   until explicit recovery. Rewind revisions invalidate stale transcript caches.
 
-- When `openProjects` is present, project-instance identities supersede the old
-  single-project disposal rules below. Retain each open project's views on
-  navigation; dispose only on actual close or database-instance replacement.
-  Project accordions contain project-bound chats and workers. Each project row has a circular + (New Session), red × (Stop Folder)
-  and circular disclosure chevron, in that order. Selecting a project never retargets Relay.
-  Closing a project and stopping a folder remain distinct backend operations.
-  Project rows expose only a red circular × with the tooltip “Close Project” and
-  a path-qualified accessible name. Invoke stop-folder with its existing browser
-  confirmation; retain the project and its saved history. Remove the project
-  More menu. Other folders continue; conversation context menus stay independent.
+- Loaded projects are the `knownProjects` entries with `loaded` (read them with
+  `loadedProjects(snapshot)`); their instance identities supersede the old
+  single-project disposal rules below. Retain each loaded project's views on
+  navigation; dispose only when it unloads or the database instance is replaced.
+  Project accordions contain project-bound chats and workers. Selecting a project never retargets Relay.
+  There is no Close Project action. The New chat dialog lists each loaded project
+  with **Stop project work** (`stop-folder`, with its Stop project work confirmation; the project
+  and its saved history stay) and **Forget** (`remove`, with its Forget project confirmation; the
+  folder, saved chats and runs stay on disk). Both carry a name-qualified accessible name.
+  Other folders continue; conversation context menus stay independent.
 - Show only Relay and project-bound conversations, not database-wide legacy chats.
-  Put Home first in the sidebar’s page list, followed by Search, Assistants, Projects,
-  Providers, Apps and Settings. The Assistants heading opens a database-independent home with
-  exactly Relay and Custom Assistants cards, using the shared Home card layout,
-  artwork, pending/error handling and existing destinations. Add no greeting there.
-  Keep their Home cards and link assistant breadcrumbs through Assistants. Remember its
-  expansion locally, keep closed contents inert, close nested disclosures on collapse,
-  and reveal the group for explicit assistant navigation. Never change selection
-  or execution ownership just by opening or closing it.
+  Home has no sidebar row, and there is no Assistants page: its id opens Chats on
+  Custom Assistants. Never change selection or execution ownership just by navigating.
   Home uses a Phosphor house icon and a standard table-controls page heading.
   Show “Welcome to Code60” above its cards, centered with the card group in the
   same scrollable content. Do not add this greeting to other navigation homes.
-  Show exactly six clickable, title-only feature cards in this order:
-  Relay, Custom Assistants, Search, Projects, Apps and Sessions. Use theme-aware
+  Show exactly five clickable, title-only feature cards in this order:
+  Relay, Custom Assistants, Search, Projects and Sessions. Use theme-aware
   artwork, the configured accent, shared focus styles and responsive stacking. Relay selects the
   application conversation and clears worker selection. Search and Sessions retain
-  database gating; Custom Assistants, Projects and Apps remain available without a database.
+  database gating; Custom Assistants remains available without a database.
   The Custom Assistants card opens management without opening a chat or connecting an agent.
   Keep errors inline and prevent duplicate Relay selections.
   Keep the existing startup destination. Remove the sidebar wordmark, retaining
@@ -292,31 +287,9 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   the shared motion duration, not the saved width itself, so resizing stays
   immediate. Keep closing contents painted until visibility settles, but inert
   and aria-hidden immediately. Do not generate an outer sidebar divider; thin lines delimit its internal sections.
-- All sidebar items share one opaque, scrollable Neobrutalism Card. Its six plain
-  accordion sections are Home/Search, Assistants, Projects, Providers, Apps and
-  Settings. Use one 1px outline, 5px corners and the main content Card shadow, with five 1px theme-border
-  separators between sections and no separate group outlines or inter-card gaps.
-  Keep 4px shell horizontal padding plus its border for the existing 6px row inset,
-  4px section vertical padding, final-row margin trimming, the 5.5px second-row gap
-  and 2.5px subsequent row gaps. The shared shell starts at the existing 6px top
-  margin and owns scrolling, retaining its border while children scroll. Section
-  wrappers own their header action positions, icon playback targets and first-row
-  markers. Window opacity/blur affects only the backdrop behind opaque foreground shells.
-  Light keeps white #ffffff shell/headers; Dark keeps charcoal with the breadcrumb’s #2f1d37 purple header bands and light labels.
-  Preserve text, distinct hover/selection, system colors, saved accordion state,
-  row heights, keyboard navigation and recursive inert/hidden disclosures.
-  Each section has a dedicated top-right chevron button with a state-specific accessible
-  name, aria-expanded and aria-controls. Only that button toggles on click; Home,
-  Projects, Apps and Settings headings navigate without changing expansion, and
-  Assistants also opens its home. Preserve keyboard Left/Right disclosure and
-  descendant reveal on explicit navigation. Home/Search also collapses Search and
-  persists its expansion. Keep collapsed descendants mounted but inert/hidden;
-  recursively close nested disclosures. Rotate the chevron over the shared motion
-  duration, give its glyph a solid primary-color backplate on hover/focus/press,
-  and use shared glyph-only press feedback. Keep aria-labels but suppress native
-  titles and shared tooltips on these chevrons with an empty data-tooltip. Use
-  Highlight/HighlightText for the backplate in forced colors.
-  Respect reduced motion/forced colors and keep header row geometry fixed.
+- The sidebar is one Carbon SideNav overlay holding a single vertical "Primary"
+  tablist of the seven rows, each with its Carbon icon. Rows navigate on click;
+  arrow keys move between them. There are no sections, chevrons or disclosures.
 
 - Prefer quiet, professional layouts over explanatory copy. Do not add sentences
   that explain how a page, filter or control works; name things clearly and use
@@ -357,7 +330,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   in path order. Home is visible by name. Current selection has a checkmark and
   selecting it only dismisses; other options use existing captured navigation
   actions and destination guards. Never include siblings, unrelated chats or
-  projects. Resolve ancestry from the rendered owner, never the selected project.
+  projects. Resolve ancestry from the rendered owner; there is no selected project.
   Keep the current page as the sole heading and disable the selector during
   asynchronous selection. Retain the inert ID-free hidden portal marker and
   existing header/inspector geometry and motion ownership. Rename is a separate
@@ -386,7 +359,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Use the resolved attribute for the single dark palette and artwork. Import
   Glide CSS in the vendor layer. Scope runtime Monaco overrides to its internals.
   Never restore a universal important radius reset or global rounding patch.
-- RAG is a manual, database-wide snapshot experiment under Advanced → Experiments.
+- RAG is a manual, database-wide snapshot experiment under Settings → Retrieval Tests.
   About shows main-owned configured embedding identity/revision/dimensions/
   precision and the installed ONNX Runtime package name/version and CPU execution
   details, including Copy version info. Do not initialize inference to show About.
@@ -405,7 +378,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 `src/renderer` is the React interface, built by Vite into `dist/renderer`.
 
 - Reach the backend only through the fixed browser ApplicationClient. Import only types from `core`, and nothing from Node.js or Electron.
-- Render prompts, activity, tool output, and diffs as text. Only agent replies in both chats and OpenSpec documents read from a project (`renderer/plugins/openspec`, KB-ARCH-016) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
+- Render prompts, activity, tool output, and diffs as text. Only agent replies in both chats and OpenSpec documents read from a project (`renderer/plugins/openspec`) may use ChatMarkdown (react-markdown and remark-gfm) to render safe React elements, including semantic emphasis. Never use `dangerouslySetInnerHTML`, raw-HTML plugins, or remote images/embeds. Links allow only validated HTTP(S) destinations through openWebLink and explicit browser confirmation; preserve opener isolation. Copy retains exact source. Preserve the CSP.
 - Merge updates by revision with `applyUpdate`, so reloads and startup never lose or duplicate events.
   Subscribe before the initial snapshot. Bound the pending frame buffer; overflow
   and a gap in previous-broadcast revisions require a single-flight full read.
@@ -420,7 +393,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   that response; never use a global app revision as a detail-data fence.
 - Use appSummary for startup/recovery when supplied, and scoped details for
   selected views. Summary revisions never advance detail-data fences. Selected
-  Relay workers subscribe to their own target, never the selected project.
+  Relay workers subscribe to their own target, never to a project's view.
 - Show status as text, not only as color. Keep controls labelled, keyboard reachable, and their shortcuts visible.
 - Support Light, Dark and System appearance and the existing opt-in Signal colors.
   Use the palette, square geometry, hard shadows and focus rules in
@@ -462,7 +435,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 
 - Put the circular Add Project icon action immediately left of the Projects heading’s circular chevron, separate from its heading tab. Keep it available when collapsed, with its accessible name, tooltip and native keyboard activation. Each project row also has a New Session + left of its red × and a disclosure chevron right of it. Remove the duplicate New Session row. Nest labelled conversations beneath their projects. Use 2px vertical navigation padding and shared fixed 40px rows, growing together only for larger saved navigation text. Share in-flight guards and visible errors between creation and conversation selection. Remember expansion; reveal externally selected conversations. Collapse never changes the conversation. Preserve independent drafts, transcripts and scroll positions; unread and approval counts remain visible on background conversations, with status/errors in accessible descriptions and the conversation itself. No secondary sidebar or standalone Files page.
 
-- Present orchestration Chat as a conversation: right-aligned user messages, borderless assistant replies without repeated speaker labels, one collapsed step summary per turn for thoughts/tools/permissions (labelled by step count while live and by completed turn timing afterwards), one live status row as the last transcript row, and a persistent composer. Show “Give Code60 a task.” in the empty conversation view. Keep session metadata inside the shared composer footer: mode at left, then context donut/model/harness logo/Send or Stop at right. Use N/A for unavailable metadata, shared keyboard-accessible tooltips, and a custom mode menu preserving advertised option groups and idle-only changes. Keep Code60 approval policy in the mode tooltip. Keep orchestrator progress visible with an activity row below the latest transcript message, with the animation on the left and a Normal Text-weight state name on the right, with a local current-activity timer after its ellipsis. Hide idle activity entirely; keep the name left-aligned within a fixed-width area, and fade ordinary activity changes while respecting reduced motion. Expand/collapse the activity row when opening/closing. Follow transcript size changes only while the user is already following the bottom. Present waiting_for_workers as Monitoring subagents with the radar artwork. Align status text with agent reply text and keep artwork in a reserved left gutter. Activity dropdowns smoothly expand/collapse with reduced-motion support and expand fully with no nested scrolling; preserve per-turn expansion and reading position, and support keyboard toggle/Escape. Composer and sidebar entries have no striped loader; replace Send with Stop during a turn. Errors stay outside collapsed activity.
+- Present orchestration Chat as a conversation: right-aligned user messages, borderless assistant replies without repeated speaker labels, one collapsed step summary per turn for thoughts/tools/permissions (labelled by step count while live and by completed turn timing afterwards), one live status row as the last transcript row, and a persistent composer. Show “Give Code60 a task.” in the empty conversation view. Keep session metadata inside the shared composer footer: mode at left, then context donut/model/harness logo/Send or Stop at right. Use N/A for unavailable metadata, shared keyboard-accessible tooltips, and a custom mode menu preserving advertised option groups and idle-only changes. Keep Code60 approval policy in the mode tooltip. Keep orchestrator progress visible with an activity row below the latest transcript message, with the animation on the left and a Normal Text-weight state name on the right, with a local current-activity timer after its ellipsis. Hide idle activity entirely; keep the name left-aligned within a fixed-width area, and fade ordinary activity changes while respecting reduced motion. Expand/collapse the activity row when opening/closing. Follow transcript size changes only while the user is already following the bottom. Present waiting_for_workers as Monitoring subagents with the radar artwork. Align status text with agent reply text and keep artwork in a reserved left gutter. Activity dropdowns smoothly expand/collapse with reduced-motion support and expand fully with no nested scrolling; preserve per-turn expansion and reading position, and support keyboard toggle/Escape. Composer and sidebar entries have no striped loader; during a turn replace Send with Stop, Queue and Send now (`UX-2.2.2`), keep the field editable and list queued messages in the composer tray. Errors stay outside collapsed activity.
 
 - Plan tabs are plain React DOM, never a Markdown renderer or webview. Keep progress and actions in the toolbar outside the document. Task rows use a grid whose checkbox and status cells are one line box tall, so they stay centred on the first text line at any size or wrap; notes align with the task text. Completion checkboxes stay disabled indicators without the unavailable-control hatching.
 - New and revised draft plans open in the existing side panel. Do not duplicate
@@ -478,7 +451,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Display automatic worker prompts as labelled activity, never as user messages. Do not show a paused-updates banner or Resume updates control in Chat; sending a message resumes delivery. Label orchestrator-owned worker chats by ownership and show the current shared approval policy. MCP contract descriptions must distinguish read-only tools from tools that change worker state.
 
-- Group Configurations, Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath Apps → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
+- Group Configurations, Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath System → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
 - Logs is app-wide and available without a database. Reuse DataTable settings and
   saved filters, applying search/conditions to retained history through validated
   requests, not only the visible page. Use bounded cursors and stale-response
@@ -490,15 +463,15 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Orchestrator rows use main-process titles with numbered fallbacks and open through their label and offer separate named circular Rename and Archive controls matching project-row controls, plus Open, Rename and Archive in keyboard-accessible context menus. Reveal the circles on row hover or keyboard focus; reuse the project controls’ theme, press, focus, reduced-motion and forced-color styles. The main header displays and edits the same name. Archive hides the orchestrator only, retaining session records and work. Worker rows remain accessible.
 
 - Group prompt templates beneath a collapsible System disclosure. Keep saved edits in this group, preserve drafts on collapse, omit per-prompt Built-in labels, and use borderless items with blue hover and neutral gray selection.
-- Nest Command Builder, Data Viewer and Prompt Builder under Apps, in alphabetical order. Command Builder and Prompt Builder remain disabled without a database. Data Viewer stays enabled and its Apps card opens Logs and reveals both groups. Apps uses the Phosphor app-window icon. Clicking Apps opens its database-independent home page, with a card for every nested app using shared Home card styles and each app's database gating. Clicking Apps toggles its children open and closed: opening also shows the Apps home page, while closing keeps the current page. Left/Right collapses/expands them without changing the active page. Start expanded, remember manual expansion using the existing code60.toolsExpanded key, and reveal it on external navigation to any child or Data Viewer page. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
+- Settings lists Commands and System Prompts, which remain disabled without a database; System lists Data Viewer, which stays enabled and lists its tables. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
 - Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal, Workflows and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
 - Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep renderer-only blank, Explorer and file tabs separate from page navigation; clear them on project/database changes and reloads. Hide the panel outside Chat while preserving tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only for the selected Explorer/file tab while the panel is visible; discard stale reads.
 
 - Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The + New Tab dropdown item creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files and any Open Changes/saved-plan actions. Open Files replaces the blank with Explorer; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. File/document views offer Close current tab below the header; main and blank views have no close symbol. Delete on the closed selector remains available for every stored tab. Use keyboard-only Alt+Left/Right reordering; arrow/Home/End/typeahead highlight options for explicit Enter/Space selection. Restore selector focus after add/close/reorder; closing the last tab keeps the empty panel open and focuses the enabled empty selector. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
-- Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Recent projects live only in the command palette (Open recent, Remove from recent, Clear recent projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
+- Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Stored projects are listed in the command palette (Open project, Forget project, Forget all projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
-- Chat File Explorer always opens the current project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
+- Chat File Explorer always opens the chat's own project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
 - Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and shared file panel. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
 - Use per-conversation current-project owned worker IDs for aggregate activity, not the global worker list or process existence. Keep sendability and Stop tied to the orchestrator alone.
 - Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active turn, the live status row shows the activity and its timer instead of a duplicate Working for line; retain completed Worked for summaries on the step summary. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.
@@ -506,7 +479,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Search follows a web search page. One query box (Enter or the search button) searches conversations, memories, files, help (the capability catalog) and projects. Underlined result-type toggle buttons below it (All, Conversations, Memories, Files, Help, Projects, Thinking; plain buttons with `aria-pressed`, because Carbon Tabs observe their own size and re-render the hidden page during navigation) show counts; the tabs and query stay fixed while everything below scrolls as one 48rem column with no nested scroll areas. All leaves out Thinking. The column holds the result count with Sort beside it, the AI overview (long text clamped behind Show more, never scrolled), then the results. Each result shows its breadcrumb (type › project › label), a link-styled title that opens it, and a snippet with matched words in bold. A conversation is one result whose matches sit under it like site links, each opening that match; Show more expands any result's full text in place. Changing tab or sort rereads the submitted search without rescanning and collapses results. Help opens its page or Settings section and memories open Memories; opening an archived conversation explains it is read-only. Overview citations are inline links that expand and scroll to their result, or open evidence outside the list; overview failures stay separate from usable results. Never render generated markup or links. Start an overview even without literal matches and use relevant saved context for natural-language questions. Cancel stale requests and preserve page-switch state.
 
-- PanelShell owns only layout, tab interactions and focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts a few at a time, only while Changes is visible, and keeps expanded rows across tab switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
+- PanelShell owns only layout, tab interactions and focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while Changes or a project chat showing its changes tag is visible, and keeps expanded rows across tab switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
 
 - Chat owns guided Git setup with selectable files and bounded previews. Preserve conversation/drafts, require explicit initial-commit confirmation and explicit task continuation. Show failures and partial completion honestly; never replay dispatch or suggest Refresh can recover a non-isolated run baseline.
 
@@ -529,8 +502,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Command Builder uses a table-controls header with an h1.table-title and New command action outside the scrolling list/editor body, so both stay visible on narrow and wide layouts.
 - Include bundled commands in the orchestrator picker and command recognition through availableCommands, with saved commands taking precedence. Built-ins are not editable database rows or counted against the saved-command limit.
 
-- Animate sidebar disclosure groups (Chat, Apps, Data Viewer, Settings, Advanced, Experiments
-  and owned workers) with a 20ms delay and the shared 175ms height/opacity transition.
+- Animate Chat History disclosure groups (projects and owned workers) with a 20ms delay and the shared 175ms height/opacity transition.
   Keep children mounted, closed groups immediately inert and ARIA-hidden, and
   rapid reversals continuous. Reduced motion and forced colors skip the transition
   and delay; reveal focused destinations immediately without clipping them.
@@ -912,7 +884,7 @@ the selector centered; compact containers reduce button size and selector paddin
 to fit the history controls. The sidebar toggle stays in the main content Card’s upper-left corner.
 Update the catalog access path without changing authority or availability.
 
-Monochrome icons are an optional Apps → Appearance → Icons preference, off
+Monochrome icons are an optional Settings → Appearance → Icons preference, off
 by default, with a native color selector defaulting to gray (#808080). Apply
 immediately and save locally without altering theme, migration markers or
 existing icon assets. Retain color when disabled, and surface failed persistence.
@@ -1086,9 +1058,9 @@ Apply opacity to each button as one composited control, preserving overlay alpha
 hit targets, saved state and click-only playback. This is independent of window
 background opacity and introduces no setting or capability/catalog change.
 
-## Apps-owned preferences and Update Manager
+## Settings-owned preferences and Update Manager
 
-Appearance, Memory, Polling controls and Update Manager are direct Apps children.
+Appearance, Auto-Refresh and Updates are Settings sections; Memory is a System destination.
 Update Manager presents manual npm installation and backend repair instructions;
 it never downloads or replaces code. Preserve their navigation artwork and saved
 non-native preferences. Native window appearance controls are removed.
@@ -1149,25 +1121,13 @@ Keep the right header height synchronized through the existing measurement,
 horizontal insets, responsive history/appearance targets and theme/forced colors.
 This supersedes earlier gutter, shell-shadow and 58px header guidance.
 
-## Permanently open top-level navigation cards
+## Top-level navigation rows
 
-Home (with Search), Assistants, Projects, Providers, Apps and Settings each own a
-separate shadowless 1px/5px Card inside the single scrolling sidebar. Give each
-header a full-width 1px bottom border and separate Cards by 16px. Remove the six
-card disclosure buttons and ignore their legacy saved collapsed flags; navigation
-never closes a top-level Card, including via Left. Keep heading navigation and
-existing Add Project/Add Provider actions. The global navigation panel toggle in
-the main content Card remains available.
+The sidebar's seven rows are the only top-level navigation; there are no
+sidebar cards or disclosure buttons, and legacy saved collapsed flags are
+ignored. The header's navigation menu button opens and closes the sidebar.
 
-Immediate child labels align with the header title using one shared artwork
-gutter. Deeper Data Viewer, Advanced/Experiments, project and conversation groups
-retain their own persisted accordions, keyboard controls and one indent step per
-level. Left from an immediate child focuses its parent heading without collapsing
-the Card; Right from the heading enters its children. Preserve selected styling,
-read/visibility ownership and cached drafts. No provider connection or agent work
-is started by card rendering. Update the navigation catalog description only; no
-new bridge, preference, persistence schema or availability rules are introduced.
-This supersedes earlier unified-shell/top-level accordion guidance.
+This supersedes earlier unified-shell, top-level accordion and sidebar card guidance.
 
 ## Sidebar header palette and title case
 
@@ -1190,11 +1150,13 @@ chat's decorative artwork gutter. Unknown providers use AgentLogo's terminal
 fallback. Preserve bounded artwork sizing, saved monochrome/color/contrast,
 Light/Dark rendering, labels, selection, worker disclosure and read ownership.
 Relay, custom-assistant and individual worker artwork remain unchanged. The Carbon
-Chats history rail and its search results show the same per-conversation provider
-mark before each label (`agentLogoPartProps`, painted on the item's `name` part);
-rows without a run yet keep an empty, aligned gutter. While a row's run is queued or
-taking a turn (not while it waits on an approval), a loading ring spins around that
-mark; reduced motion stops the spin. No new
+Chats history rail and its search results show the per-conversation provider mark
+before the label of orchestrator rows only (project chats, Relay and Custom
+Assistants; `agentLogoPartProps`, painted on the item's `name` part). Worker rows
+show no provider mark and keep an empty, aligned gutter, as do rows without a run
+yet. While a row's run is queued or taking a turn (not while it waits on an
+approval), a loading ring spins in that gutter, around the mark when there is one,
+so a running worker still shows it; reduced motion stops the spin. No new
 capability, availability rule, preference or bridge/persistence behavior is added;
 this presentation-only change needs no capability catalog regeneration.
 
@@ -1235,7 +1197,7 @@ The workflow player uses the shared content header, owner-bound controls, bounde
 
 ## MCP connector guided management (phase 3)
 
-Apps → MCP Servers manages dedicated mcp.json files through five narrow human
+Settings → MCP Servers manages dedicated mcp.json files through five narrow human
 operations. Keep active legacy loading and connector execution untouched. User
 scope needs no database; project scope requires the captured runtime UUID/epoch
 and canonical storage identity. Serialize writes with lifecycle changes and pass

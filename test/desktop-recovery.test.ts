@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import type { PromptTemplates } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, openWorkspace, type RunRecord } from "../src/core/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
+import { projectView } from "./support/host-view.js";
 
 const dirs: string[] = [];
 const controllers: ApplicationHost[] = [];
@@ -68,7 +70,7 @@ async function setup(
     text: record.firstPrompt,
   });
 
-  const projects: { path: string; openedAt: string }[] = [];
+  const projects: { path: string; openedAt: string; id: string }[] = [];
   const database: ProjectDatabase = {
     path: join(dir, "db.sqlite"),
     list: () => [...projects],
@@ -76,7 +78,7 @@ async function setup(
     record(path, openedAt) {
       const existing = projects.find((entry) => entry.path === path);
       if (existing) existing.openedAt = openedAt;
-      else projects.push({ path, openedAt });
+      else projects.push({ path, openedAt, id: randomUUID() });
     },
     remove(path) {
       const index = projects.findIndex((entry) => entry.path === path);
@@ -115,22 +117,25 @@ async function setup(
   controller["agentSetup"].restore(verifiedAgents(DEFAULT_CONFIG));
   controllers.push(controller);
   await controller.connect(database.path, false);
-  await controller.open(dir);
-  return { controller, agents, processes, record, workspace, deps };
+  const projectId = await controller.open(dir);
+  /** The project's runs, as its detail stream sends them. */
+  const runs = () => projectView(controller, projectId).runs;
+  return { controller, agents, processes, record, workspace, deps, projectId, runs };
 }
 
 describe("desktop ended-run recovery", () => {
   it("waits for the final record before continuing one run while another stays idle", async () => {
-    const { controller, agents, deps } = await setup(false);
+    const { controller, agents, deps, projectId, runs } = await setup(false);
+    const snapshot = controller.snapshot();
     const [id, other] = await controller.runs.start({
+      projectId,
+      databaseEpoch: snapshot.databaseEpoch as number,
       agents: ["claude"],
       parallel: "2",
       allow: [],
       allowAll: false,
     });
-    await expect
-      .poll(() => controller.snapshot().runs.find((run) => run.record.id === id)?.view?.status)
-      .toBe("idle");
+    await expect.poll(() => runs().find((run) => run.record.id === id)?.view?.status).toBe("idle");
     const rename = deps.fs.rename;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -158,9 +163,7 @@ describe("desktop ended-run recovery", () => {
       release();
       await expect(continued).resolves.toEqual({ result: { type: "restored" } });
       expect(agents.restores).toHaveLength(1);
-      expect(controller.snapshot().runs.find((run) => run.record.id === other)?.view?.status).toBe(
-        "idle",
-      );
+      expect(runs().find((run) => run.record.id === other)?.view?.status).toBe("idle");
     } finally {
       release();
     }
@@ -187,7 +190,7 @@ describe("desktop ended-run recovery", () => {
   it.each(["missing session ID", "restore unavailable", "restore failed"])(
     "hands off with the new message when %s and preserves run identity",
     async (reason) => {
-      const { controller, agents, workspace, record } = await setup(
+      const { controller, agents, workspace, record, runs } = await setup(
         reason !== "missing session ID",
       );
       if (reason === "restore unavailable") agents.restoreUnavailable = true;
@@ -221,7 +224,7 @@ describe("desktop ended-run recovery", () => {
         worktree: record.worktree,
         status: "running",
       });
-      expect(controller.snapshot().runs[0]?.record.id).toBe(record.id);
+      expect(runs()[0]?.record.id).toBe(record.id);
     },
   );
 

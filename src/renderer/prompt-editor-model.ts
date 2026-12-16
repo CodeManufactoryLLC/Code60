@@ -138,6 +138,7 @@ function sampleFields(summaryTemplate: string): { [Id in PromptId]: PromptFields
       planId: "11111111-2222-4333-8444-555555555555",
     },
     "task.continue": {},
+    "task.continue-after-limit": { limit: "output token limit" },
     "review.conflict-revision.project": {
       conflicts: '"src/signup.ts": modified on disk',
       project: '"/projects/app"',

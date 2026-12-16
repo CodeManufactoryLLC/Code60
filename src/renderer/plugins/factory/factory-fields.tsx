@@ -1,0 +1,161 @@
+import { Checkbox, InlineNotification, NumberInput, SelectItem } from "@carbon/react";
+import { FACTORY_LIMITS } from "../../../bridge/index.js";
+import { Select, Textarea, TextInput } from "../../kit.js";
+import {
+  MERGE_METHODS,
+  type SettingsDraft,
+  type SettingsGroup,
+  type SettingsProblem,
+} from "./factory-model.js";
+
+type NumberField = "everyMinutes" | "maxMinutes" | "maxAttempts" | "maxReviews";
+
+export const GROUP_TITLES: Record<SettingsGroup, string> = {
+  build: "Build",
+  review: "Review",
+  merge: "Merge",
+};
+
+/** Shown while a Factory that is on, or about to be, must ask for every permission. */
+export function PermissionWarning() {
+  return (
+    <InlineNotification
+      kind="warning"
+      role="status"
+      lowContrast
+      hideCloseButton
+      title="Builds will stall"
+    />
+  );
+}
+
+/**
+ * One group of Factory settings: Build, Review or Merge. The Factory detail page shows all three,
+ * and the New Factory wizard shows one per step.
+ */
+export function FactoryFields({
+  group,
+  draft,
+  problem,
+  heading = true,
+  onChange,
+}: {
+  group: SettingsGroup;
+  draft: SettingsDraft;
+  problem: SettingsProblem | undefined;
+  /** The wizard names the group in its steps, so it leaves the heading out. */
+  heading?: boolean;
+  onChange(patch: Partial<SettingsDraft>): void;
+}) {
+  const invalid = (field: keyof SettingsDraft) =>
+    problem?.field === field ? { invalid: true, invalidText: problem.message } : {};
+  const number = (field: NumberField, label: string, max: number) => (
+    <NumberInput
+      id={`factory-${field}`}
+      label={label}
+      min={1}
+      max={max}
+      step={1}
+      allowEmpty
+      value={draft[field]}
+      onChange={(_event, { value }) => onChange({ [field]: String(value) })}
+      // Carbon marks a value out of range as the person types it, so the message is always there.
+      invalid={problem?.field === field}
+      invalidText={`Enter a whole number from 1 to ${max}.`}
+    />
+  );
+  const title = heading && <h3 id={`factory-${group}`}>{GROUP_TITLES[group]}</h3>;
+  const label = heading ? { "aria-labelledby": `factory-${group}` } : {};
+  if (group === "build")
+    return (
+      <section className="factory-group" {...label}>
+        {title}
+        <TextInput
+          labelText="Base branch"
+          value={draft.baseBranch}
+          onChange={(event) => onChange({ baseBranch: event.target.value })}
+          {...invalid("baseBranch")}
+        />
+        <TextInput
+          labelText="Check command"
+          value={draft.checkCommand}
+          onChange={(event) => onChange({ checkCommand: event.target.value })}
+          {...invalid("checkCommand")}
+        />
+        <div className="factory-numbers">
+          {number("everyMinutes", "Minutes between builds", FACTORY_LIMITS.everyMinutes)}
+          {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
+          {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
+        </div>
+        <Checkbox
+          id="factory-auto-approve"
+          labelText="Let build agents edit files and run commands without asking"
+          checked={draft.autoApprove}
+          onChange={(_event, { checked }) => onChange({ autoApprove: checked })}
+        />
+      </section>
+    );
+  if (group === "review")
+    return (
+      <section className="factory-group" {...label}>
+        {title}
+        <div className="factory-numbers">
+          {number("maxReviews", "Reviews per spec", FACTORY_LIMITS.maxReviews)}
+        </div>
+        <Textarea
+          labelText="Reviewer notes"
+          hideLabel={false}
+          rows={3}
+          value={draft.reviewNotes}
+          onChange={(event) => onChange({ reviewNotes: event.target.value })}
+          {...invalid("reviewNotes")}
+        />
+      </section>
+    );
+  return (
+    <section className="factory-group" {...label}>
+      {title}
+      <Checkbox
+        id="factory-auto-merge"
+        labelText="Merge pull requests without asking"
+        checked={draft.autoMerge}
+        onChange={(_event, { checked }) => onChange({ autoMerge: checked })}
+      />
+      <Select
+        labelText="Merge method"
+        value={draft.mergeMethod}
+        disabled={!draft.autoMerge}
+        onChange={(event) => onChange({ mergeMethod: event.target.value })}
+        {...invalid("mergeMethod")}
+      >
+        {MERGE_METHODS.map((method) => (
+          <SelectItem
+            key={method}
+            value={method}
+            text={`${method[0]?.toUpperCase()}${method.slice(1)}`}
+          />
+        ))}
+      </Select>
+      <Checkbox
+        id="factory-hold-protected"
+        labelText="Leave changes to protected paths for me to merge"
+        checked={draft.holdProtectedPaths}
+        disabled={!draft.autoMerge}
+        onChange={(_event, { checked }) => onChange({ holdProtectedPaths: checked })}
+      />
+      <TextInput
+        labelText="More protected paths"
+        value={draft.protectedPaths}
+        disabled={!draft.autoMerge || !draft.holdProtectedPaths}
+        onChange={(event) => onChange({ protectedPaths: event.target.value })}
+        {...invalid("protectedPaths")}
+      />
+      <Checkbox
+        id="factory-require-checks"
+        labelText="Require at least one check"
+        checked={draft.requireChecks}
+        onChange={(_event, { checked }) => onChange({ requireChecks: checked })}
+      />
+    </section>
+  );
+}

@@ -42,7 +42,7 @@ const templateTaskSchema = z.strictObject({
    * Absent or false, they run one after another.
    */
   repeatTogether: z.boolean().optional(),
-  /** Where the task sits when the template has stages, as in a workflow (KB-ARCH-017). */
+  /** Where the task sits when the template has stages, as in a workflow. */
   ...workflowTaskPlacementShape,
 });
 export type WorkflowTemplateTask = z.infer<typeof templateTaskSchema>;
