@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
-updated: 2026-12-10
+updated: 2026-12-15
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -82,11 +82,12 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 
 - `UX-3.2.1` Application prose MUST NOT use em dashes (`—`) or middle dots (`·`).
 - `UX-3.2.2` Titles for loading displays MUST use a gerund (for example, "Running check" instead of "Run check").
-- `UX-3.2.3` Dates and times SHOULD be displayed in the user's configured or detected timezone using the format "November 5th, 2026, 8:00 AM" by default, and SHOULD append the timezone abbreviation (for example, "November 5th, 2026, 8:00 AM MST") whenever there is reason not to assume the user's current timezone or when the specific UI specifies a different timezone.
+- `UX-3.2.3` Dates and times SHOULD be displayed in the user's configured or detected timezone using the format "November 5th, 2026, 8:00 AM" by default, and SHOULD append the timezone abbreviation (for example, "MST") whenever there is reason not to assume the user's current timezone or when the specific UI specifies a different timezone.
 - `UX-3.2.4` ISO-8601 datetime strings MAY be used when displaying a literal or raw value, or when the user is copying a system-generated datetime.
-- `UX-3.2.5` "Refresh" buttons SHOULD be accompanied by a time indicator showing when the check last ran, formatted as "Last checked: <time>" using a concise relative or local time (for example, "Last checked: 10s ago", "Last checked: Yesterday", or "Last checked: 8:00 PM").
+- `UX-3.2.5` "Refresh" buttons SHOULD be accompanied by a time indicator showing when the check last ran, formatted as "Last checked: <time>" using a concise relative or local time (for example, "Last checked: 10s ago").
 - `UX-3.2.6` Explanatory text MUST NOT be shown by default unless it is placed behind a tooltip (or toggletip) or is part of dedicated tutorial or documentation content.
 - `UX-3.2.7` Action labels SHOULD NOT repeat the object of the action when it is implicitly obvious from surrounding context (for example, use "Delete" instead of "Delete Contact" on a "Contacts" page), unless omitting the object would make the target ambiguous to the user.
+- `UX-3.2.8` Each Factory stage that runs work MUST let a person open its live stream in a modal with one click from the Factory page.
 
 ### 3.3 Error messages
 
@@ -101,7 +102,7 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 - `UX-4.1.1` UI components, layout patterns, and visual styling MUST follow IBM Carbon Design System rules, except where Code60 has a clearly established precedent or a documented exception.
 - `UX-4.1.2` Text and numerical inputs SHOULD be sized to accommodate the reasonably high end of expected real-world input length and SHOULD NOT expand to 100% container width by default.
 - `UX-4.1.3` Large actions or large collections of actions SHOULD NOT be triggered automatically simply by loading or navigating to a page; they SHOULD require an explicit user trigger.
-- `UX-4.1.4` Tags and pills MUST NOT be used to display attributes or metadata about an entity; entity information SHOULD instead be presented in a card with clearly labeled fields (for example, key-value pairs for ID, access, scope, or source rather than a row of tag pills).
+- `UX-4.1.4` Tags and pills MUST NOT be used to display attributes or metadata about an entity; entity information SHOULD instead be presented in a card with clearly labeled fields (for example, key-value pairs).
 
 ### 4.2 Tooltips
 
