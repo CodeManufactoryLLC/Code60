@@ -212,6 +212,28 @@ describe("the reviewer the gateway gives the Factory", () => {
     }
   });
 
+  it("records the build it reviews with its usage, and nothing of it for the reviewer", async () => {
+    const agents = answering(approve);
+    const reviewer = factoryReviewer(
+      agents,
+      (provider, cwd) => ({ name: provider, command: ["fake"], cwd }),
+      () => "claude",
+    );
+    try {
+      await reviewer.review(input, undefined, "build-1");
+      expect(agents.specs[0]?.usage).toMatchObject({
+        surface: "helper",
+        helperKind: "factory-review",
+        workflowId: "build-1",
+      });
+      expect(agents.sessions[0]?.prompts.join("\n")).not.toContain("build-1");
+      await reviewer.review(input);
+      expect(agents.specs[1]?.usage?.workflowId).toBeUndefined();
+    } finally {
+      await reviewer.stop();
+    }
+  });
+
   it("passes the reviewer's text on to whoever watches the review", async () => {
     const reviewer = factoryReviewer(
       answering(approve),

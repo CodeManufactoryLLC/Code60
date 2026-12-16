@@ -6,7 +6,7 @@ import { migratePlugins, PLUGIN_MIGRATIONS, type PluginHostPorts, sqliteStore } 
 import { TaskSpecPairs } from "../pairs.js";
 import { specStore } from "../specs/store.js";
 import { HostProjectTasks } from "./host.js";
-import { projectTaskStore } from "./store.js";
+import { PROJECT_TASK_STAGE_MOVES, projectTaskStore } from "./store.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const AT = "2026-12-12T00:00:00.000Z";
@@ -258,6 +258,52 @@ describe("HostProjectTasks", () => {
     await expect(
       tasks.reorder({ ...identity, id: b.id, revision: current(b.id).revision, index: 0 }),
     ).rejects.toThrow("Only queued specs can be reordered.");
+  });
+
+  it("keeps when a task entered each stage, not its reorders, the latest moves only", async () => {
+    const { saved, store, create, current } = host();
+    const task = await create("Inbox alerts");
+    const other = await create("Search");
+    expect(saved.stageMoves("/repo", task.id)).toEqual([{ status: "spec", at: AT }]);
+    const place = (status: ProjectTaskStatus, at: string, index = 0) =>
+      saved.placeProjectTask(
+        "/repo",
+        { id: task.id, revision: current(task.id).revision, status, index },
+        at,
+      );
+    place("ready", "2026-12-12T01:00:00.000Z");
+    // A reorder within a stage is not a move.
+    place("spec", "2026-12-12T02:00:00.000Z");
+    place("spec", "2026-12-12T03:00:00.000Z", 1);
+    expect(saved.stageMoves("/repo", task.id)).toEqual([
+      { status: "spec", at: AT },
+      { status: "ready", at: "2026-12-12T01:00:00.000Z" },
+      { status: "spec", at: "2026-12-12T02:00:00.000Z" },
+    ]);
+    expect(saved.stageMoves("/repo", other.id)).toEqual([{ status: "spec", at: AT }]);
+    for (let move = 0; move < PROJECT_TASK_STAGE_MOVES; move++)
+      place(
+        move % 2 ? "spec" : "ready",
+        new Date(Date.UTC(2026, 11, 13, 0, 0, move)).toISOString(),
+      );
+    const kept = saved.stageMoves("/repo", task.id);
+    expect(kept).toHaveLength(PROJECT_TASK_STAGE_MOVES);
+    expect(kept.at(-1)?.at).toBe(
+      new Date(Date.UTC(2026, 11, 13, 0, 0, PROJECT_TASK_STAGE_MOVES - 1)).toISOString(),
+    );
+    // Moves an older version left out, or text that cannot be read, read as none.
+    store.run("UPDATE code60_project_tasks SET stages = NULL WHERE id = ?", other.id);
+    expect(saved.stageMoves("/repo", other.id)).toEqual([]);
+    store.run("UPDATE code60_project_tasks SET stages = 'not json' WHERE id = ?", other.id);
+    expect(saved.stageMoves("/repo", other.id)).toEqual([]);
+    store.run(`UPDATE code60_project_tasks SET stages = '{"a":1}' WHERE id = ?`, other.id);
+    expect(saved.stageMoves("/repo", other.id)).toEqual([]);
+    store.run(
+      `UPDATE code60_project_tasks SET stages = '[["ready"],[1,2]]' WHERE id = ?`,
+      other.id,
+    );
+    expect(saved.stageMoves("/repo", other.id)).toEqual([]);
+    expect(saved.stageMoves("/repo", randomUUID())).toEqual([]);
   });
 
   it("deletes a task and its spec only after confirmation", async () => {

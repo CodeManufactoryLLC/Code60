@@ -10,6 +10,7 @@ import {
   FactoryLine,
   type LineAsides,
   type LineRead,
+  type LineTokens,
   type LineWatch,
 } from "./factory-line-view.js";
 
@@ -27,6 +28,7 @@ export function FactoryLineWork({
   read,
   asides,
   onWatch,
+  tokens,
 }: {
   api: ProjectTasksApi;
   specs: TaskSpecs;
@@ -39,6 +41,8 @@ export function FactoryLineWork({
   asides?: LineAsides | undefined;
   /** Opens a spec's stream in a dialog. */
   onWatch?: LineWatch | undefined;
+  /** Each spec's tokens, and what opens their breakdown. */
+  tokens?: LineTokens | undefined;
 }) {
   const [, render] = useReducer((count: number) => count + 1, 0);
   const session = useMemo(() => new ProjectTasksSession(api, render), [api]);
@@ -70,6 +74,7 @@ export function FactoryLineWork({
         newDisabled={session.busy || !first}
         omitted={all?.omitted ?? 0}
         asides={asides}
+        tokens={tokens}
       />
       {menu && menuAt && (
         <AnchoredMenu

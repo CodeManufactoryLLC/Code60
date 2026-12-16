@@ -188,6 +188,8 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     }),
     checks: vi.fn(async () => "success" as const),
     label: vi.fn(async () => {}),
+    tokens: vi.fn(async () => new Map<string, number>()),
+    tokenTurns: vi.fn(async () => []),
   } satisfies FactoryBuilds;
   plugins.attachFactoryBuilds(builds);
   const factory = () => plugins.invoke("factory", "get", identity);

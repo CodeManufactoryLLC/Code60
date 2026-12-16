@@ -677,6 +677,53 @@ describe("Factory builds as workflows", () => {
     expect(factoryBuilds(workflows, () => "claude", delivery).providers()).toEqual([]);
   });
 
+  it("counts each spec's tokens from the usage of the workflows that built it", async () => {
+    const { workflows, delivery, input } = await setup();
+    const usage = {
+      workflowTokenTotals: vi.fn((ids: readonly string[]) => new Map(ids.map((id) => [id, 10]))),
+      workflowTokenTurns: vi.fn((ids: readonly string[]) =>
+        ids.map(() => ({
+          startedAt: "2026-12-15T00:00:00.000Z",
+          tokens: 10,
+          helperKind: "factory-review" as const,
+        })),
+      ),
+    };
+    const builds = factoryBuilds(
+      workflows,
+      () => "claude",
+      delivery,
+      () => [],
+      usage,
+    );
+    const first = input();
+    expect(await builds.start(first)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(first.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    // A second build of the same spec adds to its total.
+    const second = { ...input(), specId: first.specId };
+    expect(await builds.start(second)).toBe("started");
+    await vi.waitFor(async () => expect(await builds.state(second.workflowId)).toBe("completed"), {
+      timeout: BUILD_WAIT_MS,
+    });
+    expect(await workflows.factorySpecWorkflows()).toEqual([
+      { workflowId: first.workflowId, specId: first.specId },
+      { workflowId: second.workflowId, specId: first.specId },
+    ]);
+    expect([...(await builds.tokens())]).toEqual([[first.specId, 20]]);
+    expect(await builds.tokenTurns(first.specId)).toEqual([
+      { startedAt: "2026-12-15T00:00:00.000Z", tokens: 10, review: true },
+      { startedAt: "2026-12-15T00:00:00.000Z", tokens: 10, review: true },
+    ]);
+    expect(usage.workflowTokenTurns).toHaveBeenCalledWith([first.workflowId, second.workflowId]);
+    expect(await builds.tokenTurns(randomUUID())).toEqual([]);
+    // Without usage records every spec reads as having spent nothing.
+    const without = factoryBuilds(workflows, () => "claude", delivery);
+    expect((await without.tokens()).size).toBe(0);
+    expect(await without.tokenTurns(first.specId)).toEqual([]);
+  });
+
   it("refuses to start without a verified provider", async () => {
     const none = await setup(null);
     await expect(none.builds.start(none.input())).rejects.toThrow(

@@ -29,9 +29,19 @@ import {
 } from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 import { hasStream } from "./factory-stream.js";
+import { tokenButton } from "./factory-tokens.js";
 
 /** Opens a spec's stream in a dialog. */
 export type LineWatch = (row: LineRow) => void;
+
+/**
+ * Each spec's running total of tokens, by spec id, and what opens its breakdown by stage. A spec
+ * missing from `spent` has spent none; absent, the line shows no totals.
+ */
+export interface LineTokens {
+  spent: ReadonlyMap<string, number>;
+  onOpen(row: LineRow): void;
+}
 
 /** What stages show at their card's upper right, by stage. */
 export type LineAsides = Partial<Record<ProjectTaskStatus, ReactNode>>;
@@ -56,6 +66,7 @@ export function FactoryLineStage({
   onNew,
   newDisabled = false,
   aside,
+  tokens,
 }: {
   group: LineGroup;
   onOpenSpec(projectId: string, specId: string): void;
@@ -66,6 +77,8 @@ export function FactoryLineStage({
   newDisabled?: boolean;
   /** What sits at the card's upper right, such as Queued's timer and Building's Pull now. */
   aside?: ReactNode;
+  /** Each spec's tokens, under its title. */
+  tokens?: LineTokens | undefined;
 }) {
   const heading = useId();
   return (
@@ -147,6 +160,7 @@ export function FactoryLineStage({
                     </div>
                     {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                     {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
+                    {tokens && tokenButtonOf(row, tokens)}
                   </li>
                 );
               })}
@@ -155,6 +169,22 @@ export function FactoryLineStage({
         </CardNodeColumn>
       </CardNode>
     </section>
+  );
+}
+
+/** A spec's running total of tokens; opens its tokens by stage. */
+function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
+  const { text, label } = tokenButton(row.title, tokens.spent.get(row.specId) ?? 0);
+  return (
+    <button
+      type="button"
+      className="factory-line-tokens"
+      aria-label={label}
+      aria-haspopup="dialog"
+      onClick={() => tokens.onOpen(row)}
+    >
+      {text}
+    </button>
   );
 }
 
@@ -172,6 +202,7 @@ export function FactoryLineFlow({
   onNew,
   newDisabled = false,
   asides,
+  tokens,
 }: {
   groups: readonly LineGroup[];
   onOpenSpec(projectId: string, specId: string): void;
@@ -182,6 +213,7 @@ export function FactoryLineFlow({
   newDisabled?: boolean;
   /** What each stage shows at its card's upper right. */
   asides?: LineAsides | undefined;
+  tokens?: LineTokens | undefined;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
@@ -255,6 +287,7 @@ export function FactoryLineFlow({
               onNew={group.stage === "spec" ? onNew : undefined}
               newDisabled={newDisabled}
               aside={asides?.[group.stage]}
+              tokens={tokens}
             />
           </div>
         );
@@ -276,6 +309,7 @@ export function FactoryLine({
   newDisabled = false,
   omitted = 0,
   asides,
+  tokens,
 }: {
   read: LineRead;
   /** What each stage shows at its card's upper right. */
@@ -289,6 +323,8 @@ export function FactoryLine({
   newDisabled?: boolean;
   /** Projects whose specs the read left out, past its limit. */
   omitted?: number;
+  /** Each spec's tokens; absent, the line shows none. */
+  tokens?: LineTokens | undefined;
 }) {
   return (
     <div className="factory-line">
@@ -314,6 +350,7 @@ export function FactoryLine({
           onNew={onNew}
           newDisabled={newDisabled}
           asides={asides}
+          tokens={tokens}
         />
       )}
     </div>

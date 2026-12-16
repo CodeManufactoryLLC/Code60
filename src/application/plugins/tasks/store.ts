@@ -66,10 +66,40 @@ export const TASKS_MIGRATIONS: PluginMigrations = {
       "UPDATE code60_project_tasks SET name = rtrim(substr(name, 1, 120)), revision = revision + 1 " +
       "WHERE length(name) > 120",
   ],
-  // The issue a task was made from with Make spec. Older readers ignore it, so it does not raise
-  // the format (VER-4.1.3).
-  columns: [{ table: "code60_project_tasks", name: "issue_number", type: "INTEGER" }],
+  // The issue a task was made from with Make spec, and when the task entered each stage. Older
+  // readers ignore them, so they do not raise the format (VER-4.1.3).
+  columns: [
+    { table: "code60_project_tasks", name: "issue_number", type: "INTEGER" },
+    { table: "code60_project_tasks", name: "stages", type: "TEXT" },
+  ],
 };
+
+/** Moves between stages kept for one task; the oldest go first. */
+export const PROJECT_TASK_STAGE_MOVES = 100;
+
+/** When a task entered a stage. */
+interface ProjectTaskStageMove {
+  status: ProjectTaskStatus;
+  at: string;
+}
+
+/** Saved moves are a JSON array of [status, at]; unreadable text reads as no moves. */
+const readStages = (text: unknown): ProjectTaskStageMove[] => {
+  if (typeof text !== "string") return [];
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((entry) =>
+      Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string"
+        ? [{ status: entry[0] as ProjectTaskStatus, at: entry[1] }]
+        : [],
+    );
+  } catch {
+    return [];
+  }
+};
+const writeStages = (moves: readonly ProjectTaskStageMove[]): string =>
+  JSON.stringify(moves.slice(-PROJECT_TASK_STAGE_MOVES).map(({ status, at }) => [status, at]));
 
 interface NewProjectTask {
   id: string;
@@ -112,6 +142,11 @@ export interface ProjectTaskStore {
    */
   placeProjectTask(project: string, task: ProjectTaskPlacement, at: string): void;
   deleteProjectTask(project: string, id: string): boolean;
+  /**
+   * When the task entered each stage, oldest first: from its creation, or from when Code60 began
+   * keeping them. At most `PROJECT_TASK_STAGE_MOVES`; empty for a task that is gone.
+   */
+  stageMoves(project: string, id: string): ProjectTaskStageMove[];
 }
 
 const taskColumns =
@@ -176,6 +211,14 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
     const position = Math.min(Math.max(0, index), target.length);
     renumber(project, target.toSpliced(position, 0, id));
   };
+  const moves = (project: string, id: string): ProjectTaskStageMove[] =>
+    readStages(
+      store.get(
+        "SELECT stages FROM code60_project_tasks WHERE id = ? AND project_path = ?",
+        id,
+        project,
+      )?.stages,
+    );
   /** The saved task, after checking that it exists and that the caller saw its latest revision. */
   const current = (project: string, id: string, revision: number): ProjectTask => {
     const row = store.get(
@@ -248,7 +291,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           entry.status,
         );
         store.run(
-          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, issue_number, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?, ?)",
+          "INSERT INTO code60_project_tasks (id, project_path, spec_id, name, description, status, tags, issue_number, stages, position, revision, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, 1, ?, ?)",
           entry.id,
           project,
           entry.specId,
@@ -256,6 +299,7 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           entry.status,
           JSON.stringify(entry.tags),
           entry.issue?.number ?? null,
+          writeStages([{ status: entry.status, at }]),
           0,
           at,
           at,
@@ -296,8 +340,17 @@ export function projectTaskStore(store: PluginStore): ProjectTaskStore {
           saved.id,
           project,
         );
+        // A reorder within a stage is not a move between stages.
+        if (saved.status !== placement.status)
+          store.run(
+            "UPDATE code60_project_tasks SET stages = ? WHERE id = ? AND project_path = ?",
+            writeStages([...moves(project, saved.id), { status: placement.status, at }]),
+            saved.id,
+            project,
+          );
       });
     },
+    stageMoves: (project, id) => moves(project, id),
     deleteProjectTask: (project, id) =>
       store.run("DELETE FROM code60_project_tasks WHERE id = ? AND project_path = ?", id, project) >
       0,

@@ -265,6 +265,7 @@ describe("Factory stage streams", () => {
     const api = {
       get: vi.fn(async () => built),
       allTasks: vi.fn(async () => all),
+      tokens: vi.fn(async () => ({ specs: [] })),
     } as unknown as FactoryApi;
     const snapshot = {
       databaseEpoch: 3,

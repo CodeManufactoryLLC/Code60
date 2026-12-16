@@ -517,6 +517,7 @@ export async function startGateway(options: GatewayOptions = {}) {
         factoryMerge: (...input) => application.githubPage.factoryMerge(...input),
       },
       () => application.workflowProviders().providers,
+      usage,
     ),
   );
   let stopFactoryLoop = () => {};

@@ -10,14 +10,18 @@ import {
   FACTORY_PULL_IDLE_MINUTES,
   FACTORY_PULL_READS_PER_STEP,
   FACTORY_STATUS_IDS,
+  FACTORY_TOKEN_SPECS_LIMIT,
   type Factory,
   type FactoryIdentity,
   type FactoryItem,
   type FactoryReview,
   type FactoryReviewStream,
+  type FactorySpecTokens,
   type FactoryTaskRequest,
+  type FactoryTokens,
   factoryProtectedPath,
   factoryStageLabel,
+  factoryStageTokens,
   isFactoryStatus,
   NEW_PROJECT_TASK_STATUS,
   PROJECT_TASK_LIMIT,
@@ -862,6 +866,7 @@ export class HostFactory {
           diff: diff.text,
         },
         stream.append,
+        item.workflowId,
       );
     } catch (error) {
       await this.attention(project, taskId, `The review did not finish. ${message(error)}`);
@@ -1676,6 +1681,30 @@ export class HostFactory {
       return null;
     }
     return this.reviewStreams.read(project, taskId, request.databaseEpoch);
+  }
+
+  /**
+   * Estimated tokens spent building each spec the Factory built, for the line. None until the
+   * gateway provides the workflow service.
+   */
+  async tokens(request: AllFactoriesRequest): Promise<FactoryTokens> {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const totals = (await this.builds()?.tokens()) ?? new Map<string, number>();
+    return {
+      specs: [...totals]
+        .slice(0, FACTORY_TOKEN_SPECS_LIMIT)
+        .map(([specId, totalTokens]) => ({ specId, totalTokens })),
+    };
+  }
+
+  /** One spec's estimated tokens by the stage of the line it was in when they were spent. */
+  async specTokens(request: FactoryTaskRequest): Promise<FactorySpecTokens> {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const project = this.ports.project(request);
+    const task = this.task(project, request.taskId);
+    if (!task) throw new Error("This spec no longer exists");
+    const turns = (await this.builds()?.tokenTurns(task.specId)) ?? [];
+    return factoryStageTokens(turns, this.tasks().stageMoves(project, task.id));
   }
 
   /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */

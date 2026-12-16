@@ -150,6 +150,7 @@ function fakeApi(result: Partial<FactoryApi> = {}) {
     tasks: vi.fn(async (): Promise<{ tasks: ProjectTask[] }> => ({ tasks: [] })),
     allTasks: vi.fn(async (): Promise<AllProjectTasks> => ({ boards: [], omitted: 0 })),
     readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
+    tokens: vi.fn(async () => ({ specs: [] })),
     ...result,
   };
 }
