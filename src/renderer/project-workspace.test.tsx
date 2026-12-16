@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { ApplicationClient, Snapshot } from "../bridge/index.js";
 import { useFiles } from "./files.js";
 import { ProjectScope, useProjectScope } from "./project-scope.js";
-import { useProjectWorkspace } from "./project-workspace.js";
+import { useProjectWorkspace, workerRunState } from "./project-workspace.js";
 import { sessionPanelId } from "./session-panel.js";
 import type { ShownSnapshot, ShownState } from "./shown-view.js";
 import { initialTabs, type PageId } from "./tabs.js";
@@ -349,4 +349,40 @@ it("shows a project with no chat to show beside Relay's chat, without selecting 
     "Open this project before using it",
   );
   expect(onShowChat).not.toHaveBeenCalled();
+});
+
+it("reads a kept chat's run state from its owner's run list", () => {
+  const runs = [
+    { record: { id: "w1" } },
+    { record: { id: "w2" } },
+    { record: { id: "r1" }, relay: { taskId: "r1" } },
+  ] as unknown as ShownSnapshot["runs"];
+  const shown = { ...snapshot, runs, liveIds: ["w1", "r1"] } as ShownSnapshot;
+  const chat = (id: string, owner = "view") => ({ key: `${owner}:${id}`, id, owner });
+  const owner = { project: "/project" };
+  const read = (
+    id: string,
+    options: Partial<Parameters<typeof workerRunState>[1]> = {},
+    chatOwner?: string,
+  ) =>
+    workerRunState(chat(id, chatOwner), {
+      snapshot: shown,
+      projectViews: { project: { runs, detail: { liveIds: ["w1", "r1"] } } } as never,
+      owner,
+      current: false,
+      ...options,
+    });
+  // Another loaded project's view: live, ended, or gone from its run list.
+  expect(read("w1")).toBe("live");
+  expect(read("w2")).toBe("ended");
+  expect(read("w3")).toBe("missing");
+  // A Relay run is not the project's worker with the same id, and the reverse.
+  expect(read("r1", {}, "relay")).toBe("live");
+  expect(read("w1", {}, "relay")).toBe("missing");
+  expect(read("r1")).toBe("missing");
+  // Unloaded lists say nothing; a view without live ids never guesses that a run ended.
+  expect(read("w2", { snapshot: undefined })).toBe("unknown");
+  expect(read("w2", { projectViews: {} })).toBe("unknown");
+  expect(read("w2", { owner: undefined })).toBe("unknown");
+  expect(read("w2", { projectViews: { project: { runs } } as never })).toBe("live");
 });

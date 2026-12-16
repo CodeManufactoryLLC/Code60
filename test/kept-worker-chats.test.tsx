@@ -69,8 +69,10 @@ type PageId = import("../src/renderer/tabs.js").PageId;
 type ShownState = import("../src/renderer/shown-view.js").ShownState;
 
 const ids = Array.from({ length: 9 }, (_, index) => `w${index + 1}`);
+const relayIds = ["r1", "r2", "r3", "r4"];
 const run = (id: string): DesktopRun =>
   ({
+    ...(relayIds.includes(id) ? { relay: { conversationId: "relay", taskId: id } } : {}),
     record: { id, agent: "fake", status: "idle", turns: 1, worktree: `/w/${id}`, branch: id },
     view: {
       id,
@@ -88,6 +90,12 @@ let root: Harness;
 let scope: InstanceType<typeof ProjectScope>;
 let page: PageId;
 let live: Set<string>;
+/** Runs the run lists still report; a run left out is missing. */
+let listed: Set<string>;
+/** Whether the project's run list has loaded into `projectViews`. */
+let viewLoaded: boolean;
+/** The project scopes open in this window, and the one on screen. */
+let open: InstanceType<typeof ProjectScope>[];
 let release: () => void;
 let api: ApplicationClient;
 let workspace: ReturnType<typeof useProjectWorkspace>;
@@ -95,8 +103,8 @@ const mounted = new Map<string, Harness>();
 const trees = new Map<string, unknown>();
 
 function state(): ShownState {
-  const runs = ids.map(run);
-  const liveIds = ids.filter((id) => live.has(id));
+  const runs = [...ids, ...relayIds].filter((id) => listed.has(id)).map(run);
+  const liveIds = [...ids, ...relayIds].filter((id) => live.has(id));
   return {
     snapshot: {
       database: "/db",
@@ -122,9 +130,9 @@ function state(): ShownState {
     events: {},
     chatEventsByRun: {},
     projectGeneration: 1,
-    projectViews: {
-      project: { runs, events: {}, revision: 0, detail: { liveIds } },
-    },
+    projectViews: viewLoaded
+      ? { project: { runs, events: {}, revision: 0, detail: { liveIds } } }
+      : {},
   } as unknown as ShownState;
 }
 
@@ -204,7 +212,11 @@ function render() {
   }
 }
 const key = (id: string) => `${scope.viewKey}:${id}`;
-const kept = () => [...mounted.keys()].map((entry) => entry.slice(scope.viewKey.length + 1));
+// Project chats by run id, Relay chats by their `relay:` key.
+const kept = () =>
+  [...mounted.keys()].map((entry) =>
+    entry.startsWith(`${scope.viewKey}:`) ? entry.slice(scope.viewKey.length + 1) : entry,
+  );
 function show(id: string) {
   workspace.selectWorker(id);
   render();
@@ -218,7 +230,9 @@ beforeEach(() => {
   mounted.clear();
   trees.clear();
   page = "chat";
-  live = new Set(ids);
+  live = new Set([...ids, ...relayIds]);
+  listed = new Set([...ids, ...relayIds]);
+  viewLoaded = true;
   release = () => {};
   api = {
     action: vi.fn(
@@ -237,11 +251,12 @@ beforeEach(() => {
   });
   scope = new ProjectScope("/db", "/project", "instance");
   scope.activate();
+  open = [scope];
   vi.mocked(useProjectScope).mockImplementation(
     () =>
       ({
         scope,
-        retainedScopes: [scope],
+        retainedScopes: open,
         ...scope.snapshot(),
         setSelected: (change: never) => scope.set("selected", change),
         setWorkerSelection: (change: never) => scope.set("workerSelection", change),
@@ -321,5 +336,54 @@ describe("kept worker chats", () => {
     expect(mounted.get(key("w1"))).not.toBe(first);
     expect(props().earlier).toBe(fresh);
     expect(part<{ draft: string }>("w1", ChatComposer).draft).toBe("Half-written");
+  });
+
+  it("counts hidden Relay chats and project chats toward one cap", () => {
+    for (const id of relayIds) show(id);
+    for (const id of ids.slice(0, 4)) show(id);
+    expect(kept()).toHaveLength(8);
+    show("w5");
+    // The ninth chat releases the oldest of either kind: the first Relay chat shown.
+    expect(kept()).toHaveLength(8);
+    expect(kept()).not.toContain("relay:r1");
+    expect(kept()).toEqual(expect.arrayContaining(["relay:r2", "w1", "w5"]));
+  });
+
+  it("unmounts a hidden worker whose run left the run list, but not the one on screen", () => {
+    show("w1");
+    show("w2");
+    listed.delete("w1");
+    render();
+    expect(kept()).toEqual(["w2"]);
+    expect(workspace.project.keptWorkers.map((chat) => chat.id)).toEqual(["w2"]);
+  });
+
+  it("keeps hidden workers while their project's run list has not loaded", () => {
+    show("w1");
+    show("w2");
+    viewLoaded = false;
+    live.delete("w1");
+    render();
+    // Nothing is known about w1 until the run list loads, so its end does not release it yet.
+    expect(kept()).toEqual(["w1", "w2"]);
+    viewLoaded = true;
+    render();
+    expect(kept()).toEqual(["w2"]);
+  });
+
+  it("releases a closed project's hidden chats", () => {
+    const first = scope;
+    show("w1");
+    const second = new ProjectScope("/db", "/other", "other");
+    second.activate();
+    open = [first, second];
+    scope = second;
+    render();
+    // w1 is the first project's selected worker, so it stays while that project is open.
+    expect([...mounted.keys()]).toEqual([`${first.viewKey}:w1`]);
+    open = [second];
+    render();
+    expect([...mounted.keys()]).toEqual([]);
+    expect(workspace.project.keptWorkers).toEqual([]);
   });
 });

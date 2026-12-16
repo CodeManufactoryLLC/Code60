@@ -158,6 +158,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   and its saved history stay) and **Forget** (`remove`, with its Forget project confirmation; the
   folder, saved chats and runs stay on disk). Both carry a name-qualified accessible name.
   Other folders continue; conversation context menus stay independent.
+- Hidden worker chats are kept up to 8 by recency (`worker-chat-retention.ts`); ended, missing and closed-project chats are released unless shown, selected or sending.
 - Show only Relay and project-bound conversations, not database-wide legacy chats.
   Home has no sidebar row, and there is no Assistants page: its id opens Chats on
   Custom Assistants. Never change selection or execution ownership just by navigating.
