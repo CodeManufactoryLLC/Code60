@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   backendConnectionMessage,
   browserRequest,
+  createBrowserClient,
   isConnectionLoss,
   normalizePairingInput,
   validatePairingCode,
 } from "./browser-client.js";
+import { readOnlyMessage } from "./read-only-window.js";
 
 describe("browser pairing code normalization and inline validation", () => {
   it("normalizes pasted LAN codes with spaces or dashes without truncating digits", () => {
@@ -62,6 +64,44 @@ describe("browserRequest failures", () => {
     );
     reply("null", 200);
     await expect(browserRequest("/api/operation", null, {})).resolves.toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("a window another window took control from", () => {
+  it("stops its event stream and refuses calls without reaching the backend", async () => {
+    const requests: { path: string; signal?: AbortSignal | null }[] = [];
+    vi.stubGlobal("window", {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        requests.push({ path, signal: init?.signal ?? null });
+        if (path === "/api/events")
+          // The stream stays open until the client aborts it.
+          return new Promise<Response>((_, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          );
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const frames: string[] = [];
+    const client = createBrowserClient(
+      { token: "a".repeat(64), controlling: true, generation: 1, version: "test" },
+      (frame) => frames.push(frame.event),
+      async () => false,
+    );
+    expect(await client.api.snapshot()).toEqual({ ok: true });
+    const stream = requests.find((request) => request.path === "/api/events");
+    expect(stream?.signal?.aborted).toBe(false);
+    client.freeze();
+    expect(stream?.signal?.aborted).toBe(true);
+    const before = requests.length;
+    await expect(client.api.snapshot()).rejects.toThrow(readOnlyMessage);
+    await expect(client.api.stopAll()).rejects.toThrow(readOnlyMessage);
+    expect(requests).toHaveLength(before);
+    // An aborted stream is not a lost connection, so the page is told nothing more.
+    await Promise.resolve();
+    expect(frames).not.toContain("disconnected");
     vi.unstubAllGlobals();
   });
 });

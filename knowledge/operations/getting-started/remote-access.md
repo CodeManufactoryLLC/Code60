@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Turn on private-LAN access, pair another device with a single-use code, transfer control, and understand the trust and network limits of Remote Access (Beta).
-updated: 2026-12-09
+updated: 2026-12-15
 code_refs:
   - src/gateway/lan-publisher.ts
   - src/gateway/pairing.ts
@@ -29,7 +29,7 @@ Remote Access lets a phone, tablet or second computer on the same private networ
 2. The page shows the current LAN URL, for example `http://192.168.0.16:47994`, and a single-use six-digit pairing code valid for sixty seconds.
 3. Open that URL on the other device and enter the code. Codes appear as `123-456`; enter them with or without the hyphen.
 
-**New code** replaces the previous code. **Take control** explicitly transfers control of the shared app.
+**New code** replaces the previous code. **Take control** explicitly transfers control of the shared app; confirmations waiting in the other window move with it, and that window stays readable until it takes control back.
 
 ## 2. Rules and behavior
 

@@ -5,7 +5,7 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Internal React 19 and IBM Carbon UI components and typed HTTP/SSE client inside src/renderer/.
-updated: 2026-12-03
+updated: 2026-12-15
 code_refs:
   - architecture/structurizr/model/components-renderer.dsl
   - src/renderer/browser-client.ts
@@ -32,7 +32,7 @@ Structurizr view: `code60-renderer-components` ([components-renderer.dsl](../../
 | **Chat & Orchestration Surface** | `chat-timeline.ts` (ordered row model), `chat-transcript.tsx`, `chat-composer.tsx`, `chat-status-row.tsx` | Relay, Custom Assistants, project chats, and workers; inline activity progress, `/` and `$` command picker, approval cards, and message Undo. |
 | **Workspace Inspector Panels** | `panel-shell.tsx`, `file-panel.tsx`, `monaco-runtime.ts`, `monaco-diff.tsx`, `terminal-panel.tsx` | Per-session right-sidebar tabs hosting the Carbon tree File Explorer, read-only Monaco file previews/diffs, Plans viewer, Memory Recall, and xterm.js terminals. |
 | **Management & Configuration Views** | `mcp-workspace.tsx`, `mcp-servers.tsx`, `mcp-json-editor.tsx`, `system-manager.tsx`, `usage-page.tsx`, `web-server.tsx`, `logs.tsx`, `updates.tsx`, `debugger.tsx` | Scheduled Jobs, Workflows player, MCP Servers (`User`/`Project` tabs + `Edit JSON` modal), Providers setup/login, Health Check, Debugger, Usage, Data Viewer/Logs, Settings, and Remote Access (Beta). |
-| **Browser Gateway Client** | `browser-client.ts` | Attaches typed `window.code60` `ApplicationClient`; manages per-tab `sessionStorage` token, single-controller lease (`/api/control`), SSE resync (`/api/events`), and server-driven interaction modals (`/api/interaction`, `/api/chooser`). |
+| **Browser Gateway Client** | `browser-client.ts` | Attaches typed `window.code60` `ApplicationClient`; manages per-tab `sessionStorage` token, single-controller lease (`/api/control`; a page that loses control is frozen read-only by `read-only-window.ts` until it takes control again), SSE resync (`/api/events`), and server-driven interaction modals (`/api/interaction`, `/api/chooser`). |
 
 ## 2. UI Boundary Rules
 

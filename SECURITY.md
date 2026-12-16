@@ -27,8 +27,8 @@ Code60 runs coding agents on the local machine. Its browser safeguards protect t
 ### 1.2 Validated application requests and local management
 
 - `SEC-1.2.1` The gateway MUST validate all inputs against a fixed operation map and MUST verify workspace and run ownership.
-- `SEC-1.2.2` The gateway MUST allow only one controlling browser to perform mutations at a time.
-- `SEC-1.2.3` Control takeover MUST be explicit and MUST revoke pending page decisions.
+- `SEC-1.2.2` The gateway MUST allow only one controlling browser to perform mutations at a time; a window that lost control MAY keep its last page on screen read-only, and MUST NOT send requests until it explicitly takes control again (amended 2026-12-15: a window that loses control keeps what it showed instead of a blocking full-page screen, because hiding a page the person already saw protects nothing).
+- `SEC-1.2.3` Control takeover MUST be explicit and MUST move pending confirmations to the page taking control, and the previous page's host file choosers, provider setup attempts and page-owned connector operations MUST be cancelled and its answers rejected (amended 2026-12-15: cancelling waiting confirmations lost the person's work without protecting anything, since the new controlling page already holds full authority; choosers and sign-in attempts stay owned by the page that opened them, `SEC-1.2.4`, `SEC-4.2.4`).
 - `SEC-1.2.4` Host file selection MUST use opaque IDs scoped to locally configured roots.
 - `SEC-1.2.5` The gateway MUST NOT expose any generic shell or filesystem RPC.
 - `SEC-1.2.6` Private filesystem metadata MUST authenticate the management CLI separately from browsers.
