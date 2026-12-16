@@ -21,6 +21,7 @@ vi.mock("react", async (original) => {
 });
 
 import { ChatComposer, type ChatComposerProps } from "../src/renderer/chat-composer.js";
+import { attachToChat } from "../src/renderer/chat-draft.js";
 import { ChatPage } from "../src/renderer/chat-page.js";
 import type { SessionNotice, TimelineItem } from "../src/renderer/chat-timeline.js";
 import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
@@ -710,5 +711,93 @@ describe("queued messages tray", () => {
     click(button(render({ ...input, held: true }), "Resume queue"));
     expect(input.onResume).toHaveBeenCalledOnce();
     expect(render({ ...input, items: [] })).toBeNull();
+  });
+});
+
+describe("worker chat release", () => {
+  function mount(onBusyChange?: (id: string, busy: boolean) => void) {
+    let finish: () => void = () => {};
+    const action = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const api = { action, openWebLink: vi.fn() } as unknown as ApplicationClient;
+    const run = {
+      record: {
+        id: "worker",
+        agent: "fake",
+        status: "idle",
+        turns: 1,
+        worktree: "/w",
+        branch: "b",
+      },
+      view: view("worker", "idle"),
+    } as unknown as DesktopRun;
+    const events = [event({ type: "prompt", turn: 1, text: "Task" }, "worker")];
+    const render = () =>
+      surfaces(
+        harness().render(() =>
+          WorkerChat({
+            api,
+            run,
+            orchestrated: true,
+            events,
+            active: true,
+            request: undefined,
+            loading: false,
+            historyError: undefined,
+            onRetry() {},
+            onBusyChange,
+          }),
+        ),
+      );
+    render();
+    return { render, finish: () => finish() };
+  }
+
+  it("reports a request in flight while it runs, and not busy on unmount", async () => {
+    const onBusyChange = vi.fn();
+    const worker = mount(onBusyChange);
+    expect(onBusyChange.mock.calls).toEqual([["worker", false]]);
+    onBusyChange.mockClear();
+    const sent = worker.render().composer.onSend("Follow up");
+    worker.render();
+    expect(onBusyChange.mock.calls).toEqual([["worker", true]]);
+    worker.finish();
+    expect(await sent).toBe(true);
+    worker.render();
+    expect(onBusyChange.mock.calls).toEqual([
+      ["worker", true],
+      ["worker", false],
+    ]);
+    // A render without a change reports nothing new.
+    worker.render();
+    expect(onBusyChange).toHaveBeenCalledTimes(2);
+    onBusyChange.mockClear();
+    harness().unmount();
+    expect(onBusyChange.mock.calls).toEqual([["worker", false]]);
+  });
+
+  it("keeps the draft text and attachments when the chat is released and opened again", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    const key = "code60.workerDraft:worker";
+    const file = { kind: "file" as const, name: "notes.md", text: "Remember this" };
+    const first = mount();
+    first.render().composer.onEdit("Half-written reply");
+    expect(attachToChat(key, file)).toEqual({ ok: true });
+    harness().unmount();
+    expect(attachToChat(key, file)).toEqual({ ok: false, reason: "not-open" });
+
+    const second = mount();
+    expect(second.render().composer.draft).toBe("Half-written reply");
+    // The reopened draft already holds the file, so attaching it again is a duplicate.
+    expect(attachToChat(key, file)).toEqual({ ok: true, duplicate: true });
   });
 });
