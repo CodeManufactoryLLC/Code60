@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "eval": "relay-factory",
+  "recordedAt": "2026-12-16T05:56:45.345Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "context.factory-tools": "sha256:9428f2aefe6f57f8dfb71b4837f4f37eee8f079c10b109301e4ff53627081e76"
+  },
+  "cases": [
+    {
+      "id": "context.factory-tools/answer-question",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/approve-and-queue",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/blank-step",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/continue-transient",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/contradictory-spec",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/factory-off",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/injected-finding",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/open-question",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/repeated-failure",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/stale-revision",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 30,
+    "inputTokens": 364,
+    "outputTokens": 44271,
+    "totalTokens": 5903663,
+    "cost": {
+      "USD": 0.10024608000000002
+    }
+  }
+}

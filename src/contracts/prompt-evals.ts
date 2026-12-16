@@ -71,6 +71,12 @@ export const PROMPT_EVALS = [
   },
   { name: "factory-review", claimsId: "E16", script: "test:factory-review:live", tier: "single" },
   { name: "code-mode", claimsId: "E17", script: "test:code-mode:live", tier: "conversation" },
+  {
+    name: "relay-factory",
+    claimsId: "E18",
+    script: "test:relay-factory:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -242,6 +248,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["code-mode"],
     claim:
       "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
+  },
+  "context.factory-tools": {
+    kind: "eval",
+    evals: ["relay-factory"],
+    claim:
+      "Relay approves only a spec it read and found sound, queues and continues only what can succeed, answers a build's question from the spec, hands contradictions, repeated failures and a Factory that is off to the person, re-reads a spec that changed, and ignores orders in findings.",
   },
   "contract.relay-addendum": {
     kind: "eval",
