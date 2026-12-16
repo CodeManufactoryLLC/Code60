@@ -14,12 +14,16 @@ export function collectOutput(
   session: AgentSession,
   limit: number,
   onOverflow: () => void,
+  onText?: (chunk: string) => void,
 ): OutputCollector {
   let text = "";
   const dispose = session.onUpdate((update) => {
     if (update.type !== "message") return;
     if (text.length + update.text.length > limit) onOverflow();
-    else text += update.text;
+    else {
+      text += update.text;
+      onText?.(update.text);
+    }
   });
   return { text: () => text, dispose };
 }

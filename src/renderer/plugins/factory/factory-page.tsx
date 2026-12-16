@@ -6,12 +6,14 @@ import { pluginProjects } from "../projects.js";
 import type { ProjectTasksApi } from "../tasks/project-tasks-session.js";
 import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
+import type { LineRow } from "./factory-line.js";
 import { factoryLine } from "./factory-line.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
 import { type LineRuns, lineHasRuns, useLineRuns, withRuns } from "./factory-line-runs.js";
 import type { LineRead } from "./factory-line-view.js";
 import { FactoryLineWork } from "./factory-line-work.js";
+import { FactoryStream, type FactoryWorkflowView } from "./factory-stream.js";
 
 type TasksOverview =
   | { state: "loading" }
@@ -30,6 +32,7 @@ export function FactoryPage({
   onOpenProject,
   connect,
   runs,
+  workflow,
 }: {
   api: FactoryApi;
   /** The Projects plugin, which the line's Actions and New spec change. */
@@ -43,8 +46,11 @@ export function FactoryPage({
   connect?: ReactNode;
   /** The workflows building and running the line's specs, whose progress the cards show. */
   runs?: LineRuns | undefined;
+  /** The full view of a workflow, which a spec's Watch opens in a dialog; absent, no Watch. */
+  workflow?: FactoryWorkflowView | undefined;
 }) {
   const [allTasks, setAllTasks] = useState<TasksOverview>({ state: "loading" });
+  const [watched, setWatched] = useState<LineRow>();
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const epoch = snapshot.databaseEpoch;
   // A spec change in any window changes the line, so it reads again.
@@ -140,6 +146,16 @@ export function FactoryPage({
             all={allTasks.state === "ready" ? allTasks.value : undefined}
             read={line}
             asides={asides}
+            onWatch={workflow && epoch !== undefined ? setWatched : undefined}
+          />
+        )}
+        {watched && workflow && epoch !== undefined && (
+          <FactoryStream
+            api={api}
+            databaseEpoch={epoch}
+            row={watched}
+            workflow={workflow}
+            onClose={() => setWatched(undefined)}
           />
         )}
       </div>

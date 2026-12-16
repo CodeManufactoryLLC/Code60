@@ -28,6 +28,11 @@ export interface FactoryBuildStart {
   /** The project's repository root. */
   repository: string;
   baseBranch: string;
+  /**
+   * The tip of `baseBranch` as GitHub had it immediately before the build started, from `base`.
+   * The build starts from exactly this commit, never from a local branch (SEC-4.5.17).
+   */
+  baseCommit: string;
   branch: string;
   tasks: ReturnType<typeof specPlanWorkflow>["tasks"];
   autoApprove: boolean;
@@ -51,6 +56,11 @@ export interface FactoryRepairStart {
  * service exists; until then the Factory starts nothing.
  */
 export interface FactoryBuilds {
+  /**
+   * Reads the tip of the base branch `base` from GitHub into the project's objects and returns
+   * its commit, immediately before a build starts (SEC-4.5.17). Throws with words for the person.
+   */
+  base(repository: string, base: string): Promise<string>;
   /** `busy` when another workflow is using the project's checkout. Throws when it cannot start. */
   start(input: FactoryBuildStart): Promise<"started" | "busy">;
   state(workflowId: string): Promise<FactoryBuildState>;
@@ -95,8 +105,11 @@ export interface FactoryBuilds {
    * Throws with words for the person.
    */
   update(input: FactoryBaseUpdate): Promise<FactoryBaseUpdated>;
-  /** One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person. */
-  review(input: FactoryReviewInput): Promise<FactoryReview>;
+  /**
+   * One review by the reviewer Code60 runs (SEC-2.3.6). Throws with words for the person.
+   * `onText` sees the reviewer's reply as it streams, for a person to watch; display only.
+   */
+  review(input: FactoryReviewInput, onText?: (chunk: string) => void): Promise<FactoryReview>;
   /** Posts one comment on the pull request the Factory opened, once. Never throws. */
   comment(repository: string, pull: number, body: string): Promise<"done" | "failed" | "unknown">;
   /** Every path `commit` changes against the commit the build `from` started at, or `base`. */
