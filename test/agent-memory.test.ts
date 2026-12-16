@@ -4,6 +4,7 @@ import type { MemoryGeneration, MemorySource } from "../src/contracts/index.js";
 import {
   checkpointText,
   estimateMemoryTokens,
+  fitCheckpoint,
   generateAgentMemory,
   memoryGenerationPrompt,
   validateMemoryGeneration,
@@ -126,6 +127,58 @@ describe("evidence-only memory generation", () => {
       edit(v);
       expect(() => validateMemoryGeneration(v, [source])).toThrow();
     }
+  });
+  it("accepts a checkpoint citation carried exactly from the previous checkpoint, not a memory's", () => {
+    const earlier = { sourceId: randomUUID(), start: 4, end: 13, quote: "delete it" };
+    const previous = checkpointText({ ...value(), citations: [earlier], memories: [] });
+    const carried = () => {
+      const v = structuredClone(value());
+      v.citations = [{ ...earlier, start: 0, end: 9 }, ...v.citations];
+      return v;
+    };
+    // The span is the one checked when the previous checkpoint was made.
+    expect(validateMemoryGeneration(carried(), [source], previous).citations[0]).toEqual(earlier);
+    // Without the previous checkpoint, or with a different quote, the source is unknown.
+    expect(() => validateMemoryGeneration(carried(), [source])).toThrow("invalid source evidence");
+    const changed = carried();
+    must(changed.citations[0]).quote = "delete them";
+    expect(() => validateMemoryGeneration(changed, [source], previous)).toThrow(
+      "invalid source evidence",
+    );
+    // A memory candidate must cite the new sources.
+    const memory = carried();
+    must(memory.memories[0]).citations = [earlier];
+    expect(() => validateMemoryGeneration(memory, [source], previous)).toThrow(
+      "invalid source evidence",
+    );
+    // An unreadable previous checkpoint carries nothing.
+    expect(() => validateMemoryGeneration(carried(), [source], "not json")).toThrow(
+      "invalid source evidence",
+    );
+  });
+  it("fits a checkpoint by dropping its last citations, keeping one", () => {
+    const quote = (index: number) => ({
+      sourceId: source.id,
+      start: 0,
+      end: source.text.length,
+      quote: `${source.text} ${index}`,
+    });
+    const large: MemoryGeneration = { ...value(), citations: [0, 1, 2, 3, 4, 5].map(quote) };
+    const size = (v: MemoryGeneration) =>
+      estimateMemoryTokens(JSON.stringify({ ...v, memories: [] }));
+    expect(fitCheckpoint(large, size(large))).toBe(large);
+    const budget = size({ ...large, citations: large.citations.slice(0, 3) });
+    const fitted = fitCheckpoint(large, budget);
+    expect(fitted.citations).toEqual(large.citations.slice(0, 3));
+    expect(fitted.memories).toBe(large.memories);
+    expect(large.citations).toHaveLength(6);
+    const one = size({ ...large, citations: large.citations.slice(0, 1) });
+    expect(fitCheckpoint(large, one).citations).toEqual(large.citations.slice(0, 1));
+    // One citation always stays, so a budget it does not fit is refused.
+    expect(() => fitCheckpoint(large, one - 1)).toThrow("exceeds the context budget");
+    expect(() => fitCheckpoint({ ...large, goal: "x".repeat(2000) }, budget)).toThrow(
+      "exceeds the context budget",
+    );
   });
   it("uses an isolated turn with denied permissions and unconditional cleanup", async () => {
     const agents = new FakeAgents((_, session) => {
