@@ -62,7 +62,6 @@ import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { workflowSpec } from "./plugins/index.js";
-import { usePressFeedback } from "./press-feedback.js";
 import { useProjectConnection } from "./project-connection.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
@@ -116,7 +115,6 @@ export function App({
   connected?: boolean;
   backendControls?: ReactNode;
 }) {
-  usePressFeedback();
   const [error, setError] = useState("");
   // Live views fail again on every resubscription; the same failure is toasted once (#615).
   const backgroundFailure = useBackgroundFailure(setError);
