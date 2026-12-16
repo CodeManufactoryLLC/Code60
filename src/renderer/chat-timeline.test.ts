@@ -153,6 +153,25 @@ describe("chat timeline order", () => {
     expect(stepsContaining(items, 2)).toBeUndefined();
   });
 
+  it("reads a message that was not sent in place, after the turn before it", () => {
+    const unsent = "Memory preparation failed. This message was not sent. Unsent request:";
+    const events = [
+      prompt(1, "First"),
+      message("Done."),
+      end(1),
+      event({ type: "note", text: unsent, detail: "test", tone: "warning" }),
+    ];
+    const { items } = chatTimeline({ events, status: "idle" });
+    expect(shape(items)).toEqual(["prompt:t1:p", "steps:t1:s", "reply:t1:m0", "note:t1:m1"]);
+    const note = items.at(-1);
+    expect(note?.kind === "note" && note.block).toMatchObject({
+      text: unsent,
+      detail: "test",
+      tone: "warning",
+    });
+    expect(items[1]?.kind === "steps" && items[1].steps).toEqual([]);
+  });
+
   it("reads agent notices and compactions in place, apart from the reply", () => {
     const events = [
       prompt(1, "Fill the context"),

@@ -34,6 +34,71 @@ it("binds a single-use decision to its active page and revokes later async reque
   );
 });
 
+it("hands confirmations to the session taking control while choosers stay with their page", async () => {
+  const emit = vi.fn<(owner: string, value: Interaction) => void>();
+  const ended = vi.fn();
+  const interactions = new Interactions([], emit, ended);
+  interactions.attach("a:1:page");
+  const confirmation = interactions.run("a:1:page", () =>
+    interactions.confirm("clear-logs", "Detail"),
+  );
+  const chooser = interactions.run("a:1:page", () => interactions.pick("folder"));
+  const [confirmId, chooserId] = interactions.list("a:1:page").map((entry) => entry.id);
+  // Takeover by session b: the confirmation waits for b's page; the chooser ends with a's page.
+  interactions.handOff("a", "b");
+  interactions.detach("a:1:page");
+  expect(await chooser).toBeNull();
+  expect(ended).toHaveBeenCalledWith("a:1:page", confirmId);
+  expect(ended).toHaveBeenCalledWith("a:1:page", chooserId);
+  await expect(
+    interactions.answer("a:1:page", { id: confirmId as string, accepted: true }),
+  ).rejects.toThrow("expired");
+  // Control moves again before b's page attaches, so c's page receives it instead.
+  interactions.handOff("b", "c");
+  interactions.attach("b:2:page");
+  expect(interactions.list("b:2:page")).toEqual([]);
+  interactions.attach("c:3:page");
+  expect(interactions.list("c:3:page").map((entry) => entry.id)).toEqual([confirmId]);
+  await interactions.answer("c:3:page", { id: confirmId as string, accepted: true });
+  expect(await confirmation).toBe(true);
+  expect(ended).toHaveBeenLastCalledWith("c:3:page", confirmId);
+  // A decision whose heir is revoked before attaching ends cancelled.
+  const orphan = interactions.run("c:3:page", () => interactions.confirm("clear-logs", "Again"));
+  interactions.handOff("c", "d");
+  interactions.revokeHandOffs("d");
+  expect(await orphan).toBe(false);
+  expect(interactions.list("c:3:page")).toEqual([]);
+});
+
+it("rejects a chooser answer when its page detaches while the choice resolves", async () => {
+  const { mkdir, mkdtemp, realpath, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "code60-int-race-")));
+  await mkdir(join(dir, "repo"));
+  try {
+    const ended = vi.fn();
+    const interactions = new Interactions([dir], () => {}, ended, {
+      env: { HOME: "/nonexistent-home" },
+    });
+    interactions.attach("page");
+    const pending = interactions.run("page", () => interactions.pick("folder"));
+    const id = interactions.list("page")[0]?.id as string;
+    const listing = await interactions.choices("page", { id });
+    const answering = interactions.answer("page", {
+      id,
+      accepted: true,
+      choice: listing.entries.find((entry) => entry.name === "repo")?.id,
+    });
+    interactions.detach("page");
+    await expect(answering).rejects.toThrow("expired");
+    expect(await pending).toBeNull();
+    expect(ended).toHaveBeenCalledTimes(1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it("titles repository pickers so callers can tell them from project folders", async () => {
   const interactions = new Interactions([], () => {});
   interactions.attach("page");

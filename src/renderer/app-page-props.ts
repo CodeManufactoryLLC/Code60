@@ -12,6 +12,7 @@ import type { ShownState } from "./shown-view.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 import type { Transcripts } from "./transcripts.js";
 import type { useUpdates } from "./updates.js";
+import type { KeptChat } from "./worker-chat-retention.js";
 
 export interface AppPagesProps {
   providerManagement: import("./provider-management.js").ProviderManagement;
@@ -22,7 +23,10 @@ export interface AppPagesProps {
     fileTabs: FileTabs;
     explorerOpen: boolean;
     setExplorerOpen: Dispatch<SetStateAction<boolean>>;
-    visitedRelayWorkers?: string[];
+    /** Worker chats kept rendered, oldest shown first; see `worker-chat-retention.ts`. */
+    keptWorkers?: readonly KeptChat[];
+    /** A kept chat, by its key, started or settled a request. */
+    onWorkerBusyChange?(key: string, busy: boolean): void;
     explicitProjectFiles?: boolean;
     showConversationFiles?(): void;
   };

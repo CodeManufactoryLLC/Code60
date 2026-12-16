@@ -709,6 +709,19 @@ it("says what each change did, might have done, or why GitHub refused it", () =>
     text: "Could not merge pull request #42: The Code60 GitHub App is not installed on this repository",
     install: true,
   });
+  // GitHub's own words, redacted by the backend, go beside the fixed reason.
+  expect(
+    githubWriteNotice(merge, {
+      done: false,
+      problem: "conflict",
+      uncertain: false,
+      detail: 'Required status check "ci" is expected.',
+    }),
+  ).toEqual({
+    kind: "error",
+    text: "Could not merge pull request #42: GitHub refused this change in the item's current state",
+    detail: 'GitHub said: Required status check "ci" is expected.',
+  });
 });
 
 it("writes through the shown repository's project, then reads the list again", async () => {

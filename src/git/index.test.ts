@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createFakeHost, hostPlatform } from "../platform/index.js";
+import { createFakeHost, hostPlatform, userErrorMessage } from "../platform/index.js";
 import * as gitExec from "./exec.js";
 import { createGit, parseNameStatus, parseWorktrees, worktreeConfigCommands } from "./index.js";
 
@@ -167,6 +167,25 @@ describe("git", () => {
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
       expect(existsSync(seen)).toBe(false);
       expect(existsSync(join(dir, "elsewhere.git"))).toBe(false);
+    });
+
+    it("fails with words that, once made the person's error text, carry no form of the token", async () => {
+      // The remote branch moved on, so Git refuses a push that is not a fast-forward.
+      git(repo, "checkout", "-q", "-b", "elsewhere", "main");
+      await writeFile(join(repo, "other.txt"), "other\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "Other");
+      git(repo, "push", "-q", origin, `HEAD:refs/heads/${branch}`);
+      git(repo, "checkout", "-q", "main");
+      const failure = await pg
+        .pushFactoryBranch?.(repo, branch, tip, branch, to)
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(gitExec.GitError);
+      const shown = userErrorMessage(failure) ?? "";
+      expect(shown).toMatch(/^git push failed: /);
+      expect(shown).toContain("rejected");
+      for (const form of [token, Buffer.from(`x-access-token:${token}`).toString("base64")])
+        expect(shown).not.toContain(form);
     });
 
     it("pushes from a linked worktree, whose objects live in the main repository", async () => {

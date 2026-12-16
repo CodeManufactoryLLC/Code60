@@ -9,6 +9,7 @@ const status = (state: CloneCode60Status["state"]): CloneCode60Status => ({
   repositoryUrl: CODE60_REPOSITORY_URL,
   destination: "/workspaces/code60",
   message: null,
+  detail: null,
 });
 const controls = (value: CloneCode60Status | null, busy = false) =>
   renderToStaticMarkup(
@@ -41,4 +42,15 @@ it("offers the clone button when ready and never shows Done while a clone is run
   expect(controls(status("ready"))).not.toContain("Done");
   expect(controls(status("cloned"), true)).toContain("Cloning…");
   expect(controls(status("cloned"), true)).not.toContain("clone-code60-done");
+});
+
+it("shows Git's words for a failed clone beside the fixed message", () => {
+  const html = controls({
+    ...status("failed"),
+    message: "Clone failed. Check network access to GitHub and try again.",
+    detail: "git clone failed: fatal: unable to access <the remote>",
+  });
+  expect(html).toContain("Clone failed. Check network access to GitHub and try again.");
+  expect(html).toContain("git clone failed: fatal: unable to access &lt;the remote&gt;");
+  expect(controls({ ...status("failed"), message: "Clone was cancelled." })).not.toContain("<pre");
 });

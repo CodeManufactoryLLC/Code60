@@ -191,6 +191,8 @@ describe("interactive run memory hooks", () => {
       n.text.startsWith("Memory preparation failed"),
     );
     expect(failure?.detail).toBe("Ship the fix");
+    // Shown where it happened, not folded into the previous turn's steps.
+    expect(failure?.tone).toBe("warning");
     expect(agents.sessions.flatMap((s) => s.prompts)).toEqual([]);
     expect(records.events.some((e) => e.type === "prompt")).toBe(false);
     await orch.shutdown();
