@@ -291,7 +291,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "relay",
     "Relay",
-    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. In the Ask drawer on a spec or workflow page, each message carries that page, shown as a tag above the message field that you can remove; the steps only you may take (Approve, Add to Factory queue, a permission request's choices) stay on the page itself.",
+    "Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for spec, Workflow, GitHub and table tools. Relay alone answers for each Factory's result: it approves written specs, queues, continues, moves back to Ready, pulls now and answers waiting builds, with the page's checks. In the Ask drawer on a spec or workflow page, each message carries that page as a tag above the message field that you can remove; what only you may do (a Factory's switch and settings, a permission request's choices) stays on the page.",
     "Sidebar → Chats, or header → Ask (Mod+K)",
     "provider",
     "existing-tools",
@@ -658,7 +658,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Updates",
     "none",
     "human-only",
-    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. The unsigned desktop previews check GitHub Releases only when asked, and stay on their version until packages are signed; install a newer package over the old one.",
+    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. Desktop apps check GitHub Releases when asked, or daily if Check for updates automatically is on (off by default; downloads stay confirmed). Unsigned previews never check: install a newer package.",
     "Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.",
   ),
   feature(
@@ -669,7 +669,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "Distributed as a Linux x64 Docker image (mjholliday/code60) on port 6060, with unsigned Electron desktop previews for macOS arm64, Windows and Linux attached to GitHub pre-releases. Running from source needs Node >=24.22.0 <25, npm and Git on macOS Apple Silicon, Linux x64 or Windows 10 or 11 x64. The CLI has no installer, update or uninstall command, and there is no system service: the backend runs while its process, container or desktop app runs. Read-only code60 status reports the runtime and whether a backend is running; code60 open prints the address of a running backend and opens it, and never starts one. Gateway startup initializes the default database under XDG_DATA_HOME/code60/databases/default.sqlite (default ~/.local/share; on Windows %LOCALAPPDATA%\\code60) when no selection exists yet. No provider authority or agent work is seeded. Browsers connect without a code by default, with per-tab sessions and one controlling browser. Local code60 pairing on/off/status makes the code requirement optional; setting changes require consent (a trailing --yes without a TTY) and revoke browser sessions without cancelling approved work. When enabled, the code is single-use and expires after sixty seconds. Closing or refreshing a browser preserves approved work. Workspace chooser roots default to the user's home and are managed locally via code60 roots list|add <abs-path>|remove <abs-path> [--yes], writing private 0600 gateway settings and hot-reloading a running gateway without interrupting active work; missing or unmounted roots are marked unavailable without blocking healthy roots. No public hosting or general agent execution CLI.",
-    "Take control explicitly replaces another browser's control and moves its waiting confirmations; the old window stays read-only. Stopping the backend confirms cancellation of all interactive and scheduled work. Restart never replays uncertain tasks.",
+    "Take control moves waiting confirmations to the new window; the old one stays read-only. Stopping the backend confirms cancellation of all interactive and scheduled work. Restart never replays uncertain tasks.",
   ),
   feature(
     "rag",
@@ -858,6 +858,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_read_spec: "specs",
   code60_update_spec: "specs",
   code60_write_full_spec: "specs",
+  code60_factory_status: "factory",
+  code60_approve_spec: "factory",
+  code60_factory_control: "factory",
   code60_list_workflows: "workflows",
   code60_read_workflow: "workflows",
   code60_read_workflow_events: "workflows",

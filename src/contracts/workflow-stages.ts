@@ -84,3 +84,59 @@ export const workflowStageIssues = (
 ): void => {
   for (const message of workflowStageProblems(tasks)) context.addIssue({ code: "custom", message });
 };
+/** The lane a task added to a staged plan gets: every stage accepts it for its first task. */
+const DEFAULT_LANE = "Lane A";
+/** Hands out `R1`, `R2`, ... skipping every id in `used`, and counting on from the `R<n>` ids there. */
+const repairIds = (used: Set<string>): (() => string) => {
+  let next = [...used].filter((id) => /^R\d+$/.test(id)).length + 1;
+  return () => {
+    while (used.has(`R${next}`)) next += 1;
+    const id = `R${next}`;
+    used.add(id);
+    return id;
+  };
+};
+const usedIds = (tasks: readonly WorkflowTaskPlacement[]): Set<string> =>
+  new Set(tasks.flatMap((task) => (task.id ? [task.id] : [])));
+/**
+ * Places tasks added to the end of a plan. A plan without stages takes them unchanged. In a staged
+ * plan each added task gets a stage of its own after the last one, a lane and a unique id; an id or
+ * lane the caller supplied is kept. Throws the first stage problem of the extended plan.
+ */
+export function planExtension<T extends WorkflowTaskPlacement>(
+  existing: readonly WorkflowTaskPlacement[],
+  added: readonly T[],
+): T[] {
+  if (!isStagedWorkflow(existing)) return [...added];
+  const lastStage = Math.max(...existing.map((task) => task.stage ?? 0));
+  const nextId = repairIds(usedIds([...existing, ...added]));
+  const result = added.map((task, index) => ({
+    ...task,
+    id: task.id || nextId(),
+    stage: lastStage + 1 + index,
+    lane: task.lane || DEFAULT_LANE,
+  }));
+  const [problem] = workflowStageProblems([...existing, ...result]);
+  if (problem) throw new Error(problem);
+  return result;
+}
+/**
+ * Fills a missing id or lane on the staged tasks of an older record, with the rules of
+ * `planExtension`. Tasks that are already complete, and plans without stages, come back unchanged.
+ */
+export function completeStagedTasks<T extends WorkflowTaskPlacement>(tasks: readonly T[]): T[] {
+  if (!isStagedWorkflow(tasks)) return [...tasks];
+  const nextId = repairIds(usedIds(tasks));
+  const lanes = new Map<number, Set<string>>();
+  for (const task of tasks) {
+    if (task.stage === undefined || !task.lane) continue;
+    lanes.set(task.stage, (lanes.get(task.stage) ?? new Set()).add(task.lane));
+  }
+  return tasks.map((task) => {
+    if (task.stage === undefined || (task.id && task.lane)) return task;
+    const taken = lanes.get(task.stage) ?? new Set<string>();
+    const lane = task.lane || (WORKFLOW_LANES.find((name) => !taken.has(name)) ?? DEFAULT_LANE);
+    lanes.set(task.stage, taken.add(lane));
+    return { ...task, id: task.id || nextId(), lane };
+  });
+}

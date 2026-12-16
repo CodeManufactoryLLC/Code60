@@ -111,7 +111,8 @@ export class HostProjectTasks {
    * Back to Ready or Mark done (`PROJECT_TASK_MOVES`). Back to Ready stops the Factory's work on
    * the task; a task whose spec is not fully approved goes to Spec instead.
    */
-  move(request: MoveProjectTask): Promise<ProjectTaskBoard> {
+  /** `by` is who moved it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
+  move(request: MoveProjectTask, by: "person" | "relay" = "person"): Promise<ProjectTaskBoard> {
     return this.mutate(request, async (tasks, project, at) => {
       const task = this.find(tasks, project, request.id);
       if (task.revision !== request.revision)
@@ -127,7 +128,7 @@ export class HostProjectTasks {
           await this.factory?.release(
             project,
             task.id,
-            "Stopped: a person moved it back to Ready.",
+            `Stopped: ${by === "relay" ? "Relay" : "a person"} moved it back to Ready.`,
           );
         if (!this.approved(project, task)) status = "spec";
       }

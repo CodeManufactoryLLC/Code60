@@ -9,7 +9,12 @@ import { OpenPageContext } from "./open-page.js";
 import { emptyWorkflowClock } from "./workflow-activity.js";
 import { WorkflowPlayer } from "./workflow-player.js";
 
-function render(status: string, reason: string, openPage?: (page: string) => void) {
+function render(
+  status: string,
+  reason: string,
+  openPage?: (page: string) => void,
+  recordNote?: string,
+) {
   const record = {
     id: "workflow-1",
     name: "Release",
@@ -32,6 +37,7 @@ function render(status: string, reason: string, openPage?: (page: string) => voi
         polling={false}
         connected
         actionError=""
+        recordNote={recordNote}
         activity={{ events: [], trimmed: false, clock: emptyWorkflowClock }}
         busy=""
         act={async () => true}
@@ -46,6 +52,14 @@ describe("workflow failure", () => {
     expect(html).toContain("cds--actionable-notification--error");
     expect(html).toContain("Could not finish the workflow.");
     expect(html).toContain(">Open Providers<");
+  });
+
+  it("shows on the workflow that its record could not be saved", () => {
+    const note = "This workflow's record could not be saved: name: Too big";
+    const html = render("running", "", undefined, note);
+    expect(html).toContain("error-notice");
+    expect(html).toContain("This workflow&#x27;s record could not be saved: name: Too big");
+    expect(render("running", "")).not.toContain("could not be saved");
   });
 
   it("offers no page link for other failures or outside the app shell", () => {

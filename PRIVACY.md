@@ -91,7 +91,7 @@ When you install a provider from inside Code60, Code60 downloads a fixed release
 
 ## 4. Updates
 
-The desktop app never checks for updates on its own. It contacts GitHub Releases only when you choose **Check for updates…** or run it with `--update` (`SEC-4.4.4`). GitHub sees that request like any download. Builds that cannot verify an update, source checkouts, and `deb` installs make no update requests at all (`SEC-4.4.6`). Docker users update by pulling a newer image.
+The desktop app contacts GitHub Releases when you choose **Check for updates…** or run it with `--update`, and, only if you turn on **Check for updates automatically** in its menu (off by default), shortly after it starts and about once a day to read release metadata (`SEC-4.4.4`). GitHub sees that request like any download. Builds that cannot verify an update, source checkouts, and `deb` installs make no update requests at all (`SEC-4.4.6`). Docker users update by pulling a newer image.
 
 ## 5. Remote Access and LAN use
 

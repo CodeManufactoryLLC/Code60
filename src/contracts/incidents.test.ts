@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEBUG_LIMITS, DEBUG_STATE_FORMAT, parseDebugState } from "./debugger.js";
+import { isFactoryTool } from "./factory-tools.js";
 import { INCIDENT_TOOLS, isIncidentTool, parseIncidentArgs } from "./incidents.js";
 import { MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tools.js";
 
@@ -14,8 +15,8 @@ describe("incident tools", () => {
       expect(names("assistant")).toContain(tool);
       expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant has exactly Relay's tools.
-    expect(names("assistant")).toEqual(names("relay"));
+    // A Custom Assistant has exactly Relay's tools, except the Factory tools (SEC-2.3.9).
+    expect(names("assistant")).toEqual(names("relay").filter((name) => !isFactoryTool(name)));
     expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(
       INCIDENT_TOOLS.length,

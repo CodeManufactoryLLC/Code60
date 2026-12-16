@@ -33,6 +33,7 @@ import {
   isActivityTool,
   isChatQueueAction,
   isCodebaseSearchTool,
+  isFactoryTool,
   isIncidentTool,
   isKnowledgeTool,
   isMcpControlTool,
@@ -2065,6 +2066,9 @@ export class RelayService {
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");
+      // Only the built-in Relay answers for the Factory's result (SEC-2.3.9).
+      if (isFactoryTool(name) && this.identity)
+        throw new Error("Only Relay runs the Factory. Ask Relay, or use the Factory page.");
       const call = splitProjectArgument(args);
       return this.projectTools.call(name, call.args, {
         project: call.project,

@@ -33,9 +33,11 @@ export type {
 } from "../contracts/index.js";
 export {
   branchNameSchema,
+  completeStagedTasks,
   isStagedWorkflow,
   isWorkflowTool,
   parseWorkflowToolArgs,
+  planExtension,
   WORKFLOW_PARALLEL_LIMIT,
   WORKFLOW_TEMPLATE_LIMIT,
   WORKFLOW_TOOL_LIMITS,

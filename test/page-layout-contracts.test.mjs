@@ -361,3 +361,19 @@ it("keeps the resize-driven title bar environment variables out of every style s
   );
   expect(offenders).toEqual([]);
 });
+
+it("caps every page but the full-width ones at the standard content width", () => {
+  // src/renderer/page-width.ts lists the pages that set data-page-width="full".
+  const app = readFileSync(
+    new URL("../src/renderer/carbon/application.scss", import.meta.url),
+    "utf8",
+  ).replace(/\s+/g, " ");
+  for (const part of [
+    "--page-content-max: 64rem;",
+    ".page-panel:not([data-page-width='full']) {",
+    "> .content-page-header-slot { max-inline-size: var(--page-content-max); }",
+    "padding-inline-end: max(0px, 100% - var(--page-content-max));",
+    "#panel-settings:has(.settings-section) { --page-content-max: 46rem; }",
+  ])
+    expect(app).toContain(part);
+});

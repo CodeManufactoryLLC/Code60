@@ -60,6 +60,7 @@
     }
 
     .health-summary-tile {
+      max-inline-size: var(--page-content-max);
       padding: space.$spacing-05;
       margin-block-end: space.$spacing-06;
     }
@@ -134,11 +135,12 @@
       color: var(--cds-text-secondary);
     }
 
+    // The checks table spans the page; the summary and alert keep the content width.
     .health-alert {
       margin-block-end: space.$spacing-06;
 
       .cds--actionable-notification {
-        max-inline-size: none;
+        max-inline-size: var(--page-content-max);
         inline-size: 100%;
       }
     }

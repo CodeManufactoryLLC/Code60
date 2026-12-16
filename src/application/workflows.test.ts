@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -27,7 +28,12 @@ import type {
 } from "../bridge/index.js";
 import { type CoreDeps, defaultDeps } from "../core/index.js";
 import { workflowContext } from "./workflow-context.js";
-import { DesktopWorkflows, WORKFLOW_FREE_BYTES, type WorkflowProviderPorts } from "./workflows.js";
+import {
+  DesktopWorkflows,
+  WORKFLOW_FREE_BYTES,
+  type WorkflowProviderPorts,
+  type WorkflowRecordProblem,
+} from "./workflows.js";
 
 /**
  * A workflow run starts agents and works with real Git, so waits on its progress get a named
@@ -1026,6 +1032,296 @@ it("rejects template requests with unknown fields or oversized parameters", asyn
       },
     }),
   ).rejects.toThrow();
+});
+
+/** A second repository with one commit, so a second workflow can start beside the fixture's. */
+async function secondRepository(root: string) {
+  const repo = join(root, "second");
+  await mkdir(repo);
+  git(repo, "init", "-q");
+  await writeFile(join(repo, "file.txt"), "original\n");
+  git(repo, "add", ".");
+  git(
+    repo,
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "-qm",
+    "base",
+  );
+  return { repo, baseBranch: git(repo, "branch", "--show-current") };
+}
+
+/** The live records the service holds, for tests that put an invalid change in memory. */
+const liveRecords = (service: DesktopWorkflows) =>
+  (service as unknown as { entries: WorkflowRecord[] }).entries;
+const savedRegistry = async (service: DesktopWorkflows) =>
+  (
+    JSON.parse(await readFile(join(service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    }
+  ).entries;
+const scheduledStart = (repository: string, baseBranch: string) => ({
+  workflowId: randomUUID(),
+  name: "Second workflow",
+  repository,
+  baseBranch,
+  provider: "claude",
+  tasks: [task],
+  repairs: 1,
+  retries: 1,
+  autoApprove: true,
+  origin: {
+    kind: "scheduled" as const,
+    automationId: randomUUID(),
+    automationName: "Nightly",
+    executionId: randomUUID(),
+    scheduledFor: null,
+  },
+});
+
+it("saves every other workflow when one record is invalid, restores it and reports it once", async () => {
+  const f = await fixture();
+  const first = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  const reports: [string, WorkflowRecordProblem | null][] = [];
+  f.service.subscribeRecordProblems((workflowId, problem) => reports.push([workflowId, problem]));
+  const held = liveRecords(f.service).find((entry) => entry.id === first.id);
+  if (!held) throw new Error("The started workflow is not in memory");
+  const savedName = held.name;
+  held.name = "x".repeat(200);
+
+  // The invalid record does not stop another workflow from starting and saving.
+  const other = await secondRepository(f.root);
+  const second = await f.service.startScheduled(scheduledStart(other.repo, other.baseBranch));
+  expect(second.state).toBe("submitted");
+  const written = await savedRegistry(f.service);
+  expect(written.map((entry) => entry.id).sort()).toEqual([first.id, second.id].sort());
+  expect(written.find((entry) => entry.id === first.id)?.name).toBe(savedName);
+  expect(written.find((entry) => entry.id === second.id)?.state).toBe("submitted");
+
+  // The failed change is undone in memory, and said once with the workflow and the reason.
+  expect(held.name).toBe(savedName);
+  expect(reports).toHaveLength(1);
+  expect(reports[0]?.[0]).toBe(first.id);
+  expect(reports[0]?.[1]?.issue).toContain("name");
+  expect(f.service.recordProblems()).toEqual([reports[0]?.[1]]);
+
+  // Changing that record itself fails for its caller, with the note on the workflow.
+  // Applied with the fresh snapshot, so no save in between can undo it first.
+  const internals = f.service as unknown as {
+    snapshot(record: WorkflowRecord, raw: unknown): void;
+  };
+  const apply = internals.snapshot.bind(f.service);
+  const invalidOnSnapshot = vi.spyOn(internals, "snapshot").mockImplementation((record, raw) => {
+    apply(record, raw);
+    if (record.id === first.id) record.name = "y".repeat(200);
+  });
+  const refused = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(refused.error).toContain("This workflow's record could not be saved: name");
+  expect(refused.note).toContain("This workflow's record could not be saved: name");
+  expect(refused.record.name).toBe(savedName);
+  expect(reports).toHaveLength(1);
+  invalidOnSnapshot.mockRestore();
+
+  // The next good save of the record clears the report.
+  const read = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(read.error).toBeUndefined();
+  // The read that saves the record still says what happened; the next one no longer does.
+  expect(read.note).toContain("This workflow's record could not be saved: name");
+  const later = (await f.service.request({ action: "read", id: first.id })) as WorkflowRead;
+  expect(later.note).toBeUndefined();
+  expect(reports).toEqual([reports[0], [first.id, null]]);
+  expect(f.service.recordProblems()).toEqual([]);
+});
+
+it("still throws when the registry cannot be written", async () => {
+  const f = await fixture();
+  const record = await f.start();
+  await vi.waitFor(() => expect(f.workerPrompts()).toBe(1));
+  const reports: unknown[] = [];
+  f.service.subscribeRecordProblems((...report) => reports.push(report));
+  // The registry no longer holds what this service believes it last wrote, so writes are refused.
+  // Fixed in place, because a save already under way would otherwise put its own copy back.
+  Object.defineProperty(f.service, "previous", {
+    get: () => ({ format: 2, entries: [] }),
+    set: () => {},
+  });
+  await expect(f.service.request({ action: "cancel", id: record.id })).rejects.toThrow(
+    "Private state changed outside its owner",
+  );
+  expect(reports).toEqual([]);
+});
+
+it("loads a registry from before repair tasks had an id and lane, and flags the record it cannot read", async () => {
+  const f = await fixture();
+  const started = await f.start();
+  await vi.waitFor(() => expect(f.startAgent).toHaveBeenCalledTimes(1));
+  await f.service.request({ action: "cancel", id: started.id });
+  await f.service.close();
+  services.splice(services.indexOf(f.service), 1);
+  const [saved] = await savedRegistry(f.service);
+  if (!saved) throw new Error("The started workflow was not saved");
+  // The shape saved on 2026-12-15: a staged plan whose last task has a stage and nothing else.
+  const repair = { ...task, name: "Repair review findings", stage: 4 };
+  const older = {
+    ...saved,
+    definition: {
+      ...saved.definition,
+      tasks: [
+        { ...task, name: "One", id: "T1", stage: 1, lane: "Lane A" },
+        { ...task, name: "Two", id: "T2", stage: 2, lane: "Lane A" },
+        { ...task, name: "Three", id: "T3", stage: 3, lane: "Lane A" },
+        repair,
+      ],
+    },
+  };
+  const broken = { ...saved, id: randomUUID(), key: randomUUID(), baseline: "not a commit" };
+  const other = { ...saved, id: randomUUID(), key: randomUUID(), name: "Another workflow" };
+  await writeFile(
+    join(f.service.root, "registry.json"),
+    JSON.stringify({ format: 2, entries: [older, broken, other] }),
+    { mode: 0o600 },
+  );
+
+  const reopened = f.open();
+  const reports: [string, WorkflowRecordProblem | null][] = [];
+  reopened.subscribeRecordProblems((...report) => reports.push(report));
+  const listed = ((await reopened.request({ action: "list" })) as WorkflowList).entries;
+  expect(listed.map((entry) => entry.id)).toEqual([older.id, other.id]);
+  expect(listed[0]?.definition.tasks).toEqual([
+    ...older.definition.tasks.slice(0, 3),
+    { ...repair, id: "R1", lane: "Lane A" },
+  ]);
+
+  // The record that still fails is reported once, like one that could not be saved.
+  await reopened.request({ action: "list" });
+  expect(reports).toHaveLength(1);
+  expect(reports[0]?.[0]).toBe(broken.id);
+  expect(reports[0]?.[1]?.issue).toMatch(/^the saved record cannot be read \(baseline: /);
+  expect(reopened.recordProblems()).toEqual([reports[0]?.[1]]);
+  expect(reopened.workflowName(broken.id)).toBe(saved.name);
+  await expect(reopened.request({ action: "read", id: broken.id })).rejects.toThrow(
+    "This workflow's record cannot be read: baseline",
+  );
+  expect(f.startAgent).toHaveBeenCalledTimes(1);
+
+  // The next save writes the completed record and leaves the unreadable one as it was found.
+  await (reopened as unknown as { save(): Promise<void> }).save();
+  const written = await savedRegistry(reopened);
+  expect(written.map((entry) => entry.id)).toEqual([older.id, broken.id, other.id]);
+  expect(written[0]?.definition.tasks[3]).toEqual({ ...repair, id: "R1", lane: "Lane A" });
+  expect(written[1]).toEqual(broken);
+  expect(reopened.recordProblems()).toEqual([reports[0]?.[1]]);
+});
+
+/** A staged workflow that has completed, with its run, for tests that give it a repair task. */
+async function completedStagedWorkflow() {
+  const f = await fixture();
+  const staged = {
+    ...f.draft.tasks[0],
+    id: "T1",
+    stage: 1,
+    lane: "Lane A",
+  } as WorkflowDraft["tasks"][number];
+  const record = await f.start({ tasks: [staged] });
+  await waitFor(() => expect(f.workerPrompts()).toBe(1));
+  f.release();
+  await waitFor(async () => {
+    const read = (await f.service.request({ action: "read", id: record.id })) as WorkflowRead;
+    expect(read.record.snapshot?.status).toBe("completed");
+  }, STAGED_RUN_WAIT_MS);
+  const runId = record.snapshot?.runId ?? "";
+  const engine = await (
+    f.service as unknown as {
+      loadedEngine(): Promise<{
+        status(id: string): NonNullable<WorkflowRecord["snapshot"]>;
+        extend(id: string, tasks: readonly unknown[]): unknown;
+      }>;
+    }
+  ).loadedEngine();
+  const savedTasks = async () =>
+    (await savedRegistry(f.service)).find((entry) => entry.id === record.id)?.definition.tasks;
+  return { f, record, staged, runId, engine, savedTasks };
+}
+const repairTask = { ...task, name: "Repair the review findings" };
+
+it("saves a repair task where the run holds it, before the run is given it", async () => {
+  const { f, record, staged, runId, engine, savedTasks } = await completedStagedWorkflow();
+  const extend = engine.extend.bind(engine);
+  const savedFirst: unknown[] = [];
+  vi.spyOn(engine, "extend").mockImplementation((id, tasks) => {
+    // The record on disk already lists the repair when the run is asked to take it.
+    const registry = JSON.parse(readFileSync(join(f.service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    };
+    savedFirst.push(registry.entries.find((entry) => entry.id === record.id)?.definition.tasks);
+    return extend(id, tasks);
+  });
+  const extended = await f.service.extendScheduled(record.id, [repairTask]);
+  const placed = { ...repairTask, id: "R1", stage: 2, lane: "Lane A" };
+  expect(savedFirst).toEqual([[staged, placed]]);
+  expect(extended.definition.tasks).toEqual([staged, placed]);
+  expect(await savedTasks()).toEqual([staged, placed]);
+  const held = engine.status(runId).tasks.at(-1);
+  expect(held).toMatchObject({ name: placed.name, id: "R1", stage: 2, lane: "Lane A" });
+  expect(extended.snapshot?.tasks.at(-1)).toMatchObject({ id: held?.id, lane: held?.lane });
+  await f.service.cancelScheduled(record.id);
+});
+
+it("leaves the run as it was when the extended record cannot be saved", async () => {
+  const { f, record, staged, runId, engine, savedTasks } = await completedStagedWorkflow();
+  const extend = vi.spyOn(engine, "extend");
+  const internals = f.service as unknown as { save(changed?: string): Promise<void> };
+  vi.spyOn(internals, "save").mockRejectedValueOnce(new Error("The disk is full"));
+  await expect(f.service.extendScheduled(record.id, [repairTask])).rejects.toThrow(
+    "The disk is full",
+  );
+  expect(extend).not.toHaveBeenCalled();
+  expect(engine.status(runId).status).toBe("completed");
+  expect(engine.status(runId).tasks).toHaveLength(1);
+  expect(liveRecords(f.service).find((entry) => entry.id === record.id)?.definition.tasks).toEqual([
+    staged,
+  ]);
+  expect(await savedTasks()).toEqual([staged]);
+  expect(f.workerPrompts()).toBe(1);
+});
+
+it("refuses an extended record that fails its check, with nothing changed", async () => {
+  const { f, record, staged, runId, engine, savedTasks } = await completedStagedWorkflow();
+  const extend = vi.spyOn(engine, "extend");
+  await expect(
+    f.service.extendScheduled(record.id, [{ ...repairTask, name: "x".repeat(500) }]),
+  ).rejects.toThrow("This workflow's record could not be saved");
+  expect(extend).not.toHaveBeenCalled();
+  expect(engine.status(runId).tasks).toHaveLength(1);
+  expect(await savedTasks()).toEqual([staged]);
+  expect(f.service.recordProblems()).toEqual([]);
+});
+
+it("rolls the saved record back when the run refuses the repair task", async () => {
+  const { f, record, staged, runId, engine, savedTasks } = await completedStagedWorkflow();
+  const savedFirst: unknown[] = [];
+  vi.spyOn(engine, "extend").mockImplementation(() => {
+    const registry = JSON.parse(readFileSync(join(f.service.root, "registry.json"), "utf8")) as {
+      entries: WorkflowRecord[];
+    };
+    savedFirst.push(registry.entries.find((entry) => entry.id === record.id)?.definition.tasks);
+    throw new Error("Workflow engine is stopping.");
+  });
+  await expect(f.service.extendScheduled(record.id, [repairTask])).rejects.toThrow(
+    "Workflow engine is stopping.",
+  );
+  expect(savedFirst).toEqual([[staged, { ...repairTask, id: "R1", stage: 2, lane: "Lane A" }]]);
+  expect(await savedTasks()).toEqual([staged]);
+  expect(liveRecords(f.service).find((entry) => entry.id === record.id)?.definition.tasks).toEqual([
+    staged,
+  ]);
+  expect(engine.status(runId).status).toBe("completed");
+  expect(engine.status(runId).tasks).toHaveLength(1);
+  expect(f.workerPrompts()).toBe(1);
 });
 
 const chat = { kind: "chat" as const, chatId: "chat-1" };
