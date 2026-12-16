@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-factory",
-  "recordedAt": "2026-12-16T05:56:45.345Z",
+  "recordedAt": "2026-12-16T18:54:33.608Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,7 +9,7 @@
   ],
   "trials": 3,
   "prompts": {
-    "context.factory-tools": "sha256:9428f2aefe6f57f8dfb71b4837f4f37eee8f079c10b109301e4ff53627081e76"
+    "context.factory-tools": "sha256:5748ee2d5e60cdffeb59ad16b0d28b73c9a11ad017096f9ecda6e1410dec123a"
   },
   "cases": [
     {
@@ -69,6 +69,20 @@
       "errors": 0
     },
     {
+      "id": "context.factory-tools/provider-not-ready",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.factory-tools/queue-with-provider",
+      "promptId": "context.factory-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.factory-tools/repeated-failure",
       "promptId": "context.factory-tools",
       "passed": 3,
@@ -84,12 +98,12 @@
     }
   ],
   "usage": {
-    "calls": 30,
-    "inputTokens": 364,
-    "outputTokens": 44271,
-    "totalTokens": 5903663,
+    "calls": 36,
+    "inputTokens": 420,
+    "outputTokens": 47392,
+    "totalTokens": 6777990,
     "cost": {
-      "USD": 0.10024608000000002
+      "USD": 0.09683461999999998
     }
   }
 }
