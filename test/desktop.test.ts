@@ -5642,6 +5642,213 @@ describe("app-wide orchestration chat", {
     expect(shownChat().title).toBe("Human title");
   });
 
+  describe("titles the agent reports for its session", () => {
+    const titleRun = (text: string) => text.startsWith("Write a descriptive chat title");
+    const titleRuns = () => chatAgents().filter((session) => session.prompts.some(titleRun));
+    const agentTitle = (title: string) => ({
+      type: "sessionState" as const,
+      state: {
+        model: null,
+        usage: null,
+        modes: null,
+        info: { title, updatedAt: null, reportedAt: "2026-12-15T00:00:00.000Z" },
+      },
+    });
+    const store = async () => new ChatStore(await projectChats());
+    const savedChat = async (id: string) =>
+      (await (await store()).load()).chats.find((chat) => chat.runId === id);
+    const send = async (id: string, text: string) => {
+      await chatAction({ type: "send", id, text });
+      await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+    };
+    /** Stops the app, lets the test edit the saved chat, then reloads it and continues its task. */
+    async function reload(id: string, edit?: () => Promise<void>) {
+      const taskId = shownChat().taskId as string;
+      await controller.shutdown(true);
+      await edit?.();
+      const script = agents.script;
+      agents = new FakeAgents(script);
+      controller = new ApplicationHost(
+        controllerDeps(),
+        { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
+        { confirm },
+        { openDatabase, preferences },
+      );
+      await controller.restore();
+      await chatAction({ type: "show", id });
+      expect(shownChat()).toMatchObject({ restored: true, run: { id } });
+      await chatAction({ type: "continue-task", id, taskId });
+      await vi.waitFor(() => expect(chatAgents()[0]?.prompts).toHaveLength(1));
+      await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+    }
+
+    it("shows the checked agent title and starts no title run", async () => {
+      agents.script = (_text, session) => {
+        session.update(agentTitle('"Fix the parser validation rules"'));
+        session.update({ type: "message", text: "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      // Quotes are trimmed and the title is cut after its last whole word within the limit.
+      expect(shownChat().title).toBe("Fix the parser");
+      await vi.waitFor(async () =>
+        expect(await savedChat(id)).toMatchObject({
+          title: "Fix the parser",
+          titleSource: "agent",
+        }),
+      );
+      // A second finished turn gives a wrongly started title run time to show up.
+      await send(id, "Next step");
+      expect(titleRuns()).toEqual([]);
+      expect(chatAgents()).toHaveLength(1);
+      expect(shownChat().title).toBe("Fix the parser");
+    });
+
+    it("runs the title run at the first finished turn when the agent sends no title", async () => {
+      agents.script = (text, session) => {
+        session.update({ type: "message", text: titleRun(text) ? "Parser validation" : "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      await vi.waitFor(() => expect(shownChat().title).toBe("Parser validation"));
+      await vi.waitFor(async () =>
+        expect(await savedChat(id)).toMatchObject({
+          title: "Parser validation",
+          titleSource: "fallback",
+        }),
+      );
+      await send(id, "Next step");
+      expect(titleRuns()).toHaveLength(1);
+    });
+
+    it("an agent title aborts the pending title run and stays", async () => {
+      agents.script = (text, session) => {
+        if (titleRun(text)) return "hang";
+        session.update({ type: "message", text: "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "First exchange");
+      await vi.waitFor(() => expect(chatAgents()[1]?.prompts).toHaveLength(1));
+      expect(shownChat().title).toBeUndefined();
+      const helper = chatAgents()[1] as FakeAgents["sessions"][number];
+      chatAgents()[0]?.update(agentTitle("Agent title"));
+      await vi.waitFor(() => expect(shownChat().title).toBe("Agent title"));
+      // The aborted run stops its helper; a late reply from it must not replace the agent title.
+      await vi.waitFor(() => expect(helper.stops).toEqual([1_000]));
+      helper.update({ type: "message", text: "Late title" });
+      await send(id, "Next step");
+      expect(shownChat().title).toBe("Agent title");
+      await vi.waitFor(async () =>
+        expect(await savedChat(id)).toMatchObject({ title: "Agent title", titleSource: "agent" }),
+      );
+      expect(titleRuns()).toHaveLength(1);
+    });
+
+    it("keeps a person's rename over later agent titles, also after a reload", async () => {
+      let reported = "Agent one";
+      agents.script = (_text, session) => {
+        session.update(agentTitle(reported));
+        session.update({ type: "message", text: "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      expect(shownChat().title).toBe("Agent one");
+      await chatAction({
+        type: "rename",
+        id,
+        title: "My parser work",
+      });
+      reported = "Agent two";
+      await send(id, "Next step");
+      expect(chatAgents()[0]?.prompts).toHaveLength(2);
+      expect(shownChat().title).toBe("My parser work");
+      reported = "Agent three";
+      await reload(id);
+      expect(await savedChat(id)).toMatchObject({ title: "My parser work", titleSource: "person" });
+      expect(shownChat().title).toBe("My parser work");
+      reported = "Agent four";
+      await send(id, "After the reload");
+      expect(shownChat().title).toBe("My parser work");
+      await controller.shutdown(true);
+      expect(await savedChat(id)).toMatchObject({ title: "My parser work", titleSource: "person" });
+      expect(titleRuns()).toEqual([]);
+    });
+
+    it("a reloaded agent title is still replaced by a newer agent title", async () => {
+      let reported = "Agent one";
+      agents.script = (_text, session) => {
+        session.update(agentTitle(reported));
+        session.update({ type: "message", text: "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      reported = "Agent two";
+      await reload(id);
+      // The recovery turn keeps updates paused; the agent path opens again with a person's send.
+      expect(shownChat().title).toBe("Agent one");
+      // The run reports a session state only when it changes, so the agent sends a new title.
+      reported = "Agent three";
+      await send(id, "After the reload");
+      expect(shownChat().title).toBe("Agent three");
+      await controller.shutdown(true);
+      expect(await savedChat(id)).toMatchObject({ title: "Agent three", titleSource: "agent" });
+    });
+
+    it("loads a saved title without a source as a person's and starts no title run", async () => {
+      let reported: string | undefined;
+      agents.script = (text, session) => {
+        if (reported) session.update(agentTitle(reported));
+        session.update({ type: "message", text: titleRun(text) ? "Parser validation" : "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      await vi.waitFor(() => expect(shownChat().title).toBe("Parser validation"));
+      await vi.waitFor(async () => expect((await savedChat(id))?.titleSource).toBe("fallback"));
+      reported = "Agent title";
+      await reload(id, async () => {
+        const saved = await savedChat(id);
+        if (!saved) throw new Error("Missing saved chat");
+        const { titleSource: _source, ...legacy } = saved;
+        await (await store()).save(legacy);
+        expect(await savedChat(id)).not.toHaveProperty("titleSource");
+      });
+      reported = "Agent two";
+      await send(id, "After the reload");
+      expect(shownChat().title).toBe("Parser validation");
+      expect(titleRuns()).toEqual([]);
+      await controller.shutdown(true);
+      expect(await savedChat(id)).toMatchObject({
+        title: "Parser validation",
+        titleSource: "person",
+      });
+    });
+
+    it("ignores an agent title with a control character and still runs the title run", async () => {
+      agents.script = (text, session) => {
+        if (!titleRun(text)) session.update(agentTitle("Bad\u0007title"));
+        session.update({ type: "message", text: titleRun(text) ? "Parser validation" : "Done" });
+        return "end_turn";
+      };
+      const id = await ready();
+      await send(id, "Fix the parser");
+      await vi.waitFor(() => expect(shownChat().title).toBe("Parser validation"));
+      await vi.waitFor(async () =>
+        expect(await savedChat(id)).toMatchObject({
+          title: "Parser validation",
+          titleSource: "fallback",
+        }),
+      );
+      expect(titleRuns()).toHaveLength(1);
+      expect(shownChat().error).toBeNull();
+    });
+  });
+
   it.each(["provider", "stop all", "shutdown"])(
     "cleans up pending title generation on %s",
     async (action) => {

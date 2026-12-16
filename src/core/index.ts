@@ -482,7 +482,7 @@ export async function prepareRecovery(
   return { orchestrator, config };
 }
 
-export { generateChatTitle } from "./chat-title.js";
+export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 export { reviewFactoryChange } from "./factory-review.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.

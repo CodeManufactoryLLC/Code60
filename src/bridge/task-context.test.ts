@@ -130,3 +130,13 @@ it("accepts a delivery choice on worker replies but not on continue", () => {
     id: "run-1",
   });
 });
+
+it("reads who set a saved chat's title, and chats saved before that was recorded", () => {
+  const titled = { ...savedChat, title: "Fix the login page" };
+  for (const titleSource of ["person", "agent", "fallback"] as const) {
+    const parsed = savedChatSchema.parse({ ...titled, titleSource });
+    expect(parsed.titleSource).toBe(titleSource);
+  }
+  expect(savedChatSchema.safeParse({ ...titled, titleSource: "system" }).success).toBe(false);
+  expect(savedChatSchema.parse(titled).titleSource).toBeUndefined();
+});

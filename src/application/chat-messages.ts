@@ -289,6 +289,7 @@ export class ChatMessages {
       before,
       taskCount: session.tasks.length,
       title: session.title ?? null,
+      ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
       continuityKey: chatMemoryKey(session.chatDirectory ?? "", checkpoints.revision),
       workers: this.ports.checkpointWorkers(session),
       plans:
