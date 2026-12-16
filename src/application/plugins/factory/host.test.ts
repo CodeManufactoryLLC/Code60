@@ -429,6 +429,8 @@ describe("Factory", () => {
 const COMMIT = "c".repeat(40);
 /** The commit of the base branch that a base update merges in. */
 const BASE = "b".repeat(40);
+/** The tip of the base branch as the Factory's fetch from GitHub returns it. */
+const FETCHED = "f".repeat(40);
 
 async function building(saved?: Partial<FactorySettings>) {
   const context = host();
@@ -447,6 +449,7 @@ async function building(saved?: Partial<FactorySettings>) {
     checks: "success",
   };
   const builds = {
+    base: vi.fn(async (_repository: string, _base: string) => FETCHED),
     start: vi.fn(async (input: FactoryBuildStart): Promise<"started" | "busy"> => {
       started.push(input);
       states.set(input.workflowId, "running");
@@ -573,12 +576,16 @@ describe("Factory tick", () => {
       name: "Inbox alerts",
       repository: "/repo",
       baseBranch: "main",
-      branch: `code60/factory-${first.id}`,
+      // Read from GitHub immediately before the start, never a local branch (SEC-4.5.17).
+      baseCommit: FETCHED,
+      // Each build has a branch of its own, named after its workflow.
+      branch: `code60/factory-${started[0]?.workflowId}`,
       autoApprove: true,
       maxMinutes: 90,
       // The engine runs the saved command itself, apart from any check in the plan.
       checkCommand: "npm run check",
     });
+    expect(builds.base).toHaveBeenCalledExactlyOnceWith("/repo", "main");
     // Every task carries the project's check command.
     expect(started[0]?.tasks.map((task) => task.checks)).toEqual([["npm run check"]]);
     expect(await statusOf(first.id)).toBe("factory-building");
@@ -799,6 +806,73 @@ describe("Factory tick", () => {
     );
   });
 
+  it("builds a spec again on a branch of its own, so the earlier build's branch is no obstacle", async () => {
+    const { started, queue, tick, finish, item, wait, back, enqueue } = await building({
+      everyMinutes: 1,
+    });
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await item(task.id)).toMatchObject({
+      headBranch: `code60/factory-${started[0]?.workflowId}`,
+    });
+    // Stopped by a person and queued again: Git keeps the first build's worktree and branch.
+    await back(task.id);
+    finish("cancelled");
+    await enqueue(task.id);
+    wait(2);
+    await tick();
+    expect(started).toHaveLength(2);
+    const [first, second] = started;
+    expect(first?.branch).toBe(`code60/factory-${first?.workflowId}`);
+    expect(second?.branch).toBe(`code60/factory-${second?.workflowId}`);
+    expect(second?.branch).not.toBe(first?.branch);
+    expect(await item(task.id)).toMatchObject({ headBranch: second?.branch });
+  });
+
+  it("waits in Queued, counting no build, while the base branch cannot be read from GitHub (SEC-4.5.17)", async () => {
+    const { builds, started, queue, tick, item, statusOf } = await building();
+    builds.base.mockRejectedValueOnce(
+      new Error("Git could not read the branch main of acme/widgets on GitHub."),
+    );
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(builds.start).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("factory-queued");
+    const waiting = await item(task.id);
+    expect(waiting?.note).toBe(
+      "Waiting: the base branch main could not be read from GitHub. Git could not read the branch main of acme/widgets on GitHub.",
+    );
+    expect(waiting).not.toHaveProperty("attempts");
+    expect(waiting).not.toHaveProperty("workflowId");
+
+    // GitHub answers at the next check, and the build starts from what it sent.
+    await tick();
+    expect(started).toHaveLength(1);
+    expect(started[0]?.baseCommit).toBe(FETCHED);
+    expect(await statusOf(task.id)).toBe("factory-building");
+    expect((await item(task.id))?.attempts).toBe(1);
+  });
+
+  it("starts nothing when a person takes the task back while GitHub is read (SEC-2.3.7)", async () => {
+    const { builds, queue, tick, statusOf, back } = await building();
+    const task = await queue("Inbox alerts");
+    builds.base.mockImplementationOnce(async () => {
+      await back(task.id);
+      return FETCHED;
+    });
+    await tick();
+    expect(builds.start).not.toHaveBeenCalled();
+    expect(await statusOf(task.id)).toBe("ready");
+  });
+
+  it("forgets the branch of a build that could not start because the checkout was busy", async () => {
+    const { builds, queue, tick, item } = await building();
+    builds.start.mockResolvedValueOnce("busy");
+    const task = await queue("Inbox alerts");
+    await tick();
+    expect(await item(task.id)).not.toHaveProperty("headBranch");
+  });
+
   it("says why a build ended badly", async () => {
     const { queue, tick, finish, item, wait } = await building({ everyMinutes: 1 });
     const failed = await queue("Inbox alerts");
@@ -924,6 +998,7 @@ describe("Factory tick", () => {
     const off = host({ factory: false });
     const start = vi.fn();
     off.plugins.attachFactoryBuilds({
+      base: vi.fn(),
       start,
       state: vi.fn(),
       cancel: vi.fn(),
@@ -960,7 +1035,7 @@ describe("Factory delivery", () => {
     const task = await context.queue("Inbox alerts");
     await context.tick();
     context.finish("completed");
-    return { ...context, task, branch: `code60/factory-${task.id}` };
+    return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
   it("pushes the build, then opens its pull request, from saved state alone (SEC-2.3.5, SEC-2.3.8)", async () => {
@@ -1006,6 +1081,27 @@ describe("Factory delivery", () => {
     await tick();
     expect(builds.push).toHaveBeenCalledOnce();
     expect(builds.openPullRequest).toHaveBeenCalledOnce();
+  });
+
+  it("delivers a build started before builds had branches of their own on its task's branch", async () => {
+    const { builds, store, tick, item, task } = await built();
+    store.run(
+      "UPDATE code60_factory_items SET build = json_remove(build, '$.headBranch') WHERE task_id = ?",
+      task.id,
+    );
+    await tick();
+    expect(builds.push).toHaveBeenCalledWith(
+      expect.objectContaining({
+        branch: `code60/factory-${task.id}`,
+        target: `code60/factory-${task.id}`,
+      }),
+    );
+    await tick();
+    expect(builds.openPullRequest).toHaveBeenCalledWith(
+      "/repo",
+      expect.objectContaining({ head: `code60/factory-${task.id}` }),
+    );
+    expect(await item(task.id)).toMatchObject({ headBranch: `code60/factory-${task.id}` });
   });
 
   it("says so when the push fails, and asks GitHub for nothing", async () => {
@@ -1107,7 +1203,7 @@ describe("Factory review and repair", () => {
     context.finish("completed");
     await context.tick();
     await context.tick();
-    return { ...context, task, branch: `code60/factory-${task.id}` };
+    return { ...context, task, branch: `code60/factory-${context.started[0]?.workflowId}` };
   };
 
   it("has the reviewer read the pushed commit against the spec, and records its approval (SEC-2.3.6)", async () => {
@@ -2240,7 +2336,7 @@ describe("Factory steps decided by the build's workflow", () => {
     expect(builds.stopped).toHaveBeenCalledExactlyOnceWith(
       build,
       "push and pull request",
-      `Built on code60/factory-${task.id}, but not pushed. Git could not push the branch to origin.`,
+      `Built on code60/factory-${build}, but not pushed. Git could not push the branch to origin.`,
     );
     expect(await statusOf(task.id)).toBe("factory-building");
     expect(await item(task.id)).toMatchObject({
@@ -2319,7 +2415,7 @@ describe("Factory steps decided by the build's workflow", () => {
     expect(builds.report).toHaveBeenCalledWith(
       build,
       "push and pull request",
-      `Pushed code60/factory-${task.id}.`,
+      `Pushed code60/factory-${build}.`,
     );
     expect(builds.report).toHaveBeenCalledWith(build, "review", expect.any(String));
 
