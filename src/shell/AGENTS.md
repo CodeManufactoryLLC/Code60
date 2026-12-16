@@ -24,8 +24,10 @@ the unchanged backend. It is the only module that may import `electron`, and it 
   macOS uses its own login-item service.
 - Operating-system differences belong in `src/platform`, behind the host platform port.
 - Updates (`SEC-4.4`): every decision is in `updater.ts`; `main.ts` only supplies its ports and
-  is the one file that may import `electron-updater`. Nothing checks, downloads or installs
-  unless the user asks. The feed and metadata key come from `update-policy.json` inside the
-  application archive (`scripts/package-desktop.mjs`), never from a setting. On Windows the
-  publisher an update must carry is read from the running program's own signature.
+  is the one file that may import `electron-updater`. Nothing downloads or installs unless the
+  user asks. The only check the user does not start each time is the opt-in daily one, whose
+  choice lives in the shell's own preferences (`preferences.ts`); it reads release metadata only.
+  The feed and metadata key come from `update-policy.json` inside the application archive
+  (`scripts/package-desktop.mjs`), never from a setting. On Windows the publisher an update must
+  carry is read from the running program's own signature.
   `npm run test:desktop:update` takes an earlier AppImage through refused and genuine updates.

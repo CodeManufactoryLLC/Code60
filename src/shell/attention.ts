@@ -89,7 +89,7 @@ const ATTENTION_POLL_MS = 3000;
 /**
  * Reads the attention summary on a fixed beat, one read at a time, so a slow answer never shows
  * the same notification twice. A failed read (a backend without the action, or one restarting)
- * is skipped. Only attention is timed here: updates are never checked on a timer (SEC-4.4.4).
+ * is skipped. Only attention is timed here: the opt-in update check keeps its own daily schedule in updater.ts (SEC-4.4.4).
  */
 export function pollAttention(
   read: () => Promise<void>,

@@ -36,14 +36,17 @@ import {
   windowBackground,
 } from "./menu.js";
 import { navigationDecision, permissionGranted } from "./navigation.js";
+import { readShellPreferences, writeShellPreferences } from "./preferences.js";
 import { BACKEND_PROTOCOL_VERSION } from "./protocol.js";
 import { backendEnvironment, quitRequested, resolveBackendRuntime } from "./runtime.js";
 import { type BackendState, BackendSupervisor } from "./supervisor.js";
 import {
+  AutomaticUpdateChecks,
   feedFile,
   manifestName,
   parseUpdatePolicy,
   prerelease,
+  type UpdateConsent,
   Updater,
   updateMenuLabel,
   updateRequested,
@@ -90,6 +93,8 @@ let quitting = false;
 let installOnQuit = false;
 let requirePairing: boolean | null = null;
 let startAtLogin: boolean | null = null;
+/** The user's opt-in to automatic update checks, read from the shell's own preferences. */
+let checkForUpdates = false;
 // The attention summary is held in memory only and never logged (SEC-1.6.11).
 let attentionSeen: Set<string> | null = null;
 let needsYou = 0;
@@ -159,23 +164,57 @@ async function feedText(name: string): Promise<Uint8Array> {
 }
 let updater: Updater | undefined;
 let updaterReady: Promise<Updater> | undefined;
+/** Builds the Updater once. It reads only this program's own signature; it fetches nothing. */
+function loadUpdater(): Promise<Updater> {
+  // On Windows it first asks who signed this program, which takes a moment.
+  updaterReady ??= createUpdater().then(
+    (created) => {
+      updater = created;
+      refreshTray();
+      return created;
+    },
+    (error: unknown) => {
+      // Never silent: a request that cannot even be set up says so, and the next one tries again.
+      console.warn(`Update error: ${error instanceof Error ? error.message : "unknown"}`);
+      updaterReady = undefined;
+      throw error;
+    },
+  );
+  return updaterReady;
+}
 /** The one way an update starts. `consent` says whether the user is still to be asked. */
-async function requestUpdate(consent: "ask" | "given"): Promise<void> {
-  // Built on first use: on Windows it first asks who signed this program, which takes a moment.
-  updaterReady ??= createUpdater().catch((error: unknown) => {
-    // Never silent: a request that cannot even be set up says so, and the next one tries again.
-    console.warn(`Update error: ${error instanceof Error ? error.message : "unknown"}`);
-    updaterReady = undefined;
-    throw error;
-  });
-  updater = await updaterReady;
-  // A request from the command line shows no dialog, so a build that cannot update says why here.
+async function requestUpdate(consent: UpdateConsent): Promise<void> {
+  updater = await loadUpdater();
   if (updater.state.kind === "unsupported") {
+    // A build that cannot verify an update never checks on its own (SEC-4.4.6).
+    if (consent === "background") return;
+    // A request from the command line shows no dialog, so a build that cannot update says why here.
     console.info(`Update: unsupported. ${updater.state.reason}`);
     // Asked afresh next time: a signature check that failed once must not settle it for good.
     updaterReady = undefined;
   }
   await updater.request(consent);
+}
+/** The opt-in automatic check (SEC-4.4.4): reads release metadata only, at most once a day. */
+const automaticChecks = new AutomaticUpdateChecks({ check: () => requestUpdate("background") });
+const updateSupported = () => updater !== undefined && updater.state.kind !== "unsupported";
+/** The shell's own preferences live in Electron's per-user data folder, never in Code60's state. */
+const preferencesDirectory = () => join(app.getPath("userData"), "preferences");
+/** Tells the person an automatic check found a newer release; a click opens the confirmed flow. */
+function announceUpdate(version: string): void {
+  if (!Notification.isSupported()) return;
+  const shown = new Notification({
+    title: `Code60 ${version} is available`,
+    body: "Click to download it, or choose it later from the Code60 menu.",
+  });
+  notifications.add(shown);
+  const forget = () => notifications.delete(shown);
+  shown.on("click", () => {
+    forget();
+    requestUpdate("ask").catch(() => refreshTray());
+  });
+  shown.on("close", forget);
+  shown.show();
 }
 const createUpdater = async () =>
   new Updater({
@@ -245,6 +284,7 @@ const createUpdater = async () =>
       tell: async (message, detail) => {
         await dialog.showMessageBox({ type: "info", message, detail });
       },
+      announce: announceUpdate,
     },
   });
 if (updatePolicy) {
@@ -396,7 +436,14 @@ async function act(action: TrayAction): Promise<void> {
   if (action === "open") showWindow();
   else if (action === "quit") app.quit();
   else if (action === "update") await requestUpdate("ask");
-  else if (action === "restart-backend") await supervisor.retry().catch(() => {});
+  else if (action === "check-for-updates-automatically") {
+    // Only the person's choice in this menu changes it, and only where an update can be verified.
+    if (!updateSupported()) return;
+    const next = !checkForUpdates;
+    await writeShellPreferences(preferencesDirectory(), { checkForUpdates: next });
+    checkForUpdates = next;
+    automaticChecks.set(next);
+  } else if (action === "restart-backend") await supervisor.retry().catch(() => {});
   else if (action === "start-at-login") {
     await setStartAtLogin(autostart, !startAtLogin);
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
@@ -435,6 +482,7 @@ function menuTemplate(): MenuItemConstructorOptions[] {
     startAtLogin,
     requirePairing,
     update: updateMenuLabel(updater?.state ?? { kind: "idle" }),
+    checkForUpdates: { on: checkForUpdates, supported: updateSupported() },
     needsYou,
   }).map((item) => {
     if (item.kind === "separator") return { type: "separator" };
@@ -503,6 +551,11 @@ else {
       tray = undefined;
     }
     startAtLogin = await startsAtLogin(autostart).catch(() => null);
+    checkForUpdates = (await readShellPreferences(preferencesDirectory())).checkForUpdates;
+    // Knowing whether this build can verify an update needs no request; checks wait for opt-in.
+    void loadUpdater()
+      .then((loaded) => automaticChecks.set(checkForUpdates && loaded.state.kind !== "unsupported"))
+      .catch(() => {});
     showWindow();
     // A backend without the attention action, or one that is restarting, just shows nothing.
     pollAttention(refreshAttention);

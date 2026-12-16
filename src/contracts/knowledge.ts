@@ -658,7 +658,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Updates",
     "none",
     "human-only",
-    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. The unsigned desktop previews check GitHub Releases only when asked, and stay on their version until packages are signed; install a newer package over the old one.",
+    "The backend does not update itself: no automatic checks or downloads, and no update command. Update the Docker image by pulling a newer mjholliday/code60 tag and recreating the container while keeping the code60-home volume. Desktop apps check GitHub Releases when asked, or daily if Check for updates automatically is on (off by default; downloads stay confirmed). Unsigned previews never check: install a newer package.",
     "Recreating the container stops interactive and scheduled work. Histories, databases, worktrees and settings in the volume are preserved. The browser shows the installed version and instructions only.",
   ),
   feature(
