@@ -198,6 +198,27 @@
     .mission-control-workflow-stages {
       margin-block-end: space.$spacing-02;
     }
+
+    // A spec whose workflow waits for a person: a warning edge on its card and a line saying
+    // what it waits for, so it stands out among the specs still working.
+    &[data-waiting] {
+      border-color: var(--cds-support-warning);
+      box-shadow: inset 3px 0 0 var(--cds-support-warning);
+    }
+  }
+
+  .factory-line-waiting {
+    @include type.type-style('label-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-02;
+    margin: 0;
+    color: var(--cds-text-primary);
+
+    .carbon-icon {
+      flex: none;
+      fill: var(--cds-support-warning);
+    }
   }
 
   // More than three specs sit as a stack: the most recent on top, the next two peeking out below
@@ -294,6 +315,11 @@
       > .factory-line-spec > * {
         transition: none;
       }
+    }
+
+    // A waiting spec keeps its warning edge in the stack, closed or open.
+    > .factory-line-spec[data-waiting]:not(:first-child) {
+      border-color: var(--cds-support-warning);
     }
   }
 

@@ -20,7 +20,13 @@ import {
   type Rectangle,
   WorkflowStagesBar,
 } from "../../kit.js";
-import { LINE_STACK_AFTER, type LineGroup, type LineRow, lineTitle } from "./factory-line.js";
+import {
+  LINE_STACK_AFTER,
+  type LineGroup,
+  type LineRow,
+  lineTitle,
+  lineWaitingFor,
+} from "./factory-line.js";
 import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
 import { hasStream } from "./factory-stream.js";
 
@@ -92,48 +98,63 @@ export function FactoryLineStage({
               }
               aria-labelledby={heading}
             >
-              {group.rows.map((row) => (
-                <li key={`${row.projectId}:${row.specId}`} className="factory-line-spec">
-                  <div className="factory-line-spec-head">
-                    {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
-                    <button
-                      type="button"
-                      className="factory-line-open"
-                      aria-label={row.title}
-                      title={`${row.title}\nProject: ${row.project}`}
-                      onClick={() => onOpenSpec(row.projectId, row.specId)}
-                    >
-                      {lineTitle(row.title)}
-                    </button>
-                    {onWatch && hasStream(group.stage, row) && (
-                      <AppButton
-                        variant="quiet"
-                        className="small"
-                        aria-label={`Watch ${row.title}`}
-                        title="Watch"
-                        aria-haspopup="dialog"
-                        onClick={() => onWatch(row)}
+              {group.rows.map((row) => {
+                // While its workflow waits for a person, the card is marked for attention and says
+                // what it waits for.
+                const waiting = lineWaitingFor(row);
+                return (
+                  <li
+                    key={`${row.projectId}:${row.specId}`}
+                    className="factory-line-spec"
+                    data-waiting={waiting ? "" : undefined}
+                  >
+                    <div className="factory-line-spec-head">
+                      {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
+                      <button
+                        type="button"
+                        className="factory-line-open"
+                        aria-label={row.title}
+                        title={`${row.title}\nProject: ${row.project}`}
+                        onClick={() => onOpenSpec(row.projectId, row.specId)}
                       >
-                        <Icon name="maximize" />
-                      </AppButton>
+                        {lineTitle(row.title)}
+                      </button>
+                      {onWatch && hasStream(group.stage, row) && (
+                        <AppButton
+                          variant="quiet"
+                          className="small"
+                          aria-label={`Watch ${row.title}`}
+                          title="Watch"
+                          aria-haspopup="dialog"
+                          onClick={() => onWatch(row)}
+                        >
+                          <Icon name="maximize" />
+                        </AppButton>
+                      )}
+                      {onActions && (
+                        <AppButton
+                          variant="quiet"
+                          className="small"
+                          aria-label={`Actions for ${row.title}`}
+                          onClick={(event) =>
+                            onActions(row, event.currentTarget.getBoundingClientRect())
+                          }
+                        >
+                          <Icon name="overflow-menu--horizontal" />
+                        </AppButton>
+                      )}
+                    </div>
+                    {waiting && (
+                      <p className="factory-line-waiting">
+                        <Icon name="warning--alt--filled" />
+                        {waiting}
+                      </p>
                     )}
-                    {onActions && (
-                      <AppButton
-                        variant="quiet"
-                        className="small"
-                        aria-label={`Actions for ${row.title}`}
-                        onClick={(event) =>
-                          onActions(row, event.currentTarget.getBoundingClientRect())
-                        }
-                      >
-                        <Icon name="overflow-menu--horizontal" />
-                      </AppButton>
-                    )}
-                  </div>
-                  {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
-                  {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
-                </li>
-              ))}
+                    {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
+                    {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardNodeColumn>

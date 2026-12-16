@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectTaskStatus, WorkflowRecord, WorkflowSpec } from "../../../bridge/index.js";
 import { isWorkflowInProgress } from "../../kit.js";
-import type { LineGroup } from "./factory-line.js";
+import { type LineGroup, lineWaitingFor } from "./factory-line.js";
 
 /** How the line reads the workflows building its specs. */
 export interface LineRuns {
@@ -38,22 +38,26 @@ export function runsBySpec(
   return runs;
 }
 
-/** The line's groups with each building or running spec's workflow attached to its row. */
+/**
+ * The line's groups with each building or running spec's workflow attached to its row. Within a
+ * stage, the specs whose workflow waits for a person come first, so a stack never hides one.
+ */
 export function withRuns(
   groups: readonly LineGroup[],
   runs: ReadonlyMap<string, WorkflowRecord>,
 ): LineGroup[] {
-  return groups.map((group) =>
-    RUN_STAGES.has(group.stage)
-      ? {
-          ...group,
-          rows: group.rows.map((row) => {
-            const run = runs.get(row.specId);
-            return run ? { ...row, run } : row;
-          }),
-        }
-      : group,
-  );
+  return groups.map((group) => {
+    if (!RUN_STAGES.has(group.stage)) return group;
+    const rows = group.rows.map((row) => {
+      const run = runs.get(row.specId);
+      return run ? { ...row, run } : row;
+    });
+    const waiting = rows.filter((row) => lineWaitingFor(row));
+    return {
+      ...group,
+      rows: waiting.length ? [...waiting, ...rows.filter((row) => !lineWaitingFor(row))] : rows,
+    };
+  });
 }
 
 /** Whether any spec on the line is building or running, so its progress is worth reading. */
