@@ -508,7 +508,7 @@ export function App({
       throw new Error("Could not open Relay. Try again shortly.");
   };
   const specAlerts = specAlertActions(notify, setRequestedSpec, navigation.open);
-  // A workflow is shown on the Workflow tab of the spec it builds.
+  // A workflow is shown on the Building tab of the spec it builds.
   const openWorkflow = (workflowId: string) =>
     void openWorkflowSpec(
       workflowId,

@@ -1,15 +1,26 @@
-import { Link, Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
-import type { MouseEvent, ReactNode } from "react";
+import { Link } from "@carbon/react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, SpecTask } from "../../../bridge/index.js";
-import { formatDateTime } from "../../kit.js";
+import { formatDateTime, Icon } from "../../kit.js";
+import {
+  type StageStanding,
+  stageStanding,
+  standingWords,
+  TRAJECTORY_ABOUT,
+  type TrajectoryPlace,
+  type TrajectoryStage,
+  trajectoryName,
+  trajectoryNumber,
+} from "../spec-trajectory.js";
 import {
   attentionAnswers,
   mergeWords,
+  nextSpecTab,
   pullRequestStage,
   pullRequestUrl,
-  SPEC_TAB_LABELS,
   type SpecTab,
   specActivity,
+  specTabLabel,
 } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
 
@@ -30,7 +41,7 @@ function webLink(url: string, openLink: SpecsApi["openWebLink"], text: ReactNode
 }
 
 /**
- * The Workflow tab: the Factory's facts about the build, over the full view of the workflow
+ * Building's tab: the Factory's facts about the build, over the full view of the workflow
  * building the spec, where it is followed and controlled.
  */
 export function SpecWorkflow({
@@ -56,7 +67,7 @@ export function SpecWorkflow({
   );
 }
 
-/** The Pull request tab: what the Factory opened on GitHub, where it stands and the last review. */
+/** In review's tab: what the Factory opened on GitHub, where it stands and the last review. */
 export function SpecPullRequest({
   factory,
   item,
@@ -96,8 +107,41 @@ export function SpecPullRequest({
   );
 }
 
-/** The Activity tab: why a spec stopped, and what the Factory did for it, newest first. */
-export function SpecActivity({
+/**
+ * Deploying's and Done's tabs: the spec's pull request, the commit a reviewer approved, the merge
+ * and how the pull request merges while it has not.
+ */
+export function SpecDeploy({
+  factory,
+  item,
+  openLink,
+}: {
+  factory: Factory | undefined;
+  item: FactoryItem | undefined;
+  openLink: SpecsApi["openWebLink"];
+}) {
+  const url = pullRequestUrl(item);
+  if (!item || !url) return null;
+  const stage = pullRequestStage(item);
+  const merge = mergeWords(factory);
+  return (
+    <div className="spec-pull-request">
+      <p>
+        {webLink(url, openLink, `#${item.pull}`)} in {item.repository}
+      </p>
+      {item.approvedCommit && <p>Approved {item.approvedCommit.slice(0, 7)}</p>}
+      {item.mergeCommit && <p>Merged {item.mergeCommit.slice(0, 7)}</p>}
+      {!item.mergeCommit && stage && <p>{stage}</p>}
+      {!item.mergeCommit && merge && <p>{merge}</p>}
+    </div>
+  );
+}
+
+/**
+ * Why a spec that needs attention stopped, on the tab of the stage where it stopped: the
+ * Debugger's questions answered from the Factory. Nothing for any other spec.
+ */
+export function SpecAttention({
   task,
   factory,
   item,
@@ -107,22 +151,38 @@ export function SpecActivity({
   item: FactoryItem | undefined;
 }) {
   const answers = attentionAnswers(task?.status, item, factory);
+  if (!answers) return null;
+  return (
+    <dl className="spec-facts spec-attention" aria-label="Needs attention">
+      {answers.map((answer) => (
+        <div key={answer.label}>
+          <dt>{answer.label}</dt>
+          <dd>{answer.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The Activity tab: what the Factory did for the spec, newest first, under its latest note. */
+export function SpecActivity({
+  task,
+  item,
+}: {
+  task: SpecTask | undefined;
+  item: FactoryItem | undefined;
+}) {
+  // A spec that needs attention shows its note on the tab of the stage where it stopped.
+  const noted = task?.status !== "factory-attention" && item?.note;
   const entries = specActivity(item);
   return (
     <div className="spec-activity">
-      {answers && (
-        <dl className="spec-facts spec-attention" aria-label="Needs attention">
-          {answers.map((answer) => (
-            <div key={answer.label}>
-              <dt>{answer.label}</dt>
-              <dd>{answer.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {!answers && item?.note && <p>{item.note}</p>}
-      {!answers && item?.note && item.detail && (
-        <pre className="spec-note-detail">{item.detail}</pre>
+      {noted && <p>{item.note}</p>}
+      {noted && item.detail && <pre className="spec-note-detail">{item.detail}</pre>}
+      {!noted && entries.length === 0 && (
+        <p className="spec-stage-about">
+          Nothing yet. What the Factory does for this spec shows here.
+        </p>
       )}
       {entries.length > 0 && (
         <ol className="spec-timeline">
@@ -139,39 +199,127 @@ export function SpecActivity({
 }
 
 /**
- * An open spec's tabs: the ones `shown` names, in order. Each panel is passed in, so the page
- * decides what each one reads.
+ * One stage of an open spec, as its tab shows it: the stage's name with its actions beside it, how
+ * the stage stands for this spec (finished, here, stopped here, or not reached yet and where the
+ * spec is instead), what happens in the stage, then what the stage has to show.
+ */
+export function SpecStage({
+  stage,
+  place,
+  actions,
+  children,
+}: {
+  stage: TrajectoryStage;
+  place: TrajectoryPlace;
+  /** The stage's own controls, at the end of its heading's row. */
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="spec-section spec-stage" aria-labelledby={`spec-stage-${stage}`}>
+      <div className="spec-section-head">
+        <h2 id={`spec-stage-${stage}`}>{trajectoryName(stage)}</h2>
+        {actions}
+      </div>
+      <p className="spec-stage-standing" data-standing={stageStanding(stage, place)}>
+        {standingWords(stage, place)}.
+      </p>
+      <p className="spec-stage-about">{TRAJECTORY_ABOUT[stage]}</p>
+      {children}
+    </section>
+  );
+}
+
+const STANDING_ICONS = {
+  done: "checkmark",
+  current: "play--filled",
+  stalled: "warning--alt--filled",
+} as const satisfies Partial<Record<StageStanding, string>>;
+
+const tabId = (tab: SpecTab) => `spec-tab-${tab}`;
+
+/**
+ * An open spec's tabs, down the left: the stages of its trajectory, numbered from the top as on
+ * the Factory line, each marked finished, current or stopped, then the `extras` under a rule. Every
+ * tab opens, whether the spec has reached its stage or not. The arrow keys move between tabs. The
+ * shown tab's panel is passed in, so the page decides what each one reads.
  */
 export function SpecTabs({
   tab,
   shown,
+  place,
   onTab,
-  panels,
+  children,
 }: {
   tab: SpecTab;
   shown: readonly SpecTab[];
+  /** Where the spec is, which marks each stage's tab. */
+  place: TrajectoryPlace;
   onTab(tab: SpecTab): void;
-  panels: Readonly<Record<SpecTab, ReactNode>>;
+  /** The shown tab's panel. */
+  children: ReactNode;
 }) {
-  return (
-    <Tabs
-      selectedIndex={Math.max(0, shown.indexOf(tab))}
-      onChange={({ selectedIndex }: { selectedIndex: number }) =>
-        onTab(shown[selectedIndex] ?? "spec")
-      }
+  const stages = shown.filter((each): each is TrajectoryStage => each in TRAJECTORY_ABOUT);
+  const extras = shown.filter((each) => !(each in TRAJECTORY_ABOUT));
+  const move = (event: KeyboardEvent) => {
+    const to = nextSpecTab(shown, tab, event.key);
+    if (!to) return;
+    event.preventDefault();
+    onTab(to);
+    document.getElementById(tabId(to))?.focus();
+  };
+  const button = (each: SpecTab, content: ReactNode, standing?: StageStanding) => (
+    <button
+      key={each}
+      type="button"
+      role="tab"
+      id={tabId(each)}
+      className="spec-trajectory-tab"
+      aria-selected={each === tab}
+      aria-controls="spec-tab-panel"
+      tabIndex={each === tab ? 0 : -1}
+      data-standing={standing}
+      onClick={() => onTab(each)}
     >
-      <TabList aria-label="Spec sections" className="spec-tabs">
-        {shown.map((each) => (
-          <Tab key={each}>{SPEC_TAB_LABELS[each]}</Tab>
-        ))}
-      </TabList>
-      <TabPanels>
-        {shown.map((each) => (
-          <TabPanel key={each} className="spec-tab-panel">
-            {each === tab ? panels[each] : null}
-          </TabPanel>
-        ))}
-      </TabPanels>
-    </Tabs>
+      {content}
+    </button>
+  );
+  return (
+    <div className="spec-trajectory">
+      <div
+        role="tablist"
+        aria-label="Spec stages"
+        aria-orientation="vertical"
+        className="spec-trajectory-tabs"
+        onKeyDown={move}
+      >
+        {stages.map((stage) => {
+          const standing = stageStanding(stage, place);
+          const icon = standing === "ahead" ? undefined : STANDING_ICONS[standing];
+          return button(
+            stage,
+            <>
+              <span className="spec-trajectory-number">{trajectoryNumber(stage)}</span>{" "}
+              <span className="spec-trajectory-name">{trajectoryName(stage)}</span>
+              {icon && <Icon name={icon} />}
+              <span className="sr-only">, {standingWords(stage, place)}</span>
+            </>,
+            standing,
+          );
+        })}
+        {extras.length > 0 && <div className="spec-trajectory-rule" role="presentation" />}
+        {extras.map((extra) =>
+          button(extra, <span className="spec-trajectory-name">{specTabLabel(extra)}</span>),
+        )}
+      </div>
+      <div
+        role="tabpanel"
+        id="spec-tab-panel"
+        aria-labelledby={tabId(tab)}
+        className="spec-tab-panel"
+      >
+        {children}
+      </div>
+    </div>
   );
 }

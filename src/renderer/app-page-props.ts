@@ -58,7 +58,7 @@ export interface AppPagesProps {
   openRelay(): Promise<void>;
   /** The spec an alert or a workflow link asked the Specs page to show; new for each request. */
   requestedSpec?: import("./spec-alert.js").SpecRequest | undefined;
-  /** Opens the spec a workflow builds, on its Workflow tab. */
+  /** Opens the spec a workflow builds, on its Building tab. */
   onOpenWorkflow(workflowId: string): void;
   chatHistoryOpen: boolean;
   onChatHistoryOpenChange(open: boolean): void;

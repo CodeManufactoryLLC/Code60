@@ -10,14 +10,20 @@ const client = (answer: (plugin: string, method: string) => unknown = () => ({})
 });
 
 describe("specWork", () => {
-  it("continues a spec, reads its Factory, and every spec's status for the list", async () => {
+  it("continues, queues and pulls a spec, reads its Factory, and every spec's status", async () => {
     const fake = client();
-    const work = specWork(fake as never);
+    const providers = [{ id: "claude", name: "Claude" }];
+    const work = specWork(fake as never, providers);
+    expect(work.providers).toBe(providers);
     await work.resume({ ...identity, taskId: id, revision: 2 });
+    await work.queue({ ...identity, taskId: id, revision: 2 });
+    await work.pullNow(identity);
     await work.factory(identity);
     await work.statuses({ databaseEpoch: identity.databaseEpoch });
     expect(fake.pluginCall.mock.calls).toEqual([
       ["factory", "resume", { ...identity, taskId: id, revision: 2 }],
+      ["factory", "queue", { ...identity, taskId: id, revision: 2 }],
+      ["factory", "pullNow", identity],
       ["factory", "get", identity],
       ["tasks", "listAll", { databaseEpoch: identity.databaseEpoch }],
     ]);
@@ -31,13 +37,29 @@ describe("taskSpecs", () => {
     const openSpec = vi.fn();
     const specs = taskSpecs(fake as never, openSpec);
     specs.open({ project: identity.projectId, specId: id });
-    expect(openSpec).toHaveBeenCalledExactlyOnceWith(identity.projectId, id);
+    expect(openSpec).toHaveBeenCalledExactlyOnceWith(identity.projectId, id, undefined);
+    // Play on a draft's card opens the spec and has the page take its next step.
+    specs.open({ project: identity.projectId, specId: id, play: true });
+    expect(openSpec).toHaveBeenLastCalledWith(identity.projectId, id, true);
     await specs.queue({ ...identity, taskId: id, revision: 2 });
     expect(fake.pluginCall).toHaveBeenCalledExactlyOnceWith("factory", "queue", {
       ...identity,
       taskId: id,
       revision: 2,
     });
+  });
+
+  it("reads every spec, approves one and continues one for the line's play", async () => {
+    const fake = client();
+    const specs = taskSpecs(fake as never, vi.fn());
+    await specs.summaries({ databaseEpoch: 1 });
+    await specs.approve({ ...identity, id, revision: 3 });
+    await specs.resume({ ...identity, taskId: id, revision: 2 });
+    expect(fake.pluginCall.mock.calls).toEqual([
+      ["specs", "listAll", { databaseEpoch: 1 }],
+      ["specs", "approve", { ...identity, id, revision: 3 }],
+      ["factory", "resume", { ...identity, taskId: id, revision: 2 }],
+    ]);
   });
 });
 

@@ -9,6 +9,7 @@ import type { LineRow } from "./factory-line.js";
 import {
   FactoryLine,
   type LineAsides,
+  type LinePlay,
   type LineRead,
   type LineTokens,
   type LineWatch,
@@ -17,7 +18,9 @@ import {
 /**
  * The line with what the Projects list can do to a spec: each row's Actions change the spec in
  * its own project, and New spec asks for the project, the first known one until another is
- * chosen. A new spec opens on the Specs page.
+ * chosen. A new spec opens on the Specs page. Play on a spec's card takes its next step: approving,
+ * queueing, pulling and continuing happen here; writing a step opens the spec, where its assistant
+ * writes it.
  */
 export function FactoryLineWork({
   api,
@@ -28,8 +31,11 @@ export function FactoryLineWork({
   read,
   asides,
   onWatch,
+  onPull,
   tokens,
 }: {
+  /** Pull now for one project's Factory, for play on its first queued spec. */
+  onPull?: ((projectId: string) => Promise<unknown>) | undefined;
   api: ProjectTasksApi;
   specs: TaskSpecs;
   projects: readonly PluginProject[];
@@ -61,6 +67,35 @@ export function FactoryLineWork({
       ? undefined
       : { projectId, databaseEpoch };
   const first = identityOf(projects[0]?.id);
+  const play: LinePlay = (row) => {
+    const identity = identityOf(row.projectId);
+    const action = row.advance?.action;
+    if (!identity || !action) return;
+    const act = (failure: string, run: () => Promise<unknown>) => {
+      show(identity);
+      void session.act(identity, failure, run);
+    };
+    const task = { ...identity, taskId: row.task.id, revision: row.task.revision };
+    switch (action.kind) {
+      case "write":
+        return specs.open?.({ project: row.projectId, specId: row.specId, play: true });
+      case "approve": {
+        const spec = row.spec;
+        if (!spec || !specs.approve) return;
+        return act("Could not approve the spec.", () =>
+          Promise.resolve(specs.approve?.({ ...identity, id: spec.id, revision: spec.revision })),
+        );
+      }
+      case "queue":
+        return work.queue?.(identity, row.task);
+      case "pull":
+        return act("Could not pull from the queue.", () =>
+          Promise.resolve(onPull?.(row.projectId)),
+        );
+      case "continue":
+        return act("Could not continue the spec.", () => Promise.resolve(specs.resume?.(task)));
+    }
+  };
   const menuAt = menu && identityOf(menu.row.projectId);
   return (
     <>
@@ -70,6 +105,8 @@ export function FactoryLineWork({
         onOpenSpec={(project, specId) => specs.open?.({ project, specId })}
         onActions={(row, bounds) => setMenu({ row, bounds })}
         onWatch={onWatch}
+        onPlay={play}
+        playDisabled={session.busy}
         onNew={() => first && work.openEditor(first)}
         newDisabled={session.busy || !first}
         omitted={all?.omitted ?? 0}

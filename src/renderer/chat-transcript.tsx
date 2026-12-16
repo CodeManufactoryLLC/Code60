@@ -360,7 +360,7 @@ export function ChatTranscript({
 
 /**
  * The Workflow or draft a chat's Workflow tool acted on, with a way to open a workflow on the
- * Workflow tab of the spec it builds (REQ-7.2). Failed calls write no note, so nothing shows for
+ * Building tab of the spec it builds (REQ-7.2). Failed calls write no note, so nothing shows for
  * them.
  */
 export function WorkflowNotice({

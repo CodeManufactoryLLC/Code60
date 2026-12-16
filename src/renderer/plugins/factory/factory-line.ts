@@ -1,12 +1,21 @@
-import {
-  type AllProjectTasks,
-  type Factory,
-  PROJECT_TASK_STATUS_LIST,
-  type ProjectTask,
-  type ProjectTaskStatus,
-  type WorkflowRecord,
+import type {
+  AllProjectTasks,
+  Factory,
+  ProjectSpecSummary,
+  ProjectTask,
+  ProjectTaskStatus,
+  WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
+import {
+  type AdvanceOffer,
+  nextPullOf,
+  pullBlock,
+  specAdvance,
+  TRAJECTORY,
+  type TrajectoryStage,
+  trajectoryPlace,
+} from "../spec-trajectory.js";
 import { type SpecProvider, specProvider } from "./factory-model.js";
 
 /** One spec on the line: its title, its project and when it last changed. */
@@ -22,6 +31,14 @@ export interface LineRow {
   run?: WorkflowRecord | undefined;
   /** The provider that builds the spec, once its project's Factory is read. */
   provider?: SpecProvider | undefined;
+  /** The spec as the list of every spec has it: its steps and revision. Absent until read. */
+  spec?: ProjectSpecSummary | undefined;
+  /** The spec needs attention: its work stopped in the stage its card is in. */
+  stalled?: boolean | undefined;
+  /** A person started the spec's workflow by hand. */
+  byHand?: boolean | undefined;
+  /** What the card's play button does, or why it is off; absent, the card has no play button. */
+  advance?: AdvanceOffer | undefined;
 }
 
 const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
@@ -56,43 +73,85 @@ export const LINE_STACK_AFTER = 3;
 
 /** One stage of the line and its specs. */
 export interface LineGroup {
-  stage: ProjectTaskStatus;
+  stage: TrajectoryStage;
   name: string;
   rows: LineRow[];
 }
 
+/** What the line reads besides every project's tasks; each may still be on its way. */
+export interface LineSources {
+  /** Every spec's summary, by spec id: a draft's steps decide its stage. */
+  specs?: ReadonlyMap<string, ProjectSpecSummary> | undefined;
+  /** Each project's Factory, by project id: where a stalled spec stopped, and the next pull. */
+  factories?: ReadonlyMap<string, Factory> | undefined;
+}
+
 /**
- * Every known project's specs grouped by stage in line order, the most recently changed first
- * within a stage. Every stage is listed, with or without specs.
+ * Every known project's specs grouped by the stage of their trajectory, in line order, the most
+ * recently changed first within a stage. Every stage is listed, with or without specs. A spec that
+ * needs attention sits in the stage where it stopped, and each row says what its play button does.
  */
-export function factoryLine(all: AllProjectTasks, projects: readonly PluginProject[]): LineGroup[] {
-  const paths = new Map(projects.map((project) => [project.id, project.path]));
-  const byStage = new Map<ProjectTaskStatus, LineRow[]>();
+export function factoryLine(
+  all: AllProjectTasks,
+  projects: readonly PluginProject[],
+  { specs, factories }: LineSources = {},
+): LineGroup[] {
+  const known = new Map(projects.map((project) => [project.id, project]));
+  const byStage = new Map<TrajectoryStage, LineRow[]>();
   for (const board of all.boards) {
-    const path = paths.get(board.projectId);
-    if (path === undefined) continue;
+    const project = known.get(board.projectId);
+    if (project === undefined) continue;
+    const factory = factories?.get(board.projectId);
+    const queued = board.tasks
+      .filter((task) => task.status === "factory-queued")
+      .sort((a, b) => a.position - b.position);
     for (const task of board.tasks) {
-      const rows = byStage.get(task.status) ?? [];
+      const spec = specs?.get(task.specId);
+      const item = factory?.items.find((entry) => entry.taskId === task.id);
+      const place = trajectoryPlace(spec?.steps, task.status, item);
+      const blocked =
+        task.status === "factory-queued"
+          ? pullBlock(task, queued, nextPullOf(factory, project.active))
+          : undefined;
+      const rows = byStage.get(place.stage) ?? [];
       rows.push({
         projectId: board.projectId,
-        project: projectLabel(path),
+        project: projectLabel(project.path),
         specId: task.specId,
         title: task.name,
         updatedAt: task.updatedAt,
         task,
+        ...(spec ? { spec } : {}),
+        ...(place.stalled ? { stalled: true } : {}),
+        ...(place.byHand ? { byHand: true } : {}),
+        advance: specAdvance(place, spec?.steps, blocked),
       });
-      byStage.set(task.status, rows);
+      byStage.set(place.stage, rows);
     }
   }
-  return PROJECT_TASK_STATUS_LIST.map(({ id, name }) => {
+  return TRAJECTORY.map(({ id, name }) => {
     const rows = byStage.get(id) ?? [];
-    rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title));
+    rows.sort(
+      (a, b) =>
+        // A spec that needs attention is never hidden under a stack.
+        Number(!!b.stalled) - Number(!!a.stalled) ||
+        b.updatedAt.localeCompare(a.updatedAt) ||
+        a.title.localeCompare(b.title),
+    );
     return { stage: id, name, rows };
   });
 }
 
 /** The stages whose specs the Factory builds, so each names the provider that builds it. */
-export const PROVIDER_STAGES: ReadonlySet<ProjectTaskStatus> = new Set<ProjectTaskStatus>([
+const PROVIDER_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
+  "factory-queued",
+  "factory-building",
+  "factory-review",
+  "factory-deploying",
+]);
+
+/** The task statuses whose project's Factory the line reads. */
+export const FACTORY_READ_STATUSES: ReadonlySet<ProjectTaskStatus> = new Set<ProjectTaskStatus>([
   "factory-queued",
   "factory-building",
   "factory-review",
@@ -116,7 +175,10 @@ export function withProviders(
             const factory = factories.get(row.projectId);
             const item = factory?.items.find((entry) => entry.taskId === row.task.id);
             const provider =
-              factory && specProvider(factory, item, group.stage === "factory-queued");
+              // A run by hand is not the Factory's build, so it names no provider.
+              factory &&
+              !row.byHand &&
+              specProvider(factory, item, group.stage === "factory-queued");
             return provider ? { ...row, provider } : row;
           }),
         }

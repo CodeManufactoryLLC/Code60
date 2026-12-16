@@ -54,8 +54,9 @@ import {
   type LineGroup,
   type LineRow,
   lineTitle,
+  withProviders,
 } from "../src/renderer/plugins/factory/factory-line.js";
-import { LINE_ICONS, LINE_PLACES } from "../src/renderer/plugins/factory/factory-line-flow.js";
+import { linePlace } from "../src/renderer/plugins/factory/factory-line-flow.js";
 import {
   linePulls,
   pullable,
@@ -528,14 +529,15 @@ describe("New Factory from a project", () => {
 
 /** Every stage of the line, in line order. */
 const STAGES = [
-  "Draft",
+  "Intent",
+  "Requirements",
+  "Design",
+  "Plan",
   "Ready",
   "Queued",
   "Building",
   "In review",
   "Deploying",
-  "Running",
-  "Needs attention",
   "Done",
 ];
 
@@ -578,13 +580,193 @@ describe("Factory line", () => {
     const groups = factoryLine(boards, projects);
     expect(groups.map((group) => group.name)).toEqual(STAGES);
     const building = groups.find((group) => group.name === "Building");
-    expect(groups.find((group) => group.name === "Draft")?.rows).toHaveLength(1);
+    // A draft whose steps are not read yet waits on Intent.
+    expect(groups.find((group) => group.name === "Intent")?.rows).toHaveLength(1);
     // A stage with no specs is still listed.
     expect(groups.find((group) => group.name === "Done")?.rows).toEqual([]);
     expect(building?.rows.map((row) => [row.title, row.project, row.task.id])).toEqual([
       ["Login", "other", "Login-task"],
       ["Inbox", "app", "Inbox-task"],
     ]);
+  });
+
+  it("places a draft by its steps and a spec that needs attention where it stopped", () => {
+    const step = (status: "empty" | "draft" | "approved") => ({ status });
+    const steps = {
+      intent: step("draft"),
+      requirements: step("draft"),
+      design: step("empty"),
+      plan: step("empty"),
+    };
+    const line: AllProjectTasks = {
+      boards: [
+        {
+          projectId,
+          tasks: [
+            spec("Search", "spec", "2026-12-01T00:00:00.000Z"),
+            spec("Stuck", "factory-attention", "2026-12-01T00:00:00.000Z"),
+            spec("Inbox", "factory-review", "2026-12-02T00:00:00.000Z"),
+            { ...spec("First", "factory-queued", "2026-12-01T00:00:00.000Z"), position: 0 },
+            { ...spec("Second", "factory-queued", "2026-12-02T00:00:00.000Z"), position: 1 },
+            spec("Manual", "running", "2026-12-01T00:00:00.000Z"),
+          ],
+        },
+      ],
+      omitted: 0,
+    };
+    const summary = { id: "Search-spec", projectId, steps, revision: 4 } as never;
+    const factory = {
+      ...on,
+      items: [{ taskId: "Stuck-task", specId: "Stuck-spec", stoppedAt: "review" }],
+    } as Factory;
+    const groups = factoryLine(line, projects, {
+      specs: new Map([["Search-spec", summary]]),
+      factories: new Map([[projectId, factory]]),
+    });
+    const rows = (stage: string) => groups.find((group) => group.stage === stage)?.rows ?? [];
+    // Intent and Requirements are written, so the draft is on Design and play writes it.
+    expect(rows("design").map((row) => [row.title, row.advance])).toEqual([
+      ["Search", { action: { kind: "write", step: "design" }, label: "Write design" }],
+    ]);
+    expect(rows("design")[0]?.spec).toBe(summary);
+    // The stalled spec stays on In review, first, marked, and play continues it.
+    expect(rows("factory-review").map((row) => [row.title, row.stalled, row.advance])).toEqual([
+      ["Stuck", true, { action: { kind: "continue" }, label: "Continue" }],
+      ["Inbox", undefined, { label: "The Factory is reviewing it" }],
+    ]);
+    // Only the first queued spec of the project can be pulled; a review in progress blocks both.
+    expect(rows("factory-queued").map((row) => [row.title, row.advance?.label])).toEqual([
+      ["Second", "Waits behind First"],
+      ["First", "Pull now"],
+    ]);
+    const busy = factoryLine(line, projects, {
+      factories: new Map([
+        [projectId, { ...factory, items: [{ ...factory.items[0], stage: "review" }] } as Factory],
+      ]),
+    });
+    expect(
+      busy.find((group) => group.stage === "factory-queued")?.rows.map((row) => row.advance?.label),
+    ).toEqual(["The Factory is building another spec", "The Factory is building another spec"]);
+    // A run by hand sits on Building and names no provider.
+    expect(rows("factory-building").map((row) => [row.title, row.byHand])).toEqual([
+      ["Manual", true],
+    ]);
+    expect(
+      withProviders(groups, new Map([[projectId, { ...factory, defaultProvider: "claude" }]]))
+        .find((group) => group.stage === "factory-building")
+        ?.rows.map((row) => row.provider),
+    ).toEqual([undefined]);
+  });
+
+  it("puts play at the upper right of each spec card, off with the reason when it cannot advance", () => {
+    const onPlay = vi.fn();
+    const base = factoryLine(boards, projects)
+      .flatMap((group) => group.rows)
+      .find((row) => row.title === "Inbox") as LineRow;
+    const stageOf = (row: LineRow, playDisabled = false) =>
+      elements(
+        harness().render(() =>
+          FactoryLineStage({
+            group: { stage: "factory-building", name: "Building", rows: [row] },
+            onOpenSpec: vi.fn(),
+            onActions: vi.fn(),
+            onPlay,
+            playDisabled,
+          }),
+        ),
+      );
+    const play = (tree: Node[]) =>
+      tree.find((node) => String(node.props.className).includes("factory-line-play"));
+    // Building: the Factory moves it on, so play is off and says so.
+    const building = stageOf(base);
+    expect(play(building)?.props).toMatchObject({
+      disabled: true,
+      title: "The Factory is building it",
+      "aria-label": "The Factory is building it: Inbox",
+    });
+    // Play is the last control of the card's head: its upper right corner.
+    const head = building.find((node) => node.props.className === "factory-line-spec-head");
+    const controls = ((head?.props.children ?? []) as (Node | false)[]).filter(Boolean) as Node[];
+    expect(controls.at(-1)?.props.className).toContain("factory-line-play");
+    harness().unmount();
+    // Stalled: marked under its title, and play continues it.
+    const stalledRow = {
+      ...base,
+      stalled: true,
+      advance: { action: { kind: "continue" as const }, label: "Continue" },
+    };
+    const stalled = stageOf(stalledRow);
+    expect(text(stalled.find((node) => node.props.className === "factory-line-stalled"))).toBe(
+      "Needs attention",
+    );
+    expect(
+      stalled.find((node) => node.props.className === "factory-line-spec")?.props["data-waiting"],
+    ).toBe("");
+    expect(play(stalled)?.props).toMatchObject({ disabled: false, title: "Continue" });
+    call(play(stalled)?.props.onClick);
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(stalledRow);
+    harness().unmount();
+    // While an earlier play is at work, every play waits.
+    expect(play(stageOf(stalledRow, true))?.props.disabled).toBe(true);
+    harness().unmount();
+    // A run by hand says so, and a line without play offers none.
+    const manual = stageOf({ ...base, byHand: true });
+    expect(manual.some((node) => text(node) === "Run by hand")).toBe(true);
+    harness().unmount();
+    const plain = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "factory-building", name: "Building", rows: [base] },
+          onOpenSpec: vi.fn(),
+        }),
+      ),
+    );
+    expect(play(plain)).toBeUndefined();
+  });
+
+  it("reads every spec's steps for the line and waits for them before drawing it", async () => {
+    const steps = {
+      intent: { status: "draft" },
+      requirements: { status: "empty" },
+      design: { status: "empty" },
+      plan: { status: "empty" },
+    };
+    const page = setup({ allTasks: vi.fn(async () => boards) });
+    let answer: (value: unknown) => void = () => undefined;
+    const summaries = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    Object.assign(page.specs, { summaries });
+    await page.load();
+    const read = () =>
+      page.render().find((node) => node.type === FactoryLineWork)?.props.read as {
+        state: string;
+        groups?: LineGroup[];
+      };
+    expect(summaries).toHaveBeenCalledWith({ databaseEpoch: 3 });
+    expect(read().state).toBe("loading");
+    answer({ specs: [{ id: "Search-spec", projectId, steps, revision: 1 }] });
+    await settle();
+    expect(
+      read()
+        .groups?.find((group) => group.stage === "requirements")
+        ?.rows.map((row) => row.title),
+    ).toEqual(["Search"]);
+    // Play on a queued spec pulls through the page.
+    const onPull = page.render().find((node) => node.type === FactoryLineWork)?.props.onPull as (
+      id: string,
+    ) => Promise<void>;
+    await onPull(projectId);
+    expect(page.api.pullNow).toHaveBeenCalledWith({ databaseEpoch: 3, projectId });
+  });
+
+  it("draws the line with drafts on Intent when the specs cannot be read", async () => {
+    const page = setup({ allTasks: vi.fn(async () => boards) });
+    Object.assign(page.specs, { summaries: vi.fn(async () => Promise.reject(new Error("No."))) });
+    await page.load();
+    await settle();
+    const read = page.render().find((node) => node.type === FactoryLineWork)?.props.read as {
+      groups: LineGroup[];
+    };
+    expect(read.groups.find((group) => group.stage === "intent")?.rows).toHaveLength(1);
   });
 
   it("cuts a card's title at 25 characters", () => {
@@ -746,10 +928,17 @@ describe("Factory line", () => {
         .map((node) => [
           node.props["data-stage"],
           (node.props.style as Record<string, unknown>)["--line-column"],
+          (node.props.style as Record<string, unknown>)["--line-row"],
         ]),
-    ).toEqual(groups.map((group) => [group.stage, LINE_PLACES[group.stage].column]));
+    ).toEqual(
+      groups.map((group) => [
+        group.stage,
+        linePlace(group.stage).column,
+        linePlace(group.stage).row,
+      ]),
+    );
     harness().unmount();
-    // The page has no title or header button: New spec is Draft's + button alone.
+    // The page has no title or header button: New spec is Intent's + button alone.
     expect(shown.some((node) => node.type === PageTitle)).toBe(false);
     expect(button(shown, "New spec")).toBeUndefined();
     // The line has no stage filter.
@@ -761,13 +950,12 @@ describe("Factory line", () => {
     const stage = elements(
       harness().render(() => FactoryLineStage({ group: building, onOpenSpec, onActions })),
     );
-    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["Building (2)"]);
+    // Each stage card carries its number on the line, the one its tab has on an open spec.
+    expect(stage.filter((node) => node.type === "h2").map(text)).toEqual(["7 Building (2)"]);
+    expect(text(stage.find((node) => node.props.className === "factory-line-number"))).toBe("7");
     expect(stage.some((node) => text(node) === "No specs.")).toBe(false);
     // A spec's title stands alone: its project is not put in front of it.
     expect(button(stage, "other: Login")).toBeUndefined();
-    // Each stage card has an icon of its own.
-    expect(stage.find((node) => node.props.name === LINE_ICONS["factory-building"])).toBeDefined();
-    expect(new Set(Object.values(LINE_ICONS)).size).toBe(Object.keys(LINE_PLACES).length);
     // Hovering a title shows all of it and its project.
     expect(button(stage, "Login")?.props.title).toBe("Login\nProject: other");
     expect(button(stage, "Login")?.props["aria-label"]).toBe("Login");
@@ -856,11 +1044,11 @@ describe("Factory line", () => {
     const notice = waiting.find((node) => node.props.className === "sr-only");
     expect(text(notice)).toBe("Needs input");
     harness().unmount();
-    // Draft's + button opens New spec, and is off while New spec is.
+    // Intent's + button opens New spec, and is off while New spec is.
     const draftStage = elements(
       harness().render(() =>
         FactoryLineStage({
-          group: { stage: "spec", name: "Draft", rows: [] },
+          group: { stage: "intent", name: "Intent", rows: [] },
           onOpenSpec,
           onNew,
         }),
@@ -875,7 +1063,7 @@ describe("Factory line", () => {
     const offStage = elements(
       harness().render(() =>
         FactoryLineStage({
-          group: { stage: "spec", name: "Draft", rows: [] },
+          group: { stage: "intent", name: "Intent", rows: [] },
           onOpenSpec,
           onNew,
           newDisabled: true,
@@ -1003,7 +1191,7 @@ describe("Factory line", () => {
     );
     harness().unmount();
     const name = titled.find((node) => node.props.className === "factory-line-list");
-    expect(text(name)).toBe("Building");
+    expect(text(name)).toBe("7 Building");
     expect(name?.props).toMatchObject({ type: "button", "aria-haspopup": "dialog" });
     expect(titled.find((node) => node.type === "section")?.props["aria-labelledby"]).toBe(
       name?.props.id,
@@ -1087,7 +1275,7 @@ describe("Factory line", () => {
         FactoryLineStage({ group: { stage: "done", name: "Done", rows: [] }, onOpenSpec }),
       ),
     );
-    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["Done (0)"]);
+    expect(none.filter((node) => node.type === "h2").map(text)).toEqual(["10 Done (0)"]);
     expect(none.some((node) => text(node) === "No specs.")).toBe(false);
     expect(none.some((node) => node.props.className === "factory-line-specs")).toBe(false);
     expect(text(empty.find((node) => node.props.className === "factory-line-omitted"))).toMatch(
@@ -1177,6 +1365,84 @@ describe("Actions and New spec on the line", () => {
     };
     return { api, specs, created, render, find, menu, action };
   }
+
+  it("takes a spec's next step when play is pressed on its card", async () => {
+    const line = lineSetup();
+    line.render();
+    const approve = vi.fn(async () => ({}));
+    const resume = vi.fn(async () => ({}));
+    Object.assign(line.specs, { approve, resume });
+    const onPull = vi.fn(async () => ({}));
+    const rowOf = (task: ProjectTask, fields: Partial<LineRow>): LineRow => ({
+      projectId: task === ready ? projectId : secondId,
+      project: "app",
+      specId: task.specId,
+      title: task.name,
+      updatedAt: task.updatedAt,
+      task,
+      ...fields,
+    });
+    const tree = () =>
+      elements(
+        harness().render(() =>
+          FactoryLineWork({
+            api: line.api as unknown as ProjectTasksApi,
+            specs: line.specs,
+            projects,
+            databaseEpoch: 3,
+            all,
+            read: { state: "ready", groups: [] },
+            onPull,
+          }),
+        ),
+      );
+    const play = (row: LineRow) => {
+      const props = tree().find((node) => node.type === FactoryLine)?.props as {
+        onPlay(row: LineRow): void;
+      };
+      props.onPlay(row);
+    };
+    // Writing a step opens the spec, where its assistant writes it.
+    play(
+      rowOf(ready, {
+        advance: { action: { kind: "write", step: "design" }, label: "Write design" },
+      }),
+    );
+    expect(line.specs.open).toHaveBeenCalledWith({
+      project: projectId,
+      specId: ready.specId,
+      play: true,
+    });
+    // Approving happens in place, at the revision the line read.
+    const summary = { id: ready.specId, revision: 7 } as never;
+    play(
+      rowOf(ready, { spec: summary, advance: { action: { kind: "approve" }, label: "Approve" } }),
+    );
+    await settle();
+    expect(approve).toHaveBeenCalledWith({ ...identity, id: ready.specId, revision: 7 });
+    // A Ready spec is queued, as its Actions would.
+    play(rowOf(ready, { advance: { action: { kind: "queue" }, label: "Add to Factory queue" } }));
+    await settle();
+    expect(line.specs.queue).toHaveBeenCalledWith({ ...identity, taskId: ready.id, revision: 1 });
+    // A queued spec is pulled now, in its own project.
+    play(rowOf(queuedA, { advance: { action: { kind: "pull" }, label: "Pull now" } }));
+    await settle();
+    expect(onPull).toHaveBeenCalledExactlyOnceWith(secondId);
+    // A spec that needs attention continues from where it stopped.
+    play(rowOf(queuedA, { advance: { action: { kind: "continue" }, label: "Continue" } }));
+    await settle();
+    expect(resume).toHaveBeenCalledWith({
+      projectId: secondId,
+      databaseEpoch: 3,
+      taskId: queuedA.id,
+      revision: 1,
+    });
+    // A spec that cannot advance does nothing.
+    line.specs.open.mockClear();
+    play(rowOf(ready, { advance: { label: "Done" } }));
+    play(rowOf(ready, {}));
+    expect(line.specs.open).not.toHaveBeenCalled();
+  });
 
   it("offers each row the Projects list's Actions and changes the spec in its own project", async () => {
     const line = lineSetup();

@@ -49,6 +49,9 @@ class Clicks {
 
 const menuButton = (page: Page) => page.locator("#navigation-menu-button");
 const factoryPage = (page: Page) => page.getByRole("main", { name: "Factory", exact: true });
+/** Where the seeded specs sit: a stopped build on Building, a draft on its next step to write. */
+const STOPPED_STAGE = "7 Building";
+const DRAFT_STAGE = "2 Requirements";
 const stage = (page: Page, name: string) =>
   factoryPage(page).getByRole("region", { name, exact: true });
 /** A spec on the line, named by its title alone; its project shows when the title is hovered. */
@@ -101,7 +104,7 @@ async function seededLine(browser: Parameters<typeof browserApp>[0]) {
     await openFactory(page);
     await page
       .locator("#panel-factory")
-      .getByRole("region", { name: "Draft", exact: true })
+      .getByRole("region", { name: "1 Intent", exact: true })
       .getByRole("button", { name: "Add spec", exact: true })
       .click();
     const editor = page.getByRole("dialog", { name: "New spec", exact: true });
@@ -208,12 +211,17 @@ test.describe("Factory acceptance: four questions", () => {
           await sidebarRow(page, clicks, "Factory");
           // Factory has no tabs: it opens straight on its line.
           await expect(factoryPage(page).getByRole("tab")).toHaveCount(0);
-          await specProject(stage(page, "Needs attention"), STOPPED);
-          // A title past 25 characters is cut short on its card, with an ellipsis.
-          await expect(specRow(stage(page, "Draft"), DRAFT)).toContainText(
+          // A spec that needs attention stays on the stage where it stopped, marked.
+          await specProject(stage(page, STOPPED_STAGE), STOPPED);
+          await expect(specRow(stage(page, STOPPED_STAGE), STOPPED)).toContainText(
+            "Needs attention",
+          );
+          // A title past 25 characters is cut short on its card, with an ellipsis. A draft sits
+          // on its next step to write.
+          await expect(specRow(stage(page, DRAFT_STAGE), DRAFT)).toContainText(
             "Write the onboarding guid…",
           );
-          await specProject(stage(page, "Draft"), DRAFT);
+          await specProject(stage(page, DRAFT_STAGE), DRAFT);
           expect(clicks.count).toBe(2);
         });
       }
@@ -222,7 +230,7 @@ test.describe("Factory acceptance: four questions", () => {
     }
   });
 
-  test("why did it stop and who has it: the title on the line opens its Activity in one click", async ({
+  test("why did it stop and who has it: the title on the line opens the stage it stopped in, in one click", async ({
     browser,
   }) => {
     const { fixture, page } = await seededLine(browser);
@@ -230,17 +238,19 @@ test.describe("Factory acceptance: four questions", () => {
       const activity = async () => {
         const spec = page.getByRole("main", { name: "Specs", exact: true });
         await expect(spec.getByRole("region", { name: STOPPED, exact: true })).toBeVisible();
-        await expect(spec.getByRole("tab", { name: "Activity", exact: true })).toHaveAttribute(
+        // The spec opens on the tab of the stage where it stopped.
+        await expect(spec.locator("#spec-tab-factory-building")).toHaveAttribute(
           "aria-selected",
           "true",
         );
         // Why it stopped and who has it: the Factory's note, escalated to the person.
-        const answers = spec.locator(".spec-activity dl[aria-label='Needs attention']");
+        const answers = spec.locator("dl[aria-label='Needs attention']");
         const answer = (term: string) =>
           answers.locator("div").filter({ has: page.getByRole("term").filter({ hasText: term }) });
         await expect(answer("Detected").getByRole("definition")).toHaveText(NOTE);
         await expect(answer("Escalated to").getByRole("definition")).toHaveText("You");
-        // The run: the build the Factory started.
+        // The run: the build the Factory started, on Activity under the stages.
+        await spec.locator("#spec-tab-activity").click();
         await expect(spec.locator(".spec-activity .spec-timeline li")).toContainText([
           "Started build 1.",
         ]);
@@ -250,7 +260,7 @@ test.describe("Factory acceptance: four questions", () => {
       await openFactory(page);
       const fromLine = new Clicks();
       await fromLine.click(
-        stage(page, "Needs attention").getByRole("button", {
+        stage(page, STOPPED_STAGE).getByRole("button", {
           name: STOPPED,
           exact: true,
         }),
@@ -265,7 +275,7 @@ test.describe("Factory acceptance: four questions", () => {
           const sidebar = new Clicks();
           await sidebarRow(page, sidebar, "Factory");
           await sidebar.click(
-            stage(page, "Needs attention").getByRole("button", {
+            stage(page, STOPPED_STAGE).getByRole("button", {
               name: STOPPED,
               exact: true,
             }),
@@ -302,7 +312,7 @@ test.describe("Factory acceptance: four questions", () => {
           await startOn(page, start);
           const clicks = new Clicks();
           await sidebarRow(page, clicks, "Factory");
-          const done = stage(page, "Done");
+          const done = stage(page, "10 Done");
           // Newest first. The stage lists every done spec; it has no "this week" cut.
           await expect(done.getByRole("listitem").locator(".factory-line-open")).toHaveText([
             LANDED,

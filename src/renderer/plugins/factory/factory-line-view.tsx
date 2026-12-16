@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ProjectTaskStatus } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ArrowRightMarker,
@@ -19,6 +18,7 @@ import {
   type Rectangle,
   WorkflowStagesBar,
 } from "../../kit.js";
+import { type TrajectoryStage, trajectoryNumber } from "../spec-trajectory.js";
 import {
   LINE_STACK_AFTER,
   type LineGroup,
@@ -26,7 +26,7 @@ import {
   lineTitle,
   lineWaitsForInput,
 } from "./factory-line.js";
-import { LINE_ICONS, LINE_PLACES, type LineBox, lineEdges } from "./factory-line-flow.js";
+import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { buildsWith } from "./factory-model.js";
 import { FactoryStageSpecs } from "./factory-stage-specs.js";
@@ -46,7 +46,10 @@ export interface LineTokens {
 }
 
 /** What stages show at their card's upper right, by stage. */
-export type LineAsides = Partial<Record<ProjectTaskStatus, ReactNode>>;
+export type LineAsides = Partial<Record<TrajectoryStage, ReactNode>>;
+
+/** Play on a spec's card: takes the spec's one next step. */
+export type LinePlay = (row: LineRow) => void;
 
 export type LineRead =
   | { state: "loading" }
@@ -54,20 +57,24 @@ export type LineRead =
   | { state: "ready"; groups: readonly LineGroup[] };
 
 /**
- * One stage of the line as a card of the flowchart: its name and, in parentheses, how many specs it
- * holds, then each spec as a card of its own. Given `onList`, the name is a button that lists every
- * spec of the stage in a dialog. Each spec is
- * titled with the spec's title alone (cut to `LINE_TITLE_LIMIT` characters), with the spec's
- * Actions when the line offers them. More than `LINE_STACK_AFTER` specs sit as a stack, the most
+ * One stage of the line as a card of the flowchart: its number and name and, in parentheses, how
+ * many specs it holds, then each spec as a card of its own. Given `onList`, the name is a button
+ * that lists every spec of the stage in a dialog. Each spec is titled with the spec's title alone
+ * (cut to `LINE_TITLE_LIMIT` characters). At the card's upper right is play: the spec's one next
+ * step, off with the reason as its hover text while the spec cannot advance. Watch and the spec's
+ * Actions, when the line offers them, sit at the end of the card's last row. A spec that needs
+ * attention says so under its title. More than `LINE_STACK_AFTER` specs sit as a stack, the most
  * recent on top. Given `onToggle`, a stack has a button at the card's upper right that opens and
- * closes it; nothing else does, except that it opens while the keyboard's focus is in it. An empty stage shows only its name. Given
- * `onNew` (Draft's card), a + button beside the name adds a spec.
+ * closes it; nothing else does, except that it opens while the keyboard's focus is in it. An empty
+ * stage shows only its name. Given `onNew` (Intent's card), a + button beside the name adds a spec.
  */
 export function FactoryLineStage({
   group,
   onOpenSpec,
   onActions,
   onWatch,
+  onPlay,
+  playDisabled = false,
   onNew,
   newDisabled = false,
   aside,
@@ -77,6 +84,10 @@ export function FactoryLineStage({
   onList,
 }: {
   group: LineGroup;
+  /** Play on each spec; absent, the line offers none. */
+  onPlay?: LinePlay | undefined;
+  /** True while an earlier play is still at work. */
+  playDisabled?: boolean;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   /** Watch on each spec that has a stream; absent, the line offers none. */
@@ -97,13 +108,13 @@ export function FactoryLineStage({
   const heading = useId();
   const list = useId();
   const stacked = group.rows.length > LINE_STACK_AFTER;
+  const number = <span className="factory-line-number">{trajectoryNumber(group.stage)}</span>;
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
       <CardNode tag="div" position="relative" className="factory-line-card">
         <CardNodeColumn className="factory-line-card-body">
           <CardNodeTitle>
-            <Icon name={LINE_ICONS[group.stage]} />
-            {/* The card and its list are named by the stage alone; the heading also reads the count. */}
+            {/* The card and its list are named by the stage's number and name; the heading also reads the count. */}
             <h2>
               {onList ? (
                 <button
@@ -114,10 +125,12 @@ export function FactoryLineStage({
                   title={`List ${group.name} specs`}
                   onClick={onList}
                 >
-                  {group.name}
+                  {number} {group.name}
                 </button>
               ) : (
-                <span id={heading}>{group.name}</span>
+                <span id={heading}>
+                  {number} {group.name}
+                </span>
               )}{" "}
               <span className="factory-line-count">({group.rows.length})</span>
             </h2>
@@ -163,7 +176,7 @@ export function FactoryLineStage({
                   <li
                     key={`${row.projectId}:${row.specId}`}
                     className="factory-line-spec"
-                    data-waiting={waiting ? "" : undefined}
+                    data-waiting={waiting || row.stalled ? "" : undefined}
                   >
                     <div className="factory-line-spec-head">
                       {/* A long title is cut short with an ellipsis; hovering shows all of it and its project. */}
@@ -177,31 +190,27 @@ export function FactoryLineStage({
                         {lineTitle(row.title)}
                       </button>
                       {waiting && <span className="sr-only">Needs input</span>}
-                      {onWatch && hasStream(group.stage, row) && (
+                      {onPlay && row.advance && (
                         <AppButton
                           variant="quiet"
-                          className="small"
-                          aria-label={`Watch ${row.title}`}
-                          title="Watch"
-                          aria-haspopup="dialog"
-                          onClick={() => onWatch(row)}
+                          className="small factory-line-play"
+                          aria-label={`${row.advance.label}: ${row.title}`}
+                          // Off, the hover text says why.
+                          title={row.advance.label}
+                          disabled={!row.advance.action || playDisabled}
+                          onClick={() => onPlay(row)}
                         >
-                          <Icon name="maximize" />
-                        </AppButton>
-                      )}
-                      {onActions && (
-                        <AppButton
-                          variant="quiet"
-                          className="small"
-                          aria-label={`Actions for ${row.title}`}
-                          onClick={(event) =>
-                            onActions(row, event.currentTarget.getBoundingClientRect())
-                          }
-                        >
-                          <Icon name="overflow-menu--horizontal" />
+                          <Icon name="play--filled" />
                         </AppButton>
                       )}
                     </div>
+                    {row.stalled && (
+                      <p className="factory-line-stalled">
+                        <Icon name="warning--alt--filled" />
+                        Needs attention
+                      </p>
+                    )}
+                    {row.byHand && <p className="factory-line-provider">Run by hand</p>}
                     {row.provider && (
                       <p className="factory-line-provider" title={buildsWith(row.provider)}>
                         <span className="sr-only">Builds with </span>
@@ -210,7 +219,38 @@ export function FactoryLineStage({
                     )}
                     {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
                     {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
-                    {tokens && tokenButtonOf(row, tokens)}
+                    {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
+                    {(tokens || onWatch || onActions) && (
+                      <div className="factory-line-spec-foot">
+                        {tokens && tokenButtonOf(row, tokens)}
+                        <span className="factory-line-spec-controls">
+                          {onWatch && hasStream(row.task.status, row) && (
+                            <AppButton
+                              variant="quiet"
+                              className="small"
+                              aria-label={`Watch ${row.title}`}
+                              title="Watch"
+                              aria-haspopup="dialog"
+                              onClick={() => onWatch(row)}
+                            >
+                              <Icon name="maximize" />
+                            </AppButton>
+                          )}
+                          {onActions && (
+                            <AppButton
+                              variant="quiet"
+                              className="small"
+                              aria-label={`Actions for ${row.title}`}
+                              onClick={(event) =>
+                                onActions(row, event.currentTarget.getBoundingClientRect())
+                              }
+                            >
+                              <Icon name="overflow-menu--horizontal" />
+                            </AppButton>
+                          )}
+                        </span>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -239,16 +279,18 @@ function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
 }
 
 /**
- * The line as a flowchart: a card per stage, the pipeline from Draft down to Done, Needs attention
- * beside the stages that can stop for a person, and Running level with it for specs run by
- * hand. The arrows follow the cards as they are laid out; a narrow page stacks the cards in
- * order without arrows.
+ * The line as a flowchart: a numbered card per stage of a spec's trajectory, in two rows read left
+ * to right: writing the spec, from Intent to Ready, then building it, from Queued to Done. The
+ * arrows follow the cards as they are laid out; a narrow page stacks the cards in order without
+ * arrows.
  */
 export function FactoryLineFlow({
   groups,
   onOpenSpec,
   onActions,
   onWatch,
+  onPlay,
+  playDisabled = false,
   onNew,
   newDisabled = false,
   asides,
@@ -258,7 +300,9 @@ export function FactoryLineFlow({
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onWatch?: LineWatch | undefined;
-  /** Opens New spec from Draft's + button. */
+  onPlay?: LinePlay | undefined;
+  playDisabled?: boolean;
+  /** Opens New spec from Intent's + button. */
   onNew?: (() => void) | undefined;
   newDisabled?: boolean;
   /** What each stage shows at its card's upper right. */
@@ -266,7 +310,7 @@ export function FactoryLineFlow({
   tokens?: LineTokens | undefined;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const cards = useRef(new Map<ProjectTaskStatus, HTMLElement>());
+  const cards = useRef(new Map<TrajectoryStage, HTMLElement>());
   const [drawn, setDrawn] = useState<{
     width: number;
     height: number;
@@ -274,13 +318,13 @@ export function FactoryLineFlow({
   }>();
   // Which stages' stacks are open, remembered in this browser.
   const [opened, setOpened] = useState(loadLineOpen);
-  const toggle = (stage: ProjectTaskStatus) => {
+  const toggle = (stage: TrajectoryStage) => {
     const next = toggleLineOpen(opened, stage);
     setOpened(next);
     saveLineOpen(next);
   };
   // The stage whose specs are listed in a dialog.
-  const [listed, setListed] = useState<ProjectTaskStatus>();
+  const [listed, setListed] = useState<TrajectoryStage>();
   const listing = groups.find((group) => group.stage === listed);
   const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
@@ -289,7 +333,7 @@ export function FactoryLineFlow({
     if (!root || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       const origin = root.getBoundingClientRect();
-      const boxes = new Map<ProjectTaskStatus, LineBox>();
+      const boxes = new Map<TrajectoryStage, LineBox>();
       for (const [stage, card] of cards.current) {
         const box = card.getBoundingClientRect();
         boxes.set(stage, {
@@ -328,7 +372,7 @@ export function FactoryLineFlow({
           </svg>
         )}
         {groups.map((group) => {
-          const place = LINE_PLACES[group.stage];
+          const place = linePlace(group.stage);
           return (
             <div
               key={group.stage}
@@ -345,7 +389,9 @@ export function FactoryLineFlow({
                 onOpenSpec={onOpenSpec}
                 onActions={onActions}
                 onWatch={onWatch}
-                onNew={group.stage === "spec" ? onNew : undefined}
+                onPlay={onPlay}
+                playDisabled={playDisabled}
+                onNew={group.stage === "intent" ? onNew : undefined}
                 newDisabled={newDisabled}
                 aside={asides?.[group.stage]}
                 tokens={tokens}
@@ -370,19 +416,25 @@ export function FactoryLineFlow({
 
 /**
  * The line: every stage as a flowchart of cards with its specs from every project, and New spec on
- * Draft's + button. A spec's title opens it on the Specs page; its Actions change it in its project.
+ * Intent's + button. A spec's title opens it on the Specs page, its Actions change it in its
+ * project and its play button takes its next step.
  */
 export function FactoryLine({
   read,
   onOpenSpec,
   onActions,
   onWatch,
+  onPlay,
+  playDisabled = false,
   onNew,
   newDisabled = false,
   omitted = 0,
   asides,
   tokens,
 }: {
+  /** Play on each spec's card; absent, the line offers none. */
+  onPlay?: LinePlay | undefined;
+  playDisabled?: boolean;
   read: LineRead;
   /** What each stage shows at its card's upper right. */
   asides?: LineAsides | undefined;
@@ -413,6 +465,8 @@ export function FactoryLine({
           onOpenSpec={onOpenSpec}
           onActions={onActions}
           onWatch={onWatch}
+          onPlay={onPlay}
+          playDisabled={playDisabled}
           onNew={onNew}
           newDisabled={newDisabled}
           asides={asides}

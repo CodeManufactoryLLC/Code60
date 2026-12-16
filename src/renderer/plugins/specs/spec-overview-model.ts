@@ -1,47 +1,62 @@
 import type { Factory, FactoryItem, ProjectTask } from "../../../bridge/index.js";
+import {
+  TRAJECTORY,
+  type TrajectoryPlace,
+  type TrajectoryStage,
+  trajectoryLabel,
+} from "../spec-trajectory.js";
 
 type Status = ProjectTask["status"];
 
-/** The tabs of an open spec, in order. */
-export const SPEC_TABS = ["spec", "workflow", "pull-request", "activity"] as const;
-export type SpecTab = (typeof SPEC_TABS)[number];
-export const SPEC_TAB_LABELS: Readonly<Record<SpecTab, string>> = {
-  spec: "Spec",
-  workflow: "Workflow",
-  "pull-request": "Pull request",
+/** The tabs under the numbered stages: they belong to the whole spec, not to one stage. */
+const SPEC_EXTRA_TABS = ["activity", "context"] as const;
+export type SpecExtraTab = (typeof SPEC_EXTRA_TABS)[number];
+/**
+ * The tabs of an open spec: one per stage of its trajectory, numbered as on the Factory line, then
+ * Activity and Context.
+ */
+export type SpecTab = TrajectoryStage | SpecExtraTab;
+const SPEC_EXTRA_TAB_LABELS: Readonly<Record<SpecExtraTab, string>> = {
   activity: "Activity",
+  context: "Context",
 };
+const isExtraTab = (tab: string): tab is SpecExtraTab =>
+  (SPEC_EXTRA_TABS as readonly string[]).includes(tab);
 
-/** The tab an open spec starts on: where its work is now. */
-export function defaultSpecTab(status: Status | undefined): SpecTab {
-  switch (status) {
-    case "factory-building":
-    case "running":
-      return "workflow";
-    case "factory-review":
-    case "factory-deploying":
-    case "done":
-      return "pull-request";
-    case "factory-attention":
-      return "activity";
-    default:
-      return "spec";
-  }
-}
+/** A tab's name; a stage's carries its number. */
+export const specTabLabel = (tab: SpecTab): string =>
+  isExtraTab(tab) ? SPEC_EXTRA_TAB_LABELS[tab] : trajectoryLabel(tab);
+
+/** Every tab an open spec shows, in order; Context only where the spec's context can be changed. */
+export const shownSpecTabs = (has: { context: boolean }): SpecTab[] => [
+  ...TRAJECTORY.map((stage) => stage.id),
+  ...SPEC_EXTRA_TABS.filter((tab) => tab !== "context" || has.context),
+];
+
+/** The tab a link asks for; a link to the spec's workflow means Building, where it is shown. */
+export const requestedSpecTab = (tab: SpecTab | "workflow"): SpecTab =>
+  tab === "workflow" ? "factory-building" : tab;
+
+/** The tab to show: the chosen one while it is shown, else the stage the spec is in. */
+export const shownSpecTab = (
+  choice: SpecTab | undefined,
+  shown: readonly SpecTab[],
+  place: TrajectoryPlace,
+): SpecTab => (choice && shown.includes(choice) ? choice : place.stage);
 
 /**
- * The tabs an open spec shows: Spec and Activity always, Workflow once a workflow builds it, and
- * Pull request once the Factory opened one.
+ * The tab an arrow key moves to from `tab`: the one below or above, or the first or last on Home
+ * and End. Undefined for any other key and at either end.
  */
-export function shownSpecTabs(has: { workflow: boolean; pullRequest: boolean }): SpecTab[] {
-  return SPEC_TABS.filter(
-    (tab) => (tab !== "workflow" || has.workflow) && (tab !== "pull-request" || has.pullRequest),
-  );
+export function nextSpecTab(
+  shown: readonly SpecTab[],
+  tab: SpecTab,
+  key: string,
+): SpecTab | undefined {
+  const index = shown.indexOf(tab);
+  const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: shown.length - 1 }[key];
+  return to === undefined || to === index ? undefined : shown[to];
 }
-
-/** The tab to show: the chosen one while it is shown, else Spec. */
-export const shownSpecTab = (tab: SpecTab, shown: readonly SpecTab[]): SpecTab =>
-  shown.includes(tab) ? tab : "spec";
 
 /** The pull request's page on GitHub, when the Factory opened one. */
 export function pullRequestUrl(item: FactoryItem | undefined): string | undefined {
@@ -137,7 +152,10 @@ export function attentionAnswers(
     ...(item?.detail ? [{ label: "Error", value: item.detail }] : []),
     { label: "Escalated to", value: "You" },
     { label: "Handled", value: "Not yet" },
-    { label: "Next", value: "Back to Ready, then Add to Factory queue" },
+    {
+      label: "Next",
+      value: "Play continues from where it stopped. Back to Ready, in Actions, builds it again.",
+    },
     { label: "Retries used", value: retries.length ? retries.join(", ") : "None" },
   ];
 }

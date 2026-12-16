@@ -6,17 +6,27 @@ import {
   type FactoryItem,
   type SpecTask,
 } from "../../../bridge/index.js";
-import { SpecActivity, SpecPullRequest, SpecTabs, SpecWorkflow } from "./spec-overview.js";
+import type { TrajectoryPlace, TrajectoryStage } from "../spec-trajectory.js";
+import {
+  SpecActivity,
+  SpecAttention,
+  SpecDeploy,
+  SpecPullRequest,
+  SpecStage,
+  SpecTabs,
+  SpecWorkflow,
+} from "./spec-overview.js";
 import {
   attentionAnswers,
-  defaultSpecTab,
   mergeWords,
+  nextSpecTab,
   pullRequestStage,
   pullRequestUrl,
-  SPEC_TABS,
+  requestedSpecTab,
   shownSpecTab,
   shownSpecTabs,
   specActivity,
+  specTabLabel,
 } from "./spec-overview-model.js";
 
 const uuid = (n: number) => `01900000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -42,39 +52,66 @@ const task = (status: SpecTask["status"]): SpecTask => ({
   factoryOn: true,
 });
 const noLink = vi.fn(async () => true);
-
-describe("defaultSpecTab", () => {
-  it("opens a spec where its work is now", () => {
-    expect(defaultSpecTab(undefined)).toBe("spec");
-    expect(defaultSpecTab("spec")).toBe("spec");
-    expect(defaultSpecTab("ready")).toBe("spec");
-    expect(defaultSpecTab("factory-queued")).toBe("spec");
-    expect(defaultSpecTab("factory-building")).toBe("workflow");
-    expect(defaultSpecTab("running")).toBe("workflow");
-    expect(defaultSpecTab("factory-review")).toBe("pull-request");
-    expect(defaultSpecTab("factory-deploying")).toBe("pull-request");
-    expect(defaultSpecTab("done")).toBe("pull-request");
-    expect(defaultSpecTab("factory-attention")).toBe("activity");
-  });
+const at = (stage: TrajectoryStage, over: Partial<TrajectoryPlace> = {}): TrajectoryPlace => ({
+  stage,
+  stalled: false,
+  byHand: false,
+  ...over,
 });
+const STAGES = [
+  "intent",
+  "requirements",
+  "design",
+  "plan",
+  "ready",
+  "factory-queued",
+  "factory-building",
+  "factory-review",
+  "factory-deploying",
+  "done",
+] as const;
 
 describe("shownSpecTabs", () => {
-  it("shows Spec and Activity always, Workflow once a workflow builds it, Pull request once one exists", () => {
-    expect(shownSpecTabs({ workflow: false, pullRequest: false })).toEqual(["spec", "activity"]);
-    expect(shownSpecTabs({ workflow: true, pullRequest: false })).toEqual([
-      "spec",
-      "workflow",
-      "activity",
-    ]);
-    expect(shownSpecTabs({ workflow: true, pullRequest: true })).toEqual([...SPEC_TABS]);
+  it("shows a tab per stage in line order, then Activity, and Context where it can be changed", () => {
+    expect(shownSpecTabs({ context: false })).toEqual([...STAGES, "activity"]);
+    expect(shownSpecTabs({ context: true })).toEqual([...STAGES, "activity", "context"]);
   });
 
-  it("falls back to Spec when the chosen tab is not shown", () => {
-    const shown = shownSpecTabs({ workflow: false, pullRequest: false });
-    expect(shownSpecTab("activity", shown)).toBe("activity");
-    expect(shownSpecTab("workflow", shown)).toBe("spec");
-    expect(shownSpecTab("pull-request", shown)).toBe("spec");
+  it("names a stage's tab with its number and the others plainly", () => {
+    expect(specTabLabel("intent")).toBe("1 Intent");
+    expect(specTabLabel("factory-review")).toBe("8 In review");
+    expect(specTabLabel("done")).toBe("10 Done");
+    expect(specTabLabel("activity")).toBe("Activity");
+    expect(specTabLabel("context")).toBe("Context");
   });
+
+  it("opens on the stage the spec is in unless a shown tab was chosen", () => {
+    const shown = shownSpecTabs({ context: false });
+    expect(shownSpecTab(undefined, shown, at("design"))).toBe("design");
+    expect(shownSpecTab("activity", shown, at("design"))).toBe("activity");
+    expect(shownSpecTab("done", shown, at("design"))).toBe("done");
+    expect(shownSpecTab("context", shown, at("factory-review"))).toBe("factory-review");
+  });
+
+  it("shows a workflow link's spec on Building, where its workflow is", () => {
+    expect(requestedSpecTab("workflow")).toBe("factory-building");
+    expect(requestedSpecTab("plan")).toBe("plan");
+  });
+
+  it("moves between tabs with the arrow keys, Home and End", () => {
+    const shown = shownSpecTabs({ context: true });
+    expect(nextSpecTab(shown, "intent", "ArrowDown")).toBe("requirements");
+    expect(nextSpecTab(shown, "requirements", "ArrowUp")).toBe("intent");
+    expect(nextSpecTab(shown, "done", "ArrowDown")).toBe("activity");
+    expect(nextSpecTab(shown, "design", "Home")).toBe("intent");
+    expect(nextSpecTab(shown, "design", "End")).toBe("context");
+    // Nothing past either end, on the tab already shown, or for any other key.
+    expect(nextSpecTab(shown, "intent", "ArrowUp")).toBeUndefined();
+    expect(nextSpecTab(shown, "context", "ArrowDown")).toBeUndefined();
+    expect(nextSpecTab(shown, "intent", "Home")).toBeUndefined();
+    expect(nextSpecTab(shown, "design", "Enter")).toBeUndefined();
+  });
+
   it("leaves out a pull request with no repository", () => {
     expect(pullRequestUrl(item({ pull: 3 }))).toBeUndefined();
     expect(pullRequestUrl(undefined)).toBeUndefined();
@@ -188,7 +225,10 @@ describe("attentionAnswers", () => {
       { label: "Detected", value: "The build failed its checks." },
       { label: "Escalated to", value: "You" },
       { label: "Handled", value: "Not yet" },
-      { label: "Next", value: "Back to Ready, then Add to Factory queue" },
+      {
+        label: "Next",
+        value: "Play continues from where it stopped. Back to Ready, in Actions, builds it again.",
+      },
       { label: "Retries used", value: "3 of 3 builds, 2 of 4 reviews" },
     ]);
     expect(attentionAnswers("factory-attention", undefined, undefined)?.at(-1)?.value).toBe("None");
@@ -263,47 +303,168 @@ describe("spec page parts", () => {
     expect(merged).not.toContain("Merge on GitHub");
   });
 
-  it("shows why a spec stopped, the Factory's note, and its activity", () => {
+  it("shows the merge on Deploying and Done: the approved commit, then the merge", () => {
+    expect(
+      renderToStaticMarkup(<SpecDeploy factory={factory()} item={undefined} openLink={noLink} />),
+    ).toBe("");
+    expect(
+      renderToStaticMarkup(
+        <SpecDeploy factory={factory()} item={item({ pull: 4 })} openLink={noLink} />,
+      ),
+    ).toBe("");
+    const waiting = renderToStaticMarkup(
+      <SpecDeploy
+        factory={factory()}
+        item={item({ pull: 4, repository: "acme/app", stage: "merge", approvedCommit: sha("c") })}
+        openLink={noLink}
+      />,
+    );
+    expect(waiting).toContain(">#4<");
+    expect(waiting).toContain("in acme/app");
+    expect(waiting).toContain("Approved ccccccc");
+    expect(waiting).toContain("Waiting to merge");
+    expect(waiting).toContain("Merge on GitHub");
+    const merged = renderToStaticMarkup(
+      <SpecDeploy
+        factory={factory()}
+        item={item({ pull: 4, repository: "acme/app", stage: "deploy", mergeCommit: sha("d") })}
+        openLink={noLink}
+      />,
+    );
+    expect(merged).toContain("Merged ddddddd");
+    expect(merged).not.toContain("Merge on GitHub");
+    expect(merged).not.toContain("Checking the merge");
+  });
+
+  it("says why a spec stopped on the stage where it stopped, and nothing for any other spec", () => {
     const stopped = renderToStaticMarkup(
-      <SpecActivity
+      <SpecAttention
         task={task("factory-attention")}
         factory={factory()}
-        item={item({ note: "The build failed its checks." })}
+        item={item({ note: "The build failed its checks.", detail: "exit 1" })}
       />,
     );
     expect(stopped).toContain('aria-label="Needs attention"');
     expect(stopped).toContain("The build failed its checks.");
-    expect(stopped).not.toContain("No activity yet.");
+    expect(stopped).toContain("exit 1");
+    expect(stopped).toContain("Play continues from where it stopped.");
+    expect(
+      renderToStaticMarkup(
+        <SpecAttention task={task("factory-review")} factory={factory()} item={item()} />,
+      ),
+    ).toBe("");
+    expect(
+      renderToStaticMarkup(<SpecAttention task={undefined} factory={undefined} item={undefined} />),
+    ).toBe("");
+  });
+
+  it("shows the Factory's note and its activity, leaving why a spec stopped to its stage", () => {
+    const stopped = renderToStaticMarkup(
+      <SpecActivity
+        task={task("factory-attention")}
+        item={item({ note: "The build failed its checks." })}
+      />,
+    );
+    expect(stopped).not.toContain('aria-label="Needs attention"');
+    expect(stopped).not.toContain("The build failed its checks.");
+    expect(stopped).toContain("Nothing yet.");
     const working = renderToStaticMarkup(
       <SpecActivity
         task={task("factory-review")}
-        factory={factory()}
         item={item({
           note: "Waiting for checks.",
+          detail: "3 checks pending",
           sent: [{ kind: "push", outcome: "done", at: "2026-12-01T10:01:00.000Z" }],
         })}
       />,
     );
     expect(working).toContain("<p>Waiting for checks.</p>");
+    expect(working).toContain("3 checks pending");
     expect(working).toContain('dateTime="2026-12-01T10:01:00.000Z"');
     expect(working).toContain("Pushed the branch.");
+    expect(working).not.toContain("Nothing yet.");
+    expect(renderToStaticMarkup(<SpecActivity task={undefined} item={undefined} />)).toContain(
+      "Nothing yet.",
+    );
   });
 
-  it("renders only the shown tabs, and only the chosen panel", () => {
-    const panels = { spec: "S", workflow: "B", "pull-request": "PR panel", activity: "A" };
+  it("heads a stage with its name, how it stands for the spec and what happens in it", () => {
+    const stage = (shown: TrajectoryStage, place: TrajectoryPlace) =>
+      renderToStaticMarkup(
+        <SpecStage stage={shown} place={place} actions={<button type="button">Edit</button>}>
+          <p>content</p>
+        </SpecStage>,
+      );
+    const ahead = stage("factory-review", at("requirements"));
+    expect(ahead).toContain('<h2 id="spec-stage-factory-review">In review</h2>');
+    expect(ahead).toContain('data-standing="ahead"');
+    expect(ahead).toContain("Not reached yet: this spec is at 2 Requirements.");
+    expect(ahead).toContain("a reviewer reads it");
+    expect(ahead).toContain(">Edit<");
+    expect(ahead).toContain("<p>content</p>");
+    expect(stage("intent", at("requirements"))).toContain("Finished.");
+    expect(stage("requirements", at("requirements"))).toContain("This spec is here.");
+    expect(stage("factory-building", at("factory-building", { byHand: true }))).toContain(
+      "This spec is here, run by hand.",
+    );
+    const stalled = stage("factory-building", at("factory-building", { stalled: true }));
+    expect(stalled).toContain('data-standing="stalled"');
+    expect(stalled).toContain("Needs attention: the work stopped here.");
+    expect(stage("done", at("done"))).toContain("Finished.");
+  });
+
+  it("lists the stages as numbered tabs down the left, marked by how they stand, over one panel", () => {
     const html = renderToStaticMarkup(
-      <SpecTabs tab="pull-request" shown={SPEC_TABS} onTab={() => undefined} panels={panels} />,
+      <SpecTabs
+        tab="design"
+        shown={shownSpecTabs({ context: true })}
+        place={at("design")}
+        onTab={() => undefined}
+      >
+        <p>Design panel</p>
+      </SpecTabs>,
     );
-    for (const label of ["Spec", "Workflow", "Pull request", "Activity"])
-      expect(html).toContain(`>${label}<`);
-    expect(html).toContain("PR panel");
-    expect(html).not.toContain(">B<");
-    const draft = renderToStaticMarkup(
-      <SpecTabs tab="spec" shown={["spec", "activity"]} onTab={() => undefined} panels={panels} />,
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-orientation="vertical"');
+    // Every stage is a tab, numbered from the top in line order.
+    const ids = [...html.matchAll(/<button[^>]*id="spec-tab-([a-z-]+)"/g)].map((match) => match[1]);
+    expect(ids).toEqual([...STAGES, "activity", "context"]);
+    const numbers = [...html.matchAll(/spec-trajectory-number">(\d+)</g)].map((match) => match[1]);
+    expect(numbers).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    const tab = (id: string) =>
+      html.match(new RegExp(`<button[^>]*id="spec-tab-${id}"[^>]*>`))?.[0];
+    expect(tab("intent")).toContain('data-standing="done"');
+    expect(tab("design")).toContain('data-standing="current"');
+    expect(tab("design")).toContain('aria-selected="true"');
+    expect(tab("design")).toContain('tabindex="0"');
+    expect(tab("plan")).toContain('data-standing="ahead"');
+    expect(tab("plan")).toContain('aria-selected="false"');
+    expect(tab("plan")).toContain('tabindex="-1"');
+    // A stage ahead still opens: it is a plain button, never disabled.
+    expect(html).not.toContain("disabled");
+    expect(html).toContain(", Not reached yet: this spec is at 3 Design<");
+    expect(tab("activity")).not.toContain("data-standing");
+    expect(html).toContain('class="spec-trajectory-rule"');
+    expect(html).toContain('aria-labelledby="spec-tab-design"');
+    expect(html).toContain("<p>Design panel</p>");
+  });
+
+  it("marks the stage where a spec stopped, and leaves out Context where it cannot change", () => {
+    const html = renderToStaticMarkup(
+      <SpecTabs
+        tab="activity"
+        shown={shownSpecTabs({ context: false })}
+        place={at("factory-review", { stalled: true })}
+        onTab={() => undefined}
+      >
+        <p>Activity panel</p>
+      </SpecTabs>,
     );
-    expect(draft).toContain(">Spec<");
-    expect(draft).toContain(">Activity<");
-    expect(draft).not.toContain(">Workflow<");
-    expect(draft).not.toContain(">Pull request<");
+    expect(html).toMatch(/id="spec-tab-factory-review"[^>]*data-standing="stalled"/);
+    expect(html).toContain(", Needs attention: the work stopped here<");
+    expect(html).not.toContain("spec-tab-context");
+    expect(html).toMatch(
+      /id="spec-tab-activity"[^>]*aria-selected="true"|aria-selected="true"[^>]*id="spec-tab-activity"/,
+    );
   });
 });
