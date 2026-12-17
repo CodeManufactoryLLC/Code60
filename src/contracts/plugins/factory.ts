@@ -37,6 +37,12 @@ export const FACTORY_LIMITS = {
   protectedPaths: 2_000,
   /** Minutes without any check on a merge commit before a Factory that needs none calls it built. */
   quietMinutes: 5,
+  /** Check runs of a merge commit shown on a Factory read; the first ones GitHub lists. */
+  checkRuns: 50,
+  /** Characters of one check run's name as shown. */
+  checkRunName: 200,
+  /** Merge commits whose check runs the Factory keeps in memory to show, across projects. */
+  checkedCommits: 100,
   reviewSummary: 1_000,
   findings: 20,
   finding: 1_000,
@@ -258,6 +264,13 @@ const factorySentSchema = z.strictObject({
   label: z.enum(FACTORY_STAGE_LABEL_SET).optional(),
 });
 
+/** One check run, or commit status, on a merge commit as the deploy step last read it. */
+export const factoryCheckRunSchema = z.strictObject({
+  name: z.string().max(FACTORY_LIMITS.checkRunName),
+  state: z.enum(["passed", "failed", "running"]),
+});
+export type FactoryCheckRun = z.infer<typeof factoryCheckRunSchema>;
+
 /** A task the Factory queued, with the build it last started for it. */
 export const factoryItemSchema = z.strictObject({
   taskId: z.string().uuid(),
@@ -389,6 +402,15 @@ export const factoryItemSchema = z.strictObject({
   detail: z.string().max(FACTORY_LIMITS.detail).optional(),
   /** The task's name when the Factory was read; not saved with the item. */
   taskName: z.string().max(500).optional(),
+  /**
+   * The check runs of `mergeCommit` as the deploy step last read them, since Code60 started; not
+   * saved with the item. Names are GitHub's, bounded and shown as plain text.
+   */
+  checks: z
+    .strictObject({
+      runs: z.array(factoryCheckRunSchema).max(FACTORY_LIMITS.checkRuns),
+    })
+    .optional(),
 });
 export type FactoryItem = z.infer<typeof factoryItemSchema>;
 

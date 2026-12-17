@@ -13,6 +13,7 @@ import {
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
   type Factory,
+  type FactoryCheckRun,
   type FactoryHeldStage,
   type FactoryIdentity,
   type FactoryItem,
@@ -51,7 +52,12 @@ import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
-import type { FactoryBuildState, FactoryBuilds, FactoryPullRead } from "./builds.js";
+import type {
+  FactoryBuildState,
+  FactoryBuilds,
+  FactoryCommitChecks,
+  FactoryPullRead,
+} from "./builds.js";
 import { type FactoryLineStore, factoryLineStore, lineCounts, lineSpecs } from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
@@ -197,6 +203,11 @@ export class HostFactory {
   private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
   /** When the Factory last read each spec's pull request, by project and task; memory only. */
   private readonly pullReadAt = new Map<string, number>();
+  /**
+   * The check runs of each task's merge commit as the deploy step last read them, by project and
+   * task; memory only, shown on a Factory read and never saved.
+   */
+  private readonly mergeChecks = new Map<string, { commit: string; runs: FactoryCheckRun[] }>();
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -1377,11 +1388,25 @@ export class HostFactory {
     const short = mergeCommit.slice(0, 7);
     const settings = this.factory().state(project).settings;
     const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
-    let checks: Awaited<ReturnType<FactoryBuilds["checks"]>>;
+    let checks: FactoryCommitChecks["state"];
     try {
-      checks = await builds.checks(project, mergeCommit);
+      const read = await builds.checks(project, mergeCommit);
+      checks = read.state;
+      const key = `${project}\n${taskId}`;
+      const runs = read.runs.slice(0, FACTORY_LIMITS.checkRuns);
+      const before = this.mergeChecks.get(key);
+      // Newest last, so the oldest look goes first once the memory is full.
+      this.mergeChecks.delete(key);
+      this.mergeChecks.set(key, { commit: mergeCommit, runs });
+      // A run that moved on is news to an open Factory even while the checks are still pending.
+      if (before?.commit !== mergeCommit || JSON.stringify(before.runs) !== JSON.stringify(runs))
+        this.ports.changed();
+      for (const old of this.mergeChecks.keys()) {
+        if (this.mergeChecks.size <= FACTORY_LIMITS.checkedCommits) break;
+        this.mergeChecks.delete(old);
+      }
     } catch {
-      // A read is safe to repeat at the next step, within the limit below.
+      // A read is safe to repeat at the next step, within the limit below; the last runs stay shown.
       checks = "pending";
     }
     const quiet =
@@ -2132,19 +2157,36 @@ export class HostFactory {
         .projectTasks(project)
         .map((task) => [task.id, task.name]),
     );
+    const items = factory.items(project);
+    this.forgetMergeChecks(project, items);
     return {
       ...factory.state(project),
       ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       ...(this.pullNowAsked.has(project) ? { pullAsked: true as const } : {}),
-      items: factory.items(project).map((item) => {
+      items: items.map((item) => {
         const taskName = names.get(item.taskId);
-        return taskName === undefined ? item : { ...item, taskName };
+        const seen = this.mergeChecks.get(`${project}\n${item.taskId}`);
+        // Only runs of the commit the task holds now: a later merge commit has not been read yet.
+        const checks =
+          seen && item.mergeCommit === seen.commit ? { runs: [...seen.runs] } : undefined;
+        return {
+          ...item,
+          ...(taskName === undefined ? {} : { taskName }),
+          ...(checks ? { checks } : {}),
+        };
       }),
       ...(providers
         ? { providers: providers.map(({ id, name, ready }) => ({ id, name, ready })) }
         : {}),
       ...(defaultProvider ? { defaultProvider } : {}),
     };
+  }
+
+  /** Drops the remembered check runs of a project's tasks that left the Factory. */
+  private forgetMergeChecks(project: string, items: readonly FactoryItem[]): void {
+    const kept = new Set(items.map((item) => `${project}\n${item.taskId}`));
+    for (const key of this.mergeChecks.keys())
+      if (key.startsWith(`${project}\n`) && !kept.has(key)) this.mergeChecks.delete(key);
   }
 
   private specOf(project: string, id: string): Spec | undefined {

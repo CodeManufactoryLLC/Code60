@@ -7,7 +7,7 @@ import {
   GITHUB_APP,
   GITHUB_LIMITS,
   type GithubAccount,
-  type GithubChecks,
+  type GithubCommitChecks,
   type GithubConnectionAction,
   type GithubConnectionState,
   type GithubFactoryMerge,
@@ -937,7 +937,7 @@ export class GithubService {
     directory: string,
     commit: string,
     signal?: AbortSignal,
-  ): Promise<GithubChecks> {
+  ): Promise<GithubCommitChecks> {
     const { token, repository } = await this.target(directory, signal);
     return this.call(token, () => this.client.commitChecks(token, repository, commit, signal));
   }

@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type {
   FactoryStageLabel,
-  GithubChecks,
+  GithubCommitChecks,
   GithubConnectionAction,
   GithubConnectionState,
   GithubFactoryMerge,
@@ -251,7 +251,7 @@ export class HostGithub {
     );
   }
 
-  async factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks> {
+  async factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks> {
     const owner = this.openProject(directory);
     return this.ports.projects.run(owner, () =>
       this.ports.githubService.factoryCommitChecks(directory, commit),

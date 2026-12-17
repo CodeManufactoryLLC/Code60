@@ -1,6 +1,8 @@
 export type {
   GithubAccount,
   GithubChecks,
+  GithubCommitCheckRun,
+  GithubCommitChecks,
   GithubConnectionAction,
   GithubConnectionState,
   GithubFactoryMerge,
@@ -29,6 +31,8 @@ export type {
 } from "../contracts/index.js";
 export {
   GITHUB_APP,
+  GITHUB_COMMIT_CHECK_NAME,
+  GITHUB_COMMIT_CHECK_RUNS,
   GITHUB_DEVICE_URL,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
