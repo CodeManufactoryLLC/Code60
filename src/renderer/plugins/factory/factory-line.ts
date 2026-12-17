@@ -16,6 +16,7 @@ import {
   type TrajectoryStage,
   trajectoryPlace,
 } from "../spec-trajectory.js";
+import { type SpecPull, specPull } from "../specs/spec-overview-model.js";
 import { type SpecProvider, specProvider } from "./factory-model.js";
 
 /** One spec on the line: its title, its project and when it last changed. */
@@ -37,6 +38,8 @@ export interface LineRow {
   stalled?: boolean | undefined;
   /** A person started the spec's workflow by hand. */
   byHand?: boolean | undefined;
+  /** The pull request the Factory opened for the spec, once its project's Factory is read. */
+  pull?: SpecPull | undefined;
   /** What the card's play button does, or why it is off; absent, the card has no play button. */
   advance?: AdvanceOffer | undefined;
 }
@@ -109,6 +112,7 @@ export function factoryLine(
       const spec = specs?.get(task.specId);
       const item = factory?.items.find((entry) => entry.taskId === task.id);
       const place = trajectoryPlace(spec?.steps, task.status, item);
+      const pull = specPull(item);
       const blocked =
         task.status === "factory-queued"
           ? pullBlock(task, queued, nextPullOf(factory, project.active))
@@ -124,6 +128,7 @@ export function factoryLine(
         ...(spec ? { spec } : {}),
         ...(place.stalled ? { stalled: true } : {}),
         ...(place.byHand ? { byHand: true } : {}),
+        ...(pull ? { pull } : {}),
         advance: specAdvance(place, spec?.steps, blocked),
       });
       byStage.set(place.stage, rows);

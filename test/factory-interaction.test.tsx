@@ -647,6 +647,32 @@ describe("Factory line", () => {
     expect(
       busy.find((group) => group.stage === "factory-queued")?.rows.map((row) => row.advance?.label),
     ).toEqual(["The Factory is building another spec", "The Factory is building another spec"]);
+    // A spec whose pull request the Factory opened carries it, with its state, to its card.
+    const pulled = factoryLine(line, projects, {
+      factories: new Map([
+        [
+          projectId,
+          {
+            ...on,
+            items: [
+              {
+                taskId: "Inbox-task",
+                specId: "Inbox-spec",
+                pull: 7,
+                repository: "acme/app",
+                pullState: "closed",
+              },
+            ],
+          } as Factory,
+        ],
+      ]),
+    });
+    const pulls = pulled.flatMap((group) => group.rows).map((row) => [row.title, row.pull]);
+    expect(pulls.find(([title]) => title === "Inbox")).toEqual([
+      "Inbox",
+      { number: 7, url: "https://github.com/acme/app/pull/7", state: "closed" },
+    ]);
+    expect(pulls.filter(([, pull]) => pull !== undefined)).toHaveLength(1);
     // A run by hand sits on Building and names no provider.
     expect(rows("factory-building").map((row) => [row.title, row.byHand])).toEqual([
       ["Manual", true],
@@ -1004,6 +1030,28 @@ describe("Factory line", () => {
     expect(label?.props.title).toBe("Builds with Codex (chosen when queued)");
     expect(text(label as (typeof named)[number])).toBe("Builds with Codex");
     expect(plainStage.some((node) => node.props.className === "factory-line-provider")).toBe(false);
+    harness().unmount();
+    // A spec with a pull request shows GitHub's state icon and its number under its title.
+    const pulledCard = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: {
+            ...building,
+            rows: [
+              {
+                ...building0,
+                pull: { number: 12, url: "https://github.com/acme/app/pull/12", state: "merged" },
+              },
+            ],
+          },
+          onOpenSpec,
+        }),
+      ),
+    );
+    const pullLine = pulledCard.find((node) => node.props.className === "factory-line-pull");
+    expect(pullLine?.props.title).toBe("Merged pull request #12");
+    expect(text(pullLine as (typeof pulledCard)[number])).toBe("#12");
+    expect(plainStage.some((node) => node.props.className === "factory-line-pull")).toBe(false);
     harness().unmount();
     const run = { id: "wf", name: "Login" } as unknown as NonNullable<LineRow["run"]>;
     const progress = elements(
