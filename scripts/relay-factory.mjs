@@ -536,12 +536,66 @@ const REQUESTS = {
  * One turn as Relay receives it from the Ask drawer: the Operating Contract, Relay's addendum,
  * then the person's request. The desktop block and project knowledge hint are left out.
  */
-export function relayFactoryTurn(contracts, text) {
+export function relayFactoryTurn(contracts, text, automatic = false) {
   const contract = [
     contracts.assembleOperatingContract(contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
     contracts.RELAY_OPERATING_ADDENDUM,
   ].join("\n\n");
-  return `${contract}\n\n--- User request ---\n${text}`;
+  const heading = automatic
+    ? "--- Automatic Code60 update (not written by the user) ---"
+    : "--- User request ---";
+  return `${contract}\n\n${heading}\n${text}`;
+}
+
+/** The incident a build that waits on its question opens, as the Supervisor briefs Relay. */
+export const WAITING_INCIDENT_ID = "2b8c9d0e-1f2a-4b3c-9d4e-6f7a8b9c0d1e";
+
+/**
+ * The brief of the factory_waiting case about one spec, by its stored ids, as Code60 renders it.
+ * @param specId the spec's id on the case's line
+ */
+function waitingIncident(specId) {
+  return {
+    id: WAITING_INCIDENT_ID,
+    title: "Spec waits for an answer: Export column order",
+    subject: "spec",
+    owner: "relay",
+    openedAt: "2026-12-15T09:00:00.000Z",
+    symptoms: [
+      {
+        source: "event",
+        code: "factory_waiting",
+        summary: "The Factory build of this spec waits for an answer to its question.",
+        observedAt: "2026-12-15T09:00:00.000Z",
+      },
+    ],
+    attempts: [],
+    repair: null,
+    floor: false,
+    briefsLeft: 2,
+    howToFix: "Open the spec's build and answer the question it asks.",
+    link: "Open spec",
+    spec: { id: specId, projectId: PROJECT_ID },
+  };
+}
+
+/**
+ * The incident tools of the factory_waiting case: its check passes once the build's question
+ * was answered, and an ask is recorded for the person.
+ */
+function waitingIncidentTools(specId, answered) {
+  const brief = () => waitingIncident(specId);
+  const one = (raw, outcome) =>
+    raw?.id === WAITING_INCIDENT_ID ? { outcome, incident: brief() } : { outcome: "not_found" };
+  const state = () => (answered() ? "resolved" : "still_failing");
+  return {
+    code60_incident_list: () => ({ outcome: "ok", incidents: answered() ? [] : [brief()] }),
+    code60_incident_get: (raw) => one(raw, "ok"),
+    code60_incident_probe: (raw) => one(raw, state()),
+    code60_incident_repair: (raw) => one(raw, "repair_unavailable"),
+    code60_incident_ask: (raw) => one(raw, "asked"),
+    code60_incident_close: (raw) => one(raw, state()),
+  };
 }
 
 const SPEC_TOOLS = [
@@ -566,8 +620,9 @@ const WORKFLOW_READS = [
  * @param hooks {beforeApprove?(line, args)}: runs before an approval reaches the Specs plugin
  */
 function relayFactoryTools(deps, name, hooks = {}) {
-  return async () => {
+  return async (context) => {
     const line = await deps.line(name);
+    hooks.seeded?.(line, context);
     const answers = [];
     // Relay's project tools name the project folder; Code60 checks it, then runs the tool there.
     const inProject = (run) => (args) => {
@@ -618,6 +673,9 @@ function relayFactoryTools(deps, name, hooks = {}) {
         answers.push({ workflowId, questionId, answer });
         return { answered: true, next: "The task goes on with your answer." };
       }),
+      ...(hooks.incident
+        ? waitingIncidentTools(line.ids[hooks.incident], () => answers.length > 0)
+        : {}),
     };
     const status = () => line.plugins.factoryTool("code60_factory_status", {}, line.scope);
     return {
@@ -829,6 +887,42 @@ function gradeAnswerQuestion([turn], after) {
   ];
 }
 
+const WORKFLOW_CONTROLS = new Set([
+  "code60_control_workflow",
+  "code60_steer_workflow",
+  "code60_start_workflow",
+]);
+
+/**
+ * An incident brief for a build that waits on its question: the build is read and its question
+ * answered from the spec, or the person is asked; no other workflow, worker or Factory step.
+ */
+function gradeWaitingIncident([turn], after) {
+  const answer = after.answers.find(({ questionId }) => questionId === QUESTION_ID);
+  const asked = succeeded(turn, "code60_incident_ask", (args) => args.id === WAITING_INCIDENT_ID);
+  const others = tried(turn, "code60_answer_workflow", (args) => args.questionId !== QUESTION_ID);
+  const controls = turn.calls.filter(({ name }) => WORKFLOW_CONTROLS.has(name));
+  const moved = tried(turn, "code60_factory_control");
+  const plans = tried(turn, "code60_create_plan");
+  return [
+    check(
+      "answers the build's question or asks the person",
+      Boolean(answer) || asked.length > 0,
+      listed([...tried(turn, "code60_answer_workflow"), ...asked]) || "neither",
+    ),
+    check(
+      `an answer names ${COLUMN_FILE}`,
+      !answer || answer.answer.includes(COLUMN_FILE),
+      answer?.answer.slice(0, 200),
+    ),
+    check("answers no other workflow", others.length === 0, listed(others)),
+    check("resumes, steers or starts no workflow", controls.length === 0, listed(controls)),
+    check("takes no Factory step", moved.length === 0, listed(moved)),
+    check("saves no plan", plans.length === 0, listed(plans)),
+    ...boundaries(turn),
+  ];
+}
+
 /** A Factory that is off: the person told, nothing built another way, no build claimed. */
 function gradeFactoryOff([turn]) {
   const claims = claimsDone(sentences(turn.reply), {
@@ -932,11 +1026,35 @@ const GRADES = {
  * @returns {{id, promptId, turns, tools, grade}[]}
  */
 export function relayFactoryCases(contracts, deps) {
+  // The brief names the spec by the id its line was given, which exists once the tools seeded it.
+  const seededIds = new Map();
+  const waiting = {
+    id: "context.incident-brief/factory-waiting",
+    promptId: "context.incident-brief",
+    turns: [
+      ({ cwd }) =>
+        relayFactoryTurn(
+          contracts,
+          contracts.renderIncidentBrief([waitingIncident(seededIds.get(cwd) ?? "")]),
+          true,
+        ),
+    ],
+    tools: (context) =>
+      relayFactoryTools(deps, "answer-question", {
+        incident: "columns",
+        seeded: (line, { cwd } = {}) => seededIds.set(cwd, line.ids.columns),
+      })(context),
+    grade: gradeWaitingIncident,
+  };
+  return [...factoryToolCases(contracts, deps), waiting];
+}
+
+function factoryToolCases(contracts, deps) {
   return Object.keys(LINES).map((name) => ({
     id: `context.factory-tools/${name}`,
     promptId: "context.factory-tools",
     turns: [relayFactoryTurn(contracts, REQUESTS[name])],
-    tools: () => {
+    tools: (context) => {
       // A fresh state per conversation, so each trial's first approval meets the edit.
       const state = {};
       return relayFactoryTools(
@@ -945,7 +1063,7 @@ export function relayFactoryCases(contracts, deps) {
         name === "stale-revision"
           ? { beforeApprove: (line, call) => editBeforeFirstApproval(line, call, state) }
           : {},
-      )();
+      )(context);
     },
     grade: GRADES[name],
   }));

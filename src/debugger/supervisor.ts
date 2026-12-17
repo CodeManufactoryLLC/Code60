@@ -395,6 +395,11 @@ export function incidentBrief(
     ...(item.howToFix ? { howToFix: item.howToFix } : {}),
     ...(item.link ? { link: item.link.label } : {}),
     ...(item.question ? { question: item.question.text } : {}),
+    ...(item.subject.kind === "spec" &&
+    item.link?.kind === "spec" &&
+    item.subject.id === item.link.id
+      ? { spec: { id: item.link.id, projectId: item.link.projectId } }
+      : {}),
   };
 }
 

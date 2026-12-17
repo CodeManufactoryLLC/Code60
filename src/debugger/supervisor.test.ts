@@ -512,3 +512,56 @@ describe("a Factory build waiting on a question", () => {
     });
   });
 });
+
+describe("incident brief spec ids", () => {
+  const SPEC = "00000000-0000-4000-8000-00000000a001";
+  const PROJECT = "00000000-0000-4000-8000-00000000b001";
+  const specCase = () => {
+    const item = superviseCases(open([job(1)]), ctx(0)).state.cases[0];
+    if (!item) throw new Error("expected a case");
+    return {
+      ...item,
+      subject: { kind: "spec" as const, id: SPEC },
+      link: { kind: "spec" as const, id: SPEC, projectId: PROJECT, label: "Open spec" },
+      symptoms: item.symptoms.map((symptom) => ({ ...symptom, code: "factory_waiting" as never })),
+    };
+  };
+
+  it("carries the stored spec and project ids of a spec case, and nothing else new (REQ-8)", () => {
+    const brief = incidentBrief(specCase(), ALL_ON, at(1));
+    expect(brief.spec).toEqual({ id: SPEC, projectId: PROJECT });
+    expect(brief.link).toBe("Open spec");
+    // The same case without its spec link differs by the spec field alone.
+    const { spec: _spec, ...rest } = brief;
+    const plain = incidentBrief(
+      { ...specCase(), link: { kind: "page", id: "specs", label: "Open spec" } },
+      ALL_ON,
+      at(1),
+    );
+    expect(rest).toEqual(plain);
+    // The rendered brief names the ids, so Relay can find the build.
+    const prompt = formatRelayBrief([brief]);
+    expect(prompt).toContain(`"projectId": "${PROJECT}"`);
+    expect(prompt).toContain(
+      "For a factory_waiting case, read that spec's build with code60_factory_status and code60_read_workflow, and answer its waiting question with code60_answer_workflow when the answer is clear; otherwise call code60_incident_ask.",
+    );
+  });
+
+  it("leaves the ids out of every other case", () => {
+    const item = superviseCases(open([job(1)]), ctx(0)).state.cases[0];
+    if (!item) throw new Error("expected a case");
+    expect(incidentBrief(item, ALL_ON, at(1))).not.toHaveProperty("spec");
+    const spec = specCase();
+    // A spec subject whose link is a page, or names another spec, carries no ids.
+    expect(
+      incidentBrief(
+        { ...spec, link: { kind: "page", id: "specs", label: "Specs" } },
+        ALL_ON,
+        at(1),
+      ),
+    ).not.toHaveProperty("spec");
+    expect(
+      incidentBrief({ ...spec, subject: { kind: "spec", id: "other" } }, ALL_ON, at(1)),
+    ).not.toHaveProperty("spec");
+  });
+});
