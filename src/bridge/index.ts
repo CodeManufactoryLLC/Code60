@@ -583,7 +583,6 @@ export interface Snapshot {
 }
 
 export type StartRequest = z.infer<typeof startSchema>;
-export type RunSettings = z.infer<typeof runSettingsSchema>;
 
 export type SavePromptTemplate = z.infer<typeof savePromptTemplateSchema>;
 export type Action = z.infer<typeof actionSchema>;

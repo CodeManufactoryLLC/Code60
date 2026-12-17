@@ -67,31 +67,36 @@ function setup(initialProject: string | undefined) {
   };
   render();
   // The dialog is one form: the project picker sits inside it, above the prompt.
-  const form = () => tree.find((node) => node.type === NewRun)?.props;
-  const picker = () => (form()?.projectPicker as Node | undefined)?.props;
+  const form = () => {
+    const node = tree.find((entry) => entry.type === NewRun);
+    if (!node) throw new Error("No form");
+    return node.props;
+  };
+  const pickerNode = () => form().projectPicker as Node;
+  const picker = () => pickerNode().props;
   const call = (name: string, ...args: unknown[]) => {
-    const handler = form()?.[name];
+    const handler = form()[name];
     if (typeof handler !== "function") throw new Error(`No ${name}`);
     return handler(...args);
   };
-  return { onStart, render, form, picker, call };
+  return { onStart, render, form, pickerNode, picker, call };
 }
 
 describe("New Session", () => {
   it("starts in the project shown at first, or the one chosen", async () => {
     const shown = setup(beta.id);
-    expect((shown.form()?.projectPicker as Node).type).toBe(ProjectPicker);
-    expect(shown.picker()?.project).toEqual(beta);
-    (shown.picker()?.onChoose as (id: string) => void)(alpha.id);
+    expect(shown.pickerNode().type).toBe(ProjectPicker);
+    expect(shown.picker().project).toEqual(beta);
+    (shown.picker().onChoose as (id: string) => void)(alpha.id);
     shown.render();
-    expect(shown.picker()?.project).toEqual(alpha);
+    expect(shown.picker().project).toEqual(alpha);
     await shown.call("onStart", request);
     expect(shown.onStart).toHaveBeenCalledWith({ ...request, projectId: alpha.id });
   });
 
   it("starts in the first project when none was shown", async () => {
     const first = setup(undefined);
-    expect(first.form()?.startDisabled).toBe(false);
+    expect(first.form().startDisabled).toBe(false);
     await first.call("onStart", request);
     expect(first.onStart).toHaveBeenCalledWith({ ...request, projectId: alpha.id });
   });
