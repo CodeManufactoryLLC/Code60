@@ -48,6 +48,7 @@ import {
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
   SPEC_CONTEXT_NOTE,
+  SPEC_GATE_REQUEST_TEMPLATE,
   SPEC_NEW_TEMPLATE,
   SPEC_RESYNC_TEMPLATE,
   SPEC_REVISE_STEP_TEMPLATE,
@@ -125,6 +126,7 @@ export const READONLY_PROMPT_IDS = [
   "spec.revise-step",
   "spec.resync",
   "spec.context-note",
+  "spec.gate-request",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -783,6 +785,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     SPEC_REASON,
     SPEC_WRITE_STEP_TEMPLATE,
     ["step", "specId", "title"],
+  ),
+  readOnlyEntry(
+    "spec.gate-request",
+    "spec",
+    "Factory line gate request",
+    "Sent to the built-in Relay in place of the page block when a system gate of the Factory line has it write a spec's next step: names the gate, says no person sent it, and gives the spec's project folder.",
+    "System → Specs",
+    SPEC_REASON,
+    `${SPEC_GATE_REQUEST_TEMPLATE}\n\n{{request}} is the write step request. The spec assistant rules follow it.`,
+    ["gate", "project", "request"],
   ),
   readOnlyEntry(
     "spec.write-rest",

@@ -138,6 +138,17 @@ export const SPEC_WRITE_REST_TEMPLATE =
 export const SPEC_CONTEXT_NOTE =
   "The spec has context attached; read it in code60_read_spec's reply.";
 
+/**
+ * Put before a step request that a system gate of the Factory line sends the built-in Relay on its
+ * own (spec.gate-request, SEC-2.3.10), in place of the page block a person's message carries: it
+ * names the gate, says no person sent it, and gives the spec's project folder. The request and
+ * the spec assistant rules follow it.
+ */
+export const SPEC_GATE_REQUEST_TEMPLATE = [
+  "--- Factory line ---",
+  "The Factory line's {{gate}} gate sent this request by itself, because a person handed that gate to the system. No person sent it, and nobody is looking at the spec now. The spec is in the project at {{project}}.",
+].join("\n");
+
 /** Replaces each `{{field}}` once, in one pass, so inserted text is never read as a field. */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(/\{\{([a-zA-Z]+)\}\}/g, (_match, name: string) => {
@@ -169,6 +180,25 @@ export const renderSpecWriteStep = ({
   contextItems,
 }: SpecStepRequest): string =>
   withContext(fill(SPEC_WRITE_STEP_TEMPLATE, { specId, title, step }), contextItems);
+
+/**
+ * A step request as a Factory line gate sends it: the gate's block, the request, then the spec
+ * assistant rules that a message from the spec's page would carry.
+ */
+export const renderSpecGateRequest = ({
+  gate,
+  project,
+  specId,
+  request,
+}: {
+  /** The gate's stage as the Factory page names it, such as "Design". */
+  gate: string;
+  project: string;
+  specId: string;
+  /** A filled step request, such as `renderSpecWriteStep`'s. */
+  request: string;
+}): string =>
+  `${fill(SPEC_GATE_REQUEST_TEMPLATE, { gate, project })}\n\n${request}${renderAssistantRules({ spec: { id: specId } })}`;
 
 /** "design", "design and plan", "requirements, design and plan". */
 const listed = (items: readonly string[]): string =>

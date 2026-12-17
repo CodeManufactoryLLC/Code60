@@ -155,8 +155,11 @@ export class ApplicationAgents {
       ? Promise.resolve(false)
       : this.relay.reconnectIfDown();
   }
-  briefRelay(text: string): Promise<boolean> {
-    return this.incidentRelayReady() ? this.relay.systemBrief(text) : Promise.resolve(false);
+  /** An automatic brief for the built-in Relay's system lane; see `RelayService.systemBrief`. */
+  briefRelay(text: string, current?: () => boolean): Promise<boolean> {
+    return this.incidentRelayReady()
+      ? this.relay.systemBrief(text, current)
+      : Promise.resolve(false);
   }
   attachKnowledge(knowledge: NonNullable<typeof this.knowledge>) {
     this.knowledge = knowledge;

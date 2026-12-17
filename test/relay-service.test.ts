@@ -1526,6 +1526,21 @@ it("starts an incident turn only while idle, never queues it, and holds it after
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
   expect(relay.systemReady()).toBe(true);
 });
+it("drops a brief that is no longer current when Relay comes to it", async () => {
+  relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
+  await connect();
+  let current = false;
+  const check = vi.fn(() => current);
+  expect(await relay.systemBrief("Gate request stale", check)).toBe(false);
+  expect(check).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(relay.systemReady()).toBe(true));
+  current = true;
+  expect(await relay.systemBrief("Gate request current", check)).toBe(true);
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
+  expect(prompts).not.toContain("Gate request stale");
+  expect(prompts).toContain("Gate request current");
+});
 it("does not start an incident turn while Relay is working, and holds the lane after Stop all", async () => {
   relay.attachIncidents({ call: async () => ({ outcome: "ok" }) });
   await connect();

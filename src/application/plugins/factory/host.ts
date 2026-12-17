@@ -58,7 +58,13 @@ import type {
   FactoryCommitChecks,
   FactoryPullRead,
 } from "./builds.js";
-import { type FactoryLineStore, factoryLineStore, lineCounts, lineSpecs } from "./line.js";
+import {
+  type FactoryLineStore,
+  factoryLineStore,
+  heldAsks,
+  lineCounts,
+  lineSpecs,
+} from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
@@ -1849,11 +1855,15 @@ export class HostFactory {
     );
   }
 
-  /** The line's gates, how many specs each stage holds and when each system gate last pulled. */
+  /**
+   * The line's gates, how many specs each stage holds, when each system gate last pulled, and the
+   * specs a gate holds until they change.
+   */
   line(request: AllFactoriesRequest): FactoryLine {
     this.ports.assertDatabase(request.databaseEpoch);
-    const { settings, revision, pulledAt } = this.lineStore().read();
-    return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()) };
+    const { settings, revision, pulledAt, asked } = this.lineStore().read();
+    const held = heldAsks(this.ports.storage(), asked).map(({ project: _project, ...ask }) => ask);
+    return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()), asked: held };
   }
 
   /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.3.1). */

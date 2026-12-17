@@ -22,6 +22,7 @@ export {
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
+  renderSpecGateRequest,
   renderSpecReviseStep,
   renderSpecWriteRest,
   renderSpecWriteStep,

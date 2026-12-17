@@ -522,6 +522,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["spec-assistant"],
     claim: "A write request saves only the named step as a draft.",
   },
+  "spec.gate-request": {
+    kind: "render",
+    test: "test/spec-prompts.test.ts",
+    marker: "spec.gate-request",
+    claim:
+      "Names the gate that sent the request and the spec's project folder around eval-covered text; no behavior of its own.",
+  },
   "spec.write-rest": {
     kind: "eval",
     evals: ["spec-assistant"],

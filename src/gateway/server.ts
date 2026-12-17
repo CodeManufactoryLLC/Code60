@@ -520,19 +520,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage,
     ),
   );
-  // The line's system gates have Relay write a spec's next step, as play on the Specs page does.
-  application.plugins.attachSpecWriter(async (project, specId, text) => {
-    const relay = application
-      .snapshot(true, true)
-      .chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
-    if (!relay?.run) throw new Error("Relay is not connected.");
-    await application.chats.orchestrationChatAction({
-      type: "send",
-      id: relay.run.id,
-      text,
-      page: { kind: "spec", project, specId },
-    });
-  });
+  // The line's system gates have Relay write a spec's next step in its system lane: only while
+  // Relay is idle, never queued behind a person's work, and shown as automatic, not as theirs.
+  application.plugins.attachSpecWriter(({ text, current }) =>
+    application.escalation.brief(text, current),
+  );
   let stopFactoryLoop = () => {};
   let resolveAppReady!: () => void;
   const appReady = new Promise<void>((resolve) => {

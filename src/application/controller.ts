@@ -262,7 +262,7 @@ export class ApplicationHost {
   readonly health: HostHealth;
   /** Host inspection and bounded self-healing for the Heartbeat service. */
   readonly heartbeat: HostHeartbeat;
-  /** The Supervisor's link to the built-in Relay: its incident tools and its system lane. */
+  /** The Supervisor's link to Relay: its incident tools and its system lane (also line gates'). */
   readonly escalation = {
     attach: (tools: Parameters<ApplicationAgents["attachIncidents"]>[0]): void => {
       this.relay.attachIncidents(tools);
@@ -270,7 +270,7 @@ export class ApplicationHost {
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
-    brief: async (text: string): Promise<boolean> => !this.closing && this.relay.briefRelay(text),
+    brief: async (...a: [string, (() => boolean)?]) => !this.closing && this.relay.briefRelay(...a),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
