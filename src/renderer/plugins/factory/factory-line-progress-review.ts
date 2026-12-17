@@ -4,7 +4,7 @@ import {
   type FactorySettings,
   type ProjectTask,
 } from "../../../bridge/index.js";
-import { messageAgeText } from "../../chat-presentation.js";
+import { messageAgeText } from "../../kit.js";
 import type { LineProgress, LineSegment, SegmentState } from "./factory-line-progress.js";
 
 /** What the Factory does now for a spec in In review, as the caption says it. */
