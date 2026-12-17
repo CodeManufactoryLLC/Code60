@@ -200,6 +200,8 @@ export class HostFactory {
   private epoch: number | undefined;
   /** The open projects the loop last checked, so Pull now refuses a closed project. */
   private loaded: readonly string[] = [];
+  /** Whether the loop has been told which projects are open; until then none counts as closed. */
+  private opened = false;
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
   /** The reviewer's text while a review runs, to watch; memory only. */
@@ -285,10 +287,10 @@ export class HostFactory {
   }
 
   /**
-   * Every spec whose build waits on a question the Factory put to its workflow, in each known
-   * project by stored ID whose Factory is on, in queue order: Building, then In review, then
-   * Deploying. A task moved out of those columns, or a Factory turned off, no longer waits, even
-   * before the next check clears its item. Throws when no database is open.
+   * Every spec whose build waits on a question the Factory put to its workflow, in each open
+   * known project by stored ID whose Factory is on, in queue order: Building, then In review,
+   * then Deploying. A task moved out of those columns, a Factory turned off or a project closed
+   * no longer waits, even before the next check clears its item. Throws when no database is open.
    */
   waitingOnQuestion(): FactoryAttention[] {
     const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
@@ -299,6 +301,7 @@ export class HostFactory {
       ({ project, task }) => {
         const projectId = known.get(project);
         if (!projectId || !enabled.has(project)) return [];
+        if (this.opened && !this.loaded.includes(project)) return [];
         return factory.itemOfTask(project, task.id)?.asked
           ? [{ projectId, specId: task.specId, title: task.name }]
           : [];
@@ -383,9 +386,9 @@ export class HostFactory {
    * that is off and a task a person moved out of Building all stop here (SEC-2.3.7).
    */
   async tick(loadedPaths: readonly string[], epoch?: number): Promise<void> {
+    this.open(loadedPaths);
     const builds = this.builds();
     if (!builds) return;
-    this.loaded = loadedPaths;
     this.checkedAt = this.ports.now();
     if (this.ticking) return;
     this.ticking = true;
@@ -407,6 +410,23 @@ export class HostFactory {
     } finally {
       this.ticking = false;
     }
+  }
+
+  /**
+   * Keeps the open projects the loop was given. A project opened or closed is a change, so the
+   * waiting list is read again and a closed project's waiting specs settle their cases.
+   */
+  private open(loadedPaths: readonly string[]): void {
+    const before = this.loaded;
+    const first = !this.opened;
+    this.loaded = loadedPaths;
+    this.opened = true;
+    if (
+      first ||
+      before.length !== loadedPaths.length ||
+      loadedPaths.some((path) => !before.includes(path))
+    )
+      this.ports.changed();
   }
 
   private async step(project: string, builds: FactoryBuilds): Promise<void> {
