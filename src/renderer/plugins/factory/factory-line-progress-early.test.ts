@@ -5,7 +5,6 @@ import {
   buildingProgress,
   draftCount,
   draftProgress,
-  progressHolds,
   progressTicks,
   progressWarns,
   queuedProgress,
@@ -55,7 +54,7 @@ function pullOf(next: FactoryNextPull, count = 3): LinePull {
 
 describe("draftProgress", () => {
   it("shows every step done for an approved spec", () => {
-    const progress = draftProgress(approved);
+    const progress = draftProgress(approved, "Ready");
     expect(progress.segments.map((segment) => segment.state)).toEqual([
       "done",
       "done",
@@ -68,11 +67,11 @@ describe("draftProgress", () => {
       "Design",
       "Plan",
     ]);
-    expect(progress.label).toBe("Spec steps: 4 of 4 approved");
+    expect(progress.label).toBe("Ready: 4 of 4 steps approved");
   });
 
   it("shows a draft as waiting, an outdated draft as outdated and an empty step as empty", () => {
-    const progress = draftProgress(mixed);
+    const progress = draftProgress(mixed, "Draft");
     expect(progress.segments.map((segment) => segment.state)).toEqual([
       "done",
       "waiting",
@@ -80,17 +79,15 @@ describe("draftProgress", () => {
       "empty",
     ]);
     expect(progress.segments.some((segment) => segment.state === "working")).toBe(false);
-    expect(progress.label).toBe("Spec steps: 1 of 4 approved");
+    expect(progress.label).toBe("Draft: 1 of 4 steps approved");
   });
 
   it("shows an unwritten spec as four empty steps", () => {
     const empty = { status: "empty" } as const;
-    const progress = draftProgress({
-      intent: empty,
-      requirements: empty,
-      design: empty,
-      plan: empty,
-    });
+    const progress = draftProgress(
+      { intent: empty, requirements: empty, design: empty, plan: empty },
+      "Draft",
+    );
     expect(progress.segments.every((segment) => segment.state === "empty")).toBe(true);
   });
 });
@@ -123,7 +120,6 @@ describe("queuedProgress", () => {
     ]);
     expect(progress?.label).toBe("Queued: 1 of 3, next pull in 5:00");
     expect(progressTicks(progress)).toBe(true);
-    expect(progressHolds(progress)).toBe(false);
   });
 
   it("fills the bar when the next pull may come at the next check", () => {
@@ -145,9 +141,9 @@ describe("queuedProgress", () => {
     const progress = queuedProgress(row("s1"), pullOf({ kind: "busy" }, 1), NOW, {
       building: "Add login",
     });
-    expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "waiting" }]);
+    // Held for a build, not a person's turn: never `waiting`.
+    expect(progress?.segments).toEqual([{ key: "pull", name: "Next pull", state: "held" }]);
     expect(progress?.caption).toBe("1 of 1 · Waiting for Add login");
-    expect(progressHolds(progress)).toBe(true);
     expect(progressTicks(progress)).toBe(false);
     const unnamed = queuedProgress(row("s1"), pullOf({ kind: "busy" }, 1), NOW);
     expect(unnamed?.caption).toBe("1 of 1 · Waiting for a build");
@@ -210,10 +206,10 @@ describe("rowProgress", () => {
 
   it("shows the steps on Draft and Ready rows once read", () => {
     expect(rowProgress(row("a", { stage: "design", steps: mixed }), { now: NOW })?.label).toBe(
-      "Spec steps: 1 of 4 approved",
+      "Draft: 1 of 4 steps approved",
     );
     expect(rowProgress(row("a", { stage: "ready", steps: approved }), { now: NOW })?.label).toBe(
-      "Spec steps: 4 of 4 approved",
+      "Ready: 4 of 4 steps approved",
     );
     expect(rowProgress(row("a", { stage: "plan" }), { now: NOW })).toBeUndefined();
   });

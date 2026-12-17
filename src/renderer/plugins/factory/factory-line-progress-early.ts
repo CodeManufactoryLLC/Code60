@@ -25,9 +25,10 @@ function stepState(step: SpecSteps[SpecStep]): SegmentState {
 
 /**
  * A spec's four steps, Intent to Plan, as approved, a draft waiting for review, outdated or not
- * written. A chat writing a step is not visible to the line, so no step shows as working.
+ * written. A chat writing a step is not visible to the line, so no step shows as working. Its
+ * label names the stage: Draft while the spec is written (Intent to Plan), or Ready.
  */
-export function draftProgress(steps: SpecSteps): LineProgress {
+export function draftProgress(steps: SpecSteps, stage: "Draft" | "Ready"): LineProgress {
   const segments = SPEC_STEPS.map(
     (step): LineSegment => ({
       key: step,
@@ -38,7 +39,7 @@ export function draftProgress(steps: SpecSteps): LineProgress {
   const approved = segments.filter((segment) => segment.state === "done").length;
   return {
     segments,
-    label: `Spec steps: ${approved} of ${segments.length} approved`,
+    label: `${stage}: ${approved} of ${segments.length} steps approved`,
   };
 }
 
@@ -47,7 +48,7 @@ const specApproved = (steps: SpecSteps): boolean =>
   SPEC_STEPS.every((step) => steps[step].status === "approved");
 
 /**
- * The Draft count beside New spec: how many of the specs being written, Intent to Ready, are
+ * The Draft count beside the Intent card's name: how many of the Draft specs, Intent to Plan, are
  * approved, out of all of them. A spec whose steps are not read yet counts as not approved.
  */
 export function draftCount(rows: readonly Pick<LineRow, "steps">[]): string {
@@ -100,7 +101,7 @@ export function queuedProgress(
     case "busy": {
       const words = building ? `Waiting for ${building}` : "Waiting for a build";
       return {
-        segments: segment("waiting"),
+        segments: segment("held"),
         caption: `${place} · ${words}`,
         label: `Queued: ${place}, ${words}`,
       };
@@ -159,10 +160,6 @@ export const progressWarns = (progress: LineProgress | undefined): boolean =>
     (segment) =>
       segment.fill !== undefined && segment.key === "time" && segment.fill > BUILD_WARN_AT,
   );
-
-/** Whether a progress's next pull waits for a build: its bar is hatched and still. */
-export const progressHolds = (progress: LineProgress | undefined): boolean =>
-  !!progress?.segments.some((segment) => segment.key === "pull" && segment.state === "waiting");
 
 /** Whether a progress has a timed segment that moves, so it is drawn again each second. */
 export const progressTicks = (progress: LineProgress | undefined): boolean =>

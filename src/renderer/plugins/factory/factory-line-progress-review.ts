@@ -194,7 +194,7 @@ export function doneProgress(
     counted(item?.updates, "base update", "base updates"),
   ].filter((part): part is string => part !== undefined);
   const caption = [...(total ? [total] : []), ...counts].join(" · ");
-  const label = `Done${total ? ` in ${total}` : ""}${counts.length ? `: ${counts.join(" · ")}` : ""}`;
+  const label = `Done: step 1 of 1${total ? `, in ${total}` : ""}${counts.length ? `, ${counts.join(" · ")}` : ""}`;
   return {
     segments: [{ key: "done", name: "Done", state: "done" }],
     ...(caption ? { caption } : {}),

@@ -6,10 +6,18 @@
 
 /**
  * A segment's state. `working`: an agent, the reviewer, GitHub or a timer is at work on the step
- * (the only state that moves). `waiting`: the step waits for a person. `empty`: not reached yet.
- * `outdated`: done once, but what it was done for has since changed.
+ * (the only state that moves). `waiting`: the step waits for a person. `held`: the step waits for
+ * the machine's other work, such as another spec's build, and no person can move it. `empty`: not
+ * reached yet. `outdated`: done once, but what it was done for has since changed.
  */
-export type SegmentState = "done" | "working" | "waiting" | "failed" | "empty" | "outdated";
+export type SegmentState =
+  | "done"
+  | "working"
+  | "waiting"
+  | "held"
+  | "failed"
+  | "empty"
+  | "outdated";
 
 /** One step of a spec's stage. */
 export interface LineSegment {

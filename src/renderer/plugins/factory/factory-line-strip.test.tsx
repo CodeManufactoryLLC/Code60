@@ -50,6 +50,12 @@ describe("FactoryLineStrip", () => {
     expect(html).toContain('data-state="outdated"');
   });
 
+  it("says a segment held for a build waits for a build, not a person", () => {
+    expect(segmentTitle({ name: "Next pull", state: "held" })).toBe(
+      "Next pull: Waiting for a build",
+    );
+  });
+
   it("shows its caption and badge, and neither when absent", () => {
     const html = render(building);
     expect(html).toContain('<span class="factory-line-caption">2 of 4</span>');
@@ -84,7 +90,10 @@ describe("stage activity light", () => {
   };
   const idle: LineProgress = {
     label: "Building",
-    segments: [{ key: "x", name: "X", state: "waiting" }],
+    segments: [
+      { key: "x", name: "X", state: "waiting" },
+      { key: "y", name: "Y", state: "held" },
+    ],
   };
 
   it("is on only while a spec of the stage has a working segment", () => {

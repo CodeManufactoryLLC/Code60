@@ -176,6 +176,16 @@
       background: var(--factory-line-segment-color);
     }
 
+    // Held for the machine's other work, such as another spec's build: no person's turn, so not
+    // amber. Pending, still and hatched; after the plain fill so its shorthand does not clear it.
+    &[data-state='held'] {
+      background-image: repeating-linear-gradient(
+        45deg,
+        rgb(0 0 0 / 20%) 0 2px,
+        transparent 2px 4px
+      );
+    }
+
     &[data-state='working']:not([data-timed]),
     &[data-state='working'] > .factory-line-segment-fill {
       @include stages.pulse;
@@ -215,16 +225,7 @@
     --factory-line-segment-color: #{stages.$waiting};
   }
 
-  // The next pull waits for a build: the bar is hatched and still.
-  .factory-line-row-progress[data-hold] .factory-line-segment {
-    background-image: repeating-linear-gradient(
-      45deg,
-      rgb(0 0 0 / 20%) 0 2px,
-      transparent 2px 4px
-    );
-  }
-
-  // Beside New spec: how many specs being written are approved.
+  // In the Intent card's heading, after the count: how many Draft specs are approved.
   .factory-line-draft-count {
     @include type.type-style('label-01');
     flex: none;

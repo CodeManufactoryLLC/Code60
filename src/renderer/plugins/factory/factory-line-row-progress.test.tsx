@@ -37,7 +37,7 @@ describe("progress strips on the line", () => {
     const html = renderToStaticMarkup(
       <FactoryLineStage group={group} onOpenSpec={noop} progress={{}} />,
     );
-    expect(html).toContain('aria-label="Spec steps: 4 of 4 approved"');
+    expect(html).toContain('aria-label="Ready: 4 of 4 steps approved"');
     expect(html).toContain('data-stage="ready"');
     const bare = renderToStaticMarkup(<FactoryLineStage group={group} onOpenSpec={noop} />);
     expect(bare).not.toContain("factory-line-row-progress");
@@ -57,7 +57,7 @@ describe("progress strips on the line", () => {
     expect(html).toContain("Attempt 1 of 3");
   });
 
-  it("shows the Draft count beside New spec and passes each stage its light", () => {
+  it("shows the Draft count, without Ready's specs, beside the Intent card's name", () => {
     const groups: LineGroup[] = TRAJECTORY.map(({ id, name }) => ({
       stage: id,
       name,
@@ -66,11 +66,18 @@ describe("progress strips on the line", () => {
           ? [row("r", { stage: "ready", steps: approved })]
           : id === "design"
             ? [row("d", { stage: "design" })]
-            : [],
+            : id === "plan"
+              ? [row("p", { stage: "plan", steps: approved })]
+              : [],
     }));
     const html = renderToStaticMarkup(
       <FactoryLineFlow groups={groups} onOpenSpec={noop} onNew={noop} />,
     );
-    expect(html).toContain('<span class="factory-line-draft-count">1 of 2 approved</span>');
+    const count = '<span class="factory-line-draft-count">1 of 2 approved</span>';
+    expect(html.split("factory-line-draft-count")).toHaveLength(2);
+    // In Intent's heading, right after the stage's own count.
+    const heading = html.slice(html.indexOf("<h2>"), html.indexOf("</h2>"));
+    expect(heading).toContain("Intent");
+    expect(heading).toMatch(new RegExp(`factory-line-count"[^>]*>[^<]*</span> ${count}$`));
   });
 });
