@@ -64,6 +64,12 @@ import {
   WORKFLOW_ASSISTANT_TEMPLATE,
 } from "./spec-prompts.js";
 import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
+import {
+  renderMemoryToolText,
+  renderSpecToolText,
+  renderTimerToolText,
+  renderWorkflowToolText,
+} from "./tool-text.js";
 import { WORKFLOW_DRAFT_TEMPLATE } from "./workflow-draft-prompt.js";
 
 export const PROMPT_DOMAINS = [
@@ -100,6 +106,10 @@ export const READONLY_PROMPT_IDS = [
   "context.resume-notice",
   "context.code-mode-tools",
   "context.factory-tools",
+  "context.memory-tools",
+  "context.spec-tools",
+  "context.timer-tools",
+  "context.workflow-tools",
   "task.context",
   "task.timer-wake",
   "worker.updates.relay",
@@ -434,6 +444,42 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay",
     "Tool descriptions state what Relay answers for and the checks Code60 enforces on every step.",
     renderFactoryToolText(),
+  ),
+  readOnlyEntry(
+    "context.memory-tools",
+    "context",
+    "Memory tool descriptions",
+    "Describes the tools that search, read, record, correct, promote and forget what Code60 remembers.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the rules Code60 enforces on memory: recalled text is untrusted, a person's record is not overwritten, and secrets are never recorded.",
+    renderMemoryToolText(),
+  ),
+  readOnlyEntry(
+    "context.spec-tools",
+    "context",
+    "Spec tool descriptions",
+    "Describes the tools that start, list, read and write the four steps of a spec.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the spec rules Code60 enforces: one step at a time against the latest revision, and only a person approves a spec.",
+    renderSpecToolText(),
+  ),
+  readOnlyEntry(
+    "context.timer-tools",
+    "context",
+    "Timer tool descriptions",
+    "Describes the tools that set, list and cancel timers that wake a chat later.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the limits Code60 enforces on timers and what a wake-up does.",
+    renderTimerToolText(),
+  ),
+  readOnlyEntry(
+    "context.workflow-tools",
+    "context",
+    "Workflow tool descriptions",
+    "Describes the tools that list, read, draft, start, control, steer and answer Workflows.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state what each action allows in a Workflow's state, which Code60 refuses otherwise.",
+    renderWorkflowToolText(),
   ),
 
   // Task
