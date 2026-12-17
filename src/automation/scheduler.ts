@@ -38,6 +38,11 @@ export type DispatchTrigger =
   | { type: "schedule"; scheduledFor: string; missed: boolean }
   | { type: "manual" };
 
+// Stored execution history is capped at EXECUTION_LIMIT (the state schema's bound). Reaching it
+// trims history down to EXECUTION_TRIM_TARGET, oldest finished first.
+const EXECUTION_LIMIT = 5000;
+const EXECUTION_TRIM_TARGET = 4000;
+
 const unfinished = (execution: Execution) =>
   execution.status === "claimed" || execution.status === "running";
 
@@ -344,8 +349,19 @@ export class Scheduler {
     trigger: DispatchTrigger,
     reason: ExecutionReason | null,
   ): Execution {
-    // Explicit bound, never silently delete run evidence to make room.
-    if (state.executions.length >= 5000)
+    // At the stored limit, make room by dropping the oldest finished executions. Unfinished
+    // executions, and the one a block points at, are never dropped.
+    if (state.executions.length >= EXECUTION_LIMIT) {
+      let excess = state.executions.length - EXECUTION_TRIM_TARGET;
+      state.executions = state.executions.filter((execution) => {
+        if (excess <= 0 || unfinished(execution) || execution.id === state.block?.executionId)
+          return true;
+        excess--;
+        return false;
+      });
+    }
+    // Only reachable when nearly every stored execution is unfinished.
+    if (state.executions.length >= EXECUTION_LIMIT)
       throw new AutomationError(
         "refused",
         "Execution metadata limit reached. Schedules are preserved; dispatch is paused.",
