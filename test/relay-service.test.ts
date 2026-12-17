@@ -41,9 +41,12 @@ beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-relay-service-")));
   agents = new FakeAgents();
   services = [];
+  failAppend = undefined;
   relay = create();
   await mkdir(join(root, "target"));
 });
+/** When set, appends to a run's event file fail with this system error code. */
+let failAppend: string | undefined;
 function create(
   beforeMkdir?: () => Promise<void>,
   notify: () => void = vi.fn(),
@@ -63,6 +66,13 @@ function create(
         mkdir: async (path, options) => {
           await beforeMkdir?.();
           return deps.fs.mkdir(path, options);
+        },
+        appendFile: async (path, data, options) => {
+          if (failAppend && path.endsWith("events.jsonl"))
+            throw Object.assign(new Error(`${failAppend}: private detail, open '${path}'`), {
+              code: failAppend,
+            });
+          return deps.fs.appendFile(path, data, options);
         },
       },
       agents,
@@ -89,6 +99,17 @@ async function connect() {
   });
   await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { timeout: 5000 });
 }
+it("names the system error when a run record cannot be saved", async () => {
+  await connect();
+  failAppend = "EMFILE";
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Hello" });
+  await vi.waitFor(() =>
+    expect(relay.snapshot().error).toBe(
+      "Relay run records could not be saved (EMFILE). Retry the connection to start a fresh session.",
+    ),
+  );
+  expect(relay.snapshot().error).not.toContain(root);
+});
 it("does not advertise a disconnected member from a frozen human task", async () => {
   await relay.sync("claude", {
     ...DEFAULT_CONFIG,

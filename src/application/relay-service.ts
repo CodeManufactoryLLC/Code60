@@ -41,6 +41,7 @@ import {
   isProjectTool,
   isSignInRequired,
   isTimerTool,
+  logErrorCodeSchema,
   parseActivityContextArgs,
   planMarkdown,
   RELAY_HISTORY_PAGE_SIZE,
@@ -1304,7 +1305,7 @@ export class RelayService {
           this.changed();
           this.scheduleDelivery();
         }),
-        chat.onWarning(() => this.persistenceFailure()),
+        chat.onWarning((warning) => this.persistenceFailure(warning)),
       ];
       chat.start(); // Intentionally no prompt, restoration or worker reattachment.
     } catch (cause) {
@@ -1918,7 +1919,7 @@ export class RelayService {
         this.changed();
         this.scheduleDelivery();
       }),
-      nextChat.onWarning(() => this.persistenceFailure()),
+      nextChat.onWarning((warning) => this.persistenceFailure(warning)),
     ];
     for (const event of buffered) this.event(event);
     this.provider = targetProvider;
@@ -1933,11 +1934,14 @@ export class RelayService {
     this.changed();
   }
 
-  private persistenceFailure(): void {
+  private persistenceFailure(warning: string): void {
     this.storageFailed = true;
     this.paused = true;
-    this.error =
-      "Relay run records could not be saved. Retry the connection to start a fresh session.";
+    // The warning names the system error when a write failed; show only that code, never a path.
+    const code = logErrorCodeSchema.safeParse(/\bE[A-Z]{3,14}\b/.exec(warning)?.[0]);
+    this.error = `Relay run records could not be saved${
+      code.success ? ` (${code.data})` : ""
+    }. Retry the connection to start a fresh session.`;
     this.changed();
   }
   private event(event: RunEvent): void {
