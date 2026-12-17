@@ -39,6 +39,7 @@ import { FactoryPage } from "../src/renderer/plugins/factory/factory-page.js";
 import {
   compactTokens,
   exactTokens,
+  keptTokens,
   LINE_TOKENS_REFRESH_MS,
   lineTokens,
   SPEC_TOKENS_REFRESH_MS,
@@ -124,6 +125,12 @@ describe("Factory token counts", () => {
       label: "12,430 tokens spent on Login. Show by stage",
     });
     expect(lineTokens({ specs: [{ specId, totalTokens: 7 }] }).get(specId)).toBe(7);
+    const seven = lineTokens({ specs: [{ specId, totalTokens: 7 }] });
+    expect(keptTokens(seven, new Map([[specId, 7]]))).toBe(seven);
+    expect(keptTokens(seven, new Map([[specId, 8]])).get(specId)).toBe(8);
+    expect(keptTokens(seven, new Map()).size).toBe(0);
+    expect(keptTokens(seven, new Map([["other", 7]])).get("other")).toBe(7);
+    expect(keptTokens(undefined, seven)).toBe(seven);
     expect(stageRows(spent)).toEqual([
       { stage: "Building", tokens: "120,000" },
       { stage: "In review", tokens: "32,340" },
@@ -236,6 +243,16 @@ describe("Factory token counts", () => {
       await settle();
       expect(tokens).toHaveBeenCalledTimes(2);
       expect(use(3)?.get(specId)).toBe(5);
+      // A read with the same totals keeps the shown ones, so the line is not drawn again.
+      const shown = use(3);
+      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
+      await settle();
+      expect(tokens).toHaveBeenCalledTimes(3);
+      expect(use(3)).toBe(shown);
+      tokens.mockResolvedValueOnce({ specs: [{ specId, totalTokens: 9 }] });
+      await vi.advanceTimersByTimeAsync(LINE_TOKENS_REFRESH_MS);
+      await settle();
+      expect(use(3)?.get(specId)).toBe(9);
     } finally {
       vi.useRealTimers();
     }

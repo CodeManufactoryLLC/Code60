@@ -5,6 +5,7 @@ import type { FactoryApi } from "./factory-api.js";
 import type { LineRow } from "./factory-line.js";
 import {
   exactTokens,
+  keptTokens,
   LINE_TOKENS_REFRESH_MS,
   lineTokens,
   SPEC_TOKENS_REFRESH_MS,
@@ -27,7 +28,7 @@ export function useLineTokens(
     let live = true;
     const read = () =>
       api.tokens({ databaseEpoch }).then(
-        (value) => live && setTokens(lineTokens(value)),
+        (value) => live && setTokens((shown) => keptTokens(shown, lineTokens(value))),
         () => {},
       );
     void read();

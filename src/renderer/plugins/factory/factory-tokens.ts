@@ -13,6 +13,19 @@ export const SPEC_TOKENS_REFRESH_MS = 5_000;
 export const lineTokens = (read: FactoryTokens): ReadonlyMap<string, number> =>
   new Map(read.specs.map(({ specId, totalTokens }) => [specId, totalTokens]));
 
+/**
+ * The tokens to keep after a read: the ones already shown when the read found the same totals, so
+ * a periodic read that changes nothing does not draw the line again, shown or hidden.
+ */
+export function keptTokens(
+  shown: ReadonlyMap<string, number> | undefined,
+  read: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
+  if (!shown || shown.size !== read.size) return read;
+  for (const [specId, tokens] of read) if (shown.get(specId) !== tokens) return read;
+  return shown;
+}
+
 /** A count of tokens in a spec's card: whole under a thousand, then 12.4K, 310K or 2.1M. */
 export function compactTokens(tokens: number): string {
   const value = Math.max(0, Math.round(tokens));
