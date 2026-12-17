@@ -226,7 +226,12 @@ export class RelayService {
    * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
    * earlier human request, but a person's Stop holds it until they send or resume.
    */
-  private readonly systemInbox: { text: string; settle: (delivered: boolean) => void }[] = [];
+  private readonly systemInbox: {
+    text: string;
+    /** Asked again just before delivery; false drops the brief as no longer needed. */
+    current?: (() => boolean) | undefined;
+    settle: (delivered: boolean) => void;
+  }[] = [];
   private systemHeld = false;
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
   private readonly messages: MessageQueueState = emptyQueue();
@@ -396,14 +401,15 @@ export class RelayService {
   }
 
   /**
-   * Starts one Relay turn with an automatic incident brief. Resolves true once Relay accepted
-   * the prompt and false when it could not be delivered; a brief is never queued behind other
-   * work or sent twice.
+   * Starts one Relay turn with an automatic brief: an incident's, or a Factory line gate's request.
+   * Resolves true once Relay accepted the prompt and false when it could not be delivered or
+   * `current` said, just before delivery, that it is no longer needed; a brief is never queued
+   * behind other work or sent twice.
    */
-  systemBrief(text: string): Promise<boolean> {
+  systemBrief(text: string, current?: () => boolean): Promise<boolean> {
     if (!this.systemReady()) return Promise.resolve(false);
     return new Promise((settle) => {
-      this.systemInbox.push({ text, settle });
+      this.systemInbox.push({ text, current, settle });
       this.scheduleDelivery();
     });
   }
@@ -432,7 +438,10 @@ export class RelayService {
     if (!brief) return;
     let sent = false;
     try {
-      sent = !this.systemHeld && !!(await this.chat?.reply(run.id, brief.text, "automatic"));
+      sent =
+        !this.systemHeld &&
+        (brief.current?.() ?? true) &&
+        !!(await this.chat?.reply(run.id, brief.text, "automatic"));
     } catch {
       sent = false;
     }
