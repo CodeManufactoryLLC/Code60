@@ -15,6 +15,7 @@ import {
   emptySessionState,
   type LogInput,
   type LogSink,
+  logErrorCode,
   logInputSchema,
   type ModeChange,
   modeChangeSchema,
@@ -257,7 +258,7 @@ export class Run {
       append: (event) => deps.store.appendEvent(event),
       deliver: (event, delivery) => deps.onEvent(event, delivery),
       appendFailed: (error) => {
-        this.persistenceFailure();
+        this.persistenceFailure(error);
         deps.warn(`could not write events for run ${this.id}: ${message(error)}`);
       },
     });
@@ -303,7 +304,12 @@ export class Run {
     return this.record.id;
   }
 
-  private log(event: LogInput["event"], outcome: LogInput["outcome"], durationMs?: number): void {
+  private log(
+    event: LogInput["event"],
+    outcome: LogInput["outcome"],
+    durationMs?: number,
+    failure?: Pick<LogInput, "errorCategory" | "errorCode" | "persistenceStage">,
+  ): void {
     if (!this.deps.log) return;
     const provider = logInputSchema.shape.provider.safeParse(this.record.agent);
     emitLog(this.deps.log, {
@@ -322,6 +328,7 @@ export class Run {
         : {}),
       ...(durationMs === undefined ? {} : { durationMs: Math.max(0, durationMs) }),
       ...(outcome === "failed" ? { errorCategory: "unknown" as const } : {}),
+      ...failure,
     });
   }
 
@@ -1807,15 +1814,19 @@ export class Run {
     const activeMs = Math.round(this.active.elapsed);
     if (activeMs > 0) this.record.activeMs = activeMs;
     return this.deps.store.save({ ...this.record }).catch((error) => {
-      this.persistenceFailure();
+      this.persistenceFailure(error);
       this.deps.warn(`could not write the record for run ${this.id}: ${message(error)}`);
     });
   }
 
-  private persistenceFailure(): void {
+  private persistenceFailure(error: unknown): void {
     if (this.persistenceReported) return;
     this.persistenceReported = true;
-    this.log("persistence.failed", "failed");
+    this.log("persistence.failed", "failed", undefined, {
+      errorCategory: "storage",
+      errorCode: logErrorCode(error),
+      persistenceStage: "write",
+    });
   }
 
   private emit(body: RunEventBody | AgentUpdate): void {

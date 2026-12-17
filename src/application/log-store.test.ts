@@ -236,7 +236,7 @@ describe("desktop diagnostic storage", () => {
     await store.flush(2000);
     expect((await store.query(parseLogQuery({ search: "app.ready" }))).records).toHaveLength(1);
   });
-  it.each(["ENOSPC", "EACCES"])(
+  it.each(["ENOSPC", "EACCES", "EMFILE"])(
     "contains %s failures and recovers without recursively logging",
     async (errorCode) => {
       const { store } = await fixture();
@@ -254,6 +254,7 @@ describe("desktop diagnostic storage", () => {
       await store.flush(2000);
       expect(store.status()).toMatchObject({
         persistenceFailures: 1,
+        lastFailureCode: errorCode,
         dropped: 1,
         unavailable: true,
       });
@@ -263,7 +264,12 @@ describe("desktop diagnostic storage", () => {
       const page = await store.query(parseLogQuery({}));
       expect(page.records).toHaveLength(1);
       expect(page.records[0]?.event).toBe("app.ready");
-      expect(page.status).toMatchObject({ persistenceFailures: 1, dropped: 1, unavailable: false });
+      expect(page.status).toMatchObject({
+        persistenceFailures: 1,
+        lastFailureCode: errorCode,
+        dropped: 1,
+        unavailable: false,
+      });
     },
   );
   it("reclaims a crashed stale writer lock but never a live or unverifiable owner", async () => {

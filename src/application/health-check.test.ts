@@ -315,7 +315,13 @@ describe("HealthCheckService", () => {
             freePercent: 1,
           })),
         auditPrivateDir: async () => ({ status: "unsafe", code: "broad_permissions" }),
-        logStatus: () => ({ unavailable: true, dropped: 3, persistenceFailures: 2, malformed: 0 }),
+        logStatus: () => ({
+          unavailable: true,
+          dropped: 3,
+          persistenceFailures: 2,
+          lastFailureCode: "ENOSPC",
+          malformed: 0,
+        }),
         mcpSummary: async () => ({
           targetCount: 1,
           unavailableProjects: 0,
@@ -336,6 +342,7 @@ describe("HealthCheckService", () => {
     expect(byId.get("disk-space")?.status).toBe("error");
     expect(byId.get("storage-safety")?.status).toBe("error");
     expect(byId.get("diagnostic-logs")?.status).toBe("error");
+    expect(byId.get("diagnostic-logs")?.summary).toContain("last error ENOSPC");
     expect(byId.get("mcp-servers")?.status).toBe("error");
     service.dispose();
   });

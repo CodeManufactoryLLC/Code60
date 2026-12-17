@@ -1476,7 +1476,7 @@ export class HealthCheckService {
         if (logs.unavailable || logs.persistenceFailures > 0) {
           return {
             status: "error",
-            summary: `Diagnostic log storage unavailable (${logs.persistenceFailures} persistence failure(s)).`,
+            summary: `Diagnostic log storage unavailable (${logs.persistenceFailures} persistence failure(s)${logs.lastFailureCode ? `, last error ${logs.lastFailureCode}` : ""}).`,
           };
         }
         if (logs.dropped > 0) {

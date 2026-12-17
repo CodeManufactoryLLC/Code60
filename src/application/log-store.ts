@@ -9,6 +9,7 @@ import {
   type LogQuery,
   type LogRecord,
   type LogStatus,
+  logErrorCode,
   logInputSchema,
   logRecordSchema,
 } from "../bridge/index.js";
@@ -131,8 +132,9 @@ export class DesktopLogStore {
     this.health.dropped++;
     this.changed();
   }
-  private failed(): void {
+  private failed(error: unknown): void {
     this.health.persistenceFailures++;
+    this.health.lastFailureCode = logErrorCode(error);
     this.health.unavailable = true;
     this.changed();
   }
@@ -181,9 +183,9 @@ export class DesktopLogStore {
             }
             this.health.unavailable = false;
           });
-        } catch {
+        } catch (error) {
           this.health.dropped += lines.length;
-          this.failed();
+          this.failed(error);
         }
         this.changed();
       }
@@ -551,8 +553,8 @@ export class DesktopLogStore {
           };
         }),
       );
-    } catch {
-      this.failed();
+    } catch (error) {
+      this.failed(error);
       throw new Error(
         "Diagnostic logs unavailable. Check private storage permissions or free space and retry.",
       );
@@ -587,8 +589,8 @@ export class DesktopLogStore {
           this.changed();
         }),
       );
-    } catch {
-      this.failed();
+    } catch (error) {
+      this.failed(error);
       throw new Error("Could not clear diagnostic logs. Retry.");
     } finally {
       this.clearing = false;

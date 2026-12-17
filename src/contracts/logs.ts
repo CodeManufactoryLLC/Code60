@@ -59,6 +59,22 @@ const logOutcomeSchema = z.enum([
 ]);
 const identifier = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const uuid = z.uuid();
+/** System error codes a failed write may report. Anything else is recorded as UNKNOWN. */
+export const logErrorCodeSchema = z.enum([
+  "EACCES",
+  "EPERM",
+  "ENOSPC",
+  "EDQUOT",
+  "EIO",
+  "ENOENT",
+  "EBUSY",
+  "EMFILE",
+  "ENFILE",
+  "EROFS",
+  "ETIMEDOUT",
+  "UNKNOWN",
+]);
+export type LogErrorCode = z.infer<typeof logErrorCodeSchema>;
 export const logInputSchema = z.strictObject({
   event: logEventSchema,
   operationId: uuid,
@@ -76,9 +92,7 @@ export const logInputSchema = z.strictObject({
   errorCategory: z
     .enum(["storage", "permission", "transport", "process", "timeout", "unknown"])
     .optional(),
-  errorCode: z
-    .enum(["EACCES", "EPERM", "ENOSPC", "EIO", "ENOENT", "EBUSY", "ETIMEDOUT", "UNKNOWN"])
-    .optional(),
+  errorCode: logErrorCodeSchema.optional(),
   persistenceStage: z
     .enum(["queue", "open", "validate", "write", "sync", "close", "mark-incomplete"])
     .optional(),
@@ -91,6 +105,11 @@ export const logInputSchema = z.strictObject({
     .optional(),
 });
 export type LogInput = z.infer<typeof logInputSchema>;
+/** The system error code of a failed write, or UNKNOWN. Never the message or a path. */
+export function logErrorCode(error: unknown): LogErrorCode {
+  const parsed = logErrorCodeSchema.safeParse((error as { code?: unknown } | null)?.code);
+  return parsed.success ? parsed.data : "UNKNOWN";
+}
 export type LogSink = (input: LogInput) => void;
 /** Even an injected faulty observer must never alter lifecycle outcomes. */
 export function emitLog(sink: LogSink | undefined, input: LogInput): void {
@@ -159,6 +178,8 @@ export const logClearSchema = z.strictObject({ confirm: z.literal(true) });
 export interface LogStatus {
   dropped: number;
   persistenceFailures: number;
+  /** Why the most recent write failed; absent until one has. */
+  lastFailureCode?: LogErrorCode;
   unavailable: boolean;
   malformed: number;
 }
