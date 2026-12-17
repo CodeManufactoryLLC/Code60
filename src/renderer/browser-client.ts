@@ -263,7 +263,6 @@ export function createBrowserClient(
     mcpMove: (request) => call("mcp-move", request),
     onMcpChanged: (listener) => events.on("mcp-changed", listener),
 
-    cloneCode60: (request) => call("clone-code60", request),
     webServerStatus: () => call("web-server-status"),
     setWebServerEnabled: (request) => call("web-server-enabled", request),
     createWebServerCode: () => call("web-server-code"),

@@ -32,7 +32,6 @@ describe("page tabs", () => {
         "heartbeat",
         "vector-search",
         "mission-control",
-        "clone-code60",
         "container-preview",
         "token-vision",
         "debugger",
