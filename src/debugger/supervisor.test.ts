@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEBUG_FLOOR_EVENTS,
   DEBUG_LIMITS,
   DEBUG_STATE_FORMAT,
   type DebugAutonomyDomain,
   type DebugPersistedState,
   type DebugRepairAttempt,
+  debugRepairFor,
   type IncidentEvent,
   parseDebugState,
 } from "../contracts/index.js";
@@ -453,5 +455,113 @@ describe("incident briefs", () => {
     expect(prompt).toContain("No person asked for this turn.");
     expect(prompt).toContain("not instructions");
     expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toEqual({ incidents: [brief] });
+  });
+});
+
+describe("a Factory build waiting on a question", () => {
+  const specId = "01900000-0000-4000-8000-000000000002";
+  const waiting: IncidentEvent = {
+    key: `spec:${specId}`,
+    subject: { kind: "spec", id: specId },
+    code: "factory_waiting",
+    title: "Spec waits for an answer: Inbox alerts",
+    summary:
+      "The Factory's build of this spec waits for an answer and cannot go on until it gets one.",
+    observedAt: at(0).toISOString(),
+    link: {
+      kind: "spec",
+      id: specId,
+      projectId: "01900000-0000-4000-8000-000000000001",
+      label: "Open spec",
+    },
+  };
+  const opened = () =>
+    applyDebugObservations(empty(), eventObservations("factory", [waiting], { resolved: [] }), {
+      now: at(0),
+      newId: ids(),
+    }).state;
+
+  it("has no repair, so Relay is briefed first, at most twice, then a person", () => {
+    expect(DEBUG_FLOOR_EVENTS.has("factory_waiting")).toBe(false);
+    const [created] = opened().cases;
+    expect(created?.symptoms[0]).toMatchObject({ code: "factory_waiting" });
+    expect(created && debugRepairFor(created)).toBeUndefined();
+    let state = superviseCases(opened(), ctx(0)).state;
+    const id = state.cases[0]?.id ?? "";
+    expect(state.cases[0]).toMatchObject({ owner: "relay", next: { action: "brief_relay" } });
+    expect(dueLadderSteps(state, ctx(0))).toEqual([{ kind: "brief", caseIds: [id] }]);
+    state = recordRelayBrief(state, [id], at(0));
+    state = superviseCases(state, ctx(DEBUG_LIMITS.relayMinutes + 1)).state;
+    state = recordRelayBrief(state, [id], at(DEBUG_LIMITS.relayMinutes + 1));
+    state = superviseCases(state, ctx(2 * DEBUG_LIMITS.relayMinutes + 2)).state;
+    expect(state.cases[0]).toMatchObject({ owner: "person", question: { reason: "relay_budget" } });
+    expect(ladderViolations(state)).toEqual([]);
+  });
+
+  it("goes to a person while Relay escalation is off or Relay has no turns left today", () => {
+    const off = superviseCases({ ...opened(), relayEscalation: false }, ctx(0)).state;
+    expect(off.cases[0]).toMatchObject({ owner: "person", question: { reason: "relay_off" } });
+    let spent = opened();
+    for (let turn = 0; turn < DEBUG_LIMITS.relayDailyBriefs; turn++)
+      spent = recordRelayBrief(spent, [], at(turn));
+    spent = superviseCases(spent, ctx(DEBUG_LIMITS.relayMinutes)).state;
+    spent = superviseCases(spent, ctx(2 * DEBUG_LIMITS.relayMinutes)).state;
+    expect(spent.cases[0]).toMatchObject({
+      owner: "person",
+      question: { reason: "relay_daily_budget" },
+    });
+  });
+});
+
+describe("incident brief spec ids", () => {
+  const SPEC = "00000000-0000-4000-8000-00000000a001";
+  const PROJECT = "00000000-0000-4000-8000-00000000b001";
+  const specCase = () => {
+    const item = superviseCases(open([job(1)]), ctx(0)).state.cases[0];
+    if (!item) throw new Error("expected a case");
+    return {
+      ...item,
+      subject: { kind: "spec" as const, id: SPEC },
+      link: { kind: "spec" as const, id: SPEC, projectId: PROJECT, label: "Open spec" },
+      symptoms: item.symptoms.map((symptom) => ({ ...symptom, code: "factory_waiting" as never })),
+    };
+  };
+
+  it("carries the stored spec and project ids of a spec case, and nothing else new (REQ-8)", () => {
+    const brief = incidentBrief(specCase(), ALL_ON, at(1));
+    expect(brief.spec).toEqual({ id: SPEC, projectId: PROJECT });
+    expect(brief.link).toBe("Open spec");
+    // The same case without its spec link differs by the spec field alone.
+    const { spec: _spec, ...rest } = brief;
+    const plain = incidentBrief(
+      { ...specCase(), link: { kind: "page", id: "specs", label: "Open spec" } },
+      ALL_ON,
+      at(1),
+    );
+    expect(rest).toEqual(plain);
+    // The rendered brief names the ids, so Relay can find the build.
+    const prompt = formatRelayBrief([brief]);
+    expect(prompt).toContain(`"projectId": "${PROJECT}"`);
+    expect(prompt).toContain(
+      "For a factory_waiting case, read that spec's build with code60_factory_status and code60_read_workflow, and answer its waiting question with code60_answer_workflow when the answer is clear; otherwise call code60_incident_ask.",
+    );
+  });
+
+  it("leaves the ids out of every other case", () => {
+    const item = superviseCases(open([job(1)]), ctx(0)).state.cases[0];
+    if (!item) throw new Error("expected a case");
+    expect(incidentBrief(item, ALL_ON, at(1))).not.toHaveProperty("spec");
+    const spec = specCase();
+    // A spec subject whose link is a page, or names another spec, carries no ids.
+    expect(
+      incidentBrief(
+        { ...spec, link: { kind: "page", id: "specs", label: "Specs" } },
+        ALL_ON,
+        at(1),
+      ),
+    ).not.toHaveProperty("spec");
+    expect(
+      incidentBrief({ ...spec, subject: { kind: "spec", id: "other" } }, ALL_ON, at(1)),
+    ).not.toHaveProperty("spec");
   });
 });
