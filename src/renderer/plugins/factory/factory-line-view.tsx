@@ -33,7 +33,13 @@ import {
 import { stageActive } from "./factory-line-active.js";
 import { useSecondClock } from "./factory-line-clock.js";
 import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
-import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
+import {
+  gateAskWords,
+  gateLabel,
+  gateWords,
+  type LineGates,
+  lineCountText,
+} from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { draftCount, progressTicks, progressWarns } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
@@ -298,6 +304,11 @@ export function FactoryLineStage({
                       </p>
                     )}
                     {row.byHand && <p className="factory-line-provider">Run by hand</p>}
+                    {row.asked && (
+                      <p className="factory-line-provider" title={gateAskWords(row.asked).title}>
+                        {gateAskWords(row.asked).text}
+                      </p>
+                    )}
                     {row.pull && (
                       <p
                         className="factory-line-pull"

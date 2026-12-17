@@ -123,7 +123,12 @@ export function FactoryPage({
   };
   const groups =
     allTasks.state === "ready" && summaries
-      ? factoryLine(allTasks.value, projects, { specs: summaries, factories, gates })
+      ? factoryLine(allTasks.value, projects, {
+          specs: summaries,
+          factories,
+          gates,
+          asked: gates?.asked,
+        })
       : undefined;
   // Each spec's running total of tokens, shown once first read.
   const spent = useLineTokens(api, epoch, listKey);

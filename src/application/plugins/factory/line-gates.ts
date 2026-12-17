@@ -15,7 +15,14 @@ import type { HostSpecs } from "../specs/host.js";
 import { specStore } from "../specs/store.js";
 import { projectTaskStore } from "../tasks/store.js";
 import type { HostFactory } from "./host.js";
-import { factoryLineStore, type LineSpec, lineCounts, lineSpecs } from "./line.js";
+import {
+  factoryLineStore,
+  heldAsks,
+  type LineAsk,
+  type LineSpec,
+  lineCounts,
+  lineSpecs,
+} from "./line.js";
 
 /**
  * Has the built-in Relay write one step of a spec, as an automatic turn of its own: never queued
@@ -48,13 +55,6 @@ const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
  * are gated in its host.
  */
 export class FactoryLineGates {
-  /**
-   * The spec revision each spec was at when Relay last took a request to write one of its steps;
-   * memory only. A spec is not asked about again while it stays at that revision: Relay is still
-   * writing, declined or made no change, and only a change to the spec (Relay's step, or a
-   * person's edit) lets the gate ask again.
-   */
-  private readonly asked = new Map<string, number>();
   private running = false;
 
   constructor(
@@ -96,7 +96,7 @@ export class FactoryLineGates {
       return;
     }
     const line = factoryLineStore(storage);
-    const { settings, pulledAt } = line.read();
+    const { settings, pulledAt, asked } = line.read();
     const gate = settings[stage];
     const now = ports.now();
     if (gate.control !== "system" || lineDueAt(gate, pulledAt[stage]) > Date.parse(now)) return;
@@ -113,19 +113,25 @@ export class FactoryLineGates {
     for (const spec of waiting) {
       const projectId = known.find(({ path }) => path === spec.project)?.id;
       if (!projectId) continue;
-      const pulled = await this.take(stage, spec, projectId, epoch);
+      const pulled = await this.take(stage, spec, projectId, epoch, asked);
       if (!pulled) continue;
       await ports.write(epoch, async () => line.pulled(stage, now));
       return;
     }
   }
 
-  /** Takes play's step on `spec` toward `stage`; true when it was taken. */
+  /**
+   * Takes play's step on `spec` toward `stage`; true when it was taken. A spec Relay was already
+   * asked to write a step of is not asked about again while it stays at that revision: Relay is
+   * still writing, declined or made no change. Only a change to the spec (Relay's step, or a
+   * person's edit) lets the gate ask again. The record is saved, so a restart does not ask again.
+   */
   private async take(
     stage: FactoryLineStage,
     spec: LineSpec,
     projectId: string,
     epoch: number,
+    asked: readonly LineAsk[],
   ): Promise<boolean> {
     const storage = this.hosts.ports.storage();
     const identity = { databaseEpoch: epoch, projectId };
@@ -149,7 +155,8 @@ export class FactoryLineGates {
     }
     const writer = this.hosts.writer();
     const gate = WRITING_GATES[stage];
-    if (!writer || !gate || this.asked.get(full.id) === full.revision) return false;
+    const held = asked.some((ask) => ask.specId === full.id && ask.revision === full.revision);
+    if (!writer || !gate || held) return false;
     const taken = await writer({
       text: renderSpecGateRequest({
         gate,
@@ -165,7 +172,16 @@ export class FactoryLineGates {
       current: () => this.stillToWrite(stage, spec.project, full.id, step),
     });
     if (!taken) return false;
-    this.asked.set(full.id, full.revision);
+    const { ports } = this.hosts;
+    await ports.write(epoch, async () => {
+      const store = ports.storage();
+      const ask = { project: spec.project, specId: full.id, revision: full.revision, step, stage };
+      // Records of specs that changed since have done their work.
+      factoryLineStore(store).asked(
+        { ...ask, at: ports.now() },
+        (earlier) => heldAsks(store, [earlier]).length > 0,
+      );
+    });
     return true;
   }
 

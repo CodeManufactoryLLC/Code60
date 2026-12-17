@@ -129,6 +129,7 @@ function host(saved: Record<string, boolean> = { factory: true }) {
   return {
     plugins,
     store,
+    ports,
     changed,
     tool,
     approve,
@@ -3942,7 +3943,7 @@ describe("The line's gates (SEC-2.3.10)", () => {
     expect(current?.()).toBe(false);
   });
 
-  it("asks about a spec Relay declined or left unchanged only after the spec changes", async () => {
+  it("asks about a spec Relay declined or left unchanged only after the spec changes, across a restart", async () => {
     const context = await building();
     const writer = relayWriter(context);
     const task = await context.addTask("Inbox alerts");
@@ -3955,6 +3956,26 @@ describe("The line's gates (SEC-2.3.10)", () => {
       await context.tick();
     }
     expect(writer).toHaveBeenCalledOnce();
+    // The line's read shows the Factory page which spec its gate holds, and why.
+    const { revision } = (await context.tool("code60_read_spec", { specId: task.specId })).spec;
+    expect((await context.plugins.invoke("factory", "line", all)).asked).toEqual([
+      {
+        specId: task.specId,
+        revision,
+        step: "requirements",
+        stage: "design",
+        at: expect.any(String),
+      },
+    ]);
+    // A restarted backend reads the record from the database and does not ask either.
+    const restarted = new HostPlugins({
+      ...context.ports,
+      switches: { read: async () => ({ factory: true }), write: async () => undefined },
+    });
+    const again = relayWriter({ plugins: restarted });
+    context.wait(60);
+    await restarted.factoryTick(["/repo"], identity.databaseEpoch);
+    expect(again).not.toHaveBeenCalled();
     // A change to the spec lets the gate ask again, once.
     const spec = (await context.tool("code60_read_spec", { specId: task.specId })).spec;
     await context.tool("code60_update_spec", {
@@ -3962,11 +3983,15 @@ describe("The line's gates (SEC-2.3.10)", () => {
       revision: spec.revision,
       intent: "Show every waiting run in one inbox, newest first.",
     });
+    // The spec is no longer held, so the page stops saying so.
+    expect((await context.plugins.invoke("factory", "line", all)).asked).toEqual([]);
     context.wait(2);
     await context.tick();
     context.wait(2);
     await context.tick();
     expect(writer).toHaveBeenCalledTimes(2);
+    // The new record replaces the old one.
+    expect((await context.plugins.invoke("factory", "line", all)).asked).toHaveLength(1);
   });
 
   it("asks again at a later tick when Relay did not take the request", async () => {

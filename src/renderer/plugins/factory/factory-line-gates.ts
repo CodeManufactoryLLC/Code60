@@ -1,9 +1,11 @@
 import {
   FACTORY_LINE_LIMITS,
+  type FactoryGateAsk,
   type FactoryLine,
   type FactoryLineGate,
   type FactoryLineStage,
   lineDownstream,
+  SPEC_STEP_LABELS,
 } from "../../../bridge/index.js";
 import { trajectoryName } from "../spec-trajectory.js";
 import type { LineRow } from "./factory-line.js";
@@ -37,6 +39,21 @@ export function playTarget(row: Pick<LineRow, "advance"> & { stage: FactoryLineS
   if (action.kind === "release") return action.stage;
   if (action.kind === "write" && action.step === "plan") return undefined;
   return lineDownstream(row.stage);
+}
+
+/**
+ * What a card says while a system gate holds its spec: the gate had Relay write a step, and the
+ * spec has not changed since. `title` is its hover text.
+ */
+export function gateAskWords(ask: Pick<FactoryGateAsk, "stage" | "step">): {
+  text: string;
+  title: string;
+} {
+  const step = SPEC_STEP_LABELS[ask.step].toLowerCase();
+  return {
+    text: "Waits for a change",
+    title: `The ${trajectoryName(ask.stage)} gate asked Relay to write the ${step}, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask Relay now.`,
+  };
 }
 
 /** What the backpressure warning says before a person pulls past a stage's limit. */

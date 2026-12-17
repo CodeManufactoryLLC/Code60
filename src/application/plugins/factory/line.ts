@@ -1,9 +1,12 @@
 import {
+  FACTORY_GATE_ASKS,
   FACTORY_LINE_DEFAULTS,
   FACTORY_LINE_STAGES,
+  type FactoryGateAsk,
   type FactoryLine,
   type FactoryLineSettings,
   type FactoryLineStage,
+  factoryGateAskSchema,
   factoryLinePlace,
   factoryLineSettingsSchema,
 } from "../../../bridge/index.js";
@@ -12,11 +15,18 @@ import type { PluginStore } from "../store.js";
 import { projectTaskStore } from "../tasks/store.js";
 import { factoryStore } from "./store.js";
 
+/** A spec a system gate had Relay write a step of, with the project that holds it. */
+export interface LineAsk extends FactoryGateAsk {
+  project: string;
+}
+
 interface FactoryLineState {
   settings: FactoryLineSettings;
   /** 0 until a person first saves the gates. */
   revision: number;
   pulledAt: FactoryLine["pulledAt"];
+  /** The specs a system gate had Relay write a step of, the most recent last. */
+  asked: LineAsk[];
 }
 
 /** The line's gates in the connected database. */
@@ -26,6 +36,29 @@ export interface FactoryLineStore {
   save(settings: FactoryLineSettings, revision: number, at: string): FactoryLineState;
   /** Records that a system gate pulled a spec into `stage` now; not a person's change. */
   pulled(stage: FactoryLineStage, at: string): void;
+  /**
+   * Records that a system gate had Relay write a step of `ask`'s spec, in place of any earlier
+   * record of that spec. Records `keep` refuses, and the oldest past `FACTORY_GATE_ASKS`, go.
+   */
+  asked(ask: LineAsk, keep: (earlier: LineAsk) => boolean): void;
+}
+
+/** The saved records of gate requests that can still be read; any other entry is left out. */
+function readAsked(text: unknown): LineAsk[] {
+  if (typeof text !== "string") return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (!entry || typeof entry !== "object") return [];
+    const { project, ...rest } = entry as Record<string, unknown>;
+    const ask = factoryGateAskSchema.safeParse(rest);
+    return typeof project === "string" && ask.success ? [{ ...ask.data, project }] : [];
+  });
 }
 
 const parse = (text: unknown): Record<string, unknown> => {
@@ -65,7 +98,7 @@ function readSettings(text: unknown, merged: () => boolean): FactoryLineSettings
 export function factoryLineStore(store: PluginStore): FactoryLineStore {
   const read = (): FactoryLineState => {
     const row = store.get(
-      "SELECT settings, revision, pulled_at AS pulledAt FROM code60_factory_line WHERE id = 1",
+      "SELECT settings, revision, pulled_at AS pulledAt, asked FROM code60_factory_line WHERE id = 1",
     );
     const merged = () =>
       factoryStore(store)
@@ -81,6 +114,7 @@ export function factoryLineStore(store: PluginStore): FactoryLineStore {
           return typeof at === "string" && at.length <= 40 ? [[stage, at]] : [];
         }),
       ),
+      asked: readAsked(row?.asked),
     };
   };
   return {
@@ -113,7 +147,36 @@ export function factoryLineStore(store: PluginStore): FactoryLineStore {
           at,
         );
       }),
+    asked: (ask, keep) =>
+      store.transaction(() => {
+        const asked = [
+          ...read().asked.filter((earlier) => earlier.specId !== ask.specId && keep(earlier)),
+          ask,
+        ].slice(-FACTORY_GATE_ASKS);
+        // As with `pulled`, a line nobody saved keeps its defaults at revision 0.
+        store.run(
+          "INSERT INTO code60_factory_line (id, settings, revision, asked, updated_at) " +
+            "VALUES (1, NULL, 0, ?, ?) ON CONFLICT (id) DO UPDATE SET asked = excluded.asked",
+          JSON.stringify(asked),
+          ask.at,
+        );
+      }),
   };
+}
+
+/**
+ * The records whose spec is still at the revision it was asked at: the specs a gate holds until
+ * they change. A spec that is gone, or cannot be read, is not held.
+ */
+export function heldAsks(store: PluginStore, asked: readonly LineAsk[]): LineAsk[] {
+  const specs = specStore(store);
+  return asked.filter((ask) => {
+    try {
+      return specs.get(ask.project, ask.specId).revision === ask.revision;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** One spec on the line, as the backend places it. */

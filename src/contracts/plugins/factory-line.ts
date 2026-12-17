@@ -106,15 +106,36 @@ const stageRecord = <Schema extends z.ZodType>(value: Schema) =>
     },
   );
 
+/** The most gate requests the line keeps a record of; the oldest go first. */
+export const FACTORY_GATE_ASKS = 200;
+
 /**
- * The line's gates, with how many specs each stage holds now in every known project and when each
- * system gate last pulled. `revision` is 0 until a person first saves the gates.
+ * A spec that a system gate had the built-in Relay write a step of, still at the revision it was
+ * at then: Relay is writing it, declined or made no change. The gate asks about it again only
+ * once the spec changes, or a person presses play on it.
+ */
+export const factoryGateAskSchema = z.strictObject({
+  specId: z.string().uuid(),
+  revision: counter,
+  /** The step Relay was asked to write. */
+  step: z.enum(SPEC_STEPS),
+  /** The gate that asked: the stage it pulls the spec into. */
+  stage: z.enum(FACTORY_LINE_STAGES),
+  at: z.string().max(40),
+});
+export type FactoryGateAsk = z.infer<typeof factoryGateAskSchema>;
+
+/**
+ * The line's gates, with how many specs each stage holds now in every known project, when each
+ * system gate last pulled, and the specs a gate holds until they change. `revision` is 0 until a
+ * person first saves the gates.
  */
 export const factoryLineSchema = z.strictObject({
   settings: factoryLineSettingsSchema,
   revision: counter,
   counts: stageRecord(counter),
   pulledAt: stageRecord(z.string().max(40)),
+  asked: z.array(factoryGateAskSchema).max(FACTORY_GATE_ASKS),
 });
 export type FactoryLine = z.infer<typeof factoryLineSchema>;
 
