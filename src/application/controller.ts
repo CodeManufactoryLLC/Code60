@@ -83,7 +83,6 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
-import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import { keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
@@ -217,7 +216,6 @@ export class ApplicationHost {
       worktrees: null,
       fileContext: null,
       files: null,
-      memoryExtraction: undefined,
       chatKey: "",
       chatStore: undefined,
       chatRegistryLoaded: false,
@@ -297,8 +295,6 @@ export class ApplicationHost {
   readonly library: HostLibrary;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
-  /** Manual episodic memory extraction. */
-  readonly memoryExtractions: HostMemoryExtraction;
   /** Provider setup, primary selection and the orchestration connection test. */
   readonly providers: HostProviders;
   /** Database-wide Search and its provider overview. */
@@ -932,17 +928,6 @@ export class ApplicationHost {
       knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       git: this.deps.git,
     });
-    this.memoryExtractions = new HostMemoryExtraction({
-      agents: this.deps.agents,
-      helpers: this.helpers,
-      projects: this.projectHost,
-      exclusive: (operation) => this.exclusive(operation),
-      requireEnabled: (provider) => this.requireEnabled(provider),
-      requireWorkspace: () => this.requireWorkspace(),
-      orchestration: () => this.orchestration,
-      config: () => this.config,
-      mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
-    });
     this.providers = new HostProviders({
       agentSetup: this.agentSetup,
       agents: this.deps.agents,
@@ -961,7 +946,6 @@ export class ApplicationHost {
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay.beginProviderChange(),
-      stopAllMemoryExtractions: () => this.memoryExtractions.stopAllMemoryExtractions(),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),
     });
@@ -1147,7 +1131,6 @@ export class ApplicationHost {
       poller: this.poller,
       relayFiles: this.relayFiles,
       providers: this.providers,
-      memoryExtractions: this.memoryExtractions,
       search: this.search,
       chats: this.chats,
       hasActiveWork: () => this.hasActiveWork,
@@ -2041,7 +2024,6 @@ export class ApplicationHost {
     }
     const results = await Promise.allSettled([
       operation?.done,
-      this.memoryExtractions.stopMemoryExtraction(),
       this.git.cancelGitSetup(),
       this.runs.cancelProjectDiffReads(),
       this.shutdownBatches(force),

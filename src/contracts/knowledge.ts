@@ -683,17 +683,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "experimental",
   ),
   feature(
-    "episodic-memory",
-    "Memory Tester",
-    "Inspect experimental episodic extraction.",
-    "Settings → Memory Tester",
-    "database",
-    "human-only",
-    "Separate from application Memory. Extracts from the loaded project chosen in its Project field.",
-    "Existing experiment controls.",
-    "experimental",
-  ),
-  feature(
     "search",
     "Search",
     "Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.",
@@ -782,7 +771,7 @@ export const PAGE_CAPABILITIES = {
   usage: "usage",
   "vector-search": "codebase-search",
   automations: "automations",
-  "episodic-memory": "episodic-memory",
+  "episodic-memory": "memory",
   rag: "rag",
   "contributor-tools": "settings",
   "clone-code60": "settings",
@@ -1021,7 +1010,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-008",
     title: "Capabilities: Data, Search, Self-Knowledge, and Experiments",
     summary:
-      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
+      "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Mission Control.",
     tags: ["capabilities", "inspection", "experiments", "reference"],
     capabilities: [
       "data",
@@ -1030,7 +1019,6 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "logs",
       "knowledge",
       "rag",
-      "episodic-memory",
       "mission-control",
       "message-envelopes",
     ],

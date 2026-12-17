@@ -63,10 +63,7 @@ describe("navigation tree", () => {
       "sessions",
       "worktrees",
     ]);
-    expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
-      "episodic-memory",
-      "rag",
-    ]);
+    expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual(["rag"]);
     expect(staticChildren("tables", null).find(({ id }) => id === "logs")?.target).toEqual({
       kind: "page",
       id: "logs",

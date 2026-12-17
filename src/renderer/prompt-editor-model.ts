@@ -13,7 +13,6 @@ import {
   type PromptTemplateState,
   type PromptTemplates,
   type ReadOnlyPromptCatalogEntry,
-  renderEpisodicMemoryPrompt,
   renderPrompt,
   SEARCH_OVERVIEW_GUARDRAIL,
   validatePromptTemplate,
@@ -110,9 +109,6 @@ const sampleSearchPayload = JSON.stringify({
   ],
 });
 
-const sampleEpisodicEvents =
-  '{"type":"prompt","turn":1,"text":"Prefer strict schema validation for config files."}';
-
 /**
  * Fixed example values for previews; they never come from real runs. The handoff turn's summary
  * is rendered from the given summary template, so it follows edits to that template.
@@ -145,7 +141,6 @@ function sampleFields(summaryTemplate: string): { [Id in PromptId]: PromptFields
     },
     "utility.chat-title": {},
     "utility.search-overview": {},
-    "memory.episodic-instructions": {},
   };
 }
 
@@ -171,12 +166,6 @@ export function previewPrompt(
       text: [template, SEARCH_OVERVIEW_GUARDRAIL, "Search data (JSON):", sampleSearchPayload].join(
         "\n\n",
       ),
-    };
-  }
-  if (id === "memory.episodic-instructions") {
-    return {
-      ok: true,
-      text: renderEpisodicMemoryPrompt(template, sampleEpisodicEvents, 1, 1),
     };
   }
   // The field maps differ per ID; validation above guarantees every placeholder has a value.

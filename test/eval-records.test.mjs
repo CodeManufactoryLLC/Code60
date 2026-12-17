@@ -206,8 +206,8 @@ describe("prompt eval records", () => {
 
   it("lowers one case's threshold only with a live, tracked override", () => {
     const override = {
-      eval: "episodic-extraction",
-      case: "memory.episodic-instructions/case",
+      eval: "utility-outputs",
+      case: "utility.chat-title/case",
       minPassRate: 0,
       reason: "Repeats a fact; tracked.",
       owner: "someone",
@@ -217,7 +217,7 @@ describe("prompt eval records", () => {
     };
     const contracts = contractsWith({ overrides: [override] });
     const records = passingRecords(contracts);
-    records["episodic-extraction"].cases[0].passed = 0;
+    records["utility-outputs"].cases.find(({ id }) => id === "utility.chat-title/case").passed = 0;
     expect(check(contracts, records)).toEqual([]);
     expect(
       check(
@@ -225,7 +225,7 @@ describe("prompt eval records", () => {
         records,
       ),
     ).toEqual([
-      "override episodic-extraction memory.episodic-instructions/case: expired on 2026-12-04; build the eval, fix the prompt, or re-justify with new dates",
+      "override utility-outputs utility.chat-title/case: expired on 2026-12-04; build the eval, fix the prompt, or re-justify with new dates",
     ]);
   });
 
