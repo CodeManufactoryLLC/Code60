@@ -36,7 +36,6 @@ describe("page tabs", () => {
         "decision-model",
         "projects",
         "inbox",
-        "openspec",
         "specs",
         "factory",
         "system",

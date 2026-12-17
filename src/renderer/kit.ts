@@ -26,7 +26,6 @@ export {
   PullRequestStatusIcon,
   pullRequestStateLabel,
 } from "./pull-request-status.js";
-export { RefreshAction } from "./refresh-action.js";
 export type { RowDensity, TableLines } from "./table-preferences.js";
 export type { Rectangle } from "./table-types.js";
 export { parseView } from "./table-view.js";

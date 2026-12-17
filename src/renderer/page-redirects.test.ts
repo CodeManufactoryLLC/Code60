@@ -57,6 +57,10 @@ describe("page redirects", () => {
     expect(resolvePage("episodic-memory")).toBe("memories");
   });
 
+  it("opens Specs for the removed OpenSpec plugin", () => {
+    expect(resolvePage("openspec")).toBe("specs");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);
@@ -141,7 +145,6 @@ describe("page redirects", () => {
       "providers",
       "vector-search",
       "memory",
-      "openspec",
       "specs",
       "commands",
       "prompts",

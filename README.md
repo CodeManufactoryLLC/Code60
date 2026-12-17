@@ -167,7 +167,7 @@ Code60 uses upstream IBM Carbon controls with White and G100 themes. Under **Set
 
 ## Project status
 
-Code60 is in alpha. It ships as a Linux x64 Docker image, with unsigned desktop previews for macOS, Windows and Linux while the [conversion to desktop apps](ARCHITECTURE.md) continues. The Factory and Specs plugins are experimental; turn them on under **Settings → Plugins**. Contributors can run Code60 from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
+Code60 is in alpha. It ships as a Linux x64 Docker image, with unsigned desktop previews for macOS, Windows and Linux while the [conversion to desktop apps](ARCHITECTURE.md) continues. The Factory and Specs plugins are experimental. Contributors can run Code60 from source on macOS Apple Silicon, Linux x64 and Windows 10 or 11 with Node 24, npm and Git.
 
 [COMPATIBILITY.md](COMPATIBILITY.md) lists supported platforms, protocol versions, pinned provider releases, Code Mode support and their support tiers.
 

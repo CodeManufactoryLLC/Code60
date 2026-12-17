@@ -16,7 +16,6 @@ const labels = [
   "MCP Servers",
   "Mission Control",
   "Notifications",
-  "Plugins",
   "Providers",
   "Remote Access (Beta)",
   "Retrieval Tests",

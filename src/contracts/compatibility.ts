@@ -58,12 +58,6 @@ export function migrateLegacyAdapterCommand(
 }
 
 /**
- * The `openspec` command release the OpenSpec plugin was tested with. Code60 never installs it;
- * it runs the user's own copy, so other releases may work but are not tested.
- */
-export const OPENSPEC_TESTED_VERSION = "1.14.2";
-
-/**
  * Where Code Mode stands for one provider.
  * - `on`: the provider passed the Code Mode smoke run (`npm run test:code-mode:live -- --provider
  *   <id>`), so its chats and workers receive the script server in place of their connectors.
