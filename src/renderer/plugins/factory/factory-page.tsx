@@ -1,11 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type {
   AllProjectTasks,
-  Factory,
   FactoryLine,
   FactoryLineGate,
   FactoryLineStage,
-  ProjectSpecSummary,
   Snapshot,
 } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
@@ -16,7 +14,8 @@ import type { TaskSpecs } from "../tasks/spec-actions.js";
 import type { FactoryApi } from "./factory-api.js";
 import { BackpressureDialog } from "./factory-gate-dialog.js";
 import type { LineRow } from "./factory-line.js";
-import { FACTORY_READ_STATUSES, factoryLine, withProviders } from "./factory-line.js";
+import { factoryLine, withProgress, withProviders } from "./factory-line.js";
+import { useLineFactories, useLineSpecSteps } from "./factory-line-factories.js";
 import { backpressureWarning, lineAtLimit } from "./factory-line-gates.js";
 import { linePulls } from "./factory-line-pull.js";
 import { PullNow, QueuedTimer } from "./factory-line-pull-view.js";
@@ -90,49 +89,15 @@ export function FactoryPage({
   // drafts on Intent rather than hiding the line.
   const specsRevision = snapshot.pluginRevisions?.specs ?? 0;
   const summariesKey = epoch === undefined ? undefined : `${epoch}:${specsRevision}:${listKey}`;
-  const readSummaries = specs.summaries;
-  const [summaries, setSummaries] = useState<ReadonlyMap<string, ProjectSpecSummary>>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: summariesKey names every input of the read.
-  useEffect(() => {
-    if (epoch === undefined || !readSummaries) return setSummaries(new Map());
-    let live = true;
-    readSummaries({ databaseEpoch: epoch }).then(
-      (read) => live && setSummaries(new Map(read.specs.map((spec) => [spec.id, spec]))),
-      () => live && setSummaries((shown) => shown ?? new Map()),
-    );
-    return () => {
-      live = false;
-    };
-  }, [summariesKey]);
+  const { summaries, steps } = useLineSpecSteps(specs.summaries, epoch, summariesKey);
   // The Factories of the projects with specs from Queued on: where a spec that needs attention
-  // stopped, each spec's provider, Queued's timer and Pull now.
-  const factoryProjects = [
-    ...new Set(
-      allTasks.state === "ready"
-        ? allTasks.value.boards
-            .filter((board) => board.tasks.some((task) => FACTORY_READ_STATUSES.has(task.status)))
-            .map((board) => board.projectId)
-        : [],
-    ),
-  ].sort();
-  const factoriesKey = `${listKey}:${factoryProjects.join(",")}`;
-  const [factories, setFactories] = useState<ReadonlyMap<string, Factory>>(new Map());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: factoriesKey names every input of the read.
-  useEffect(() => {
-    if (epoch === undefined || factoryProjects.length === 0) return setFactories(new Map());
-    let live = true;
-    void Promise.all(
-      factoryProjects.map((projectId) =>
-        api.get({ databaseEpoch: epoch, projectId }).then(
-          (factory) => [projectId, factory] as const,
-          () => undefined,
-        ),
-      ),
-    ).then((read) => live && setFactories(new Map(read.filter((entry) => entry !== undefined))));
-    return () => {
-      live = false;
-    };
-  }, [factoriesKey]);
+  // stopped, each spec's provider, Queued's timer, Pull now and each spec's progress.
+  const { factories, show: showFactory } = useLineFactories(
+    api,
+    allTasks.state === "ready" ? allTasks.value : undefined,
+    epoch,
+    listKey,
+  );
   // The line's gates, read again with the line; a failed read shows the line without them.
   const [gates, setGates] = useState<FactoryLine>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names every input of the read.
@@ -165,7 +130,10 @@ export function FactoryPage({
   // Building and running specs show their workflow's progress, read while the Line is shown.
   const running = useLineRuns(runs, lineHasRuns(groups), epoch);
   const line: LineRead = groups
-    ? { state: "ready", groups: withProviders(withRuns(groups, running), factories) }
+    ? {
+        state: "ready",
+        groups: withProgress(withProviders(withRuns(groups, running), factories), factories, steps),
+      }
     : allTasks.state === "failed"
       ? allTasks
       : { state: "loading" };
@@ -173,7 +141,7 @@ export function FactoryPage({
     if (epoch === undefined) throw new Error("Connect to a database.");
     const factory = await api.pullNow({ databaseEpoch: epoch, projectId });
     // The countdown moves to the next check at once.
-    setFactories((shown) => new Map(shown).set(projectId, factory));
+    showFactory(projectId, factory);
   };
   const pulls = groups ? linePulls(groups, factories, projects, gates) : [];
   // Pull now past Building's backpressure limit asks first.
@@ -229,6 +197,7 @@ export function FactoryPage({
             gates={gates}
             onSaveGate={epoch === undefined ? undefined : saveGate}
             onAdvance={api.advance}
+            pulls={pulls}
           />
         )}
         {watched && workflow && epoch !== undefined && (

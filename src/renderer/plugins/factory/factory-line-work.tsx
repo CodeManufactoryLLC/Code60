@@ -18,6 +18,7 @@ import {
   lineAtLimit,
   playTarget,
 } from "./factory-line-gates.js";
+import type { LinePull } from "./factory-line-pull.js";
 import {
   FactoryLine,
   type LineAsides,
@@ -48,7 +49,10 @@ export function FactoryLineWork({
   gates,
   onSaveGate,
   onAdvance,
+  pulls,
 }: {
+  /** Each project's queue and next pull, for the progress strips. */
+  pulls?: readonly LinePull[] | undefined;
   /** The line's gates: play past a stage's backpressure limit asks first. */
   gates?: LineGates | undefined;
   onSaveGate?: ((stage: FactoryLineStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
@@ -156,6 +160,7 @@ export function FactoryLineWork({
         tokens={tokens}
         gates={gates}
         onSaveGate={onSaveGate}
+        pulls={pulls}
       />
       {menu && menuAt && (
         <AnchoredMenu

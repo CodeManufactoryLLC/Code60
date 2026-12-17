@@ -194,7 +194,7 @@ async function factoryLine() {
     mergeCommit: null,
     checks: { state: "success" },
   }));
-  delivery.factoryCommitChecks.mockResolvedValue({ state: "success" });
+  delivery.factoryCommitChecks.mockResolvedValue({ state: "success", runs: [] });
   plugins.attachFactoryBuilds(builds);
   const factory = () => plugins.invoke("factory", "get", identity);
   await plugins.invoke("factory", "setEnabled", {
@@ -973,7 +973,7 @@ describe("Factory repair of a staged build, end to end", () => {
 describe("Factory loop", () => {
   it("ticks until stopped and survives a tick that fails", async () => {
     let ticks = 0;
-    const stop = startFactoryLoop(async () => {
+    const { stop } = startFactoryLoop(async () => {
       ticks++;
       if (ticks === 1) throw new Error("No database");
     }, 1);
@@ -982,6 +982,34 @@ describe("Factory loop", () => {
     const seen = ticks;
     await new Promise((resolve) => setImmediate(resolve));
     expect(ticks).toBe(seen);
+  });
+
+  it("ticks at once when woken, one tick at a time, and once more for a wake during a tick", async () => {
+    const ends: (() => void)[] = [];
+    let ticks = 0;
+    // An interval far beyond the test, so every tick here comes from a wake.
+    const loop = startFactoryLoop(
+      () =>
+        new Promise<void>((resolve) => {
+          ticks++;
+          ends.push(resolve);
+        }),
+      3_600_000,
+    );
+    loop.wake();
+    expect(ticks).toBe(1);
+    // Woken twice during the running tick: one more tick runs after it, not two, and not now.
+    loop.wake();
+    loop.wake();
+    expect(ticks).toBe(1);
+    ends.shift()?.();
+    await vi.waitFor(() => expect(ticks).toBe(2));
+    ends.shift()?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(ticks).toBe(2);
+    loop.stop();
+    loop.wake();
+    expect(ticks).toBe(2);
   });
 });
 

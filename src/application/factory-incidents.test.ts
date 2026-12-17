@@ -187,7 +187,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
       merged = true;
       return { outcome: "merged" as const };
     }),
-    checks: vi.fn(async () => "success" as const),
+    checks: vi.fn(async () => ({ state: "success" as const, runs: [] })),
     label: vi.fn(async () => {}),
     tokens: vi.fn(async () => new Map<string, number>()),
     tokenTurns: vi.fn(async () => []),

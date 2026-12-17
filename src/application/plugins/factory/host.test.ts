@@ -28,7 +28,7 @@ import type {
   FactoryBaseUpdated,
   FactoryBuildStart,
   FactoryBuildState,
-  FactoryChecks,
+  FactoryCommitChecks,
   FactoryMerge,
   FactoryMergeOutcome,
   FactoryPull,
@@ -37,6 +37,7 @@ import type {
   FactoryPush,
   FactoryRepairStart,
 } from "./builds.js";
+import { factoryStore } from "./store.js";
 
 type Outcome = "done" | "failed" | "unknown";
 
@@ -526,7 +527,10 @@ async function building(saved?: Partial<FactorySettings>) {
       }),
     ),
     checks: vi.fn(
-      async (_repository: string, _commit: string): Promise<FactoryChecks> => "success",
+      async (_repository: string, _commit: string): Promise<FactoryCommitChecks> => ({
+        state: "success",
+        runs: [],
+      }),
     ),
     label: vi.fn(
       async (_repository: string, _number: number, _label: FactoryStageLabel | null) => {},
@@ -799,6 +803,23 @@ describe("Factory tick", () => {
     );
   });
 
+  it("wakes the Factory's loop for a person's Pull now, queue and play, so none waits for the next check", async () => {
+    const context = await building({ everyMinutes: 30 });
+    const { plugins, queue, tick } = context;
+    const wake = vi.fn();
+    plugins.attachFactoryWake(wake);
+    await queue("Inbox alerts");
+    expect(wake).toHaveBeenCalledOnce();
+    await queue("Desktop alerts");
+    await tick();
+    // The first build ended; the second waits out Building's 30 minutes, until a person pulls.
+    context.finish("completed");
+    for (let step = 0; step < 3; step++) await tick();
+    wake.mockClear();
+    await plugins.invoke("factory", "pullNow", identity);
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
   it("refuses a pull now while the Factory is off or its project is closed", async () => {
     const { plugins, queue, tick, factory } = await building({ everyMinutes: 30 });
     const pullNow = () => plugins.invoke("factory", "pullNow", identity);
@@ -1025,6 +1046,53 @@ describe("Factory tick", () => {
     const task = await queue("Inbox alerts");
     await tick();
     expect(await item(task.id)).not.toHaveProperty("headBranch");
+    // A build that never started is no first build; the next start is.
+    expect(await item(task.id)).not.toHaveProperty("firstStartedAt");
+    await tick();
+    expect((await item(task.id))?.firstStartedAt).toBe((await item(task.id))?.startedAt);
+  });
+
+  it("stamps the Done time of a spec a person marks done by hand (REQ-8.1)", async () => {
+    const { plugins, queue, tick, finish, item, statusOf, taskOf, wait } = await building();
+    const task = await queue("Inbox alerts");
+    await tick();
+    finish("failed");
+    await tick();
+    expect(await statusOf(task.id)).toBe("factory-attention");
+    wait(20);
+    await plugins.invoke("tasks", "move", {
+      ...identity,
+      id: task.id,
+      revision: (await taskOf(task.id)).revision,
+      to: "done",
+    });
+    expect(await statusOf(task.id)).toBe("done");
+    const moved = (await taskOf(task.id)).updatedAt;
+    wait(5);
+    await tick();
+    const done = await item(task.id);
+    expect(done?.firstStartedAt).toEqual(expect.any(String));
+    // Stamped at the move, not at the step that saw it.
+    expect(done?.doneAt).toBe(moved);
+    const total = Date.parse(done?.doneAt ?? "") - Date.parse(done?.firstStartedAt ?? "");
+    expect(total).toBeGreaterThanOrEqual(20 * 60_000);
+    await tick();
+    expect((await item(task.id))?.doneAt).toBe(moved);
+    // Out of Done and back, without a new build: the later move into Done is the one that counts.
+    const move = async (to: "ready" | "done") =>
+      plugins.invoke("tasks", "move", {
+        ...identity,
+        id: task.id,
+        revision: (await taskOf(task.id)).revision,
+        to,
+      });
+    await move("ready");
+    wait(10);
+    await move("done");
+    const again = (await taskOf(task.id)).updatedAt;
+    await tick();
+    expect((await item(task.id))?.doneAt).toBe(again);
+    expect(Date.parse(again) - Date.parse(moved)).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
   it("says why a build ended badly", async () => {
@@ -1958,7 +2026,7 @@ describe("Factory merge and build", () => {
     expect(asked?.sent?.at(-1)).toEqual({ ...merge, outcome: "done" });
 
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
-    builds.checks.mockResolvedValueOnce("pending");
+    builds.checks.mockResolvedValueOnce({ state: "pending", runs: [] });
     await tick();
     expect(await statusOf(task.id)).toBe("factory-deploying");
     expect(await item(task.id)).toMatchObject({ stage: "deploy", mergeCommit: MERGED });
@@ -1980,6 +2048,29 @@ describe("Factory merge and build", () => {
     expect(builds.checks).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the first build's start to Done and the Factory still reads the Done spec (REQ-8.1)", async () => {
+    const { github, tick, item, statusOf, task, wait } = await approved({ autoMerge: false });
+    const first = (await item(task.id))?.firstStartedAt;
+    expect(first).toEqual(expect.any(String));
+    // Every later step moves startedAt on; the first build's start stays.
+    expect((await item(task.id))?.startedAt).not.toBe(first);
+    expect(await item(task.id)).not.toHaveProperty("doneAt");
+    wait(30);
+    Object.assign(github, { state: "merged", mergeCommit: MERGED, head: "f".repeat(40) });
+    await tick();
+    await tick();
+    expect(await statusOf(task.id)).toBe("done");
+    // A Done spec keeps its item in the Factory's read, with what the line's summary shows.
+    const done = await item(task.id);
+    expect(done).toMatchObject({ firstStartedAt: first, attempts: 1, reviews: 1 });
+    // The Factory's own Done is stamped: after the half hour that passed.
+    const total = Date.parse(done?.doneAt ?? "") - Date.parse(first ?? "");
+    expect(total).toBeGreaterThanOrEqual(30 * 60_000);
+    expect(total).toBeLessThan(35 * 60_000);
+    await tick();
+    expect((await item(task.id))?.firstStartedAt).toBe(first);
+  });
+
   it("builds the next task while an approved one waits for its merge", async () => {
     const { started, queue, tick, wait, statusOf, task } = await approved({ autoMerge: false });
     const next = await queue("Dark mode");
@@ -1990,9 +2081,11 @@ describe("Factory merge and build", () => {
   });
 
   it("follows a merge a person made, also with merging off", async () => {
-    const { builds, github, tick, statusOf, task } = await approved({ autoMerge: false });
+    const { builds, github, tick, statusOf, task, item } = await approved({ autoMerge: false });
     await tick();
     expect(builds.merge).not.toHaveBeenCalled();
+    // A person's Deploying gate holds it, which the line's strip shows as waiting for a merge.
+    expect(await item(task.id)).toMatchObject({ heldFor: "factory-deploying" });
     expect(builds.paths).not.toHaveBeenCalled();
     Object.assign(github, { state: "merged", mergeCommit: MERGED, head: "f".repeat(40) });
     await tick();
@@ -2455,9 +2548,61 @@ describe("Factory merge and build", () => {
         expect(builds[send]).not.toHaveBeenCalled();
     };
 
+    it("shows the merge commit's check runs on a read and never saves them", async () => {
+      const { builds, changed, tick, item, statusOf, store, task } = await merged();
+      const savedBuilds = () =>
+        store
+          .all("SELECT build FROM code60_factory_items")
+          .map((row) => String(row.build ?? ""))
+          .join("\n");
+      expect(await item(task.id)).not.toHaveProperty("checks");
+      const running = [
+        { name: "build", state: "passed" },
+        { name: "test", state: "running" },
+      ] as const;
+      builds.checks.mockResolvedValueOnce({ state: "pending", runs: [...running] });
+      changed.mockClear();
+      await tick();
+      expect((await item(task.id))?.checks).toEqual({ runs: running });
+      expect(savedBuilds()).not.toContain('"checks"');
+      // While the checks stay pending, only a run that moved on tells an open Factory.
+      expect(changed).toHaveBeenCalled();
+      builds.checks.mockResolvedValueOnce({ state: "pending", runs: [...running] });
+      changed.mockClear();
+      await tick();
+      expect(changed).not.toHaveBeenCalled();
+      expect(savedBuilds()).not.toContain('"test"');
+      // A read GitHub did not answer keeps the last runs shown; nothing new is asked for it.
+      builds.checks.mockRejectedValueOnce(new Error("offline"));
+      await tick();
+      expect((await item(task.id))?.checks).toEqual({ runs: running });
+      const failed = [
+        { name: "build", state: "passed" },
+        { name: "test", state: "failed" },
+      ] as const;
+      builds.checks.mockResolvedValueOnce({ state: "failure", runs: [...failed] });
+      await tick();
+      expect(await statusOf(task.id)).toBe("factory-attention");
+      expect((await item(task.id))?.checks).toEqual({ runs: failed });
+      expect(savedBuilds()).not.toContain('"checks"');
+      // Saving an item as it was read keeps the read-only fields out of the database.
+      const read = await item(task.id);
+      if (!read) throw new Error("The task left the Factory");
+      factoryStore(store).saveItem("/repo", read, new Date(0).toISOString());
+      expect(savedBuilds()).not.toContain('"checks"');
+      expect(savedBuilds()).not.toContain('"taskName"');
+      // Runs of another merge commit are not shown for this one.
+      store.run(
+        "UPDATE code60_factory_items SET build = json_set(build, '$.mergeCommit', ?) WHERE task_id = ?",
+        "c".repeat(40),
+        task.id,
+      );
+      expect(await item(task.id)).not.toHaveProperty("checks");
+    });
+
     it("moves a failed build to Needs attention and sends no change", async () => {
       const { builds, tick, item, statusOf, task } = await merged();
-      builds.checks.mockResolvedValueOnce("failure");
+      builds.checks.mockResolvedValueOnce({ state: "failure", runs: [] });
       await tick();
       expect(await statusOf(task.id)).toBe("factory-attention");
       expect((await item(task.id))?.note).toBe(
@@ -2470,7 +2615,9 @@ describe("Factory merge and build", () => {
 
     it("waits for the checks up to the limit, also while GitHub cannot be read", async () => {
       const { builds, tick, wait, item, statusOf, task } = await merged({ maxMinutes: 30 });
-      builds.checks.mockRejectedValueOnce(new Error("offline")).mockResolvedValue("none");
+      builds.checks
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue({ state: "none", runs: [] });
       await tick();
       await tick();
       expect(await statusOf(task.id)).toBe("factory-deploying");
@@ -2490,7 +2637,7 @@ describe("Factory merge and build", () => {
       await tick();
       Object.assign(github, { state: "merged", mergeCommit: MERGED });
       await tick();
-      builds.checks.mockResolvedValue("none");
+      builds.checks.mockResolvedValue({ state: "none", runs: [] });
       await tick();
       expect(await statusOf(task.id)).toBe("factory-deploying");
       wait(6);
@@ -2548,7 +2695,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     const { builds, github, tick, item, statusOf, task } = await opened();
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
     // The step that sees the merge also reads the merge commit's checks.
-    builds.checks.mockResolvedValueOnce("pending");
+    builds.checks.mockResolvedValueOnce({ state: "pending", runs: [] });
     await tick();
     expect(await statusOf(task.id)).toBe("factory-deploying");
     expect(await item(task.id)).toMatchObject({
@@ -2574,7 +2721,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     expect(await item(task.id)).toMatchObject({ stage: "repair", repairing: true });
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
     // The step that sees the merge also reads the merge commit's checks.
-    builds.checks.mockResolvedValueOnce("pending");
+    builds.checks.mockResolvedValueOnce({ state: "pending", runs: [] });
     await tick();
     expect(builds.cancel).toHaveBeenCalledExactlyOnceWith(repairs[0]?.workflowId);
     expect(await statusOf(task.id)).toBe("factory-deploying");
@@ -2613,7 +2760,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     const reads = builds.pull.mock.calls.length;
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
     // The step that sees the merge also reads the merge commit's checks.
-    builds.checks.mockResolvedValueOnce("pending");
+    builds.checks.mockResolvedValueOnce({ state: "pending", runs: [] });
     await tick();
     // The Factory is not working on the spec, so its pull request waits for the next read.
     expect(builds.pull).toHaveBeenCalledTimes(reads);
@@ -2660,7 +2807,7 @@ describe("Factory follows a spec's pull request in every stage", () => {
     await back(task.id);
     Object.assign(github, { state: "merged", mergeCommit: MERGED });
     // The step that sees the merge also reads the merge commit's checks.
-    builds.checks.mockResolvedValueOnce("pending");
+    builds.checks.mockResolvedValueOnce({ state: "pending", runs: [] });
     await tick();
     expect(builds.checks).not.toHaveBeenCalled();
     expect(await statusOf(task.id)).toBe("ready");

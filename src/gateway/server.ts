@@ -1856,12 +1856,15 @@ export async function startGateway(options: GatewayOptions = {}) {
     await debuggerService.start();
     await heartbeat.start();
     missionControl.start();
-    stopFactoryLoop = startFactoryLoop(() =>
+    const factoryLoop = startFactoryLoop(() =>
       application.plugins.factoryTick(
         readOpenProjectPaths(),
         application.snapshot(true, true).databaseEpoch,
       ),
     );
+    stopFactoryLoop = factoryLoop.stop;
+    // A person's play or Pull now acts at once, not at the loop's next interval.
+    application.plugins.attachFactoryWake(factoryLoop.wake);
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     void pruneDeadLiveSockets(dirname(root)).catch(
       devTelemetry().swallowed("gateway.prune_live_sockets"),

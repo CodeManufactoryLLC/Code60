@@ -7,6 +7,7 @@ import {
   GITHUB_OVERVIEW_QUERY,
   octokitGithub,
 } from "../src/application/github-octokit.js";
+import { GITHUB_COMMIT_CHECK_NAME, GITHUB_COMMIT_CHECK_RUNS } from "../src/contracts/index.js";
 import { fakeGithub, json, readOnlyRequest, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
@@ -135,6 +136,7 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
       total: 3,
       failed: 0,
       pending: 0,
+      runs: [],
     });
     state.commit = { oid: MERGED, statusCheckRollup: null };
     expect((await client.commitChecks(TOKEN, repository, MERGED)).state).toBe("none");
@@ -148,6 +150,55 @@ describe("the Factory's fixed GraphQL documents (SEC-4.5.4)", () => {
         { owner: "acme", name: "widgets", oid: MERGED },
       ]),
     ]);
+  });
+
+  it("names the first runs of a commit in the same read, with no other request", async () => {
+    const { client, state, sent } = github();
+    expect(GITHUB_FACTORY_COMMIT_QUERY).toContain(`contexts(first: ${GITHUB_COMMIT_CHECK_RUNS})`);
+    const nodes = [
+      { name: "build", status: "COMPLETED", conclusion: "SUCCESS" },
+      { name: "lint", status: "COMPLETED", conclusion: "SKIPPED" },
+      { name: "test", status: "COMPLETED", conclusion: "TIMED_OUT" },
+      { name: "e2e", status: "IN_PROGRESS", conclusion: null },
+      { context: "ci/legacy", state: "PENDING" },
+      { context: "ci/deploy", state: "ERROR" },
+      { context: "ci/docs", state: "SUCCESS" },
+      // A node Code60 cannot read is left out rather than failing the read.
+      {},
+      { name: "x".repeat(GITHUB_COMMIT_CHECK_NAME + 10), status: "QUEUED" },
+    ];
+    state.commit = {
+      oid: MERGED,
+      statusCheckRollup: {
+        contexts: { ...rollup({ SUCCESS: 2, FAILURE: 1, IN_PROGRESS: 2 }).contexts, nodes },
+      },
+    };
+    const read = await client.commitChecks(TOKEN, repository, MERGED);
+    expect(read.state).toBe("failure");
+    expect(read.runs).toEqual([
+      { name: "build", state: "passed" },
+      { name: "lint", state: "passed" },
+      { name: "test", state: "failed" },
+      { name: "e2e", state: "running" },
+      { name: "ci/legacy", state: "running" },
+      { name: "ci/deploy", state: "failed" },
+      { name: "ci/docs", state: "passed" },
+      { name: "x".repeat(GITHUB_COMMIT_CHECK_NAME), state: "running" },
+    ]);
+    expect(sent()).toHaveLength(1);
+    // More nodes than were asked for are not an answer Code60 uses.
+    state.commit = {
+      oid: MERGED,
+      statusCheckRollup: {
+        contexts: {
+          ...PASSED.contexts,
+          nodes: Array.from({ length: GITHUB_COMMIT_CHECK_RUNS + 1 }, () => nodes[0]),
+        },
+      },
+    };
+    await expect(client.commitChecks(TOKEN, repository, MERGED)).rejects.toMatchObject({
+      problem: "invalid-response",
+    });
   });
 
   it("reports an answer it cannot use as a fixed problem", async () => {

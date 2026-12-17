@@ -1,9 +1,11 @@
 import type {
   AllProjectTasks,
   Factory,
+  FactoryItem,
+  FactorySettings,
   ProjectSpecSummary,
   ProjectTask,
-  ProjectTaskStatus,
+  SpecSteps,
   WorkflowRecord,
 } from "../../../bridge/index.js";
 import { type PluginProject, projectLabel } from "../projects.js";
@@ -45,6 +47,12 @@ export interface LineRow {
   advance?: AdvanceOffer | undefined;
   /** The stage the line shows the spec on. */
   stage?: TrajectoryStage | undefined;
+  /** The spec's item in its project's Factory, once read; its progress strip reads it. */
+  item?: FactoryItem | undefined;
+  /** The settings of the spec's project's Factory, once read. */
+  settings?: FactorySettings | undefined;
+  /** The spec's four step states, once every spec is read. */
+  steps?: SpecSteps | undefined;
 }
 
 const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
@@ -161,14 +169,31 @@ const PROVIDER_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
   "factory-deploying",
 ]);
 
-/** The task statuses whose project's Factory the line reads. */
-export const FACTORY_READ_STATUSES: ReadonlySet<ProjectTaskStatus> = new Set<ProjectTaskStatus>([
-  "factory-queued",
-  "factory-building",
-  "factory-review",
-  "factory-deploying",
-  "factory-attention",
-]);
+/**
+ * The line's groups with what each row's progress strip reads: the spec's item and its project's
+ * settings from `factories`, and its step states from `steps`. A row with nothing read is unchanged.
+ */
+export function withProgress(
+  groups: readonly LineGroup[],
+  factories: ReadonlyMap<string, Factory>,
+  steps: ReadonlyMap<string, SpecSteps>,
+): LineGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    rows: group.rows.map((row) => {
+      const factory = factories.get(row.projectId);
+      const item = factory?.items.find((entry) => entry.taskId === row.task.id);
+      const states = steps.get(row.specId);
+      if (!factory && !states) return row;
+      return {
+        ...row,
+        ...(item ? { item } : {}),
+        ...(factory ? { settings: factory.settings } : {}),
+        ...(states ? { steps: states } : {}),
+      };
+    }),
+  }));
+}
 
 /**
  * The line's groups with each spec the Factory builds naming its provider, from its project's
