@@ -130,6 +130,6 @@ export const windowBackground = (dark: boolean): string => (dark ? "#161616" : "
  */
 export function statusPage(title: string, detail: string): string {
   const bar = `header{position:fixed;inset:0 0 auto;height:${TITLE_BAR_OVERLAY.height}px;background:${TITLE_BAR_OVERLAY.color};-webkit-app-region:drag;app-region:drag}`;
-  const html = `<!doctype html><meta charset="utf-8"><title>Code60</title><style>html{font:15px system-ui,sans-serif;color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;padding:2rem}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;max-width:32rem}${bar}</style><header></header><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>`;
+  const html = `<!doctype html><meta charset="utf-8"><title>Code60</title><style>html{font:15px system-ui,sans-serif;color-scheme:light dark}body{margin:0;box-sizing:border-box;min-height:100vh;display:grid;place-content:center;text-align:center;padding:2rem}h1{font-size:1.25rem;font-weight:600}p{opacity:.75;max-width:32rem}${bar}</style><header></header><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
