@@ -261,10 +261,11 @@ export const pages = [
     id: "clone-code60",
     initialOrder: 34,
     label: "Clone Code60",
-    group: "advanced",
+    group: "legacy",
     order: 4,
     database: false,
     icon: "app-folder",
+    internal: true,
   },
   {
     id: "web-server",

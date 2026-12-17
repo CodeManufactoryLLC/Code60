@@ -42,7 +42,6 @@ export const hubPages = {
     "appearance",
     "auto-approve",
     "polling-settings",
-    "clone-code60",
     "commands",
     "container-preview",
     "decision-model",

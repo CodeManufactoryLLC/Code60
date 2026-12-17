@@ -11,7 +11,6 @@ import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
-import { CloneCode60Page } from "./clone-code60.js";
 import { CommandsPage } from "./commands-page.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
@@ -687,7 +686,6 @@ export function AppPages(props: AppPagesProps) {
         />
       </>
     ),
-    "clone-code60": <CloneCode60Page api={api} visible={tabs.active === "clone-code60"} />,
     "token-vision": (
       <TokenVisionPage
         enabled={tokenVision}

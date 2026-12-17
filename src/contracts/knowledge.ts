@@ -694,16 +694,6 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "experimental",
   ),
   feature(
-    "clone-source",
-    "Clone Code60",
-    "Clone the Code60 source into the container's first writable workspace root for development.",
-    "Settings → Clone Code60",
-    "none",
-    "human-only",
-    "Only in the Code60 container runtimes. The fixed public repository URL and the code60 directory name cannot be changed from the browser; an existing destination is never overwritten, and a failure shows a fixed message with Git's own words below it, credentials redacted and cut to 2 KiB. No Git credentials are used.",
-    "Choose Clone Code60 and confirm the source and destination. Cancel downloads nothing.",
-  ),
-  feature(
     "search",
     "Search",
     "Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.",
@@ -795,7 +785,7 @@ export const PAGE_CAPABILITIES = {
   "episodic-memory": "episodic-memory",
   rag: "rag",
   "contributor-tools": "settings",
-  "clone-code60": "clone-source",
+  "clone-code60": "settings",
   files: "files",
   sessions: "data",
   configurations: "data",
@@ -952,7 +942,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-002",
     title: "Capabilities: Workspace Navigation and Panels",
     summary:
-      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, Undo, and Clone Code60.",
+      "Generated capability specs for navigation, history, Files, Terminal, Memory Recall, Plans, Reviews, and Undo.",
     tags: ["capabilities", "workspace", "panels", "reference"],
     capabilities: [
       "page-navigation",
@@ -963,7 +953,6 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "plans",
       "reviews",
       "apply-undo",
-      "clone-source",
     ],
   },
   {
