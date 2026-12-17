@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { pinnedAdapterCommand } from "./compatibility.js";
 import { pages, settingsSections } from "./navigation.js";
-import { PLUGINS, SWITCHABLE_PLUGINS } from "./plugins/index.js";
+import { PLUGINS } from "./plugins/index.js";
 
 z.config({ jitless: true });
 

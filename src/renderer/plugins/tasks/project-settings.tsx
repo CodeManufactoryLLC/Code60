@@ -38,7 +38,7 @@ export function ProjectSettings({
   open: boolean;
   /** Changes whenever the Factory or a spec changes, in any window. */
   revision: string;
-  /** Opens a spec of the project on the Specs page; absent while the Specs plugin is off. */
+  /** Opens a spec of the project on the Specs page; absent where the page offers none. */
   onOpenSpec?: ((specId: string) => void) | undefined;
 }) {
   const [shown, setShown] = useState<FactoryShown>("checking");

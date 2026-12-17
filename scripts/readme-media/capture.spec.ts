@@ -578,9 +578,6 @@ test("README capture", async ({ browser }) => {
     // C. The Factory board: approved specs move through build, review and merge on their own.
     if (!SKIP.has("factory")) {
       log("factory");
-      await page.evaluate(() =>
-        window.code60.setPluginEnabled({ plugin: "factory", enabled: true } as never),
-      );
       await pluginCall(page, "factory", "setEnabled", { enabled: true, revision: 0 });
       await pluginCall(page, "factory", "setEnabled", { enabled: false, revision: 1 });
       for (const [status, name, description, tags] of FACTORY_TASKS)

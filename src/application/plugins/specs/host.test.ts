@@ -38,11 +38,7 @@ function memoryStore() {
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 const scope = { project: "/repo", epoch: 1 };
 
-function host(
-  overrides: Partial<PluginHostPorts> = {},
-  saved: Record<string, boolean> = {},
-  project = scope.project,
-) {
+function host(overrides: Partial<PluginHostPorts> = {}, project = scope.project) {
   const store = memoryStore();
   const changed = vi.fn();
   let clock = 0;
@@ -56,7 +52,6 @@ function host(
     now: () => new Date(Date.UTC(2026, 11, 6, 0, 0, clock++)).toISOString(),
     changed,
     readProjectText,
-    switches: { read: async () => saved, write: async () => undefined },
     ...overrides,
   });
   const tool = async (name: string, args: unknown) =>
@@ -272,7 +267,7 @@ describe("Specs", () => {
   });
 
   it("gives every spec a task that follows its approval", async () => {
-    const { plugins, store, tool, approve } = host({}, { factory: true });
+    const { plugins, store, tool, approve } = host();
     const created = await tool("code60_create_spec", {
       title: "Inbox alerts",
       intent: "Show every run that needs me in one inbox.",
@@ -771,11 +766,6 @@ describe("Specs", () => {
     expect(assertDatabase).toHaveBeenCalledWith(1);
     await expect(plugins.invoke("specs", "listAll", identity)).rejects.toThrow();
   });
-
-  it("answers chat tools even when Specs was switched off before it became part of the core", async () => {
-    const { tool } = host({}, { specs: false });
-    await expect(tool("code60_list_specs", {})).resolves.toBeDefined();
-  });
 });
 
 describe("Spec context", () => {
@@ -794,7 +784,7 @@ describe("Spec context", () => {
 
   /** A spec in a temporary project, with helpers for the person's context actions. */
   async function contextHost() {
-    const ports = host({}, {}, root);
+    const ports = host({}, root);
     const created = await ports.tool("code60_create_spec", {
       title: "Inbox",
       intent: "One inbox.",

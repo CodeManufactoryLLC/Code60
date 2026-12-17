@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyUserKeymap, PLUGINS, type UserKeymap } from "../bridge/index.js";
 import { commandDefinitions } from "./command-registry.js";
 import { buildKeymap, KeymapContext } from "./keymap.js";
-import { showPlugins } from "./navigation.js";
 import { hubChildren } from "./navigation-tree.js";
 import { hubPages } from "./page-icons.js";
 import {
@@ -144,7 +143,7 @@ describe("database connection navigation", () => {
     );
     expect(selected).toEqual(["tab-system"]);
   });
-  it("lists every plugin's page, even when a stale snapshot says it is off", () => {
+  it("lists every plugin's page", () => {
     const rows = (html: string) =>
       [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
     // A plugin's page is a sidebar row or a destination the System or Settings page lists.
@@ -155,13 +154,6 @@ describe("database connection navigation", () => {
     ];
     const pluginPages = PLUGINS.map((plugin) => plugin.page.id);
     expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
-    try {
-      // Projects, Specs and Factory are always on, so a saved "off" never hides their pages.
-      showPlugins(Object.fromEntries(PLUGINS.map((plugin) => [plugin.id, false])));
-      expect(destinations(navigation("/db"))).toEqual(expect.arrayContaining(pluginPages));
-    } finally {
-      showPlugins(undefined);
-    }
   });
   it.each([true, false])(
     "marks the sidebar busy only while navigation is in flight (%s)",

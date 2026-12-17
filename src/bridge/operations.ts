@@ -96,7 +96,7 @@ import { parseMemoryAction, parseMemoryBrowse, parseMemoryDetail } from "./memor
 import { parseMissionControlQuery } from "./mission-control.js";
 import { parseModelDefaultAction } from "./model-defaults.js";
 import { parsePlanAction, parsePlanRead } from "./plans.js";
-import { type PluginCall, parsePluginCall, parsePluginEnabled } from "./plugins/index.js";
+import { type PluginCall, parsePluginCall } from "./plugins/index.js";
 import { parseProjectAction } from "./projects.js";
 import { parseReviewAction, parseReviewFileRead, parseReviewRead } from "./reviews.js";
 import { parseTaskAction } from "./tasks.js";
@@ -347,7 +347,6 @@ export const OPERATIONS = {
 
   // First-party plugins: the plugin host validates input and result per method
   "plugin-call": op(parsePluginCall).returns<unknown>().accepts<PluginCall>(),
-  "plugin-enabled": op(parsePluginEnabled).returns<void>(),
 
   action: op((value) => parseAction(value)).returns<Bridge.ActionResult>(),
   "stop-all": op(none("Invalid request")).returns<void>(),

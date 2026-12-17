@@ -1,17 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import {
-  ALL_PROJECT_TASKS_LIMIT,
-  type PluginSwitches,
-  PROJECT_TASK_LIMIT,
-} from "../../bridge/index.js";
+import { ALL_PROJECT_TASKS_LIMIT, PROJECT_TASK_LIMIT } from "../../bridge/index.js";
 import {
   HostPlugins,
   migratePlugins,
   PLUGIN_MIGRATIONS,
   type PluginHostPorts,
   pluginsBehind,
-  preferenceSwitches,
   sqliteStore,
 } from "./index.js";
 
@@ -100,21 +95,8 @@ describe("plugin migrations", () => {
   });
 });
 
-function memorySwitches(saved: PluginSwitches = {}) {
-  let current = saved;
-  return {
-    read: vi.fn(async () => current),
-    write: vi.fn(async (next: PluginSwitches) => {
-      current = next;
-    }),
-    get current() {
-      return current;
-    },
-  };
-}
-
 describe("HostPlugins", () => {
-  function host(overrides: Partial<PluginHostPorts> = {}, switches = memorySwitches()) {
+  function host(overrides: Partial<PluginHostPorts> = {}) {
     const store = memoryStore();
     migratePlugins(store, PLUGIN_MIGRATIONS);
     const changed = vi.fn();
@@ -128,10 +110,9 @@ describe("HostPlugins", () => {
       now: () => "2026-12-05T00:00:00.000Z",
       readProjectText: () => Promise.reject(new Error("Not used here")),
       changed,
-      switches,
       ...overrides,
     });
-    return { plugins, changed, store, switches };
+    return { plugins, changed, store };
   }
   const identity = { projectId: randomUUID(), databaseEpoch: 1 };
 
@@ -158,8 +139,8 @@ describe("HostPlugins", () => {
     expect(task).not.toHaveProperty("description");
     // A new task makes its spec too, so both plugins publish.
     expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
-    // Once when the saved switches are read, then for each notice of the write.
-    expect(changed).toHaveBeenCalledTimes(3);
+    // Once for each notice of the write.
+    expect(changed).toHaveBeenCalledTimes(2);
     expect(await plugins.invoke("tasks", "list", identity)).toEqual({ tasks: [task] });
     expect(plugins.revisions()).toEqual({ tasks: 1, specs: 1 });
   });
@@ -293,7 +274,7 @@ describe("HostPlugins", () => {
   });
 
   it("follows manual runs on each Factory tick", async () => {
-    const { plugins, store } = host({}, memorySwitches({ factory: false }));
+    const { plugins, store } = host();
     const {
       tasks: [task],
     } = await plugins.invoke("tasks", "save", { ...identity, name: "Run me" });
@@ -332,49 +313,5 @@ describe("HostPlugins", () => {
     changed.mockClear();
     expect(await plugins.invoke("tasks", "delete", { ...identity, id: task.id })).toBeNull();
     expect(changed).not.toHaveBeenCalled();
-  });
-
-  it("ignores a saved switch for the removed OpenSpec plugin and keeps it saved", async () => {
-    const { plugins, switches } = host({}, memorySwitches({ openspec: false }));
-    expect(plugins.states()).toEqual({ tasks: true, specs: true, factory: true });
-    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    expect(switches.current).toEqual({ openspec: false });
-    expect(switches.write).not.toHaveBeenCalled();
-  });
-
-  it("keeps Projects, Specs and Factory on whatever was saved, and refuses to turn them off", async () => {
-    const saved = { tasks: false, specs: false, factory: false };
-    const { plugins, switches } = host({}, memorySwitches(saved));
-    expect(plugins.states()).toEqual({ tasks: true, specs: true, factory: true });
-    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    await expect(plugins.setEnabled({ plugin: "factory", enabled: false })).rejects.toThrow(
-      "Could not turn off Factory. It is part of Code60.",
-    );
-    await plugins.setEnabled({ plugin: "specs", enabled: true });
-    // The old choices stay saved, untouched, so nothing is lost if this is ever undone.
-    expect(switches.current).toEqual(saved);
-    expect(switches.write).not.toHaveBeenCalled();
-  });
-
-  it("falls back to defaults when saved switches cannot be read", async () => {
-    const switches = memorySwitches();
-    switches.read.mockRejectedValueOnce(new Error("unreadable"));
-    const { plugins } = host({}, switches);
-    expect((await plugins.invoke("tasks", "list", identity)).tasks).toEqual([]);
-    expect(plugins.states()).toEqual({ factory: true, tasks: true, specs: true });
-  });
-});
-
-describe("preferenceSwitches", () => {
-  it("reads missing preferences as no choices and refuses to save without a writer", async () => {
-    expect(await preferenceSwitches({}).read()).toEqual({});
-    await expect(preferenceSwitches({}).write({ tasks: false })).rejects.toThrow(
-      "Plugin settings cannot be saved",
-    );
-    const setPlugins = vi.fn(async () => undefined);
-    await preferenceSwitches({ plugins: async () => ({ tasks: false }), setPlugins }).write({
-      tasks: true,
-    });
-    expect(setPlugins).toHaveBeenCalledWith({ tasks: true });
   });
 });

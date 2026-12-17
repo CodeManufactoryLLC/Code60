@@ -4,12 +4,10 @@ import {
   pageAvailable,
   pageCommands,
   pageDefinitions,
-  pageHidden,
   pages,
   renderedPages,
   resolvePage,
   settingsIcons,
-  showPlugins,
   startPage,
 } from "./navigation.js";
 import { staticChildren } from "./navigation-tree.js";
@@ -138,18 +136,5 @@ describe("navigation registry", () => {
     expect(icon("logs")).toBe("database");
     expect(icon("settings")).toBe("settings");
     expect(commands.filter((command) => command.icon === "document")).toEqual([]);
-  });
-});
-
-describe("switched-off plugins", () => {
-  it("never hides Projects, Specs or Factory, whatever a snapshot says", () => {
-    try {
-      // Projects, Specs and Factory are part of the core: a stale "off" never hides them.
-      showPlugins({ tasks: false, specs: false, factory: false });
-      for (const id of ["projects", "specs", "factory"] as const)
-        expect(pageHidden(id)).toBe(false);
-    } finally {
-      showPlugins(undefined);
-    }
   });
 });

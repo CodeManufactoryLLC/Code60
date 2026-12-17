@@ -71,10 +71,9 @@ export interface HostSnapshotsPorts {
   indexedChats(path: string): import("./chat-index.js").ProjectChats | undefined;
   /** Whether a request loaded this runtime rather than a person opening it. */
   loadedOnDemand(owner: ProjectOwner): boolean;
-  /** The plugin host: which plugins are on, and each plugin's data revision. */
+  /** The plugin host: each plugin's data revision. */
   plugins(): {
     revisions(): Partial<Record<PluginId, number>>;
-    states(): Record<PluginId, boolean>;
   };
   commands(): Command[];
   config(): Config | undefined;
@@ -535,7 +534,6 @@ export class HostSnapshots {
       databaseEpoch: this.ports.projects.databaseEpoch,
       knownProjects: this.knownProjectEntries(known),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
-      plugins: this.ports.plugins().states(),
       ...(this.ports.database() ? { pluginRevisions: this.ports.plugins().revisions() } : {}),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
