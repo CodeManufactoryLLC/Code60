@@ -35,12 +35,7 @@ import { useSecondClock } from "./factory-line-clock.js";
 import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
 import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
-import {
-  draftCount,
-  progressHolds,
-  progressTicks,
-  progressWarns,
-} from "./factory-line-progress-early.js";
+import { draftCount, progressTicks, progressWarns } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
 import {
   lineProgressContext,
@@ -71,7 +66,6 @@ function LineRowProgress({ row, context }: { row: LineRow; context: LineProgress
       className="factory-line-row-progress"
       data-stage={row.stage}
       data-warn={progressWarns(progress) ? "" : undefined}
-      data-hold={progressHolds(progress) ? "" : undefined}
     >
       <FactoryLineStrip progress={progress} />
     </div>
@@ -112,6 +106,7 @@ export type LineRead =
  * recent on top. Given `onToggle`, a stack has a button at the card's upper right that opens and
  * closes it; nothing else does, except that it opens while the keyboard's focus is in it. An empty
  * stage shows only its name. Given `onNew` (Intent's card), a + button beside the name adds a spec.
+ * Given `approved`, it follows the count in the heading: how many of the stage's specs are approved.
  */
 export function FactoryLineStage({
   group,
@@ -131,8 +126,11 @@ export function FactoryLineStage({
   onGate,
   active = false,
   progress,
+  approved,
 }: {
   group: LineGroup;
+  /** How many of the stage's specs are approved, in words, beside its name; absent, none shows. */
+  approved?: string | undefined;
   /** What each spec's progress strip reads; absent, the specs show no strip. */
   progress?: LineProgressContext | undefined;
   /** The machine is at work on a step of one of the stage's specs: its number shows a pulsing light. */
@@ -200,6 +198,12 @@ export function FactoryLineStage({
               >
                 {lineCountText(group.rows.length, gate)}
               </span>
+              {approved && (
+                <>
+                  {" "}
+                  <span className="factory-line-draft-count">{approved}</span>
+                </>
+              )}
             </h2>
             {onNew && (
               <AppButton
@@ -353,13 +357,12 @@ export function FactoryLineStage({
   );
 }
 
-/** The stages a spec is written in, counted together by the Draft count. */
+/** The stages a spec is written in, Draft, counted together by the Draft count. Not Ready. */
 const DRAFT_STAGES: ReadonlySet<TrajectoryStage> = new Set<TrajectoryStage>([
   "intent",
   "requirements",
   "design",
   "plan",
-  "ready",
 ]);
 
 /** A spec's running total of tokens; opens its tokens by stage. */
@@ -444,12 +447,10 @@ export function FactoryLineFlow({
     pullEveryMinutes: gates?.settings["factory-building"]?.everyMinutes,
   });
   const now = Date.now();
-  // Beside New spec: how many of the specs being written, Intent to Ready, are approved.
+  // Beside the Intent card's name, the line's Draft card: how many Draft specs, Intent to Plan,
+  // are approved. Ready's specs have their own card.
   const drafting = groups.filter((group) => DRAFT_STAGES.has(group.stage)).flatMap((g) => g.rows);
-  const drafts =
-    drafting.length > 0 ? (
-      <span className="factory-line-draft-count">{draftCount(drafting)}</span>
-    ) : null;
+  const drafts = drafting.length > 0 ? draftCount(drafting) : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
   useLayoutEffect(() => {
     const root = container.current;
@@ -516,16 +517,8 @@ export function FactoryLineFlow({
                 playDisabled={playDisabled}
                 onNew={group.stage === "intent" ? onNew : undefined}
                 newDisabled={newDisabled}
-                aside={
-                  group.stage === "intent" ? (
-                    <>
-                      {drafts}
-                      {asides?.intent}
-                    </>
-                  ) : (
-                    asides?.[group.stage]
-                  )
-                }
+                aside={asides?.[group.stage]}
+                approved={group.stage === "intent" ? drafts : undefined}
                 tokens={tokens}
                 progress={progress}
                 active={stageActive(group, (row) => rowProgress(row, { ...progress, now }))}

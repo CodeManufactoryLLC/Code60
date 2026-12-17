@@ -6,6 +6,7 @@ const SEGMENT_STATE_WORDS: Record<SegmentState, string> = {
   done: "Done",
   working: "In progress",
   waiting: "Waiting for a person",
+  held: "Waiting for a build",
   failed: "Failed",
   empty: "Not started",
   outdated: "Out of date",

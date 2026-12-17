@@ -50,8 +50,9 @@ export function rowProgress(row: LineRow, context: RowProgressContext): LineProg
     case "requirements":
     case "design":
     case "plan":
+      return row.steps && draftProgress(row.steps, "Draft");
     case "ready":
-      return row.steps && draftProgress(row.steps);
+      return row.steps && draftProgress(row.steps, "Ready");
     case "factory-queued": {
       const pull = context.pulls?.find((entry) => entry.projectId === row.projectId);
       return (

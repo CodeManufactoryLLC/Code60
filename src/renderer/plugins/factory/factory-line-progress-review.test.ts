@@ -19,9 +19,20 @@ const settings = { ...FACTORY_DEFAULT_SETTINGS, maxReviews: 3, autoMerge: false 
 const NOW = Date.parse("2026-12-16T12:00:00.000Z");
 const task = { updatedAt: "2026-12-16T11:15:00.000Z" } as const;
 
-/** The strip's states in order, one letter each: d done, w working, a waiting, f failed, . empty. */
+/**
+ * The strip's states in order, one letter each: d done, w working, a waiting, h held, f failed,
+ * . empty, o outdated.
+ */
 function states(progress: LineProgress): string {
-  const letter = { done: "d", working: "w", waiting: "a", failed: "f", empty: ".", outdated: "o" };
+  const letter = {
+    done: "d",
+    working: "w",
+    waiting: "a",
+    held: "h",
+    failed: "f",
+    empty: ".",
+    outdated: "o",
+  };
   return progress.segments.map((segment) => letter[segment.state]).join("");
 }
 
@@ -196,7 +207,7 @@ describe("doneProgress", () => {
     const progress = doneProgress({ attempts: 2, reviews: 3, updates: 2 });
     expect(states(progress)).toBe("d");
     expect(progress.caption).toBe("2 attempts · 3 reviews · 2 base updates");
-    expect(progress.label).toBe("Done: 2 attempts · 3 reviews · 2 base updates");
+    expect(progress.label).toBe("Done: step 1 of 1, 2 attempts · 3 reviews · 2 base updates");
   });
 
   it("leaves out the counts that are zero and says one in the singular", () => {
@@ -214,23 +225,23 @@ describe("doneProgress", () => {
       reviews: 1,
     });
     expect(progress.caption).toBe("2d 3h · 2 attempts · 1 review");
-    expect(progress.label).toBe("Done in 2d 3h: 2 attempts · 1 review");
+    expect(progress.label).toBe("Done: step 1 of 1, in 2d 3h, 2 attempts · 1 review");
     expect(
       doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", doneAt: "2026-12-16T10:45:30Z" })
         .label,
-    ).toBe("Done in 45m");
+    ).toBe("Done: step 1 of 1, in 45m");
   });
 
   it("leaves the time out when the first build's start is missing or after Done", () => {
     expect(doneProgress({ doneAt: "2026-12-16T12:30:00Z", attempts: 1 }).caption).toBe("1 attempt");
     // Marked done by hand: no Done time, so no total.
     expect(doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", attempts: 1 }).label).toBe(
-      "Done: 1 attempt",
+      "Done: step 1 of 1, 1 attempt",
     );
     expect(
       doneProgress({ firstStartedAt: "2026-12-16T13:00:00Z", doneAt: "2026-12-16T12:00:00Z" })
         .label,
-    ).toBe("Done");
+    ).toBe("Done: step 1 of 1");
   });
 
   it("writes total times in their two largest units", () => {
@@ -246,7 +257,7 @@ describe("doneProgress", () => {
   it("has no caption when nothing is known", () => {
     const progress = doneProgress(undefined);
     expect(progress.caption).toBeUndefined();
-    expect(progress.label).toBe("Done");
+    expect(progress.label).toBe("Done: step 1 of 1");
   });
 });
 
@@ -277,7 +288,7 @@ describe("rowProgress", () => {
   });
 
   it("draws Done, and nothing for Running or the other stages", () => {
-    expect(rowProgress(row({ stage: "done" }), context)?.label).toBe("Done");
+    expect(rowProgress(row({ stage: "done" }), context)?.label).toBe("Done: step 1 of 1");
     expect(rowProgress(row({ stage: "factory-building", byHand: true }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building" }), context)).toBeUndefined();
   });
