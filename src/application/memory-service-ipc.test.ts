@@ -130,6 +130,55 @@ describe("memory sidecar timing", () => {
     expect(children.every((child) => child.disconnect.mock.calls.length === 1)).toBe(true);
   });
 
+  it("starts the sidecar 24 times over an idle day with retention on", async () => {
+    world.retentionDays = 30;
+    await service.loadSettings();
+    await vi.advanceTimersByTimeAsync(24 * MEMORY_MAINTENANCE_MS + MEMORY_IDLE_MS);
+    expect(sent("maintain")).toBe(24);
+    expect(children).toHaveLength(25);
+    expect(children.map((child) => child.ops("maintain"))).toEqual([0, ...Array(24).fill(1)]);
+    expect((await service.snapshot()).warning).toBeNull();
+  });
+
+  it("runs maintenance on a sidecar that other work kept alive, without another start", async () => {
+    world.retentionDays = 30;
+    await service.loadSettings();
+    // Memory work less than one idle timeout before maintenance starts a child that maintenance reuses.
+    await vi.advanceTimersByTimeAsync(MEMORY_MAINTENANCE_MS - MEMORY_IDLE_MS + 1);
+    expect(children).toHaveLength(1);
+    await service.snapshot();
+    expect(children).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(MEMORY_IDLE_MS - 1);
+    expect(sent("maintain")).toBe(1);
+    expect(children).toHaveLength(2);
+    expect(children[1]?.ops("maintain")).toBe(1);
+    // The maintenance reply restarts the idle wait.
+    await vi.advanceTimersByTimeAsync(MEMORY_IDLE_MS - 1);
+    expect(children[1]?.disconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(children[1]?.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("reuses the live child for maintenance due at the same moment as its idle timeout", async () => {
+    world.retentionDays = 30;
+    await service.loadSettings();
+    await vi.advanceTimersByTimeAsync(MEMORY_MAINTENANCE_MS - MEMORY_IDLE_MS);
+    // This reply arms an idle timer due at the same moment as maintenance. Maintenance was
+    // scheduled first, so it fires first, and its request cancels that idle timer. The race
+    // where retirement goes first is covered by the `idleBehindRetirement` tests below.
+    await service.snapshot();
+    const before = children.length;
+    await vi.advanceTimersByTimeAsync(MEMORY_IDLE_MS);
+    expect(sent("maintain")).toBe(1);
+    expect(children).toHaveLength(before);
+    expect(children[before - 1]?.ops("maintain")).toBe(1);
+    expect(children[before - 1]?.disconnect).not.toHaveBeenCalled();
+    expect((await service.snapshot()).warning).toBeNull();
+    await vi.advanceTimersByTimeAsync(MEMORY_MAINTENANCE_MS);
+    expect(sent("maintain")).toBe(2);
+    expect((await service.snapshot()).warning).toBeNull();
+  });
+
   it("runs maintenance once per interval, and sets then clears the retention warning", async () => {
     world.retentionDays = 30;
     await service.loadSettings();
