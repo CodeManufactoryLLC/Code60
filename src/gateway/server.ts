@@ -726,6 +726,11 @@ export async function startGateway(options: GatewayOptions = {}) {
           application.snapshot(true, true).databaseEpoch,
         );
       }
+      // The provider comes only from the Health Check row; the artifact only from policy.
+      if (repairId === "install-provider" && subject.kind === "provider" && subject.id) {
+        if (lifecycle.stopping) throw new Error("Code60 is stopping.");
+        return application.providers.installProviderForRepair(subject.id);
+      }
       if (repairId !== "rerun-job" || subject.kind !== "job" || !subject.id)
         throw new Error("Code60 cannot start this work again.");
       if (!scheduler || lifecycle.stopping) throw new Error("The scheduler is not running.");

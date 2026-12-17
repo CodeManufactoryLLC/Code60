@@ -86,7 +86,8 @@ export class AgentSetup {
   private commands: Record<string, string> = {};
   private detectedProviders: Record<string, boolean> = {};
   private scanAbort: AbortController | undefined;
-  private running: { abort: AbortController; done: Promise<void> } | undefined;
+  /** The one setup attempt (`SEC-4.2.14`); `repair` marks a Debugger install, not a page's. */
+  private running: { abort: AbortController; done: Promise<void>; repair?: true } | undefined;
   private cancellation: Promise<void> | undefined;
   private providerAttempt:
     | {
@@ -200,7 +201,12 @@ export class AgentSetup {
     const request = parseSetupBegin(value);
     const { mode } = request;
     if (this.managing) throw new Error("Wait for the provider change to finish");
-    if (this.running) throw new Error("Cancel the current attempt first");
+    if (this.running)
+      throw new Error(
+        this.running.repair
+          ? "Code60 is installing a provider for a Debugger repair. Try again when it finishes."
+          : "Cancel the current attempt first",
+      );
     if (this.session) throw new Error("Finish or cancel the current setup first");
     if (mode === "primary" && !this.deps.canChangePrimary())
       throw new Error("Finish or stop active orchestration work before changing the primary");
@@ -478,6 +484,54 @@ export class AgentSetup {
     this.running = { abort, done };
     this.deps.changed();
     return { attemptId: identity.id };
+  }
+  /**
+   * The Debugger's `install-provider` repair: installs the catalog harness release pinned in
+   * application policy for a connected provider whose executable is missing, the same artifact a
+   * person's install uses (`SEC-4.2.1`). The backend owns the attempt, so it holds the single
+   * setup lock and its deadline (`SEC-4.2.14`) and is aborted by cancel, configuration
+   * replacement and shutdown (`SEC-4.2.15`). It never starts a login, never changes provider
+   * membership or the primary, and never touches a page's setup session.
+   *
+   * Returns why it refused, or undefined once the install started; the Health Check that runs
+   * after it says whether the provider is back.
+   */
+  installForRepair(provider: string): string | undefined {
+    if (this.cleanupRequired || this.cancellation)
+      return "Provider setup cleanup has not finished.";
+    if (this.running) return "Another provider setup attempt is running.";
+    if (this.managing || this.session)
+      return "Provider setup is open in Providers. Finish or cancel it first.";
+    if (!this.deps.canChangePrimary())
+      return "Agent work is running. Code60 installs a provider only while no agent works.";
+    if (provider === "code60") return "The Code60 Agent ships inside Code60 and installs nothing.";
+    const policy = this.policy(provider);
+    const command = this.deps.command(provider);
+    if (!policy || !command || !this.supported(provider, command))
+      return policy?.unavailable || "Code60 cannot install this provider on this computer.";
+    if (!this.enabled.includes(provider))
+      return "This provider is not connected, so Code60 does not install it.";
+    const abort = new AbortController();
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(10 * 60_000)]);
+    const done = Promise.resolve().then(async () => {
+      try {
+        await policy.cleanup().catch(() => {
+          throw new ProviderSetupError("cleanup");
+        });
+        await policy.install(signal);
+      } catch (error) {
+        // Owned processes that may still run block every later attempt (`SEC-4.2.9`).
+        if (error instanceof ProviderSetupError && error.reason === "cleanup")
+          this.cleanupRequired = true;
+      } finally {
+        abort.abort();
+        this.running = undefined;
+        this.deps.changed();
+      }
+    });
+    this.running = { abort, done, repair: true };
+    this.deps.changed();
+    return undefined;
   }
   readProvider(value: ProviderSetupIdentity, owner: string): ProviderSetupProgress {
     const { sessionId, attemptId, provider } = parseProviderSetupIdentity(value);
