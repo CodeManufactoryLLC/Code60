@@ -585,10 +585,11 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
   }
-  // The window fills as the events' ledger appends settle.
+  // The window fills as the events' ledger appends settle. Wait for the last event's own text: a
+  // bare "599" also matches an entry's timestamp (".599Z") before the window is full.
   const page = await vi.waitFor(async () => {
     const read = await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
-    expect(JSON.stringify(read.entries)).toContain("599");
+    expect(JSON.stringify(read.entries)).toContain("Thought 599");
     return read;
   });
   expect(page).toMatchObject({
