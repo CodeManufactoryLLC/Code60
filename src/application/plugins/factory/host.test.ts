@@ -215,6 +215,7 @@ const settings: FactorySettings = {
   requireChecks: true,
   protectedPaths: "",
   holdProtectedPaths: false,
+  specStorage: "database",
 };
 
 /** A task whose spec a person approved in full, so it waits in Ready. */
@@ -545,6 +546,7 @@ async function building(saved?: Partial<FactorySettings>) {
     ),
     tokens: vi.fn(async (): Promise<ReadonlyMap<string, number>> => new Map()),
     tokenTurns: vi.fn(async (_specId: string): Promise<FactoryTokenTurn[]> => []),
+    ignored: vi.fn(async (_repository: string, _path: string) => false),
   };
   plugins.attachFactoryBuilds(builds);
   await turnOn();
@@ -1245,6 +1247,7 @@ describe("Factory tick", () => {
       label: vi.fn(),
       tokens: vi.fn(),
       tokenTurns: vi.fn(),
+      ignored: vi.fn(),
     });
     await off.plugins.factoryTick(["/repo"]);
     expect(start).not.toHaveBeenCalled();
@@ -4015,5 +4018,116 @@ describe("The line's gates (SEC-2.3.10)", () => {
     // A request Relay did not take moved nothing, so the gate's period did not start.
     const { pulledAt } = await context.plugins.invoke("factory", "line", all);
     expect(pulledAt.design).toBeUndefined();
+  });
+});
+
+describe("Spec files in pull requests (SEC-2.3.11)", () => {
+  const FIXED = "f".repeat(40);
+  /** A task built with specs kept in the repository, whose build completed. */
+  const built = async (saved: Partial<FactorySettings> = {}) => {
+    const context = await building({ specStorage: "repository", ...saved });
+    const task = await context.queue("Inbox alerts");
+    await context.tick();
+    context.finish("completed");
+    return { ...context, task, build: context.started[0]?.workflowId ?? "" };
+  };
+
+  it("writes the spec it built just before the push, and the reviewer leaves Code60's copy out", async () => {
+    const { builds, tick, item, task, build } = await built();
+    await tick();
+    const pushed = builds.push.mock.calls[0]?.[0];
+    expect(pushed?.specFile?.path).toBe(`.code60/specs/${task.specId}.md`);
+    expect(pushed?.specFile?.text).toContain(`revision: ${task.revision}\n`);
+    expect(pushed?.specFile?.text).toContain("\n# Inbox alerts\n");
+    expect(await item(task.id)).toMatchObject({ commit: COMMIT, specFileCommit: COMMIT });
+    // Open the pull request, then review it.
+    await tick();
+    await tick();
+    expect(builds.diff).toHaveBeenCalledExactlyOnceWith(build, build, undefined, [
+      `.code60/specs/${task.specId}.md`,
+    ]);
+  });
+
+  it("writes it again before a repair's push, and reads a commit it did not write whole", async () => {
+    const { builds, tick, item, task, build, finish } = await built({ maxReviews: 3 });
+    builds.review.mockResolvedValueOnce({
+      decision: "changes",
+      summary: "One problem.",
+      findings: [{ file: "inbox.ts", problem: "Wrong count." }],
+    });
+    for (let step = 0; step < 4; step++) await tick();
+    expect(await item(task.id)).toMatchObject({ repairing: true });
+    finish("completed");
+    builds.push.mockResolvedValueOnce(FIXED);
+    builds.diff.mockResolvedValueOnce({ text: "diff fixed", truncated: false, head: FIXED });
+    await tick();
+    expect(builds.push.mock.calls.at(-1)?.[0]).toMatchObject({
+      message: "Repair after review 1",
+      specFile: { path: `.code60/specs/${task.specId}.md` },
+    });
+    expect(await item(task.id)).toMatchObject({ commit: FIXED, specFileCommit: FIXED });
+    await tick();
+    expect(builds.diff).toHaveBeenLastCalledWith(build, build, undefined, [
+      `.code60/specs/${task.specId}.md`,
+    ]);
+  });
+
+  it("leaves the file as the branch has it once the spec changed after its build began", async () => {
+    const { builds, store, tick, item, task, build } = await built();
+    store.run("UPDATE code60_specs SET revision = revision + 1 WHERE id = ?", task.specId);
+    await tick();
+    expect(builds.push.mock.calls[0]?.[0]).not.toHaveProperty("specFile");
+    expect(builds.report).toHaveBeenCalledWith(
+      build,
+      "spec-file",
+      "The spec changed after this build began, so its file in the pull request was not written again.",
+    );
+    expect(await item(task.id)).not.toHaveProperty("specFileCommit");
+    await tick();
+    await tick();
+    // Nothing the Factory wrote: the reviewer reads the whole change.
+    expect(builds.diff).toHaveBeenCalledExactlyOnceWith(build, build);
+  });
+
+  it("writes nothing while specs stay in Code60", async () => {
+    const { builds, tick, item, task, build } = await built({ specStorage: "database" });
+    await tick();
+    expect(builds.push.mock.calls[0]?.[0]).not.toHaveProperty("specFile");
+    expect(await item(task.id)).not.toHaveProperty("specFileCommit");
+    await tick();
+    await tick();
+    expect(builds.diff).toHaveBeenCalledExactlyOnceWith(build, build);
+    expect(builds.report).not.toHaveBeenCalledWith(build, "spec-file", expect.any(String));
+  });
+
+  it("writes it again after a base update", async () => {
+    const { builds, github, tick, item, task, build } = await built({ autoMerge: true });
+    for (let step = 0; step < 3; step++) await tick();
+    expect(await item(task.id)).toMatchObject({ stage: "merge" });
+    github.mergeable = "conflict";
+    await tick();
+    expect(builds.update).toHaveBeenCalledExactlyOnceWith({
+      repository: "/repo",
+      workflowId: build,
+      base: "main",
+      specFile: expect.objectContaining({ path: `.code60/specs/${task.specId}.md` }),
+    });
+  });
+
+  it("refuses to save the setting while Git ignores the folder", async () => {
+    const { builds, plugins, factory } = await building();
+    builds.ignored.mockResolvedValueOnce(true);
+    const request = {
+      ...identity,
+      settings: { ...settings, specStorage: "repository" as const },
+      revision: (await factory()).revision,
+    };
+    await expect(plugins.invoke("factory", "saveSettings", request)).rejects.toThrow(
+      "Git ignores files in .code60/specs in this repository",
+    );
+    expect(builds.ignored).toHaveBeenCalledWith("/repo", ".code60/specs/spec.md");
+    expect((await plugins.invoke("factory", "saveSettings", request)).settings.specStorage).toBe(
+      "repository",
+    );
   });
 });

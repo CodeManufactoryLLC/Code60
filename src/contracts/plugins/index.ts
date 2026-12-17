@@ -7,6 +7,7 @@ export * from "./factory.js";
 export * from "./factory-line.js";
 export * from "./openspec.js";
 export type { PluginManifest } from "./plugin.js";
+export * from "./spec-file.js";
 export * from "./specs.js";
 export * from "./tasks.js";
 

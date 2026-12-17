@@ -117,6 +117,16 @@ export function FactoryFields({
           checked={draft.autoApprove}
           onChange={(_event, { checked }) => onChange({ autoApprove: checked })}
         />
+        <Checkbox
+          id="factory-spec-in-repository"
+          labelText="Add each spec to its pull request"
+          checked={draft.specInRepository}
+          onChange={(_event, { checked }) => onChange({ specInRepository: checked })}
+        />
+        <p className="factory-gate-note">
+          The spec goes in .code60/specs as it was when built, so anyone who can read the repository
+          can read its design and plan. Notes and files attached to the spec stay in Code60.
+        </p>
       </section>
     );
   if (group === "review")
