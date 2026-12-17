@@ -26,8 +26,7 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
 - Application memory accepts only opaque record/conversation/project IDs, strict
   bounded settings and revision-checked actions. Expose snapshot, paged browsing,
   cited detail, fixed actions and payload-free change notices. Never accept paths,
-  provider commands, arbitrary SQL or worker memory authority. Manual RAG retains
-  its separate identity, lifecycle and Clear action.
+  provider commands, arbitrary SQL or worker memory authority.
 
 - Relay is application-owned and usable without a database. Carry explicit
   conversation/target/project identities, lifecycle generations and revisions.
@@ -57,11 +56,6 @@ preserve captured owner identities. Native shell APIs are not browser capabiliti
   Undo accepts only the chat, checkpoint UUID and draft-replacement status.
   Its result returns the original unsent text and saved-code references; renderer fields grant no restore
   authority. Initialize Zod jitless parsing before constructing exported schemas.
-- RAG requests accept only opaque database identity, request UUID, captured
-  database epoch and bounded query text. Relay-enabled main requires the epoch.
-  Expose status/rebuild/retrieve/cancel/clear and pushed progress,
-  never paths, model IDs, URLs or commands. Retrieval is text-only.
-
 - Continue task accepts only existing chat/task identity. Private saved task
   schemas do not grant historical worker or plan authority. They still read the
   tactic fields of chats saved before tactics were removed; nothing writes them.

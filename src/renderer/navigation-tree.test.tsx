@@ -63,10 +63,7 @@ describe("navigation tree", () => {
       "sessions",
       "worktrees",
     ]);
-    expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([
-      "episodic-memory",
-      "rag",
-    ]);
+    expect(staticChildren("experiments", null).map(({ id }) => id)).toEqual([]);
     expect(staticChildren("tables", null).find(({ id }) => id === "logs")?.target).toEqual({
       kind: "page",
       id: "logs",
@@ -141,7 +138,6 @@ describe("navigation tree", () => {
     expect(sidebarRowOf("sessions")).toBe("system");
     expect(sidebarRowOf("appearance")).toBe("settings");
     expect(sidebarRowOf("github")).toBe("settings");
-    expect(sidebarRowOf("rag")).toBe("settings");
     expect(sidebarRowOf("settings")).toBe("settings");
     expect(sidebarRowOf("factory")).toBe("factory");
     expect(sidebarRowOf("custom-agents")).toBe("custom-agents");

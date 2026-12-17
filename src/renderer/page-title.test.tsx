@@ -27,7 +27,7 @@ it("puts every page's label in its sole content title without a breadcrumb menu"
   }
 });
 
-it.each(["memories", "rag"] as const)("preserves the %s secondary heading level", (page) => {
+it.each(["memories", "messages"] as const)("preserves the %s secondary heading level", (page) => {
   const html = renderToStaticMarkup(<SettingsHeader page={page} />);
   expect(html).toContain('<h2 class="content-page-title"');
   expect(html).not.toContain("<h1");

@@ -292,6 +292,24 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
     ]);
   });
 
+  it("keeps a saved edit to the removed Memory Tester prompt without reading or reporting it", () => {
+    const path = join(directory, "retired-prompt.sqlite");
+    openProjectDatabase(path, true).close();
+    const raw = new (sqlite().DatabaseSync)(path);
+    raw.exec(
+      "INSERT INTO code60_prompt_templates VALUES ('memory.episodic-instructions', 'Extract.', 'x');",
+    );
+    raw.close();
+    const db = openProjectDatabase(path, false);
+    expect(db.promptTemplates()).toEqual({ templates: {}, skipped: [] });
+    db.close();
+    const check = new (sqlite().DatabaseSync)(path);
+    expect(check.prepare("SELECT id FROM code60_prompt_templates").all()).toEqual([
+      { id: "memory.episodic-instructions" },
+    ]);
+    check.close();
+  });
+
   it("creates a private database and keeps history across connections, newest first", async () => {
     const path = join(directory, "code60.sqlite");
     const first = openProjectDatabase(path, true);

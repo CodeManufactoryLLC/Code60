@@ -362,14 +362,9 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Use the resolved attribute for the single dark palette and artwork. Import
   Glide CSS in the vendor layer. Scope runtime Monaco overrides to its internals.
   Never restore a universal important radius reset or global rounding patch.
-- RAG is a manual, database-wide snapshot experiment under Settings → Retrieval Tests.
-  About shows main-owned configured embedding identity/revision/dimensions/
+- About shows main-owned configured embedding identity/revision/dimensions/
   precision and the installed ONNX Runtime package name/version and CPU execution
   details, including Copy version info. Do not initialize inference to show About.
-  Preserve query/results across page switches, reset on database replacement,
-  reject stale replies and use pushed progress, never polling. Show retrieved
-  chunks as safe text with provenance and cosine scores, not confidence claims.
-  Use the shared Settings cards and information-tip pattern.
 
 - Saved chats remain stopped until Send. Omit New session, Continue task and the
   saved-chat-stopped warning from Chat. Preserve database connection, Cancel,

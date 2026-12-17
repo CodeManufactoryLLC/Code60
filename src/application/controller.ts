@@ -82,14 +82,12 @@ import { HostHealth } from "./host-health.js";
 import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
-import { HostMemoryExtraction } from "./host-memory-extraction.js";
 import { keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import { HostProviders } from "./host-providers.js";
-import { HostRag } from "./host-rag.js";
 import { HostReviews, reviewNeedsWorker } from "./host-reviews.js";
 import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
@@ -120,7 +118,6 @@ import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import { detectProvider, PROVIDERS } from "./provider-catalog.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
-import { type RagExecutor, RagService } from "./rag-service.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { ScopedPoller } from "./scoped-poller.js";
@@ -147,7 +144,6 @@ export interface DesktopStorage {
    */
   githubContainerStorage?: boolean;
   ragModelRoot?: string;
-  ragExecutor?: RagExecutor;
   codebaseWorker?: CodebaseWorkerClient;
   /** Enable the application-owned memory integration for this desktop host. */
   memory?: boolean;
@@ -215,7 +211,6 @@ export class ApplicationHost {
       worktrees: null,
       fileContext: null,
       files: null,
-      memoryExtraction: undefined,
       chatKey: "",
       chatStore: undefined,
       chatRegistryLoaded: false,
@@ -246,7 +241,6 @@ export class ApplicationHost {
   private projectSession: ProjectSessionStore | undefined;
   private projectSessionPaths: string[] = [];
   private projectSessionWarnings: string[] = [];
-  readonly rag: RagService;
   private readonly helpers = new HelperDirectory();
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
@@ -287,14 +281,10 @@ export class ApplicationHost {
   readonly reviewing: HostReviews;
   /** The project folder's change journals, which every project chat merges into. */
   readonly changes: HostChatChanges;
-  /** Manual conversation index (RAG) operations. */
-  readonly ragIndex: HostRag;
   /** Commands and prompt template edits saved in the database. */
   readonly library: HostLibrary;
   /** The GitHub page's connection, repository switcher and overview reads. */
   readonly githubPage: HostGithub;
-  /** Manual episodic memory extraction. */
-  readonly memoryExtractions: HostMemoryExtraction;
   /** Provider setup, primary selection and the orchestration connection test. */
   readonly providers: HostProviders;
   /** Database-wide Search and its provider overview. */
@@ -676,7 +666,6 @@ export class ApplicationHost {
       this.codebase,
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
     );
-    this.rag = new RagService(modelRoot, storage.ragExecutor);
     const codexProvider = createCodexProvider(this.env);
     const providers = createProviderRuntime(this.env, {
       fetch: storage.providerFetch,
@@ -895,16 +884,6 @@ export class ApplicationHost {
       scheduleFeedback: () => this.reviewing.scheduleFeedback(),
       changed: () => this.changed(),
     });
-    this.ragIndex = new HostRag({
-      rag: this.rag,
-      deps: this.deps,
-      env: this.env,
-      dialogs: this.dialogs,
-      projects: this.projectHost,
-      closing: () => this.closing,
-      requireDatabase: () => this.requireDatabase(),
-      assertDatabaseRequest: (epoch) => this.assertDatabaseRequest(epoch),
-    });
     this.library = new HostLibrary({
       clock: this.deps.clock,
       dialogs: this.dialogs,
@@ -927,17 +906,6 @@ export class ApplicationHost {
       knownProjects: () => this.knownProjects.map(({ id, path }) => ({ id, path })),
       git: this.deps.git,
     });
-    this.memoryExtractions = new HostMemoryExtraction({
-      agents: this.deps.agents,
-      helpers: this.helpers,
-      projects: this.projectHost,
-      exclusive: (operation) => this.exclusive(operation),
-      requireEnabled: (provider) => this.requireEnabled(provider),
-      requireWorkspace: () => this.requireWorkspace(),
-      orchestration: () => this.orchestration,
-      config: () => this.config,
-      mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
-    });
     this.providers = new HostProviders({
       agentSetup: this.agentSetup,
       agents: this.deps.agents,
@@ -956,7 +924,6 @@ export class ApplicationHost {
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
       beginProviderChange: () => this.relay.beginProviderChange(),
-      stopAllMemoryExtractions: () => this.memoryExtractions.stopAllMemoryExtractions(),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),
     });
@@ -1101,7 +1068,6 @@ export class ApplicationHost {
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
       changes: this.changes,
-      ragIndex: this.ragIndex,
       closing: () => this.closing,
       forceClosing: () => this.forceClosing,
       get config() {
@@ -1142,7 +1108,6 @@ export class ApplicationHost {
       poller: this.poller,
       relayFiles: this.relayFiles,
       providers: this.providers,
-      memoryExtractions: this.memoryExtractions,
       search: this.search,
       chats: this.chats,
       hasActiveWork: () => this.hasActiveWork,
@@ -1598,7 +1563,6 @@ export class ApplicationHost {
     const began = Date.now();
     return this.lifecycle(async () => {
       this.assertDatabaseRequest(databaseEpoch);
-      await this.ragIndex.cancelRag();
       await this.search.clearSearch();
       return this.connectRetainedDatabase(path, create);
     }).then(
@@ -2036,7 +2000,6 @@ export class ApplicationHost {
     }
     const results = await Promise.allSettled([
       operation?.done,
-      this.memoryExtractions.stopMemoryExtraction(),
       this.git.cancelGitSetup(),
       this.runs.cancelProjectDiffReads(),
       this.shutdownBatches(force),
@@ -2069,7 +2032,6 @@ export class ApplicationHost {
     this.projectSession = new ProjectSessionStore(database.path);
     this.projectSessionPaths = [];
     this.projectSessionWarnings = [];
-    this.rag.select(database.path);
     this.databaseError = null;
     this.poller.invalidate(["configurations"]);
   }
@@ -2129,7 +2091,6 @@ export class ApplicationHost {
     const results = await Promise.allSettled([
       this.memory.stop(),
       this.search.clearSearch(),
-      this.ragIndex.cancelRag(),
       this.stopAllAgents(),
     ]);
     if (results.some((result) => result.status === "rejected"))
@@ -2164,7 +2125,6 @@ export class ApplicationHost {
       this.codebase.close(),
       this.helpers.remove(),
       this.search.clearSearch(),
-      this.ragIndex.cancelRag(),
       this.shutdownAgents(force),
     ]);
     await this.runs.settleQueueWrites();

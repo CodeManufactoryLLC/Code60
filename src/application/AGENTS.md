@@ -82,7 +82,7 @@ new loopback listeners.
 - MemoryService owns optional desktop-only capture, scoped recall and coalesced
   extraction. SQLite, incremental vector indexing and search run in a bounded
   Node sidecar. Keep `memory.sqlite` private under application state, separate
-  from project databases, transcripts and the manual RAG generations.
+  from project databases and transcripts.
 - One versioned application-wide On/Off preference gates all long-term learning
   and recall. Off cancels learning and discards unprocessed learning-only evidence;
   On never backfills Off-mode text. Restricted v1 settings migrate to Off.
@@ -152,8 +152,7 @@ new loopback listeners.
   navigation preserves owners and views; actual close and database replacement
   dispose only their own work. Relay and its workers must survive those changes.
 - In Relay mode, never restore database-wide legacy chat metadata or expose a global
-  compatibility conversation. Explicit RAG is a read-only history-search exception,
-  not a Relay history reader or a way to restore conversation authority.
+  compatibility conversation.
   Only retained project runtimes load interactive project chats.
   Leave existing legacy files untouched, without migration or automatic deletion.
 - Stop/shutdown every execution owner, even invisible targets; attempt all cleanup
@@ -176,22 +175,6 @@ new loopback listeners.
   Historical evidence reads cannot reconnect workers or replay feedback.
   Pin each review worker's accepted worktree identity, branch and base; recheck
   before capture/application so editable run records cannot redirect evidence.
-- RAG discovery is database-wide and read-only, including archived/stopped chats
-  and legacy/current project histories. Read saved chats for registered projects
-  even when closed, and capture live events from all retained project owners.
-  Exclude the application-owned Relay and its independent workers. Require the
-  captured database epoch in Relay mode, including after A → B → A replacement.
-  Missing or corrupt sources fail the
-  entire rebuild. Keep private derived generations isolated by database beneath
-  `.code60_workspace/rag`, with atomic publication and explicit size limits.
-  Load bundled offline CPU inference only in the dedicated Node sidecar. Cancel
-  and await it on database replacement, renderer reload/loss, Stop all and shutdown.
-  No automatic indexing, agent/MCP access or provider requests. Clear requires
-  browser confirmation and touches only derived data.
-  Reuse ChatStore for the same storage root and reserve RAG metadata snapshots
-  between its writes; never queue RAG cancellation behind a controller action
-  that is waiting for that same operation.
-
 - ChatStore owns bounded private orchestration metadata beneath `.code60_workspace/chats`,
   not SQLite or run records. Capture one task per human request and associate worker turns,
   plans and feedback with that task. Batch automatic updates only within one task.
@@ -213,8 +196,8 @@ ApplicationHost composes focused facades rather than growing more public methods
 `mcpOperations` (`McpOperations`, Apps → MCP Servers human operations), `health`
 (`HostHealth`, Health Check ports) and `heartbeat` (`HostHeartbeat`, Heartbeat ports).
 Feature behavior lives in `host-*.ts`: `chats`, `chatTools`, `changes`, `runs`, `reviewing`,
-`planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`, `ragIndex`,
-`library`, `providers`, `githubPage` and `memoryExtractions`; first-party plugins
+`planning`, `git`, `polling`, `snapshots`, `knowledgeModel`, `search`,
+`library`, `providers` and `githubPage`; first-party plugins
 sit behind `plugins` (`HostPlugins` in `plugins/index.ts`). The host
 keeps composition, the action queue, change publication and project, database and
 shutdown lifecycle. Facades reach per-project state through the `projects` registry
@@ -431,7 +414,7 @@ launches a process, retries a business call or discovers/kills processes by name
 ## Vector codebase search
 
 CodebaseIndexService owns private repository indexing (`$XDG_STATE_HOME/code60/codebase-index/index.sqlite`)
-and the lazy ONNX sidecar (`codebase-worker.ts`), separate from manual RAG and `memory.sqlite`.
+and the lazy ONNX sidecar (`codebase-worker.ts`), separate from `memory.sqlite`.
 Index the folder's checked-out commit (`HEAD`), the files workers start from, via `core`'s injected Git
 port without mutating working trees, indexes or local branches. Never index the remote: fetch
 `origin/main` only to report how far the folder is behind it (`folder` in search and status results,

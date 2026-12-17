@@ -154,17 +154,7 @@ function makePorts(overrides: Partial<HealthCheckPorts> = {}): HealthCheckPorts 
       projects: [],
       conversations: [],
     }),
-    ragStatus: async () => ({
-      status: {
-        databaseKey: "abc",
-        revision: 1,
-        model: "Jina",
-        index: null,
-        operation: null,
-        error: null,
-      },
-      modelRoot: "/tmp/models",
-    }),
+    embeddingModelRoot: () => "/tmp/models",
     mcpSummary: async () => ({
       targetCount: 2,
       unavailableProjects: 0,

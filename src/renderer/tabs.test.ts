@@ -6,10 +6,8 @@ describe("page tabs", () => {
     expect(initialTabs).toEqual({
       open: [
         "home",
-        "rag",
         "logs",
         "chat",
-        "episodic-memory",
         "sessions",
         "messages",
         "events",

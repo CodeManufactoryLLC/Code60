@@ -32,12 +32,12 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents`, `usage` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
-| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory/RAG |
+| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workflows facade, terminals, Memory |
 | `management` | `gateway`, `platform`, `core`, `contracts`, `usage` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform`, `search` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, xterm.js, `BrowserClient` |
 | `bridge` | `core` *(type-only)*, `search` *(type-only)*, `contracts` | Typed `ApplicationClient` RPC contract |
-| `search` | `core`, `agents`, `contracts` | RAG chunking and ranking, codebase chunking, hybrid ranking and the built-in search permission match |
+| `search` | `core`, `agents`, `contracts` | Embedding chunking and ranking, codebase chunking, hybrid ranking and the built-in search permission match |
 | `usage` | `contracts`, `platform` | `UsageStore`, token estimates and usage reports |
 | `debugger` | `contracts` | Debug cases, observations and the escalation ladder (pure) |
 | `core` | `agents`, `git`, `contracts`, `platform` | Execution kernel, Orchestrator, run lifecycle, policy, WorkflowEngine on run records, config |

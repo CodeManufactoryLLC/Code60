@@ -41,9 +41,9 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(html).toContain("<textarea");
   expect(html.match(/<textarea/g)).toHaveLength(13);
   expect(html).toContain("contract.operating");
-  expect(html).toContain("All (65)");
-  expect(html).toContain("Editable (11)");
-  expect(html).toContain("Read-only (54)");
+  expect(html).toContain("All (63)");
+  expect(html).toContain("Editable (10)");
+  expect(html).toContain("Read-only (53)");
   let previousDomainIndex = -1;
   for (const domain of PROMPT_DOMAINS) {
     const marker = `<span>${domain.label}</span>`;

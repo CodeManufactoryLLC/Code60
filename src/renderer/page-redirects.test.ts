@@ -53,6 +53,10 @@ describe("page redirects", () => {
     expect(resolvePage("configurations")).toBe("tables");
   });
 
+  it("opens Search for the removed Retrieval Tests", () => {
+    expect(resolvePage("rag")).toBe("search");
+  });
+
   it("opens Settings for the removed Decision Model", () => {
     expect(resolvePage("decision-model")).toBe("settings");
   });
@@ -151,8 +155,6 @@ describe("page redirects", () => {
       "heartbeat",
       "system-manager",
       "usage",
-      "episodic-memory",
-      "rag",
       "container-preview",
       "mission-control",
       "web-server",

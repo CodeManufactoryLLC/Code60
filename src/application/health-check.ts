@@ -21,7 +21,6 @@ import {
   type LogStatus,
   loadedProjects,
   type MemorySnapshot,
-  type RagStatus,
   rollupHealthStatus,
   type SchedulerStatus,
   type Snapshot,
@@ -139,7 +138,8 @@ export interface HealthCheckPorts {
     }>
   >;
   memorySnapshot(): Promise<MemorySnapshot>;
-  ragStatus(): Promise<{ status: RagStatus; modelRoot: string }>;
+  /** Folder of the bundled embedding model the Codebase Index and Memory load. */
+  embeddingModelRoot(): string;
   mcpSummary(): Promise<{
     targetCount: number;
     unavailableProjects: number;
@@ -271,12 +271,13 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     deepLink: { kind: "settings", id: "memory", label: "Memory" },
   },
   {
+    // The id keeps its old name: saved debugger cases and heartbeat findings refer to it.
     id: "embeddings-rag",
     group: "subsystems",
-    title: "Bundled embeddings & RAG",
-    question: "Are the offline embedding model and RAG index intact?",
+    title: "Bundled embeddings",
+    question: "Is the offline embedding model intact?",
     mode: "passive",
-    deepLink: { kind: "page", id: "rag", label: "Retrieval Tests" },
+    deepLink: { kind: "page", id: "vector-search", label: "Codebase Index" },
   },
   {
     id: "mcp-servers",
@@ -1284,7 +1285,7 @@ export class HealthCheckService {
       }
 
       case "embeddings-rag": {
-        const { status: rag, modelRoot } = await this.ports.ragStatus();
+        const modelRoot = this.ports.embeddingModelRoot();
         const verifier = this.ports.verifyEmbeddingAssets ?? defaultVerifyEmbeddingAssets;
         const assets = await verifier(modelRoot, allowActive, signal);
         const app = this.ports.appSnapshot();
@@ -1296,25 +1297,15 @@ export class HealthCheckService {
             detail: `Missing or mismatched: ${assets.mismatched.join(", ")}.`,
           };
         }
-        if (rag.error) {
-          return {
-            status: "warning",
-            summary: "Embedding model files are intact, but the RAG index reported an error.",
-            detail: rag.error,
-          };
-        }
         const hashNote = assets.verifiedHashes
           ? "SHA-256 checksums verified."
           : "File presence & sizes verified (run active check to verify SHA-256 checksums).";
-        const ragNote = rag.index
-          ? `RAG index has ${rag.index.chunks} chunk(s) across ${rag.index.conversations} conversation(s).`
-          : "No manual RAG snapshot built for the current database.";
         return {
           status: onnx ? "healthy" : "warning",
           summary: onnx
             ? `Embedding model intact (${assets.present}/${assets.total}) with ${onnx.name} ${onnx.version}.`
             : `Embedding model files present (${assets.present}/${assets.total}), ONNX Runtime unavailable.`,
-          detail: `${hashNote} ${ragNote}`,
+          detail: hashNote,
         };
       }
 

@@ -312,18 +312,11 @@ export function applicationOperations(
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
 
-    "memory-extract": (request) => controller.memoryExtractions.extractMemory(request),
-    "memory-cancel": (requestId) => controller.memoryExtractions.cancelMemoryExtraction(requestId),
     "memory-snapshot": () => controller.memory.snapshot(),
     "memory-browse": (request) => controller.memory.browse(request),
     "memory-detail": ({ id }) => controller.memory.detail(id),
     "memory-action": (action) =>
       controller.memory.action(action, (title, detail) => interactions.confirm(title, detail)),
-    "rag-status": () => controller.rag.status(),
-    "rag-rebuild": (identity) => controller.ragIndex.rebuildRag(identity),
-    "rag-retrieve": (query) => controller.ragIndex.retrieveRag(query),
-    "rag-cancel": (requestId) => controller.ragIndex.cancelRag(requestId),
-    "rag-clear": (identity) => controller.ragIndex.clearRag(identity),
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {

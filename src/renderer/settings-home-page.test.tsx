@@ -13,13 +13,11 @@ const labels = [
   "GitHub",
   "Keyboard Shortcuts",
   "MCP Servers",
-  "Memory Tester",
   "Mission Control",
   "Notifications",
   "Plugins",
   "Providers",
   "Remote Access (Beta)",
-  "Retrieval Tests",
   "Rules",
   "System Prompts",
   "Table Defaults",
@@ -50,7 +48,7 @@ describe("Settings home", () => {
       const disabled = [...html.matchAll(/<button[^>]*data-feature="([^"]+)"[^>]*>/g)]
         .filter((match) => match[0].includes("disabled"))
         .map((match) => match[1]);
-      expect(disabled).toEqual(database ? [] : ["commands", "episodic-memory", "rag", "prompts"]);
+      expect(disabled).toEqual(database ? [] : ["commands", "prompts"]);
     },
   );
   it("opens each destination by its section or page id", () => {

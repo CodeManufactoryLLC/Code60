@@ -770,7 +770,7 @@
         .workflow-task-title, .workflow-task-section-text, .workflow-task-commands,
         .workflow-task-list strong, .workflow-live-log pre, .workflow-task-modal p,
         .workflow-modal-body pre, .workflow-modal-body p,
-        .memory-recall-text, .memory-statements li, .memory-source-text, .memory-condition,
+        .memory-recall-text, .memory-source-text, .memory-condition,
         .memory-edit textarea
       ) {
         font-family: "Oxanium", var(--font);
@@ -1006,7 +1006,7 @@
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
-    .prompt-editor-body, .rag-page, .web-server-page, .container-preview-page {
+    .prompt-editor-body, .web-server-page, .container-preview-page {
       padding: 0 0 space.$spacing-07;
     }
     .home-content { scrollbar-gutter: stable; }
@@ -1027,7 +1027,6 @@
     .settings-section .settings-card { margin-block: 0 space.$spacing-07; }
     .settings-section .settings-card-title { padding-block: 0 space.$spacing-03; }
     .search-content { padding-block-start: space.$spacing-06; }
-    .memory-heading, .memory-prompt, .memory-statements { padding-inline: 0; }
     /* The narrow recall panel needs its width for memory bubbles, not Carbon's 25% reading inset. */
     .memory-recall-turn .cds--accordion__content { padding-inline-end: space.$spacing-05; }
     /* Changes rows hold full-width diffs and a path that ellipsizes beside its line counts. */

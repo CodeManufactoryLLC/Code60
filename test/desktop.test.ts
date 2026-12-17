@@ -18,9 +18,6 @@ import type { DesktopPreferences } from "../src/application/preferences.js";
 import { projectChatRoot } from "../src/application/project-search-reader.js";
 import { ProjectSessionStore } from "../src/application/project-session.js";
 import { type ProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
-import type { RagExecutor } from "../src/application/rag-service.js";
-import { RagStore } from "../src/application/rag-store.js";
-import type { RagConversation } from "../src/application/rag-worker.js";
 import type { ReviewStore } from "../src/application/reviews.js";
 import {
   assembleOperatingContract,
@@ -217,25 +214,6 @@ let preferencesFail = false;
 let orchestrationProvider: string | null = null;
 let modelDefaults: ModelDefaultsRecord = { version: 1, providers: {} };
 let listGate: (() => Promise<void>) | undefined;
-let ragSources: RagConversation[];
-let ragWaitForAbort = false;
-let ragStarted = false;
-const ragExecutor: RagExecutor = async (work, signal) => {
-  if (ragWaitForAbort) {
-    ragStarted = true;
-    await new Promise<void>((_, reject) =>
-      signal.addEventListener("abort", () => reject(new Error("RAG cancelled")), { once: true }),
-    );
-  }
-  if (work.action === "retrieve")
-    return { databaseKey: work.databaseKey, generation: randomUUID(), hits: [] };
-  ragSources = work.sources;
-  await new RagStore(work.root, work.databaseKey).stage(work.generation, {
-    chunks: [],
-    vectors: new Float32Array(),
-  });
-  return { builtAt: new Date().toISOString(), conversations: work.sources.length, chunks: 0 };
-};
 const databases = new Map<
   string,
   {
@@ -413,9 +391,6 @@ beforeEach(async () => {
   orchestrationProvider = null;
   modelDefaults = { version: 1, providers: {} };
   listGate = undefined;
-  ragSources = [];
-  ragWaitForAbort = false;
-  ragStarted = false;
   controller = new ApplicationHost(
     controllerDeps(),
     {
@@ -442,7 +417,6 @@ beforeEach(async () => {
           revoke: async () => {},
         }),
       },
-      ragExecutor,
     },
   );
   // These controller scenarios start after onboarding; wizard integration has separate tests.
@@ -521,108 +495,6 @@ it("saves main-owned confirmed model defaults by role, applies only to new sessi
   );
 });
 
-// These journeys persist multiple chats, run records and private RAG files;
-// each durable write launches native owner/ACL verification on Windows.
-describe("database-wide RAG discovery", {
-  timeout: JOURNEY_BUDGET_MS,
-}, () => {
-  const identity = () => ({
-    databaseEpoch: currentEpoch(),
-    databaseKey: controller.rag.snapshot().databaseKey ?? "",
-    requestId: randomUUID(),
-  });
-  it("includes stopped workers and archived chats, without starting agents or changing records", async () => {
-    const worker = await start("Remember this worker request");
-    await controller.runs.action({ type: "finish", id: worker });
-    await vi.waitFor(() => expect(controller.snapshot().active).toBe(false));
-    await setProvider("claude");
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    const chat = (await newProjectChat()).run?.id ?? "";
-    await chatAction({
-      type: "send",
-      id: chat,
-      text: "Remember this chat request",
-    });
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await chatAction({ type: "archive", id: chat });
-    await controller.stopAll();
-    const starts = agents.sessions.length;
-    const workspace = await openWorkspace(
-      controllerDeps(),
-      directory,
-      { XDG_STATE_HOME: join(directory, "state") },
-      true,
-    );
-    const before = await workspace.store.read(worker);
-    await controller.ragIndex.rebuildRag(identity());
-    expect(agents.sessions.length).toBe(starts);
-    expect(await workspace.store.read(worker)).toEqual(before);
-    expect(ragSources.map((c) => c.source.runId)).toContain(worker);
-    expect(ragSources.map((c) => c.source.runId)).toContain(chat);
-    const events = ragSources.find((c) => c.source.runId === chat)?.events;
-    expect(
-      events?.filter((e) => e.type === "prompt" && e.text === "Remember this chat request"),
-    ).toHaveLength(1);
-    expect(
-      (await controller.ragIndex.retrieveRag({ ...identity(), text: "remember" })).hits,
-    ).toEqual([]);
-    await controller.ragIndex.cancelRag(randomUUID());
-    confirm.mockResolvedValueOnce(false);
-    await controller.ragIndex.clearRag(identity());
-    expect((await controller.rag.status()).index).not.toBeNull();
-    await controller.ragIndex.clearRag(identity());
-    expect((await controller.rag.status()).index).toBeNull();
-  });
-  it("refuses corrupt saved metadata and missing registered projects without publishing", async () => {
-    await openProject(directory);
-    await controller.ragIndex.rebuildRag(identity());
-    const previous = controller.rag.snapshot().index;
-    const root = join(
-      projectChatRoot(join(directory, "first.sqlite"), await realOf(directory)),
-      "chats",
-    );
-    await privateDirectory(root);
-    const corrupt = join(root, `${randomUUID()}.json`);
-    await fs.writeFile(corrupt, "{}");
-    await expect(controller.ragIndex.rebuildRag(identity())).rejects.toThrow("unreadable");
-    expect(controller.rag.snapshot().index).toEqual(previous);
-    await fs.rm(corrupt);
-    databases
-      .get(join(directory, "first.sqlite"))
-      ?.entries.set(join(directory, "missing"), new Date().toISOString());
-    await expect(controller.ragIndex.rebuildRag(identity())).rejects.toThrow();
-    expect(controller.rag.snapshot().index).toEqual(previous);
-  });
-  it("excludes discarded chat events from live and saved-only RAG rebuilds", async () => {
-    agents.script = (_text, session) => {
-      session.update({ type: "message", text: "DISCARDED_RAG_REPLY" });
-      return "end_turn";
-    };
-    await setProvider("claude");
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await openProject(directory);
-    const id = (await newProjectChat()).run?.id as string;
-    await chatAction({
-      type: "send",
-      id,
-      text: "DISCARDED_RAG_REQUEST",
-    });
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await chatAction({
-      type: "undo-request",
-      id,
-      checkpointId: shownChat().checkpoint?.id as string,
-      replacesDraft: false,
-    });
-    await controller.ragIndex.rebuildRag(identity());
-    expect(JSON.stringify(ragSources)).not.toContain("DISCARDED_RAG_");
-    await setProvider(null);
-    await controller.ragIndex.rebuildRag(identity());
-    expect(JSON.stringify(ragSources)).not.toContain("DISCARDED_RAG_");
-    expect(ragSources.some((source) => source.source.runId === id)).toBe(true);
-  });
-});
-
 // Simulate a successfully committed setup for tests of downstream chat lifecycles.
 // The public wizard transaction and gate are covered in agent-setup.test.ts.
 async function setProvider(provider: string | null) {
@@ -633,7 +505,6 @@ async function setProvider(provider: string | null) {
   if (provider && !config.agents[provider]) throw new Error(`Unavailable provider: ${provider}`);
   if (provider === null) {
     orchestrationProvider = null;
-    await controller.memoryExtractions.stopAllMemoryExtractions();
     await controller.search.stopSearchSummary();
     await controller.restore();
   } else {
@@ -1185,9 +1056,9 @@ describe("retained project runtimes", {
     }
   });
 
-  it.each(sqliteAvailable() ? (["search", "memory"] as const) : (["memory"] as const))(
-    "cancels an originating %s helper after switching projects",
-    async (kind) => {
+  it.skipIf(!sqliteAvailable())(
+    "cancels an originating search helper after switching projects",
+    async () => {
       await prepareRelay();
       const a = await project("a");
       const [id] = await controller.runs.start({
@@ -1202,31 +1073,20 @@ describe("retained project runtimes", {
       const requestId = randomUUID();
       const searchId = randomUUID();
       const databaseEpoch = controller.snapshot().databaseEpoch ?? 0;
-      if (kind === "search")
-        await controller.search.searchProjects({
-          requestId: searchId,
-          databaseEpoch,
-          query: "evidence",
-          scope: "all",
-          sort: "relevance",
-        });
+      await controller.search.searchProjects({
+        requestId: searchId,
+        databaseEpoch,
+        query: "evidence",
+        scope: "all",
+        sort: "relevance",
+      });
       agents.script = () => "hang";
-      const pending =
-        kind === "search"
-          ? controller.search.summarizeSearch({ requestId, searchId, databaseEpoch })
-          : controller.memoryExtractions.extractMemory({
-              requestId,
-              ...shown(),
-              directory: a.path,
-              prompt: "Remember",
-              runs: [{ id, count: 1 }],
-            });
+      const pending = controller.search.summarizeSearch({ requestId, searchId, databaseEpoch });
       const rejected = expect(pending).rejects.toThrow(/cancelled/i);
       await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
       const helper = agents.sessions.at(-1);
       const b = await project("b");
-      if (kind === "search") await controller.search.cancelSearchSummary(requestId);
-      else await controller.memoryExtractions.cancelMemoryExtraction(requestId);
+      await controller.search.cancelSearchSummary(requestId);
       expect(helper?.turnActive).toBe(false);
       await rejected;
       expect(shownDirectory()).toBe(b.path);
@@ -2744,83 +2604,13 @@ describe("retained project runtimes", {
       controllerDeps(),
       { XDG_CONFIG_HOME: join(directory, "config"), XDG_STATE_HOME: join(directory, "state") },
       { confirm },
-      { openDatabase, preferences, ragExecutor },
+      { openDatabase, preferences },
     );
     const adapter: CoreDeps["git"] = git;
     adapter.repoInfo = async (cwd) => ({ topLevel: cwd, commonDir: join(cwd, ".git") });
     await controller.restore();
     await vi.waitFor(() => expect(relayChat().run?.status).toBe("idle"));
   }
-
-  it("indexes archived and closed project chats across retained owners, without indexing Relay", async () => {
-    await prepareRelay();
-    const relayId = shownChat().run?.id;
-    const a = await project("rag-a");
-    const first = await newChat(a.id);
-    const firstId = first.run?.id ?? "";
-    await chatAction({
-      type: "send",
-      id: firstId,
-      text: "First project evidence",
-    });
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    await chatAction({ type: "archive", id: firstId });
-    const b = await project("rag-b");
-    const second = await newChat(b.id);
-    await controller.unloadProject(a.id);
-    const starts = agents.sessions.length;
-    await controller.ragIndex.rebuildRag({
-      databaseEpoch: controller.snapshot().databaseEpoch,
-      databaseKey: controller.rag.snapshot().databaseKey ?? "",
-      requestId: randomUUID(),
-    });
-    expect(agents.sessions.length).toBe(starts);
-    expect(ragSources.find((source) => source.source.runId === firstId)?.source.project).toBe(
-      a.path,
-    );
-    expect(
-      ragSources.find((source) => source.source.runId === second.run?.id)?.source.project,
-    ).toBe(b.path);
-    expect(ragSources.some((source) => source.source.runId === relayId)).toBe(false);
-  });
-
-  it.each(["database replacement", "Stop all", "shutdown"] as const)(
-    "cancels RAG during %s with retained project ownership",
-    async (action) => {
-      await prepareRelay();
-      ragWaitForAbort = true;
-      const pending = controller.ragIndex.rebuildRag({
-        databaseEpoch: controller.snapshot().databaseEpoch,
-        databaseKey: controller.rag.snapshot().databaseKey ?? "",
-        requestId: randomUUID(),
-      });
-      const rejected = expect(pending).rejects.toThrow("cancelled");
-      await vi.waitFor(() => expect(ragStarted).toBe(true));
-      if (action === "database replacement")
-        await controller.connect(join(directory, "next.sqlite"), true);
-      else if (action === "Stop all") await controller.stopAll();
-      else await controller.shutdown(true);
-      await rejected;
-      expect(controller.rag.snapshot().operation).toBeNull();
-    },
-  );
-
-  it("rejects stale RAG requests after reopening the same database", async () => {
-    await prepareRelay();
-    const old = {
-      databaseEpoch: controller.snapshot().databaseEpoch,
-      databaseKey: controller.rag.snapshot().databaseKey ?? "",
-      requestId: randomUUID(),
-    };
-    await controller.connect(join(directory, "other-rag.sqlite"), true);
-    await controller.connect(join(directory, "first.sqlite"), false);
-    expect(controller.rag.snapshot().databaseKey).toBe(old.databaseKey);
-    expect(() => controller.ragIndex.rebuildRag(old)).toThrow("database instance changed");
-    expect(() => controller.ragIndex.retrieveRag({ ...old, text: "query" })).toThrow(
-      "database instance changed",
-    );
-    expect(() => controller.ragIndex.clearRag(old)).toThrow("database instance changed");
-  });
 
   it("refuses a project command that names no project instead of using the one shown", async () => {
     await prepareRelay();
@@ -2832,14 +2622,6 @@ describe("retained project runtimes", {
 
     await expect(controller.runs.start(request)).rejects.toThrow(refusal);
     await expect(chatAction({ type: "new" })).rejects.toThrow(refusal);
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        requestId: randomUUID(),
-        directory: b.path,
-        prompt: "Remember",
-        runs: [{ id: "worker", count: 1 }],
-      }),
-    ).rejects.toThrow(refusal);
     expect(agents.sessions.every((session) => !session.turnActive)).toBe(true);
 
     // The named project owns the run although another project is shown.
@@ -3480,14 +3262,14 @@ describe("desktop orchestration", () => {
   });
 
   it.each(["stop all", "shutdown"])(
-    "attempts every batch when helper cleanup fails during %s",
+    "attempts every batch when a cleanup step fails during %s",
     async (action) => {
       await start();
       await controller.runs.start({ ...request, ...shown() });
       await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
       const helper = vi
-        .spyOn(controller.memoryExtractions, "stopMemoryExtraction")
-        .mockRejectedValueOnce(new Error("Helper cleanup failed"));
+        .spyOn(controller.git, "cancelGitSetup")
+        .mockRejectedValueOnce(new Error("Git setup cleanup failed"));
       try {
         await expect(
           action === "shutdown" ? controller.shutdown() : controller.stopAll(),
@@ -8438,111 +8220,6 @@ describe("orchestrated workers over ACP", {
   });
 });
 
-describe("episodic memory controller", () => {
-  async function prepare() {
-    const id = await start("Use npm for the project.");
-    await controller.runs.action({ type: "finish", id });
-    await vi.waitFor(() => expect(controller.snapshot().active).toBe(false));
-    await setProvider("claude");
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    const events = await controller.runs.action({ type: "events", id });
-    if (!Array.isArray(events)) throw new Error("Missing fixture events");
-    return {
-      ...shown(),
-      requestId: crypto.randomUUID(),
-      directory: await realOf(directory),
-      prompt: "Remember decisions",
-      runs: [{ id, count: events.length }],
-    };
-  }
-
-  it("uses the selected event snapshot and a temporary directory, leaving chat and runs unchanged", async () => {
-    await configureMcp();
-    const request = await prepare();
-    expect(request.runs[0]?.count).toBeGreaterThan(2);
-    request.runs = request.runs.map((run) => ({ ...run, count: 2 }));
-    const before = { runs: shownRuns(), chat: shownChat() };
-    agents.script = (_, session) => {
-      session.update({ type: "message", text: '{"statements":["The project uses npm."]}' });
-      return "end_turn";
-    };
-    const result = await controller.memoryExtractions.extractMemory(request);
-    expect(result).toEqual({
-      eventCount: request.runs[0]?.count,
-      statements: ["The project uses npm."],
-    });
-    expect(shownRuns().map((run) => run.record.id)).toEqual(
-      before.runs.map((run) => run.record.id),
-    );
-    expect(shownChat().run?.id).toBe(before.chat.run?.id);
-    const excerpt = agents.sessions
-      .at(-1)
-      ?.prompts[0]?.split("--- Recorded events ---\n\n")[1]
-      ?.split("\n\n--- End recorded events ---")[0];
-    expect(
-      excerpt
-        ?.trim()
-        .split("\n")
-        .map((line) => JSON.parse(line)),
-    ).toHaveLength(2);
-    const spec = agents.specs.at(-1);
-    expect(spec?.cwd).toContain("code60-helper-");
-    expect(spec?.mcpServers).toBeUndefined();
-    expect(await fs.readdir(spec?.cwd ?? "")).toEqual([]);
-  });
-
-  it("rejects stale projects, foreign sessions, and unavailable event counts", async () => {
-    const request = await prepare();
-    const starts = agents.sessions.length;
-    await expect(
-      controller.memoryExtractions.extractMemory({ ...request, directory: "/other" }),
-    ).rejects.toThrow("project changed");
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        ...request,
-        runs: [{ id: "foreign", count: 1 }],
-      }),
-    ).rejects.toThrow("open project");
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        ...request,
-        runs: [{ id: request.runs[0]?.id as string, count: 9999 }],
-      }),
-    ).rejects.toThrow("Events changed");
-    expect(agents.sessions).toHaveLength(starts);
-  });
-
-  it.each(["cancel", "provider", "project", "stop all", "shutdown"])(
-    "cancels and cleans up extraction on %s",
-    async (action) => {
-      const request = await prepare();
-      agents.script = () => "hang";
-      const starts = agents.sessions.length;
-      const pending = controller.memoryExtractions.extractMemory(request);
-      const rejected = expect(pending).rejects.toThrow("cancelled");
-      await vi.waitFor(() => expect(agents.sessions.length).toBe(starts + 1));
-      await expect(
-        controller.memoryExtractions.extractMemory({ ...request, requestId: crypto.randomUUID() }),
-      ).rejects.toThrow("already running");
-      await controller.memoryExtractions.cancelMemoryExtraction(crypto.randomUUID());
-      expect(agents.sessions.at(-1)?.stops).toEqual([]);
-      if (action === "cancel")
-        await controller.memoryExtractions.cancelMemoryExtraction(request.requestId);
-      else if (action === "provider") await setProvider(null);
-      else if (action === "project") {
-        // Closing the project ends the work it owns.
-        await controller.unloadProject(request.projectId);
-      } else if (action === "stop all") await controller.stopAll();
-      else await controller.shutdown();
-      await rejected;
-      expect(agents.sessions.at(-1)?.stops).toContain(1000);
-      const helperDirectory = agents.specs.at(-1)?.cwd ?? "";
-      if (action === "shutdown") await expect(fs.stat(helperDirectory)).rejects.toThrow();
-      else expect(await fs.readdir(helperDirectory)).toEqual([]);
-    },
-  );
-});
-
 describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () => {
   async function fixture() {
     await controller.shutdown(true);
@@ -8556,7 +8233,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
         XDG_STATE_HOME: join(directory, "state"),
       },
       { confirm },
-      { openDatabase, preferences, ragExecutor },
+      { openDatabase, preferences },
     );
     await controller.restore();
     // The memory sidecar is not built under Vitest; the memory source has its own tests.

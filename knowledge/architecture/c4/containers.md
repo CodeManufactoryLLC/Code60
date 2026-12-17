@@ -34,7 +34,6 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | **Management CLI (`code60`)** | Node.js 24 CLI (`src/management/cli.ts`) | `status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`; talks to `/management/*` via `connection.json` secret. |
 | **Orchestration MCP Sidecar** | Node.js stdio (`src/application/mcp-server.ts`) | Spawned by ACP orchestrators; forwards `code60_*` tool calls to loopback `POST /v1/call` with Bearer token. |
 | **External MCP Stdio Adapter** | Node.js stdio (`src/agents/mcp-adapter.ts`) | Capability-leased per-session proxy to Gateway's loopback `mcp-broker`; never receives upstream configs or secrets. |
-| **RAG Worker** | Forked Node IPC (`src/application/rag-worker.ts`) | Single-flight conversation indexing and retrieval via local ONNX embeddings. |
 | **Memory Worker** | Forked Node IPC (`src/application/memory-worker.ts`) | Owns `memory.sqlite` (FTS5 + 768-dim vectors); auto-retires after 60s idle. |
 | **Code60 Agent** | Node.js stdio (`src/commuter/index.ts` -> `dist/commuter/index.js`) | Built-in default ACP agent (pi in-process); spawned per session via the `code60-agent` command; receives only `OPENROUTER_API_KEY` from Code60 (`SEC-4.2.17` to `SEC-4.2.21`). |
 | **Credential Helper** | Isolated Node child (`src/platform/credential-helper.ts`) | Runs `@napi-rs/keyring` over stdin/stdout pipes for Keychain / Secret Service (`SEC-4.3.8`). It also holds the Code60 Agent OpenRouter key (`SEC-4.2.18`). |
@@ -44,7 +43,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 
 | Store | Primary paths | Format & retention |
 | --- | --- | --- |
-| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks) + JSON chats, plans, reviews, checkpoints, RAG index. |
+| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 7` (projects, configs, prompts, commands, project tasks) + JSON chats, plans, reviews, checkpoints. |
 | **Memory Database** | `$XDG_STATE_HOME/code60/memory/memory.sqlite` | SQLite `user_version = 2` (FTS5 + 768-dim vector blobs). |
 | **Operational Stores** | `$XDG_STATE_HOME/code60/{workflows/engine/runs/,usage/usage.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns), workflow run records (parent and child `run.json` plus `events.jsonl`; an older `workflows.sqlite` is imported once) and private CAS JSON. |
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap, `SEC-3.2.1`). |

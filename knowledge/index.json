@@ -437,8 +437,8 @@
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
       "updated": "2026-12-13",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 53,
-      "bytes": 4508,
+      "lines": 52,
+      "bytes": 4347,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
@@ -465,7 +465,7 @@
       "updated": "2026-12-07",
       "path": "knowledge/architecture/c4/components-backend.md",
       "lines": 58,
-      "bytes": 3748,
+      "bytes": 3754,
       "code_refs": [
         "architecture/structurizr/model/components-gateway.dsl",
         "test/boundaries.test.ts"
@@ -545,7 +545,7 @@
       "updated": "2026-12-15",
       "path": "knowledge/architecture/c4/deployment.md",
       "lines": 56,
-      "bytes": 4715,
+      "bytes": 4730,
       "code_refs": [
         "architecture/structurizr/model/deployment.dsl",
         "docker/Dockerfile",
@@ -1198,7 +1198,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 136,
-      "bytes": 9291,
+      "bytes": 9310,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1308,11 +1308,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
+      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
-      "lines": 150,
-      "bytes": 10131,
+      "lines": 122,
+      "bytes": 9268,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1501,12 +1501,11 @@
       "summary": "Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/context-and-history.md",
-      "lines": 89,
-      "bytes": 9011,
+      "lines": 88,
+      "bytes": 8979,
       "code_refs": [
         "src/application/memory-limits.ts",
-        "src/application/relay-service.ts",
-        "src/core/episodic-memory.ts"
+        "src/application/relay-service.ts"
       ],
       "related": [
         "KB-REF-014",
