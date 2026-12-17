@@ -1,6 +1,7 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
 @use 'sass:meta';
+@use 'workflow-stages' as stages;
 
 @layer carbon-app {
   // Carbon's diagram parts for the Factory line: card nodes, edges and arrow markers. The package
@@ -107,6 +108,111 @@
     margin-inline-end: space.$spacing-03;
     color: var(--cds-text-secondary);
     font-variant-numeric: tabular-nums;
+  }
+
+  // While the machine is at work on one of the stage's specs, a small light pulses at the number's
+  // upper right. It is decoration: each spec's progress strip says what is at work.
+  // The dot follows the digits inline, raised to their top, so it sits at the number's upper
+  // right however wide the number's box is.
+  .factory-line-number[data-active] {
+    &::after {
+      display: inline-block;
+      margin-inline-start: 1px;
+      vertical-align: top;
+      inline-size: 6px;
+      block-size: 6px;
+      border-radius: 50%;
+      background: stages.$working;
+      content: '';
+      @include stages.pulse;
+    }
+  }
+
+  // A spec's progress through its stage: the workflow stages bar's look, then a caption and badge.
+  .factory-line-progress {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+  }
+
+  .factory-line-strip {
+    @include stages.track;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .factory-line-segment {
+    @include stages.segment;
+    // The segment's color: on the segment itself, or on a timed segment's fill.
+    --factory-line-segment-color: #{stages.$pending};
+    position: relative;
+    overflow: hidden;
+
+    &[data-state='done'] {
+      --factory-line-segment-color: #{stages.$done};
+    }
+
+    &[data-state='working'] {
+      --factory-line-segment-color: #{stages.$working};
+    }
+
+    // A person's turn: amber and still.
+    &[data-state='waiting'] {
+      --factory-line-segment-color: #{stages.$waiting};
+    }
+
+    &[data-state='failed'] {
+      --factory-line-segment-color: #{stages.$failed};
+    }
+
+    // Done once, but no longer current: pending, with a dashed edge.
+    &[data-state='outdated'] {
+      outline: 1px dashed stages.$outline;
+      outline-offset: -1px;
+    }
+
+    &:not([data-timed]) {
+      background: var(--factory-line-segment-color);
+    }
+
+    &[data-state='working']:not([data-timed]),
+    &[data-state='working'] > .factory-line-segment-fill {
+      @include stages.pulse;
+    }
+  }
+
+  // A timed step fills from its start as its time runs.
+  .factory-line-segment-fill {
+    display: block;
+    block-size: 100%;
+    background: var(--factory-line-segment-color);
+  }
+
+  .factory-line-caption {
+    @include type.type-style('label-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
+  .factory-line-badge {
+    flex: none;
+    margin: 0;
+  }
+
+  @include stages.keyframes;
+
+  // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still.
+  @media (prefers-reduced-motion: reduce) {
+    .factory-line-segment[data-state='working']:not([data-timed]),
+    .factory-line-segment[data-state='working'] > .factory-line-segment-fill {
+      @include stages.still-stripe;
+    }
+
+    .factory-line-number[data-active]::after {
+      animation: none;
+    }
   }
 
   // A spec whose work stopped in its stage says so under its title.
