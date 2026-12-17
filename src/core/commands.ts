@@ -7,7 +7,13 @@ import {
   pausedAfterRestart,
   WorkspaceError,
 } from "./kernel/index.js";
-import { type Processes, recordedAgentAlive } from "./processes.js";
+import {
+  checkAgentOwnership,
+  HISTORICAL_IDENTITY_REASON,
+  type Processes,
+  recordedAgentAlive,
+  runEndedMs,
+} from "./processes.js";
 import { assertRunId, type RecordStore } from "./records.js";
 import { ACTIVE_STATUSES, RefusedError, type RunRecord } from "./types.js";
 
@@ -75,7 +81,7 @@ export async function listRuns(deps: CommandDeps): Promise<ListedRun[]> {
       const agentAlive =
         record.agentPid !== undefined &&
         !ACTIVE_STATUSES.has(record.status) &&
-        (await recordedAgentAlive(deps.processes, record));
+        (await recordedAgentAlive(deps.processes, deps.store, record));
       const listed: ListedRun = { record, agentAlive };
       if (agentAlive) {
         const line = await deps.processes.commandLine(record.agentPid as number);
@@ -134,7 +140,7 @@ export async function discardRun(
   if (ACTIVE_STATUSES.has(record.status)) {
     throw new RefusedError(`run ${id} is ${record.status}; finish or cancel it before discarding`);
   }
-  if (await recordedAgentAlive(deps.processes, record)) {
+  if (await recordedAgentAlive(deps.processes, deps.store, record)) {
     throw new RefusedError(
       `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or System → Services first`,
     );
@@ -164,41 +170,13 @@ export async function stopRun(deps: CommandDeps, id: string): Promise<StopResult
       `run ${id} is ${record.status} and owned by a live process (PID ${record.ownerPid}); stop it from there`,
     );
   }
-  return stopLeftoverAgent(deps, record, await endedAt(deps.store, record));
-}
-
-/** When an ended run ended: its end time, or else when it was last given an ended status. */
-async function endedAt(store: RecordStore, record: RunRecord): Promise<number | undefined> {
-  if (record.endedAt !== undefined) return Date.parse(record.endedAt);
-  // An interrupted run keeps no end time; the status event that interrupted it has one.
-  const events = await store.readEvents(record.id).catch(() => []);
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i];
-    if (event?.type === "status" && !ACTIVE_STATUSES.has(event.status)) return Date.parse(event.at);
-  }
-  return undefined;
+  return stopLeftoverAgent(deps, record, await runEndedMs(deps.store, record));
 }
 
 /**
- * How soon after a run was created its agent may have started for the leader alone to prove,
- * by working directory and start time, that a group is the run's. Creating the worktree and
- * starting the agent take seconds; a minute covers a slow start. An agent started later (a
- * queued run, a recovery) fails closed here and is left for the user.
- */
-const LEADER_START_WINDOW_MS = 60_000;
-
-/**
- * Stops the agent group an ended run left behind, once it is proven to be the run's:
- * - The leader is alive and its command line was recorded: the live command line must match it.
- *   A different one is a stranger that reused the identifier, and is never stopped, whatever
- *   its working directory or start time.
- * - The leader is gone but the group is alive: a member of the group that works in the run's
- *   worktree and started while the run was live. A process ID is never reused while a group of
- *   that ID exists, so such a member ties the whole group to the run.
- * - The leader is alive but its command line was never recorded: the leader itself must work in
- *   the run's worktree and have started within {@link LEADER_START_WINDOW_MS} of the run. A later
- *   child is not enough, because a reused leader's children are strangers too.
- * Without a proof the group is left alone.
+ * Stops the agent group an ended run left behind, once {@link checkAgentOwnership} proves it is
+ * the run's. A stranger that reused the identifier, or a group whose owner cannot be read, is
+ * left alone.
  */
 async function stopLeftoverAgent(
   deps: Pick<CommandDeps, "clock" | "processes">,
@@ -206,47 +184,19 @@ async function stopLeftoverAgent(
   ended: number | undefined,
 ): Promise<StopResult> {
   const { id } = record;
-  if (record.agentIdentity || record.ownerIdentity)
-    throw new RefusedError(
-      "Historical native process identities cannot authorize process termination",
-    );
+  const check = await checkAgentOwnership(deps.processes, record, ended);
   const pid = record.agentPid;
-  if (pid === undefined || !(await recordedAgentAlive(deps.processes, record))) {
+  if (check.ownership === "none" || pid === undefined) {
     return { stopped: false, message: `no agent process is running for run ${id}` };
   }
-  const live = await deps.processes.commandLine(pid);
-  // A reported command line proves the leader exists, even where probing it is refused.
-  const leaderAlive = live !== undefined || deps.processes.isAlive(pid);
-  const refuse = (why: string) =>
-    new RefusedError(
+  if (check.ownership !== "owned") {
+    if (check.reason === HISTORICAL_IDENTITY_REASON) throw new RefusedError(check.reason);
+    const { live, leaderAlive } = check;
+    throw new RefusedError(
       `cannot confirm that process ${pid} is the agent started for run ${id}; not stopping it` +
         `\n  recorded: ${record.agentCommandLine ?? "(unknown)"}\n  live:     ${live ?? (leaderAlive ? "(unknown)" : "(process group leader is gone)")}` +
-        `\n  ${why}`,
+        `\n  ${check.reason}`,
     );
-  if (leaderAlive && record.agentCommandLine !== undefined) {
-    if (live !== record.agentCommandLine)
-      throw refuse("the leader's command line differs from the one recorded");
-  } else {
-    const started = Date.parse(record.startedAt);
-    if (Number.isNaN(started)) throw refuse("the run's start time is unreadable");
-    const claim = leaderAlive
-      ? {
-          directory: record.worktree,
-          startedFrom: started,
-          startedUntil: started + LEADER_START_WINDOW_MS,
-          pid,
-        }
-      : {
-          directory: record.worktree,
-          startedFrom: started,
-          ...(ended === undefined || Number.isNaN(ended) ? {} : { startedUntil: ended }),
-        };
-    if ((await deps.processes.claimingMember(pid, claim)) === undefined)
-      throw refuse(
-        leaderAlive
-          ? `the leader does not work in ${record.worktree} or did not start with the run`
-          : `no process in the group works in ${record.worktree} and started while the run was live`,
-      );
   }
   deps.processes.stopGroup(pid, false);
   for (
