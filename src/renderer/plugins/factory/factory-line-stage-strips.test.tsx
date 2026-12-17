@@ -74,13 +74,15 @@ describe("FactoryLineStage progress strips", () => {
     expect(html).toContain("Question waiting");
   });
 
-  it("draws Done's summary, and nothing new for a spec run by hand", () => {
+  it("draws Done's bar with no caption, and nothing new for a spec run by hand", () => {
     const done = stage({
       stage: "done",
       name: "Done",
       rows: [row("d", { stage: "done", item: item({ attempts: 2, reviews: 1 }) })],
     });
-    expect(done).toContain(">2 attempts · 1 review<");
+    expect(done).toContain('aria-label="Done: step 1 of 1"');
+    expect(done).not.toContain("factory-line-caption");
+    expect(done).not.toContain("attempts");
     const running = stage({
       stage: "factory-building",
       name: "Building",

@@ -70,7 +70,7 @@ export function rowProgress(row: LineRow, context: RowProgressContext): LineProg
     case "factory-review":
       return row.item && row.settings ? reviewProgress(row.item, row.settings) : undefined;
     case "done":
-      return doneProgress(row.item);
+      return doneProgress();
     default:
       return undefined;
   }

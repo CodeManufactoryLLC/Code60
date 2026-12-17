@@ -11,7 +11,6 @@ import type { LineProgress, LineSegment, SegmentState } from "./factory-line-pro
 const REVIEWING = "Reviewing";
 const POSTING = "Posting findings";
 const REPAIRING = "Repairing";
-const UPDATING = "Updating from base";
 const WAITING_FOR_MERGE = "Waiting for merge";
 const MERGING = "Merging";
 
@@ -78,7 +77,7 @@ export function reviewProgress(
     : reviewing
       ? REVIEWING
       : item.updating
-        ? `${UPDATING} · Update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
+        ? `Base update ${baseUpdate(item)} of ${FACTORY_LIMITS.baseUpdates}`
         : item.commenting
           ? POSTING
           : repairing
@@ -162,45 +161,10 @@ export function attentionProgress(
   };
 }
 
-const counted = (count: number | undefined, one: string, many: string): string | undefined =>
-  count ? `${count} ${count === 1 ? one : many}` : undefined;
-
-/** A total time in its two largest whole units, such as "2d 3h", "4h 12m" or "35m". */
-export function totalTimeText(ms: number): string {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor(minutes / 60) % 24;
-  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
-  if (hours) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
-  return minutes ? `${minutes}m` : "under 1m";
-}
-
-/**
- * A spec in Done: one full, still segment and what it took. First the time from its first build's
- * start (`firstStartedAt`) to the time it reached Done (`doneAt`, stamped whether the Factory or a
- * person moved it there), left out when either is missing: for a spec that never started a build,
- * or one an older release finished. Then the counts,
- * leaving out any that is zero: build attempts, review rounds and base updates.
- */
-export function doneProgress(
-  item:
-    | Pick<FactoryItem, "attempts" | "reviews" | "updates" | "firstStartedAt" | "doneAt">
-    | undefined,
-): LineProgress {
-  const from = Date.parse(item?.firstStartedAt ?? "");
-  const to = Date.parse(item?.doneAt ?? "");
-  const time = Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : undefined;
-  const total = time === undefined ? undefined : totalTimeText(time);
-  const counts = [
-    counted(item?.attempts, "attempt", "attempts"),
-    counted(item?.reviews, "review", "reviews"),
-    counted(item?.updates, "base update", "base updates"),
-  ].filter((part): part is string => part !== undefined);
-  const caption = [...(total ? [total] : []), ...counts].join(" · ");
-  const label = `Done: step 1 of 1${total ? `, in ${total}` : ""}${counts.length ? `, ${counts.join(" · ")}` : ""}`;
+/** A spec in Done: one full, still segment and nothing more. Done is done. */
+export function doneProgress(): LineProgress {
   return {
     segments: [{ key: "done", name: "Done", state: "done" }],
-    ...(caption ? { caption } : {}),
-    label,
+    label: "Done: step 1 of 1",
   };
 }
