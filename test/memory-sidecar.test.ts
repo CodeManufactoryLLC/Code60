@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryService } from "../src/application/memory-service.js";
+import { MEMORY_IDLE_MS, MemoryService } from "../src/application/memory-service.js";
 import { DEFAULT_MEMORY_SETTINGS } from "../src/bridge/index.js";
 import { hostPlatform } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
@@ -80,7 +80,7 @@ describe("memory sidecar lifecycle", () => {
   it("waits for the idle owner to exit before opening a replacement writer", async () => {
     vi.useFakeTimers();
     await service.loadSettings();
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(MEMORY_IDLE_MS);
     expect(children[0]?.disconnect).toHaveBeenCalledOnce();
     const snapshot = service.snapshot();
     await vi.advanceTimersByTimeAsync(0);
