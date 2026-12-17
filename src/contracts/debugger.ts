@@ -123,7 +123,8 @@ interface HealthPlaybook {
   runbook?: DebugRunbookId;
   /**
    * A floor item: only a person can fix it (a sign-in, an install), so the case skips Relay and
-   * goes straight to a person with the step to take.
+   * goes straight to a person with the step to take. A row with a catalog repair is not one: a
+   * missing provider goes to Relay, which may run its pinned install.
    */
   floor?: true;
 }
@@ -231,6 +232,7 @@ const DEBUG_REPAIR_IDS = [
   "prune-clean-worktrees",
   "rerun-job",
   "requeue-spec",
+  "install-provider",
 ] as const;
 export type DebugRepairId = (typeof DEBUG_REPAIR_IDS)[number];
 
@@ -244,8 +246,8 @@ interface DebugRepairDefinition {
   /** The autonomy domain that must be on; none when the action only reconciles or cleans. */
   domain?: DebugAutonomyDomain;
   /**
-   * `relay`: the repair spends provider budget, so the Supervisor never starts it. Relay runs it
-   * at its step, or a person does, and only once for a case.
+   * `relay`: the repair spends provider budget or changes what is installed, so the Supervisor
+   * never starts it. Relay runs it at its step, or a person does, and only once for a case.
    */
   rung?: "relay";
 }
@@ -256,7 +258,9 @@ interface DebugRepairDefinition {
  * `requeue-spec`, which start work again and so wait for Relay and for their switch.
  * `requeue-spec` does what a person's Back to Ready and Add to Factory queue do for a spec in
  * Needs attention: it queues the spec again at the revision a person approved, with no new
- * approval, and the build counts toward the spec's limit (SEC-2.3.2).
+ * approval, and the build counts toward the spec's limit (SEC-2.3.2). `install-provider` does
+ * what a person's Install in Providers does for a connected provider whose executable is missing:
+ * it installs the catalog release pinned in policy, and never signs in (SEC-4.2.1).
  */
 export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition>> = {
   "reconcile-dead-runs": {
@@ -285,6 +289,7 @@ export const DEBUG_REPAIRS: Readonly<Record<DebugRepairId, DebugRepairDefinition
   },
   "rerun-job": { label: "Run the job again", domain: "retries", rung: "relay" },
   "requeue-spec": { label: "Queue the spec again", domain: "retries", rung: "relay" },
+  "install-provider": { label: "Install the provider", domain: "retries", rung: "relay" },
 };
 
 /** Failures of a job that started and then went wrong. A job that could not start has none. */
@@ -297,7 +302,9 @@ const RERUN_EVENTS: ReadonlySet<DebugEventCode> = new Set([
 /**
  * Health Check rows with a repair. Low disk space has none: the low disk guard pauses new
  * scheduled work but frees no space, so a person follows the runbook instead. Memory has one only
- * while its sidecar does not answer, which is the one state a restart can change.
+ * while its sidecar does not answer, which is the one state a restart can change. A connected
+ * provider whose executable is missing (an error) gets the pinned catalog install; a launch command
+ * that drifted (a warning) has none, since installing cannot change a command a person set.
  */
 function healthRepair(
   checkId: HealthCheckId,
@@ -305,6 +312,7 @@ function healthRepair(
 ): DebugRepairId | undefined {
   if (checkId === "relay-health") return "heal-relay-and-sidecars";
   if (checkId === "memory-health" && status === "unavailable") return "heal-relay-and-sidecars";
+  if (checkId === "providers-installed" && status === "error") return "install-provider";
   return undefined;
 }
 

@@ -162,6 +162,11 @@ export class HostProviders {
     return this.ports.agentSetup.cancel(request);
   }
 
+  /** The Debugger's install repair for a connected provider; returns why it refused, if it did. */
+  installProviderForRepair(provider: string): string | undefined {
+    return this.ports.agentSetup.installForRepair(provider);
+  }
+
   startCodexSetup(request: SetupIdentity, owner: string, install: boolean) {
     return this.ports.exclusive(async () => {
       await this.ports.reloadConfig();

@@ -350,11 +350,13 @@ function repairHarness(
   let relayBusy = false;
   let reported: { events: IncidentEvent[]; settled: { resolved: string[] } } | undefined;
   const restarted: string[] = [];
+  let refusal: string | undefined;
   let wake: (() => void) | undefined;
   const service = new DebuggerService({
     readEvents: async () => reported,
     runDirectRepair: async (repairId, subject) => {
       if (failure) throw failure;
+      if (refusal) return refusal;
       restarted.push(`${repairId}:${subject.id}`);
     },
     ...(options.relay === undefined
@@ -451,6 +453,10 @@ function repairHarness(
     },
     failWith(error: Error | undefined) {
       failure = error;
+    },
+    /** What the host answers when it refuses to start work again; undefined starts it. */
+    refuseWith(reason: string | undefined) {
+      refusal = reason;
     },
   };
 }
@@ -888,6 +894,61 @@ describe("Supervisor ladder", () => {
     // The run that was started succeeds: the case clears, and Relay gets the credit.
     await h.service.observeEvents("scheduler", [], { resolved: [JOB_FAILED.key] });
     expect(h.service.snapshot().history[0]).toMatchObject({ resolution: "relay" });
+  });
+
+  it("lets Relay install a missing connected provider once, never on the Supervisor's own step", async () => {
+    const env = await privateEnv();
+    const h = repairHarness(env, { autoRetryFailedWork: true }, { relay: true });
+    const missing = health([
+      check({
+        id: "providers-installed",
+        title: "Installed providers",
+        status: "error",
+        targets: [
+          {
+            id: "codex",
+            label: "Codex",
+            status: "error",
+            summary: "Enabled in setup, but executable was not found on PATH.",
+            checkedAt: new Date(T0).toISOString(),
+            running: false,
+            canRun: true,
+          },
+        ],
+      }),
+    ]);
+    h.setHealth(missing);
+    await h.service.start();
+    await h.service.observeHealth(missing);
+    await settled(h.service);
+    const id = h.service.snapshot().open[0]?.id;
+    // A missing provider is no floor item: it climbs to Relay, and the Supervisor installs nothing.
+    expect(h.service.snapshot().open[0]).toMatchObject({ owner: "relay" });
+    expect(h.service.snapshot().open[0]?.floor).toBeUndefined();
+    expect(h.restarted).toEqual([]);
+    // A setup attempt already running refuses it, and a refusal keeps the one try.
+    h.refuseWith("Another provider setup attempt is running.");
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      incident: { attempts: [{ repair: "install-provider", outcome: "refused" }] },
+    });
+    h.refuseWith(undefined);
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "retry_started",
+      incident: {
+        attempts: [
+          { repair: "install-provider", outcome: "started" },
+          { repair: "install-provider", outcome: "refused" },
+        ],
+      },
+    });
+    // The provider comes from the case, never from Relay.
+    expect(h.restarted).toEqual(["install-provider:codex"]);
+    expect(await h.service.tool("code60_incident_repair", { id })).toMatchObject({
+      outcome: "repair_unavailable",
+      detail: "Code60 already tried this once for this failure.",
+    });
+    expect(h.restarted).toHaveLength(1);
+    expectSound(h.service);
   });
 
   it("records a retry that could not start, and offers none for a job that could not start", async () => {

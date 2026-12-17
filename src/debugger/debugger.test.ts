@@ -188,6 +188,71 @@ describe("health observations", () => {
     });
   });
 
+  it("sends a missing connected provider to Relay's pinned install, and keeps other rows with a person", () => {
+    const target = (id: string, status: "error" | "warning", summary: string) => ({
+      id,
+      label: id,
+      status,
+      summary,
+      checkedAt: T0.toISOString(),
+      running: false,
+      canRun: true,
+    });
+    const installed = (targets: ReturnType<typeof target>[]) =>
+      health([
+        check({
+          id: "providers-installed",
+          title: "Installed providers",
+          status: "error",
+          targets,
+        }),
+      ]);
+    const [missing, drifted] = healthObservations(
+      installed([
+        target("codex", "error", "Enabled in setup, but executable was not found on PATH."),
+        target("claude", "warning", "Installed, but launch command drifted from saved setup."),
+      ]),
+    ).failing;
+    expect(missing).toMatchObject({ subject: { kind: "provider", id: "codex" } });
+    // A missing executable has a catalog repair, so it is no floor item: Relay may run it.
+    expect(missing?.floor).toBeUndefined();
+    expect(debugRepairFor({ symptoms: [missing?.symptom as DebugCase["symptoms"][number]] })).toBe(
+      "install-provider",
+    );
+    // Installing cannot change a command a person set, so a drift stays with a person.
+    expect(drifted?.floor).toBe(true);
+    expect(
+      debugRepairFor({ symptoms: [drifted?.symptom as DebugCase["symptoms"][number]] }),
+    ).toBeUndefined();
+    expect(DEBUG_REPAIRS["install-provider"]).toEqual({
+      label: "Install the provider",
+      domain: "retries",
+      rung: "relay",
+    });
+    // A drifted row that later loses its executable becomes Relay's to repair.
+    const newId = ids();
+    const first = applyDebugObservations(
+      empty(),
+      healthObservations(
+        installed([target("claude", "warning", "Installed, but launch command drifted.")]),
+      ),
+      { now: T0, newId },
+    );
+    expect(first.state.cases[0]?.floor).toBe(true);
+    const worse = applyDebugObservations(
+      first.state,
+      healthObservations(installed([target("claude", "error", "Executable not found.")])),
+      { now: at(5), newId },
+    );
+    expect(worse.state.cases[0]?.floor).toBeUndefined();
+    expect(debugRepairFor(worse.state.cases[0] as DebugCase)).toBe("install-provider");
+    const on = { ...debugAutonomy(DEFAULT_HEARTBEAT_POLICY), retries: true };
+    expect(debugRepairAvailability(worse.state.cases[0] as DebugCase, on, at(5))).toEqual({
+      available: true,
+      repairId: "install-provider",
+    });
+  });
+
   it("uses each check's playbook for subject, remedy and runbook", () => {
     const [disk] = healthObservations(
       health([

@@ -102,12 +102,13 @@ describe("Project Factory rules", () => {
   });
 
   it("lets an agent put back only a stopped spec, through one Debugger repair (SEC-2.3.2)", () => {
-    // Repairs that start work again, rather than run a Maintenance action: each waits for Relay
-    // or a person and for the Retry failed work switch, and only one reaches the Factory.
+    // Repairs that start work again or install, rather than run a Maintenance action: each waits
+    // for Relay or a person and for the Retry failed work switch, and only one reaches the Factory.
     const starts = Object.entries(DEBUG_REPAIRS).filter(([, repair]) => !repair.actionId);
     expect(starts).toEqual([
       ["rerun-job", { label: "Run the job again", domain: "retries", rung: "relay" }],
       ["requeue-spec", { label: "Queue the spec again", domain: "retries", rung: "relay" }],
+      ["install-provider", { label: "Install the provider", domain: "retries", rung: "relay" }],
     ]);
     // Relay names the case and nothing else: no spec, revision or column.
     const id = "01900000-0000-4000-8000-000000000001";
