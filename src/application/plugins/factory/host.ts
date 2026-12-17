@@ -82,6 +82,11 @@ export interface FactoryAttention {
 
 export interface FactoryNotices {
   tasks(): void;
+  /**
+   * The open projects changed, so the waiting list may have. Wakes the application's readers
+   * without a Factory revision, which would make the Factory page read and draw again unseen.
+   */
+  opened(): void;
 }
 
 /** The columns where a build may wait on a question, in queue order. */
@@ -212,6 +217,8 @@ export class HostFactory {
   private loaded: readonly string[] = [];
   /** Whether the loop has been told which projects are open; until then none counts as closed. */
   private opened = false;
+  /** Counts changes to the open projects, so readers of the waiting list know to read again. */
+  private openings = 0;
   /** Projects a person asked to pull from now: their next pull skips the wait between builds. */
   private readonly pullNowAsked = new Set<string>();
   /** The reviewer's text while a review runs, to watch; memory only. */
@@ -443,8 +450,15 @@ export class HostFactory {
       first ||
       before.length !== loadedPaths.length ||
       loadedPaths.some((path) => !before.includes(path))
-    )
-      this.ports.changed();
+    ) {
+      this.openings++;
+      this.notices.opened();
+    }
+  }
+
+  /** How many times the open projects changed; part of the waiting list's revision. */
+  openedRevision(): number {
+    return this.openings;
   }
 
   private async step(project: string, builds: FactoryBuilds): Promise<void> {

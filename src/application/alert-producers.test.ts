@@ -503,11 +503,13 @@ describe("Factory alerts", () => {
 
   it("alerts once per spec in Needs attention, opening the spec, only after a change", () => {
     const revisions = { tasks: 1, factory: 1 };
+    const opened = 0;
     const factoryAttention = vi.fn(() => [stopped, { projectId, specId: projectId, title: "Q" }]);
     const factoryWaiting = vi.fn(() => [{ projectId, specId: "waiting", title: "W" }]);
     const read = factoryAlertReader({
       factoryAttention,
       factoryWaiting,
+      factoryOpenedRevision: () => opened,
       revisions: () => ({ ...revisions }),
     });
     expect(read(1)).toEqual([
@@ -533,12 +535,14 @@ describe("Factory alerts", () => {
 
   it("reads Needs attention and waiting specs together, under one revision key", () => {
     const revisions = { tasks: 1, factory: 1 };
+    let opened = 0;
     const factoryAttention = vi.fn(() => [stopped]);
     const waiting = { projectId, specId: "waiting", title: "W" };
     const factoryWaiting = vi.fn(() => [waiting]);
     const read = factoryAttentionReader({
       factoryAttention,
       factoryWaiting,
+      factoryOpenedRevision: () => opened,
       revisions: () => ({ ...revisions }),
     });
     expect(read(1)).toEqual({ attention: [stopped], waiting: [waiting] });
@@ -547,6 +551,12 @@ describe("Factory alerts", () => {
     factoryWaiting.mockReturnValue([]);
     expect(read(1)).toEqual({ attention: [stopped], waiting: [] });
     expect(factoryWaiting).toHaveBeenCalledTimes(2);
+    // Opening or closing a project changes the waiting list with no Factory write.
+    opened = 1;
+    factoryWaiting.mockReturnValue([waiting]);
+    expect(read(1)).toEqual({ attention: [stopped], waiting: [waiting] });
+    expect(read(1)).toBeUndefined();
+    expect(factoryWaiting).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the shown alerts while no database can be read, and tries again", () => {
@@ -556,6 +566,7 @@ describe("Factory alerts", () => {
     const read = factoryAlertReader({
       factoryAttention,
       factoryWaiting: () => [],
+      factoryOpenedRevision: () => 0,
       revisions: () => ({}),
     });
     expect(read(undefined)).toBeUndefined();

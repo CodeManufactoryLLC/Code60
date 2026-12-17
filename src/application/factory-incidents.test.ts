@@ -952,13 +952,19 @@ describe("a Factory build waiting on a question in the Debugger", () => {
   it("settles when its project is closed, and opens again when it is opened while still waiting", async () => {
     const { h, task } = await waiting();
     const before = (await h.observe()).open[0];
+    const revisions = h.plugins.revisions();
+    const opened = h.plugins.factoryOpenedRevision();
     await h.close();
+    // The readers learn of it, but the Factory page is not made to read and draw again.
+    expect(h.plugins.factoryOpenedRevision()).toBe(opened + 1);
+    expect(h.plugins.revisions()).toEqual(revisions);
     expect(h.plugins.factoryWaiting()).toEqual([]);
     expect(await h.item(task.id)).toMatchObject({ asked: true });
     await expectSettled(h);
     expect(h.service.snapshot().history[0]?.id).toBe(before?.id);
 
     await h.tick();
+    expect(h.plugins.factoryOpenedRevision()).toBe(opened + 2);
     const { open } = await h.observe();
     expect(open).toMatchObject([{ symptoms: [{ code: "factory_waiting" }] }]);
     expect(open[0]?.id).not.toBe(before?.id);
