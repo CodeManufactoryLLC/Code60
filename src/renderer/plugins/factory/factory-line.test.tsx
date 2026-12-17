@@ -87,6 +87,17 @@ describe("Factory line Queued order", () => {
   });
 
   it("shows a moved spec at its new position", () => {
+    const before = factoryLine(
+      line({
+        app: [
+          task("First", "factory-queued", 0),
+          task("Second", "factory-queued", 1),
+          task("Third", "factory-queued", 2),
+        ],
+      }),
+      projects,
+    );
+    expect(queuedTitles(before)).toEqual(["First", "Second", "Third"]);
     // Third moved to the top: positions are rewritten, nothing else changes.
     const moved = factoryLine(
       line({
@@ -228,5 +239,15 @@ describe("Factory line Next marker", () => {
     const head = html.slice(html.indexOf("factory-line-spec-head"));
     expect(head.indexOf('aria-label="Next to build"')).toBeGreaterThan(head.indexOf(">First<"));
     expect(head.indexOf('aria-label="Next to build"')).toBeLessThan(head.indexOf(">Second<"));
+  });
+
+  it("draws no Next tag when the Factory is off", () => {
+    const groups = factoryLine(boards, projects, { factories: new Map([["app", off]]) });
+    const queued = groups.find((group) => group.stage === "factory-queued") as LineGroup;
+    const html = renderToStaticMarkup(
+      <FactoryLineStage group={queued} onOpenSpec={() => undefined} />,
+    );
+    expect(html).toContain(">First<");
+    expect(html).not.toContain("Next to build");
   });
 });
