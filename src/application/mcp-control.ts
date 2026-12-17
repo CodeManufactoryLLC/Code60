@@ -5,6 +5,8 @@ import {
   type McpControlTool,
   planCreateSchema,
   planUpdateSchema,
+  renderWorkerStallState,
+  type WorkerStallKind,
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, StopReason } from "../core/index.js";
 
@@ -156,14 +158,17 @@ export interface WorkerUpdate {
   reason?: string;
   /** The tail of the worker's reply during this turn. */
   excerpt: string;
+  /** Set when the worker is still in its turn but has stopped making progress. */
+  stall?: { kind: WorkerStallKind; minutes: number };
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function formatWorkerUpdate(update: WorkerUpdate): string {
   const stop = update.stopReason ? ` (${update.stopReason})` : "";
-  const state =
-    update.status === "idle"
+  const state = update.stall
+    ? renderWorkerStallState(update.stall.kind, update.turn, update.stall.minutes)
+    : update.status === "idle"
       ? `idle after turn ${update.turn}${stop}; waiting for a follow-up, finish, or stop`
       : `${update.status} after turn ${update.turn}${stop}; the worker has ended`;
   const lines = [`- Worker ${update.runId} (${update.provider}): ${state}`];
