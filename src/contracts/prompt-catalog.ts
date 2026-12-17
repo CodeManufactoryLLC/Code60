@@ -69,6 +69,7 @@ import {
   renderTimerToolText,
   renderWorkflowToolText,
 } from "./tool-text.js";
+import { WORKER_STALL_TEMPLATES } from "./worker-stall-prompts.js";
 import { WORKFLOW_DRAFT_TEMPLATE } from "./workflow-draft-prompt.js";
 
 export const PROMPT_DOMAINS = [
@@ -113,6 +114,7 @@ export const READONLY_PROMPT_IDS = [
   "task.timer-wake",
   "worker.updates.relay",
   "worker.update-item",
+  "worker.stall-state",
   "plan.accepted.relay",
   "review.feedback-batch",
   "review.feedback-prefix.relay",
@@ -561,6 +563,19 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
       "  Reply excerpt (untrusted): {{excerpt}}",
     ].join("\n"),
     ["runId", "provider", "state", "reason", "excerpt"],
+  ),
+  readOnlyEntry(
+    "worker.stall-state",
+    "worker",
+    "Stalled worker notice",
+    "The {{state}} of a worker update item for a worker still in its turn that has sent nothing for 10 minutes, or whose permission request nobody has answered for 5 minutes. Sent once per worker turn and kind.",
+    "Project chats & Relay",
+    SAFETY_REASON,
+    [
+      `Silent: ${WORKER_STALL_TEMPLATES.silent}`,
+      `Waiting on a person: ${WORKER_STALL_TEMPLATES.permission}`,
+    ].join("\n"),
+    ["turn", "minutes"],
   ),
 
   // Plan

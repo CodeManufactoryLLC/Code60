@@ -136,6 +136,7 @@ import { RelayWriter } from "./relay-writer.js";
 import { summarizeRun } from "./run-summary.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
 import { WorkerMessages } from "./worker-messages.js";
+import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
 
 const LIVE_EVENT_CHARACTER_LIMIT = 1_000_000;
 
@@ -315,6 +316,18 @@ export class RelayService {
   private projectTools: RelayProjectTools | undefined;
   /** Timers this conversation set for itself; a wake-up waits for Relay's next free turn. */
   private readonly timers = new ChatTimers();
+  /** Notices workers that stop making progress in the middle of a turn. */
+  private readonly stalls = new WorkerStallWatch(
+    {
+      now: () => this.deps.clock.now().getTime(),
+      schedule: (run, delay) => {
+        const handle = this.deps.clock.setTimeout(run, delay);
+        (handle as { unref?: () => void } | undefined)?.unref?.();
+        return () => this.deps.clock.clearTimeout(handle);
+      },
+    },
+    (stall) => this.workerStalled(stall),
+  );
   private delivery: ReturnType<typeof setTimeout> | undefined;
   private turns: Promise<unknown> = Promise.resolve();
   private closing = false;
@@ -2531,6 +2544,7 @@ export class RelayService {
   }
   private workerEvent(worker: ExecutionWorker, event: RunEvent): void {
     if (worker.owner.generation !== this.generation) return;
+    this.stalls.observe(event);
     if (event.type === "status" && event.status === "idle") this.workerMessages.drain(worker.id);
     let replies = this.workerReplies.get(worker.id);
     if (!replies) {
@@ -2580,7 +2594,34 @@ export class RelayService {
     this.scheduleDelivery();
   }
   /** A worker's run ended: no more events arrive, so its per-worker entries can go. */
+  /** Tells Relay that a worker is still in its turn but has stopped making progress. */
+  private workerStalled(stall: WorkerStall): void {
+    const worker = this.currentWorkers().find((entry) => entry.id === stall.runId);
+    const view = worker?.orchestrator.runs()[0];
+    if (
+      !worker ||
+      !this.tasks.has(worker.owner.taskId) ||
+      view?.status !== (stall.kind === "permission" ? "waiting" : "running")
+    ) {
+      this.stalls.forget(stall.runId);
+      return;
+    }
+    // A full inbox already holds Relay; the turn's own result still follows.
+    if (this.inbox.length >= 256) return;
+    this.inbox.push({
+      taskId: worker.owner.taskId,
+      runId: worker.id,
+      provider: `${worker.provider} [${worker.target.cwd}; ${worker.workspaceMode}]`,
+      status: view.status,
+      turn: stall.turn,
+      excerpt: this.replies.get(worker.id) ?? "",
+      stall: { kind: stall.kind, minutes: stall.minutes },
+    });
+    this.scheduleDelivery();
+    this.changed();
+  }
   private workerRetired(worker: ExecutionWorker): void {
+    this.stalls.forget(worker.id);
     // A reconnect already cleared this generation's entries.
     if (worker.owner.generation !== this.generation || this.closing) return;
     this.retiring.add(worker.id);
@@ -2876,6 +2917,7 @@ export class RelayService {
     this.changed();
   }
   async shutdown(force = false): Promise<void> {
+    this.stalls.stop();
     this.closing = true;
     this.timers.disarm();
     const results = await Promise.allSettled([

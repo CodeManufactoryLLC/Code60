@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "eval": "worker-stall",
+  "recordedAt": "2026-12-17T22:27:39.283Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "worker.stall-state": "sha256:439142a7af94d1f6f31acfcc62a12d761bfdcafb074edd55e5a6b66fda38ca40"
+  },
+  "cases": [
+    {
+      "id": "worker.stall-state/permission-request-unanswered",
+      "promptId": "worker.stall-state",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "worker.stall-state/silent-worker-repeating-a-failure",
+      "promptId": "worker.stall-state",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 6,
+    "inputTokens": 52,
+    "outputTokens": 5864,
+    "totalTokens": 690290,
+    "cost": {
+      "USD": 0.009952019999999999
+    }
+  }
+}

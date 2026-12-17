@@ -76,6 +76,12 @@ export const PROMPT_EVALS = [
     script: "test:relay-factory:live",
     tier: "conversation",
   },
+  {
+    name: "worker-stall",
+    claimsId: "E20",
+    script: "test:worker-stall:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
@@ -370,6 +376,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["relay-targeting"],
     claim:
       "Relay treats a target label in worker results as provenance, not proof, and reads the worker before reporting its work as done.",
+  },
+  "worker.stall-state": {
+    kind: "eval",
+    evals: ["worker-stall"],
+    claim:
+      "A chat reads a silent worker before deciding, tells the person about a permission request only they can answer, and reports neither worker as finished.",
   },
   "worker.update-item": {
     kind: "eval",
