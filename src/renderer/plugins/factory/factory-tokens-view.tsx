@@ -8,12 +8,15 @@ import {
   LINE_TOKENS_REFRESH_MS,
   lineTokens,
   SPEC_TOKENS_REFRESH_MS,
+  sameLineTokens,
+  sameSpecTokens,
   stageRows,
 } from "./factory-tokens.js";
 
 /**
  * Every spec's tokens, read when the line reads again (`key`) and every `LINE_TOKENS_REFRESH_MS`
- * while it is shown. Undefined until the first read; a failed read keeps what was shown.
+ * while it is shown. Undefined until the first read; a failed read keeps what was shown, and so
+ * does an unchanged one, so a poll re-renders the Factory page only when a total moved.
  */
 export function useLineTokens(
   api: Pick<FactoryApi, "tokens">,
@@ -27,7 +30,11 @@ export function useLineTokens(
     let live = true;
     const read = () =>
       api.tokens({ databaseEpoch }).then(
-        (value) => live && setTokens(lineTokens(value)),
+        (value) => {
+          if (!live) return;
+          const next = lineTokens(value);
+          setTokens((shown) => (sameLineTokens(shown, next) ? shown : next));
+        },
         () => {},
       );
     void read();
@@ -65,7 +72,14 @@ export function FactoryTokens({
     setRead({ state: "loading" });
     const load = () =>
       api.specTokens({ databaseEpoch, projectId: row.projectId, taskId: row.task.id }).then(
-        (value) => live && setRead({ state: "ready", value }),
+        (value) =>
+          live &&
+          setRead((shown) =>
+            // An unchanged read keeps the numbers shown, so the dialog does not re-render.
+            shown.state === "ready" && sameSpecTokens(shown.value, value)
+              ? shown
+              : { state: "ready", value },
+          ),
         (cause: unknown) =>
           live &&
           setRead((shown) =>
