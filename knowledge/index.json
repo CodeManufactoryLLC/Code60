@@ -437,13 +437,12 @@
       "summary": "Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.",
       "updated": "2026-12-13",
       "path": "knowledge/architecture/c4/containers.md",
-      "lines": 55,
-      "bytes": 5008,
+      "lines": 52,
+      "bytes": 4347,
       "code_refs": [
         "architecture/structurizr/model/containers.dsl",
         "src/gateway/main.ts",
-        "src/management/cli.ts",
-        "src/application/decision-sidecar.ts"
+        "src/management/cli.ts"
       ],
       "related": [
         "KB-ARCH-001",
@@ -1199,7 +1198,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 136,
-      "bytes": 9292,
+      "bytes": 9310,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1263,11 +1262,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for catalog coding-agent providers, the offline Decision Model, Remote Access (Beta) private-LAN access and Container Preview.",
+      "summary": "Generated capability specs for catalog coding-agent providers, Remote Access (Beta) private-LAN access and Container Preview.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/providers-and-access.md",
-      "lines": 95,
-      "bytes": 10230,
+      "lines": 81,
+      "bytes": 8712,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

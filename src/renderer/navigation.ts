@@ -35,6 +35,7 @@ export type PageId = (typeof pages)[number]["id"];
  * removed, so its id opens the Memories table, where application Memory keeps what it saved.
  * Retrieval Tests were removed, so their id opens Search, which searches the same saved
  * conversations.
+ * The Decision Model was removed, so its id opens Settings, where it was listed.
  */
 const retiredPages = {
   files: "chat",
@@ -50,6 +51,7 @@ const retiredPages = {
   configurations: "tables",
   "episodic-memory": "memories",
   rag: "search",
+  "decision-model": "settings",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);

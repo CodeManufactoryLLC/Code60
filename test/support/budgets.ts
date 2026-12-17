@@ -34,13 +34,6 @@ export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;
  * the measured times are recorded as test annotations.
  */
 export const FILE_TREE_LARGE_FOLDER_BUDGET_MS = 5_000;
-/**
- * The first answer of the bundled decision model: its sidecar reads 1.7 GB of model files from a
- * cold disk and creates two ONNX sessions before it can answer.
- */
-export const DECISION_MODEL_LOAD_BUDGET_MS = 120_000;
-/** The whole Decision Model journey: onboarding, the first answer and two more decisions. */
-export const DECISION_MODEL_JOURNEY_BUDGET_MS = DECISION_MODEL_LOAD_BUDGET_MS + 60_000;
 /** One browser action in the Factory acceptance journeys, which seed four specs through the UI. */
 export const FACTORY_ACCEPTANCE_ACTION_BUDGET_MS = 15_000;
 /** One Factory acceptance journey: seeding the line, a restart, and four starting pages. */

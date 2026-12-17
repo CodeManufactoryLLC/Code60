@@ -317,9 +317,6 @@ export function applicationOperations(
     "memory-detail": ({ id }) => controller.memory.detail(id),
     "memory-action": (action) =>
       controller.memory.action(action, (title, detail) => interactions.confirm(title, detail)),
-    "decision-status": () => controller.decisions.status(),
-    "decision-run": (request) => controller.decisions.decide(request),
-    "decision-cancel": (requestId) => controller.decisions.cancel(requestId),
     "codebase-index-overview": () => controller.codebase.overview(),
     "codebase-index-reindex": ({ repoKey }) => controller.codebase.reindexByKey(repoKey),
     "codebase-index-add": async () => {

@@ -52,6 +52,7 @@ describe("navigation registry", () => {
               "configurations",
               "rag",
               "episodic-memory",
+              "decision-model",
               ...retired,
             ].includes(page.id),
         )

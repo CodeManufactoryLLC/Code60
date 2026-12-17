@@ -308,11 +308,12 @@ export const pages = [
   {
     id: "decision-model",
     label: "Decision Model",
-    group: "advanced",
-    order: 6,
+    group: "legacy",
+    order: 7,
     initialOrder: 36,
     database: false,
     icon: "flask",
+    internal: true,
   },
   {
     id: "contributor-tools",

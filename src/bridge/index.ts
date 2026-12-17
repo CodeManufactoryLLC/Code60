@@ -766,11 +766,6 @@ export interface ApplicationClient {
     request: import("./relay-reviews.js").RelayReviewRequest,
   ): Promise<import("./relay-reviews.js").RelayReviewResponse>;
   projectAction(request: import("./projects.js").ProjectAction): Promise<void>;
-  decisionStatus(): Promise<import("./decision.js").DecisionStatus>;
-  runDecision(
-    request: import("./decision.js").DecisionRequest,
-  ): Promise<import("./decision.js").DecisionResult>;
-  cancelDecision(requestId: string): Promise<void>;
   codebaseIndexOverview(): Promise<import("../contracts/index.js").CodebaseIndexOverview>;
   codebaseIndexReindex(request: { repoKey: string }): Promise<{ started: boolean }>;
   codebaseIndexAdd(): Promise<{ added: boolean; repoKey?: string }>;
@@ -1453,7 +1448,6 @@ export {
   memorySettingsSchema,
   memorySourceSchema,
 } from "../contracts/index.js";
-export * from "./decision.js";
 export * from "./memory.js";
 
 const memoryRequestIdSchema = z.string().uuid();
