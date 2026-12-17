@@ -21,7 +21,7 @@ import { diagnosticMessage, samePath } from "../platform/index.js";
 import { markInterrupted, stopRun } from "./commands.js";
 import type { CoreDeps } from "./index.js";
 import { commandDeps, openWorkspace } from "./index.js";
-import { recordedAgentAlive } from "./processes.js";
+import { recordedAgentAlive, recordedAgentOwnership, recordedEndedMs } from "./processes.js";
 import { ACTIVE_STATUSES, RefusedError, type RunRecord } from "./types.js";
 
 const OWN_BRANCH_RE = /^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -147,10 +147,11 @@ export interface OrphanCleanupResult {
 }
 
 /**
- * Finds ended runs whose recorded agent process is still alive.
- * In `maintain` mode with `autoStopVerifiedOrphans`, invokes `stopRun`, which signals a group only
- * once its leader's exact command line, or a member working in the run's worktree that started
- * while the run was live, ties it to the run, and refuses unverified groups.
+ * Finds ended runs whose recorded agent process group is still the run's, or cannot be told
+ * apart; a stranger that reused the ID is skipped without a finding. In `maintain` mode with
+ * `autoStopVerifiedOrphans`, invokes `stopRun`, which signals a group only once its leader's
+ * exact command line, or a member working in the run's worktree that started while the run was
+ * live, ties it to the run, and refuses unverified groups.
  */
 export async function checkAndCleanOrphans(
   deps: CoreDeps,
@@ -173,8 +174,9 @@ export async function checkAndCleanOrphans(
   for (const record of records) {
     if (ACTIVE_STATUSES.has(record.status)) continue;
     if (record.agentPid === undefined) continue;
-    const alive = await recordedAgentAlive(deps.processes, record);
-    if (!alive) continue;
+    const ownership = await recordedAgentOwnership(deps.processes, record, recordedEndedMs(record));
+    // A stranger reused the ID: it is not the run's, and no repair could or should stop it.
+    if (ownership === "none" || ownership === "stranger") continue;
 
     if (options.mode === "maintain" && options.autoStopVerifiedOrphans) {
       try {
@@ -358,7 +360,7 @@ async function isPinnedWorktree(
  * for clean worktree removal:
  * 1. Branch matches `^code60\/[A-Za-z0-9][A-Za-z0-9._-]*$`.
  * 2. Matching terminal RunRecord with age >= `minAgeHours`.
- * 3. `recordedAgentAlive()` is verified false.
+ * 3. `recordedAgentAlive()` is false: no group, or a stranger that reused the ID.
  * 4. Not pinned by any active review, checkpoint, workflow, or scheduled execution.
  * 5. `changedFiles(worktree, base)` is empty OR `record.discardedAt` is already set.
  * 6. Removed via `git.removeWorktree(repoDir, worktree, branch)`.

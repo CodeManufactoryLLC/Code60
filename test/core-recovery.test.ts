@@ -291,6 +291,18 @@ describe("ended run recovery", () => {
     expect(record.status).toBe("interrupted");
   });
 
+  it("recovers a run whose agent ID another program reused", async () => {
+    const { agents, processes, orchestrator, record } = await setup();
+    // An unrelated program now leads a group with the run's old agent ID.
+    processes.groups.add(record.agentPid as number);
+    processes.commandLines.set(record.agentPid as number, "/usr/libexec/assessmentagent");
+
+    await orchestrator.restore(record.id);
+
+    expect(agents.restores).toHaveLength(1);
+    expect(processes.signals).toEqual([]);
+  });
+
   it("sends a handoff and new message together while preserving run identity and transcript", async () => {
     const agents = new FakeAgents(() => "hang");
     const { orchestrator, record, git, store } = await setup(undefined, agents);
