@@ -8,7 +8,6 @@ import type { LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 import {
   attentionProgress,
-  doneProgress,
   QUESTION_WAITING,
   reviewProgress,
 } from "./factory-line-progress-review.js";
@@ -210,15 +209,6 @@ describe("attentionProgress", () => {
   });
 });
 
-describe("doneProgress", () => {
-  it("shows one still, full segment and no caption", () => {
-    const progress = doneProgress();
-    expect(states(progress)).toBe("d");
-    expect(progress.caption).toBeUndefined();
-    expect(progress.label).toBe("Done: step 1 of 1");
-  });
-});
-
 describe("rowProgress", () => {
   const base = {
     projectId: "p",
@@ -245,8 +235,17 @@ describe("rowProgress", () => {
     expect(progress && states(progress)).toBe("ddddf");
   });
 
-  it("draws Done, and nothing for Running or the other stages", () => {
-    expect(rowProgress(row({ stage: "done" }), context)?.label).toBe("Done: step 1 of 1");
+  it("still draws Needs attention for a stalled row in Done", () => {
+    const item = { stoppedAt: "review", asked: true } as FactoryItem;
+    const progress = rowProgress(row({ stage: "done", stalled: true, item }), context);
+    expect(progress?.caption).toBe("Stopped 45m ago");
+    expect(progress?.badge).toBe(QUESTION_WAITING);
+  });
+
+  it("draws nothing for Done, Running or the other stages", () => {
+    const item = { attempts: 2, reviews: 3, updates: 2 } as FactoryItem;
+    expect(rowProgress(row({ stage: "done" }), context)).toBeUndefined();
+    expect(rowProgress(row({ stage: "done", item, settings }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building", byHand: true }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building" }), context)).toBeUndefined();
   });

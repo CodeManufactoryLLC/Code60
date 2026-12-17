@@ -160,11 +160,3 @@ export function attentionProgress(
     label: `Needs attention: stopped at step ${stopped + 1} of ${PIPELINE.length}, ${PIPELINE[stopped]?.name ?? "Build"}`,
   };
 }
-
-/** A spec in Done: one full, still segment and nothing more. Done is done. */
-export function doneProgress(): LineProgress {
-  return {
-    segments: [{ key: "done", name: "Done", state: "done" }],
-    label: "Done: step 1 of 1",
-  };
-}
