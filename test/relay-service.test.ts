@@ -892,6 +892,93 @@ it("keeps older tasks live and delivers results with their originating authority
   await tool("code60_stop_agent", { scope: context.scope, runId: worker.runId });
 });
 
+it("keeps a goal across a restart and checks in only once its Factory line changes", async () => {
+  const specId = randomUUID();
+  let stage = "Building";
+  const tools = {
+    list: () => ["/work/app"],
+    call: vi.fn(async (name: string) =>
+      name === "code60_factory_status"
+        ? {
+            specs: [
+              {
+                specId,
+                title: "CSV export",
+                stage,
+                ...(stage === "Deploying" ? { pull: { number: 7 } } : {}),
+                actions: [],
+              },
+            ],
+          }
+        : {},
+    ),
+  };
+  relay.attachProjectTools(tools);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Own getting CSV export merged" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  const goal = (await tool("code60_set_goal", {
+    statement: "Get CSV export merged",
+    doneWhen: "Its pull request is merged",
+    checkEverySeconds: 900,
+    projects: ["/work/app"],
+  })) as { goalId: string };
+  expect(relay.snapshot().goals?.map((entry) => entry.goalId)).toEqual([goal.goalId]);
+  await relay.shutdown();
+
+  // Code60 restarts; the line moved while it was down.
+  stage = "Deploying";
+  relay = create();
+  relay.attachProjectTools(tools);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  try {
+    await connect();
+    const session = required(agents.sessions.at(-1));
+    expect(relay.snapshot().goals?.map((entry) => entry.goalId)).toEqual([goal.goalId]);
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    // No person has written since the restart; the check-in starts the turn by itself.
+    await vi.waitFor(() =>
+      expect(session.prompts.some((text) => text.includes("Code60 goal check-in"))).toBe(true),
+    );
+    const checkIn = required(session.prompts.find((text) => text.includes("Code60 goal check-in")));
+    expect(checkIn).toContain(`Goal ${goal.goalId}`);
+    expect(checkIn).toContain('"CSV export" moved from Building to Deploying in /work/app');
+    expect(checkIn).toContain('"CSV export" has pull request #7 in /work/app');
+    await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+    // Nothing changed since: the next check-in is skipped without a turn.
+    const prompts = session.prompts.length;
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    await vi.waitFor(() => expect(relay.snapshot().goals?.[0]?.quietSkips).toBe(1));
+    expect(session.prompts).toHaveLength(prompts);
+    // The person ends it from the chat.
+    await relay.action({
+      type: "end-goal",
+      id: required(relay.snapshot().run).id,
+      goalId: goal.goalId,
+    });
+    expect(relay.snapshot().goals).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("refuses a goal that watches a Factory Relay cannot read", async () => {
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  await relay.action({ type: "send", id, text: "Hello" });
+  await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"));
+  await expect(
+    tool("code60_set_goal", {
+      statement: "Watch the line",
+      doneWhen: "All merged",
+      checkEverySeconds: 900,
+      projects: ["/work/unknown"],
+    }),
+  ).rejects.toThrow("could not read the Factory in /work/unknown");
+  expect(await tool("code60_list_goals")).toMatchObject({ goals: [] });
+});
+
 it("qualifies a follow-up worker turn with the human task that sent it", async () => {
   agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
   await connect();

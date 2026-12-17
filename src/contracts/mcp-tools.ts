@@ -7,6 +7,7 @@ import {
 } from "./codebase-search.js";
 import { isFactoryTool, MCP_FACTORY_TOOL_DEFINITIONS } from "./factory-tools.js";
 import { MCP_GITHUB_TOOL_DEFINITIONS } from "./github.js";
+import { isGoalTool, MCP_GOAL_TOOL_DEFINITIONS } from "./goal-tools.js";
 import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
@@ -70,7 +71,11 @@ export function splitProjectArgument(args: unknown): {
  * name each task's target.
  */
 export function mcpToolsForRole(role: "relay" | "assistant" | "project") {
-  if (role === "project") return MCP_TOOL_DEFINITIONS.filter((tool) => !isFactoryTool(tool.name));
+  // Goals belong to Relay and Custom Assistants (SEC-1.3.13).
+  if (role === "project")
+    return MCP_TOOL_DEFINITIONS.filter(
+      (tool) => !isFactoryTool(tool.name) && !isGoalTool(tool.name),
+    );
   const relayCodebase = new Map(
     codebaseSearchToolsForRole("relay").map((tool) => [tool.name, tool]),
   );
@@ -251,6 +256,7 @@ export type McpToolDefinition =
   | (typeof MCP_SPEC_TOOL_DEFINITIONS)[number]
   | (typeof MCP_FACTORY_TOOL_DEFINITIONS)[number]
   | (typeof MCP_TIMER_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_GOAL_TOOL_DEFINITIONS)[number]
   | (typeof MCP_WORKFLOW_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
@@ -833,6 +839,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_SPEC_TOOL_DEFINITIONS,
   ...MCP_FACTORY_TOOL_DEFINITIONS,
   ...MCP_TIMER_TOOL_DEFINITIONS,
+  ...MCP_GOAL_TOOL_DEFINITIONS,
   ...MCP_WORKFLOW_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
