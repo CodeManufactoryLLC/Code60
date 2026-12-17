@@ -44,6 +44,11 @@ export type GeneratedMemory = {
 type Provider = { name: string; command: readonly [string, ...string[]] };
 export type MemoryTarget = { cwd: string; device: bigint; inode: bigint };
 
+/** Retires the idle sidecar; shorter than the maintenance interval so maintenance does not keep it alive. */
+export const MEMORY_IDLE_MS = 5 * 60_000;
+/** Retention is measured in days; hourly maintenance is ample. */
+export const MEMORY_MAINTENANCE_MS = 60 * 60_000;
+
 /** Application-owned service; all SQLite/model/search work is outside Electron main. */
 export class MemoryService {
   private child: ChildProcess | undefined;
@@ -104,7 +109,7 @@ export class MemoryService {
         })
         .catch(() => this.report("Memory retention could not finish. Check available storage."))
         .finally(() => this.scheduleMaintenance());
-    }, 60000);
+    }, MEMORY_MAINTENANCE_MS);
     this.maintenance.unref();
   }
 
@@ -297,12 +302,22 @@ export class MemoryService {
     this.retiring = retiring;
     await retiring;
   }
+  /**
+   * Retires `child` for idleness only if it is still the current child with nothing in flight.
+   * The wait for an earlier retirement can outlast the idle state the timer saw.
+   */
+  private async retireIdle(child: ChildProcess | undefined): Promise<void> {
+    while (this.retiring) await this.retiring;
+    if (!child || this.child !== child || this.requests.size) return;
+    await this.retireChild(true);
+  }
   private armIdle() {
     clearTimeout(this.idle);
     if (this.requests.size) return;
+    const child = this.child;
     this.idle = setTimeout(() => {
-      void this.retireChild(true);
-    }, 60000);
+      void this.retireIdle(child);
+    }, MEMORY_IDLE_MS);
     this.idle.unref();
   }
   private request<T>(op: string, args: unknown[]): Promise<T> {
