@@ -12,6 +12,7 @@ import {
   type PromptTemplate,
   type PromptTemplates,
   parseValue,
+  RETIRED_PROMPT_IDS,
   validatePromptTemplate,
 } from "../bridge/index.js";
 import {
@@ -309,6 +310,8 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
         .all();
       for (const row of rows) {
         const id = String(row.id);
+        // An edit to a prompt removed with its feature stays in the table, unread and unreported.
+        if (RETIRED_PROMPT_IDS.includes(id)) continue;
         if (!PROMPT_IDS.some((known) => known === id)) {
           saved.skipped.push(`Ignored a saved prompt template with an unknown ID: ${id}`);
           continue;

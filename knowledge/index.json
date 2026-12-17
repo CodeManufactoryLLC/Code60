@@ -1199,7 +1199,7 @@
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/customization.md",
       "lines": 136,
-      "bytes": 9273,
+      "bytes": 9292,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1309,11 +1309,11 @@
       "domain": "reference",
       "kind": "reference",
       "status": "active",
-      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Memory Tester, and Mission Control.",
+      "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
-      "lines": 136,
-      "bytes": 9710,
+      "lines": 122,
+      "bytes": 9268,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"
@@ -1502,12 +1502,11 @@
       "summary": "Frequently asked questions on context sent to agents, triggers, long conversation history, and automatic context handoff.",
       "updated": "2026-12-15",
       "path": "knowledge/reference/faq/context-and-history.md",
-      "lines": 89,
-      "bytes": 9011,
+      "lines": 88,
+      "bytes": 8979,
       "code_refs": [
         "src/application/memory-limits.ts",
-        "src/application/relay-service.ts",
-        "src/core/episodic-memory.ts"
+        "src/application/relay-service.ts"
       ],
       "related": [
         "KB-REF-014",

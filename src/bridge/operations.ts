@@ -79,8 +79,6 @@ import {
   parseDiffIdentity,
   parseDiffRequest,
   parseFileContext,
-  parseMemoryExtraction,
-  parseMemoryRequestId,
   parseOrchestrationChatAction,
   parseOrchestrationProvider,
   parsePollRequest,
@@ -314,10 +312,6 @@ export const OPERATIONS = {
   "orchestration-test-cancel": op(none("Invalid request")).returns<void>(),
 
   // Memory and codebase index
-  "memory-extract": op((value) =>
-    parseMemoryExtraction(value),
-  ).returns<Bridge.MemoryExtractionResult>(),
-  "memory-cancel": op((value) => parseMemoryRequestId(value)).returns<void>(),
   "memory-snapshot": op(none("Invalid request")).returns<Bridge.MemorySnapshot>(),
   "memory-browse": op(parseMemoryBrowse).returns<Bridge.MemoryPage>(),
   "memory-detail": op(parseMemoryDetail).returns<Bridge.MemoryDetail>(),

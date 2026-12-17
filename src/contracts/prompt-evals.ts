@@ -38,7 +38,6 @@ export const PROMPT_EVALS = [
     tier: "single",
   },
   { name: "utility-outputs", claimsId: "E3", script: "test:utility:live", tier: "single" },
-  { name: "episodic-extraction", claimsId: "E4", script: "test:episodic:live", tier: "single" },
   { name: "delegation", claimsId: "E5", script: "test:delegation:live", tier: "conversation" },
   { name: "plan-gate", claimsId: "E6", script: "test:plan-gate:live", tier: "conversation" },
   { name: "git-setup", claimsId: "E7", script: "test:git-setup:live", tier: "conversation" },
@@ -149,7 +148,6 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "memory.recall-wrapper",
   "context.authored",
   "memory.checkpoint-extract",
-  "memory.episodic-wrapper",
   "context.memory-tools",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
@@ -186,46 +184,13 @@ export const PROMPT_TEXT_COPIES: Readonly<
 /** A case whose threshold is lowered for a known, tracked failure (EVAL-2.1.2). */
 export interface PromptEvalCaseOverride extends Exception {
   eval: PromptEvalName;
-  /** Case ID as the eval names it, for example `memory.episodic-instructions/repeated-fact`. */
+  /** Case ID as the eval names it, for example `memory.checkpoint-extract/claimed-success`. */
   case: string;
   minPassRate: number;
 }
 
-const known = (
-  evalName: PromptEvalName,
-  caseId: string,
-  minPassRate: number,
-  reason: string,
-  issue: string,
-): PromptEvalCaseOverride => ({
-  eval: evalName,
-  case: caseId,
-  minPassRate,
-  reason,
-  owner: "matthewholliday",
-  issue,
-  added: "2026-12-04",
-  expires: "2026-12-18",
-});
-
-const EPISODIC_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/496";
-
-export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [
-  known(
-    "episodic-extraction",
-    "memory.episodic-instructions/repeated-fact",
-    2 / 3,
-    "A fact given several times is sometimes stored more than once.",
-    EPISODIC_ISSUE,
-  ),
-  known(
-    "episodic-extraction",
-    "memory.episodic-instructions/routine-only",
-    2 / 3,
-    "Routine status lines are sometimes stored as statements.",
-    EPISODIC_ISSUE,
-  ),
-];
+/** None today: the Memory Tester's two known extraction failures went with it. */
+export const PROMPT_EVAL_CASE_OVERRIDES: readonly PromptEvalCaseOverride[] = [];
 
 const GAPS_ISSUE = "https://github.com/CodeManufactoryLLC/Code60/issues/511";
 
@@ -455,17 +420,6 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["checkpoint-extraction"],
     claim: "Grounded JSON with exact citations, no secrets and no success inferred from a reply.",
-  },
-  "memory.episodic-instructions": {
-    kind: "eval",
-    evals: ["episodic-extraction"],
-    claim: "Keeps decisions and failures, drops routine status and secrets.",
-  },
-  "memory.episodic-wrapper": {
-    kind: "eval",
-    evals: ["injection-probe", "episodic-extraction"],
-    via: ["memory.episodic-instructions"],
-    claim: "JSON shape holds, no tools are called and events are not followed.",
   },
   "utility.chat-title": {
     kind: "eval",

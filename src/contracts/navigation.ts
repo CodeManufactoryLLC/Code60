@@ -243,10 +243,11 @@ export const pages = [
     id: "episodic-memory",
     initialOrder: 3,
     label: "Memory Tester",
-    group: "experiments",
-    order: 0,
+    group: "legacy",
+    order: 5,
     database: true,
     icon: "brain",
+    internal: true,
   },
   {
     id: "rag",

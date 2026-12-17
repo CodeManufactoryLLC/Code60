@@ -151,7 +151,6 @@ describe("page redirects", () => {
       "heartbeat",
       "system-manager",
       "usage",
-      "episodic-memory",
       "container-preview",
       "decision-model",
       "mission-control",

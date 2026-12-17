@@ -48,7 +48,6 @@ export const hubPages = {
     "github",
     "keyboard-shortcuts",
     "mcp-servers",
-    "episodic-memory",
     "mission-control",
     "notifications",
     "plugins",

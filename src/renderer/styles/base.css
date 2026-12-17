@@ -546,7 +546,6 @@ summary {
 .orchestration-chat-heading h1,
 .worker-chat-title,
 .chat-empty h2,
-.memory-heading h2,
 .workspace-heading h1,
 .table-title,
 .files-title h2 {
@@ -557,7 +556,6 @@ summary {
 .orchestration-chat-heading h1:where(:hover),
 .worker-chat-title:where(:hover),
 .chat-empty h2:where(:hover),
-.memory-heading h2:where(:hover),
 .workspace-heading h1:where(:hover),
 .table-title:where(:hover),
 .files-title h2:where(:hover) {

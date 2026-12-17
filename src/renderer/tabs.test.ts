@@ -8,7 +8,6 @@ describe("page tabs", () => {
         "home",
         "logs",
         "chat",
-        "episodic-memory",
         "sessions",
         "messages",
         "events",

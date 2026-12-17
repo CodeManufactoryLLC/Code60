@@ -505,7 +505,6 @@ async function setProvider(provider: string | null) {
   if (provider && !config.agents[provider]) throw new Error(`Unavailable provider: ${provider}`);
   if (provider === null) {
     orchestrationProvider = null;
-    await controller.memoryExtractions.stopAllMemoryExtractions();
     await controller.search.stopSearchSummary();
     await controller.restore();
   } else {
@@ -1057,9 +1056,9 @@ describe("retained project runtimes", {
     }
   });
 
-  it.each(sqliteAvailable() ? (["search", "memory"] as const) : (["memory"] as const))(
-    "cancels an originating %s helper after switching projects",
-    async (kind) => {
+  it.skipIf(!sqliteAvailable())(
+    "cancels an originating search helper after switching projects",
+    async () => {
       await prepareRelay();
       const a = await project("a");
       const [id] = await controller.runs.start({
@@ -1074,31 +1073,20 @@ describe("retained project runtimes", {
       const requestId = randomUUID();
       const searchId = randomUUID();
       const databaseEpoch = controller.snapshot().databaseEpoch ?? 0;
-      if (kind === "search")
-        await controller.search.searchProjects({
-          requestId: searchId,
-          databaseEpoch,
-          query: "evidence",
-          scope: "all",
-          sort: "relevance",
-        });
+      await controller.search.searchProjects({
+        requestId: searchId,
+        databaseEpoch,
+        query: "evidence",
+        scope: "all",
+        sort: "relevance",
+      });
       agents.script = () => "hang";
-      const pending =
-        kind === "search"
-          ? controller.search.summarizeSearch({ requestId, searchId, databaseEpoch })
-          : controller.memoryExtractions.extractMemory({
-              requestId,
-              ...shown(),
-              directory: a.path,
-              prompt: "Remember",
-              runs: [{ id, count: 1 }],
-            });
+      const pending = controller.search.summarizeSearch({ requestId, searchId, databaseEpoch });
       const rejected = expect(pending).rejects.toThrow(/cancelled/i);
       await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
       const helper = agents.sessions.at(-1);
       const b = await project("b");
-      if (kind === "search") await controller.search.cancelSearchSummary(requestId);
-      else await controller.memoryExtractions.cancelMemoryExtraction(requestId);
+      await controller.search.cancelSearchSummary(requestId);
       expect(helper?.turnActive).toBe(false);
       await rejected;
       expect(shownDirectory()).toBe(b.path);
@@ -2634,14 +2622,6 @@ describe("retained project runtimes", {
 
     await expect(controller.runs.start(request)).rejects.toThrow(refusal);
     await expect(chatAction({ type: "new" })).rejects.toThrow(refusal);
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        requestId: randomUUID(),
-        directory: b.path,
-        prompt: "Remember",
-        runs: [{ id: "worker", count: 1 }],
-      }),
-    ).rejects.toThrow(refusal);
     expect(agents.sessions.every((session) => !session.turnActive)).toBe(true);
 
     // The named project owns the run although another project is shown.
@@ -3282,14 +3262,14 @@ describe("desktop orchestration", () => {
   });
 
   it.each(["stop all", "shutdown"])(
-    "attempts every batch when helper cleanup fails during %s",
+    "attempts every batch when a cleanup step fails during %s",
     async (action) => {
       await start();
       await controller.runs.start({ ...request, ...shown() });
       await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
       const helper = vi
-        .spyOn(controller.memoryExtractions, "stopMemoryExtraction")
-        .mockRejectedValueOnce(new Error("Helper cleanup failed"));
+        .spyOn(controller.git, "cancelGitSetup")
+        .mockRejectedValueOnce(new Error("Git setup cleanup failed"));
       try {
         await expect(
           action === "shutdown" ? controller.shutdown() : controller.stopAll(),
@@ -8238,111 +8218,6 @@ describe("orchestrated workers over ACP", {
     expect(controller.snapshot().workers).toContain(runId);
     expect(shownChat().workers).toEqual([]);
   });
-});
-
-describe("episodic memory controller", () => {
-  async function prepare() {
-    const id = await start("Use npm for the project.");
-    await controller.runs.action({ type: "finish", id });
-    await vi.waitFor(() => expect(controller.snapshot().active).toBe(false));
-    await setProvider("claude");
-    await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
-    const events = await controller.runs.action({ type: "events", id });
-    if (!Array.isArray(events)) throw new Error("Missing fixture events");
-    return {
-      ...shown(),
-      requestId: crypto.randomUUID(),
-      directory: await realOf(directory),
-      prompt: "Remember decisions",
-      runs: [{ id, count: events.length }],
-    };
-  }
-
-  it("uses the selected event snapshot and a temporary directory, leaving chat and runs unchanged", async () => {
-    await configureMcp();
-    const request = await prepare();
-    expect(request.runs[0]?.count).toBeGreaterThan(2);
-    request.runs = request.runs.map((run) => ({ ...run, count: 2 }));
-    const before = { runs: shownRuns(), chat: shownChat() };
-    agents.script = (_, session) => {
-      session.update({ type: "message", text: '{"statements":["The project uses npm."]}' });
-      return "end_turn";
-    };
-    const result = await controller.memoryExtractions.extractMemory(request);
-    expect(result).toEqual({
-      eventCount: request.runs[0]?.count,
-      statements: ["The project uses npm."],
-    });
-    expect(shownRuns().map((run) => run.record.id)).toEqual(
-      before.runs.map((run) => run.record.id),
-    );
-    expect(shownChat().run?.id).toBe(before.chat.run?.id);
-    const excerpt = agents.sessions
-      .at(-1)
-      ?.prompts[0]?.split("--- Recorded events ---\n\n")[1]
-      ?.split("\n\n--- End recorded events ---")[0];
-    expect(
-      excerpt
-        ?.trim()
-        .split("\n")
-        .map((line) => JSON.parse(line)),
-    ).toHaveLength(2);
-    const spec = agents.specs.at(-1);
-    expect(spec?.cwd).toContain("code60-helper-");
-    expect(spec?.mcpServers).toBeUndefined();
-    expect(await fs.readdir(spec?.cwd ?? "")).toEqual([]);
-  });
-
-  it("rejects stale projects, foreign sessions, and unavailable event counts", async () => {
-    const request = await prepare();
-    const starts = agents.sessions.length;
-    await expect(
-      controller.memoryExtractions.extractMemory({ ...request, directory: "/other" }),
-    ).rejects.toThrow("project changed");
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        ...request,
-        runs: [{ id: "foreign", count: 1 }],
-      }),
-    ).rejects.toThrow("open project");
-    await expect(
-      controller.memoryExtractions.extractMemory({
-        ...request,
-        runs: [{ id: request.runs[0]?.id as string, count: 9999 }],
-      }),
-    ).rejects.toThrow("Events changed");
-    expect(agents.sessions).toHaveLength(starts);
-  });
-
-  it.each(["cancel", "provider", "project", "stop all", "shutdown"])(
-    "cancels and cleans up extraction on %s",
-    async (action) => {
-      const request = await prepare();
-      agents.script = () => "hang";
-      const starts = agents.sessions.length;
-      const pending = controller.memoryExtractions.extractMemory(request);
-      const rejected = expect(pending).rejects.toThrow("cancelled");
-      await vi.waitFor(() => expect(agents.sessions.length).toBe(starts + 1));
-      await expect(
-        controller.memoryExtractions.extractMemory({ ...request, requestId: crypto.randomUUID() }),
-      ).rejects.toThrow("already running");
-      await controller.memoryExtractions.cancelMemoryExtraction(crypto.randomUUID());
-      expect(agents.sessions.at(-1)?.stops).toEqual([]);
-      if (action === "cancel")
-        await controller.memoryExtractions.cancelMemoryExtraction(request.requestId);
-      else if (action === "provider") await setProvider(null);
-      else if (action === "project") {
-        // Closing the project ends the work it owns.
-        await controller.unloadProject(request.projectId);
-      } else if (action === "stop all") await controller.stopAll();
-      else await controller.shutdown();
-      await rejected;
-      expect(agents.sessions.at(-1)?.stops).toContain(1000);
-      const helperDirectory = agents.specs.at(-1)?.cwd ?? "";
-      if (action === "shutdown") await expect(fs.stat(helperDirectory)).rejects.toThrow();
-      else expect(await fs.readdir(helperDirectory)).toEqual([]);
-    },
-  );
 });
 
 describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () => {

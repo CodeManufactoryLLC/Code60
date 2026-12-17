@@ -4,7 +4,7 @@ title: "Capabilities: Data, Search, Self-Knowledge, and Experiments"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Memory Tester, and Mission Control.
+summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -91,20 +91,6 @@ Schema version: 1
 - Pages: `home`
 - Settings sections: none
 - Tools: `code60_get_capabilities`, `code60_get_app_state`, `code60_list_customizations`, `code60_read_customization`, `code60_read_view`
-
-## Memory Tester
-
-- ID: `episodic-memory`
-- Status: experimental
-- Purpose: Inspect experimental episodic extraction.
-- Access: Settings → Memory Tester
-- Prerequisite: database
-- Agent access: human-only
-- Confirmation: Existing experiment controls.
-- Limits: Separate from application Memory. Extracts from the loaded project chosen in its Project field.
-- Pages: `episodic-memory`
-- Settings sections: none
-- Tools: none
 
 ## Mission Control
 

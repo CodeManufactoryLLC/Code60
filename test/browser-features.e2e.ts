@@ -589,7 +589,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "GitHub",
       "Keyboard Shortcuts",
       "MCP Servers",
-      "Memory Tester",
       "Mission Control",
       "Notifications",
       "Plugins",
@@ -744,7 +743,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       .toBe(0);
     await composer.fill("Unsent Carbon migration draft");
     for (const [label, panelId] of [
-      ["Memory Tester", "episodic-memory"],
       ["About", "settings-about"],
       ["Auto-Approve", "settings-auto-approve"],
       ["Auto-Refresh", "settings-polling-settings"],

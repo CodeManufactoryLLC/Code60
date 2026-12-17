@@ -26,7 +26,6 @@ import {
 import { samePath } from "../platform/index.js";
 import { readFiles } from "./files.js";
 import type { HostChats } from "./host-chats.js";
-import type { HostMemoryExtraction } from "./host-memory-extraction.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostProviders } from "./host-providers.js";
 import { replaceHistory, settleHistory } from "./host-runs.js";
@@ -44,7 +43,6 @@ export interface HostPollingPorts {
   poller: ScopedPoller;
   relayFiles: RelayFiles;
   providers: HostProviders;
-  memoryExtractions: HostMemoryExtraction;
   search: HostSearch;
   chats: HostChats;
   /** True when the application-owned Relay runtime is present. */
@@ -196,7 +194,6 @@ export class HostPolling {
               JSON.stringify(config.agents[provider])
           ) {
             await this.ports.providers.cancelOrchestrationTest();
-            await this.ports.memoryExtractions.stopAllMemoryExtractions();
             await this.ports.search.cancelSearchSummary();
             this.ports.setOrchestration({
               ...this.ports.orchestration(),
