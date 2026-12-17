@@ -10,7 +10,6 @@ const labels = [
   "Auto-Refresh",
   "Commands",
   "Container Preview",
-  "Decision Model",
   "GitHub",
   "Keyboard Shortcuts",
   "MCP Servers",

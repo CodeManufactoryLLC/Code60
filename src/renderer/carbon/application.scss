@@ -1006,7 +1006,7 @@
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section {margin-inline:0; align-items:flex-start;}
     .home-content, .system-manager-page, .health-check-page, .heartbeat-page,
-    .prompt-editor-body, .decision-model-page, .web-server-page, .container-preview-page {
+    .prompt-editor-body, .web-server-page, .container-preview-page {
       padding: 0 0 space.$spacing-07;
     }
     .home-content { scrollbar-gutter: stable; }

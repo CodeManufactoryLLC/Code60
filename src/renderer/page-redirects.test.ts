@@ -53,8 +53,16 @@ describe("page redirects", () => {
     expect(resolvePage("configurations")).toBe("tables");
   });
 
+  it("opens the Memories table for the removed Memory Tester", () => {
+    expect(resolvePage("episodic-memory")).toBe("memories");
+  });
+
   it("opens Search for the removed Retrieval Tests", () => {
     expect(resolvePage("rag")).toBe("search");
+  });
+
+  it("opens Settings for the removed Decision Model", () => {
+    expect(resolvePage("decision-model")).toBe("settings");
   });
 
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
@@ -152,7 +160,6 @@ describe("page redirects", () => {
       "system-manager",
       "usage",
       "container-preview",
-      "decision-model",
       "mission-control",
       "web-server",
       "token-vision",

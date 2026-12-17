@@ -312,9 +312,6 @@ export function createBrowserClient(
     onMemoryChanged: (listener) => {
       return events.on("memory-changed", listener);
     },
-    decisionStatus: () => call("decision-status"),
-    runDecision: (request) => call("decision-run", request),
-    cancelDecision: (requestId) => call("decision-cancel", requestId),
     codebaseIndexOverview: () => call("codebase-index-overview"),
     codebaseIndexReindex: (request) => call("codebase-index-reindex", request),
     codebaseIndexAdd: () => call("codebase-index-add"),

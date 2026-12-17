@@ -32,7 +32,6 @@ describe("page tabs", () => {
         "container-preview",
         "token-vision",
         "debugger",
-        "decision-model",
         "projects",
         "inbox",
         "openspec",
