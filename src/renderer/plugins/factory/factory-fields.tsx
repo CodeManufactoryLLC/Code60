@@ -9,7 +9,7 @@ import {
   type SettingsProblem,
 } from "./factory-model.js";
 
-type NumberField = "everyMinutes" | "maxMinutes" | "maxAttempts" | "maxReviews";
+type NumberField = "maxMinutes" | "maxAttempts" | "maxReviews";
 
 export const GROUP_TITLES: Record<SettingsGroup, string> = {
   build: "Build",
@@ -99,8 +99,10 @@ export function FactoryFields({
           onChange={(event) => onChange({ checkCommand: event.target.value })}
           {...invalid("checkCommand")}
         />
+        <p className="factory-gate-note">
+          Building's gate on the Factory line decides when builds start.
+        </p>
         <div className="factory-numbers">
-          {number("everyMinutes", "Minutes between builds", FACTORY_LIMITS.everyMinutes)}
           {number("maxMinutes", "Build time limit in minutes", FACTORY_LIMITS.maxMinutes)}
           {number("maxAttempts", "Builds per spec", FACTORY_LIMITS.maxAttempts)}
         </div>
@@ -132,16 +134,12 @@ export function FactoryFields({
   return (
     <section className="factory-group" {...label}>
       {title}
-      <Checkbox
-        id="factory-auto-merge"
-        labelText="Merge pull requests without asking"
-        checked={draft.autoMerge}
-        onChange={(_event, { checked }) => onChange({ autoMerge: checked })}
-      />
+      <p className="factory-gate-note">
+        Deploying's gate on the Factory line decides whether merges wait for a person.
+      </p>
       <Select
         labelText="Merge method"
         value={draft.mergeMethod}
-        disabled={!draft.autoMerge}
         onChange={(event) => onChange({ mergeMethod: event.target.value })}
         {...invalid("mergeMethod")}
       >
@@ -157,13 +155,12 @@ export function FactoryFields({
         id="factory-hold-protected"
         labelText="Leave changes to protected paths for me to merge"
         checked={draft.holdProtectedPaths}
-        disabled={!draft.autoMerge}
         onChange={(_event, { checked }) => onChange({ holdProtectedPaths: checked })}
       />
       <TextInput
         labelText="More protected paths"
         value={draft.protectedPaths}
-        disabled={!draft.autoMerge || !draft.holdProtectedPaths}
+        disabled={!draft.holdProtectedPaths}
         onChange={(event) => onChange({ protectedPaths: event.target.value })}
         {...invalid("protectedPaths")}
       />

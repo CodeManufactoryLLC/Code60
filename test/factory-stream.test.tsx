@@ -269,6 +269,8 @@ describe("Factory stage streams", () => {
     const api = {
       get: vi.fn(async () => built),
       allTasks: vi.fn(async () => all),
+      // The line draws without its gates when they cannot be read.
+      line: vi.fn(async () => Promise.reject(new Error("Not read."))),
       tokens: vi.fn(async () => ({ specs: [] })),
     } as unknown as FactoryApi;
     const snapshot = {

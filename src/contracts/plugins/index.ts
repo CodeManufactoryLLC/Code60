@@ -4,6 +4,7 @@ import { SPECS_PLUGIN } from "./specs.js";
 import { TASKS_PLUGIN } from "./tasks.js";
 
 export * from "./factory.js";
+export * from "./factory-line.js";
 export * from "./openspec.js";
 export type { PluginManifest } from "./plugin.js";
 export * from "./specs.js";

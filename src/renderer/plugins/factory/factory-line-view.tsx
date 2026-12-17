@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { FactoryLineGate } from "../../../bridge/index.js";
 import {
   Button as AppButton,
   ArrowRightMarker,
@@ -19,6 +20,7 @@ import {
   WorkflowStagesBar,
 } from "../../kit.js";
 import { type TrajectoryStage, trajectoryNumber } from "../spec-trajectory.js";
+import { FactoryGateDialog } from "./factory-gate-dialog.js";
 import {
   LINE_STACK_AFTER,
   type LineGroup,
@@ -27,6 +29,7 @@ import {
   lineWaitsForInput,
 } from "./factory-line.js";
 import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
+import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { buildsWith } from "./factory-model.js";
 import { FactoryStageSpecs } from "./factory-stage-specs.js";
@@ -82,8 +85,14 @@ export function FactoryLineStage({
   open = false,
   onToggle,
   onList,
+  gate,
+  onGate,
 }: {
   group: LineGroup;
+  /** The stage's gate: who moves specs into it, and its backpressure limit. */
+  gate?: FactoryLineGate | undefined;
+  /** Opens the gate's settings; absent, the gate shows no button. */
+  onGate?: (() => void) | undefined;
   /** Play on each spec; absent, the line offers none. */
   onPlay?: LinePlay | undefined;
   /** True while an earlier play is still at work. */
@@ -111,7 +120,7 @@ export function FactoryLineStage({
   const number = <span className="factory-line-number">{trajectoryNumber(group.stage)}</span>;
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
-      <CardNode tag="div" position="relative" className="factory-line-card">
+      <CardNode tag="div" position="relative" className="factory-line-card factory-line-chamfer">
         <CardNodeColumn className="factory-line-card-body">
           <CardNodeTitle>
             {/* The card and its list are named by the stage's number and name; the heading also reads the count. */}
@@ -132,7 +141,12 @@ export function FactoryLineStage({
                   {number} {group.name}
                 </span>
               )}{" "}
-              <span className="factory-line-count">({group.rows.length})</span>
+              <span
+                className="factory-line-count"
+                data-over={gate?.backpressure && group.rows.length > gate.limit ? "" : undefined}
+              >
+                {lineCountText(group.rows.length, gate)}
+              </span>
             </h2>
             {onNew && (
               <AppButton
@@ -158,6 +172,20 @@ export function FactoryLineStage({
                 onClick={onToggle}
               >
                 <Icon name={open ? "chevron--up" : "chevron--down"} />
+              </AppButton>
+            )}
+            {/* The gate sits by the card's cut corner: a person, or the system, moves specs in. */}
+            {gate && onGate && (
+              <AppButton
+                variant="quiet"
+                className="small factory-line-gate"
+                aria-label={gateLabel(group.stage, gate)}
+                aria-haspopup="dialog"
+                title={gateWords(gate)}
+                data-control={gate.control}
+                onClick={onGate}
+              >
+                <Icon name={gate.control === "human" ? "user" : "bot"} />
               </AppButton>
             )}
           </CardNodeTitle>
@@ -295,8 +323,14 @@ export function FactoryLineFlow({
   newDisabled = false,
   asides,
   tokens,
+  gates,
+  onSaveGate,
 }: {
   groups: readonly LineGroup[];
+  /** The line's gates, once read. */
+  gates?: LineGates | undefined;
+  /** Saves one stage's gate; absent, the gates show but do not open. */
+  onSaveGate?: ((stage: TrajectoryStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
   onOpenSpec(projectId: string, specId: string): void;
   onActions?: ((row: LineRow, bounds: Rectangle) => void) | undefined;
   onWatch?: LineWatch | undefined;
@@ -325,6 +359,9 @@ export function FactoryLineFlow({
   };
   // The stage whose specs are listed in a dialog.
   const [listed, setListed] = useState<TrajectoryStage>();
+  // The stage whose gate's settings are open.
+  const [gating, setGating] = useState<TrajectoryStage>();
+  const gated = gating && gates?.settings[gating];
   const listing = groups.find((group) => group.stage === listed);
   const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
@@ -398,6 +435,8 @@ export function FactoryLineFlow({
                 open={opened.has(group.stage)}
                 onToggle={() => toggle(group.stage)}
                 onList={() => setListed(group.stage)}
+                gate={gates?.settings[group.stage]}
+                onGate={onSaveGate ? () => setGating(group.stage) : undefined}
               />
             </div>
           );
@@ -408,6 +447,14 @@ export function FactoryLineFlow({
           group={listing}
           onOpenSpec={onOpenSpec}
           onClose={() => setListed(undefined)}
+        />
+      )}
+      {gating && gated && onSaveGate && (
+        <FactoryGateDialog
+          stage={gating}
+          gate={gated}
+          onSave={(gate) => onSaveGate(gating, gate)}
+          onClose={() => setGating(undefined)}
         />
       )}
     </>
@@ -431,7 +478,13 @@ export function FactoryLine({
   omitted = 0,
   asides,
   tokens,
+  gates,
+  onSaveGate,
 }: {
+  /** The line's gates, once read. */
+  gates?: LineGates | undefined;
+  /** Saves one stage's gate. */
+  onSaveGate?: ((stage: TrajectoryStage, gate: FactoryLineGate) => Promise<unknown>) | undefined;
   /** Play on each spec's card; absent, the line offers none. */
   onPlay?: LinePlay | undefined;
   playDisabled?: boolean;
@@ -471,6 +524,8 @@ export function FactoryLine({
           newDisabled={newDisabled}
           asides={asides}
           tokens={tokens}
+          gates={gates}
+          onSaveGate={onSaveGate}
         />
       )}
     </div>

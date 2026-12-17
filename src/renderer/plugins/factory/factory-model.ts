@@ -5,8 +5,11 @@ import {
   type Factory,
   type FactoryItem,
   type FactorySettings,
+  lineDueAt,
+  lineFull,
   type ProjectTask,
 } from "../../../bridge/index.js";
+import type { LineGates } from "./factory-line-gates.js";
 
 /** The settings as the form holds them: numbers stay text until they are saved. */
 export interface SettingsDraft {
@@ -302,9 +305,24 @@ export type FactoryNextPull =
   | { kind: "off" }
   | { kind: "closed" }
   | { kind: "busy" }
+  /** Building's gate is a person's: only Pull now starts a build. */
+  | { kind: "manual" }
+  /** Building is at its backpressure limit: the system pulls nothing until a spec leaves it. */
+  | { kind: "full" }
   | { kind: "waiting"; from: number; checkedAt?: number | undefined };
 
-export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPull {
+/**
+ * When a project's Factory next pulls from its queue. Building's gate on the line decides: a
+ * person's gate pulls only on Pull now, a full Building pulls nothing, and a system gate pulls
+ * its minutes after its last pull. Until the gates are read, the next check may pull.
+ */
+export function factoryNextPull(
+  factory: Factory,
+  open: boolean,
+  gates?: LineGates | undefined,
+  /** How many specs Building holds now, for its backpressure limit. */
+  building = 0,
+): FactoryNextPull {
   if (!factory.enabled) return { kind: "off" };
   if (!open) return { kind: "closed" };
   if (
@@ -313,14 +331,17 @@ export function factoryNextPull(factory: Factory, open: boolean): FactoryNextPul
     )
   )
     return { kind: "busy" };
-  const last = factory.lastStartedAt ? Date.parse(factory.lastStartedAt) : Number.NaN;
   const checked = factory.checkedAt ? Date.parse(factory.checkedAt) : Number.NaN;
+  const at = Number.isNaN(checked) ? {} : { checkedAt: checked };
+  // A person's Pull now skips the gate: the next check pulls.
+  if (factory.pullAsked) return { kind: "waiting", from: 0, ...at };
+  const gate = gates?.settings["factory-building"];
+  if (gate?.control === "human") return { kind: "manual" };
+  if (gate && lineFull(gate, building)) return { kind: "full" };
   return {
     kind: "waiting",
-    // A person's Pull now skips the wait between builds: the next check pulls.
-    from:
-      Number.isNaN(last) || factory.pullAsked ? 0 : last + factory.settings.everyMinutes * 60_000,
-    ...(Number.isNaN(checked) ? {} : { checkedAt: checked }),
+    from: gate ? lineDueAt(gate, gates?.pulledAt["factory-building"]) : 0,
+    ...at,
   };
 }
 
@@ -354,6 +375,8 @@ export function nextPullText(next: FactoryNextPull, now: number): string | undef
   if (next.kind === "off") return "Off";
   if (next.kind === "closed") return "Closed";
   if (next.kind === "busy") return "Waiting";
+  if (next.kind === "manual") return "Pulls only when you pull now.";
+  if (next.kind === "full") return "Building is at its backpressure limit.";
   const at = nextPullAt(next, now);
   return at === undefined ? undefined : `Next pull in ${countdown(at - now)}.`;
 }
@@ -363,17 +386,9 @@ export const SETTINGS_GROUPS = ["build", "review", "merge"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
-  build: [
-    "baseBranch",
-    "provider",
-    "checkCommand",
-    "everyMinutes",
-    "maxMinutes",
-    "maxAttempts",
-    "autoApprove",
-  ],
+  build: ["baseBranch", "provider", "checkCommand", "maxMinutes", "maxAttempts", "autoApprove"],
   review: ["maxReviews", "reviewNotes"],
-  merge: ["autoMerge", "mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
+  merge: ["mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],
 };
 
 /** The group that holds a field, so a wizard can return to the step with the problem. */

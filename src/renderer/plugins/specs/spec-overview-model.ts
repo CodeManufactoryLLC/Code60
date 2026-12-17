@@ -1,4 +1,4 @@
-import type { Factory, FactoryItem, ProjectTask } from "../../../bridge/index.js";
+import type { Factory, FactoryItem, FactoryLineGate, ProjectTask } from "../../../bridge/index.js";
 import {
   TRAJECTORY,
   type TrajectoryPlace,
@@ -80,10 +80,17 @@ export function pullRequestStage(item: FactoryItem): string | undefined {
   return item.stage ? STAGE_WORDS[item.stage] : undefined;
 }
 
-/** How the spec's approved pull request merges, from the project's Factory settings. */
-export function mergeWords(factory: Factory | undefined): string | undefined {
-  if (!factory) return undefined;
-  return factory.settings.autoMerge ? "Merges automatically" : "Merge on GitHub";
+/**
+ * How the spec's approved pull request merges, from Deploying's gate on the Factory line: the
+ * system merges it, or it waits for a person to press Merge.
+ */
+export function mergeWords(
+  deploying: FactoryLineGate | undefined,
+  item?: FactoryItem | undefined,
+): string | undefined {
+  if (item?.heldFor === "factory-deploying") return "Waiting for you to press Merge";
+  if (!deploying) return undefined;
+  return deploying.control === "system" ? "Merges automatically" : "Merges when you press Merge";
 }
 
 export interface ActivityEntry {

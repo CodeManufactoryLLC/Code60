@@ -33,7 +33,7 @@ export interface FactoryToolScope {
 /** What the Factory tools reach: the same host methods the Factory and Projects pages call. */
 export interface FactoryToolHosts {
   ports: Pick<PluginHostPorts, "knownProjects">;
-  factory: Pick<HostFactory, "get" | "queue" | "resume" | "pullNow">;
+  factory: Pick<HostFactory, "get" | "queue" | "resume" | "pullNow" | "line">;
   specs: Pick<HostSpecs, "list" | "approve">;
   tasks: Pick<HostProjectTasks, "list" | "move">;
 }
@@ -194,16 +194,19 @@ export class FactoryTools {
     ];
     const listed = ordered.slice(0, FACTORY_TOOL_LIMITS.specs);
     const { settings } = factory;
+    // Building's gate sets the minutes between builds, and Deploying's whether merges wait for a
+    // person (SEC-2.3.10).
+    const gates = this.hosts.factory.line({ databaseEpoch: identity.databaseEpoch }).settings;
     return {
       ...untrusted,
       factory: {
         enabled: factory.enabled,
         baseBranch: settings.baseBranch,
-        minutesBetweenBuilds: settings.everyMinutes,
+        minutesBetweenBuilds: gates["factory-building"].everyMinutes,
         minutesPerBuild: settings.maxMinutes,
         buildsPerSpec: settings.maxAttempts,
         reviewsPerBuild: settings.maxReviews,
-        merges: settings.autoMerge,
+        merges: gates["factory-deploying"].control === "system",
         ...(settings.provider ? { buildWith: settings.provider } : {}),
         ...(factory.providers ? { providers: factory.providers } : {}),
         ...(factory.lastStartedAt ? { lastStartedAt: factory.lastStartedAt } : {}),

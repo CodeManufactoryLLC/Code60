@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FactorySettings, PluginProjectRequest } from "../../../bridge/index.js";
+import type { FactoryLine, FactorySettings, PluginProjectRequest } from "../../../bridge/index.js";
 import { FACTORY_CHECK_MS } from "../../../bridge/index.js";
 import { errorMessage } from "../../kit.js";
 import type { PluginProject } from "../projects.js";
@@ -60,6 +60,7 @@ export function ProjectFactory({
   // Raised to read the Factory again when it had not checked its queues yet, so the countdown
   // to its next pull can start.
   const [recheck, setRecheck] = useState(0);
+  const [line, setLine] = useState<FactoryLine>();
   // Whether the page is still shown, so a check that ends after it closed does nothing.
   const shown = useRef(true);
   // Whether a check is running, so a second click before the buttons disable does nothing.
@@ -78,6 +79,11 @@ export function ProjectFactory({
       (value) => live && setFactory({ state: "ready", factory: value }),
       (cause: unknown) =>
         live && setFactory({ state: "failed", error: fail("Could not read the Factory.", cause) }),
+    );
+    // The line's gates: Building's decides when this Factory next pulls. Unread, it counts none.
+    api.line({ databaseEpoch: identity.databaseEpoch }).then(
+      (read) => live && setLine(read),
+      () => undefined,
     );
     api.tasks(identity).then(
       (board) => live && setTasks({ state: "ready", tasks: board.tasks }),
@@ -157,6 +163,8 @@ export function ProjectFactory({
       onOpenWorkflow={onOpenWorkflow && ((workflowId) => void openWorkflow(workflowId))}
       opening={opening}
       workflowError={workflowError}
+      gates={line}
+      building={line?.counts["factory-building"] ?? 0}
     />
   );
 }

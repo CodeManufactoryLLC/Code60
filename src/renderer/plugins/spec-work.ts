@@ -25,7 +25,9 @@ export function specWork(
     resume: (request) => factory.resume(request),
     queue: (request) => factory.queue(request),
     pullNow: (request) => factory.pullNow(request),
+    advance: (request) => factory.advance(request),
     factory: (request) => factory.get(request),
+    line: (request) => factory.line(request),
     statuses: (request) => factory.allTasks(request),
     providers,
   };

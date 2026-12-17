@@ -5,7 +5,10 @@ import {
   type AllProjectTasks,
   FACTORY_CHECK_MS,
   FACTORY_DEFAULT_SETTINGS,
+  FACTORY_LINE_DEFAULTS,
   type Factory,
+  type FactoryLineGate,
+  type FactoryLine as FactoryLineRead,
   type FactorySettings,
   type ProjectTask,
   type WorkflowRead,
@@ -154,6 +157,16 @@ function fakeApi(result: Partial<FactoryApi> = {}) {
     allTasks: vi.fn(async (): Promise<AllProjectTasks> => ({ boards: [], omitted: 0 })),
     readWorkflow: vi.fn(async (): Promise<WorkflowRead | null> => null),
     tokens: vi.fn(async () => ({ specs: [] })),
+    line: vi.fn(
+      async (): Promise<FactoryLineRead> => ({
+        settings: FACTORY_LINE_DEFAULTS,
+        revision: 0,
+        counts: {},
+        pulledAt: {},
+      }),
+    ),
+    saveLine: vi.fn(),
+    advance: vi.fn(),
     ...result,
   };
 }
@@ -1856,12 +1869,12 @@ describe("Open Workflow on a project's Factory", () => {
     expect(openButtons(page).map((node) => node.props.disabled)).toEqual([false]);
     await select(page);
     expect(page.onOpenWorkflow).toHaveBeenCalledExactlyOnceWith("workflow-1");
-    // Only reads ran: the Factory, its tasks and the workflow.
+    // Only reads ran: the Factory, the line's gates, its tasks and the workflow.
     const called = Object.entries(page.api)
       .filter(([, fn]) => (fn as { mock: { calls: unknown[] } }).mock.calls.length > 0)
       .map(([name]) => name)
       .sort();
-    expect(called).toEqual(["get", "readWorkflow", "tasks"]);
+    expect(called).toEqual(["get", "line", "readWorkflow", "tasks"]);
   });
 });
 
@@ -2266,9 +2279,23 @@ describe("Factory settings dialog", () => {
   });
 });
 
+/** The line's gates with Building's system gate every 15 minutes, last pulled at `pulledAt`. */
+const buildingGates = (
+  pulledAt: string,
+  gate: Partial<FactoryLineGate> = {},
+): Pick<FactoryLineRead, "settings" | "revision" | "pulledAt"> => ({
+  settings: {
+    ...FACTORY_LINE_DEFAULTS,
+    "factory-building": { ...FACTORY_LINE_DEFAULTS["factory-building"], everyMinutes: 15, ...gate },
+  },
+  revision: 1,
+  pulledAt: { "factory-building": pulledAt },
+});
+
 describe("Factory line pulls", () => {
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
+  const gates = buildingGates(started);
   const other = { id: secondId, path: "/code/api", active: true };
   const queuedRow = (projectId: string, title: string, position: number): LineRow => ({
     projectId,
@@ -2287,7 +2314,7 @@ describe("Factory line pulls", () => {
   it("counts down to the soonest pull, or waits while every Factory builds", () => {
     const rows = [queuedRow(projectId, "Later", 2), queuedRow(projectId, "First", 1)];
     const waiting = { ...on, lastStartedAt: started, checkedAt: started };
-    const pulls = linePulls(groups(rows), new Map([[projectId, waiting]]), [project, other]);
+    const pulls = linePulls(groups(rows), new Map([[projectId, waiting]]), [project, other], gates);
     // First in line comes first; a project with nothing queued has no pull.
     expect(pulls.map((pull) => pull.queued.map((row) => row.title))).toEqual([["First", "Later"]]);
     expect(queuedTimer(pulls, at + 60_000)).toEqual({
@@ -2331,7 +2358,27 @@ describe("Factory line pulls", () => {
     expect(pullBlocked(busy)).toBe("Building");
     expect(pullBlocked(closed)).toBe("Closed");
     expect(pullBlocked(offPulls)).toBe("Off");
-    // Two projects: the sooner one counts.
+    // Building's gate a person's, or Building full: no pull comes, but a person may still pull.
+    const manual = linePulls(groups(rows), new Map([[projectId, waiting]]), [project], {
+      ...gates,
+      settings: buildingGates(started, { control: "human" }).settings,
+    });
+    expect(queuedTimer(manual, at)?.text).toBe("By hand");
+    expect(pullBlocked(manual)).toBeUndefined();
+    const [queuedGroup, buildingGroup] = groups(rows);
+    const fullGroups = [
+      queuedGroup,
+      { ...buildingGroup, rows: [queuedRow(secondId, "Building", 1)] },
+    ] as LineGroup[];
+    const full = linePulls(
+      fullGroups,
+      new Map([[projectId, waiting]]),
+      [project],
+      buildingGates(started, { backpressure: true, limit: 1 }),
+    );
+    expect(queuedTimer(full, at)?.text).toBe("Full");
+    expect(pullable(full).map((pull) => pull.projectId)).toEqual([projectId]);
+    // Two projects, with the gates not read yet: each pulls at its next check, the sooner first.
     const both = linePulls(
       groups([...rows, queuedRow(secondId, "Other", 1)]),
       new Map([
@@ -2353,6 +2400,7 @@ describe("Factory line pulls", () => {
       groups([queuedRow(projectId, "First", 1)]),
       new Map([[projectId, { ...on, lastStartedAt: started, checkedAt: started }]]),
       [project],
+      gates,
     );
     const tree = elements(harness().render(() => QueuedTimer({ pulls, now: at + 60_000 })));
     expect(tree[0]?.props).toMatchObject({
@@ -2419,27 +2467,38 @@ describe("Factory line pulls", () => {
 describe("Factory next pull", () => {
   const started = "2026-12-13T10:00:00.000Z";
   const at = Date.parse(started);
+  const gates = buildingGates(started);
 
-  it("counts down to the first check after the minutes between builds", () => {
-    // Checked 10 s after the build started, then every 30 s: the first check after 15 minutes is
-    // at 15:10.
+  it("counts down to the first check after Building's gate's minutes", () => {
+    // Checked 10 s after the gate last pulled, then every 30 s: the first check after 15 minutes
+    // is at 15:10.
     const checkedAt = new Date(at + 10_000).toISOString();
-    const next = factoryNextPull({ ...on, lastStartedAt: started, checkedAt }, true);
+    const next = factoryNextPull({ ...on, checkedAt }, true, gates);
     expect(next).toEqual({ kind: "waiting", from: at + 15 * 60_000, checkedAt: at + 10_000 });
     expect(nextPullText(next, at + 60_000)).toBe("Next pull in 14:10.");
     // Once the wait is over, it pulls at the next check.
     expect(nextPullText(next, at + 15 * 60_000 + 5_000)).toBe("Next pull in 0:05.");
     expect(nextPullText(next, at + 15 * 60_000 + 15_000)).toBe("Next pull in 0:25.");
-    // A Factory that never built pulls at its next check, every 30 seconds.
-    const fresh = factoryNextPull({ ...on, checkedAt: started }, true);
+    // A gate that never pulled pulls at the next check, every 30 seconds.
+    const fresh = factoryNextPull({ ...on, checkedAt: started }, true, { ...gates, pulledAt: {} });
     expect(fresh).toEqual({ kind: "waiting", from: 0, checkedAt: at });
     expect(nextPullText(fresh, at + 12_000)).toBe("Next pull in 0:18.");
     expect(nextPullText(fresh, at + 75_000)).toBe("Next pull in 0:15.");
     // Before its first check, only the end of the wait is known.
-    const unchecked = factoryNextPull({ ...on, lastStartedAt: started }, true);
+    const unchecked = factoryNextPull(on, true, gates);
     expect(nextPullText(unchecked, at + 60_000)).toBe("Next pull in 14:00.");
     expect(nextPullText(unchecked, at + 15 * 60_000)).toBeUndefined();
     expect(nextPullText(factoryNextPull(on, true), at)).toBeUndefined();
+    // A person's gate pulls only on Pull now; a full Building pulls nothing.
+    const human = buildingGates(started, { control: "human" });
+    expect(nextPullText(factoryNextPull(on, true, human), at)).toBe(
+      "Pulls only when you pull now.",
+    );
+    const full = buildingGates(started, { backpressure: true, limit: 2 });
+    expect(nextPullText(factoryNextPull(on, true, full, 2), at)).toBe(
+      "Building is at its backpressure limit.",
+    );
+    expect(factoryNextPull(on, true, full, 1).kind).toBe("waiting");
     expect(countdown(2 * 3_600_000 + 5 * 60_000 + 9_000)).toBe("2:05:09");
     expect(countdown(-5)).toBe("0:00");
   });
@@ -2464,7 +2523,7 @@ describe("Factory next pull", () => {
   });
 
   it("shows the next pull as a timer above the tabs", () => {
-    const next = factoryNextPull({ ...on, lastStartedAt: started }, true);
+    const next = factoryNextPull(on, true, gates);
     const tree = elements(harness().render(() => FactoryNextPullTimer({ next, now: at + 60_000 })));
     expect(tree[0]?.props).toMatchObject({ role: "timer", "aria-live": "off" });
     expect(text(tree[0])).toBe("Next pull in 14:00.");
@@ -2493,7 +2552,7 @@ describe("Factory next pull", () => {
 });
 
 describe("Factory fields", () => {
-  it("names each field and disables merge choices until merging is on", async () => {
+  it("names each field, and leaves pull timing and merging to the line's gates", async () => {
     const { FactoryFields } = await import("../src/renderer/plugins/factory/factory-fields.js");
     const { settingsDraft } = await import("../src/renderer/plugins/factory/factory-model.js");
     const draft = settingsDraft(settings);
@@ -2516,30 +2575,32 @@ describe("Factory fields", () => {
       call(node.props.onChange, { target: { value: "notes" } }, { value: "2" });
     expect(onChange).toHaveBeenCalledWith({ maxReviews: "2" });
     expect(onChange).toHaveBeenCalledWith({ reviewNotes: "notes" });
+    // Building's gate decides when builds start, and Deploying's whether merges wait.
+    expect(build.some((node) => node.props.labelText === "Minutes between builds")).toBe(false);
     const merge = labels("merge");
+    expect(
+      merge.some((node) => node.props.labelText === "Merge pull requests without asking"),
+    ).toBe(false);
     expect(merge.find((node) => node.props.labelText === "Merge method")?.props.disabled).toBe(
-      true,
+      undefined,
     );
-    for (const label of [
-      "Leave changes to protected paths for me to merge",
-      "More protected paths",
-    ])
-      expect(merge.find((node) => node.props.labelText === label)?.props.disabled).toBe(true);
-    // With merging on, more paths can be named only once those changes are left for a person.
-    const on = elements(
+    // More paths can be named only once those changes are left for a person.
+    expect(
+      merge.find((node) => node.props.labelText === "More protected paths")?.props.disabled,
+    ).toBe(true);
+    const held = elements(
       FactoryFields({
         group: "merge",
-        draft: { ...draft, autoMerge: true },
+        draft: { ...draft, holdProtectedPaths: true },
         problem: undefined,
         onChange,
       }),
     );
-    expect(on.find((node) => node.props.labelText === "More protected paths")?.props.disabled).toBe(
-      true,
-    );
+    expect(
+      held.find((node) => node.props.labelText === "More protected paths")?.props.disabled,
+    ).toBe(false);
     for (const node of merge.filter((entry) => typeof entry.props.onChange === "function"))
       call(node.props.onChange, { target: { value: "rebase" } }, { checked: false });
-    expect(onChange).toHaveBeenCalledWith({ autoMerge: false });
     expect(onChange).toHaveBeenCalledWith({ mergeMethod: "rebase" });
     expect(onChange).toHaveBeenCalledWith({ protectedPaths: "rebase" });
     expect(onChange).toHaveBeenCalledWith({ holdProtectedPaths: false });

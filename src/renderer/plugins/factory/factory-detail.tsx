@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import type { FactorySettings, ProjectTask } from "../../../bridge/index.js";
 import { Button as AppButton, ErrorNotice } from "../../kit.js";
+import type { LineGates } from "./factory-line-gates.js";
 import {
   type FactoryNextPull,
   type FactoryStage,
@@ -20,8 +21,8 @@ export type FactoryTasksRead =
   | { state: "ready"; tasks: readonly ProjectTask[] };
 
 /**
- * When the Factory next pulls from its queue, counting down each second while it waits for its
- * minutes between builds and then for its next check. `now` is for tests; the page reads the
+ * When the Factory next pulls from its queue, counting down each second while it waits for
+ * Building's gate on the line and then for its next check. `now` is for tests; the page reads the
  * clock.
  */
 export function FactoryNextPullTimer({ next, now }: { next: FactoryNextPull; now?: number }) {
@@ -198,7 +199,13 @@ export function FactoryDetail({
   onOpenWorkflow,
   opening,
   workflowError,
+  gates,
+  building = 0,
 }: {
+  /** The line's gates: Building's decides when the next pull comes. */
+  gates?: LineGates | undefined;
+  /** How many specs Building holds on the line, for its backpressure limit. */
+  building?: number;
   /** Whether the project is open: the Factory only works on an open project. */
   open: boolean;
   factory: FactoryRead;
@@ -226,7 +233,7 @@ export function FactoryDetail({
       {factory.state === "failed" && <ErrorNotice message={factory.error} />}
       {factory.state === "ready" && (
         <>
-          <FactoryNextPullTimer next={factoryNextPull(factory.factory, open)} />
+          <FactoryNextPullTimer next={factoryNextPull(factory.factory, open, gates, building)} />
           {error && <ErrorNotice message={error} />}
           <FactorySettingsForm
             key={factory.factory.revision}
