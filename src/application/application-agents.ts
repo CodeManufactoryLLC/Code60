@@ -379,3 +379,6 @@ export class ApplicationAgents {
     await this.store?.close();
   }
 }
+
+/** What `briefRelay` takes: the brief, whether it still stands, and who sends it. */
+export type BriefArguments = Parameters<ApplicationAgents["briefRelay"]>;

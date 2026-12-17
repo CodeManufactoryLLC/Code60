@@ -42,19 +42,12 @@ import {
   type Config,
   type CoreDeps,
   commandDeps,
-  createHelperLedger,
   listRuns,
   loadConfig,
   type Orchestrator,
   openWorkspace,
-  privateRecordFs,
-  readDeliveredText,
-  recordHelperTurns,
-  TaskLoop,
-  timerWakeSender,
   WorkflowProviderError,
   type Workspace,
-  workerUpdatesSender,
 } from "../core/index.js";
 import {
   type CredentialStorePort,
@@ -66,7 +59,7 @@ import {
 } from "../platform/index.js";
 import { probeAgent } from "./agent-connection.js";
 import { AgentSetup } from "./agent-setup.js";
-import { ApplicationAgents } from "./application-agents.js";
+import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
 import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
@@ -93,6 +86,7 @@ import { HostHeartbeat } from "./host-heartbeat.js";
 import { HostKnowledge } from "./host-knowledge.js";
 import { HostLibrary } from "./host-library.js";
 import { HostMemoryExtraction } from "./host-memory-extraction.js";
+import { keepingHelperTurns } from "./host-messages.js";
 import { HostOnDemand } from "./host-on-demand.js";
 import { HostPlans } from "./host-plans.js";
 import { HostPolling } from "./host-polling.js";
@@ -276,8 +270,7 @@ export class ApplicationHost {
     },
     ready: (): boolean => !this.closing && this.relay.incidentRelayReady(),
     busy: (): boolean => !this.closing && this.relay.incidentRelayBusy(),
-    brief: async (...a: [string, (() => boolean)?, ("supervisor" | "line")?]) =>
-      !this.closing && this.relay.briefRelay(...a),
+    brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
   };
   /** Human-only per-project tasks in the connected database. */
   readonly plugins: HostPlugins;
@@ -441,18 +434,7 @@ export class ApplicationHost {
       sendAutomatic: (session, text, taskId, kind) =>
         this.exclusive(async () => {
           if (session.updatesPaused || this.closing) throw new Error("Worker updates are paused");
-          return this.chats.sendTask(
-            session,
-            text,
-            kind === "wakes"
-              ? timerWakeSender()
-              : workerUpdatesSender(
-                  "worker.updates.project",
-                  this.activePrompts()["worker.updates.project"],
-                  taskId,
-                ),
-            taskId ?? null,
-          );
+          return this.chats.sendAutomatic(session, text, taskId, kind);
         }),
       hasPendingFeedback: (session) =>
         (!!session.plans?.active() && session.plans.active()?.state !== "running") ||
@@ -655,11 +637,7 @@ export class ApplicationHost {
       agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
       globalRules: () => this.providers.globalRules.text(),
     };
-    this.deps = deps;
-    recordHelperTurns(
-      deps.agents,
-      createHelperLedger(dependencies.fs, code60Paths(this.env).helperTurns),
-    );
+    this.deps = keepingHelperTurns(deps, dependencies.fs, this.env);
     this.modelDefaults = new ModelDefaults(storage.preferences, () => this.changed(null));
     const modelRoot =
       storage.ragModelRoot ?? fileURLToPath(new URL("../../models/", import.meta.url));
@@ -1061,10 +1039,8 @@ export class ApplicationHost {
       factoryTool: (name, args, scope) => this.plugins.factoryTool(name, args, scope),
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
-      startBatch: (request, registerWorkers, origin) =>
-        this.runs.startBatch(request, registerWorkers, origin),
-      continueRun: (workspace, id, text, sender) =>
-        this.runs.continueRun(workspace, id, text, sender),
+      startBatch: (...a) => this.runs.startBatch(...a),
+      continueRun: (...a) => this.runs.continueRun(...a),
       saveChat: (session) => this.chats.saveChat(session),
       persistChatSoon: (session) => this.chats.persistChatSoon(session),
       chatExclusive: (session, operation) => this.chats.chatExclusive(session, operation),
@@ -1275,19 +1251,6 @@ export class ApplicationHost {
   }
 
   /** Drafts a workflow; with `repository`, the draft may search that repository's code. */
-  /**
-   * The text one prompt delivered, by the hash its envelope names. Chats, Relay, workflows and
-   * helpers each keep their own record store, so every store this backend opened is asked; the
-   * helper ledger and the workflow store use the private filesystem, so it is asked as well.
-   */
-  async deliveredText(sha256: string): Promise<string | null> {
-    return (
-      (await readDeliveredText(this.deps.fs, sha256)) ??
-      (await readDeliveredText(privateRecordFs(), sha256)) ??
-      null
-    );
-  }
-
   async draftWorkflow(input: string, signal: AbortSignal, repository?: string) {
     const provider = this.agentSetup.record?.primary;
     this.requireEnabled(provider ?? "");

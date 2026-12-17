@@ -361,7 +361,7 @@ export function applicationOperations(
     },
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
-    "delivered-text": (sha256) => controller.deliveredText(sha256),
+    "delivered-text": (sha256) => controller.chats.deliveredText(sha256),
 
     start: (request) => controller.startRuns(request),
     "configuration-save": ({ request, databaseEpoch }) =>

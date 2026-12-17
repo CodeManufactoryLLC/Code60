@@ -24,20 +24,16 @@ import {
   ACTIVE_STATUSES,
   type AgentMcpServer,
   agentActor,
-  authoredPart,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
-  catalogPart,
   type DescribedText,
-  measuredPart,
   type Orchestrator,
   personActionSender,
   prepareOrchestrationChat,
   type RunEvent,
   type RunView,
   readOrchestrationChat,
-  SYSTEM,
   type Workspace,
 } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
@@ -56,6 +52,7 @@ import type { HelperDirectory } from "./helper-directory.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostKnowledge } from "./host-knowledge.js";
+import { automaticSender, deliveredTextOf, describedChatContext } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostRag } from "./host-rag.js";
@@ -204,28 +201,7 @@ export class HostChats {
     const contract = assembleOperatingContract(this.ports.activePrompts()["contract.operating"]);
     const rules = renderAssistantRules(session);
     const awareness = this.ports.knowledgeModel.knowledgeContext(session);
-    return {
-      text: `${contract}${rules}\n\n${awareness}`,
-      parts: [
-        measuredPart(
-          catalogPart(
-            "contract.operating",
-            { kind: "contract", author: SYSTEM, authority: "may-instruct" },
-            contract,
-          ),
-          contract,
-        ),
-        ...(rules === "" ? [] : [measuredPart(authoredPart(SYSTEM, "contract"), rules)]),
-        measuredPart(
-          catalogPart("context.desktop-awareness", {
-            kind: "memory",
-            author: SYSTEM,
-            authority: "data-only",
-          }),
-          awareness.length + 2,
-        ),
-      ],
-    };
+    return describedChatContext(contract, rules, awareness);
   }
 
   async saveChat(
@@ -327,6 +303,17 @@ export class HostChats {
     );
     session.chatPending = [...session.chatEvents];
     session.historyLoaded = true;
+  }
+
+  /** The text one prompt delivered, by the hash its envelope names. */
+  deliveredText(sha256: string): Promise<string | null> {
+    return deliveredTextOf(this.ports.deps.fs, sha256);
+  }
+
+  /** Sends a timer wake or the workers' updates to the chat, recorded as Code60's, not typed. */
+  sendAutomatic(session: ChatSession, text: string, taskId?: string, kind?: "updates" | "wakes") {
+    const template = this.ports.activePrompts()["worker.updates.project"];
+    return this.sendTask(session, text, automaticSender(kind, template, taskId), taskId ?? null);
   }
 
   async sendTask(
