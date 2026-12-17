@@ -217,7 +217,7 @@
   }
 
   // Building's time budget: a thin line under the workflow's bar, amber past 80 percent.
-  .factory-line-row-progress[data-stage='factory-building'] .factory-line-strip {
+  .factory-line-row-progress[data-time-line] .factory-line-strip {
     block-size: 2px;
   }
 

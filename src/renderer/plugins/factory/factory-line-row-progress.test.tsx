@@ -55,6 +55,28 @@ describe("progress strips on the line", () => {
     );
     expect(html).toContain("data-warn");
     expect(html).toContain("Attempt 1 of 3");
+    expect(html).toContain("data-time-line");
+  });
+
+  it("keeps a stalled building row's strip at full height, without the thin time line", () => {
+    const startedAt = new Date(Date.now() - 90 * 60_000).toISOString();
+    const group: LineGroup = {
+      stage: "factory-building",
+      name: "Building",
+      rows: [
+        row("b", {
+          stage: "factory-building",
+          stalled: true,
+          item: { startedAt } as never,
+          settings,
+        }),
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <FactoryLineStage group={group} onOpenSpec={noop} progress={{}} active />,
+    );
+    expect(html).toContain("factory-line-row-progress");
+    expect(html).not.toContain("data-time-line");
   });
 
   it("shows the Draft count, without Ready's specs, beside the Intent card's name", () => {

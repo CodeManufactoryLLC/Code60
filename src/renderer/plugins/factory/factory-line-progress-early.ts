@@ -87,10 +87,11 @@ export function queuedProgress(
   switch (next.kind) {
     case "waiting": {
       const at = nextPullAt(next, now);
-      // Unknown, the next check may pull: the bar has run out.
+      // The bar is the share of the wait still left, so it drains as the pull nears. Unknown, the
+      // next check may pull: the bar is empty.
       const remaining = at === undefined ? 0 : Math.max(0, at - now);
       const whole = Math.max(1, everyMinutes ?? 0) * 60_000;
-      const fill = 1 - Math.min(1, remaining / whole);
+      const fill = Math.min(1, remaining / whole);
       const words = at === undefined ? "next pull soon" : `next pull in ${countdown(remaining)}`;
       return {
         segments: segment("working", fill),
