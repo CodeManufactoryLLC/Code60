@@ -2326,7 +2326,7 @@ describe("Factory line pulls", () => {
     ]);
     expect(queuedTimer(busy, at)).toEqual({
       text: "Waiting",
-      label: "Waiting",
+      label: "Waiting: each Factory builds as many specs as it may at once",
     });
     // Off or closed, it says why nothing is coming.
     const offPulls = linePulls(groups(rows), new Map([[projectId, off]]), [project]);
@@ -2514,12 +2514,30 @@ describe("Factory next pull", () => {
     ])
       expect(factoryNextPull({ ...on, items: [{ ...item, ...busy }] }, true)).toEqual({
         kind: "busy",
+        limit: 1,
       });
+    // With Builds at once above one, a build still running leaves room for the next.
+    const two = { ...on, settings: { ...on.settings, buildsAtOnce: 2 } };
+    expect(factoryNextPull({ ...two, items: [{ ...item, building: true }] }, true).kind).toBe(
+      "waiting",
+    );
+    expect(
+      factoryNextPull(
+        {
+          ...two,
+          items: [
+            { ...item, building: true },
+            { taskId: secondId, specId: projectId, stage: "review" as const },
+          ],
+        },
+        true,
+      ),
+    ).toEqual({ kind: "busy", limit: 2 });
     // A merge or its checks need no checkout, so they do not hold up the next pull.
     expect(factoryNextPull({ ...on, items: [{ ...item, stage: "merge" }] }, true).kind).toBe(
       "waiting",
     );
-    expect(nextPullText({ kind: "busy" }, at)).toBe("Waiting");
+    expect(nextPullText({ kind: "busy", limit: 1 }, at)).toBe("Waiting");
   });
 
   it("shows the next pull as a timer above the tabs", () => {
