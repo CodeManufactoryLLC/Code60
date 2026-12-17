@@ -21,7 +21,6 @@ export { Icon } from "./icons.js";
 export {
   isWorkflowInProgress,
   type WorkflowStageStatus,
-  WorkflowStagesBar,
   workflowStages,
 } from "./mission-control-workflows.js";
 export { Modal } from "./modal.js";

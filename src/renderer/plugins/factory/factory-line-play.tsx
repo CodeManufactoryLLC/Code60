@@ -27,7 +27,7 @@ export function segmentTitle({ name, state }: Pick<LineSegment, "name" | "state"
 }
 
 /** The play button's size, in pixels: the pie has the same circumference. */
-export const PLAY_SIZE = 32;
+const PLAY_SIZE = 32;
 /** The pie's radius in the button's own units: the play icon's circle, 7 of 16. */
 const RADIUS = 14;
 const CENTER = PLAY_SIZE / 2;
