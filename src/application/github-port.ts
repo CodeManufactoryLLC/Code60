@@ -3,6 +3,7 @@ import {
   GITHUB_APP,
   type GithubAccount,
   type GithubChecks,
+  type GithubCommitChecks,
   type GithubFactoryPull,
   type GithubFactoryPullState,
   type GithubIssue,
@@ -188,13 +189,13 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubFactoryPullState>;
-  /** Check runs and commit statuses of one commit: a fixed GraphQL read. */
+  /** Check runs and commit statuses of one commit, the first GitHub lists by name: a fixed GraphQL read. */
   commitChecks(
     token: string,
     repository: GithubRepository,
     commit: string,
     signal?: AbortSignal,
-  ): Promise<GithubChecks>;
+  ): Promise<GithubCommitChecks>;
   /**
    * Adds a pull request to its merge queue while its head is `head`: the one GraphQL mutation
    * Code60 sends (SEC-4.5.4), sent once and never retried.

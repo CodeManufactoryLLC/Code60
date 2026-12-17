@@ -13,6 +13,7 @@ import {
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
   type Factory,
+  type FactoryCheckRun,
   type FactoryHeldStage,
   type FactoryIdentity,
   type FactoryItem,
@@ -51,7 +52,12 @@ import { specApproved as approved } from "../pairs.js";
 import type { PluginHostPorts } from "../ports.js";
 import { type SpecStore, specStore } from "../specs/store.js";
 import { type ProjectTaskStore, projectTaskStore } from "../tasks/store.js";
-import type { FactoryBuildState, FactoryBuilds, FactoryPullRead } from "./builds.js";
+import type {
+  FactoryBuildState,
+  FactoryBuilds,
+  FactoryCommitChecks,
+  FactoryPullRead,
+} from "./builds.js";
 import { type FactoryLineStore, factoryLineStore, lineCounts, lineSpecs } from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
@@ -197,6 +203,11 @@ export class HostFactory {
   private readonly reviewStreams = new FactoryReviewStreams(FACTORY_LIMITS.reviewStream);
   /** When the Factory last read each spec's pull request, by project and task; memory only. */
   private readonly pullReadAt = new Map<string, number>();
+  /**
+   * The check runs of each task's merge commit as the deploy step last read them, by project and
+   * task; memory only, shown on a Factory read and never saved.
+   */
+  private readonly mergeChecks = new Map<string, { commit: string; runs: FactoryCheckRun[] }>();
 
   constructor(
     private readonly ports: PluginHostPorts,
@@ -374,6 +385,7 @@ export class HostFactory {
   }
 
   private async work(project: string, builds: FactoryBuilds): Promise<void> {
+    await this.stampDone(project);
     // Every spec's pull request is read first, so no step acts on one that was merged or closed.
     await this.trackPulls(project, builds);
     const reviewing = this.factory()
@@ -391,6 +403,53 @@ export class HostFactory {
     // work (SEC-2.3.4).
     if (this.liveBuilds(project) >= state.settings.buildsAtOnce) return;
     await this.startNext(project, builds);
+  }
+
+  /**
+   * Stamps the time a spec reached Done (REQ-8.1) on every spec in Done that started a build, so
+   * the line's summary shows its total time also when a person moved it there: the task's latest
+   * move into Done, as the tasks store saved it, or now when none was saved. A later move into
+   * Done, after the spec left it, stamps again. The stamp is never taken from the browser.
+   */
+  private async stampDone(project: string): Promise<void> {
+    const at = (time: string | undefined) => Date.parse(time ?? "");
+    // A task changes `updatedAt` on every move, so one that has not changed since its stamp needs
+    // no look at its moves. The Factory's own Done stamps and moves within the same second.
+    const stale = (item: FactoryItem, task: ProjectTask | undefined) =>
+      task?.status === "done" &&
+      !!item.firstStartedAt &&
+      (!item.doneAt || at(task.updatedAt) > at(item.doneAt) + 1000);
+    const tasks = new Map(
+      this.tasks()
+        .projectTasks(project)
+        .map((task) => [task.id, task]),
+    );
+    const now = this.ports.now();
+    const stamps = this.factory()
+      .items(project)
+      .flatMap((item) => {
+        if (!stale(item, tasks.get(item.taskId)) || !item.firstStartedAt) return [];
+        const entered = this.tasks()
+          .stageMoves(project, item.taskId)
+          .filter((move) => move.status === "done")
+          .at(-1)?.at;
+        // A move time that cannot be read, or one before the first build, falls back to now.
+        const reached = at(entered) >= at(item.firstStartedAt) ? entered : undefined;
+        if (item.doneAt && (!reached || at(reached) <= at(item.doneAt) + 1000)) return [];
+        return [{ taskId: item.taskId, seen: item.doneAt, doneAt: reached ?? now }];
+      });
+    if (!stamps.length) return;
+    await this.ports.write(this.epoch, async () => {
+      const factory = this.factory();
+      for (const { taskId, seen, doneAt } of stamps) {
+        const item = factory.itemOfTask(project, taskId);
+        // Only while the spec is still in Done and nothing stamped it in between.
+        if (!item || item.doneAt !== seen || this.task(project, taskId)?.status !== "done")
+          continue;
+        factory.saveItem(project, { ...item, doneAt }, this.ports.now());
+      }
+      this.ports.changed();
+    });
   }
 
   /**
@@ -1472,11 +1531,25 @@ export class HostFactory {
     const short = mergeCommit.slice(0, 7);
     const settings = this.factory().state(project).settings;
     const elapsed = Date.parse(this.ports.now()) - Date.parse(item.startedAt ?? "");
-    let checks: Awaited<ReturnType<FactoryBuilds["checks"]>>;
+    let checks: FactoryCommitChecks["state"];
     try {
-      checks = await builds.checks(project, mergeCommit);
+      const read = await builds.checks(project, mergeCommit);
+      checks = read.state;
+      const key = `${project}\n${taskId}`;
+      const runs = read.runs.slice(0, FACTORY_LIMITS.checkRuns);
+      const before = this.mergeChecks.get(key);
+      // Newest last, so the oldest look goes first once the memory is full.
+      this.mergeChecks.delete(key);
+      this.mergeChecks.set(key, { commit: mergeCommit, runs });
+      // A run that moved on is news to an open Factory even while the checks are still pending.
+      if (before?.commit !== mergeCommit || JSON.stringify(before.runs) !== JSON.stringify(runs))
+        this.ports.changed();
+      for (const old of this.mergeChecks.keys()) {
+        if (this.mergeChecks.size <= FACTORY_LIMITS.checkedCommits) break;
+        this.mergeChecks.delete(old);
+      }
     } catch {
-      // A read is safe to repeat at the next step, within the limit below.
+      // A read is safe to repeat at the next step, within the limit below; the last runs stay shown.
       checks = "pending";
     }
     const quiet =
@@ -1489,7 +1562,13 @@ export class HostFactory {
           ? `Merged as ${short}, and its checks passed.`
           : `Merged as ${short}. No check ran on it.`;
       if (!(await this.gate(project, item, "done", merged))) return;
-      await this.change(project, taskId, "done", { stage: undefined, note: merged });
+      // The Factory's own Done ends the line's total time; a person's move to Done is stamped at
+      // the next step, by stampDone.
+      await this.change(project, taskId, "done", {
+        stage: undefined,
+        doneAt: this.ports.now(),
+        note: merged,
+      });
       // The work is on the base branch now, so the builds' worktrees have nothing left to keep.
       await builds.tidy(taskId);
       return;
@@ -1625,6 +1704,9 @@ export class HostFactory {
         builtRevision: spec.revision,
         attempts: attempts + 1,
         startedAt: now,
+        // The first build of this revision starts the spec's total time, which Done shows.
+        firstStartedAt: attempts === 0 ? now : item.firstStartedAt,
+        doneAt: undefined,
         building: true,
         note: undefined,
         commit: undefined,
@@ -1678,6 +1760,8 @@ export class HostFactory {
             headBranch: undefined,
             attempts,
             startedAt: undefined,
+            // A build that never started is no first build.
+            firstStartedAt: attempts === 0 ? undefined : item.firstStartedAt,
             building: false,
             note: "Waiting: another workflow is using this project's repository, or its builds fill Builds at once.",
           });
@@ -2045,7 +2129,11 @@ export class HostFactory {
         approvedRevision: spec.revision,
         // Builds of this revision still count toward the limit (SEC-2.3.4).
         ...(linked?.builtRevision === spec.revision
-          ? { builtRevision: linked.builtRevision, attempts: linked.attempts }
+          ? {
+              builtRevision: linked.builtRevision,
+              attempts: linked.attempts,
+              ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
+            }
           : {}),
         // What was sent for the task stays on record (SEC-2.3.8).
         ...(linked?.sent ? { sent: linked.sent } : {}),
@@ -2245,19 +2333,36 @@ export class HostFactory {
         .projectTasks(project)
         .map((task) => [task.id, task.name]),
     );
+    const items = factory.items(project);
+    this.forgetMergeChecks(project, items);
     return {
       ...factory.state(project),
       ...(this.checkedAt ? { checkedAt: this.checkedAt } : {}),
       ...(this.pullNowAsked.has(project) ? { pullAsked: true as const } : {}),
-      items: factory.items(project).map((item) => {
+      items: items.map((item) => {
         const taskName = names.get(item.taskId);
-        return taskName === undefined ? item : { ...item, taskName };
+        const seen = this.mergeChecks.get(`${project}\n${item.taskId}`);
+        // Only runs of the commit the task holds now: a later merge commit has not been read yet.
+        const checks =
+          seen && item.mergeCommit === seen.commit ? { runs: [...seen.runs] } : undefined;
+        return {
+          ...item,
+          ...(taskName === undefined ? {} : { taskName }),
+          ...(checks ? { checks } : {}),
+        };
       }),
       ...(providers
         ? { providers: providers.map(({ id, name, ready }) => ({ id, name, ready })) }
         : {}),
       ...(defaultProvider ? { defaultProvider } : {}),
     };
+  }
+
+  /** Drops the remembered check runs of a project's tasks that left the Factory. */
+  private forgetMergeChecks(project: string, items: readonly FactoryItem[]): void {
+    const kept = new Set(items.map((item) => `${project}\n${item.taskId}`));
+    for (const key of this.mergeChecks.keys())
+      if (key.startsWith(`${project}\n`) && !kept.has(key)) this.mergeChecks.delete(key);
   }
 
   private specOf(project: string, id: string): Spec | undefined {

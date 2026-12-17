@@ -16,6 +16,7 @@ export { Select, TextInput } from "./carbon/fields.js";
 export { Switch } from "./carbon/switch.js";
 export { Textarea } from "./carbon/textarea.js";
 export { ChatMarkdown } from "./chat-markdown.js";
+export { messageAgeText } from "./chat-presentation.js";
 export { DataTable, orderedRows, type TableOptions } from "./data-table.js";
 export { formatDateTime } from "./date-format.js";
 export { errorMessage } from "./error-message.js";

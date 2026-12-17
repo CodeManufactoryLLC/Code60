@@ -1,4 +1,5 @@
 import type {
+  FactoryCheckRun,
   FactoryReview,
   FactoryReviewInput,
   FactoryStageLabel,
@@ -158,8 +159,11 @@ export interface FactoryBuilds {
    * the person; `uncertain` on the error marks a change that may have reached GitHub.
    */
   label(repository: string, number: number, label: FactoryStageLabel | null): Promise<void>;
-  /** The checks of one commit. Throws when GitHub cannot be read. */
-  checks(repository: string, commit: string): Promise<FactoryChecks>;
+  /**
+   * The checks of one commit, with the first runs GitHub lists (at most `FACTORY_LIMITS.checkRuns`).
+   * Throws when GitHub cannot be read.
+   */
+  checks(repository: string, commit: string): Promise<FactoryCommitChecks>;
   /**
    * Removes the worktrees and local branches the task's builds left on this computer, once its
    * work is merged. Nothing on GitHub changes (SEC-4.5.11, SEC-4.5.14). Never throws.
@@ -168,7 +172,13 @@ export interface FactoryBuilds {
 }
 
 /** All checks of a commit together: `none` when nothing reported on it. */
-export type FactoryChecks = "success" | "failure" | "pending" | "none";
+type FactoryChecks = "success" | "failure" | "pending" | "none";
+
+/** The checks of one commit together, and the first runs GitHub lists, each by name. */
+export interface FactoryCommitChecks {
+  state: FactoryChecks;
+  runs: FactoryCheckRun[];
+}
 
 /** Every value comes from the Factory's saved state and settings (SEC-2.3.5). */
 export interface FactoryBaseUpdate {

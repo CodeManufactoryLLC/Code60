@@ -111,6 +111,18 @@ export interface GithubChecks {
   failed: number;
   pending: number;
 }
+/** How many runs of one commit a checks read lists by name, and how long each name may be. */
+export const GITHUB_COMMIT_CHECK_RUNS = 50;
+export const GITHUB_COMMIT_CHECK_NAME = 200;
+/** One check run or commit status of a commit, by name. */
+export interface GithubCommitCheckRun {
+  name: string;
+  state: "passed" | "failed" | "running";
+}
+/** The checks of one commit, with the first runs GitHub lists, at most `GITHUB_COMMIT_CHECK_RUNS`. */
+export interface GithubCommitChecks extends GithubChecks {
+  runs: GithubCommitCheckRun[];
+}
 export interface GithubPullRequest {
   number: number;
   title: string;

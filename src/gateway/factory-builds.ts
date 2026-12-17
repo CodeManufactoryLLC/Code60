@@ -8,8 +8,9 @@ import {
 } from "../application/index.js";
 import {
   FACTORY_CHECK_MS,
+  FACTORY_LIMITS,
   FACTORY_REVIEW_DIFF_LIMIT,
-  type GithubChecks,
+  type GithubCommitChecks,
   type GithubFactoryPullState,
   type WorkflowProviderOption,
 } from "../contracts/index.js";
@@ -31,7 +32,7 @@ export interface FactoryDelivery {
   ): Promise<{ done: boolean; uncertain: boolean }>;
   review: FactoryBuilds["review"];
   factoryPull(directory: string, number: number): Promise<GithubFactoryPullState>;
-  factoryCommitChecks(directory: string, commit: string): Promise<GithubChecks>;
+  factoryCommitChecks(directory: string, commit: string): Promise<GithubCommitChecks>;
   factoryStageLabel: FactoryBuilds["label"];
   factoryMerge(
     directory: string,
@@ -158,8 +159,16 @@ export function factoryBuilds(
         });
       }
     },
-    checks: async (repository, commit) =>
-      (await delivery.factoryCommitChecks(repository, commit)).state,
+    checks: async (repository, commit) => {
+      const { state, runs } = await delivery.factoryCommitChecks(repository, commit);
+      return {
+        state,
+        runs: runs.slice(0, FACTORY_LIMITS.checkRuns).map(({ name, state }) => ({
+          name: name.slice(0, FACTORY_LIMITS.checkRunName),
+          state,
+        })),
+      };
+    },
     merge: async (repository, merge) => {
       try {
         const result = await delivery.factoryMerge(repository, merge);
