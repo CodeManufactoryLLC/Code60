@@ -89,8 +89,11 @@ export function FactoryLineStage({
   onList,
   gate,
   onGate,
+  active = false,
 }: {
   group: LineGroup;
+  /** The machine is at work on a step of one of the stage's specs: its number shows a pulsing light. */
+  active?: boolean;
   /** The stage's gate: who moves specs into it, and its backpressure limit. */
   gate?: FactoryLineGate | undefined;
   /** Opens the gate's settings; absent, the gate shows no button. */
@@ -119,7 +122,12 @@ export function FactoryLineStage({
   const heading = useId();
   const list = useId();
   const stacked = group.rows.length > LINE_STACK_AFTER;
-  const number = <span className="factory-line-number">{trajectoryNumber(group.stage)}</span>;
+  // The light is decoration only: each spec's progress strip says what is at work.
+  const number = (
+    <span className="factory-line-number" data-active={active ? "" : undefined}>
+      {trajectoryNumber(group.stage)}
+    </span>
+  );
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
       <CardNode tag="div" position="relative" className="factory-line-card factory-line-chamfer">
