@@ -319,11 +319,6 @@ export function applicationOperations(
     "memory-detail": ({ id }) => controller.memory.detail(id),
     "memory-action": (action) =>
       controller.memory.action(action, (title, detail) => interactions.confirm(title, detail)),
-    "rag-status": () => controller.rag.status(),
-    "rag-rebuild": (identity) => controller.ragIndex.rebuildRag(identity),
-    "rag-retrieve": (query) => controller.ragIndex.retrieveRag(query),
-    "rag-cancel": (requestId) => controller.ragIndex.cancelRag(requestId),
-    "rag-clear": (identity) => controller.ragIndex.clearRag(identity),
     "decision-status": () => controller.decisions.status(),
     "decision-run": (request) => controller.decisions.decide(request),
     "decision-cancel": (requestId) => controller.decisions.cancel(requestId),

@@ -14,7 +14,7 @@
   Context budgeting is the approved exception to the budget non-goal below.
   Desktop continuity remains available with long-term Memory Off; summarizing
   current context never implicitly authorizes durable learning or saved recall.
-- RAG and codebase search live in `src/search`, usage accounting in `src/usage`
+- Embedding and codebase search live in `src/search`, usage accounting in `src/usage`
   and the Debugger's pure logic in `src/debugger`. Core
   never imports them; callers inject what core needs, such as the workflow
   engine's `allowPermission`. Read-only snapshots must not reconcile run state;

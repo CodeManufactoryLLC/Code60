@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,13 +9,22 @@ const models = join(root, "models");
 if (process.argv.includes("--model")) {
   // Any accidental online request fails, even when a machine has credentials or a warm cache.
   globalThis.fetch = async () => {
-    throw new Error("Network is forbidden in the offline RAG smoke");
+    throw new Error("Network is forbidden in the offline embedding smoke");
   };
   const started = performance.now();
   const { loadRagModel } = await import("../dist/application/rag-model.js");
-  const { topMatches, embedMessages, checkedVector, chunkText } = await import(
-    "../dist/search/index.js"
-  );
+  const { topMatches, checkedVector, chunkText } = await import("../dist/search/index.js");
+  // Embeds texts in batches of at most 8, the size the Codebase Index and Memory workers use.
+  const embedAll = async (texts) => {
+    const vectors = new Float32Array(texts.length * 768);
+    for (let offset = 0; offset < texts.length; offset += 8) {
+      const batch = await embedder.embedDocuments(texts.slice(offset, offset + 8));
+      batch.forEach((vector, index) => {
+        vectors.set(checkedVector(vector, 768), (offset + index) * 768);
+      });
+    }
+    return vectors;
+  };
   const embedder = await loadRagModel(models);
   const loaded = performance.now();
   const documents = [
@@ -26,11 +33,7 @@ if (process.argv.includes("--model")) {
     "export function unique<T>(values: T[]): T[] { return [...new Set(values)]; }",
     "To bake the bread, mix flour with water and yeast and leave the dough to rise.",
   ];
-  const { vectors } = await embedMessages(
-    embedder,
-    documents.map((text) => ({ text })),
-    768,
-  );
+  const vectors = await embedAll(documents);
   const indexed = performance.now();
   const queries = [
     ["What did we choose about keeping chats private and refreshing search?", 0],
@@ -64,7 +67,13 @@ if (process.argv.includes("--model")) {
   const heavyMs = performance.now() - heavyStarted;
   await assert.rejects(embedder.embedQuery(`${worst} token`), /512-token/);
   const long = `${"alpha beta ".repeat(800)}😀${"let x = 1; ".repeat(400)}  `;
-  const chunked = await embedMessages(embedder, [{ text: long }], 768);
+  const chunked = {
+    chunks: chunkText(long, embedder.countTokens).map((span) => ({
+      ...span,
+      text: long.slice(span.start, span.end),
+    })),
+  };
+  await embedAll(chunked.chunks.map((chunk) => chunk.text));
   const covered = new Uint8Array(long.length);
   for (let i = 1; i < chunked.chunks.length; i++) {
     const overlap = long.slice(chunked.chunks[i].start, chunked.chunks[i - 1].end);
@@ -120,104 +129,4 @@ if (process.argv.includes("--model")) {
     },
   );
   console.log(stdout.trim());
-  const { RagService } = await import("../dist/application/rag-service.js");
-  const directory = await mkdtemp(join(tmpdir(), "code60-rag-offline-"));
-  const service = new RagService(models);
-  service.select(join(directory, "database.sqlite"));
-  const identity = () => ({
-    databaseKey: service.snapshot().databaseKey,
-    requestId: crypto.randomUUID(),
-  });
-  const at = new Date().toISOString();
-  try {
-    const started = performance.now();
-    await service.rebuild(identity(), async () => [
-      {
-        source: {
-          version: 1,
-          kind: "conversation",
-          runId: "offline-fixture",
-          conversation: "chat",
-          title: "Private snapshot",
-          agent: "fixture",
-          project: null,
-        },
-        events: [
-          {
-            type: "prompt",
-            text: "Keep conversations on this device.",
-            turn: 1,
-            runId: "offline-fixture",
-            at,
-          },
-          {
-            type: "message",
-            text: "The local index is rebuilt only when requested.",
-            runId: "offline-fixture",
-            at,
-          },
-        ],
-      },
-    ]);
-    const built = performance.now();
-    const result = await service.retrieve({
-      ...identity(),
-      text: "How do I refresh the local conversation index?",
-    });
-    assert.equal(result.hits[0].role, "assistant");
-    const retrieved = performance.now();
-    const restart = new RagService(models);
-    restart.select(join(directory, "database.sqlite"));
-    assert.equal((await restart.status()).index.chunks, 2);
-    await assert.rejects(
-      service.retrieve({ ...identity(), text: " token".repeat(511) }),
-      /Query exceeds 512 tokens/,
-    );
-    const unavailable = new RagService(join(directory, "missing-models"));
-    unavailable.select(join(directory, "database.sqlite"));
-    await assert.rejects(
-      unavailable.rebuild(identity(), async () => []),
-      /bundled model files/,
-    );
-    let cancelled = false;
-    const dispose = service.subscribe((status) => {
-      if (!cancelled && status.operation?.phase.startsWith("Embedding conversation ")) {
-        cancelled = true;
-        void service.cancel(status.operation.requestId);
-      }
-    });
-    try {
-      await assert.rejects(
-        service.rebuild(identity(), async () => [
-          {
-            source: result.hits[0].source,
-            events: [
-              { type: "message", runId: "offline-fixture", at, text: " token".repeat(4000) },
-            ],
-          },
-        ]),
-        /cancel/i,
-      );
-    } finally {
-      dispose();
-    }
-    assert.ok(cancelled, "The real worker did not reach batch progress");
-    assert.equal((await restart.status()).index.chunks, 2);
-    console.log(
-      JSON.stringify(
-        {
-          workerColdBuildMs: built - started,
-          workerColdRetrieveMs: retrieved - built,
-          persistence: "passed",
-          workerCancellationAndFailure: "previous index preserved",
-          network: "disabled",
-        },
-        null,
-        2,
-      ),
-    );
-  } finally {
-    await service.cancel();
-    await rm(directory, { recursive: true, force: true });
-  }
 }

@@ -55,7 +55,6 @@ import type { HostKnowledge } from "./host-knowledge.js";
 import { automaticSender, deliveredTextOf, describedChatContext } from "./host-messages.js";
 import type { HostPlans } from "./host-plans.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
-import type { HostRag } from "./host-rag.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -93,7 +92,6 @@ export interface HostChatsPorts {
   chatTools: HostChatTools;
   /** Lands chat changes saved apart by earlier builds into the project folder. */
   changes: Pick<HostChatChanges, "landLegacy">;
-  ragIndex: HostRag;
   closing(): boolean;
   forceClosing(): boolean;
   readonly config: Config | undefined;
@@ -1173,7 +1171,6 @@ export class HostChats {
     try {
       await this.closeMcpGateway(session);
       // Queued dispatches run behind this action and will reject their retired scope.
-      await this.ports.ragIndex.cancelRag();
       const workers = new Set(
         this.ports.projects.current.state.conversations.generationWorkers(session).keys(),
       );

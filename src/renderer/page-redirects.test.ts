@@ -53,6 +53,10 @@ describe("page redirects", () => {
     expect(resolvePage("configurations")).toBe("tables");
   });
 
+  it("opens Search for the removed Retrieval Tests", () => {
+    expect(resolvePage("rag")).toBe("search");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);
@@ -148,7 +152,6 @@ describe("page redirects", () => {
       "system-manager",
       "usage",
       "episodic-memory",
-      "rag",
       "container-preview",
       "decision-model",
       "mission-control",

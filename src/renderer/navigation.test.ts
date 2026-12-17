@@ -22,7 +22,6 @@ describe("navigation registry", () => {
     expect(settingsIcons.memory).toBe("app-bookshelf");
     expect(pageDefinitions.providers.icon).toBe("app-helmet");
     expect(pageDefinitions["episodic-memory"].icon).toBe("brain");
-    expect(pageDefinitions.rag.icon).toBe("flask");
   });
   it("uses the supplied artwork for Search, tables and Table defaults", () => {
     expect(pageDefinitions.search.icon).toBe("app-search");
@@ -52,6 +51,7 @@ describe("navigation registry", () => {
               "automations",
               "clone-code60",
               "configurations",
+              "rag",
               ...retired,
             ].includes(page.id),
         )

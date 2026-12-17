@@ -54,7 +54,6 @@ export const hubPages = {
     "plugins",
     "providers",
     "web-server",
-    "rag",
     "rules",
     "prompts",
     "table-defaults",

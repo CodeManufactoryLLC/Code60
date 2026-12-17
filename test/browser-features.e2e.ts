@@ -595,7 +595,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Plugins",
       "Providers",
       "Remote Access (Beta)",
-      "Retrieval Tests",
       "Rules",
       "System Prompts",
       "Table Defaults",
@@ -746,7 +745,6 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await composer.fill("Unsent Carbon migration draft");
     for (const [label, panelId] of [
       ["Memory Tester", "episodic-memory"],
-      ["Retrieval Tests", "rag"],
       ["About", "settings-about"],
       ["Auto-Approve", "settings-auto-approve"],
       ["Auto-Refresh", "settings-polling-settings"],
