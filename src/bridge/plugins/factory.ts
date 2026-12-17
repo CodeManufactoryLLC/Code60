@@ -37,6 +37,7 @@ export {
   FACTORY_UNTRUSTED_NOTICE,
   type Factory,
   type FactoryChangeResult,
+  type FactoryCheckRun,
   type FactoryHeldStage,
   type FactoryItem,
   type FactoryLine,

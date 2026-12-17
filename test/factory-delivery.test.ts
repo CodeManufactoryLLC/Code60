@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GithubService } from "../src/application/github.js";
 import { HostGithub, type HostGithubPorts } from "../src/application/host-github.js";
-import { FACTORY_REVIEW_DIFF_LIMIT } from "../src/contracts/index.js";
+import { FACTORY_LIMITS, FACTORY_REVIEW_DIFF_LIMIT } from "../src/contracts/index.js";
 import { factoryBuilds } from "../src/gateway/factory-builds.js";
 import { USER_ERROR_TEXT_BYTES } from "../src/platform/index.js";
 
@@ -10,6 +10,7 @@ const BRANCH = "code60/factory-01900000-0000-4000-8000-000000000001";
 const PULL = { head: BRANCH, base: "main", title: "Inbox alerts", body: "## Intent" };
 const SIGNED_IN = { token: "ghu_factory_delivery", repository: { owner: "acme", name: "widgets" } };
 const CHECKS = { state: "success", total: 2, failed: 0, pending: 0 } as const;
+const COMMIT_CHECKS = { ...CHECKS, runs: [{ name: "test", state: "passed" as const }] };
 const STATE = {
   id: "PR_1",
   state: "open",
@@ -27,7 +28,7 @@ const merging = {
   fetchFactoryBase: async () => COMMIT,
   factoryStageLabel: async () => {},
   factoryPull: async () => STATE,
-  factoryCommitChecks: async () => CHECKS,
+  factoryCommitChecks: async () => COMMIT_CHECKS,
   factoryMerge: async () => ({ done: true, problem: null, uncertain: false, queued: false }),
 };
 
@@ -42,7 +43,7 @@ function facade(open = true) {
     factoryPushCredential: vi.fn(async () => SIGNED_IN),
     openFactoryPullRequest: vi.fn(async () => ({ repository: "acme/widgets", number: 12 })),
     factoryPull: vi.fn(async () => STATE),
-    factoryCommitChecks: vi.fn(async () => CHECKS),
+    factoryCommitChecks: vi.fn(async () => COMMIT_CHECKS),
     factoryStageLabel: vi.fn(async () => {}),
     factoryMerge: vi.fn(async () => ({
       done: true,
@@ -142,7 +143,7 @@ describe("Factory delivery through the application", () => {
     const { page, service, run } = facade();
     const merge = { number: 12, head: COMMIT, method: "squash", requireChecks: true } as const;
     expect(await page.factoryPull("/repo", 12)).toBe(STATE);
-    expect(await page.factoryCommitChecks("/repo", COMMIT)).toBe(CHECKS);
+    expect(await page.factoryCommitChecks("/repo", COMMIT)).toBe(COMMIT_CHECKS);
     expect(await page.factoryMerge("/repo", merge)).toMatchObject({ done: true });
     expect(service.factoryPull).toHaveBeenCalledExactlyOnceWith("/repo", 12);
     expect(service.factoryCommitChecks).toHaveBeenCalledExactlyOnceWith("/repo", COMMIT);
@@ -454,8 +455,29 @@ describe("Factory merge through the gateway", () => {
       mergeCommit: null,
       checks: "success",
     });
-    expect(await builds.checks("/repo", COMMIT)).toBe("success");
+    expect(await builds.checks("/repo", COMMIT)).toEqual({
+      state: "success",
+      runs: [{ name: "test", state: "passed" }],
+    });
     expect(await builds.paths("w2", "w1", COMMIT)).toEqual([`w2 w1 ${COMMIT}`]);
+  });
+
+  it("passes on at most the Factory's limit of check runs, with bounded names", async () => {
+    const runs = Array.from({ length: FACTORY_LIMITS.checkRuns + 5 }, (_, index) => ({
+      name: `${index}`.padEnd(FACTORY_LIMITS.checkRunName + 5, "x"),
+      state: "running" as const,
+    }));
+    const read = await factoryBuilds(
+      {} as unknown as Parameters<typeof factoryBuilds>[0],
+      () => "claude",
+      {
+        ...merging,
+        factoryCommitChecks: async () => ({ ...CHECKS, state: "pending" as const, runs }),
+      } as unknown as Parameters<typeof factoryBuilds>[2],
+    ).checks("/repo", COMMIT);
+    expect(read.state).toBe("pending");
+    expect(read.runs).toHaveLength(FACTORY_LIMITS.checkRuns);
+    expect(read.runs[0]?.name).toHaveLength(FACTORY_LIMITS.checkRunName);
   });
 
   it("names each outcome of a merge and never throws", async () => {

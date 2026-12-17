@@ -3,9 +3,12 @@ import { Octokit } from "@octokit/core";
 import { z } from "zod";
 import {
   FACTORY_STAGE_LABEL_SET,
+  GITHUB_COMMIT_CHECK_NAME,
+  GITHUB_COMMIT_CHECK_RUNS,
   GITHUB_LIMITS,
   GITHUB_REST_API_VERSION,
   type GithubChecks,
+  type GithubCommitCheckRun,
   type GithubIssue,
   type GithubMergedPullRequest,
   type GithubProblem,
@@ -344,13 +347,26 @@ export const GITHUB_FACTORY_PULL_QUERY = `query Code60FactoryPull($owner: String
   }
 }`;
 
-/** A read of the checks of one commit, for the build that follows a merge. No mutation. */
+/**
+ * A read of the checks of one commit, for the build that follows a merge, with the first runs GitHub
+ * lists, each by name, so the Factory line can show each. No mutation.
+ */
 export const GITHUB_FACTORY_COMMIT_QUERY = `query Code60FactoryCommit($owner: String!, $name: String!, $oid: GitObjectID!) {
   repository(owner: $owner, name: $name) {
     object(oid: $oid) {
       ... on Commit {
         oid
-        ${ROLLUP_FIELDS}
+        statusCheckRollup {
+          contexts(first: ${GITHUB_COMMIT_CHECK_RUNS}) {
+            totalCount
+            checkRunCountsByState { state count }
+            statusContextCountsByState { state count }
+            nodes {
+              ... on CheckRun { name status conclusion }
+              ... on StatusContext { context state }
+            }
+          }
+        }
       }
     }
   }
@@ -385,8 +401,57 @@ const factoryPullData = z.object({
   }),
 });
 const factoryCommitData = z.object({
-  repository: z.object({ object: z.object({ oid, statusCheckRollup: rollup }) }),
+  repository: z.object({
+    object: z.object({
+      oid,
+      statusCheckRollup: z
+        .object({
+          contexts: z.object({
+            totalCount: z.number().int().nonnegative(),
+            checkRunCountsByState: stateCounts,
+            statusContextCountsByState: stateCounts,
+            nodes: z.array(z.unknown()).max(GITHUB_COMMIT_CHECK_RUNS).nullable().optional(),
+          }),
+        })
+        .nullable(),
+    }),
+  }),
 });
+const commitCheckRun = z.union([
+  z.object({
+    name: clip(GITHUB_COMMIT_CHECK_NAME),
+    status: z.string().max(40),
+    conclusion: z.string().max(40).nullable().optional(),
+  }),
+  z.object({ context: clip(GITHUB_COMMIT_CHECK_NAME), state: z.string().max(40) }),
+]);
+
+/** Each run or status of a commit that GitHub listed, by name; a node Code60 cannot read is left out. */
+function commitCheckRuns(nodes: readonly unknown[] | null | undefined): GithubCommitCheckRun[] {
+  const runs: GithubCommitCheckRun[] = [];
+  for (const node of nodes ?? []) {
+    const parsed = commitCheckRun.safeParse(node);
+    if (!parsed.success) continue;
+    const value = parsed.data;
+    if ("status" in value) {
+      const state =
+        value.status !== "COMPLETED"
+          ? "running"
+          : value.conclusion && FAILED_RUNS.has(value.conclusion)
+            ? "failed"
+            : "passed";
+      runs.push({ name: value.name, state });
+    } else {
+      const state = FAILED_STATUSES.has(value.state)
+        ? "failed"
+        : PENDING_STATUSES.has(value.state)
+          ? "running"
+          : "passed";
+      runs.push({ name: value.context, state });
+    }
+  }
+  return runs;
+}
 const enqueueData = z.object({
   enqueuePullRequest: z.object({ mergeQueueEntry: z.object({ id: z.string().min(1) }) }),
 });
@@ -437,7 +502,8 @@ const graphqlResponse = z.object({
           .optional(),
       }),
     )
-    .max(100)
+    // Room for one error per field of each of the 50 runs a commit checks read lists.
+    .max(200)
     .optional(),
 });
 
@@ -530,7 +596,8 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
   const listed = { state: "open", sort: "updated", direction: "desc" };
   /**
    * One fixed GraphQL document. An error GitHub reports with HTTP 200 is a definite answer; for a
-   * mutation, a transport failure is marked uncertain and never sent again.
+   * mutation, a transport failure is marked uncertain and never sent again. `partial` names the
+   * one field whose errors still leave the rest of a read usable, such as one unreadable run.
    */
   const graphql = async (
     token: string,
@@ -538,6 +605,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     variables: Record<string, unknown>,
     signal: AbortSignal | undefined,
     mutation = false,
+    partial?: string,
   ): Promise<unknown> => {
     let data: unknown;
     let responseHeaders: Headers;
@@ -555,7 +623,9 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     const response = graphqlResponse.safeParse(data);
     // An unreadable answer to a mutation leaves its outcome unknown.
     if (!response.success) throw new GithubError("invalid-response", null, mutation);
-    const [error] = response.data.errors ?? [];
+    const [error] = (response.data.errors ?? []).filter(
+      (entry) => !partial || !entry.path?.includes(partial),
+    );
     if (error) {
       const failure =
         GRAPHQL_PROBLEMS[error.type ?? ""] ?? (mutation ? "conflict" : "invalid-response");
@@ -763,11 +833,19 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
     },
     async commitChecks(token, { owner, name }, commit, signal) {
       const parsed = factoryCommitData.safeParse(
-        await graphql(token, GITHUB_FACTORY_COMMIT_QUERY, { owner, name, oid: commit }, signal),
+        await graphql(
+          token,
+          GITHUB_FACTORY_COMMIT_QUERY,
+          { owner, name, oid: commit },
+          signal,
+          false,
+          "nodes",
+        ),
       );
       if (!parsed.success || parsed.data.repository.object.oid !== commit)
         throw new GithubError("invalid-response");
-      return summarizeRollup(parsed.data.repository.object.statusCheckRollup);
+      const checks = parsed.data.repository.object.statusCheckRollup;
+      return { ...summarizeRollup(checks), runs: commitCheckRuns(checks?.contexts.nodes) };
     },
     async enqueue(token, pull, head, signal) {
       const parsed = enqueueData.safeParse(
