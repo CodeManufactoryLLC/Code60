@@ -8,10 +8,11 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgentSession,
@@ -24,6 +25,7 @@ import {
 } from "../agents/index.js";
 import { renderGlobalRules, workflowStageProblems } from "../contracts/index.js";
 import { createGit } from "../git/index.js";
+import { PERMISSION_BITS, PRIVATE_DIRECTORY_MODE } from "../platform/index.js";
 import { checkoutLocks } from "./kernel/index.js";
 import { createRecordStore, privateRecordFs, type RecordStore } from "./records.js";
 import { RUN_RECORD_FORMAT } from "./version.js";
@@ -1357,6 +1359,106 @@ describe("WorkflowEngine", () => {
       expect(new Set(cwds)).toEqual(new Set([parent.worktree, readRecord(second.runId).worktree]));
       expect(existsSync(join(parent.worktree, "made.txt"))).toBe(true);
       expect(existsSync(join(repo, "made.txt"))).toBe(false);
+    });
+
+    it("starts every agent with the workflow's private temporary folder, never the machine's", async () => {
+      const seen: { spec: AgentSpec; exists: boolean; mode: number }[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+        const folder = spec.env?.TMPDIR ?? "";
+        seen.push({
+          spec,
+          exists: existsSync(folder),
+          mode: existsSync(folder) ? statSync(folder).mode & PERMISSION_BITS : 0,
+        });
+        // What the worker of the 2026-12-17 benchmark did to the machine's own folder.
+        if (prompt.includes("Implement the assigned task"))
+          rmSync(folder, { recursive: true, force: true });
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider, undefined, {
+        git: createGit(),
+        env: {
+          PATH: "/engine/bin",
+          TMPDIR: "/machine/tmp",
+          TEMP: "/machine/temp",
+          UNSET: undefined,
+        },
+      });
+      const run = await engine.start(plan("scratch", { workspace: "worktree" }));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+
+      const scratch = join(stateDir, run.runId, "tmp");
+      const worktree = readRecord(run.runId).worktree;
+      // A worker and a verifier ran, and the verifier found the folder the worker removed.
+      expect(seen.length).toBeGreaterThanOrEqual(2);
+      for (const { spec, exists, mode } of seen) {
+        expect(spec.env).toEqual({
+          PATH: "/engine/bin",
+          TMPDIR: scratch,
+          TMP: scratch,
+          TEMP: scratch,
+        });
+        expect(exists).toBe(true);
+        expect(mode).toBe(PRIVATE_DIRECTORY_MODE);
+        expect(spec.cwd).toBe(worktree);
+        // Removing the folder reaches no worktree, project or run record.
+        for (const kept of [spec.cwd, repo, stateDir, join(stateDir, "runs", run.runId)]) {
+          expect(kept.startsWith(scratch + sep)).toBe(false);
+          expect(kept).not.toBe(scratch);
+        }
+        expect(spec.cwd.startsWith(scratch + sep)).toBe(false);
+      }
+      expect(scratch.startsWith(worktree + sep)).toBe(false);
+      // The scratch files go when the workflow ends.
+      expect(existsSync(scratch)).toBe(false);
+      expect(existsSync(join(worktree, "file.txt"))).toBe(true);
+    });
+
+    it("keeps a provider's own environment and replaces only its temporary folder", async () => {
+      const specs: AgentSpec[] = [];
+      const { agents } = createStubAgents(async ({ prompt, emit, spec }) => {
+        specs.push(spec);
+        reply(emit, prompt);
+      });
+      engine = new WorkflowEngine(
+        stateDir,
+        agents,
+        (providerId, cwd) => ({
+          ...resolveProvider(providerId, cwd),
+          env: { PATH: "/provider/bin", TMPDIR: "/machine/tmp" },
+        }),
+        undefined,
+        { env: { PATH: "/engine/bin", HOME: "/home/engine" } },
+      );
+      const run = await engine.start(plan("scratch-provider"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+
+      const scratch = join(stateDir, run.runId, "tmp");
+      expect(specs.length).toBeGreaterThanOrEqual(2);
+      for (const spec of specs)
+        expect(spec.env).toEqual({
+          PATH: "/provider/bin",
+          TMPDIR: scratch,
+          TMP: scratch,
+          TEMP: scratch,
+        });
+    });
+
+    it("removes scratch files an ended workflow left behind when it is next loaded", async () => {
+      const { agents } = createStubAgents(async ({ prompt, emit }) => reply(emit, prompt));
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      const run = await engine.start(plan("scratch-left"));
+      await until(() => expect(engine?.status(run.runId).status).toBe("completed"));
+      await engine.close();
+      const scratch = join(stateDir, run.runId, "tmp");
+      mkdirSync(scratch, { recursive: true });
+      writeFileSync(join(scratch, "left.txt"), "left\n");
+
+      engine = new WorkflowEngine(stateDir, agents, resolveProvider);
+      await engine.ready;
+      expect(existsSync(scratch)).toBe(false);
+      expect(readRecord(run.runId).workflow.status).toBe("completed");
     });
 
     describe("staged plans and task slots", () => {

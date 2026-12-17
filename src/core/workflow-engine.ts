@@ -54,8 +54,10 @@ import type { Git } from "../git/index.js";
 import {
   PRIVATE_DIRECTORY_MODE,
   PRIVATE_FILE_MODE,
+  privateDirectorySync,
   runShellCommand,
   type ShellCommandResult,
+  withTemporaryFolder,
 } from "../platform/index.js";
 import {
   ActiveClock,
@@ -279,6 +281,11 @@ export interface WorkflowEngineOptions {
    * host's shell when absent.
    */
   runCheck?: WorkflowCheckRunner;
+  /**
+   * The environment agents start with when their provider names none; this process's when
+   * absent. Its temporary folder is always replaced by the workflow's own.
+   */
+  env?: Readonly<NodeJS.ProcessEnv>;
 }
 
 interface ManagedSession {
@@ -673,6 +680,7 @@ export class WorkflowEngine {
   private readonly git: WorkflowEngineOptions["git"];
   private readonly allowPermission: (request: PermissionRequest) => boolean;
   private readonly runCheck: WorkflowCheckRunner;
+  private readonly env: Readonly<NodeJS.ProcessEnv>;
   private readonly warn: (message: string) => void;
   private readonly childPorts: ChildPorts;
   private closing = false;
@@ -694,6 +702,7 @@ export class WorkflowEngine {
     this.git = options.git;
     this.allowPermission = options.allowPermission ?? (() => false);
     this.runCheck = options.runCheck ?? runShellCommand;
+    this.env = options.env ?? process.env;
     const warn = options.warn;
     this.warn = (message) => {
       try {
@@ -724,6 +733,48 @@ export class WorkflowEngine {
     return join(this.stateDir, r.id);
   }
 
+  // ----- The workflow's private temporary folder -----
+
+  /**
+   * The temporary folder of the workflow's agents, beside its worktree and lanes and never above
+   * them, the project or the run records. An agent is never given the machine's own: a command
+   * such as `rm -rf "$TMPDIR"` then removes only this workflow's scratch files.
+   */
+  private scratchDir(r: StoredRun): string {
+    return join(this.runDir(r), "tmp");
+  }
+
+  /** Makes the folder, again when an agent removed it, so every turn starts with one. */
+  private ensureScratch(r: StoredRun): string {
+    const scratch = this.scratchDir(r);
+    if (!existsSync(scratch)) privateDirectorySync(scratch);
+    return scratch;
+  }
+
+  /**
+   * The environment of an agent that works in `cwd`: the provider's, or else this process's, with
+   * the workflow's temporary folder in place of the machine's.
+   */
+  private agentEnvironment(
+    r: StoredRun,
+    cwd: string,
+    env: Readonly<NodeJS.ProcessEnv> | undefined,
+  ): Record<string, string> {
+    const scratch = this.ensureScratch(r);
+    if (cwd === scratch || cwd.startsWith(scratch + sep))
+      throw new Error("An agent cannot work inside the workflow's temporary folder.");
+    return withTemporaryFolder(env ?? this.env, scratch);
+  }
+
+  /** Removes the scratch files of a workflow that has ended; no agent of it runs any more. */
+  private removeScratch(r: StoredRun): void {
+    try {
+      rmSync(this.scratchDir(r), { recursive: true, force: true });
+    } catch (error) {
+      this.warn(`could not remove the temporary folder of workflow ${r.id}: ${diagnostic(error)}`);
+    }
+  }
+
   // ----- Loading and the one-time import -----
 
   private async load(): Promise<void> {
@@ -741,7 +792,11 @@ export class WorkflowEngine {
     }
     for (const r of this.runs.values()) {
       if (this.closing) return;
-      if (isTerminal(r.status)) continue;
+      if (isTerminal(r.status)) {
+        // Scratch files a stop or a crash left behind go when the workflow is next loaded.
+        this.removeScratch(r);
+        continue;
+      }
       // The ledger, not the record, says how far the events of an unfinished workflow go.
       const page = await this.store.eventsAfter(r.id, Number.MAX_SAFE_INTEGER).catch((error) => {
         // The record's own cursor is used; events written after it would repeat a number.
@@ -1013,7 +1068,12 @@ export class WorkflowEngine {
       for (const slot of r.slots)
         for (const id of Object.values(slot.childRuns ?? {}))
           if (id !== undefined) void this.endChild(id, "cancelled", "The workflow ended.");
-      void this.pending(this.serial(r, () => this.removeIdleLanes(r)));
+      void this.pending(
+        this.serial(r, async () => {
+          await this.removeIdleLanes(r);
+          this.removeScratch(r);
+        }),
+      );
     }
     return this.persist(r);
   }
@@ -2230,6 +2290,7 @@ export class WorkflowEngine {
   ): Promise<ManagedSession> {
     const label = coordinator ? "coordinator" : role;
     const task = r.plan.tasks[r.slots.indexOf(slot)];
+    this.ensureScratch(r);
     let bucket = this.sessions.get(slot);
     if (!bucket) {
       bucket = {};
@@ -2244,9 +2305,11 @@ export class WorkflowEngine {
 
     const cwd = this.workdir(r, slot);
     const provider = roleProvider(r.plan, label);
+    const resolved = this.resolveProvider(provider, cwd);
     const spec: AgentSpec = {
-      ...this.resolveProvider(provider, cwd),
+      ...resolved,
       cwd,
+      env: this.agentEnvironment(r, cwd, resolved.env),
       mcpServers: [],
       usage: {
         surface: "workflow",

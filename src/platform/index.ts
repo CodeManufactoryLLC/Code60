@@ -40,7 +40,13 @@ export {
   userErrorText,
 } from "./diagnostics.js";
 export { computeDiskUsedPercent, readDiskUsedPercent } from "./disk-monitor.js";
-export { environmentValue, mergeSearchPath, setEnvironmentPath, userHome } from "./environment.js";
+export {
+  environmentValue,
+  mergeSearchPath,
+  setEnvironmentPath,
+  userHome,
+  withTemporaryFolder,
+} from "./environment.js";
 export {
   bindGuardedTarget,
   captureGuardedRoot,
