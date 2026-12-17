@@ -4,7 +4,7 @@
 @use 'workflow-stages' as stages;
 
 @layer carbon-app {
-  // Carbon's diagram parts for the Factory line: card nodes, edges and arrow markers. The package
+  // Carbon's diagram parts: the Factory line's card nodes, and edges and arrow markers. The package
   // exports only its whole stylesheet, so the diagram part is loaded by its path. Loaded in this
   // layer, ahead of the line's own rules, so those can refine it.
   @include meta.load-css('../../../node_modules/@carbon/charts/scss/components/diagrams');
@@ -61,9 +61,14 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: space.$spacing-07;
-    // Half an inch above the diagram; the grid paper behind it still spans the whole page.
-    padding: 0.5in space.$spacing-05 space.$spacing-05;
+    // The stage cards fill the content area from edge to edge.
+    padding: 0;
+  }
+
+  // What the line says before or beside its board keeps the page's margin.
+  .factory-line > .empty,
+  .factory-line-omitted {
+    padding: space.$spacing-05 space.$spacing-05 0;
   }
 
   .factory-line-omitted {
@@ -72,8 +77,9 @@
     color: var(--cds-text-secondary);
   }
 
-  // The line as a flowchart: a spec's ten stages in two rows of five, read left to right: writing
-  // the spec, then building it. The arrows are drawn under the cards from where the cards land.
+  // The line as a board: a spec's ten stages in two rows of five, read left to right: writing
+  // the spec, then building it. The cards meet with nothing between them but one shared 1px
+  // border: the board draws the top and left edges, each card its own right and bottom.
   // No stage card is narrower than $line-card-min.
   $line-card-min: 11rem;
 
@@ -81,9 +87,11 @@
     position: relative;
     display: grid;
     grid-template-columns: repeat(5, minmax($line-card-min, 1fr));
-    gap: space.$spacing-10 space.$spacing-07;
+    gap: 0;
     align-items: stretch;
-    // A board of ten stages takes the page's width; the grid paper is behind it.
+    border-block-start: 1px solid var(--cds-border-strong-01);
+    border-inline-start: 1px solid var(--cds-border-strong-01);
+    // A board of ten stages takes the page's width.
     inline-size: 100%;
     // The flowchart takes the page's height; its rows share what the cards leave over. Each row
     // is as tall as its own cards need, never as tall as the tallest row: equal rows made every
@@ -128,17 +136,19 @@
     }
   }
 
-  // A spec's progress through its stage: the workflow stages bar's look, then a caption and badge.
+  // A spec's progress through its stage: the workflow stages bar's look on its own line, so every
+  // bar spans the card's full width, then the caption and badge close beneath it.
   .factory-line-progress {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: space.$spacing-03;
+    gap: space.$spacing-02 space.$spacing-03;
     min-inline-size: 0;
   }
 
   .factory-line-strip {
     @include stages.track;
-    flex: 1 1 auto;
+    flex: 1 0 100%;
     min-inline-size: 0;
   }
 
@@ -201,8 +211,11 @@
 
   .factory-line-caption {
     @include type.type-style('label-01');
-    flex: none;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
     color: var(--cds-text-secondary);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -265,24 +278,6 @@
     }
   }
 
-  .factory-line-edges {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    overflow: visible;
-    pointer-events: none;
-
-    // Thicker than Carbon's hairline, so the flow reads at a glance, in the theme's colour.
-    .cds--cc--edge__inner {
-      stroke-width: 2px;
-      stroke: var(--cds-button-primary);
-    }
-
-    .cds--cc--marker {
-      fill: var(--cds-button-primary);
-    }
-  }
-
   .factory-line-stage,
   .factory-line-card {
     block-size: 100%;
@@ -291,33 +286,11 @@
   .factory-line-card {
     min-inline-size: $line-card-min;
     padding: space.$spacing-05;
-    // An outer border all round, in place of Carbon's bar on the left.
-    border: 1px solid var(--cds-border-strong-01);
-
-    // The upper right corner is cut off at 45 degrees, beside the stage's gate. The cut stays
-    // inside the card's padding, so it never clips the buttons of its first line, and a 1px
-    // diagonal carries the border across it.
-    &.factory-line-chamfer {
-      $chamfer: space.$spacing-05;
-      clip-path: polygon(0 0, calc(100% - #{$chamfer}) 0, 100% $chamfer, 100% 100%, 0 100%);
-
-      &::after {
-        position: absolute;
-        inset-block-start: -1px;
-        inset-inline-end: -1px;
-        inline-size: $chamfer;
-        block-size: $chamfer;
-        content: '';
-        pointer-events: none;
-        background: linear-gradient(
-          to top right,
-          transparent calc(50% - 1px),
-          var(--cds-border-strong-01) calc(50% - 1px),
-          var(--cds-border-strong-01) calc(50% + 0.5px),
-          transparent calc(50% + 0.5px)
-        );
-      }
-    }
+    // Only the right and bottom edges: the board and the neighbouring cards draw the rest, so
+    // adjoining cards share a single line.
+    border: 0;
+    border-inline-end: 1px solid var(--cds-border-strong-01);
+    border-block-end: 1px solid var(--cds-border-strong-01);
 
     // The stage's icon sits on the line of its name.
     .cds--cc--card-node__title {
@@ -429,6 +402,8 @@
     background: var(--cds-layer-02);
     // Never wider than its stage: a long title is cut short instead.
     min-inline-size: 0;
+    // Steps not started yet must show against the card's own layer.
+    --workflow-stage-pending: var(--cds-layer-accent-02);
 
     .mission-control-workflow-stages {
       margin-block-end: space.$spacing-02;
@@ -579,7 +554,7 @@
     }
   }
 
-  // Too narrow for five columns at their least, the cards stack in line order, without arrows.
+  // Too narrow for five columns at their least, the cards stack in line order.
   @container (max-width: 66rem) {
     .factory-line-flow {
       grid-template-columns: minmax($line-card-min, 1fr);
@@ -903,6 +878,7 @@
     border: 0;
     border-radius: 10px;
     background: var(--cds-layer-02);
+    --workflow-stage-pending: var(--cds-layer-accent-02);
 
     > summary {
       display: flex;

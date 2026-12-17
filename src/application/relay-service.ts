@@ -56,15 +56,28 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
+  type Actor,
+  agentActor,
+  briefSender,
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  catalogPart,
+  type DescribedText,
+  measuredPart,
   type Orchestrator,
+  PERSON,
+  personActionSender,
   prepareOrchestrationChat,
   type RunEvent,
   type RunRecord,
   type RunView,
   readOrchestrationChat,
+  reviewSender,
+  SYSTEM,
+  systemActor,
+  timerWakeSender,
+  workerUpdatesSender,
 } from "../core/index.js";
 import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
@@ -85,7 +98,7 @@ import {
   type WorkerUpdate,
   workerTranscript,
 } from "./mcp-control.js";
-import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
+import { createMcpGateway, type McpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import {
@@ -134,10 +147,8 @@ export interface RelayProjectTools {
   ): Promise<unknown>;
 }
 
-const instructions = [
-  assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
-  RELAY_OPERATING_ADDENDUM,
-].join("\n\n");
+const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
+const instructions = [operatingContract, RELAY_OPERATING_ADDENDUM].join("\n\n");
 
 /** One application-owned conversation. Database/project navigation is not an input. */
 export class RelayService {
@@ -226,7 +237,14 @@ export class RelayService {
    * The system lane: incident briefs from the Supervisor. Unlike worker updates it needs no
    * earlier human request, but a person's Stop holds it until they send or resume.
    */
-  private readonly systemInbox: { text: string; settle: (delivered: boolean) => void }[] = [];
+  private readonly systemInbox: {
+    text: string;
+    /** Asked again just before delivery; false drops the brief as no longer needed. */
+    current?: (() => boolean) | undefined;
+    settle: (delivered: boolean) => void;
+    /** The part of Code60 the brief comes from: the Debugger Supervisor or the Factory line. */
+    source: "supervisor" | "line";
+  }[] = [];
   private systemHeld = false;
   /** Human requests sent while Relay's turn ran; they go before every automatic lane. */
   private readonly messages: MessageQueueState = emptyQueue();
@@ -304,6 +322,8 @@ export class RelayService {
         await this.checkpoints.coverDirect(target.cwd, () => this.authorize(owner));
       },
       event: (worker, event) => this.workerEvent(worker, event),
+      sender: () => this.dispatchSender(),
+      trace: () => (this.store ? { traceId: this.store.id, chatId: this.store.id } : {}),
       checkout: (worker) =>
         this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1)),
       changed: (targetId) => this.changed(targetId),
@@ -396,14 +416,19 @@ export class RelayService {
   }
 
   /**
-   * Starts one Relay turn with an automatic incident brief. Resolves true once Relay accepted
-   * the prompt and false when it could not be delivered; a brief is never queued behind other
-   * work or sent twice.
+   * Starts one Relay turn with an automatic brief: an incident's, or a Factory line gate's request.
+   * Resolves true once Relay accepted the prompt and false when it could not be delivered or
+   * `current` said, just before delivery, that it is no longer needed; a brief is never queued
+   * behind other work or sent twice.
    */
-  systemBrief(text: string): Promise<boolean> {
+  systemBrief(
+    text: string,
+    current?: () => boolean,
+    source: "supervisor" | "line" = "supervisor",
+  ): Promise<boolean> {
     if (!this.systemReady()) return Promise.resolve(false);
     return new Promise((settle) => {
-      this.systemInbox.push({ text, settle });
+      this.systemInbox.push({ text, current, settle, source });
       this.scheduleDelivery();
     });
   }
@@ -417,7 +442,7 @@ export class RelayService {
     const wakes = this.timers.pending().slice(0, 16);
     let sent = false;
     try {
-      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), "automatic"));
+      sent = !!(await this.chat?.reply(run.id, renderTimerWake(wakes), timerWakeSender()));
     } catch {
       sent = false;
     }
@@ -432,7 +457,10 @@ export class RelayService {
     if (!brief) return;
     let sent = false;
     try {
-      sent = !this.systemHeld && !!(await this.chat?.reply(run.id, brief.text, "automatic"));
+      sent =
+        !this.systemHeld &&
+        (brief.current?.() ?? true) &&
+        !!(await this.chat?.reply(run.id, brief.text, briefSender(systemActor(brief.source))));
     } catch {
       sent = false;
     }
@@ -452,7 +480,14 @@ export class RelayService {
       ...(this.identity ? { assistant: true as const } : {}),
     };
   }
-  private knowledgeContext(): string {
+  /** Relay or this Custom Assistant as the writer of a worker's prompt, acting for the person. */
+  private dispatchSender(): { from: Actor; onBehalfOf: Actor } {
+    return {
+      from: agentActor(this.identity ? "assistant" : "relay", this.store?.id),
+      onBehalfOf: PERSON,
+    };
+  }
+  private knowledgeContext(): DescribedText {
     const operating = this.identity
       ? renderCustomAssistantInstructions(
           instructions,
@@ -460,14 +495,46 @@ export class RelayService {
           this.identity.instructions,
         )
       : instructions;
-    if (!this.knowledge) return operating;
+    // The contract, then what makes this conversation Relay or a Custom Assistant.
+    const parts = [
+      measuredPart(
+        catalogPart("contract.operating", {
+          kind: "contract",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        operatingContract,
+      ),
+      measuredPart(
+        catalogPart(this.identity ? "contract.custom-assistant" : "contract.relay-addendum", {
+          kind: "contract",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        operating.length - operatingContract.length,
+      ),
+    ];
+    if (!this.knowledge) return { text: operating, parts };
     let context: string;
     try {
       context = this.knowledge.context(this.knowledgeCaller());
     } catch {
       context = "--- Code60 awareness unavailable. Do not infer current UI state or authority. ---";
     }
-    return `${operating}\n\n${context}`;
+    return {
+      text: `${operating}\n\n${context}`,
+      parts: [
+        ...parts,
+        measuredPart(
+          catalogPart("context.desktop-awareness", {
+            kind: "memory",
+            author: SYSTEM,
+            authority: "data-only",
+          }),
+          context.length + 2,
+        ),
+      ],
+    };
   }
   knowledgePlan(planId: string): unknown {
     const plan = this.plans?.get(planId);
@@ -1218,10 +1285,13 @@ export class RelayService {
       this.writer = new RelayWriter(store, this.deps.log, () => this.changed());
       browser = new BrowserAutomation(store.workspace, this.env);
       this.browser = browser;
-      gateway = await createMcpGateway((name, args, signal) => {
-        if (!current()) return Promise.reject(new Error("Relay gateway is closed"));
-        return this.tool(name, args, signal);
-      });
+      gateway = await createMcpGateway(
+        (name, args, signal) => {
+          if (!current()) return Promise.reject(new Error("Relay gateway is closed"));
+          return this.tool(name, args, signal);
+        },
+        (call) => recordGatewayCall(this.chat, call),
+      );
       if (!current()) return await retire();
       this.gateway = gateway;
       this.continuityKey = `${store.id}:session:${randomUUID()}`;
@@ -1286,6 +1356,8 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          identity: agentActor(this.identity ? "assistant" : "relay"),
+          trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {
             surface: this.identity ? "custom-assistant" : "relay",
             conversationId: store.id,
@@ -1789,10 +1861,13 @@ export class RelayService {
     const createdGateway = !this.gateway;
     const gateway =
       this.gateway ??
-      (await createMcpGateway((name, args, signal) => {
-        if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
-        return this.tool(name, args, signal);
-      }));
+      (await createMcpGateway(
+        (name, args, signal) => {
+          if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
+          return this.tool(name, args, signal);
+        },
+        (call) => recordGatewayCall(this.chat, call),
+      ));
     const createdBrowser = !this.browser;
     const browser = this.browser ?? new BrowserAutomation(store.workspace, this.env);
     let record: RunRecord;
@@ -1881,6 +1956,8 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          identity: agentActor(this.identity ? "assistant" : "relay"),
+          trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {
             surface: this.identity ? "custom-assistant" : "relay",
             conversationId: store.id,
@@ -2273,7 +2350,10 @@ export class RelayService {
           }
           worker.owner = { ...owner };
           try {
-            worker.orchestrator.reply(worker.id, request.prompt);
+            worker.orchestrator.reply(worker.id, request.prompt, {
+              channel: "dispatch",
+              ...this.dispatchSender(),
+            });
           } catch (cause) {
             worker.owner = previous;
             throw cause;
@@ -2555,7 +2635,7 @@ export class RelayService {
             const sent = await chat.reply(
               run.id,
               renderRelayAcceptedPlanPrompt(plan.id, plan.proposalRevision, planMarkdown(plan)),
-              "automatic",
+              personActionSender("plan.accepted.relay"),
             );
             if (!sent) throw new Error("Relay did not send the accepted plan");
           } catch (cause) {
@@ -2592,7 +2672,7 @@ export class RelayService {
             const sent = await chat.reply(
               run.id,
               renderRelayFeedbackPrefix(feedback.taskId, feedback.text),
-              "automatic",
+              reviewSender("review.feedback-prefix.relay"),
             );
             if (!sent) throw new Error("Relay did not send the feedback");
             accepted = true;
@@ -2642,7 +2722,7 @@ export class RelayService {
               `Worker results for originating task ${taskId}. Target labels are authoritative provenance, not completion proof.`,
               ...updates.map(formatWorkerUpdate),
             ].join("\n"),
-            "automatic",
+            workerUpdatesSender("worker.updates.relay", undefined, taskId),
           );
           // Keep the results queued; the chain's failure handler pauses delivery.
           if (!sent) throw new Error("Relay did not send worker results");

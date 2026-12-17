@@ -82,6 +82,59 @@ describe("global rules in agent turns", () => {
     await orch.shutdown();
   });
 
+  it("records each turn's envelope, whose stored text is exactly what the agent received", async () => {
+    const { orch, store, sent, reply } = await setup(
+      "interactive",
+      () => "Be brief.",
+      () => "Operating context",
+    );
+    await reply("hello");
+    const prompts = store.events.flatMap((event) => (event.type === "prompt" ? [event] : []));
+    expect(prompts).toHaveLength(2);
+    for (const [index, prompt] of prompts.entries()) {
+      const delivered = sent()[index] as string;
+      expect(prompt.message?.delivered.chars).toBe(delivered.length);
+      await vi.waitFor(async () =>
+        expect(await store.readBlob(prompt.message?.delivered.sha256 ?? "")).toBe(delivered),
+      );
+      // The parts account for every delivered character.
+      expect(prompt.message?.parts.reduce((sum, part) => sum + part.chars, 0)).toBe(
+        delivered.length,
+      );
+    }
+    expect(prompts[1]?.message).toMatchObject({
+      v: 1,
+      channel: "request",
+      intent: "instruct",
+      from: { kind: "person" },
+      to: { kind: "agent", role: "worker", id: "r1" },
+      trace: { traceId: "r1", runId: "r1" },
+    });
+    expect(prompts[1]?.message?.parts.map((part) => [part.kind, part.promptId])).toEqual([
+      ["rules", "context.global-rules"],
+      ["contract", undefined],
+      ["notice", "context.turn-delimiter"],
+      ["instruction", undefined],
+    ]);
+    expect(prompts[1]?.message?.parts[0]?.fingerprint).toMatch(/^sha256:[a-f0-9]{64}$/);
+    await orch.shutdown();
+  });
+
+  it("sends the turn and says so when the delivered text cannot be kept", async () => {
+    const { orch, store, sent, reply } = await setup("interactive", undefined);
+    const warnings: string[] = [];
+    orch.onWarning((warning) => warnings.push(warning));
+    store.putBlob = async () => {
+      throw new Error("disk is full");
+    };
+    await reply("next");
+    expect(sent().at(-1)).toBe("next");
+    await vi.waitFor(() =>
+      expect(warnings).toEqual(["could not keep the delivered prompt of run r1: disk is full"]),
+    );
+    await orch.shutdown();
+  });
+
   it("sends turns unchanged when no rules are saved", async () => {
     for (const rules of [undefined, () => "", () => " \n"]) {
       const { orch, sent, reply } = await setup("interactive", rules);

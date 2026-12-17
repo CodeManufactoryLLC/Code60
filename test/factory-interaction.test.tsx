@@ -163,6 +163,7 @@ function fakeApi(result: Partial<FactoryApi> = {}) {
         revision: 0,
         counts: {},
         pulledAt: {},
+        asked: [],
       }),
     ),
     saveLine: vi.fn(),
@@ -695,6 +696,63 @@ describe("Factory line", () => {
         .find((group) => group.stage === "factory-building")
         ?.rows.map((row) => row.provider),
     ).toEqual([undefined]);
+  });
+
+  it("marks a spec a system gate asked Relay about while it stays at that revision", () => {
+    const steps = {
+      intent: { status: "draft" as const },
+      requirements: { status: "empty" as const },
+      design: { status: "empty" as const },
+      plan: { status: "empty" as const },
+    };
+    const line: AllProjectTasks = {
+      boards: [
+        {
+          projectId,
+          tasks: [
+            spec("Search", "spec", "2026-12-01T00:00:00.000Z"),
+            spec("Inbox", "spec", "2026-12-02T00:00:00.000Z"),
+          ],
+        },
+      ],
+      omitted: 0,
+    };
+    const summary = (id: string, revision: number) =>
+      [id, { id, projectId, steps, revision }] as [string, never];
+    const asked = (specId: string, revision: number) => ({
+      specId,
+      revision,
+      step: "requirements" as const,
+      stage: "design" as const,
+      at: "2026-12-17T00:00:00.000Z",
+    });
+    const read = (asks?: ReturnType<typeof asked>[]) =>
+      factoryLine(line, projects, {
+        specs: new Map([summary("Search-spec", 3), summary("Inbox-spec", 5)]),
+        asked: asks,
+      }).flatMap((group) => group.rows);
+    // Search is still at the revision the gate asked at; Inbox changed since, so it is not held.
+    const rows = read([asked("Search-spec", 3), asked("Inbox-spec", 4)]);
+    expect(rows.map((row) => [row.title, row.asked?.revision])).toEqual([
+      ["Inbox", undefined],
+      ["Search", 3],
+    ]);
+    expect(read().every((row) => row.asked === undefined)).toBe(true);
+    const held = rows.find((row) => row.title === "Search") as LineRow;
+    // The card says so under its title; hovering says why and what play does.
+    const card = elements(
+      harness().render(() =>
+        FactoryLineStage({
+          group: { stage: "requirements", name: "Requirements", rows: [held] },
+          onOpenSpec: vi.fn(),
+        }),
+      ),
+    );
+    const note = card.find((node) => text(node) === "Waits for a change");
+    expect(note?.props.title).toBe(
+      "The Design gate asked Relay to write the requirements, and the spec has not changed since. The gate asks again once the spec changes. Press play to ask Relay now.",
+    );
+    harness().unmount();
   });
 
   it("puts play at the upper right of each spec card, off with the reason when it cannot advance", () => {

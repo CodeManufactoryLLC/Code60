@@ -376,6 +376,7 @@ export function createBrowserClient(
     openSearchSource: (request) => call("project-search-open", request),
     summarizeSearch: (request) => call("search-summary", request),
     cancelSearchSummary: (requestId) => call("search-summary-cancel", requestId),
+    deliveredText: (sha256) => call("delivered-text", sha256),
     extractMemory: (request) => call("memory-extract", request),
     cancelMemoryExtraction: (requestId) => call("memory-cancel", requestId),
     orchestrationChatAction: (request) => call("orchestration-chat", request),

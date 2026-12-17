@@ -1,4 +1,5 @@
 import type { AgentMcpServer, AgentSession, AgentSpec, Agents } from "../../agents/index.js";
+import { inheritHelperLedger } from "./one-shot.js";
 
 /**
  * One tool call a Code Mode script made, reported when it starts and again when it ends. It
@@ -113,10 +114,13 @@ export function sessionResourceAgents(
       },
     });
   };
-  return {
+  const wrapped: Agents = {
     start: (spec, signal) => launch(spec, signal),
     ...(agents.restore
       ? { restore: (spec: AgentSpec, id: string, signal?: AbortSignal) => launch(spec, signal, id) }
       : {}),
   };
+  // A helper that searches the codebase records its turn where the plain helpers do.
+  inheritHelperLedger(agents, wrapped);
+  return wrapped;
 }

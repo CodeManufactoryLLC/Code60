@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { actorSchema } from "../agent-message.js";
 import type { PluginManifest } from "./plugin.js";
 import { projectTaskStatusSchema } from "./tasks.js";
 
@@ -322,6 +323,11 @@ const timestamp = z.string().max(64);
 export const specStepStateSchema = z.strictObject({
   status: z.enum(SPEC_STEP_STATUSES),
   approvedAt: timestamp.optional(),
+  /**
+   * Who approved the step: the person on the Specs page, the built-in Relay's tool (SEC-2.3.9)
+   * or the line's system gate (SEC-2.3.10). Absent on steps approved before this was kept.
+   */
+  approvedBy: actorSchema.optional(),
   /**
    * An earlier step was saved after this one, so it may no longer match. Set on later steps that
    * have content; cleared when this step is saved again or the spec is approved.

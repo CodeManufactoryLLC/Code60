@@ -1,6 +1,7 @@
 import type {
   AllProjectTasks,
   Factory,
+  FactoryGateAsk,
   FactoryItem,
   FactorySettings,
   ProjectSpecSummary,
@@ -55,6 +56,11 @@ export interface LineRow {
   steps?: SpecSteps | undefined;
   /** The first queued spec of a project whose Factory is read and on: the one it builds next. */
   next?: true | undefined;
+  /**
+   * A system gate had Relay write a step of the spec, and the spec has not changed since, so the
+   * gate does not ask again until it does.
+   */
+  asked?: FactoryGateAsk | undefined;
 }
 
 const ENDED_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
@@ -102,6 +108,8 @@ export interface LineSources {
   factories?: ReadonlyMap<string, Factory> | undefined;
   /** The line's gates: Building's decides when the next pull comes. */
   gates?: LineGates | undefined;
+  /** The specs a system gate asked Relay about, as the line's read lists them. */
+  asked?: readonly FactoryGateAsk[] | undefined;
 }
 
 /**
@@ -115,10 +123,11 @@ export interface LineSources {
 export function factoryLine(
   all: AllProjectTasks,
   projects: readonly PluginProject[],
-  { specs, factories, gates }: LineSources = {},
+  { specs, factories, gates, asked }: LineSources = {},
 ): LineGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const order = new Map(projects.map((project, index) => [project.id, index]));
+  const asks = new Map(asked?.map((ask) => [ask.specId, ask]));
   const byStage = new Map<TrajectoryStage, LineRow[]>();
   for (const board of all.boards) {
     const project = known.get(board.projectId);
@@ -136,6 +145,9 @@ export function factoryLine(
         task.status === "factory-queued"
           ? pullBlock(task, queued, nextPullOf(factory, project.loaded, gates))
           : undefined;
+      // Only while the spec is still at the revision the gate asked at, as both reads show it.
+      const ask = asks.get(task.specId);
+      const held = ask && spec?.revision === ask.revision ? ask : undefined;
       const rows = byStage.get(place.stage) ?? [];
       rows.push({
         projectId: board.projectId,
@@ -150,6 +162,7 @@ export function factoryLine(
         ...(pull ? { pull } : {}),
         advance: specAdvance(place, spec?.steps, blocked, item?.heldFor),
         stage: place.stage,
+        ...(held ? { asked: held } : {}),
       });
       byStage.set(place.stage, rows);
     }

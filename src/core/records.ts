@@ -58,7 +58,18 @@ export interface RecordStore {
    */
   eventsAfter(id: string, after: number): Promise<EventPage>;
   list(strict?: boolean): Promise<RunRecord[]>;
+  /**
+   * Keeps one delivered text under its content hash and returns the hash. Texts are private
+   * transcript data: written once, shared by every run in the store and never expired.
+   */
+  putBlob(text: string): Promise<string>;
+  /** The text stored under a hash, or undefined when this store never held it. */
+  readBlob(sha256: string): Promise<string | undefined>;
 }
+
+/** Where delivered texts live, beside the run directories. Never a valid run ID. */
+const BLOBS_DIRECTORY = "_blobs";
+const BLOB_NAME = /^[a-f0-9]{64}$/;
 
 interface EventPage {
   events: RunEvent[];
@@ -86,6 +97,8 @@ interface StoreCoordination {
     RecordFs["readFile"],
     WeakMap<RecordFs["readdir"], Map<string, Promise<RunRecord[]>>>
   >;
+  /** The folders of the stores opened on this filesystem. */
+  directories: Set<string>;
 }
 
 const coordinators = new WeakMap<object, StoreCoordination>();
@@ -154,6 +167,23 @@ function recordFormat(record: RunRecord): number {
 }
 
 /**
+ * The delivered text an envelope names, from whichever record store this process has opened on
+ * `fs` holds it: a chat's, Relay's, a workflow's or the helper ledger's. The text is named by its
+ * content, so the first store that has it has the right one. Undefined when none does.
+ */
+export async function readDeliveredText(fs: RecordFs, sha256: string): Promise<string | undefined> {
+  if (!BLOB_NAME.test(sha256)) return undefined;
+  for (const dir of coordinators.get(fs.recordStoreScope ?? fs)?.directories ?? []) {
+    try {
+      return await fs.readFile(join(dir, BLOBS_DIRECTORY, sha256.slice(0, 2), sha256), "utf8");
+    } catch {
+      // Not in this store, or the store's folder is gone: the next one may hold it.
+    }
+  }
+  return undefined;
+}
+
+/**
  * Stores runs under `<dir>/<id>/`. Writes for one run are serialized so events stay in order
  * and `run.json` replacements never interleave.
  */
@@ -161,9 +191,11 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
   const scope = fs.recordStoreScope ?? fs;
   let shared = coordinators.get(scope);
   if (!shared) {
-    shared = { writes: new Map(), listings: new WeakMap() };
+    shared = { writes: new Map(), listings: new WeakMap(), directories: new Set() };
     coordinators.set(scope, shared);
   }
+  // Every store this process opened is a place a delivered text may be (`readDeliveredText`).
+  shared.directories.add(dir);
   const { writes: queues } = shared;
   let readers = shared.listings.get(fs.readFile);
   if (!readers) {
@@ -324,6 +356,34 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
         events: entries.filter((entry) => entry.seq > after).map((entry) => entry.event),
         cursor,
       };
+    },
+    async putBlob(text) {
+      const sha256 = createHash("sha256").update(text, "utf8").digest("hex");
+      const folder = join(dir, BLOBS_DIRECTORY, sha256.slice(0, 2));
+      const target = join(folder, sha256);
+      await enqueueKey(JSON.stringify([await canonical(), BLOBS_DIRECTORY, sha256]), async () => {
+        // The name is the content, so a file that is already there is already right.
+        if ((await fs.readFile(target, "utf8").catch(() => undefined)) !== undefined) return;
+        await fs.mkdir(folder, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+        const tmp = join(folder, `${randomUUID()}.tmp`);
+        try {
+          await fs.writeFile(tmp, text, { mode: PRIVATE_FILE_MODE, flag: "wx" });
+          await atomicReplace(tmp, target, (from, to, timeoutMs) => fs.rename(from, to, timeoutMs));
+        } catch (error) {
+          await fs.rm(tmp, { force: true });
+          throw error;
+        }
+      });
+      return sha256;
+    },
+    async readBlob(sha256) {
+      if (!BLOB_NAME.test(sha256)) return undefined;
+      try {
+        return await fs.readFile(join(dir, BLOBS_DIRECTORY, sha256.slice(0, 2), sha256), "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      }
     },
     async list(strict = false) {
       const key = strict ? JSON.stringify([await canonical(), "strict"]) : await canonical();

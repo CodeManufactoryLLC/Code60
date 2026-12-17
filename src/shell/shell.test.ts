@@ -250,6 +250,13 @@ describe("tray menu", () => {
     expect(html).toContain("app-region:drag");
   });
 
+  it("keeps the status page no taller than the window, so it never scrolls", () => {
+    const page = statusPage("Starting Code60…", "The local backend is starting.");
+    const html = decodeURIComponent(page.slice(page.indexOf(",") + 1));
+    // min-height:100vh plus padding adds the padding to the height unless the box includes it.
+    expect(html).toMatch(/body\{[^}]*box-sizing:border-box[^}]*min-height:100vh/);
+  });
+
   it("paints the window in the interface's background for the system color scheme", () => {
     expect(windowBackground(true)).toBe(TITLE_BAR_OVERLAY.color);
     expect(windowBackground(false)).toBe("#ffffff");

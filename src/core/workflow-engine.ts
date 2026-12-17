@@ -19,22 +19,30 @@ import {
   type AgentSpec,
   AgentStartError,
   type Agents,
+  type AgentUpdate,
   type PermissionRequest,
   type StopReason,
 } from "../agents/index.js";
 import {
+  type ActorRole,
+  agentActor,
   DEFAULT_PROMPT_TEMPLATES,
   isStagedWorkflow,
+  PERSON,
   planExtension,
   renderGlobalRules,
   renderResumeNotice,
+  renderWorkflowAgentGuidance,
   renderWorkflowBarrierRepair,
   renderWorkflowConflictResolved,
+  renderWorkflowGuidanceFirst,
   renderWorkflowMergeConflict,
   renderWorkflowTurn,
   renderWorkflowUnattendedDecision,
+  SYSTEM,
   WORKFLOW_LANES,
   WORKFLOW_PARALLEL_LIMIT,
+  WORKFLOW_RESULT_REPAIR,
   WORKFLOW_VERDICT_REPAIR,
   type WorkflowActor,
   type WorkflowEvent,
@@ -55,6 +63,7 @@ import {
   activeDeadline,
   bindBaseline,
   type Clock,
+  catalogPart,
   checkoutLocks,
   closeSession,
   createAdmission,
@@ -62,6 +71,7 @@ import {
   createPermissionGate,
   createWorktree,
   type EventStream,
+  MessageDraft,
   onSessionClose,
   openSession,
   type PauseAt,
@@ -499,6 +509,22 @@ interface ChildPorts {
   warn(message: string): void;
 }
 
+/**
+ * A commit message with trailers naming the workflow, and the task when there is one, that made
+ * the commit, so a commit can be traced back to the turns that wrote it.
+ */
+export function traced(message: string, workflowId: string, task?: string): string {
+  const name = task?.replace(/\s+/g, " ").trim().slice(0, 128);
+  return `${message}\n\nCode60-Workflow: ${workflowId}${name ? `\nCode60-Task: ${name}` : ""}`;
+}
+
+/** A child run's role as an envelope names it; an unknown label is a worker. */
+function workflowRole(
+  label: string | undefined,
+): Extract<ActorRole, "worker" | "verifier" | "coordinator"> {
+  return label === "verifier" || label === "coordinator" ? label : "worker";
+}
+
 /** One worker or verifier session of a workflow, as a child run record with its own ledger. */
 class ChildRun {
   private readonly stream: EventStream<RunEvent>;
@@ -542,6 +568,30 @@ class ChildRun {
     if (CHILD_OVER.has(status)) record.endedAt = this.ports.clock.now().toISOString();
     this.emit({ type: "status", status, ...(reason === undefined ? {} : { reason }) });
     this.save();
+  }
+
+  /**
+   * Records one update from the agent as a chat run does: every message, thought, tool call,
+   * notice, compaction and raw ACP update, so a workflow turn can be read back as fully as a chat
+   * turn. Session state is saved on the record and written only when it changes.
+   */
+  observe(update: AgentUpdate): void {
+    if (update.type === "sessionState") {
+      if (JSON.stringify(this.record.sessionState) === JSON.stringify(update.state)) return;
+      this.record.sessionState = update.state;
+      this.save();
+    }
+    this.emit(update as RunEventBody);
+  }
+
+  /** Keeps the text of one delivered turn by content hash; a failure is reported, never thrown. */
+  keep(text: string): void {
+    const { ports, record } = this;
+    void ports
+      .pending(ports.store.putBlob(text))
+      .catch((error) =>
+        ports.warn(`could not keep the delivered prompt of run ${record.id}: ${diagnostic(error)}`),
+      );
   }
 
   save(): void {
@@ -1669,9 +1719,11 @@ export class WorkflowEngine {
     const target = task === undefined ? undefined : r.slots[task];
     if (task !== undefined && (!target || target.state === "accepted"))
       throw new Error("This task is not waiting for or doing work.");
+    // Guidance from a chat's assistant says so where the task's agents read it.
+    const guidance = actor ? renderWorkflowAgentGuidance(message) : message;
     for (const slot of target ? [target] : pausedSlots(r)) {
-      slot.messages.push(message);
-      slot.guidance.push(message);
+      slot.messages.push(guidance);
+      slot.guidance.push(guidance);
     }
     this.note(r, "message", {
       message,
@@ -2122,7 +2174,7 @@ export class WorkflowEngine {
       throw new Error(stagedGitMessage);
     // A name that already starts with the task's id (a spec's plan writes "T1: ...") is used as it is.
     const label = task.id && !task.name.startsWith(task.id) ? `${task.id} ${task.name}` : task.name;
-    await git.commitWorktree(lane.path, lane.branch, label);
+    await git.commitWorktree(lane.path, lane.branch, traced(label, r.id, task.id ?? task.name));
     const merged = await git.mergeBranch(r.checkout, into, lane.branch, `Merge ${label}`);
     if ("commit" in merged) {
       await this.save(r, "merged", { task: task.id, lane: task.lane, commit: merged.commit });
@@ -2360,6 +2412,7 @@ export class WorkflowEngine {
       session,
       session.onUpdate((update) => {
         if (!isOwned()) return;
+        run.observe(update);
         if (update.type === "message") {
           if (update.messageId && managed.messageId !== update.messageId) {
             managed.output = "";
@@ -2370,16 +2423,8 @@ export class WorkflowEngine {
           managed.sawToolCall = false;
           managed.messageId = update.messageId;
           managed.output = (managed.output + update.text).slice(-256 * 1024);
-          run.emit({ type: "message", text: update.text });
         } else if (update.type === "toolCall") {
           managed.sawToolCall = true;
-          run.emit({
-            type: "toolCall",
-            toolCallId: update.toolCallId,
-            title: update.title,
-            kind: update.kind,
-            status: update.status,
-          });
           this.event(r, "tool", {
             session: session.sessionId,
             detail: [update.toolCallId, update.kind, update.title, update.status]
@@ -2453,13 +2498,37 @@ export class WorkflowEngine {
     managed: ManagedSession,
     promptText: string,
     limitMinutes?: number,
+    /** The length of the turn's data, which follows its role instructions. */
+    dataChars = 0,
   ): Promise<string> {
+    const role = workflowRole(managed.child.record.role);
+    let draft = new MessageDraft()
+      .append(
+        catalogPart(`workflow.${role}`, {
+          kind: "contract",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        promptText.length - dataChars,
+      )
+      .append({ kind: "data", author: SYSTEM, authority: "data-only" }, dataChars);
     const rules = this.globalRules?.() ?? "";
-    if (rules.trim() !== "") promptText = `${renderGlobalRules(rules)}\n\n${promptText}`;
+    if (rules.trim() !== "") {
+      const rendered = renderGlobalRules(rules);
+      promptText = `${rendered}\n\n${promptText}`;
+      draft.prepend(
+        catalogPart("context.global-rules", {
+          kind: "rules",
+          author: PERSON,
+          authority: "may-instruct",
+        }),
+        rendered.length + 2,
+      );
+    }
     // Output of earlier limited turns: a reply split across a limit is read as one.
     let carried = "";
     for (;;) {
-      const stopReason = await this.promptOnce(r, slot, managed, promptText, limitMinutes);
+      const stopReason = await this.promptOnce(r, slot, managed, promptText, limitMinutes, draft);
       const output = (carried + managed.output).slice(-256 * 1024);
       if (stopReason === "end_turn") {
         managed.output = output;
@@ -2481,6 +2550,14 @@ export class WorkflowEngine {
       });
       carried = output;
       promptText = renderContinue(stopReason, DEFAULT_PROMPT_TEMPLATES);
+      draft = new MessageDraft().append(
+        catalogPart("task.continue-after-limit", {
+          kind: "notice",
+          author: SYSTEM,
+          authority: "may-instruct",
+        }),
+        promptText,
+      );
     }
   }
 
@@ -2498,7 +2575,8 @@ export class WorkflowEngine {
     slot: TaskSlot,
     managed: ManagedSession,
     promptText: string,
-    limitMinutes?: number,
+    limitMinutes: number | undefined,
+    draft: MessageDraft,
   ): Promise<StopReason> {
     managed.output = "";
     managed.messageId = undefined;
@@ -2533,7 +2611,30 @@ export class WorkflowEngine {
     const number = ++child.record.turns;
     const startedAt = active.elapsed;
     managed.busy = true;
-    child.emit({ type: "prompt", turn: number, text: promptText, origin: "automatic" });
+    const index = r.slots.indexOf(slot);
+    const task = index >= 0 ? r.plan.tasks[index] : undefined;
+    child.emit({
+      type: "prompt",
+      turn: number,
+      text: promptText,
+      origin: "automatic",
+      message: draft.seal(
+        {
+          channel: "workflow",
+          intent: "instruct",
+          from: SYSTEM,
+          to: agentActor(workflowRole(child.record.role), child.record.id),
+          trace: {
+            traceId: r.id,
+            workflowId: r.id,
+            runId: child.record.id,
+            ...(task ? { taskId: (task.id ?? task.name).slice(0, 128) } : {}),
+          },
+        },
+        promptText,
+      ),
+    });
+    child.keep(promptText);
     child.set("running");
     this.track(r);
     let stopReason: StopReason | undefined;
@@ -2754,6 +2855,7 @@ export class WorkflowEngine {
       ...(role === "verifier" ? { candidate: slot.candidate } : {}),
       ...(role === "worker" && slot.briefing ? { briefing: slot.briefing } : {}),
     };
+    const turnData = JSON.stringify(data);
     await this.step(
       permit,
       this.save(r, "turn_started", { role, session: sessionId, task: task.name }),
@@ -2764,7 +2866,9 @@ export class WorkflowEngine {
         r,
         slot,
         managed,
-        renderWorkflowTurn(role === "worker" ? "worker" : "verifier", JSON.stringify(data)),
+        renderWorkflowTurn(role === "worker" ? "worker" : "verifier", turnData),
+        undefined,
+        turnData.length,
       ),
     );
     if (slot.question) return;
@@ -2800,10 +2904,7 @@ export class WorkflowEngine {
     role: Role,
     session: string,
   ): Promise<void> {
-    const feedback =
-      role === "verifier"
-        ? WORKFLOW_VERDICT_REPAIR
-        : `Invalid ${role} response. Return the requested final JSON object.`;
+    const feedback = role === "verifier" ? WORKFLOW_VERDICT_REPAIR : WORKFLOW_RESULT_REPAIR;
     if (this.apply(r, { type: "reply_unreadable", slot, feedback }) === "again") {
       await this.save(r, role === "verifier" ? "invalid_verdict" : "invalid_reply", { session });
       return;
@@ -3014,7 +3115,7 @@ export class WorkflowEngine {
           ? reason
           : candidate.revision !== revision
             ? "Source changed during verification. Submit the current candidate."
-            : `Address user guidance before resubmitting: ${[...messages, ...slot.messages].join("\n")}`,
+            : renderWorkflowGuidanceFirst([...messages, ...slot.messages]),
       );
       return;
     }
@@ -3124,30 +3225,29 @@ export class WorkflowEngine {
       const limit = r.plan.turnTimeoutMinutes;
       // Each decision is its own attempt for the automatic continue budget.
       this.apply(r, { type: "decision_started", slot });
+      const decisionData = JSON.stringify({
+        point,
+        plan: r.plan.tasks.map(({ id, name, stage, lane, needs }, at) => ({
+          id,
+          name,
+          stage,
+          lane,
+          needs,
+          state: r.slots[at]?.state,
+        })),
+        accepted: r.accepted.slice(-12).map((a) => ({
+          name: a.name,
+          result: a.result.slice(0, 2048),
+        })),
+        ...data,
+      });
       const raw = await this.runTurn(
         r,
         slot,
         managed,
-        renderWorkflowTurn(
-          "coordinator",
-          JSON.stringify({
-            point,
-            plan: r.plan.tasks.map(({ id, name, stage, lane, needs }, at) => ({
-              id,
-              name,
-              stage,
-              lane,
-              needs,
-              state: r.slots[at]?.state,
-            })),
-            accepted: r.accepted.slice(-12).map((a) => ({
-              name: a.name,
-              result: a.result.slice(0, 2048),
-            })),
-            ...data,
-          }),
-        ),
+        renderWorkflowTurn("coordinator", decisionData),
         limit > 0 ? Math.min(limit, COORDINATOR_TURN_MINUTES) : COORDINATOR_TURN_MINUTES,
+        decisionData.length,
       );
       if (this.halted(r)) return undefined;
       const schema = coordinatorReplies[point] as unknown as z.ZodType<CoordinatorReply<P>>;
@@ -3184,7 +3284,11 @@ export class WorkflowEngine {
     const into = this.integrationBranch(r);
     if (this.integrationTree(r) === before || !into || !this.git?.commitWorktree) return;
     try {
-      const commit = await this.git.commitWorktree(r.checkout, into, "Coordinator changes");
+      const commit = await this.git.commitWorktree(
+        r.checkout,
+        into,
+        traced("Coordinator changes", r.id),
+      );
       await this.save(r, "coordinator_changed", { point, commit });
     } catch (error) {
       this.warn(`could not commit the coordinator's changes: ${diagnostic(error)}`);
@@ -3251,7 +3355,7 @@ export class WorkflowEngine {
       });
       return undefined;
     }
-    const commit = await git.commitWorktree(r.checkout, into, `Merge ${label}`);
+    const commit = await git.commitWorktree(r.checkout, into, traced(`Merge ${label}`, r.id));
     const back = await git.mergeBranch(
       lane.path,
       lane.branch,

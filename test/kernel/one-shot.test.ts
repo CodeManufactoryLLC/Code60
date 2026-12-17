@@ -1,6 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSession, AgentSpec } from "../../src/agents/index.js";
-import { oneShot } from "../../src/core/kernel/index.js";
+import { createHelperLedger } from "../../src/core/helper-ledger.js";
+import { oneShot, recordHelperTurns } from "../../src/core/kernel/index.js";
+import { privateRecordFs } from "../../src/core/records.js";
 import type { FakeSession } from "../fakes.js";
 import { kernelHarness } from "../support/kernel-harness.js";
 
@@ -48,6 +53,52 @@ describe("kernel contract: oneShot (K1 + K2, deny-all K3)", () => {
     await expect(
       session.requestPermission({ toolCallId: "t", title: "Run", kind: "execute", options: [] }),
     ).resolves.toBe("deny");
+  });
+
+  it("records what a helper was sent and what it answered, when a ledger is attached", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "helper-ledger-"));
+    try {
+      const { agents, controller, options } = setup((_text, session) => {
+        session.update({ type: "message", text: "A title" });
+        return "end_turn";
+      });
+      const ledger = createHelperLedger(privateRecordFs(), directory);
+      recordHelperTurns(agents, ledger);
+      await oneShot(agents, spec, "Title this", controller.signal, options);
+      // Memory extraction keeps the hash of its prompt, not a second copy of the transcript.
+      await oneShot(agents, spec, "Extract from this transcript", controller.signal, {
+        ...options,
+        promptId: "memory.checkpoint-extract",
+        helperKind: "agent-memory",
+        keepText: false,
+      });
+      await vi.waitFor(async () => expect(await ledger.recent(10)).toHaveLength(2));
+      // A turn is written once its texts are kept, so the two may land in either order.
+      const turns = await ledger.recent(10);
+      const title = turns.find((turn) => turn.helperKind === "chat-title");
+      const memory = turns.find((turn) => turn.helperKind === "agent-memory");
+      expect(title).toMatchObject({
+        promptId: "utility.chat-title",
+        helperKind: "chat-title",
+        stopReason: "end_turn",
+        textKept: true,
+        reply: { chars: 7 },
+        message: {
+          channel: "helper",
+          from: { kind: "system" },
+          to: { kind: "agent", role: "helper" },
+          trace: { traceId: "kept", chatId: "kept" },
+          parts: [{ promptId: "utility.chat-title", chars: 10 }],
+        },
+      });
+      expect(await ledger.readBlob(title?.message.delivered.sha256 ?? "")).toBe("Title this");
+      expect(await ledger.readBlob(title?.reply?.sha256 ?? "")).toBe("A title");
+      expect(memory).toMatchObject({ textKept: false, message: { delivered: { chars: 28 } } });
+      expect(memory?.reply).toBeUndefined();
+      expect(await ledger.readBlob(memory?.message.delivered.sha256 ?? "")).toBeUndefined();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("rejects an aborted turn at once with the signal's reason or the caller's error, then stops", async () => {

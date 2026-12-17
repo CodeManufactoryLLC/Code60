@@ -1,4 +1,5 @@
 import {
+  agentActor,
   canApproveSpec,
   FACTORY_TOOL_LIMITS,
   FACTORY_UNTRUSTED_NOTICE,
@@ -126,11 +127,10 @@ export class FactoryTools {
       case "code60_approve_spec": {
         const input = parseFactoryToolArgs(name, args);
         const identity = this.identity(scope);
-        const spec = await this.hosts.specs.approve({
-          ...identity,
-          id: input.specId,
-          revision: input.revision,
-        });
+        const spec = await this.hosts.specs.approve(
+          { ...identity, id: input.specId, revision: input.revision },
+          agentActor("relay"),
+        );
         const task = this.hosts.tasks
           .list(identity)
           .tasks.find((entry) => entry.specId === spec.id);

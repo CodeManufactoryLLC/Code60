@@ -255,6 +255,20 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "A newer run.json is refused; unknown event types are skipped; records are written in the lowest format that fits.",
   },
   {
+    id: "message-envelopes",
+    label:
+      "Message envelopes on prompt events and in the helper ledger (helper-turns), and the delivered texts they name (_blobs)",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/contracts/agent-message.ts", "AGENT_MESSAGE_VERSION"),
+      source("src/core/records.ts", "BLOBS_DIRECTORY"),
+    ],
+    mismatch:
+      "An envelope this version cannot read is dropped and its prompt stays readable; a helper turn that cannot be read is skipped; a delivered text is named by its sha256, so it never changes.",
+  },
+  {
     id: "memory-database",
     label: "Memory database (memory.sqlite)",
     kind: "store",
@@ -571,8 +585,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/contracts/prompt-catalog.ts", "PROMPT_CATALOG")],
     mismatch:
-      "Eval records hold each prompt's fingerprint, and a changed prompt makes its records stale.",
-    gap: "Run records do not keep the fingerprints of the prompts that produced them (VER-6.1.1).",
+      "Eval records hold each prompt's fingerprint, and a changed prompt makes its records stale. A run's prompt events name the fingerprint of every catalogued part they delivered (VER-6.1.1).",
   },
   {
     id: "saved-ids",

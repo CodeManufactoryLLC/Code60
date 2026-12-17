@@ -80,6 +80,8 @@ export async function extractEpisodicMemory(
         {
           promptId: "memory.episodic-wrapper",
           helperKind: "episodic-memory",
+          // The events are already in the run records; the ledger keeps their hash, not a copy.
+          keepText: false,
           outputLimit: OUTPUT_LIMIT,
           onOverflow: () => failure.abort(new Error("Extraction response is too large")),
         },

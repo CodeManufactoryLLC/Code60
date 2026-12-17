@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { diagnosticText, registerPrivateListener } from "../platform/index.js";
 
@@ -55,8 +55,24 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** Starts an authenticated HTTP bridge bound exclusively to the IPv4 loopback interface. */
-export async function createMcpGateway(handler: McpCallHandler): Promise<McpGateway> {
+/** One tool call as the gateway saw it. The input is named by digest and size, never kept. */
+export interface GatewayCall {
+  name: string;
+  input: { sha256: string; chars: number };
+  outcome: "ok" | "error";
+  durationMs: number;
+  error?: string;
+}
+
+/**
+ * Starts an authenticated HTTP bridge bound exclusively to the IPv4 loopback interface. `observe`
+ * is told of every call the handler took, after it ended; what it throws is ignored, so recording
+ * a call never changes its answer.
+ */
+export async function createMcpGateway(
+  handler: McpCallHandler,
+  observe?: (call: GatewayCall) => void,
+): Promise<McpGateway> {
   const token = randomBytes(32).toString("hex");
   let inFlight = 0;
   const server: Server = createServer((request, response) => {
@@ -97,11 +113,40 @@ export async function createMcpGateway(handler: McpCallHandler): Promise<McpGate
           return;
         }
         const { name, arguments: args } = body as { name: string; arguments?: unknown };
-        const result = await handler(
-          name,
-          args,
-          AbortSignal.any([cancellation.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
-        );
+        const startedAt = Date.now();
+        const seen = (outcome: GatewayCall["outcome"], error?: string) => {
+          if (!observe) return;
+          try {
+            const input = JSON.stringify(args ?? null);
+            observe({
+              name: name.slice(0, 128),
+              input: {
+                sha256: createHash("sha256").update(input, "utf8").digest("hex"),
+                chars: input.length,
+              },
+              outcome,
+              durationMs: Date.now() - startedAt,
+              ...(error === undefined ? {} : { error: error.slice(0, 500) }),
+            });
+          } catch {
+            // The call was answered; only its record is missing.
+          }
+        };
+        let result: unknown;
+        try {
+          result = await handler(
+            name,
+            args,
+            AbortSignal.any([cancellation.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+          );
+        } catch (error) {
+          seen(
+            "error",
+            error instanceof Error ? diagnosticText(error.message) : "Tool request failed",
+          );
+          throw error;
+        }
+        seen("ok");
         reply(response, 200, { result });
       } catch (error) {
         // Only an Error's message crosses the boundary; never stringify arbitrary thrown values.
@@ -145,4 +190,23 @@ export async function createMcpGateway(handler: McpCallHandler): Promise<McpGate
         server.closeAllConnections();
       }),
   };
+}
+
+/**
+ * Writes a gateway call to the run of the orchestrator whose agent made it. A chat that has
+ * ended has no run to write to; the call was answered either way.
+ */
+export function recordGatewayCall(
+  chat:
+    | { runs(): { id: string }[]; toolCalled(runId: string, call: GatewayCall): void }
+    | undefined,
+  call: GatewayCall,
+): void {
+  const run = chat?.runs()[0];
+  if (!chat || !run) return;
+  try {
+    chat.toolCalled(run.id, call);
+  } catch {
+    // The run ended while the call was answered.
+  }
 }

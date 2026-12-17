@@ -416,6 +416,10 @@ describe("Factory builds as workflows", () => {
     const built = await workflows.commitScheduled(build.workflowId, "Inbox alerts");
     expect(git("rev-parse", `refs/heads/${build.branch}`)).toBe(built);
     expect(git("log", "-1", "--format=%s", built)).toBe("Inbox alerts");
+    // The commit names the workflow that made it, so it traces back to that workflow's turns.
+    expect(git("log", "-1", "--format=%(trailers:key=Code60-Workflow,valueonly)", built)).toBe(
+      build.workflowId,
+    );
     expect(git("show", "--stat", "--format=", built)).toContain("inbox.ts");
     // Nothing new to commit gives the same commit again.
     expect(await workflows.commitScheduled(build.workflowId, "Again")).toBe(built);

@@ -68,6 +68,7 @@ export async function generateChatTitle(
       {
         promptId: "utility.chat-title",
         helperKind: "chat-title",
+        template: instructions,
         outputLimit: 2_000,
         onOverflow: () => failure.abort(new Error("Chat title response is too large")),
         exitError: () => new Error("Chat title agent exited"),

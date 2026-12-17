@@ -5,27 +5,47 @@ import {
   lineFull,
   lineStepToWrite,
   lineUpstream,
+  renderSpecGateRequest,
   renderSpecWriteStep,
   SPEC_STEP_LABELS,
+  type SpecStep,
+  systemActor,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
 import type { HostSpecs } from "../specs/host.js";
 import { specStore } from "../specs/store.js";
 import { projectTaskStore } from "../tasks/store.js";
 import type { HostFactory } from "./host.js";
-import { factoryLineStore, type LineSpec, lineCounts, lineSpecs } from "./line.js";
+import {
+  factoryLineStore,
+  heldAsks,
+  type LineAsk,
+  type LineSpec,
+  lineCounts,
+  lineSpecs,
+} from "./line.js";
 
 /**
- * Has Relay write one step of a spec, with the request play sends from the Specs page. Resolves
- * once Relay took it, or rejects when Relay cannot be told.
+ * Has the built-in Relay write one step of a spec, as an automatic turn of its own: never queued
+ * behind other work and never shown as a person's message. `current` is asked again just before
+ * Relay gets the request, and the request is dropped once it says the step no longer needs
+ * writing. Resolves true once Relay took the request, false when it did not.
  */
-export type SpecStepWriter = (project: string, specId: string, text: string) => Promise<void>;
+export type SpecStepWriter = (request: {
+  text: string;
+  current: () => boolean;
+}) => Promise<boolean>;
 
 /** The stages a system gate pulls into by writing, approving or queueing a spec. */
 const SPEC_GATES = ["requirements", "design", "plan", "ready", "factory-queued"] as const;
 
-/** How long a step Relay was asked to write waits before it is asked again. */
-const WRITE_AGAIN_MS = 30 * 60_000;
+/** The gates that may have Relay write a step, as the Factory page names them. */
+const WRITING_GATES: Partial<Record<FactoryLineStage, string>> = {
+  requirements: "Requirements",
+  design: "Design",
+  plan: "Plan",
+  ready: "Ready",
+};
 
 /**
  * The system's gates on the stages a spec is written, approved and queued in (SEC-2.3.10): each
@@ -36,8 +56,6 @@ const WRITE_AGAIN_MS = 30 * 60_000;
  * are gated in its host.
  */
 export class FactoryLineGates {
-  /** Steps Relay was asked to write, by spec and step, and when; memory only. */
-  private readonly asked = new Map<string, number>();
   private running = false;
 
   constructor(
@@ -79,7 +97,7 @@ export class FactoryLineGates {
       return;
     }
     const line = factoryLineStore(storage);
-    const { settings, pulledAt } = line.read();
+    const { settings, pulledAt, asked } = line.read();
     const gate = settings[stage];
     const now = ports.now();
     if (gate.control !== "system" || lineDueAt(gate, pulledAt[stage]) > Date.parse(now)) return;
@@ -96,19 +114,25 @@ export class FactoryLineGates {
     for (const spec of waiting) {
       const projectId = known.find(({ path }) => path === spec.project)?.id;
       if (!projectId) continue;
-      const pulled = await this.take(stage, spec, projectId, epoch);
+      const pulled = await this.take(stage, spec, projectId, epoch, asked);
       if (!pulled) continue;
       await ports.write(epoch, async () => line.pulled(stage, now));
       return;
     }
   }
 
-  /** Takes play's step on `spec` toward `stage`; true when it was taken. */
+  /**
+   * Takes play's step on `spec` toward `stage`; true when it was taken. A spec Relay was already
+   * asked to write a step of is not asked about again while it stays at that revision: Relay is
+   * still writing, declined or made no change. Only a change to the spec (Relay's step, or a
+   * person's edit) lets the gate ask again. The record is saved, so a restart does not ask again.
+   */
   private async take(
     stage: FactoryLineStage,
     spec: LineSpec,
     projectId: string,
     epoch: number,
+    asked: readonly LineAsk[],
   ): Promise<boolean> {
     const storage = this.hosts.ports.storage();
     const identity = { databaseEpoch: epoch, projectId };
@@ -127,25 +151,61 @@ export class FactoryLineGates {
     const step = lineStepToWrite(full.steps);
     if (!step) {
       if (stage !== "ready" || !canApproveSpec(full.steps)) return false;
-      await this.hosts.specs.approve({ ...identity, id: full.id, revision: full.revision });
+      await this.hosts.specs.approve(
+        { ...identity, id: full.id, revision: full.revision },
+        systemActor("line"),
+      );
       return true;
     }
     const writer = this.hosts.writer();
-    const key = `${spec.specId}\n${step}`;
-    const at = Date.parse(this.hosts.ports.now());
-    if (!writer || at - (this.asked.get(key) ?? Number.NEGATIVE_INFINITY) < WRITE_AGAIN_MS)
-      return false;
-    await writer(
-      spec.project,
-      spec.specId,
-      renderSpecWriteStep({
+    const gate = WRITING_GATES[stage];
+    const held = asked.some((ask) => ask.specId === full.id && ask.revision === full.revision);
+    if (!writer || !gate || held) return false;
+    const taken = await writer({
+      text: renderSpecGateRequest({
+        gate,
+        project: spec.project,
         specId: full.id,
-        title: full.title,
-        step: SPEC_STEP_LABELS[step].toLowerCase(),
-        contextItems: full.context.length,
+        request: renderSpecWriteStep({
+          specId: full.id,
+          title: full.title,
+          step: SPEC_STEP_LABELS[step].toLowerCase(),
+          contextItems: full.context.length,
+        }),
       }),
-    );
-    this.asked.set(key, at);
+      current: () => this.stillToWrite(stage, spec.project, full.id, step),
+    });
+    if (!taken) return false;
+    const { ports } = this.hosts;
+    await ports.write(epoch, async () => {
+      const store = ports.storage();
+      const ask = { project: spec.project, specId: full.id, revision: full.revision, step, stage };
+      // Records of specs that changed since have done their work.
+      factoryLineStore(store).asked(
+        { ...ask, at: ports.now() },
+        (earlier) => heldAsks(store, [earlier]).length > 0,
+      );
+    });
     return true;
+  }
+
+  /**
+   * Whether `step` is still the spec's next step to write and the gate is still the system's, read
+   * again from the database when Relay is about to get the request.
+   */
+  private stillToWrite(
+    stage: FactoryLineStage,
+    project: string,
+    specId: string,
+    step: SpecStep,
+  ): boolean {
+    try {
+      const storage = this.hosts.ports.storage();
+      if (factoryLineStore(storage).read().settings[stage].control !== "system") return false;
+      return lineStepToWrite(specStore(storage).get(project, specId).steps) === step;
+    } catch {
+      // The spec, or the database, is gone.
+      return false;
+    }
   }
 }

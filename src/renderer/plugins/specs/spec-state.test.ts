@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectSpecSummary, SpecSteps } from "../../../bridge/index.js";
-import { specListRows, specState, specStatuses } from "./spec-state.js";
+import { specApprover, specListRows, specState, specStatuses } from "./spec-state.js";
 
 type Status = SpecSteps["intent"]["status"];
 const steps = (
@@ -15,6 +15,24 @@ const steps = (
   plan: { status: plan },
 });
 const approved = steps("approved", "approved", "approved", "approved");
+
+describe("specApprover", () => {
+  it("says who approved an approved spec, and nothing before approval or for an older record", () => {
+    const by = (approvedBy: SpecSteps["plan"]["approvedBy"]): SpecSteps => ({
+      ...approved,
+      plan: { status: "approved", approvedBy },
+    });
+    expect(specApprover(by({ kind: "person" }))).toBe("Approved by you");
+    expect(specApprover(by({ kind: "agent", role: "relay" }))).toBe("Approved by Relay");
+    expect(specApprover(by({ kind: "system", role: "line" }))).toBe(
+      "Approved by Code60 (factory line)",
+    );
+    expect(specApprover(approved)).toBeUndefined();
+    expect(
+      specApprover({ ...approved, plan: { status: "draft", approvedBy: { kind: "person" } } }),
+    ).toBeUndefined();
+  });
+});
 
 describe("specState", () => {
   it("names the next step to write, then says the spec needs approval", () => {

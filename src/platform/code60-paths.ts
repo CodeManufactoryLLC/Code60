@@ -94,6 +94,8 @@ export function code60Paths(env: Env) {
     /** Contributor dev telemetry (SEC-3.3); written only when `CODE60_DEV_TELEMETRY=1`. */
     devTelemetry: join(state, "dev-telemetry"),
     alerts: join(state, "alerts"),
+    /** What one-turn helpers (titles, overviews, reviews, drafts, memory) were sent. */
+    helperTurns: join(state, "helper-turns"),
     /**
      * The GitHub sign-in, only in a Code60 container with no usable keychain and only after the
      * person's consent (SEC-4.5.1). A private directory holding `sign-in.json`.

@@ -35,6 +35,7 @@ import {
 import {
   type CoreDeps,
   type SessionResourceFactory,
+  traced,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,
@@ -864,7 +865,7 @@ export class DesktopWorkflows {
     if (!record || !ended(record)) throw new Error("The workflow has not ended");
     await this.target(record);
     if (!this.deps.git.commitWorktree) throw new Error("This build of Code60 cannot commit");
-    return this.deps.git.commitWorktree(record.worktree, record.branch, message);
+    return this.deps.git.commitWorktree(record.worktree, record.branch, traced(message, record.id));
   }
 
   /**

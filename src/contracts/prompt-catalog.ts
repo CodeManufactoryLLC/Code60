@@ -17,8 +17,12 @@ import {
 } from "./factory-prompts.js";
 import { renderFactoryToolText } from "./factory-tools.js";
 import {
+  AUTHORED_TEMPLATE,
+  assembleOperatingContract,
   CHAT_TITLE_GUARDRAIL,
+  DEFAULT_PROMPT_TEMPLATES,
   GLOBAL_RULES_TEMPLATE,
+  HANDOFF_SENT_BY_TEMPLATE,
   INCIDENT_BRIEF_TEMPLATE,
   PROMPT_FIELDS,
   type PromptId,
@@ -30,13 +34,16 @@ import {
   RESUME_NOTICE_TEMPLATE,
   renderEpisodicMemoryPrompt,
   renderMemoryGenerationPrompt,
+  renderWorkflowAgentGuidance,
   renderWorkflowBarrierRepair,
   renderWorkflowConflictResolved,
+  renderWorkflowGuidanceFirst,
   renderWorkflowMergeConflict,
   renderWorkflowUnattendedDecision,
   SEARCH_OVERVIEW_GUARDRAIL,
   WORKFLOW_COORDINATOR_INSTRUCTIONS,
   WORKFLOW_QUESTION_SUFFIX,
+  WORKFLOW_RESULT_REPAIR,
   WORKFLOW_VERDICT_REPAIR,
   WORKFLOW_VERIFIER_INSTRUCTIONS,
   WORKFLOW_WORKER_INSTRUCTIONS,
@@ -48,6 +55,7 @@ import {
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
   SPEC_CONTEXT_NOTE,
+  SPEC_GATE_REQUEST_TEMPLATE,
   SPEC_NEW_TEMPLATE,
   SPEC_RESYNC_TEMPLATE,
   SPEC_REVISE_STEP_TEMPLATE,
@@ -56,6 +64,12 @@ import {
   WORKFLOW_ASSISTANT_TEMPLATE,
 } from "./spec-prompts.js";
 import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
+import {
+  renderMemoryToolText,
+  renderSpecToolText,
+  renderTimerToolText,
+  renderWorkflowToolText,
+} from "./tool-text.js";
 import { WORKFLOW_DRAFT_TEMPLATE } from "./workflow-draft-prompt.js";
 
 export const PROMPT_DOMAINS = [
@@ -88,9 +102,14 @@ export const READONLY_PROMPT_IDS = [
   "context.code-references",
   "context.command-expansion",
   "context.global-rules",
+  "context.authored",
   "context.resume-notice",
   "context.code-mode-tools",
   "context.factory-tools",
+  "context.memory-tools",
+  "context.spec-tools",
+  "context.timer-tools",
+  "context.workflow-tools",
   "task.context",
   "task.timer-wake",
   "worker.updates.relay",
@@ -125,6 +144,7 @@ export const READONLY_PROMPT_IDS = [
   "spec.revise-step",
   "spec.resync",
   "spec.context-note",
+  "spec.gate-request",
 ] as const;
 
 type ReadOnlyPromptId = (typeof READONLY_PROMPT_IDS)[number];
@@ -388,6 +408,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ["rules"],
   ),
   readOnlyEntry(
+    "context.authored",
+    "context",
+    "Text written by another agent",
+    "Delimits text one agent wrote when Code60 passes it to another agent: a Factory reviewer's findings in a repair task, a spec's design in a build task, and an earlier session's messages in a handoff. A handoff also marks each earlier prompt the person did not type.",
+    "Workflow tasks & handoffs",
+    SAFETY_REASON,
+    `${AUTHORED_TEMPLATE}\n\nBefore an earlier prompt in a handoff that the person did not type: ${HANDOFF_SENT_BY_TEMPLATE}`,
+    ["author", "text", "sender"],
+  ),
+  readOnlyEntry(
     "context.resume-notice",
     "context",
     "Resume notice",
@@ -414,6 +444,42 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay",
     "Tool descriptions state what Relay answers for and the checks Code60 enforces on every step.",
     renderFactoryToolText(),
+  ),
+  readOnlyEntry(
+    "context.memory-tools",
+    "context",
+    "Memory tool descriptions",
+    "Describes the tools that search, read, record, correct, promote and forget what Code60 remembers.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the rules Code60 enforces on memory: recalled text is untrusted, a person's record is not overwritten, and secrets are never recorded.",
+    renderMemoryToolText(),
+  ),
+  readOnlyEntry(
+    "context.spec-tools",
+    "context",
+    "Spec tool descriptions",
+    "Describes the tools that start, list, read and write the four steps of a spec.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the spec rules Code60 enforces: one step at a time against the latest revision, and only a person approves a spec.",
+    renderSpecToolText(),
+  ),
+  readOnlyEntry(
+    "context.timer-tools",
+    "context",
+    "Timer tool descriptions",
+    "Describes the tools that set, list and cancel timers that wake a chat later.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state the limits Code60 enforces on timers and what a wake-up does.",
+    renderTimerToolText(),
+  ),
+  readOnlyEntry(
+    "context.workflow-tools",
+    "context",
+    "Workflow tool descriptions",
+    "Describes the tools that list, read, draft, start, control, steer and answer Workflows.",
+    "Relay, Custom Assistants and project chats",
+    "Tool descriptions state what each action allows in a Workflow's state, which Code60 refuses otherwise.",
+    renderWorkflowToolText(),
   ),
 
   // Task
@@ -725,8 +791,8 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent to the implementing agent for each Transmission workflow task, followed by the task data as JSON. In a run nobody attends, a question the coordinator did not settle comes back in the task data's guidance for the agent to decide.",
     "Factory → Templates",
     SCHEMA_REASON,
-    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}`,
-    ["dataJson", "question"],
+    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nRepair feedback after an unparseable reply: ${WORKFLOW_RESULT_REPAIR}\n\nFeedback when guidance arrived while the verifier worked: ${renderWorkflowGuidanceFirst(["{{guidance}}"])}\n\nGuidance a chat's assistant sent, in the task data's guidance: ${renderWorkflowAgentGuidance("{{guidance}}")}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}`,
+    ["dataJson", "guidance", "question"],
   ),
   readOnlyEntry(
     "workflow.verifier",
@@ -785,6 +851,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ["step", "specId", "title"],
   ),
   readOnlyEntry(
+    "spec.gate-request",
+    "spec",
+    "Factory line gate request",
+    "Sent to the built-in Relay in place of the page block when a system gate of the Factory line has it write a spec's next step: names the gate, says no person sent it, and gives the spec's project folder.",
+    "System → Specs",
+    SPEC_REASON,
+    `${SPEC_GATE_REQUEST_TEMPLATE}\n\n{{request}} is the write step request. The spec assistant rules follow it.`,
+    ["gate", "project", "request"],
+  ),
+  readOnlyEntry(
     "spec.write-rest",
     "spec",
     "Generate full spec request",
@@ -834,4 +910,16 @@ export const INTERNAL_PROMPT_IDS: readonly InternalPromptId[] = PROMPT_CATALOG.m
 
 export function findPromptCatalogEntry(id: string): PromptCatalogEntry | undefined {
   return PROMPT_CATALOG.find((entry) => entry.id === id);
+}
+
+/**
+ * The text a prompt ships with: what its eval records are judged on. A delivered prompt built
+ * from any other text was edited by the person.
+ */
+export function builtInPromptText(id: InternalPromptId): string {
+  const entry = findPromptCatalogEntry(id);
+  if (!entry) throw new Error(`Unknown prompt catalog ID '${id}'`);
+  if (!entry.editable) return entry.builtInText;
+  const template = DEFAULT_PROMPT_TEMPLATES[entry.id];
+  return typeof template === "string" ? template : assembleOperatingContract(template);
 }

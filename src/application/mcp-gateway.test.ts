@@ -1,5 +1,11 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMcpGateway, type McpGateway } from "./mcp-gateway.js";
+import {
+  createMcpGateway,
+  type GatewayCall,
+  type McpGateway,
+  recordGatewayCall,
+} from "./mcp-gateway.js";
 
 let gateway: McpGateway | undefined;
 afterEach(async () => {
@@ -39,6 +45,45 @@ describe("Code60 private MCP gateway", () => {
       body: JSON.stringify({ name: "code60_read_sessions", arguments: {} }),
     });
     expect(await response.json()).toEqual({ error: "connection failed: api_key=[REDACTED]" });
+  });
+
+  it("tells its observer of each call by digest, outcome and redacted error, and survives a failing observer", async () => {
+    const calls: GatewayCall[] = [];
+    gateway = await createMcpGateway(
+      async (name) => {
+        if (name === "code60_fail") throw new Error("refused: api_key=synthetic-credential");
+        return { rows: [] };
+      },
+      (call) => {
+        calls.push(call);
+        throw new Error("the record store is full");
+      },
+    );
+    const post = (name: string, args: unknown) =>
+      fetch(gateway?.url ?? "", {
+        method: "POST",
+        headers: { authorization: `Bearer ${gateway?.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ name, arguments: args }),
+      });
+    expect((await post("code60_read_sessions", { limit: 2 })).status).toBe(200);
+    expect((await post("code60_fail", {})).status).toBe(400);
+    expect(calls).toMatchObject([
+      { name: "code60_read_sessions", outcome: "ok", input: { chars: 11 } },
+      { name: "code60_fail", outcome: "error", error: "refused: api_key=[REDACTED]" },
+    ]);
+    expect(calls[0]?.input.sha256).toBe(createHash("sha256").update('{"limit":2}').digest("hex"));
+    // The input itself is never part of the record.
+    expect(JSON.stringify(calls)).not.toContain("limit");
+
+    const written: unknown[] = [];
+    const chat = {
+      runs: () => [{ id: "run-1" }],
+      toolCalled: (...call: unknown[]) => written.push(call),
+    };
+    recordGatewayCall(chat, calls[0] as GatewayCall);
+    recordGatewayCall(undefined, calls[0] as GatewayCall);
+    recordGatewayCall({ ...chat, runs: () => [] }, calls[0] as GatewayCall);
+    expect(written).toEqual([["run-1", calls[0]]]);
   });
 
   it("returns a fixed error for thrown non-Error values instead of stringifying them", async () => {
