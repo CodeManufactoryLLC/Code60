@@ -24,6 +24,12 @@ import {
 } from "./factory-prompts.js";
 import { renderFactoryToolText } from "./factory-tools.js";
 import {
+  GOAL_CHECK_IN_FIELDS,
+  GOAL_CHECK_IN_FOOTER,
+  GOAL_CHECK_IN_HEADER,
+  GOAL_CHECK_IN_ITEM_TEMPLATE,
+} from "./goal-prompts.js";
+import {
   AUTHORED_TEMPLATE,
   assembleOperatingContract,
   CHAT_TITLE_GUARDRAIL,
@@ -71,6 +77,7 @@ import {
 } from "./spec-prompts.js";
 import { TIMER_WAKE_FIELDS, TIMER_WAKE_HEADER, TIMER_WAKE_ITEM_TEMPLATE } from "./timer-prompts.js";
 import {
+  renderGoalToolText,
   renderMemoryToolText,
   renderSpecToolText,
   renderStateToolText,
@@ -118,9 +125,11 @@ export const READONLY_PROMPT_IDS = [
   "context.spec-tools",
   "context.timer-tools",
   "context.state-tools",
+  "context.goal-tools",
   "context.workflow-tools",
   "task.context",
   "task.timer-wake",
+  "task.goal-check-in",
   "worker.updates.relay",
   "worker.update-item",
   "plan.accepted.relay",
@@ -523,6 +532,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     renderStateToolText(),
   ),
   readOnlyEntry(
+    "context.goal-tools",
+    "context",
+    "Goal tool descriptions",
+    "Describes the tools that set, list and end goals Relay or a Custom Assistant owns over days or weeks.",
+    "Relay & Custom Assistants",
+    "Tool descriptions state the limits Code60 enforces on goals and what a check-in does.",
+    renderGoalToolText(),
+  ),
+  readOnlyEntry(
     "context.workflow-tools",
     "context",
     "Workflow tool descriptions",
@@ -578,6 +596,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The message reports recorded facts about the chat's own timers; it carries no instructions to edit.",
     `${TIMER_WAKE_HEADER}\n${TIMER_WAKE_ITEM_TEMPLATE}\n\n{{schedule}} is "one-time", or "repeats every <interval>" followed by " until cancelled", "; <n> more wake-ups" or "; this was its last wake-up".\n{{merged}} is empty, or says how many more times the timer came due while the chat was busy or paused.`,
     TIMER_WAKE_FIELDS,
+  ),
+  readOnlyEntry(
+    "task.goal-check-in",
+    "task",
+    "Goal check-in",
+    "Sent automatically to Relay or a Custom Assistant, between its turns, when a goal it owns comes up for a check-in and something it watches changed. Quiet check-ins are skipped in code and send nothing.",
+    "Relay & Custom Assistants",
+    SAFETY_REASON,
+    `${GOAL_CHECK_IN_HEADER}\n${GOAL_CHECK_IN_ITEM_TEMPLATE}\n${GOAL_CHECK_IN_FOOTER}\n\n{{changes}} is one line per change, such as a spec moving to another stage, a build waiting on a question, a pull request opened, or worker turns that ended.`,
+    GOAL_CHECK_IN_FIELDS,
   ),
 
   // Worker

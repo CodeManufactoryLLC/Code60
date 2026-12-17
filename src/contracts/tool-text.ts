@@ -12,6 +12,7 @@
  */
 
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
+import { MCP_GOAL_TOOL_DEFINITIONS } from "./goal-tools.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_SPEC_TOOL_DEFINITIONS } from "./spec-tools.js";
 import { MCP_TIMER_TOOL_DEFINITIONS } from "./timer-tools.js";
@@ -31,6 +32,7 @@ export const renderMemoryToolText = (): string => renderToolText(MCP_MEMORY_TOOL
 export const renderSpecToolText = (): string => renderToolText(MCP_SPEC_TOOL_DEFINITIONS);
 export const renderTimerToolText = (): string => renderToolText(MCP_TIMER_TOOL_DEFINITIONS);
 export const renderStateToolText = (): string => renderToolText(MCP_CHAT_STATE_TOOL_DEFINITIONS);
+export const renderGoalToolText = (): string => renderToolText(MCP_GOAL_TOOL_DEFINITIONS);
 export const renderWorkflowToolText = (): string => renderToolText(MCP_WORKFLOW_TOOL_DEFINITIONS);
 
 /**
@@ -43,6 +45,7 @@ export const TOOL_KIND_PROMPTS = {
   spec: "context.spec-tools",
   timer: "context.timer-tools",
   state: "context.state-tools",
+  goal: "context.goal-tools",
   workflow: "context.workflow-tools",
   factory: "context.factory-tools",
 } as const;

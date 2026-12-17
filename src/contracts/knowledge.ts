@@ -569,6 +569,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "No confirmation: the record only changes what the chat is shown at the start of its own turns.",
   ),
   feature(
+    "agent-goals",
+    "Agent Goals",
+    "Relay or a Custom Assistant can own a goal that takes days or weeks, such as getting specs through a project's Factory: Code60 checks in with the conversation on the goal's schedule until it is ended, and only when something the goal watches changed.",
+    "Relay and Custom Assistant agents → code60_set_goal, code60_list_goals and code60_end_goal; the conversation's composer → a goal's End",
+    "none",
+    "existing-tools",
+    "Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End.",
+    "No confirmation: a check-in only sends the conversation a message, and its turn runs under the conversation's usual permissions (SEC-1.3.13).",
+  ),
+  feature(
     "system-manager",
     "Services",
     "Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.",
@@ -826,6 +836,9 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_list_timers: "agent-timers",
   code60_cancel_timer: "agent-timers",
   code60_record_state: "working-state",
+  code60_set_goal: "agent-goals",
+  code60_list_goals: "agent-goals",
+  code60_end_goal: "agent-goals",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -939,19 +952,19 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "automation",
     kbId: "KB-REF-004",
-    title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Working State",
+    title: "Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals",
     summary:
-      "Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers that wake a chat later, and Working State. Workflows are in KB-REF-023.",
+      "Generated capability specs for Scheduled Jobs (page removed), the Debugger's Problems cases, Agent Timers, Working State and Agent Goals. Heartbeat is in KB-REF-007; Workflows in KB-REF-023.",
     tags: [
       "capabilities",
       "automation",
-      "heartbeat",
       "debugger",
       "timers",
       "working-state",
+      "goals",
       "reference",
     ],
-    capabilities: ["automations", "heartbeat", "debugger", "agent-timers", "working-state"],
+    capabilities: ["automations", "debugger", "agent-timers", "working-state", "agent-goals"],
   },
   {
     id: "connectors",
@@ -976,8 +989,8 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-007",
     title: "Capabilities: Runtime Lifecycle and Monitoring",
     summary:
-      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, and Alerts. The Debugger is in KB-REF-004.",
-    tags: ["capabilities", "runtime", "operations", "alerts", "reference"],
+      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts and Core Heartbeat. The Debugger is in KB-REF-004.",
+    tags: ["capabilities", "runtime", "operations", "alerts", "heartbeat", "reference"],
     capabilities: [
       "browser-runtime",
       "updates",
@@ -985,6 +998,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "health-check",
       "usage",
       "alerts",
+      "heartbeat",
     ],
   },
   {

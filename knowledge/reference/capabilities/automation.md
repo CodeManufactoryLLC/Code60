@@ -1,10 +1,10 @@
 ---
 id: KB-REF-004
-title: "Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Working State"
+title: "Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Scheduled Jobs (page removed), Core Heartbeat, the Debugger's Problems cases, Agent Timers that wake a chat later, and Working State. Workflows are in KB-REF-023.
+summary: Generated capability specs for Scheduled Jobs (page removed), the Debugger's Problems cases, Agent Timers, Working State and Agent Goals. Heartbeat is in KB-REF-007; Workflows in KB-REF-023.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -12,14 +12,14 @@ code_refs:
 tags:
   - capabilities
   - automation
-  - heartbeat
   - debugger
   - timers
   - working-state
+  - goals
   - reference
 ---
 
-# Capabilities: Scheduled Jobs, Heartbeat, Debugger, Agent Timers and Working State
+# Capabilities: Scheduled Jobs, Debugger, Agent Timers, Working State and Agent Goals
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -38,20 +38,6 @@ Schema version: 1
 - Pages: `automations`
 - Settings sections: none
 - Tools: none
-
-## Heartbeat
-
-- ID: `heartbeat`
-- Status: shipped
-- Purpose: Inspect recurring and manual Core Heartbeat sweeps, view all eight maintenance actions with initiation, termination and duration timestamps, initiate manual or dry-run sweeps, browse recent sweep history, and configure autonomous hygiene policies.
-- Access: System → Maintenance and local terminal → code60 heartbeat
-- Prerequisite: none
-- Agent access: read
-- Confirmation: Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in System → Maintenance or local code60 heartbeat CLI.
-- Limits: No database is required. Stores bounded policy and the last 50 sweeps in $XDG_STATE_HOME/code60/heartbeat/state.json (up to 512 KiB) without consuming the 5,000-entry Scheduled Jobs execution budget. Autonomously runs passive health sweeps, reconciles dead-owner runs, stops verified orphan processes, clears verified leftover-agent blocks, restarts capped stateless sidecars, applies 2 GiB/4 GiB low-disk pause/resume hysteresis, prunes stale temp/Git metadata, and removes terminal zero-diff or already-discarded code60/* worktrees past the configured age limit while preserving worktrees with edits, locks, and history. Never replays uncertain work, commits, merges, or pushes. Agents can read redacted aggregate status via code60_get_heartbeat_status without paths, hostnames, IPs, raw logs, or policy/trigger authority.
-- Pages: `heartbeat`
-- Settings sections: none
-- Tools: `code60_get_heartbeat_status`
 
 ## Debugger
 
@@ -94,3 +80,17 @@ Schema version: 1
 - Pages: none
 - Settings sections: none
 - Tools: `code60_record_state`
+
+## Agent Goals
+
+- ID: `agent-goals`
+- Status: shipped
+- Purpose: Relay or a Custom Assistant can own a goal that takes days or weeks, such as getting specs through a project's Factory: Code60 checks in with the conversation on the goal's schedule until it is ended, and only when something the goal watches changed.
+- Access: Relay and Custom Assistant agents → code60_set_goal, code60_list_goals and code60_end_goal; the conversation's composer → a goal's End
+- Prerequisite: none
+- Agent access: existing-tools
+- Confirmation: No confirmation: a check-in only sends the conversation a message, and its turn runs under the conversation's usual permissions (SEC-1.3.13).
+- Limits: Relay and Custom Assistants only. At most 3 goals per conversation; a check-in every 15 minutes to 7 days. Before each check-in Code60 compares, in code, the Factory lines of the goal's projects (only Relay names projects) and its workers' ended turns; when nothing changed the check-in is skipped with no model turn, however long that lasts. Goals are saved in goals.json beside the conversation and resume after a restart; a check-in may then start a turn before the person writes, under a task of its own. Stop or Cancel holds check-ins until the person's next message. The composer lists each goal with its next check-in, skipped quiet check-ins and an End.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_set_goal`, `code60_list_goals`, `code60_end_goal`
