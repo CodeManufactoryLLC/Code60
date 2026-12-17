@@ -574,11 +574,6 @@ export class RelayReviews {
         throw new Error(
           "This feedback was already delivered. Inspect the conversation; do not resend it.",
         );
-      if (
-        (action.type === "submit" || action.type === "retry") &&
-        this.acceptedFeedback.size >= 4_096
-      )
-        throw new Error("Feedback receipt capacity reached. Start a new Relay generation.");
       const updated = await store.action({
         ...action,
         project: request.conversationId,
@@ -621,7 +616,6 @@ export class RelayReviews {
   async beginFeedback(reviewId: string, batchId: string): Promise<Review> {
     return this.store.write(reviewId, async (store) => {
       const review = store.get(reviewId);
-      if (this.acceptedFeedback.size >= 4_096) throw new Error("Feedback receipt capacity reached");
       this.hooks.valid(origin(review));
       if (!this.live(review) || this.acceptedFeedback.has(batchId))
         throw new Error("Feedback's originating task or worker turn is no longer live");
@@ -633,12 +627,23 @@ export class RelayReviews {
       return store.get(reviewId);
     });
   }
+  // Remembers the newest 4,096 accepted batch ids and forgets the oldest beyond that. A forgotten
+  // batch stays blocked: it is saved as delivered, and only a pending batch can be delivered.
+  private rememberAccepted(batchId: string) {
+    if (this.acceptedFeedback.has(batchId)) return;
+    if (this.acceptedFeedback.size >= 4_096)
+      for (const oldest of this.acceptedFeedback) {
+        this.acceptedFeedback.delete(oldest);
+        break;
+      }
+    this.acceptedFeedback.add(batchId);
+  }
   async finishFeedback(
     reviewId: string,
     batchId: string,
     receipt: { accepted: true; turn: number; runId: string } | { accepted: false; error: string },
   ): Promise<void> {
-    if (receipt.accepted) this.acceptedFeedback.add(batchId);
+    if (receipt.accepted) this.rememberAccepted(batchId);
     try {
       await this.store.write(reviewId, (store) =>
         store.mutate(reviewId, (review) => {
@@ -775,8 +780,6 @@ export class RelayReviews {
       if (!("operationId" in action)) throw new Error("Unknown task operation");
       const proposal = await loop.proposal(review.id, action.operationId);
       if (action.type === "revise") {
-        if (this.acceptedFeedback.size >= 4_096)
-          throw new Error("Feedback receipt capacity reached");
         if (
           !this.live(review) ||
           proposal.status !== "prepared" ||

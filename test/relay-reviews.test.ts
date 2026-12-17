@@ -1045,6 +1045,51 @@ it("keeps historical feedback failed and rejects replay or worker-turn reassignm
     })) satisfies RelayReviewResponse,
   ).toMatchObject({ type: "review", live: false });
 });
+it("forgets the oldest accepted feedback id past 4,096 and still refuses its resend", async () => {
+  const a = await ready();
+  const review = await capture(a);
+  const revisionId = required(review.revisions.at(-1)?.id);
+  const relay = required(manager);
+  const act = (action: Extract<RelayReviewRequest, { type: "action" }>["action"]) =>
+    relay.request({ type: "action", ...a.address, action });
+  const deliver = async (text: string, turn: number) => {
+    const batchId = randomUUID();
+    await act({ type: "comment", id: randomUUID(), revisionId, text });
+    await act({ type: "submit", id: batchId, revisionId });
+    await relay.beginFeedback(a.id, batchId);
+    await relay.finishFeedback(a.id, batchId, { accepted: true, turn, runId: "relay-run" });
+    return batchId;
+  };
+  const state = async (batchId: string) =>
+    (await reviews.read(a.id)).get(a.id).submissions.find((batch) => batch.id === batchId)?.state;
+
+  const oldest = await deliver("First feedback", 2);
+  await expect(act({ type: "retry", id: oldest })).rejects.toThrow("already delivered");
+  // 4,096 more accepted receipts bring the total to 4,097, one past the old cap, so the oldest id
+  // is forgotten. Their batches are not saved, which keeps the review small; the receipt is
+  // remembered before the saved batch is looked up.
+  for (let index = 0; index < 4_096; index += 1)
+    await expect(
+      relay.finishFeedback(a.id, randomUUID(), { accepted: true, turn: 2, runId: "relay-run" }),
+    ).rejects.toThrow("Feedback receipt is missing");
+
+  const next = await deliver("Feedback past the old cap", 3);
+  expect(await state(next)).toBe("delivered");
+  expect(feedback).toHaveBeenCalledTimes(2);
+
+  // The forgotten id no longer answers "already delivered"; the saved delivered state refuses it.
+  await expect(act({ type: "retry", id: oldest })).rejects.toThrow(
+    "This submission can no longer be changed",
+  );
+  await expect(act({ type: "submit", id: oldest, revisionId })).resolves.toMatchObject({
+    type: "review",
+  });
+  await expect(relay.beginFeedback(a.id, oldest)).rejects.toThrow("Feedback is no longer pending");
+  expect(await state(oldest)).toBe("delivered");
+  expect(feedback).toHaveBeenCalledTimes(2);
+  // An id that is still remembered keeps its direct refusal.
+  await expect(act({ type: "retry", id: next })).rejects.toThrow("already delivered");
+});
 async function worker(cwd = join(root, "a"), requestId = "one") {
   return host.dispatch(
     owner,
