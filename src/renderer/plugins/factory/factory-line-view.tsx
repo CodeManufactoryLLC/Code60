@@ -16,6 +16,8 @@ import {
   Edge,
   ErrorNotice,
   Icon,
+  PullRequestStatusIcon,
+  pullRequestStateLabel,
   type Rectangle,
   WorkflowStagesBar,
 } from "../../kit.js";
@@ -239,6 +241,14 @@ export function FactoryLineStage({
                       </p>
                     )}
                     {row.byHand && <p className="factory-line-provider">Run by hand</p>}
+                    {row.pull && (
+                      <p
+                        className="factory-line-pull"
+                        title={`${pullRequestStateLabel(row.pull.state)} #${row.pull.number}`}
+                      >
+                        <PullRequestStatusIcon state={row.pull.state} />#{row.pull.number}
+                      </p>
+                    )}
                     {row.provider && (
                       <p className="factory-line-provider" title={buildsWith(row.provider)}>
                         <span className="sr-only">Builds with </span>

@@ -1,7 +1,7 @@
 import { Link } from "@carbon/react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { Factory, FactoryItem, FactoryLineGate, SpecTask } from "../../../bridge/index.js";
-import { formatDateTime, Icon } from "../../kit.js";
+import { formatDateTime, Icon, PullRequestStatusIcon } from "../../kit.js";
 import {
   type StageStanding,
   stageStanding,
@@ -17,9 +17,10 @@ import {
   mergeWords,
   nextSpecTab,
   pullRequestStage,
-  pullRequestUrl,
+  type SpecPull,
   type SpecTab,
   specActivity,
+  specPull,
   specTabLabel,
 } from "./spec-overview-model.js";
 import type { SpecsApi } from "./specs-api.js";
@@ -67,6 +68,15 @@ export function SpecWorkflow({
   );
 }
 
+/** A spec's pull request as its tabs name it: GitHub's state icon, then its number as a link. */
+function pullLink(pull: SpecPull, openLink: SpecsApi["openWebLink"]) {
+  return (
+    <>
+      <PullRequestStatusIcon state={pull.state} /> {webLink(pull.url, openLink, `#${pull.number}`)}
+    </>
+  );
+}
+
 /** In review's tab: what the Factory opened on GitHub, where it stands and the last review. */
 export function SpecPullRequest({
   factory,
@@ -80,14 +90,14 @@ export function SpecPullRequest({
   item: FactoryItem | undefined;
   openLink: SpecsApi["openWebLink"];
 }) {
-  const url = pullRequestUrl(item);
-  if (!item || !url) return null;
+  const pull = specPull(item);
+  if (!item || !pull) return null;
   const stage = pullRequestStage(item);
   const merge = mergeWords(deploying, item);
   return (
     <div className="spec-pull-request">
       <p>
-        {webLink(url, openLink, `#${item.pull}`)} in {item.repository}
+        {pullLink(pull, openLink)} in {item.repository}
         {item.commit && `, at ${item.commit.slice(0, 7)}`}
       </p>
       {item.headBranch && <p>Branch {item.headBranch}</p>}
@@ -126,14 +136,14 @@ export function SpecDeploy({
   item: FactoryItem | undefined;
   openLink: SpecsApi["openWebLink"];
 }) {
-  const url = pullRequestUrl(item);
-  if (!item || !url) return null;
+  const pull = specPull(item);
+  if (!item || !pull) return null;
   const stage = pullRequestStage(item);
   const merge = mergeWords(deploying, item);
   return (
     <div className="spec-pull-request">
       <p>
-        {webLink(url, openLink, `#${item.pull}`)} in {item.repository}
+        {pullLink(pull, openLink)} in {item.repository}
       </p>
       {item.approvedCommit && <p>Approved {item.approvedCommit.slice(0, 7)}</p>}
       {item.mergeCommit && <p>Merged {item.mergeCommit.slice(0, 7)}</p>}

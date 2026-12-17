@@ -732,6 +732,25 @@
     @include theme.theme(themes.$g100);
     @include accent.theme(themes.$g100, $dark: true);
   }
+
+  // A pull request's state icon in GitHub's own colours (Primer's open, closed and done
+  // foregrounds), so it reads as it does on GitHub in each theme.
+  .carbon-app .pull-request-status {
+    --pull-request-open: #1a7f37;
+    --pull-request-closed: #d1242f;
+    --pull-request-merged: #8250df;
+    flex-shrink: 0;
+    vertical-align: text-bottom;
+
+    &[data-state='open'] { color: var(--pull-request-open); }
+    &[data-state='closed'] { color: var(--pull-request-closed); }
+    &[data-state='merged'] { color: var(--pull-request-merged); }
+  }
+  .carbon-app[data-color-scheme='dark'] .pull-request-status {
+    --pull-request-open: #3fb950;
+    --pull-request-closed: #f85149;
+    --pull-request-merged: #ab7df8;
+  }
 }
 
 @layer carbon-app {
