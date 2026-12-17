@@ -85,6 +85,7 @@ type Build = Pick<
   | "note"
   | "detail"
   | "commit"
+  | "specFileCommit"
   | "opening"
   | "pull"
   | "repository"
@@ -150,6 +151,7 @@ const buildOf = ({
   note,
   detail,
   commit,
+  specFileCommit,
   opening,
   pull,
   repository,
@@ -209,6 +211,7 @@ const buildOf = ({
   ...(mergedAt ? { mergedAt } : {}),
   ...(baseCommit ? { baseCommit } : {}),
   ...(commit ? { commit } : {}),
+  ...(specFileCommit ? { specFileCommit } : {}),
   ...(opening ? { opening } : {}),
   ...(pull ? { pull } : {}),
   ...(repository ? { repository } : {}),

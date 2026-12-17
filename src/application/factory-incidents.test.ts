@@ -102,6 +102,7 @@ const settings: FactorySettings = {
   requireChecks: true,
   protectedPaths: "",
   holdProtectedPaths: false,
+  specStorage: "database",
 };
 
 /** A project whose Factory is on, with fake workflows and GitHub, and the Debugger beside it. */
@@ -191,6 +192,7 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     label: vi.fn(async () => {}),
     tokens: vi.fn(async () => new Map<string, number>()),
     tokenTurns: vi.fn(async () => []),
+    ignored: vi.fn(async () => false),
   } satisfies FactoryBuilds;
   plugins.attachFactoryBuilds(builds);
   const factory = () => plugins.invoke("factory", "get", identity);

@@ -27,6 +27,8 @@ export interface SettingsDraft {
   autoMerge: boolean;
   requireChecks: boolean;
   holdProtectedPaths: boolean;
+  /** Commit each spec as a file in its pull request (`specStorage: "repository"`). */
+  specInRepository: boolean;
   /** The provider of Build with; empty for Code60's default. */
   provider: string;
 }
@@ -46,6 +48,7 @@ export const settingsDraft = (settings: FactorySettings): SettingsDraft => ({
   autoMerge: settings.autoMerge,
   requireChecks: settings.requireChecks,
   holdProtectedPaths: settings.holdProtectedPaths,
+  specInRepository: settings.specStorage === "repository",
   provider: settings.provider ?? "",
 });
 
@@ -136,6 +139,7 @@ export function draftSettings(draft: SettingsDraft): FactorySettings | SettingsP
     autoMerge: draft.autoMerge,
     requireChecks: draft.requireChecks,
     holdProtectedPaths: draft.holdProtectedPaths,
+    specStorage: draft.specInRepository ? "repository" : "database",
     baseBranch,
     checkCommand,
     everyMinutes,
@@ -401,6 +405,7 @@ const GROUP_FIELDS: Record<SettingsGroup, readonly (keyof SettingsDraft)[]> = {
     "maxMinutes",
     "maxAttempts",
     "autoApprove",
+    "specInRepository",
   ],
   review: ["maxReviews", "reviewNotes"],
   merge: ["mergeMethod", "holdProtectedPaths", "protectedPaths", "requireChecks"],

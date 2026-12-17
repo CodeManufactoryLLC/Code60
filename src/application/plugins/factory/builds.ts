@@ -117,7 +117,10 @@ export interface FactoryBuilds {
     workflowId: string,
     from: string,
     base?: string,
+    exclude?: readonly string[],
   ): Promise<{ text: string; truncated: boolean; head: string }>;
+  /** Whether Git's ignore rules in `repository` keep `path` out of a build's commit. */
+  ignored(repository: string, path: string): Promise<boolean>;
   /**
    * Brings the completed build's branch up to the base branch (SEC-4.5.17): reads the tip of
    * `base` from GitHub and merges it into the branch, on this computer only. Nothing is pushed.
@@ -186,6 +189,8 @@ export interface FactoryBaseUpdate {
   workflowId: string;
   /** The base branch a person saved for the Factory. */
   base: string;
+  /** Written again after the merge, so a conflict in it never reaches a repair. */
+  specFile?: FactorySpecFile;
 }
 
 export interface FactoryBaseUpdated {
@@ -226,6 +231,17 @@ export interface FactoryPush {
   /** The task's branch on `origin`. */
   target: string;
   message: string;
+  /** Written into the worktree just before the commit, when the project keeps specs there. */
+  specFile?: FactorySpecFile;
+}
+
+/**
+ * A spec as a file in its pull request, from the revision the build was made from (SEC-2.3.11).
+ * `path` is relative to the repository's root.
+ */
+export interface FactorySpecFile {
+  path: string;
+  text: string;
 }
 
 /** The pull request of a build. Every value comes from the Factory's saved state (SEC-2.3.5). */

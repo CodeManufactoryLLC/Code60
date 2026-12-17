@@ -46,6 +46,8 @@ import {
   type SaveFactorySettings,
   type SetFactoryEnabled,
   type Spec,
+  specFileMarkdown,
+  specFilePath,
   specPlanWorkflow,
   type WorkflowProviderOption,
 } from "../../../bridge/index.js";
@@ -58,6 +60,7 @@ import type {
   FactoryBuilds,
   FactoryCommitChecks,
   FactoryPullRead,
+  FactorySpecFile,
 } from "./builds.js";
 import {
   type FactoryLineStore,
@@ -342,6 +345,14 @@ export class HostFactory {
       const providers = this.builds()?.providers();
       if (provider !== undefined && providers && !providers.some((entry) => entry.id === provider))
         throw new Error(`Code60 has no provider named ${provider.slice(0, 100)}.`);
+      // Refused now rather than at a build's first push, when Git would leave the file out.
+      if (
+        request.settings.specStorage === "repository" &&
+        (await this.builds()?.ignored(project, specFilePath("spec")))
+      )
+        throw new Error(
+          "Git ignores files in .code60/specs in this repository, so specs cannot go in pull requests. Stop ignoring that folder first.",
+        );
       factory.save(
         project,
         { enabled: factory.state(project).enabled, settings: request.settings },
@@ -782,6 +793,7 @@ export class HostFactory {
     if (!item.commit) {
       // Nothing leaves Code60 until In review's gate lets the spec in (SEC-2.3.10).
       if (!(await this.gate(project, item, "factory-review", "Built."))) return;
+      const specFile = await this.specFileFor(project, item, builds);
       let commit: string;
       try {
         commit = await builds.push({
@@ -790,6 +802,7 @@ export class HostFactory {
           branch,
           target: branch,
           message: (this.specOf(project, item.specId)?.title || branch).slice(0, 200),
+          ...(specFile ? { specFile } : {}),
         });
       } catch (error) {
         await this.attention(
@@ -802,6 +815,7 @@ export class HostFactory {
       }
       await this.change(project, item.taskId, "factory-building", {
         commit,
+        specFileCommit: specFile ? commit : undefined,
         sent: sent({ kind: "push", commit, outcome: "done" }),
         note: `Pushed ${branch}.`,
       });
@@ -1000,11 +1014,15 @@ export class HostFactory {
     let review: FactoryReview;
     const stream = this.reviewStreams.open(project, taskId, this.epoch);
     try {
+      // The spec's file is left out only at a commit where the Factory wrote it itself: the
+      // reviewer already has the spec, and the file is Code60's text, not the build's (SEC-2.3.11).
+      const own = item.specFileCommit !== undefined && item.specFileCommit === commit;
       const diff = await builds.diff(
         item.workflowId,
         item.buildWorkflowId ?? item.workflowId,
         // After a base update: against the base branch as merged, not where the build started.
-        ...(item.baseCommit ? [item.baseCommit] : []),
+        ...(item.baseCommit || own ? [item.baseCommit] : []),
+        ...(own ? [[specFilePath(item.specId)]] : []),
       );
       if (diff.head !== commit)
         throw new Error("The branch changed after it was pushed, so it was not reviewed.");
@@ -1179,6 +1197,7 @@ export class HostFactory {
     // workflow of its own, on a branch named after it.
     const own = item.buildWorkflowId !== undefined && item.buildWorkflowId !== workflowId;
     const branch = own ? `${FACTORY_BRANCH_PREFIX}${workflowId}` : buildBranch(item);
+    const specFile = await this.specFileFor(project, item, builds);
     let commit: string;
     try {
       commit = await builds.push({
@@ -1189,6 +1208,7 @@ export class HostFactory {
         message: item.updating
           ? "Merge the base branch"
           : `Repair after review ${item.reviews ?? 1}`,
+        ...(specFile ? { specFile } : {}),
       });
     } catch (error) {
       await this.attention(
@@ -1207,6 +1227,7 @@ export class HostFactory {
       repairing: false,
       stage: "review",
       commit,
+      specFileCommit: specFile ? commit : undefined,
       headBranch: branch,
       sent: sent({ kind: "push", commit, outcome: "done" }),
       ...(item.updating
@@ -1275,7 +1296,13 @@ export class HostFactory {
     });
     let updated: Awaited<ReturnType<FactoryBuilds["update"]>>;
     try {
-      updated = await builds.update({ repository: project, workflowId, base });
+      const specFile = await this.specFileFor(project, item, builds);
+      updated = await builds.update({
+        repository: project,
+        workflowId,
+        base,
+        ...(specFile ? { specFile } : {}),
+      });
     } catch (error) {
       await this.attention(
         project,
@@ -1718,6 +1745,7 @@ export class HostFactory {
         building: true,
         note: undefined,
         commit: undefined,
+        specFileCommit: undefined,
         opening: undefined,
         pull: undefined,
         repository: undefined,
@@ -2378,6 +2406,29 @@ export class HostFactory {
     const kept = new Set(items.map((item) => `${project}\n${item.taskId}`));
     for (const key of this.mergeChecks.keys())
       if (key.startsWith(`${project}\n`) && !kept.has(key)) this.mergeChecks.delete(key);
+  }
+
+  /**
+   * The spec as a file for the build's pull request, when the project keeps specs in its
+   * repository (SEC-2.3.11). Only the revision the build was made from is written: when the spec
+   * changed since, the branch keeps the file it has and the build's page says so.
+   */
+  private async specFileFor(
+    project: string,
+    item: FactoryItem,
+    builds: FactoryBuilds,
+  ): Promise<FactorySpecFile | undefined> {
+    if (this.factory().state(project).settings.specStorage !== "repository") return undefined;
+    const spec = this.specOf(project, item.specId);
+    if (spec && approved(spec) && spec.revision === item.builtRevision)
+      return { path: specFilePath(spec.id), text: specFileMarkdown(spec) };
+    if (item.workflowId)
+      await builds.report(
+        item.workflowId,
+        "spec-file",
+        "The spec changed after this build began, so its file in the pull request was not written again.",
+      );
+    return undefined;
   }
 
   private specOf(project: string, id: string): Spec | undefined {

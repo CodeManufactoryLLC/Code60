@@ -59,6 +59,7 @@ describe("factory settings draft", () => {
         autoApprove: true,
         autoMerge: true,
         requireChecks: false,
+        specInRepository: true,
       }),
     ).toEqual({
       ...FACTORY_DEFAULT_SETTINGS,
@@ -72,7 +73,12 @@ describe("factory settings draft", () => {
       autoApprove: true,
       autoMerge: true,
       requireChecks: false,
+      specStorage: "repository",
     });
+    expect(draft.specInRepository).toBe(false);
+    expect(
+      settingsDraft({ ...FACTORY_DEFAULT_SETTINGS, specStorage: "repository" }).specInRepository,
+    ).toBe(true);
   });
 
   it("names the first field that is wrong and what to fix", () => {

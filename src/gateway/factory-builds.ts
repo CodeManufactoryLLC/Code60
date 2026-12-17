@@ -59,6 +59,7 @@ export function factoryBuilds(
     | "readScheduledState"
     | "cancelScheduled"
     | "commitScheduled"
+    | "ignoredScheduled"
     | "mergeScheduledBase"
     | "readScheduledDiffFrom"
     | "readScheduledPathsFrom"
@@ -102,24 +103,26 @@ export function factoryBuilds(
           review: helperKind === "factory-review",
         }));
     },
-    push: async ({ repository, workflowId, branch, target, message }) => {
-      await workflows.commitScheduled(workflowId, message);
+    push: async ({ repository, workflowId, branch, target, message, specFile }) => {
+      await workflows.commitScheduled(workflowId, message, specFile);
       return delivery.pushFactoryBranch(repository, branch, target);
     },
-    diff: async (workflowId, from, base) => {
+    diff: async (workflowId, from, base, exclude) => {
       const { text, truncated, head } = await workflows.readScheduledDiffFrom(
         workflowId,
         from,
         FACTORY_REVIEW_DIFF_LIMIT,
         base,
+        exclude,
       );
       return { text, truncated, head };
     },
-    update: async ({ repository, workflowId, base }) => {
+    ignored: (repository, path) => workflows.ignoredScheduled(repository, path),
+    update: async ({ repository, workflowId, base, specFile }) => {
       const commit = await delivery.fetchFactoryBase(repository, base);
       let merged: Awaited<ReturnType<typeof workflows.mergeScheduledBase>>;
       try {
-        merged = await workflows.mergeScheduledBase(workflowId, commit);
+        merged = await workflows.mergeScheduledBase(workflowId, commit, specFile);
       } catch (error) {
         // The branch is as it was. The message stays fixed for the workflow; Git's own words,
         // redacted and bounded, go beside it to the person only (SEC-4.5.17).

@@ -1,6 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -597,6 +608,69 @@ describe("git", () => {
       expect(git(target, "log", "-1", "--format=%s").trim()).toBe("Merge T1");
       // The project's own branch is untouched.
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    });
+
+    it("writes Code60's own file in place of the build's before it commits (SEC-2.3.11)", async () => {
+      const work = await lane("work");
+      const file = { path: ".code60/specs/s.md", text: "# Spec\n" };
+      await mkdir(join(work, ".code60", "specs"), { recursive: true });
+      await writeFile(join(work, ".code60", "specs", "s.md"), "an agent's edit\n");
+      const tip = await g.commitWorktree?.(work, "code60/work", "Build", file);
+      expect(git(work, "show", `${tip}:.code60/specs/s.md`)).toBe("# Spec\n");
+      expect(git(work, "status", "--porcelain")).toBe("");
+      expect(await readdir(join(work, ".code60", "specs"))).toEqual(["s.md"]);
+      // The same file again changes nothing, and the tip stays.
+      expect(await g.commitWorktree?.(work, "code60/work", "Again", file)).toBe(tip);
+    });
+
+    it("replaces a link at the file's path instead of writing through it (SEC-2.3.11)", async () => {
+      const work = await lane("work");
+      const outside = join(dir, "outside.md");
+      await writeFile(outside, "outside\n");
+      await symlink(outside, join(work, "spec.md"));
+      const tip = await g.commitWorktree?.(work, "code60/work", "Build", {
+        path: "spec.md",
+        text: "# Spec\n",
+      });
+      expect(await readFile(outside, "utf8")).toBe("outside\n");
+      expect((await lstat(join(work, "spec.md"))).isFile()).toBe(true);
+      expect(git(work, "show", `${tip}:spec.md`)).toBe("# Spec\n");
+    });
+
+    it("refuses a file Git ignores, a folder that is a link and a path that leaves the worktree (SEC-2.3.11)", async () => {
+      const work = await lane("work");
+      expect(await g.ignored?.(repo, "ignored.txt")).toBe(true);
+      expect(await g.ignored?.(repo, ".code60/specs/s.md")).toBe(false);
+      await expect(
+        g.commitWorktree?.(work, "code60/work", "Build", { path: "ignored.txt", text: "x" }),
+      ).rejects.toThrow("Git ignores ignored.txt");
+      const outside = join(dir, "outside");
+      await mkdir(outside);
+      await symlink(outside, join(work, ".code60"));
+      await expect(
+        g.commitWorktree?.(work, "code60/work", "Build", { path: ".code60/specs/s.md", text: "x" }),
+      ).rejects.toThrow(".code60 is not a folder");
+      expect(await readdir(outside)).toEqual([]);
+      for (const path of ["../x.md", ".git/x", "a//b.md", "a\\b.md", "", "a/"])
+        await expect(
+          g.commitWorktree?.(work, "code60/work", "Build", { path, text: "x" }),
+        ).rejects.toThrow("not a plain path");
+      await mkdir(join(work, "folder.md"));
+      await expect(
+        g.commitWorktree?.(work, "code60/work", "Build", { path: "folder.md", text: "x" }),
+      ).rejects.toThrow("a folder is in its place");
+    });
+
+    it("leaves the paths it is given out of a diff", async () => {
+      const work = await lane("work");
+      const base = git(work, "rev-parse", "HEAD").trim();
+      await writeFile(join(work, "a.txt"), "changed\n");
+      await mkdir(join(work, ".code60", "specs"), { recursive: true });
+      await writeFile(join(work, ".code60", "specs", "s.md"), "# Spec\n");
+      const left = await g.diff(work, base, undefined, [".code60/specs/s.md"]);
+      expect(left).toContain("a.txt");
+      expect(left).not.toContain("s.md");
+      expect(await g.diff(work, base)).toContain("s.md");
     });
 
     it("leaves a conflict in place, then commits its resolution or aborts it", async () => {
