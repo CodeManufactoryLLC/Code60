@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { chatFileSchema, chatReferenceSchema, planSchema } from "../bridge/index.js";
 import { type CoreDeps, TaskLoop, type TaskProposal } from "../core/index.js";
@@ -121,7 +122,10 @@ export class ChatCheckpoints {
     excludedPaths: string[] = [],
   ): Promise<ChatCheckpoints> {
     await privateDirectory(root);
-    return ChatCheckpoints.read(root, git, excludedPaths);
+    const store = await ChatCheckpoints.read(root, git, excludedPaths);
+    // Remove folder data an earlier interruption left behind. Cleanup never blocks opening.
+    await store.serial(() => store.collect(true)).catch(() => {});
+    return store;
   }
   /** Read-only consumers must not create missing checkpoint storage. */
   static async read(
@@ -245,8 +249,10 @@ export class ChatCheckpoints {
       TaskLoop.coordinate(input.directProjects ?? [], async () => {
         if (this.latest?.phase === "undoing" || this.state.rewindPending)
           throw new Error("Finish the interrupted Undo first");
-        if (this.state.previous.length >= 100)
-          throw new Error("This chat reached its 100-checkpoint limit. Start a new chat.");
+        // A new request ends the previous one's chance to be withdrawn, so checkpoints that
+        // earlier begin() calls dropped can no longer come back and their data can go.
+        this.begun = undefined;
+        await this.collect().catch(() => {});
         const id = randomUUID();
         const { directProjects = [], ...savedInput } = input;
         const direct: ChatCheckpoint["direct"] = [];
@@ -261,10 +267,12 @@ export class ChatCheckpoints {
         await this.save({
           ...this.state,
           recordedBytes,
-          previous:
-            this.latest?.phase === "active"
-              ? [...this.state.previous, this.latest]
-              : this.state.previous,
+          // Keep the newest 100 earlier checkpoints. Dropped ones keep their folder data until
+          // the next collect(), because abandon() may still bring them back.
+          previous: (this.latest?.phase === "active"
+            ? [...this.state.previous, this.latest]
+            : this.state.previous
+          ).slice(-100),
           latest: {
             ...savedInput,
             references: input.references ?? [],
@@ -296,6 +304,32 @@ export class ChatCheckpoints {
       this.begun = undefined;
       await this.save({ ...begun.before, recordedBytes: this.state.recordedBytes });
     });
+  }
+  /**
+   * Deletes folder baselines no checkpoint references and blobs no remaining baseline lists, then
+   * lowers `recordedBytes` by the charge for exactly the deleted files. State changes only after
+   * the files are gone, so an interruption over-counts and the next run removes the rest.
+   * Callers hold `serial()`. `full` also checks blobs when no baseline was dropped.
+   */
+  private async collect(full = false): Promise<void> {
+    // A stale instance must not delete baselines that a successor's state references.
+    let current: unknown;
+    try {
+      current = await readRelayState(join(this.root, "state.json"), 4_194_304);
+    } catch (error) {
+      if (storageCode(error) !== "ENOENT") throw error;
+    }
+    if (!isDeepStrictEqual(current, this.persisted)) return;
+    const keep = new Set<string>();
+    for (const state of [this.state, ...(this.begun ? [this.begun.before] : [])])
+      for (const request of [state.latest, ...state.previous])
+        for (const entry of request?.direct ?? []) keep.add(entry.baseline);
+    const freed = await this.folders().collect(keep, full);
+    if (freed > 0)
+      await this.save({
+        ...this.state,
+        recordedBytes: Math.max(0, this.state.recordedBytes - freed),
+      });
   }
   private folders(): FolderCheckpoints {
     return new FolderCheckpoints(

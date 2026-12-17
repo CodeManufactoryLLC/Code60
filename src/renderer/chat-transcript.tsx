@@ -11,6 +11,7 @@ import { useOpenWorkflow } from "./open-page.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
+import { DeliveredTextContext } from "./sent-message.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
 import type { Block } from "./transcript.js";
 
@@ -46,6 +47,8 @@ export interface ChatTranscriptProps {
   /** Shown in place of an empty list. */
   empty?: ReactNode;
   openLink: ApplicationClient["openWebLink"];
+  /** Reads the exact text a prompt delivered, for "Show the full text". */
+  readDelivered?: ApplicationClient["deliveredText"] | undefined;
   onCopied?: (() => void) | undefined;
   /** A search result to reveal once; a new serial reveals again. */
   target?: { eventIndex: number; serial: number } | undefined;
@@ -81,6 +84,7 @@ export function ChatTranscript({
   onReachTop,
   empty,
   openLink,
+  readDelivered,
   onCopied,
   target,
   promptContent,
@@ -283,78 +287,80 @@ export function ChatTranscript({
     }
   };
   return (
-    <div className="chat-transcript-frame">
-      <div
-        className="chat-transcript"
-        ref={(node) => {
-          viewport.current = node;
-          scroll.viewport(node);
-        }}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          before.current = {
-            ...before.current,
-            top: element.scrollTop,
-            offset: offsetOf(before.current.first) ?? 0,
-          };
-          if (nearTop(element.scrollTop)) reachTop.current?.();
-        }}
-        role="log"
-        aria-label={label}
-        aria-live="off"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: native scrollports need keyboard access for Page Up/Down and Home/End.
-        tabIndex={0}
-      >
+    <DeliveredTextContext.Provider value={readDelivered}>
+      <div className="chat-transcript-frame">
         <div
-          className="chat-transcript-list"
+          className="chat-transcript"
           ref={(node) => {
-            list.current = node;
-            scroll.content(node);
+            viewport.current = node;
+            scroll.viewport(node);
           }}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            before.current = {
+              ...before.current,
+              top: element.scrollTop,
+              offset: offsetOf(before.current.first) ?? 0,
+            };
+            if (nearTop(element.scrollTop)) reachTop.current?.();
+          }}
+          role="log"
+          aria-label={label}
+          aria-live="off"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: native scrollports need keyboard access for Page Up/Down and Home/End.
+          tabIndex={0}
         >
-          {earlier > 0 && onShowEarlier && (
-            <Button
-              variant="quiet"
-              type="button"
-              className="chat-show-earlier"
-              onClick={() => {
-                unpin();
-                onShowEarlier();
-              }}
-            >
-              Show earlier activity
-            </Button>
-          )}
-          {!items.some((item) => conversation.has(item.kind)) && empty}
-          {visited &&
-            items.map((item) => {
-              const content = row(item);
-              return content ? (
-                <div
-                  className="chat-row"
-                  key={item.id}
-                  data-kind={item.kind}
-                  data-row={item.id}
-                  data-pending={(item.kind === "prompt" && item.pending) || undefined}
-                >
-                  {content}
-                </div>
-              ) : null;
-            })}
+          <div
+            className="chat-transcript-list"
+            ref={(node) => {
+              list.current = node;
+              scroll.content(node);
+            }}
+          >
+            {earlier > 0 && onShowEarlier && (
+              <Button
+                variant="quiet"
+                type="button"
+                className="chat-show-earlier"
+                onClick={() => {
+                  unpin();
+                  onShowEarlier();
+                }}
+              >
+                Show earlier activity
+              </Button>
+            )}
+            {!items.some((item) => conversation.has(item.kind)) && empty}
+            {visited &&
+              items.map((item) => {
+                const content = row(item);
+                return content ? (
+                  <div
+                    className="chat-row"
+                    key={item.id}
+                    data-kind={item.kind}
+                    data-row={item.id}
+                    data-pending={(item.kind === "prompt" && item.pending) || undefined}
+                  >
+                    {content}
+                  </div>
+                ) : null;
+              })}
+          </div>
         </div>
+        {!scroll.pinned && (
+          <Button
+            type="button"
+            className="chat-jump-latest"
+            aria-label="Jump to latest"
+            data-tooltip="Jump to latest"
+            onClick={pin}
+          >
+            <Icon name="arrow--down" aria-hidden="true" />
+          </Button>
+        )}
       </div>
-      {!scroll.pinned && (
-        <Button
-          type="button"
-          className="chat-jump-latest"
-          aria-label="Jump to latest"
-          data-tooltip="Jump to latest"
-          onClick={pin}
-        >
-          <Icon name="arrow--down" aria-hidden="true" />
-        </Button>
-      )}
-    </div>
+    </DeliveredTextContext.Provider>
   );
 }
 

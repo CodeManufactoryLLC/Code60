@@ -47,12 +47,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(11);
-    expect(READONLY_PROMPT_IDS).toHaveLength(49);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(60);
-    expect(PROMPT_CATALOG).toHaveLength(60);
+    expect(READONLY_PROMPT_IDS).toHaveLength(55);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(66);
+    expect(PROMPT_CATALOG).toHaveLength(66);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(60);
+    expect(unique.size).toBe(66);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);

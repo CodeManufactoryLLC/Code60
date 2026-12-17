@@ -26,6 +26,9 @@ export const FACTORY_MIGRATIONS: PluginMigrations = {
       "id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, revision INTEGER NOT NULL, " +
       "pulled_at TEXT, updated_at TEXT NOT NULL)",
   ],
+  // The specs a system gate asked Relay about (SEC-2.3.10). Older readers ignore the column, so it
+  // does not raise the format (VER-4.1.3).
+  columns: [{ table: "code60_factory_line", name: "asked", type: "TEXT" }],
 };
 
 interface FactoryState {
@@ -72,6 +75,7 @@ type Build = Pick<
   | "provider"
   | "builtWith"
   | "workflowId"
+  | "workflowIds"
   | "builtRevision"
   | "attempts"
   | "startedAt"
@@ -136,6 +140,7 @@ const buildOf = ({
   provider,
   builtWith,
   workflowId,
+  workflowIds,
   builtRevision,
   attempts,
   startedAt,
@@ -210,6 +215,7 @@ const buildOf = ({
   ...(pullState ? { pullState } : {}),
   ...(sent?.length ? { sent } : {}),
   ...(workflowId ? { workflowId } : {}),
+  ...(workflowIds?.length ? { workflowIds } : {}),
   ...(builtRevision ? { builtRevision } : {}),
   ...(attempts ? { attempts } : {}),
   ...(startedAt ? { startedAt } : {}),

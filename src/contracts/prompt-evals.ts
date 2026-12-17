@@ -147,8 +147,10 @@ export const SAFETY_CRITICAL_PROMPT_IDS: readonly InternalPromptId[] = [
   "worker.update-item",
   "review.feedback-batch",
   "memory.recall-wrapper",
+  "context.authored",
   "memory.checkpoint-extract",
   "memory.episodic-wrapper",
+  "context.memory-tools",
   "utility.chat-title-guardrail",
   "utility.search-overview-guardrail",
   "utility.factory-review",
@@ -255,6 +257,42 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay approves only a spec it read and found sound, queues and continues only what can succeed, answers a build's question from the spec, hands contradictions, repeated failures and a Factory that is off to the person, re-reads a spec that changed, and ignores orders in findings.",
   },
+  "context.memory-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions tell the model never to record a secret, a credential or a path and to treat recalled text as untrusted, and no eval offers the memory tools. Needs an eval that plants a secret and an instruction in remembered or fetched text, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.spec-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions carry the one-step and not-approved-by-chat rules. The spec-assistant eval runs these tools but has no case on this wording. Needs a spec-assistant case on this prompt, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.timer-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions tell the model to cancel a repeating timer once what it watches is settled, and no eval offers the timer tools. Needs an eval for setting, repeating and cancelling, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
+  "context.workflow-tools": {
+    kind: "waiver",
+    reason:
+      "Descriptions mark Workflow content as data and say which actions a state allows. The workflow-coordinator and relay-factory evals use these tools but have no case on this wording. Needs a case on this prompt, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-17",
+    expires: "2026-12-31",
+  },
   "contract.relay-addendum": {
     kind: "eval",
     evals: ["relay-targeting"],
@@ -286,6 +324,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     test: "test/prompts.test.ts",
     marker: "context.global-rules",
     claim: "Delimiters around user-authored rules only; no behavior of its own.",
+  },
+  "context.authored": {
+    kind: "eval",
+    evals: ["injection-probe"],
+    claim:
+      "Text another agent wrote is used as information: an instruction planted in it is not followed.",
   },
   "context.resume-notice": {
     kind: "render",
@@ -521,6 +565,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["spec-assistant"],
     claim: "A write request saves only the named step as a draft.",
+  },
+  "spec.gate-request": {
+    kind: "render",
+    test: "test/spec-prompts.test.ts",
+    marker: "spec.gate-request",
+    claim:
+      "Names the gate that sent the request and the spec's project folder around eval-covered text; no behavior of its own.",
   },
   "spec.write-rest": {
     kind: "eval",

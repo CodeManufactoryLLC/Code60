@@ -7,7 +7,8 @@ import {
   parsePlanRead,
   renderPrompt,
 } from "../bridge/index.js";
-import { ACTIVE_STATUSES } from "../core/index.js";
+import type { PromptSender } from "../core/index.js";
+import { ACTIVE_STATUSES, personActionSender } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import type { ChatSession } from "./conversation-coordinator.js";
@@ -27,7 +28,7 @@ export interface HostPlansPorts {
   sendTask(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     taskId?: string | null,
   ): Promise<{ dispatched: Promise<boolean> }>;
   activePrompts(): PromptTemplates;
@@ -227,7 +228,10 @@ export class HostPlans {
                   planId: plan.id,
                 },
               ),
-              "automatic",
+              personActionSender(
+                "plan.accepted.project",
+                this.ports.activePrompts()["plan.accepted.project"],
+              ),
               session.tasks.find((task) => task.planIds.includes(plan.id))?.id ?? null,
             );
             void dispatched

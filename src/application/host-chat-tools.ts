@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import type {
   FactoryTool,
   McpTable,
@@ -34,11 +35,15 @@ import {
 } from "../bridge/index.js";
 import {
   ACTIVE_STATUSES,
+  agentActor,
   type Config,
   type CoreDeps,
   commandDeps,
+  type DispatchOrigin,
   listRuns,
   type Orchestrator,
+  PERSON,
+  type PromptSender,
   type RunEvent,
   type RunView,
   stopRun,
@@ -171,8 +176,14 @@ export interface HostChatToolsPorts {
   startBatch(
     request: StartRequest,
     registerWorkers?: (ids: string[], workspace: Workspace) => void,
+    origin?: DispatchOrigin,
   ): Promise<string[]>;
-  continueRun(workspace: Workspace, id: string, text: string): Promise<RecoveryActionResult>;
+  continueRun(
+    workspace: Workspace,
+    id: string,
+    text: string,
+    sender?: PromptSender,
+  ): Promise<RecoveryActionResult>;
   saveChat(session: ChatSession): Promise<void>;
   persistChatSoon(session: ChatSession): void;
   /** Serializes and rechecks that the chat is still current. */
@@ -194,6 +205,22 @@ export interface HostChatToolsPorts {
 }
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
+/** The project chat as the writer of a worker's prompt, acting for the person. */
+function dispatchSender(session: ChatSession): PromptSender {
+  const chatId = session.chatDirectory ? basename(session.chatDirectory) : undefined;
+  return { channel: "dispatch", from: agentActor("chat", chatId), onBehalfOf: PERSON };
+}
+
+/** What a worker this chat starts is told about where it came from. */
+function dispatchOrigin(session: ChatSession): DispatchOrigin {
+  const { from, onBehalfOf } = dispatchSender(session);
+  const chatId = from.id;
+  return {
+    promptSender: { from, ...(onBehalfOf ? { onBehalfOf } : {}) },
+    ...(chatId === undefined ? {} : { trace: () => ({ traceId: chatId, chatId }) }),
+  };
+}
+
 export class HostChatTools {
   /** The Workflow tools, attached by the gateway that owns `DesktopWorkflows`. */
   #workflows: Pick<WorkflowChatTools, "call"> | undefined;
@@ -1049,6 +1076,7 @@ export class HostChatTools {
                     );
                 }
               },
+              dispatchOrigin(session),
             );
             const [runId] = ids;
             if (runId === undefined || workspace !== this.ports.projects.current.state.workspace)
@@ -1143,7 +1171,12 @@ export class HostChatTools {
         worker.taskId = session.taskId;
         let result: RecoveryActionResult;
         try {
-          result = await this.ports.continueRun(workspace, id, request.prompt as string);
+          result = await this.ports.continueRun(
+            workspace,
+            id,
+            request.prompt as string,
+            dispatchSender(session),
+          );
         } catch (cause) {
           worker.taskId = previous;
           throw cause;
@@ -1184,7 +1217,7 @@ export class HostChatTools {
         const previous = worker.taskId;
         worker.taskId = session.taskId;
         try {
-          batch.reply(id, request.prompt as string);
+          batch.reply(id, request.prompt as string, dispatchSender(session));
         } catch (cause) {
           worker.taskId = previous;
           throw cause;

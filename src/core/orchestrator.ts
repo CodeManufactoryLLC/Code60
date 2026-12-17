@@ -7,9 +7,13 @@ import type {
   PermissionRequest,
 } from "../agents/index.js";
 import {
+  type Actor,
   DEFAULT_PROMPT_TEMPLATES,
+  type DescribedText,
   type LogSink,
+  type MessageTrace,
   type ModeChange,
+  type PromptSender,
   type PromptTemplates,
   type UsageAttribution,
   type UsageSink,
@@ -67,6 +71,8 @@ export interface OrchestratorOptions {
   mode: Mode;
   /** The first prompt. Without one (desktop app only), each run starts idle and waits for a reply. */
   prompt?: string;
+  /** Who wrote `prompt` when an orchestrating agent dispatched these runs. Absent for a person. */
+  promptSender?: { from: Actor; onBehalfOf?: Actor };
   /** One entry per run, in order. The same agent may appear more than once. */
   agents: readonly { name: string; config: AgentConfig }[];
   /** Existing ended run to recover instead of creating new run records. */
@@ -100,7 +106,11 @@ export interface OrchestratorOptions {
   mcpServers?: readonly AgentMcpServer[];
   sessionResources?: SessionResourceFactory;
   /** Dynamic context prepended to each user turn without changing recorded user text. */
-  promptContext?: () => string;
+  promptContext?: () => string | DescribedText;
+  /** What this orchestrator's agent is, as the receiver of its prompts. */
+  identity?: Actor;
+  /** The work its runs belong to: the chat or conversation they serve. */
+  trace?: () => Partial<MessageTrace>;
   /** Recorded on new runs so project history readers can exclude Relay-owned workers. */
   owner?: "relay";
   /** Interactive only: saved session-option defaults for each provider's new sessions. */
@@ -131,7 +141,7 @@ export interface Orchestrator {
   reply(
     runId: string,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     deliveredText?: string,
   ): Promise<boolean>;
   /** Attempts ACP restoration; a handoff offer does not mutate the ended run. */
@@ -143,7 +153,7 @@ export interface Orchestrator {
     text: string,
     reason: string,
     deliveredText?: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
   ): Promise<void>;
   setMode(runId: string, change: ModeChange): Promise<void>;
   /** Starts and verifies a new provider session before retiring the previous one. */
@@ -178,6 +188,11 @@ export interface Orchestrator {
   ): Promise<PermissionAnswer>;
   /** Adds a note Code60 writes itself to a run's record, such as a Workflow a tool acted on. */
   note(runId: string, note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void;
+  /** Records a Code60 tool call a run's agent made through the gateway. */
+  toolCalled(
+    runId: string,
+    call: Omit<Extract<RunEventBody, { type: "code60Tool" }>, "type">,
+  ): void;
   /** Cancels every active turn and ends every run. With `force`, skips the grace periods. */
   shutdown(force?: boolean): Promise<void>;
   /** Resolves when every run has a final status. */
@@ -256,6 +271,8 @@ export async function createOrchestrator(
     ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
     ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
     ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+    ...(options.identity === undefined ? {} : { identity: options.identity }),
+    ...(options.trace === undefined ? {} : { trace: options.trace }),
     turnTimeoutMs: options.turnTimeoutMs,
     ...(options.autoContinue === undefined ? {} : { autoContinueLimit: options.autoContinue }),
     cancelGraceMs: options.cancelGraceMs ?? CANCEL_GRACE_MS,
@@ -292,6 +309,9 @@ export async function createOrchestrator(
           agent: name,
           status: "queued",
           firstPrompt: options.prompt ?? "",
+          ...(options.promptSender === undefined || options.prompt === undefined
+            ? {}
+            : { firstPromptSender: options.promptSender }),
           turns: 0,
           ...(options.directory === undefined
             ? {
@@ -390,6 +410,9 @@ export async function createOrchestrator(
     },
     note(runId, note) {
       find(runId).note(note);
+    },
+    toolCalled(runId, call) {
+      find(runId).toolCalled(call);
     },
     async shutdown(force = false) {
       admission.close();

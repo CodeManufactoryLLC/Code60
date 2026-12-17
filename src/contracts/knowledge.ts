@@ -387,7 +387,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat → latest user message → Undo; project chat → changes tag above the composer → Changes tab",
     "runtime",
     "human-only",
-    "Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage and 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A merge is all or nothing per worker turn. A JSON file whose line merge fails merges by key, and array entries by id or path, when both sides are written as JSON.stringify writes them. A chat working tree saved by an earlier build lands in the project once when the chat loads; a conflict keeps its branch. Relay integrates into its target automatically.",
+    "Zero-edit requests can rewind. The request, saved-code references and attached files return unsent. Direct-folder snapshots also rewind manual edits since their checkpoint; Git metadata and Code60 state are excluded. Direct preimages and current Undo reads allow 32 MiB total regular-file contents, 10,000 entries per folder and 64 directory levels; links are unsupported. Nested children share parent coverage; adding a parent after child execution needs a new request. Checkpoints have bounded 256 MiB storage; Undo keeps the newest 100 prior requests. Interrupted Undo requires explicit recovery, even without a live provider. No automatic commit or reversal of external effects. A merge is all or nothing per worker turn. A JSON file whose line merge fails merges by key, and array entries by id or path, when both sides are written as JSON.stringify writes them. A chat working tree saved by an earlier build lands in the project once when the chat loads; a conflict keeps its branch. Relay integrates into its target automatically.",
     "Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.",
   ),
   feature(
@@ -434,6 +434,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "human-only",
     "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, Scheduled Jobs, and Workflow workers and verifiers. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
+  ),
+  feature(
+    "message-envelopes",
+    "What was sent to an agent",
+    "See who sent each prompt, the parts Code60 built it from, and the exact text the agent received.",
+    "A chat, Relay or a worker's conversation → Sent by, under a prompt",
+    "none",
+    "read",
+    "Only for prompts recorded since this was added. The text is kept with the run's records. Workflow and helper turns record the same envelope, not yet shown in the Workflow player. A spec's Ready tab says who approved it. Code60 tool calls are recorded by name, input digest and outcome.",
   ),
   feature(
     "orchestration-permissions",
@@ -1046,6 +1055,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "rag",
       "episodic-memory",
       "mission-control",
+      "message-envelopes",
     ],
   },
   {

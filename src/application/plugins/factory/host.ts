@@ -12,6 +12,7 @@ import {
   FACTORY_PULL_READS_PER_STEP,
   FACTORY_STATUS_IDS,
   FACTORY_TOKEN_SPECS_LIMIT,
+  FACTORY_WORKFLOW_HISTORY,
   type Factory,
   type FactoryCheckRun,
   type FactoryHeldStage,
@@ -58,7 +59,13 @@ import type {
   FactoryCommitChecks,
   FactoryPullRead,
 } from "./builds.js";
-import { type FactoryLineStore, factoryLineStore, lineCounts, lineSpecs } from "./line.js";
+import {
+  type FactoryLineStore,
+  factoryLineStore,
+  heldAsks,
+  lineCounts,
+  lineSpecs,
+} from "./line.js";
 import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
@@ -1751,6 +1758,7 @@ export class HostFactory {
       // Saved before the workflow starts, so a restart in between finds the claim.
       await this.change(project, task.id, "factory-building", {
         workflowId,
+        workflowIds: [...(item.workflowIds ?? []), workflowId].slice(-FACTORY_WORKFLOW_HISTORY),
         builtWith: runWith,
         builtRevision: spec.revision,
         attempts: attempts + 1,
@@ -1808,6 +1816,8 @@ export class HostFactory {
         if (outcome === "busy") {
           await this.change(project, task.id, "factory-queued", {
             workflowId: undefined,
+            // A build that never started built nothing.
+            workflowIds: item.workflowIds,
             headBranch: undefined,
             attempts,
             startedAt: undefined,
@@ -1900,11 +1910,15 @@ export class HostFactory {
     );
   }
 
-  /** The line's gates, how many specs each stage holds and when each system gate last pulled. */
+  /**
+   * The line's gates, how many specs each stage holds, when each system gate last pulled, and the
+   * specs a gate holds until they change.
+   */
   line(request: AllFactoriesRequest): FactoryLine {
     this.ports.assertDatabase(request.databaseEpoch);
-    const { settings, revision, pulledAt } = this.lineStore().read();
-    return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()) };
+    const { settings, revision, pulledAt, asked } = this.lineStore().read();
+    const held = heldAsks(this.ports.storage(), asked).map(({ project: _project, ...ask }) => ask);
+    return { settings, revision, pulledAt, counts: lineCounts(this.lineSpecs()), asked: held };
   }
 
   /** A person saves the line's gates in the Factory page; no agent tool reaches this (SEC-2.3.1). */
@@ -2186,8 +2200,9 @@ export class HostFactory {
               ...(linked.firstStartedAt ? { firstStartedAt: linked.firstStartedAt } : {}),
             }
           : {}),
-        // What was sent for the task stays on record (SEC-2.3.8).
+        // What was sent for the task stays on record (SEC-2.3.8), and so do its earlier builds.
         ...(linked?.sent ? { sent: linked.sent } : {}),
+        ...(linked?.workflowIds ? { workflowIds: linked.workflowIds } : {}),
         ...(note ? { note } : {}),
         ...(provider ? { provider } : {}),
       },

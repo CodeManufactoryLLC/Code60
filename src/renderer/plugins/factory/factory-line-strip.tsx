@@ -25,7 +25,7 @@ export function fillWidth(fill: number): string {
 
 /**
  * A spec's progress through its stage: a segment per step in the look of the workflow stages bar,
- * colored by its state, with the progress's caption and badge to its right. Only `working`
+ * colored by its state, with the progress's caption and badge beneath it. Only `working`
  * segments move. A timed segment fills to its `fill`.
  */
 export function FactoryLineStrip({ progress }: { progress: LineProgress }) {

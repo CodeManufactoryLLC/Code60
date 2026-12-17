@@ -1,19 +1,10 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useId, useState } from "react";
 import type { FactoryLineGate } from "../../../bridge/index.js";
 import {
   Button as AppButton,
-  ArrowRightMarker,
   CardNode,
   CardNodeColumn,
   CardNodeTitle,
-  Edge,
   ErrorNotice,
   Icon,
   PullRequestStatusIcon,
@@ -32,8 +23,14 @@ import {
 } from "./factory-line.js";
 import { stageActive } from "./factory-line-active.js";
 import { useSecondClock } from "./factory-line-clock.js";
-import { type LineBox, lineEdges, linePlace } from "./factory-line-flow.js";
-import { gateLabel, gateWords, type LineGates, lineCountText } from "./factory-line-gates.js";
+import { linePlace } from "./factory-line-flow.js";
+import {
+  gateAskWords,
+  gateLabel,
+  gateWords,
+  type LineGates,
+  lineCountText,
+} from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
 import { draftCount, progressTicks, progressWarns } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
@@ -173,7 +170,7 @@ export function FactoryLineStage({
   );
   return (
     <section className="factory-line-stage" aria-labelledby={heading}>
-      <CardNode tag="div" position="relative" className="factory-line-card factory-line-chamfer">
+      <CardNode tag="div" position="relative" className="factory-line-card">
         <CardNodeColumn className="factory-line-card-body">
           <CardNodeTitle>
             {/* The card and its list are named by the stage's number and name; the heading also reads the count. */}
@@ -298,6 +295,11 @@ export function FactoryLineStage({
                       </p>
                     )}
                     {row.byHand && <p className="factory-line-provider">Run by hand</p>}
+                    {row.asked && (
+                      <p className="factory-line-provider" title={gateAskWords(row.asked).title}>
+                        {gateAskWords(row.asked).text}
+                      </p>
+                    )}
                     {row.pull && (
                       <p
                         className="factory-line-pull"
@@ -384,10 +386,9 @@ function tokenButtonOf(row: LineRow, tokens: LineTokens): ReactNode {
 }
 
 /**
- * The line as a flowchart: a numbered card per stage of a spec's trajectory, in two rows read left
+ * The line as a board: a numbered card per stage of a spec's trajectory, in two rows read left
  * to right: writing the spec, from Intent to Ready, then building it, from Queued to Done. The
- * arrows follow the cards as they are laid out; a narrow page stacks the cards in order without
- * arrows.
+ * cards meet edge to edge and fill the page; a narrow page stacks them in order.
  */
 export function FactoryLineFlow({
   groups,
@@ -423,13 +424,6 @@ export function FactoryLineFlow({
   asides?: LineAsides | undefined;
   tokens?: LineTokens | undefined;
 }) {
-  const container = useRef<HTMLDivElement>(null);
-  const cards = useRef(new Map<TrajectoryStage, HTMLElement>());
-  const [drawn, setDrawn] = useState<{
-    width: number;
-    height: number;
-    edges: { key: string; path: string }[];
-  }>();
   // Which stages' stacks are open, remembered in this browser.
   const [opened, setOpened] = useState(loadLineOpen);
   const toggle = (stage: TrajectoryStage) => {
@@ -443,7 +437,6 @@ export function FactoryLineFlow({
   const [gating, setGating] = useState<TrajectoryStage>();
   const gated = gating && gates?.settings[gating];
   const listing = groups.find((group) => group.stage === listed);
-  const marker = `factory-line-arrow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const progress = lineProgressContext(groups, {
     pulls,
     pullEveryMinutes: gates?.settings["factory-building"]?.everyMinutes,
@@ -453,50 +446,9 @@ export function FactoryLineFlow({
   // are approved. Ready's specs have their own card.
   const drafting = groups.filter((group) => DRAFT_STAGES.has(group.stage)).flatMap((g) => g.rows);
   const drafts = drafting.length > 0 ? draftCount(drafting) : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the cards change with the groups.
-  useLayoutEffect(() => {
-    const root = container.current;
-    if (!root || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const origin = root.getBoundingClientRect();
-      const boxes = new Map<TrajectoryStage, LineBox>();
-      for (const [stage, card] of cards.current) {
-        const box = card.getBoundingClientRect();
-        boxes.set(stage, {
-          left: box.left - origin.left,
-          top: box.top - origin.top,
-          right: box.right - origin.left,
-          bottom: box.bottom - origin.top,
-        });
-      }
-      setDrawn({ width: origin.width, height: origin.height, edges: lineEdges(boxes) });
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    for (const card of cards.current.values()) observer.observe(card);
-    measure();
-    return () => observer.disconnect();
-  }, [groups]);
   return (
     <>
-      <div className="factory-line-flow" ref={container}>
-        {drawn && drawn.edges.length > 0 && (
-          <svg
-            className="factory-line-edges"
-            aria-hidden="true"
-            width={drawn.width}
-            height={drawn.height}
-            viewBox={`0 0 ${drawn.width} ${drawn.height}`}
-          >
-            <defs>
-              {/* Carbon's arrowhead, drawn larger to match the thicker lines. */}
-              <ArrowRightMarker id={marker} d="M0 0v12l10-6z" width={10} height={12} refX={10} />
-            </defs>
-            {drawn.edges.map((edge) => (
-              <Edge key={edge.key} path={edge.path} markerEnd={marker} />
-            ))}
-          </svg>
-        )}
+      <div className="factory-line-flow">
         {groups.map((group) => {
           const place = linePlace(group.stage);
           return (
@@ -505,10 +457,6 @@ export function FactoryLineFlow({
               className="factory-line-place"
               data-stage={group.stage}
               style={{ "--line-column": place.column, "--line-row": place.row } as CSSProperties}
-              ref={(element) => {
-                if (element) cards.current.set(group.stage, element);
-                else cards.current.delete(group.stage);
-              }}
             >
               <FactoryLineStage
                 group={group}

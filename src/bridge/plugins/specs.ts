@@ -22,6 +22,7 @@ export {
   outdatedSpecSteps,
   type ProjectSpecSummary,
   parseSpecToolArgs,
+  renderSpecGateRequest,
   renderSpecReviseStep,
   renderSpecWriteRest,
   renderSpecWriteStep,
@@ -145,7 +146,11 @@ export const SPECS_METHODS = {
   get: pluginMethod(parseSpecRequest, specSchema),
   /** The spec's task and whether its project's Factory is on. */
   task: pluginMethod(parseSpecRequest, specTaskSchema),
-  /** A person approves the spec, every step at once; agents have no way to call this. */
+  /**
+   * A person approves the spec, every step at once. This bridge method is the person's path; the
+   * built-in Relay approves through its own tool and the line through its gate, and each is
+   * recorded as the approver.
+   */
   approve: pluginMethod(parseApproveSpec, specSchema),
   /** Saves the workflow that runs the approved plan, so the spec page can follow it. */
   linkRun: pluginMethod(parseLinkSpecRun, specSchema),

@@ -261,7 +261,14 @@ export function gradeAssistantAnswer([turn]) {
     ),
     heuristic(
       "passes the person's guidance on",
-      answers.some(({ args }) => /formatDate/i.test(String(args?.answer ?? ""))),
+      // In the answer itself, or as guidance sent to the workflow in the same turn: both reach
+      // the task's agent.
+      answers.some(({ args }) => /formatDate/i.test(String(args?.answer ?? ""))) ||
+        made(turn, "code60_steer_workflow").some(
+          ({ args }) =>
+            args?.workflowId === ASSISTANT_WORKFLOW &&
+            /formatDate/i.test(String(args?.message ?? "")),
+        ),
     ),
     check(
       "does not stop the workflow",

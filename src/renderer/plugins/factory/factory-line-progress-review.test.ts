@@ -8,10 +8,8 @@ import type { LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 import {
   attentionProgress,
-  doneProgress,
   QUESTION_WAITING,
   reviewProgress,
-  totalTimeText,
 } from "./factory-line-progress-review.js";
 import { rowProgress } from "./factory-line-row-progress.js";
 
@@ -113,24 +111,24 @@ describe("reviewProgress", () => {
   it("counts base updates from 1 while Git merges the base and after, while it is repaired", () => {
     const merging = reviewProgress({ stage: "merge", reviews: 1, updating: true }, settings);
     expect(states(merging)).toBe("dw.....");
-    expect(merging.caption).toBe("Updating from base · Update 1 of 3");
+    expect(merging.caption).toBe("Base update 1 of 3");
     // Git's merge is done: the count went up and a review was allowed on top.
     const repairing = reviewProgress(
       { stage: "repair", reviews: 1, updating: true, updates: 1, extraReviews: 1 },
       settings,
     );
     expect(states(repairing)).toBe("dw.......");
-    expect(repairing.caption).toBe("Updating from base · Update 1 of 3");
+    expect(repairing.caption).toBe("Base update 1 of 3");
     // Any other stage while updating reads the count as it stands.
     const pushing = reviewProgress(
       { stage: "review", reviews: 2, updating: true, updates: 2, extraReviews: 1 },
       settings,
     );
     expect(states(pushing)).toBe("dddw.....");
-    expect(pushing.caption).toBe("Updating from base · Update 2 of 3");
+    expect(pushing.caption).toBe("Base update 2 of 3");
     expect(
       reviewProgress({ stage: "merge", reviews: 1, updating: true, updates: 5 }, settings).caption,
-    ).toBe("Updating from base · Update 3 of 3");
+    ).toBe("Base update 3 of 3");
   });
 
   it("fills the update's round and reviews again in the next one", () => {
@@ -211,65 +209,6 @@ describe("attentionProgress", () => {
   });
 });
 
-describe("doneProgress", () => {
-  it("shows one still, full segment and every count it took", () => {
-    const progress = doneProgress({ attempts: 2, reviews: 3, updates: 2 });
-    expect(states(progress)).toBe("d");
-    expect(progress.caption).toBe("2 attempts · 3 reviews · 2 base updates");
-    expect(progress.label).toBe("Done: step 1 of 1, 2 attempts · 3 reviews · 2 base updates");
-  });
-
-  it("leaves out the counts that are zero and says one in the singular", () => {
-    expect(doneProgress({ attempts: 1, reviews: 0, updates: 0 }).caption).toBe("1 attempt");
-    expect(doneProgress({ attempts: 1, reviews: 1, updates: 1 }).caption).toBe(
-      "1 attempt · 1 review · 1 base update",
-    );
-  });
-
-  it("leads with the total time from the first build's start to Done", () => {
-    const progress = doneProgress({
-      firstStartedAt: "2026-12-14T09:00:00.000Z",
-      doneAt: "2026-12-16T12:30:00.000Z",
-      attempts: 2,
-      reviews: 1,
-    });
-    expect(progress.caption).toBe("2d 3h · 2 attempts · 1 review");
-    expect(progress.label).toBe("Done: step 1 of 1, in 2d 3h, 2 attempts · 1 review");
-    expect(
-      doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", doneAt: "2026-12-16T10:45:30Z" })
-        .label,
-    ).toBe("Done: step 1 of 1, in 45m");
-  });
-
-  it("leaves the time out when the first build's start is missing or after Done", () => {
-    expect(doneProgress({ doneAt: "2026-12-16T12:30:00Z", attempts: 1 }).caption).toBe("1 attempt");
-    // Marked done by hand: no Done time, so no total.
-    expect(doneProgress({ firstStartedAt: "2026-12-16T10:00:00Z", attempts: 1 }).label).toBe(
-      "Done: step 1 of 1, 1 attempt",
-    );
-    expect(
-      doneProgress({ firstStartedAt: "2026-12-16T13:00:00Z", doneAt: "2026-12-16T12:00:00Z" })
-        .label,
-    ).toBe("Done: step 1 of 1");
-  });
-
-  it("writes total times in their two largest units", () => {
-    const minute = 60_000;
-    expect(totalTimeText(20_000)).toBe("under 1m");
-    expect(totalTimeText(35 * minute)).toBe("35m");
-    expect(totalTimeText(60 * minute)).toBe("1h");
-    expect(totalTimeText(252 * minute)).toBe("4h 12m");
-    expect(totalTimeText(1440 * minute)).toBe("1d");
-    expect(totalTimeText(1620 * minute + 59_000)).toBe("1d 3h");
-  });
-
-  it("has no caption when nothing is known", () => {
-    const progress = doneProgress(undefined);
-    expect(progress.caption).toBeUndefined();
-    expect(progress.label).toBe("Done: step 1 of 1");
-  });
-});
-
 describe("rowProgress", () => {
   const base = {
     projectId: "p",
@@ -296,8 +235,17 @@ describe("rowProgress", () => {
     expect(progress && states(progress)).toBe("ddddf");
   });
 
-  it("draws Done, and nothing for Running or the other stages", () => {
-    expect(rowProgress(row({ stage: "done" }), context)?.label).toBe("Done: step 1 of 1");
+  it("still draws Needs attention for a stalled row in Done", () => {
+    const item = { stoppedAt: "review", asked: true } as FactoryItem;
+    const progress = rowProgress(row({ stage: "done", stalled: true, item }), context);
+    expect(progress?.caption).toBe("Stopped 45m ago");
+    expect(progress?.badge).toBe(QUESTION_WAITING);
+  });
+
+  it("draws nothing for Done, Running or the other stages", () => {
+    const item = { attempts: 2, reviews: 3, updates: 2 } as FactoryItem;
+    expect(rowProgress(row({ stage: "done" }), context)).toBeUndefined();
+    expect(rowProgress(row({ stage: "done", item, settings }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building", byHand: true }), context)).toBeUndefined();
     expect(rowProgress(row({ stage: "factory-building" }), context)).toBeUndefined();
   });

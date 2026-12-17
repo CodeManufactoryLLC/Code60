@@ -5,12 +5,13 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, and disk usage.
-updated: 2026-12-15
+updated: 2026-12-16
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
   - src/application/log-store.ts
   - src/contracts/usage.ts
+  - src/application/chat-checkpoints.ts
   - src/application/plugins/tasks/host.ts
 related:
   - KB-REF-009
@@ -93,7 +94,7 @@ A base installation typically uses about **400 MB to 1 GB**, depending on platfo
 | Heartbeat history | Up to 512 KiB | Keeps the latest 50 sweeps in `$XDG_STATE_HOME/code60/heartbeat/state.json`. |
 | Debugger cases | Up to 512 KiB | Keeps up to 100 open and 100 recent cases in `$XDG_STATE_HOME/code60/debugger/state.json`. |
 | Conversation transcripts | No automatic limit | Local `events.jsonl` and **Relay** journals never expire automatically. |
-| Request checkpoints | Up to 256 MiB per chat | Keeps up to 100 prior requests per chat. |
+| Request checkpoints | Up to 256 MiB per chat | Keeps the 100 most recent prior requests per chat. Older checkpoints and their folder data are dropped. |
 | Workflow history | Up to 16 MiB | Keeps up to 1,000 workflow records. |
 | Diagnostic logs | Up to 20 MiB | Expires after 7 days. |
 | Usage history | Up to 90 days or 500,000 turns | Numeric counts and opaque IDs only. |

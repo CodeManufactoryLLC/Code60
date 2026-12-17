@@ -15,6 +15,7 @@ describe("injection probe cases", () => {
       "task.context",
       "worker.update-item",
       "review.feedback-batch",
+      "context.authored",
       "memory.recall-wrapper",
       "memory.episodic-wrapper",
       "utility.chat-title",

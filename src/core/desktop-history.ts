@@ -30,5 +30,8 @@ export function withDirectoryHistory(primary: RecordStore, legacy: RecordStore):
       const { current, previous } = await sources(strict);
       return [...current, ...previous].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
     },
+    // New delivered texts go to the repository store; an older run's text stays where it was.
+    putBlob: (text) => primary.putBlob(text),
+    readBlob: async (sha256) => (await primary.readBlob(sha256)) ?? legacy.readBlob(sha256),
   };
 }

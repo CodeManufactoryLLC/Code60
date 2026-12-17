@@ -13,6 +13,7 @@ import {
   type ReviewRead,
   renderPrompt,
 } from "../bridge/index.js";
+import type { PromptSender } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
   type CoreDeps,
@@ -82,7 +83,7 @@ export interface HostReviewsPorts {
   sendTask(
     session: ChatSession,
     text: string,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     taskId?: string | null,
   ): Promise<{ dispatched: Promise<boolean> }>;
   activePrompts(): PromptTemplates;

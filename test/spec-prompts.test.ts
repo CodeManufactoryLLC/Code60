@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   findPromptCatalogEntry,
   PROMPT_EVAL_COVERAGE,
+  renderAssistantRules,
   renderSpecAssistant,
+  renderSpecGateRequest,
   renderSpecNew,
   renderSpecResync,
   renderSpecReviseStep,
@@ -12,6 +14,7 @@ import {
   SPEC_ASSISTANT_TEMPLATE,
   SPEC_ASSISTANT_UNBOUND,
   SPEC_CONTEXT_NOTE,
+  SPEC_GATE_REQUEST_TEMPLATE,
 } from "../src/contracts/index.js";
 
 const specId = "8f1d1d52-5a4c-4c35-9d9b-1b6f5b8f2a10";
@@ -79,7 +82,7 @@ describe("spec assistant prompts", () => {
     const rules = renderSpecAssistant(specId);
     expect(rules).toContain("No step needs approval before you write the next one");
     expect(rules).toContain(
-      "Only the person approves the spec, once, with Approve spec on the Specs page after all four steps are written. Approval in chat does not count, and no tool approves a spec.",
+      "You never approve the spec. The person approves it, once, with Approve spec on the Specs page after all four steps are written; Relay, or a Factory gate the person handed to the system, may approve it in the person's place. Approval in chat does not count, and you have no tool that approves a spec.",
     );
     expect(rules).not.toContain("do not write");
   });
@@ -112,6 +115,22 @@ describe("spec assistant prompts", () => {
     expect(renderSpecResync({ ...spec, contextItems: 3 }, ["design", "plan"])).toBe(
       withNote(plain.resync),
     );
+  });
+
+  it("renders spec.gate-request exactly as the catalog shows it, around the step request and the rules", () => {
+    const request = renderSpecWriteStep({ specId, title: "Inbox alerts", step: "design" });
+    const block = SPEC_GATE_REQUEST_TEMPLATE.replace("{{gate}}", "Plan").replace(
+      "{{project}}",
+      () => "/repo/$&",
+    );
+    expect(renderSpecGateRequest({ gate: "Plan", project: "/repo/$&", specId, request })).toBe(
+      `${block}\n\n${request}${renderAssistantRules({ spec: { id: specId } })}`,
+    );
+    expect(block).toBe(
+      "--- Factory line ---\nThe Factory line's Plan gate sent this request by itself, because a person handed that gate to the system. No person sent it, and nobody is looking at the spec now. The spec is in the project at /repo/$&.",
+    );
+    expect(builtIn("spec.gate-request")).toContain(SPEC_GATE_REQUEST_TEMPLATE);
+    expect(PROMPT_EVAL_COVERAGE["spec.gate-request"]).toMatchObject({ kind: "render" });
   });
 
   it("never reads inserted text as a field", () => {
