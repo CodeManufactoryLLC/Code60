@@ -162,6 +162,7 @@ export function LogsPage({
         <p role="status">
           Some log entries are missing.
           {page.status.unavailable ? " Storage is unavailable." : ""}
+          {page.status.lastFailureCode ? ` Last write error: ${page.status.lastFailureCode}.` : ""}
         </p>
       ) : null}
       {state.error && (
