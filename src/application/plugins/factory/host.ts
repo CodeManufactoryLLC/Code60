@@ -63,7 +63,7 @@ import { FactoryReviewStreams } from "./review-stream.js";
 import { type FactoryStore, factoryStore } from "./store.js";
 
 /** How the Factory tells the Projects page that it changed its tasks. */
-/** A spec the Factory stopped on, for the Inbox. */
+/** A spec the Factory stopped on, for the Inbox, or whose build waits on a question. */
 export interface FactoryAttention {
   projectId: string;
   specId: string;
@@ -73,6 +73,9 @@ export interface FactoryAttention {
 export interface FactoryNotices {
   tasks(): void;
 }
+
+/** The columns where a build may wait on a question, in queue order. */
+const WAITING_COLUMNS = ["factory-building", "factory-review", "factory-deploying"] as const;
 
 const plural = (count: number, word: string) => (count === 1 ? `1 ${word}` : `${count} ${word}s`);
 
@@ -281,6 +284,28 @@ export class HostFactory {
       });
   }
 
+  /**
+   * Every spec whose build waits on a question the Factory put to its workflow, in each known
+   * project by stored ID whose Factory is on, in queue order: Building, then In review, then
+   * Deploying. A task moved out of those columns, or a Factory turned off, no longer waits, even
+   * before the next check clears its item. Throws when no database is open.
+   */
+  waitingOnQuestion(): FactoryAttention[] {
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    const factory = this.factory();
+    const enabled = new Set(factory.enabledProjects());
+    const tasks = this.tasks();
+    return WAITING_COLUMNS.flatMap((column) => tasks.tasksWithStatus(column)).flatMap(
+      ({ project, task }) => {
+        const projectId = known.get(project);
+        if (!projectId || !enabled.has(project)) return [];
+        return factory.itemOfTask(project, task.id)?.asked
+          ? [{ projectId, specId: task.specId, title: task.name }]
+          : [];
+      },
+    );
+  }
+
   setEnabled(request: SetFactoryEnabled): Promise<Factory> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
@@ -315,7 +340,13 @@ export class HostFactory {
           } = item;
           factory.saveItem(
             project,
-            { ...rest, building: false, note: "Stopped: the Factory was turned off." },
+            // The cancelled workflow's question goes with it.
+            {
+              ...rest,
+              building: false,
+              asked: false,
+              note: "Stopped: the Factory was turned off.",
+            },
             at,
           );
           if (item.building || repairing || item.asked) await this.cancel(item);

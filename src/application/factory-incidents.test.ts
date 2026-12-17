@@ -340,7 +340,11 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     },
     readEvents: async (origin) => {
       if (origin === INCIDENT_ORIGINS.factory)
-        return collectFactoryIncidents(plugins.factoryAttention(), now().toISOString());
+        return collectFactoryIncidents(
+          plugins.factoryAttention(),
+          plugins.factoryWaiting(),
+          now().toISOString(),
+        );
       const workflowId = started.find((id) => INCIDENT_ORIGINS.workflow(id) === origin);
       return workflowId ? workflowReport(workflowId) : undefined;
     },
@@ -357,10 +361,13 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
       );
     }
   };
-  /** What the gateway does after a change: one alert and one Debugger event per stopped spec. */
+  /**
+   * What the gateway does after a change: one alert per stopped spec, and one Debugger event per
+   * stopped or waiting spec.
+   */
   const observe = async () => {
     const stopped = plugins.factoryAttention();
-    const report = collectFactoryIncidents(stopped, now().toISOString());
+    const report = collectFactoryIncidents(stopped, plugins.factoryWaiting(), now().toISOString());
     await service.observeEvents(INCIDENT_ORIGINS.factory, report.events, report.settled);
     return {
       alerts: collectFactoryAlerts(stopped),
@@ -390,6 +397,12 @@ async function factoryHarness(saved: Partial<FactorySettings> = {}) {
     forget: () => {
       known = [];
     },
+    turnOff: async () =>
+      plugins.invoke("factory", "setEnabled", {
+        ...identity,
+        enabled: false,
+        revision: (await factory()).revision,
+      }),
     /** A later database: a write meant for this one is refused. */
     reconnect: () => {
       epoch += 1;
@@ -757,5 +770,143 @@ describe("Relay queues a stopped Factory spec again (#704)", () => {
       await expect(h.service.tool("code60_incident_repair", args)).rejects.toThrow(
         "Invalid incident request",
       );
+  });
+});
+
+describe("a Factory build waiting on a question in the Debugger", () => {
+  /** A spec whose push failed and whose workflow now waits for the person's answer. */
+  const waiting = async () => {
+    const h = await factoryHarness();
+    const task = await h.queue("Inbox alerts");
+    await h.tick();
+    h.finish("completed");
+    h.builds.stopped.mockResolvedValueOnce("asked");
+    h.builds.push.mockRejectedValueOnce(new Error("No network."));
+    await h.tick();
+    h.finish("waiting");
+    await h.tick();
+    expect(await h.statusOf(task.id)).toBe("factory-building");
+    expect(await h.item(task.id)).toMatchObject({ asked: true });
+    return { h, task };
+  };
+
+  const expectSettled = async (h: Harness) => {
+    expect(await h.observe()).toEqual({ alerts: [], open: [] });
+    expect(h.service.snapshot().history[0]).toMatchObject({
+      subject: { kind: "spec" },
+      state: "resolved",
+      symptoms: [{ code: "factory_waiting" }],
+    });
+  };
+
+  it("opens one case for the spec, with no alert and no repair, and hands it to Relay", async () => {
+    const { h, task } = await waiting();
+    expect(h.plugins.factoryWaiting()).toEqual([
+      { projectId: h.identity.projectId, specId: task.specId, title: "Inbox alerts" },
+    ]);
+    expect(h.plugins.factoryAttention()).toEqual([]);
+    const note = (await h.item(task.id))?.note ?? "";
+    expect(note).toContain("Waiting for your answer on the workflow.");
+
+    const { alerts, open } = await h.observe();
+    // The workflow's own alert asks for the answer: the Inbox gets nothing new (REQ-14).
+    expect(alerts).toEqual([]);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      subject: { kind: "spec", id: task.specId },
+      title: "Spec waits for an answer: Inbox alerts",
+      link: { kind: "spec", id: task.specId, projectId: h.identity.projectId },
+      symptoms: [{ source: "event", origin: "factory", code: "factory_waiting" }],
+      owner: "relay",
+    });
+    expect(open[0]).not.toHaveProperty("repair");
+    expect(h.briefs).toHaveLength(1);
+    expect(h.briefs[0]).not.toContain("requeue-spec");
+    // The note can hold the step's error, so it never enters the case.
+    expect(JSON.stringify(open)).not.toContain("No network.");
+    // Seen again unchanged, the same case stays.
+    expect((await h.observe()).open.map((entry) => [entry.id, entry.symptoms.length])).toEqual([
+      [open[0]?.id, 1],
+    ]);
+
+    const id = open[0]?.id;
+    expect(await h.service.tool("code60_incident_probe", { id })).toMatchObject({
+      outcome: "still_failing",
+    });
+  });
+
+  it("settles when the person answers, and the probe reads the line again", async () => {
+    const { h } = await waiting();
+    const id = (await h.observe()).open[0]?.id;
+    h.finish("completed");
+    await h.tick();
+    expect(h.plugins.factoryWaiting()).toEqual([]);
+    expect(await h.service.tool("code60_incident_probe", { id })).toMatchObject({
+      outcome: "resolved",
+    });
+    expect(await h.observe()).toEqual({ alerts: [], open: [] });
+  });
+
+  it("keeps one case, now with the Needs attention repair, when the waiting workflow is stopped", async () => {
+    const { h, task } = await waiting();
+    const before = (await h.observe()).open[0];
+    h.finish("cancelled");
+    await h.tick();
+    expect(await h.statusOf(task.id)).toBe("factory-attention");
+    expect(h.plugins.factoryWaiting()).toEqual([]);
+    const { alerts, open } = await h.observe();
+    expect(alerts).toHaveLength(1);
+    expect(open).toHaveLength(1);
+    expect(open[0]?.id).toBe(before?.id);
+    expect(open[0]?.symptoms).toMatchObject([
+      { code: "factory_attention" },
+      { code: "factory_waiting" },
+    ]);
+    expect(await h.service.tool("code60_incident_probe", { id: before?.id })).toMatchObject({
+      outcome: "still_failing",
+      incident: { repair: { id: "requeue-spec" } },
+    });
+  });
+
+  it("settles when the spec goes Back to Ready", async () => {
+    const { h, task } = await waiting();
+    await h.observe();
+    await h.back(task.id);
+    await expectSettled(h);
+  });
+
+  it("settles when the Factory is turned off", async () => {
+    const { h } = await waiting();
+    await h.observe();
+    await h.turnOff();
+    await expectSettled(h);
+    // The question went with the cancelled workflow: turned on again, nothing waits.
+    await h.plugins.invoke("factory", "setEnabled", {
+      ...h.identity,
+      enabled: true,
+      revision: (await h.factory()).revision,
+    });
+    expect(h.plugins.factoryWaiting()).toEqual([]);
+    expect((await h.observe()).open).toEqual([]);
+  });
+
+  it("settles when the task leaves the Factory's columns, before the next check", async () => {
+    const { h, task } = await waiting();
+    await h.observe();
+    h.store.run("UPDATE code60_project_tasks SET status = 'done' WHERE id = ?", task.id);
+    expect(await h.item(task.id)).toMatchObject({ asked: true });
+    await expectSettled(h);
+  });
+
+  it("settles when the spec is deleted or its project is forgotten", async () => {
+    const deleted = await waiting();
+    await deleted.h.observe();
+    await deleted.h.remove(deleted.task.id);
+    await expectSettled(deleted.h);
+
+    const forgotten = await waiting();
+    await forgotten.h.observe();
+    forgotten.h.forget();
+    await expectSettled(forgotten.h);
   });
 });

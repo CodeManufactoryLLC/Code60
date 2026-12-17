@@ -145,6 +145,58 @@ describe("Debugger state format", () => {
     ).toThrow();
   });
 
+  it("reads format 5 as it is: it lacked only Factory build questions", () => {
+    const state = parseDebugState({
+      format: 5,
+      revision: 6,
+      lastHeartbeatRunId: null,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-15T10:00:00.000Z"],
+      cases: [],
+    });
+    expect(state).toMatchObject({
+      format: DEBUG_STATE_FORMAT,
+      revision: 6,
+      relayEscalation: false,
+      relayBriefs: ["2026-12-15T10:00:00.000Z"],
+    });
+  });
+
+  it("reads format 6 with a case for a Factory build waiting on a question", () => {
+    const specId = "01900000-0000-4000-8000-000000000002";
+    const at = "2026-12-16T10:00:00.000Z";
+    const waiting = {
+      id: "01900000-0000-4000-8000-000000000004",
+      signature: "0123456789abcdef",
+      subject: { kind: "spec", id: specId },
+      title: "Spec waits for an answer: Inbox alerts",
+      trigger: "detector",
+      state: "open",
+      remedy: "guided",
+      link: {
+        kind: "spec",
+        id: specId,
+        projectId: "01900000-0000-4000-8000-000000000001",
+        label: "Open spec",
+      },
+      symptoms: [
+        {
+          source: "event",
+          origin: "factory",
+          code: "factory_waiting",
+          summary: "The Factory's build of this spec waits for an answer.",
+          observedAt: at,
+        },
+      ],
+      openedAt: at,
+      updatedAt: at,
+    };
+    const base = { revision: 1, lastHeartbeatRunId: null, relayEscalation: true, relayBriefs: [] };
+    expect(DEBUG_STATE_FORMAT).toBe(6);
+    expect(parseDebugState({ ...base, format: 6, cases: [waiting] }).cases[0]).toEqual(waiting);
+    expect(() => parseDebugState({ ...base, format: 7, cases: [] })).toThrow();
+  });
+
   it("rejects an unknown format", () => {
     expect(() => parseDebugState({ format: 99, revision: 0, cases: [] })).toThrow();
   });
