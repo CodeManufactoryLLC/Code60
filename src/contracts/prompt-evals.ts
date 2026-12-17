@@ -306,9 +306,9 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   },
   "context.incident-brief": {
     kind: "eval",
-    evals: ["relay-targeting"],
+    evals: ["relay-targeting", "relay-factory"],
     claim:
-      "Relay works a brief with the incident tools on the briefed incident and dispatches no worker.",
+      "Relay works a brief with the incident tools on the briefed incident and dispatches no worker; for a factory_waiting case it answers the build's question from the spec or asks the person, and touches no other workflow or Factory step.",
   },
   "context.page": {
     kind: "eval",

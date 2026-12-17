@@ -336,7 +336,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.incident-brief",
     "context",
     "Relay incident brief",
-    "Sent automatically to the built-in Relay when Code60 could not repair a problem by itself. Starts a turn no person asked for.",
+    "Sent automatically to the built-in Relay when Code60 could not repair a problem by itself. Starts a turn no person asked for, in which Code60 refuses every worker, plan and workflow action except answering the question of a Factory build the brief names as waiting.",
     "Relay",
     RELAY_REASON,
     INCIDENT_BRIEF_TEMPLATE,
