@@ -21,7 +21,6 @@ describe("navigation registry", () => {
   it("uses the supplied artwork for Memory, Providers and the experiments", () => {
     expect(settingsIcons.memory).toBe("app-bookshelf");
     expect(pageDefinitions.providers.icon).toBe("app-helmet");
-    expect(pageDefinitions["episodic-memory"].icon).toBe("brain");
     expect(pageDefinitions.rag.icon).toBe("flask");
   });
   it("uses the supplied artwork for Search, tables and Table defaults", () => {
@@ -36,7 +35,7 @@ describe("navigation registry", () => {
       (parent) => staticChildren(parent, "/db").map(({ id }) => id),
     );
     // Remote Access and the experiments keep their pages under the retired hubs.
-    expect(listed).toContain("episodic-memory");
+    expect(listed).toContain("rag");
     for (const id of retired) expect(listed).not.toContain(id);
   });
   it("defines every static destination once and routes aliases to rendered pages", () => {
@@ -52,6 +51,7 @@ describe("navigation registry", () => {
               "automations",
               "clone-code60",
               "configurations",
+              "episodic-memory",
               ...retired,
             ].includes(page.id),
         )

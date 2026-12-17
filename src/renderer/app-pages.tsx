@@ -17,7 +17,6 @@ import { ContentHeaderSlot } from "./content-page-header.js";
 import { DatabaseActions } from "./database-actions.js";
 import { DebuggerPage } from "./debugger.js";
 import { DecisionModelPage } from "./decision-model-page.js";
-import { EpisodicMemoryPage, memoryTesterView } from "./episodic-memory.js";
 import { errorMessage } from "./error-message.js";
 import { EventsPage } from "./events.js";
 import { GithubPage } from "./github-page.js";
@@ -160,12 +159,6 @@ export function AppPages(props: AppPagesProps) {
   const ask = useAskStore();
   const [sessionFilter, setSessionFilter] = useState(ALL_PROJECTS);
   const sessions = useMemo(() => sessionsView(state, sessionFilter), [state, sessionFilter]);
-  // The Memory Tester extracts from any loaded project, the window's own until one is chosen.
-  const [memoryProject, setMemoryProject] = useState<string>();
-  const memoryTester = useMemo(
-    () => memoryTesterView(state, memoryProject),
-    [state, memoryProject],
-  );
   // Polling lists the shared sources and every loaded project's own sources.
   const [pollingFilter, setPollingFilter] = useState(ALL_PROJECTS);
   const polling = useMemo(() => pollingView(snapshot, pollingFilter), [snapshot, pollingFilter]);
@@ -723,25 +716,6 @@ export function AppPages(props: AppPagesProps) {
             setTabs((current) => updateTabs(current, { type: "select", id: "chat" })),
         }}
       />
-    ),
-    "episodic-memory": (
-      <>
-        <EpisodicMemoryPage
-          key={databaseKey}
-          api={api}
-          view={memoryTester}
-          onChoose={setMemoryProject}
-          data={transcripts}
-          provider={orchestratorConfigured ? (snapshot?.orchestration.provider ?? null) : null}
-          defaultPrompt={
-            typeof snapshot?.prompts.find((entry) => entry.id === "memory.episodic-instructions")
-              ?.template === "string"
-              ? (snapshot.prompts.find((entry) => entry.id === "memory.episodic-instructions")
-                  ?.template as string)
-              : undefined
-          }
-        />
-      </>
     ),
     events: (
       <>

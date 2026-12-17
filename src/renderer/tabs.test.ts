@@ -9,7 +9,6 @@ describe("page tabs", () => {
         "rag",
         "logs",
         "chat",
-        "episodic-memory",
         "sessions",
         "messages",
         "events",

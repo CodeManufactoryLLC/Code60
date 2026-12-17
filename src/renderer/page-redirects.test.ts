@@ -53,6 +53,10 @@ describe("page redirects", () => {
     expect(resolvePage("configurations")).toBe("tables");
   });
 
+  it("opens the Memories table for the removed Memory Tester", () => {
+    expect(resolvePage("episodic-memory")).toBe("memories");
+  });
+
   it("opens Custom Assistants on Chats, at its assistants, with no row of its own", () => {
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(rendered.has("custom-agents")).toBe(false);
@@ -147,7 +151,6 @@ describe("page redirects", () => {
       "heartbeat",
       "system-manager",
       "usage",
-      "episodic-memory",
       "rag",
       "container-preview",
       "decision-model",

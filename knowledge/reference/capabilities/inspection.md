@@ -4,7 +4,7 @@ title: "Capabilities: Data, Search, Self-Knowledge, and Experiments"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.
+summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, and Mission Control.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -103,20 +103,6 @@ Schema version: 1
 - Confirmation: Choose Clear index to remove the derived index. Cancel keeps it.
 - Limits: Excludes Relay; no automatic indexing or agent retrieval.
 - Pages: `rag`
-- Settings sections: none
-- Tools: none
-
-## Memory Tester
-
-- ID: `episodic-memory`
-- Status: experimental
-- Purpose: Inspect experimental episodic extraction.
-- Access: Settings → Memory Tester
-- Prerequisite: database
-- Agent access: human-only
-- Confirmation: Existing experiment controls.
-- Limits: Separate from application Memory. Extracts from the loaded project chosen in its Project field.
-- Pages: `episodic-memory`
 - Settings sections: none
 - Tools: none
 

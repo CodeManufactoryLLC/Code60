@@ -312,8 +312,6 @@ export function applicationOperations(
     "orchestration-test": () => controller.providers.testOrchestrationProvider(),
     "orchestration-test-cancel": () => controller.providers.cancelOrchestrationTest(),
 
-    "memory-extract": (request) => controller.memoryExtractions.extractMemory(request),
-    "memory-cancel": (requestId) => controller.memoryExtractions.cancelMemoryExtraction(requestId),
     "memory-snapshot": () => controller.memory.snapshot(),
     "memory-browse": (request) => controller.memory.browse(request),
     "memory-detail": ({ id }) => controller.memory.detail(id),

@@ -280,7 +280,6 @@ it("aligns page-title blocks at the shared workspace origin instead of page-spec
     ["tables", ".table-controls"],
     ["settings", ".settings-section-header"],
     ["settings", ".settings-title"],
-    ["search", ".memory-heading"],
     ["chat", ".orchestration-chat-heading"],
   ])
     expect(rule(file, selector)).toContain("align-items: flex-start");
@@ -323,7 +322,6 @@ it("adds the shared header gap to content pages but excludes navigation-card and
       ".table-controls:has(> .page-breadcrumbs:not(.page-title-placeholder)):not( .home-page > .table-controls )",
     ],
     ["search", ".search-page > .page-breadcrumbs"],
-    ["search", ".memory-heading"],
   ])
     expect(rule(file, selector)).toContain("var(--page-header-gap)");
   expect(sheet("chat")).not.toContain("--page-header-gap");
