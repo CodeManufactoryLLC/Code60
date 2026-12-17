@@ -9,6 +9,7 @@ import {
   type HealthSnapshot,
   type HeartbeatPolicy,
   type HeartbeatSnapshot,
+  incidentBriefWaitingSpecs,
   type Spec,
   type SpecToolResult,
   type WorkflowOrigin,
@@ -835,6 +836,35 @@ describe("a Factory build waiting on a question in the Debugger", () => {
     });
   });
 
+  it("from wait to answer: one case, a brief that names only this build, settled by the answer", async () => {
+    const { h, task } = await waiting();
+    const [open] = (await h.observe()).open;
+    expect(open).toMatchObject({ owner: "relay", symptoms: [{ code: "factory_waiting" }] });
+
+    // The brief Code60 sent is what lets that incident turn answer this build and no other.
+    expect(h.briefs).toHaveLength(1);
+    const brief = h.briefs[0] ?? "";
+    expect(incidentBriefWaitingSpecs(brief)).toEqual([
+      { id: task.specId, projectId: h.identity.projectId },
+    ]);
+    expect(brief).toContain("code60_answer_workflow");
+    expect(brief).not.toContain("No network.");
+
+    // Relay's answer lets the build go on: the Factory clears the question and the case settles.
+    h.finish("completed");
+    await h.tick();
+    expect(await h.item(task.id)).not.toHaveProperty("asked");
+    expect(await h.observe()).toEqual({ alerts: [], open: [] });
+    expect(h.service.snapshot().history[0]).toMatchObject({
+      id: open?.id,
+      state: "resolved",
+      resolution: "relay",
+      symptoms: [{ code: "factory_waiting" }],
+    });
+    // No second brief: the case is over.
+    expect(h.briefs).toHaveLength(1);
+  });
+
   it("settles when the person answers, and the probe reads the line again", async () => {
     const { h } = await waiting();
     const id = (await h.observe()).open[0]?.id;
@@ -858,6 +888,11 @@ describe("a Factory build waiting on a question in the Debugger", () => {
     expect(alerts).toHaveLength(1);
     expect(open).toHaveLength(1);
     expect(open[0]?.id).toBe(before?.id);
+    // The case reads as the newer symptom: its title and its fix.
+    expect(open[0]).toMatchObject({
+      title: "Spec needs attention: Inbox alerts",
+      howToFix: expect.stringContaining("choose Continue"),
+    });
     expect(open[0]?.symptoms).toMatchObject([
       { code: "factory_attention" },
       { code: "factory_waiting" },

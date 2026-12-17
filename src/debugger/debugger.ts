@@ -341,9 +341,12 @@ export function applyDebugObservations(
     }
     caseIds.set(seen.signature, current.id);
     if (sameSymptom(current.symptoms[0], seen.symptom)) continue;
+    // A newer symptom brings its own fix, as a Factory spec's case does when it stops waiting.
+    const { howToFix: _earlier, ...kept } = current;
     cases[index] = {
-      ...current,
+      ...kept,
       title: seen.title,
+      ...(seen.howToFix ? { howToFix: seen.howToFix } : {}),
       symptoms: [seen.symptom, ...current.symptoms].slice(0, DEBUG_LIMITS.symptoms),
       updatedAt: now,
     };
