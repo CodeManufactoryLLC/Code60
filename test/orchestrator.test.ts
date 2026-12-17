@@ -1337,6 +1337,30 @@ describe("leftover commands", () => {
     ]);
   });
 
+  it("stop still escalates to SIGKILL after the leader exits and a member lives on", async () => {
+    const d = await deps(base({ status: "interrupted" }));
+    d.processes.groups.add(900);
+    d.processes.commandLines.set(900, "node agent --acp");
+    // Listing finds no member in the worktree, so once the leader is gone a fresh ownership
+    // check would call the group a stranger. The stop must not re-check after proving it.
+    d.processes.claims.set(900, undefined);
+    const stopGroup = d.processes.stopGroup.bind(d.processes);
+    d.processes.stopGroup = (pgid, force) => {
+      if (force) return stopGroup(pgid, force);
+      // The leader exits on SIGTERM; another member ignores it and keeps the group alive.
+      d.processes.signals.push({ pgid, signal: "SIGTERM" });
+      d.processes.commandLines.delete(pgid);
+    };
+    const result = stopRun(d, "r1");
+    await d.clock.advance(5_000);
+    expect(await result).toMatchObject({ stopped: true, pid: 900 });
+    expect(d.processes.signals).toEqual([
+      { pgid: 900, signal: "SIGTERM" },
+      { pgid: 900, signal: "SIGKILL" },
+    ]);
+    expect(d.processes.groupAlive(900)).toBe(false);
+  });
+
   it("reads historical native identity metadata without authorizing a stop", async () => {
     const d = await deps(base({ agentIdentity: { createdAt: "42", owner: "S-1-5-21-1" } }));
     expect((await listRuns(d))[0]?.record.agentIdentity?.createdAt).toBe("42");
