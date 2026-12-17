@@ -105,7 +105,7 @@ test("browser: Projects lists tasks that each have a spec, made, renamed and del
     await expect(
       specsPage(page).getByRole("heading", { name: "Requirements", exact: true }),
     ).toBeVisible();
-    await expect(specsPage(page)).toContainText("This spec is here.");
+    await expect(stageTab("requirements")).toHaveAttribute("data-standing", "current");
     await expect(
       page.getByRole("button", { name: "Write requirements", exact: true }),
     ).toBeVisible();
