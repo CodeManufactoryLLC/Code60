@@ -683,6 +683,81 @@ describe("MCP runtime ownership and policy", () => {
     expect(inputs).toHaveLength(1);
     expect(() => runtime.test({ ...request, cwd: "/different" })).toThrow("Conflicting");
   });
+  describe("request receipts", () => {
+    let elapsed: number;
+    beforeEach(() => {
+      elapsed = 0;
+      // A frozen clock: only `elapsed` moves time, so expiry edges are exact.
+      const started = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => started + elapsed);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    it("stops counting finished connection actions once they expire, and dedupes until then", async () => {
+      const generation = randomUUID();
+      const validate = vi.fn(async () => {
+        throw new Error("Synthetic validation failure");
+      });
+      const action = (id: string, kind: "reconnect" | "disconnect" = "reconnect") =>
+        runtime.connectionAction(targetId, generation, kind, ["fixture"], id, validate);
+      const first = randomUUID();
+      await expect(action(first)).rejects.toThrow("Synthetic validation failure");
+      for (let index = 1; index < 4096; index++)
+        await expect(action(randomUUID())).rejects.toThrow("Synthetic validation failure");
+      expect(validate).toHaveBeenCalledTimes(4096);
+
+      // Within the expiry: a repeat replays the failure, a new id still meets the cap.
+      elapsed += 300_000 - 1;
+      await expect(action(first)).rejects.toThrow("Synthetic validation failure");
+      expect(() => action(first, "disconnect")).toThrow("Conflicting MCP request ID");
+      expect(() => action(randomUUID())).toThrow(
+        "MCP action receipt limit reached; start a new backend before more connection actions",
+      );
+      expect(validate).toHaveBeenCalledTimes(4096);
+
+      // Past the expiry the failed result is gone and request 4,097 and its successor are accepted.
+      elapsed += 1;
+      await expect(action(first)).rejects.toThrow("Synthetic validation failure");
+      await expect(action(randomUUID())).rejects.toThrow("Synthetic validation failure");
+      expect(validate).toHaveBeenCalledTimes(4098);
+    });
+    it("stops counting finished tests once they expire, and dedupes until then", async () => {
+      const request = (requestId = randomUUID()) => ({
+        targetId,
+        serverId: "fixture",
+        revision,
+        definition,
+        cwd: directory,
+        page: "page",
+        requestId,
+      });
+      const connect = ports.connect;
+      ports.connect = async () => {
+        throw new Error("Synthetic connection failure");
+      };
+      const failed = request();
+      expect(await runtime.test(failed)).toMatchObject({ connection: "failed" });
+      ports.connect = connect;
+      for (let index = 1; index < 4096; index++)
+        expect(await runtime.test(request())).toEqual({ connection: "connected", tools: 1 });
+      expect(inputs).toHaveLength(4095);
+
+      elapsed += 300_000 - 1;
+      expect(await runtime.test(failed)).toMatchObject({ connection: "failed" });
+      expect(() => runtime.test({ ...failed, cwd: "/different" })).toThrow(
+        "Conflicting MCP request ID",
+      );
+      expect(() => runtime.test(request())).toThrow("MCP test receipt limit reached");
+      expect(inputs).toHaveLength(4095);
+
+      // Past the expiry the failed outcome is gone, so the same request tests again.
+      elapsed += 1;
+      expect(await runtime.test(failed)).toEqual({ connection: "connected", tools: 1 });
+      expect(await runtime.test(request())).toEqual({ connection: "connected", tools: 1 });
+      expect(inputs).toHaveLength(4097);
+    });
+  });
 });
 
 it.each(["upstream", "adapter"] as const)(

@@ -219,3 +219,36 @@ it("clear drops every receipt and cancels the expiry timers", async () => {
   receipts.clear();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("throws refusals synchronously from runOrThrow and still records a sync throw from start", async () => {
+  const { receipts } = harness(1);
+  const first = receipts.runOrThrow(
+    "a",
+    "print",
+    () => {
+      throw new Error("Synthetic start failure");
+    },
+    CONFLICT_MESSAGE,
+  );
+  await expect(first).rejects.toThrow("Synthetic start failure");
+  expect(receipts.runOrThrow("a", "print", async () => "again", CONFLICT_MESSAGE)).toBe(first);
+  expect(() => receipts.runOrThrow("a", "other", async () => "x", CONFLICT_MESSAGE)).toThrow(
+    CONFLICT_MESSAGE,
+  );
+  expect(() => receipts.runOrThrow("b", "print", async () => "x", CONFLICT_MESSAGE)).toThrow(
+    LIMIT_MESSAGE,
+  );
+});
+
+it("delete drops one receipt so its id runs again and its slot is free", async () => {
+  const { receipts } = harness(2);
+  const start = vi.fn(async () => "done");
+  await receipts.run("a", "print", start, CONFLICT_MESSAGE);
+  await receipts.run("b", "print", start, CONFLICT_MESSAGE);
+  await settle();
+  receipts.delete("a");
+  receipts.delete("missing");
+  await expect(receipts.run("a", "other", start, CONFLICT_MESSAGE)).resolves.toBe("done");
+  await receipts.run("b", "print", start, CONFLICT_MESSAGE);
+  expect(start).toHaveBeenCalledTimes(3);
+});

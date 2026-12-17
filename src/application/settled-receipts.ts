@@ -29,7 +29,7 @@ export class SettledReceipts<T> {
     this.limit = options.limit;
     this.expiryMs = options.expiryMs ?? DEFAULT_EXPIRY_MS;
     this.limitMessage = options.limitMessage;
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => Date.now());
   }
 
   /**
@@ -42,13 +42,30 @@ export class SettledReceipts<T> {
     start: () => Promise<T>,
     conflictMessage: string,
   ): Promise<T> {
+    try {
+      return this.runOrThrow(id, fingerprint, start, conflictMessage);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  /**
+   * Like `run`, but a conflicting fingerprint and a full map are thrown synchronously, for callers
+   * whose contract is a sync throw. A sync throw from `start` is still recorded as a rejection.
+   */
+  runOrThrow(
+    id: string,
+    fingerprint: string,
+    start: () => Promise<T>,
+    conflictMessage: string,
+  ): Promise<T> {
     this.sweep();
     const prior = this.receipts.get(id);
     if (prior) {
-      if (prior.fingerprint !== fingerprint) return Promise.reject(new Error(conflictMessage));
+      if (prior.fingerprint !== fingerprint) throw new Error(conflictMessage);
       return prior.result;
     }
-    if (this.receipts.size >= this.limit) return Promise.reject(new Error(this.limitMessage));
+    if (this.receipts.size >= this.limit) throw new Error(this.limitMessage);
     let result: Promise<T>;
     try {
       result = start();
@@ -60,6 +77,12 @@ export class SettledReceipts<T> {
     const settle = () => this.settled(id, receipt);
     result.then(settle, settle);
     return result;
+  }
+
+  /** Drops one receipt now, in flight or settled, so its id starts fresh on the next `run`. */
+  delete(id: string): void {
+    clearTimeout(this.receipts.get(id)?.timer);
+    this.receipts.delete(id);
   }
 
   /** Drops every receipt and cancels its timer, for shutdown and reset paths. */

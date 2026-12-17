@@ -273,3 +273,52 @@ it("never exposes a credential as active before post-persist validation succeeds
   vault.markUncertain();
   expect((await vault.status(value)).state).toBe("entry-required");
 });
+
+it("stops counting finished request receipts once they expire, and dedupes until then", async () => {
+  let elapsed = 0;
+  // A frozen clock: only `elapsed` moves time, so expiry edges are exact.
+  const started = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => started + elapsed);
+  try {
+    const value = binding();
+    const fresh = new McpCredentialVault(join(root, "receipts"), native, () => {});
+    try {
+      // Refused writes settle without touching storage, so 4,096 of them fill the old cap fast.
+      for (let index = 0; index < 4096; index++)
+        await expect(fresh.put(value, "", "temporary", randomUUID())).rejects.toThrow(
+          "Invalid credential value",
+        );
+      // Still within the expiry: the cap holds, and arrives as a rejected promise, not a throw.
+      const refused = fresh.put(value, "synthetic", "temporary", randomUUID());
+      await expect(refused).rejects.toThrow("Credential request receipt limit reached");
+
+      elapsed += 300_000;
+      const id = randomUUID();
+      await fresh.put(value, "synthetic", "temporary", id);
+      await fresh.put(value, "synthetic", "temporary", randomUUID());
+      expect(await fresh.get(value)).toMatchObject({ secret: "synthetic" });
+
+      const failing = randomUUID();
+      const validate = vi.fn(async () => {
+        throw new Error("Synthetic validation failure");
+      });
+      const first = fresh.put(value, "next", "temporary", failing, validate);
+      await expect(first).rejects.toThrow("Synthetic validation failure");
+      elapsed += 300_000 - 1;
+      expect(fresh.put(value, "next", "temporary", failing, validate)).toBe(first);
+      const conflict = fresh.put(value, "different", "temporary", failing, validate);
+      await expect(conflict).rejects.toThrow("Conflicting credential request ID");
+      expect(validate).toHaveBeenCalledTimes(1);
+      // The failed result expires, so the same request runs again instead of failing forever.
+      elapsed += 1;
+      await expect(fresh.put(value, "next", "temporary", failing, validate)).rejects.toThrow(
+        "Synthetic validation failure",
+      );
+      expect(validate).toHaveBeenCalledTimes(2);
+    } finally {
+      await fresh.close();
+    }
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
