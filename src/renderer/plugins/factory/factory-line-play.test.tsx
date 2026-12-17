@@ -140,7 +140,8 @@ describe("FactoryLinePlay", () => {
     });
     expect(writing).toMatch(/^<button/);
     expect(writing).toContain("factory-line-play-work");
-    expect(writing).toContain('aria-label="Write design: T (Stage: conditions)"');
+    expect(writing).toContain('aria-label="Write design: T"');
+    expect(writing).toContain('aria-description="Stage: conditions"');
     expect(writing).not.toContain("disabled");
     const stopped = draw({ progress: progress("failed"), advance: resume, title: "T", onPlay });
     expect(stopped).toContain("factory-line-play-work");

@@ -178,8 +178,10 @@ export function FactoryLinePlay({
     (unchecked ? !!advance?.action : playAllowed(advance, progress)) && !disabled && !!onPlay;
   const hover = unchecked ? (advance?.label ?? "") : playTitle(advance, progress);
   const state = pie ? `${progressDone(progress)} of ${progress.segments.length} done` : undefined;
+  // Work is named by its action alone, as before the pie, so the name stays put while the pie
+  // fills; the conditions left are the button's description.
   const name = work
-    ? `${advance?.label}: ${title}${pie ? ` (${progress.label})` : ""}`
+    ? `${advance?.label}: ${title}`
     : allowed
       ? `${advance?.label}: ${title}`
       : pie
@@ -219,6 +221,7 @@ export function FactoryLinePlay({
       type="button"
       className="factory-line-play"
       aria-label={name}
+      aria-description={work && pie ? progress.label : undefined}
       title={hover}
       data-pie={pie ? "" : undefined}
       data-full={!pie ? "" : undefined}

@@ -69,7 +69,8 @@ describe("the pie on each spec's card", () => {
       noop,
     );
     expect(writing).toContain("factory-line-play-work");
-    expect(writing).toContain('aria-label="Write plan: Spec p (Plan: 3 of 4 done)"');
+    expect(writing).toContain('aria-label="Write plan: Spec p"');
+    expect(writing).toContain('aria-description="Plan: 3 of 4 done"');
     expect(writing.match(/data-state="done"/g)).toHaveLength(3);
     // No words go with a draft's pie, so nothing is drawn under its title.
     expect(writing).not.toContain("factory-line-row-progress");
