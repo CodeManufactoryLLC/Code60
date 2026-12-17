@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { ApplicationClient, RunConfiguration } from "../bridge/index.js";
+import type { ApplicationClient } from "../bridge/index.js";
 import type { OpenChat } from "./chats.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 import { SessionPanel } from "./session-panel.js";
@@ -9,12 +9,8 @@ import { TranscriptCache } from "./transcripts.js";
 interface ProjectUi {
   selected: string | undefined;
   setup: boolean;
-  configurationEditor: RunConfiguration | "new" | undefined;
-  selectedConfiguration: string | undefined;
-  configurationMenu: { id: string; bounds: Rectangle } | undefined;
   worktreeMenu: { id: string; bounds: Rectangle; workspace: string } | undefined;
   pollMenu: { id: string; bounds: Rectangle } | undefined;
-  confirmation: { launchId: string } | undefined;
   menu: { id: string; bounds: Rectangle; contextual?: boolean | undefined } | undefined;
   gitSetupProject: string | undefined;
   workerSelection: { workspace: string; id: string } | undefined;
@@ -59,12 +55,8 @@ export class ProjectScope extends ScopeLifetime {
     this.state = {
       selected: undefined,
       setup: false,
-      configurationEditor: undefined,
-      selectedConfiguration: undefined,
-      configurationMenu: undefined,
       worktreeMenu: undefined,
       pollMenu: undefined,
-      confirmation: undefined,
       menu: undefined,
       gitSetupProject: undefined,
       workerSelection: undefined,
@@ -145,17 +137,9 @@ export function useProjectScope(
     () => ({
       setSelected: (change: Change<ProjectUi["selected"]>) => scope.set("selected", change),
       setSetup: (change: Change<ProjectUi["setup"]>) => scope.set("setup", change),
-      setConfigurationEditor: (change: Change<ProjectUi["configurationEditor"]>) =>
-        scope.set("configurationEditor", change),
-      setSelectedConfiguration: (change: Change<ProjectUi["selectedConfiguration"]>) =>
-        scope.set("selectedConfiguration", change),
-      setConfigurationMenu: (change: Change<ProjectUi["configurationMenu"]>) =>
-        scope.set("configurationMenu", change),
       setWorktreeMenu: (change: Change<ProjectUi["worktreeMenu"]>) =>
         scope.set("worktreeMenu", change),
       setPollMenu: (change: Change<ProjectUi["pollMenu"]>) => scope.set("pollMenu", change),
-      setConfirmation: (change: Change<ProjectUi["confirmation"]>) =>
-        scope.set("confirmation", change),
       setMenu: (change: Change<ProjectUi["menu"]>) => scope.set("menu", change),
       setGitSetupProject: (change: Change<ProjectUi["gitSetupProject"]>) =>
         scope.set("gitSetupProject", change),

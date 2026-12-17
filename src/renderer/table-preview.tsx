@@ -42,7 +42,7 @@ const sampleDates = [
 
 function sampleValue(tableId: TableId, column: SettingsColumn, row: number) {
   if (tableId === "polling" && column.key === "name")
-    return ["Run history", "Agent config", "Configurations", "Worktrees"][row] ?? "";
+    return ["Run history", "Agent config", "Commands and prompts", "Worktrees"][row] ?? "";
   if (column.filter === "date" || /At$/.test(column.key)) return sampleDates[row] ?? "";
   return (
     sampleValues[column.key]?.[row] ??

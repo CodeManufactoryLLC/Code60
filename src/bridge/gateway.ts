@@ -52,11 +52,6 @@ export const confirmationPresentation = {
   },
   "remove-project": { title: "Forget project?", action: "Forget project", danger: true },
   "stop-folder": { title: "Stop project work?", action: "Stop project work", danger: true },
-  "delete-configuration": {
-    title: "Delete run configuration?",
-    action: "Delete configuration",
-    danger: true,
-  },
   "delete-command": { title: "Delete command?", action: "Delete command", danger: true },
   "delete-project-task": { title: "Delete task?", action: "Delete task", danger: true },
   "delete-spec": { title: "Delete spec?", action: "Delete spec", danger: true },

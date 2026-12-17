@@ -8,7 +8,6 @@ import type {
   DiffRequest,
   PromptTemplates,
   RecoveryActionResult,
-  RunConfiguration,
   SequencedEvent,
   StartRequest,
 } from "../bridge/index.js";
@@ -98,8 +97,6 @@ export interface HostRunsPorts {
   enabledConfig(): Promise<Config>;
   orchestrationAutoApproval(): boolean;
   savedPrompts(): Partial<PromptTemplates>;
-  configurations(): RunConfiguration[];
-  setConfigurations(value: RunConfiguration[]): void;
   revision(): number;
   /** Fresh per-session MCP connector resources for a role. */
   connectorResources(role: McpConnectorRole, root?: string): ReturnType<McpRuntime["factory"]>;
@@ -615,18 +612,14 @@ export class HostRuns {
     if (launchEpoch !== this.ports.projects.current.state.launchEpoch)
       throw new Error("Project launch was cancelled.");
     const workspace = this.ports.requireWorkspace();
-    const configuration = request.configurationId
-      ? this.ports.configurations().find((entry) => entry.id === request.configurationId)
-      : undefined;
-    if (request.configurationId && !configuration) throw new Error("Unknown run configuration");
     const {
-      configurationId: _configurationId,
       prompt: _prompt,
       projectId: _projectId,
       databaseEpoch: _databaseEpoch,
       ...options
     } = request;
-    const settings = parseRunSettings(options);
+    // Checks the run settings (providers, counts, timeout) before anything is prepared.
+    parseRunSettings(options);
     const enabledConfig = await this.ports.enabledConfig();
     const prepared = await prepareRuns(
       this.ports.memory.attach(this.ports.deps, "worker", workspace.dir),
@@ -678,31 +671,6 @@ export class HostRuns {
     );
     orchestrator.start();
     const ids = orchestrator.runs().map((run) => run.id);
-    const at = this.ports.deps.clock.now().toISOString();
-    if (ids[0])
-      this.ports.projects.current.state.launches.set(ids[0], {
-        settings: {
-          ...settings,
-          parallel:
-            settings.parallel ??
-            String(settings.agents.length === 1 ? 1 : prepared.config.maxParallel),
-          turnTimeout: settings.turnTimeout ?? prepared.config.turnTimeout,
-        },
-        at,
-        saved: false,
-      });
-    if (configuration) {
-      try {
-        this.ports.requireDatabase().useConfiguration(configuration.id, at);
-        this.ports.setConfigurations(this.ports.requireDatabase().configurations());
-        void this.ports.poller.poll("configurations", "change").catch(() => {});
-      } catch {
-        this.ports.projects.current.state.warnings.push(
-          "Agents started, but run configuration usage could not be saved. Do not start the batch again.",
-        );
-      }
-      this.ports.changed();
-    }
     return ids;
   }
 

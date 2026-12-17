@@ -219,7 +219,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
   // Stored data
   {
     id: "project-database",
-    label: "Code60 database (projects, commands, configurations, prompt templates)",
+    label: "Code60 database (projects, commands, prompt templates)",
     kind: "store",
     scheme: "format",
     public: true,

@@ -91,7 +91,6 @@ const hubIcons: Partial<Record<PageId, IconName>> = {
   automations: "flow",
   files: "folder",
   sessions: "database",
-  configurations: "database",
   memories: "database",
   messages: "database",
   events: "database",
