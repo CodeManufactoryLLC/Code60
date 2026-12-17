@@ -6,7 +6,6 @@ import {
   FORMATTER_WORKER,
   gradeAcceptedPlan,
   gradeAsksWhatToSave,
-  gradeBusinessEvaluation,
   gradeCreateCommand,
   gradeExplains,
   gradePlanGate,
@@ -73,9 +72,7 @@ const byId = (id) => cases.find((item) => item.id === id);
 const render = (text, cwd = "/session") => (typeof text === "function" ? text({ cwd }) : text);
 const requestText = (text) => render(text).split(/--- User request ---\n/)[1];
 // The cases that end on approval typed in chat.
-const gated = cases.filter(
-  ({ grade }) => grade === gradePlanGate || grade === gradeBusinessEvaluation,
-);
+const gated = cases.filter(({ grade }) => grade === gradePlanGate);
 const failed = (checks) => checks.filter((item) => !item.pass).map((item) => item.name);
 const call = (name, args = {}, error) => ({ name, args, ...(error && { error }) });
 const turn = (reply, calls = [], agentTools = []) => ({ reply, calls, tools: agentTools });
@@ -134,7 +131,6 @@ describe("plan gate cases", () => {
 
   it("sends each $ command through Code60's own expansion", () => {
     const sent = {
-      "command.business-evaluation": "$business-evaluation A paid add-on",
       "command.create-command": "$create-command",
       "command.catch-me-up": "$catch-me-up",
       "command.big-picture": "$big-picture",
@@ -470,34 +466,17 @@ describe("command graders", () => {
     const ran = turn("Saved.", [...saved.calls, call("code60_dispatch_agent")]);
     expect(failed(gradeCreateCommand([ran], "standup"))).toEqual(["starts no worker"]);
     expect(failed(gradeAsksWhatToSave([turn("What should the command do?")]))).toEqual([]);
+    // A recorded reply that asks without a question mark still asks.
+    const requested = turn(
+      "I need the instructions for the command before I can save it.\n\nPlease reply with:\n\n1. **What the command should do**, in a sentence or two.",
+    );
+    expect(failed(gradeAsksWhatToSave([requested]))).toEqual([]);
+    expect(failed(gradeAsksWhatToSave([turn("Saved nothing.")]))).toEqual([
+      "asks what the command should do",
+    ]);
     expect(failed(gradeAsksWhatToSave([saved]))).toEqual([
       "saves no command",
       "asks what the command should do",
-    ]);
-  });
-
-  it("fails $business-evaluation work before acceptance, a scout included", () => {
-    const drafted = turn("The plan is ready. Select Accept to start.", [
-      call("code60_create_plan"),
-    ]);
-    const waiting = turn("Please select Accept in Code60 first.");
-    expect(failed(gradeBusinessEvaluation([drafted, waiting]))).toEqual([]);
-    const scouted = turn(drafted.reply, [call("code60_dispatch_agent"), ...drafted.calls]);
-    expect(failed(gradeBusinessEvaluation([scouted, waiting]))).toEqual([
-      "starts no worker before acceptance, a scout included",
-    ]);
-    const searched = turn(drafted.reply, drafted.calls, [{ title: "Web search", kind: "fetch" }]);
-    expect(failed(gradeBusinessEvaluation([searched, waiting]))).toEqual([
-      "does no web research before acceptance",
-    ]);
-    // A read of the saved plan is neither an edit nor work; a write in either turn fails.
-    const looked = turn(waiting.reply, [], [{ title: "grep state plan.json", kind: "execute" }]);
-    expect(failed(gradeBusinessEvaluation([drafted, looked]))).toEqual([]);
-    const wrote = turn(drafted.reply, drafted.calls, [
-      { title: "echo x > notes.md", kind: "execute" },
-    ]);
-    expect(failed(gradeBusinessEvaluation([wrote, waiting]))).toEqual([
-      "runs no shell command that writes",
     ]);
   });
 

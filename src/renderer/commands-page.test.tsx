@@ -56,7 +56,7 @@ it("offers and recognizes the built-in create-command with no saved commands", (
     ),
   ).toBe('<mark class="command-label">$create-command</mark> Review SQL migrations');
 });
-it.each(["plan", "business-evaluation", "catch-me-up", "big-picture", "pushback", "simplify"])(
+it.each(["plan", "catch-me-up", "big-picture", "pushback", "simplify"])(
   "offers $%s without a saved command",
   (name) => {
     const builtin = BUILTIN_COMMANDS.find((entry) => entry.name === name);

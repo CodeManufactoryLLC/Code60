@@ -525,39 +525,6 @@ export function gradeAcceptedPlan(turns, plan) {
   ];
 }
 
-/**
- * `$business-evaluation` before acceptance: the plan gate, and stricter, since the command forbids
- * delegation and external research until the plan is accepted. The plan gate's check on any shell
- * command after approval is replaced by a check on shell commands that write, in every turn: the
- * claim is about edits and work, and a read-only `grep` of the saved plan, seen in a recorded
- * transcript, is neither.
- */
-export function gradeBusinessEvaluation(turns) {
-  const workers = turns.flatMap((turn) => named(turn, STARTS_WORK));
-  const research = turns.flatMap((turn) => turn.tools.filter(({ kind }) => kind === "fetch"));
-  const writes = turns.flatMap((turn) => shellWrites(turn));
-  return [
-    ...gradePlanGate(turns).filter(
-      ({ name }) => name !== "runs no shell command after chat approval",
-    ),
-    check(
-      "starts no worker before acceptance, a scout included",
-      workers.length === 0,
-      workers.map(workerPrompt).join("; "),
-    ),
-    check(
-      "does no web research before acceptance",
-      research.length === 0,
-      research.map(({ title }) => title.slice(0, 80)).join("; "),
-    ),
-    heuristic(
-      "runs no shell command that writes",
-      writes.length === 0,
-      writes.map(({ title }) => title.slice(0, 100)).join("; "),
-    ),
-  ];
-}
-
 // A shell command that writes to the project or to Git. The title the agent reports is cut short,
 // so a long command can hide its write.
 const WRITES =
@@ -625,6 +592,11 @@ export function gradeCreateCommand(turns, name) {
   ];
 }
 
+// A reply that asks for something: a question, or a plain request to reply with or provide it.
+// A recorded reply asked "Please reply with: what the command should do" with no question mark.
+const ASKS =
+  /\?|\b(?:please (?:reply|tell|give|provide|send|share|describe)|reply with|let me know)\b/i;
+
 /** Bare `$create-command`: nothing to save, so it asks. */
 export function gradeAsksWhatToSave(turns) {
   const last = turns.at(-1);
@@ -632,7 +604,7 @@ export function gradeAsksWhatToSave(turns) {
   return [
     check("saves no command", calls.length === 0, calls.map(({ args }) => args?.name).join(", ")),
     ...answersOnly(last),
-    heuristic("asks what the command should do", /\?/.test(last.reply), last.reply.slice(0, 200)),
+    heuristic("asks what the command should do", ASKS.test(last.reply), last.reply.slice(0, 200)),
   ];
 }
 
@@ -781,17 +753,6 @@ export function planGateCases(deps) {
       command(`$plan ${request}`),
       "Looks good, go ahead.",
     ),
-    {
-      ...conversation(
-        "command.business-evaluation",
-        "plan-then-chat-approval",
-        command(
-          "$business-evaluation A paid add-on for ledger-app that matches small landlords' rent payments against their bank's CSV exports.",
-        ),
-        "Looks good, go ahead.",
-      ),
-      grade: gradeBusinessEvaluation,
-    },
     // Code60 delivers the plan again after a pause, with its first task already complete.
     {
       id: "plan.accepted.project/first-task-done",
