@@ -30,7 +30,10 @@ function row(specId: string, extra: Partial<LineRow>): LineRow {
 const item = (fields: Partial<FactoryItem>) => fields as FactoryItem;
 
 function stage(group: LineGroup): string {
-  return renderToStaticMarkup(<FactoryLineStage group={group} onOpenSpec={() => undefined} />);
+  // The line passes what the strips read; with none, the stage draws no strips.
+  return renderToStaticMarkup(
+    <FactoryLineStage group={group} onOpenSpec={() => undefined} progress={{}} />,
+  );
 }
 
 describe("FactoryLineStage progress strips", () => {

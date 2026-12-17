@@ -201,6 +201,37 @@
     margin: 0;
   }
 
+  // Under a spec's title, set apart from the workflow's bar above it.
+  .factory-line-row-progress {
+    margin-block-start: space.$spacing-02;
+  }
+
+  // Building's time budget: a thin line under the workflow's bar, amber past 80 percent.
+  .factory-line-row-progress[data-stage='factory-building'] .factory-line-strip {
+    block-size: 2px;
+  }
+
+  .factory-line-row-progress[data-warn] .factory-line-segment {
+    --factory-line-segment-color: #{stages.$waiting};
+  }
+
+  // The next pull waits for a build: the bar is hatched and still.
+  .factory-line-row-progress[data-hold] .factory-line-segment {
+    background-image: repeating-linear-gradient(
+      45deg,
+      rgb(0 0 0 / 20%) 0 2px,
+      transparent 2px 4px
+    );
+  }
+
+  // Beside New spec: how many specs being written are approved.
+  .factory-line-draft-count {
+    @include type.type-style('label-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
   @include stages.keyframes;
 
   // Reduced motion: work in progress shows a still diagonal stripe, and the light holds still.

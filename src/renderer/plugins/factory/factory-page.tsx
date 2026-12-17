@@ -197,6 +197,7 @@ export function FactoryPage({
             gates={gates}
             onSaveGate={epoch === undefined ? undefined : saveGate}
             onAdvance={api.advance}
+            pulls={pulls}
           />
         )}
         {watched && workflow && epoch !== undefined && (
