@@ -203,7 +203,20 @@ export class HostFactory {
     private readonly notices: FactoryNotices,
     /** Absent until the gateway provides the workflow service. */
     private readonly builds: () => FactoryBuilds | undefined = () => undefined,
+    /**
+     * Asks for the next check now instead of at the loop's next interval, so a person's play acts
+     * at once. Does nothing until the gateway starts the loop.
+     */
+    private readonly wake: () => void = () => {},
   ) {}
+
+  /** Wakes the loop once `done` settles, for what a person just asked of it. */
+  private soon<T>(done: Promise<T>): Promise<T> {
+    return done.then((value) => {
+      this.wake();
+      return value;
+    });
+  }
 
   get(request: FactoryIdentity): Factory {
     this.ports.assertDatabase(request.databaseEpoch);
@@ -1770,23 +1783,25 @@ export class HostFactory {
 
   /**
    * A person lets a spec that a gate holds go on with play (SEC-2.3.10): the Factory takes the
-   * held step at its next check, with every check it makes on its own, past the gate's minutes
+   * held step at its next check, which this asks for at once, with every check it makes on its own, past the gate's minutes
    * and backpressure limit.
    */
   advance(request: AdvanceFactoryTask): Promise<ProjectTaskBoard> {
-    return this.ports.write(request.databaseEpoch, async () => {
-      const project = this.ports.project(request);
-      const task = this.task(project, request.taskId);
-      if (!task) throw new Error("This spec no longer exists");
-      if (task.revision !== request.revision)
-        throw new Error("This spec changed. Reload and try again.");
-      const factory = this.factory();
-      const item = factory.itemOfTask(project, task.id);
-      if (!item?.heldFor) throw new Error("No gate holds this spec.");
-      factory.saveItem(project, { ...item, releasedFor: item.heldFor }, this.ports.now());
-      this.ports.changed();
-      return { tasks: this.tasks().projectTasks(project) };
-    });
+    return this.soon(
+      this.ports.write(request.databaseEpoch, async () => {
+        const project = this.ports.project(request);
+        const task = this.task(project, request.taskId);
+        if (!task) throw new Error("This spec no longer exists");
+        if (task.revision !== request.revision)
+          throw new Error("This spec changed. Reload and try again.");
+        const factory = this.factory();
+        const item = factory.itemOfTask(project, task.id);
+        if (!item?.heldFor) throw new Error("No gate holds this spec.");
+        factory.saveItem(project, { ...item, releasedFor: item.heldFor }, this.ports.now());
+        this.ports.changed();
+        return { tasks: this.tasks().projectTasks(project) };
+      }),
+    );
   }
 
   /** Saves what changed about a task's build and moves the task; `null` leaves it where it is. */
@@ -1860,8 +1875,8 @@ export class HostFactory {
    * off keeps its queue until it is turned on.
    */
   /**
-   * A person lets the project's Factory pull from its queue at its next check, skipping the
-   * minutes between builds. Nothing is moved here: the loop starts the first queued task with the
+   * A person lets the project's Factory pull from its queue at its next check, which this asks
+   * for at once, skipping the minutes between builds. Nothing is moved here: the loop starts the first queued task with the
    * checks of any pull (SEC-2.3.2). Refused while the Factory is off, its project is closed, a
    * build or its review runs, or nothing is queued.
    */
@@ -1886,6 +1901,7 @@ export class HostFactory {
     )
       throw new Error("This project's queue is empty.");
     this.pullNowAsked.add(project);
+    this.wake();
     return this.read(project);
   }
 
@@ -1937,6 +1953,10 @@ export class HostFactory {
 
   /** `by` is who queued it: a person in the page, or the built-in Relay's tool (SEC-2.3.9). */
   queue(request: QueueFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
+    return this.soon(this.queueTask(request, by));
+  }
+
+  private queueTask(request: QueueFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);
@@ -2051,6 +2071,10 @@ export class HostFactory {
    * as many again.
    */
   resume(request: ResumeFactoryTask, by: FactoryActor = "person"): Promise<ProjectTaskBoard> {
+    return this.soon(this.resumeTask(request, by));
+  }
+
+  private resumeTask(request: ResumeFactoryTask, by: FactoryActor): Promise<ProjectTaskBoard> {
     return this.ports.write(request.databaseEpoch, async () => {
       const project = this.ports.project(request);
       const task = this.task(project, request.taskId);

@@ -151,6 +151,8 @@ export class HostPlugins {
   readonly #factoryTools: FactoryTools;
   #builds: FactoryBuilds | undefined;
   #writer: SpecStepWriter | undefined;
+  /** Runs the Factory's next check now; the gateway attaches it once its loop runs. */
+  #wake: (() => void) | undefined;
   readonly #lineGates: FactoryLineGates;
   readonly #switches: PluginSwitchesStore;
   readonly #changed: () => void;
@@ -190,6 +192,7 @@ export class HostPlugins {
       scoped("factory"),
       { tasks: () => tasks.changed() },
       () => this.#builds,
+      () => this.#wake?.(),
     );
     this.#factory = factory;
     // A task and its spec are made, moved and removed together whichever plugins are on;
@@ -240,6 +243,11 @@ export class HostPlugins {
   /** The gateway provides Relay, which writes a spec's steps for the line's system gates. */
   attachSpecWriter(writer: SpecStepWriter): void {
     this.#writer = writer;
+  }
+
+  /** The gateway's way to run the Factory's next check now, for a person's play. */
+  attachFactoryWake(wake: () => void): void {
+    this.#wake = wake;
   }
 
   /**
