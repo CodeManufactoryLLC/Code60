@@ -13,7 +13,7 @@ const read = (file: string) => readFileSync(resolve(ROOT, file), "utf8");
  * Entries that still fall short of KB-GOV-006. Lower this as gaps close; raising it needs a reason
  * in the pull request (VER-1.1.4).
  */
-const GAP_CEILING = 19;
+const GAP_CEILING = 18;
 
 /** Production source files under `src/`, as repository-relative paths with forward slashes. */
 function productionSources(): string[] {

@@ -11,19 +11,28 @@ import {
   providerErrorDetail,
 } from "../agents/index.js";
 import {
+  type Actor,
+  type AgentMessage,
+  agentActor,
+  type DescribedText,
   emitLog,
   emptySessionState,
   type LogInput,
   type LogSink,
   logErrorCode,
   logInputSchema,
+  type MessageTrace,
   type ModeChange,
   modeChangeSchema,
+  PERSON,
+  type PromptSender,
   type PromptTemplates,
   parseValue,
+  promptSender,
   renderGlobalRules,
   renderPrompt,
   renderResumeNotice,
+  SYSTEM,
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
@@ -35,8 +44,10 @@ import {
   ActiveClock,
   type ActiveDeadline,
   activeDeadline,
+  authoredPart,
   bindBaseline,
   type Clock,
+  catalogPart,
   changedFiles,
   closeSession,
   createEventStream,
@@ -45,6 +56,7 @@ import {
   type EventDelivery,
   type EventStream,
   formatDuration,
+  MessageDraft,
   onSessionClose,
   openSession,
   type PauseAt,
@@ -114,8 +126,15 @@ export interface RunSettings {
   env?: Readonly<Record<string, string>>;
   mcpServers?: readonly AgentMcpServer[];
   sessionResources?: SessionResourceFactory;
-  /** Additional context sent with each user turn, but not recorded as user-authored text. */
-  promptContext?: () => string;
+  /**
+   * Additional context sent with each user turn, but not recorded as user-authored text. A host
+   * that returns the parts it was built from has them recorded on the turn's envelope.
+   */
+  promptContext?: () => string | DescribedText;
+  /** What this run's agent is, as the receiver of its prompts. Defaults to a worker. */
+  identity?: Actor;
+  /** The work this run belongs to, beyond its own id: its chat, workflow or spec. */
+  trace?: () => Partial<MessageTrace>;
   turnTimeoutMs: number;
   /**
    * Headless only: how many automatic continue prompts the run may send after turns that stop at
@@ -539,7 +558,7 @@ export class Run {
     text: string,
     reason: string,
     deliveredText = text,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
   ): Promise<void> {
     await this.assertRecoverableAndSafe();
     if (summary.trim() === "") throw new Error("the recovery handoff is empty");
@@ -549,15 +568,9 @@ export class Run {
     this.recovering = true;
     try {
       this.memory?.restore?.(summary);
-      const context = this.settings.promptContext?.();
-      const heading =
-        origin === "automatic"
-          ? "--- Automatic Code60 update (not written by the user) ---"
-          : "--- User request ---";
-      const sent = renderPrompt("handoff.first-turn", this.settings.prompts["handoff.first-turn"], {
-        summary,
-        message: context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText,
-      });
+      const sender = promptSender(origin);
+      const { request, draft } = this.request(sender, deliveredText);
+      const sent = this.handoffTurn(draft, summary, request);
       this.log("recovery.start", "started");
       let session: AgentSession;
       try {
@@ -577,7 +590,7 @@ export class Run {
         detail: summary,
       });
       await this.setStatus("running", "Started a fresh session with a handoff summary.");
-      void this.runTurn(text, true, true, sent, origin);
+      void this.runTurn(text, true, true, sent, sender, false, undefined, draft);
     } finally {
       this.recovering = false;
       if (this.shutdownRequested && !ACTIVE_STATUSES.has(this.status) && !this.ending) {
@@ -784,7 +797,7 @@ export class Run {
    * Sends a follow-up prompt to an idle run (desktop app only). State errors throw synchronously;
    * the promise resolves true once the prompt is dispatched and false if it never will be.
    */
-  reply(text: string, origin?: "automatic", deliveredText = text): Promise<boolean> {
+  reply(text: string, origin?: "automatic" | PromptSender, deliveredText = text): Promise<boolean> {
     if (this.settings.mode !== "interactive")
       throw new Error("follow-up prompts are only available in the desktop app");
     if (
@@ -797,28 +810,28 @@ export class Run {
       throw new Error(`run ${this.id} is ${this.status}; you can reply only to an idle run`);
     }
     if (text.trim() === "") throw new Error("the reply is empty");
-    const context = this.settings.promptContext?.();
-    const heading =
-      origin === "automatic"
-        ? "--- Automatic Code60 update (not written by the user) ---"
-        : "--- User request ---";
-    const request = context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText;
+    const sender = promptSender(origin);
+    const { request, draft } = this.request(sender, deliveredText);
     // A resumed agent first learns that it was paused; the user's text stays as typed.
     const notice = this.pendingResumeNotice;
     const baseSent = notice ? `${notice}\n\n${request}` : request;
+    if (notice)
+      draft.prepend(
+        catalogPart("context.resume-notice", {
+          kind: "notice",
+          author: SYSTEM,
+          authority: "data-only",
+        }),
+        notice.length + 2,
+      );
     const pendingHandoff = this.pendingHandoffSummary;
-    const sent = pendingHandoff
-      ? renderPrompt("handoff.first-turn", this.settings.prompts["handoff.first-turn"], {
-          summary: pendingHandoff,
-          message: baseSent,
-        })
-      : baseSent;
+    const sent = pendingHandoff ? this.handoffTurn(draft, pendingHandoff, baseSent) : baseSent;
     this.settleDispatch(false);
     const dispatched = new Promise<boolean>((resolve) => {
       this.dispatchSettle = resolve;
     });
     const receipt = this.dispatchSettle;
-    this.runTurn(text, true, false, sent, origin, Boolean(pendingHandoff), notice)
+    this.runTurn(text, true, false, sent, sender, Boolean(pendingHandoff), notice, draft)
       .catch((error) => this.end({ status: "failed", reason: message(error) }))
       .finally(() => {
         if (this.dispatchSettle === receipt) this.settleDispatch(false);
@@ -1208,7 +1221,15 @@ export class Run {
       await this.setStatus("idle", "no prompt yet");
       return;
     }
-    await this.runTurn(record.firstPrompt);
+    // A dispatched worker's first prompt was written by its orchestrator, not typed here.
+    const author = record.firstPromptSender;
+    await this.runTurn(
+      record.firstPrompt,
+      true,
+      false,
+      undefined,
+      author === undefined ? undefined : { channel: "dispatch", ...author },
+    );
   }
 
   /** Saved defaults overlaid with this run's explicit choices, in application order. */
@@ -1398,6 +1419,87 @@ export class Run {
     await this.setStatus("idle", "Message not sent.");
   }
 
+  /** One request as delivered: the host's context, the heading that ends it, then the text. */
+  private request(
+    sender: PromptSender,
+    deliveredText: string,
+  ): { request: string; draft: MessageDraft } {
+    const supplied = this.settings.promptContext?.();
+    const context = typeof supplied === "string" ? supplied : supplied?.text;
+    const heading = sender.automatic
+      ? "--- Automatic Code60 update (not written by the user) ---"
+      : "--- User request ---";
+    const draft = new MessageDraft();
+    if (context) {
+      if (supplied !== undefined && typeof supplied !== "string") draft.appendAll(supplied.parts);
+      else draft.append(authoredPart(SYSTEM, "contract"), context);
+      draft.append(
+        catalogPart("context.turn-delimiter", {
+          kind: "notice",
+          author: SYSTEM,
+          authority: "data-only",
+        }),
+        heading.length + 3,
+      );
+    }
+    draft.append(sender.part ?? authoredPart(sender.from), deliveredText);
+    return {
+      request: context ? `${context}\n\n${heading}\n${deliveredText}` : deliveredText,
+      draft,
+    };
+  }
+
+  /** Wraps a first turn in the handoff summary of the session it replaces. */
+  private handoffTurn(draft: MessageDraft, summary: string, message: string): string {
+    const template = this.settings.prompts["handoff.first-turn"];
+    const sent = renderPrompt("handoff.first-turn", template, { summary, message });
+    draft.prepend(
+      catalogPart(
+        "handoff.summary",
+        { kind: "quoted", author: agentActor("worker", this.id), authority: "data-only" },
+        this.settings.prompts["handoff.summary"],
+      ),
+      summary,
+    );
+    draft.prepend(
+      catalogPart(
+        "handoff.first-turn",
+        { kind: "notice", author: SYSTEM, authority: "may-instruct" },
+        template,
+      ),
+      sent.length - message.length - summary.length,
+    );
+    return sent;
+  }
+
+  /**
+   * The envelope of one delivered turn. Its text is stored by content hash; a store that cannot
+   * keep it is reported once and never stops the turn.
+   */
+  private envelope(draft: MessageDraft, sender: PromptSender, sent: string): AgentMessage {
+    const sealed = draft.seal(
+      {
+        channel: sender.channel,
+        intent: "instruct",
+        from: sender.from,
+        to: { ...(this.settings.identity ?? agentActor("worker")), id: this.id },
+        ...(sender.onBehalfOf === undefined ? {} : { onBehalfOf: sender.onBehalfOf }),
+        trace: {
+          traceId: this.id,
+          ...this.settings.trace?.(),
+          ...sender.trace,
+          runId: this.id,
+        },
+      },
+      sent,
+    );
+    void this.deps.store.putBlob(sent).catch((error) => {
+      this.persistenceFailure(error);
+      this.deps.warn(`could not keep the delivered prompt of run ${this.id}: ${message(error)}`);
+    });
+    return sealed;
+  }
+
   private settleDispatch(sent: boolean): void {
     const settle = this.dispatchSettle;
     this.dispatchSettle = undefined;
@@ -1409,10 +1511,15 @@ export class Run {
     setInitialPrompt = true,
     preserveInterruptedOnFailure = false,
     sent = text,
-    origin?: "automatic",
+    origin?: "automatic" | PromptSender,
     consumePendingHandoff = false,
     resumeNotice?: string,
+    draft = new MessageDraft().append(
+      promptSender(origin).part ?? authoredPart(promptSender(origin).from),
+      sent,
+    ),
   ): Promise<void> {
+    const sender = promptSender(origin);
     let session = this.session as AgentSession;
     const { clock } = this.deps;
     const { settings } = this;
@@ -1453,7 +1560,18 @@ export class Run {
       }
       // User-authored rules lead every delivered turn; the recorded prompt keeps the typed text.
       const rules = this.deps.globalRules?.() ?? "";
-      if (rules.trim() !== "") sent = `${renderGlobalRules(rules)}\n\n${sent}`;
+      if (rules.trim() !== "") {
+        const rendered = renderGlobalRules(rules);
+        sent = `${rendered}\n\n${sent}`;
+        draft.prepend(
+          catalogPart("context.global-rules", {
+            kind: "rules",
+            author: PERSON,
+            authority: "may-instruct",
+          }),
+          rendered.length + 2,
+        );
+      }
       if (this.memory) {
         const abort = new AbortController();
         this.preparationAbort = abort;
@@ -1526,13 +1644,30 @@ export class Run {
             );
           }
           if (preparation.warning) this.emit({ type: "note", text: preparation.warning });
-          if (preparation.context) sent = `${preparation.context}\n\n${sent}`;
+          if (preparation.context) {
+            sent = `${preparation.context}\n\n${sent}`;
+            draft.prepend(
+              catalogPart("memory.recall-wrapper", {
+                kind: "memory",
+                author: SYSTEM,
+                authority: "data-only",
+                ...(preparation.used.length ? { sourceIds: preparation.used.slice(0, 256) } : {}),
+              }),
+              preparation.context.length + 2,
+            );
+          }
           memoryUsed = preparation.used;
         } finally {
           this.preparationAbort = undefined;
         }
       }
-      this.emit({ type: "prompt", turn, text, ...(origin === undefined ? {} : { origin }) });
+      this.emit({
+        type: "prompt",
+        turn,
+        text,
+        ...(sender.automatic ? { origin: "automatic" as const } : {}),
+        message: this.envelope(draft, sender, sent),
+      });
       if (resumeNotice !== undefined && this.pendingResumeNotice === resumeNotice)
         this.pendingResumeNotice = undefined;
       if (consumePendingHandoff) {
@@ -1666,6 +1801,11 @@ export class Run {
   /** Records a note Code60 writes itself, such as the Workflow a chat tool acted on. */
   note(note: Omit<Extract<RunEventBody, { type: "note" }>, "type">): void {
     this.emit({ type: "note", ...note });
+  }
+
+  /** Records a Code60 tool call this run's agent made, as the gateway saw it. */
+  toolCalled(call: Omit<Extract<RunEventBody, { type: "code60Tool" }>, "type">): void {
+    this.emit({ type: "code60Tool", ...call });
   }
 
   private permissionSettled(): void {

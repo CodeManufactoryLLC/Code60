@@ -9,6 +9,7 @@ import {
   renderSpecWriteStep,
   SPEC_STEP_LABELS,
   type SpecStep,
+  systemActor,
 } from "../../../bridge/index.js";
 import type { PluginHostPorts } from "../ports.js";
 import type { HostSpecs } from "../specs/host.js";
@@ -150,7 +151,10 @@ export class FactoryLineGates {
     const step = lineStepToWrite(full.steps);
     if (!step) {
       if (stage !== "ready" || !canApproveSpec(full.steps)) return false;
-      await this.hosts.specs.approve({ ...identity, id: full.id, revision: full.revision });
+      await this.hosts.specs.approve(
+        { ...identity, id: full.id, revision: full.revision },
+        systemActor("line"),
+      );
       return true;
     }
     const writer = this.hosts.writer();

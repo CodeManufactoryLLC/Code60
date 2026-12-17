@@ -206,6 +206,8 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
     if (event.type === "acp") continue;
     // Workflow steps belong to the workflow's own event feed, not to a run transcript.
     if (event.type === "workflow") continue;
+    // Code60's own record of a gateway call; the agent's report of the call is already listed.
+    if (event.type === "code60Tool") continue;
     if (event.type === "permission") {
       const { runId: _runId, seq: _seq, options: _options, ...permission } = event;
       raw.push({ ...permission });
@@ -225,6 +227,12 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
       continue;
     }
     const { runId: _runId, seq: _seq, ...body } = event;
+    // The envelope is the person's inspection record; an orchestrator reads the typed text.
+    if (body.type === "prompt") {
+      const { message: _message, ...prompt } = body;
+      raw.push(prompt);
+      continue;
+    }
     raw.push({ ...body });
   }
   return raw.map((entry, index) => {

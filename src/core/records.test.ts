@@ -460,4 +460,31 @@ describe("shared record-store coordination", () => {
     expect(await store.list()).toHaveLength(1);
     expect(await fs.readdir(join(root, "r1"))).toEqual(["run.json"]);
   });
+
+  it("keeps a delivered text once under its content hash and reads it back", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    const sha256 = await store.putBlob("the delivered prompt");
+    expect(sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(await store.putBlob("the delivered prompt")).toBe(sha256);
+    // The second put found the file and wrote nothing.
+    expect(fs.writeFile).toHaveBeenCalledTimes(1);
+    expect(await store.readBlob(sha256)).toBe("the delivered prompt");
+    expect(await store.readBlob("0".repeat(64))).toBeUndefined();
+    expect(await store.readBlob("../r1/run.json")).toBeUndefined();
+    // Blobs sit beside the runs and are never listed as one.
+    await store.save(record());
+    expect((await store.list()).map((entry) => entry.id)).toEqual(["r1"]);
+    expect(await fs.readdir(root)).toEqual(["_blobs", "r1"]);
+  });
+
+  it("removes its temporary file and reports a delivered text it could not keep", async () => {
+    const fs = memoryFs();
+    const store = createRecordStore(fs, root);
+    fs.rename.mockRejectedValueOnce(new Error("Disk is full"));
+    await expect(store.putBlob("text")).rejects.toThrow("Disk is full");
+    expect(await fs.readdir(root)).toEqual([]);
+    fs.readFile.mockRejectedValueOnce(new Error("Unreadable"));
+    await expect(store.readBlob("a".repeat(64))).rejects.toThrow("Unreadable");
+  });
 });

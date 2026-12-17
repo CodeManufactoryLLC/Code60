@@ -170,6 +170,8 @@ export async function generateAgentMemory(
     const { stopReason, text } = await oneShot(agents, spec, prompt, combined, {
       promptId: "memory.checkpoint-extract",
       helperKind: "agent-memory",
+      // Its sources are transcripts the run records already hold.
+      keepText: false,
       outputLimit: 64000,
       onOverflow: () => timeout.abort(new Error("Memory output exceeds its limit")),
       abortError: () => new Error("Memory generation cancelled or timed out"),

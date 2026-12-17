@@ -1,7 +1,10 @@
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { type AgentMcpServer, type Agents, createAgents } from "../agents/index.js";
 import type {
+  Actor,
+  DescribedText,
   LogSink,
+  MessageTrace,
   MissionControlEventSink,
   PromptTemplates,
   UsageAttribution,
@@ -44,7 +47,19 @@ import { CODE60_VERSION } from "./version.js";
 
 export type { AgentMcpServer, AgentSpec } from "../agents/index.js";
 export { ACP_PROTOCOL_VERSION } from "../agents/index.js";
-export { defaultableSelections } from "../contracts/index.js";
+export type {
+  Actor,
+  DescribedText,
+  MessageTrace,
+  PromptSender,
+} from "../contracts/index.js";
+export {
+  agentActor,
+  defaultableSelections,
+  PERSON,
+  SYSTEM,
+  systemActor,
+} from "../contracts/index.js";
 export type {
   CodebaseFolderState,
   CodebaseGitOps,
@@ -86,6 +101,13 @@ export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
 export * from "./recurrence.js";
 export type { SessionSelection } from "./run.js";
+export {
+  briefSender,
+  personActionSender,
+  reviewSender,
+  timerWakeSender,
+  workerUpdatesSender,
+} from "./senders.js";
 export type {
   ScriptCallReport,
   SessionResourceControls,
@@ -147,7 +169,9 @@ export async function prepareOrchestrationChat(
     mcpServers?: readonly AgentMcpServer[];
     sessionResources?: import("./session-resources.js").SessionResourceFactory;
     orchestrationAutoApproval?: () => boolean;
-    promptContext?: () => string;
+    promptContext?: () => string | DescribedText;
+    identity?: Actor;
+    trace?: () => Partial<MessageTrace>;
     recovery?: RunRecord;
     /** Saved session-option defaults applied to each newly created session. */
     initialSettings?: readonly SessionSelection[];
@@ -176,6 +200,8 @@ export async function prepareOrchestrationChat(
       mcpServers: [...(options.mcpServers ?? [])],
       ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
       ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+      ...(options.identity === undefined ? {} : { identity: options.identity }),
+      ...(options.trace === undefined ? {} : { trace: options.trace }),
       ...(options.initialSettings?.length
         ? { initialSettings: () => options.initialSettings }
         : {}),
@@ -265,7 +291,13 @@ export function commandDeps(deps: CoreDeps, workspace: Workspace): CommandDeps {
   return { git: deps.git, store: workspace.store, clock: deps.clock, processes: deps.processes };
 }
 
-export interface RunRequest {
+/** Where dispatched runs come from: the agent that wrote their prompt and the work they serve. */
+export interface DispatchOrigin {
+  promptSender?: { from: Actor; onBehalfOf?: Actor };
+  trace?: () => Partial<MessageTrace>;
+}
+
+export interface RunRequest extends DispatchOrigin {
   sessionResources?: SessionResourceFactory;
   /** Narrow structured permission allowlist for built-in read-only tools. */
   allowPermission?: (request: import("../agents/index.js").PermissionRequest) => boolean;
@@ -411,6 +443,8 @@ export async function prepareRuns(
         : { allow, allowAll: request.allowAll === true },
       prompts: config.prompts,
       ...(request.owner === undefined ? {} : { owner: request.owner }),
+      ...(request.promptSender === undefined ? {} : { promptSender: request.promptSender }),
+      ...(request.trace === undefined ? {} : { trace: request.trace }),
       ...(request.initialSettings === undefined
         ? {}
         : { initialSettings: request.initialSettings }),
@@ -485,12 +519,25 @@ export async function prepareRecovery(
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { extractEpisodicMemory } from "./episodic-memory.js";
 export { reviewFactoryChange } from "./factory-review.js";
+export { createHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.
-export { bindPermissions } from "./kernel/index.js";
-export { createRecordStore, directoryRunsDir } from "./records.js";
+export {
+  authoredPart,
+  bindPermissions,
+  catalogPart,
+  measuredPart,
+  recordHelperTurns,
+} from "./kernel/index.js";
+export {
+  createRecordStore,
+  directoryRunsDir,
+  privateRecordFs,
+  readDeliveredText,
+} from "./records.js";
 export { summarizeSearch } from "./search-summary.js";
 export { draftWorkflow } from "./workflow-draft.js";
 export {
+  traced,
   WorkflowEngine,
   WorkflowProviderError,
   type WorkflowProviderResolver,

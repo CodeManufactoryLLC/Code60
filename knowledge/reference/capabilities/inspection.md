@@ -133,3 +133,17 @@ Schema version: 1
 - Pages: `mission-control`
 - Settings sections: none
 - Tools: none
+
+## What was sent to an agent
+
+- ID: `message-envelopes`
+- Status: shipped
+- Purpose: See who sent each prompt, the parts Code60 built it from, and the exact text the agent received.
+- Access: A chat, Relay or a worker's conversation → Sent by, under a prompt
+- Prerequisite: none
+- Agent access: read
+- Confirmation: Existing permissions apply.
+- Limits: Only for prompts recorded since this was added. The text is kept with the run's records. Workflow and helper turns record the same envelope, not yet shown in the Workflow player. A spec's Ready tab says who approved it. Code60 tool calls are recorded by name, input digest and outcome.
+- Pages: none
+- Settings sections: none
+- Tools: none

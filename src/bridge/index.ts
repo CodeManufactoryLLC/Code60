@@ -11,7 +11,11 @@ import type { ChatQueueEditResult, QueuedMessage } from "./chat-queue.js";
 import { TIMER_ID_PATTERN, type TimerSummary } from "./timers.js";
 
 export {
+  type Actor,
+  type AgentMessage,
   APPLICATION_CAPABILITIES,
+  actorLabel,
+  agentActor,
   ariaKeys,
   type BoundCodebaseSearchArgs,
   type BrowserMode,
@@ -78,9 +82,11 @@ export {
   type McpConnectorDocument,
   type McpConnectorSource,
   type McpTextIssue,
+  type MessagePart,
   mcpToolsForRole,
   type PageDefinition,
   type ParentPageId,
+  PERSON,
   pages,
   parentPageIds,
   parseBrowserRequest,
@@ -100,6 +106,7 @@ export {
   SEQUENCE_TIMEOUT_MS,
   settingsSections,
   splitProjectArgument,
+  systemActor,
   type UserKeymap,
   validateMcpConnectorText,
   withCommandKeys,
@@ -854,6 +861,11 @@ export interface ApplicationClient {
   openSearchSource(request: ProjectSearchOpenRequest): Promise<ProjectSearchOpened | null>;
   summarizeSearch(request: SearchSummaryRequest): Promise<SearchSummaryResult>;
   cancelSearchSummary(requestId: string): Promise<void>;
+  /**
+   * The exact text one prompt delivered to an agent, named by the hash in the prompt's message
+   * envelope. Null when no record store this backend has opened holds it.
+   */
+  deliveredText(sha256: string): Promise<string | null>;
   extractMemory(request: MemoryExtractionRequest): Promise<MemoryExtractionResult>;
   cancelMemoryExtraction(requestId: string): Promise<void>;
   setFileContext(context: FileContext | null): Promise<void>;
@@ -1564,6 +1576,9 @@ export const parseSearchSummary = (value: unknown): SearchSummaryRequest =>
   parseValue(searchSummarySchema, value);
 export const parseSearchSummaryRequestId = (value: unknown): string =>
   parseValue(memoryRequestIdSchema, value);
+const deliveredTextSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const parseDeliveredText = (value: unknown): string =>
+  parseValue(deliveredTextSchema, value);
 
 export type {
   McpAuthenticationRequest,

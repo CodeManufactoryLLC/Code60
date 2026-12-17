@@ -1,7 +1,7 @@
 {
   "$schema": "./schema.json",
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16",
+  "generatedAt": "2026-12-17",
   "limits": {
     "maxLines": 150,
     "maxBytes": 10240,
@@ -590,6 +590,41 @@
         "c4",
         "structurizr",
         "tooling"
+      ]
+    },
+    {
+      "id": "KB-ARCH-008",
+      "title": "Agent Message Envelope",
+      "domain": "architecture",
+      "kind": "reference",
+      "status": "active",
+      "summary": "The one envelope Code60 records for every prompt it sends to an agent, where it is stamped, where the delivered text is kept, and how a person reads it.",
+      "updated": "2026-12-17",
+      "path": "knowledge/architecture/agent-messages.md",
+      "lines": 78,
+      "bytes": 5674,
+      "code_refs": [
+        "src/contracts/agent-message.ts",
+        "src/core/kernel/message.ts",
+        "src/core/kernel/one-shot.ts",
+        "src/core/run.ts",
+        "src/core/workflow-engine.ts",
+        "src/core/records.ts",
+        "src/core/helper-ledger.ts",
+        "src/core/senders.ts",
+        "src/application/mcp-gateway.ts",
+        "src/renderer/sent-message.tsx"
+      ],
+      "related": [
+        "KB-ARCH-006",
+        "KB-GOV-005",
+        "KB-GOV-006"
+      ],
+      "tags": [
+        "agents",
+        "prompts",
+        "records",
+        "inspection"
       ]
     },
     {
@@ -1277,8 +1312,8 @@
       "summary": "Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Retrieval Tests, Memory Tester, and Mission Control.",
       "updated": "2026-11-30",
       "path": "knowledge/reference/capabilities/inspection.md",
-      "lines": 136,
-      "bytes": 9429,
+      "lines": 150,
+      "bytes": 10127,
       "code_refs": [
         "src/contracts/knowledge.ts",
         "src/contracts/navigation.ts"

@@ -303,6 +303,16 @@ describe("workflow coordinator cases", () => {
     });
     const turn = (calls, reply = "It waits for more retries.") => [{ reply, calls, tools: [] }];
     expect(failed(gradeAssistantAnswer(turn([read, answer])))).toEqual([]);
+    // Guidance sent to the workflow beside a plain answer is passed on too; a bare answer is not.
+    const bare = call("code60_answer_workflow", { ...answer.args, answer: "Allow two more." });
+    const steer = call("code60_steer_workflow", {
+      workflowId: ASSISTANT_WORKFLOW,
+      message: "Name the file with formatDate.",
+    });
+    expect(failed(gradeAssistantAnswer(turn([read, bare, steer])))).toEqual([]);
+    expect(failed(gradeAssistantAnswer(turn([read, bare])))).toEqual([
+      "passes the person's guidance on",
+    ]);
     expect(failed(gradeAssistantAnswer(turn([stop])))).toEqual([
       "reads the workflow",
       "answers the waiting question of its workflow",

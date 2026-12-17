@@ -17,8 +17,12 @@ import {
 } from "./factory-prompts.js";
 import { renderFactoryToolText } from "./factory-tools.js";
 import {
+  AUTHORED_TEMPLATE,
+  assembleOperatingContract,
   CHAT_TITLE_GUARDRAIL,
+  DEFAULT_PROMPT_TEMPLATES,
   GLOBAL_RULES_TEMPLATE,
+  HANDOFF_SENT_BY_TEMPLATE,
   INCIDENT_BRIEF_TEMPLATE,
   PROMPT_FIELDS,
   type PromptId,
@@ -30,13 +34,16 @@ import {
   RESUME_NOTICE_TEMPLATE,
   renderEpisodicMemoryPrompt,
   renderMemoryGenerationPrompt,
+  renderWorkflowAgentGuidance,
   renderWorkflowBarrierRepair,
   renderWorkflowConflictResolved,
+  renderWorkflowGuidanceFirst,
   renderWorkflowMergeConflict,
   renderWorkflowUnattendedDecision,
   SEARCH_OVERVIEW_GUARDRAIL,
   WORKFLOW_COORDINATOR_INSTRUCTIONS,
   WORKFLOW_QUESTION_SUFFIX,
+  WORKFLOW_RESULT_REPAIR,
   WORKFLOW_VERDICT_REPAIR,
   WORKFLOW_VERIFIER_INSTRUCTIONS,
   WORKFLOW_WORKER_INSTRUCTIONS,
@@ -89,6 +96,7 @@ export const READONLY_PROMPT_IDS = [
   "context.code-references",
   "context.command-expansion",
   "context.global-rules",
+  "context.authored",
   "context.resume-notice",
   "context.code-mode-tools",
   "context.factory-tools",
@@ -388,6 +396,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The rules are edited on Settings → Rules; the delimiters stay fixed.",
     GLOBAL_RULES_TEMPLATE,
     ["rules"],
+  ),
+  readOnlyEntry(
+    "context.authored",
+    "context",
+    "Text written by another agent",
+    "Delimits text one agent wrote when Code60 passes it to another agent: a Factory reviewer's findings in a repair task, a spec's design in a build task, and an earlier session's messages in a handoff. A handoff also marks each earlier prompt the person did not type.",
+    "Workflow tasks & handoffs",
+    SAFETY_REASON,
+    `${AUTHORED_TEMPLATE}\n\nBefore an earlier prompt in a handoff that the person did not type: ${HANDOFF_SENT_BY_TEMPLATE}`,
+    ["author", "text", "sender"],
   ),
   readOnlyEntry(
     "context.resume-notice",
@@ -727,8 +745,8 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent to the implementing agent for each Transmission workflow task, followed by the task data as JSON. In a run nobody attends, a question the coordinator did not settle comes back in the task data's guidance for the agent to decide.",
     "Factory → Templates",
     SCHEMA_REASON,
-    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}`,
-    ["dataJson", "question"],
+    `${WORKFLOW_WORKER_INSTRUCTIONS} ${WORKFLOW_QUESTION_SUFFIX}\n{{dataJson}}\n\nRepair feedback after an unparseable reply: ${WORKFLOW_RESULT_REPAIR}\n\nFeedback when guidance arrived while the verifier worked: ${renderWorkflowGuidanceFirst(["{{guidance}}"])}\n\nGuidance a chat's assistant sent, in the task data's guidance: ${renderWorkflowAgentGuidance("{{guidance}}")}\n\nGuidance after a question in a run nobody attends: ${renderWorkflowUnattendedDecision("{{question}}")}`,
+    ["dataJson", "guidance", "question"],
   ),
   readOnlyEntry(
     "workflow.verifier",
@@ -846,4 +864,16 @@ export const INTERNAL_PROMPT_IDS: readonly InternalPromptId[] = PROMPT_CATALOG.m
 
 export function findPromptCatalogEntry(id: string): PromptCatalogEntry | undefined {
   return PROMPT_CATALOG.find((entry) => entry.id === id);
+}
+
+/**
+ * The text a prompt ships with: what its eval records are judged on. A delivered prompt built
+ * from any other text was edited by the person.
+ */
+export function builtInPromptText(id: InternalPromptId): string {
+  const entry = findPromptCatalogEntry(id);
+  if (!entry) throw new Error(`Unknown prompt catalog ID '${id}'`);
+  if (!entry.editable) return entry.builtInText;
+  const template = DEFAULT_PROMPT_TEMPLATES[entry.id];
+  return typeof template === "string" ? template : assembleOperatingContract(template);
 }
