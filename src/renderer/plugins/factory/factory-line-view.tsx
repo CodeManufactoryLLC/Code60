@@ -18,7 +18,6 @@ import {
   PullRequestStatusIcon,
   pullRequestStateLabel,
   type Rectangle,
-  WorkflowStagesBar,
 } from "../../kit.js";
 import { type TrajectoryStage, trajectoryNumber } from "../spec-trajectory.js";
 import { FactoryGateDialog } from "./factory-gate-dialog.js";
@@ -40,43 +39,68 @@ import {
   lineCountText,
 } from "./factory-line-gates.js";
 import { loadLineOpen, saveLineOpen, toggleLineOpen } from "./factory-line-open.js";
-import { draftCount, progressTicks, progressWarns } from "./factory-line-progress-early.js";
+import { FactoryLineCaption, FactoryLinePlay } from "./factory-line-play.js";
+import { draftCount, progressTicks } from "./factory-line-progress-early.js";
 import type { LinePull } from "./factory-line-pull.js";
 import {
   lineProgressContext,
   type RowProgressContext,
   rowProgress,
 } from "./factory-line-row-progress.js";
-import { FactoryLineStrip } from "./factory-line-strip.js";
 import { buildsWith } from "./factory-model.js";
 import { FactoryStageSpecs } from "./factory-stage-specs.js";
 import { hasStream } from "./factory-stream.js";
 import { tokenButton } from "./factory-tokens.js";
 
-/** What every row's progress strip reads besides the row, except the time. */
+/** What every row's conditions read besides the row, except the time. */
 export type LineProgressContext = Omit<RowProgressContext, "now">;
 
 /**
- * A spec's progress strip for its stage. It is drawn again each second only while it shows a
- * timed bar that moves, on the clock Queued's timer shares.
+ * A row's conditions now, drawn again each second only while they count time (a timed condition,
+ * the next pull, a build's minutes, how long ago a spec stopped).
  */
-function LineRowProgress({ row, context }: { row: LineRow; context: LineProgressContext }) {
-  const ticking = progressTicks(rowProgress(row, { ...context, now: Date.now() }));
-  // A spec that needs attention also keeps how long ago it stopped current.
-  const clock = useSecondClock(ticking || !!row.stalled);
-  const progress = rowProgress(row, { ...context, now: clock });
-  if (!progress) return null;
+function useRowProgress(row: LineRow, context: LineProgressContext | undefined) {
+  const ticking = !!context && progressTicks(rowProgress(row, { ...context, now: Date.now() }));
+  const clock = useSecondClock(ticking);
+  return context ? rowProgress(row, { ...context, now: clock }) : undefined;
+}
+
+/**
+ * A spec's play button: the pie of its stage's conditions, which becomes play once every one is
+ * met. Without the line's context (no conditions read at all), it is play as before.
+ */
+function LineRowPlay({
+  row,
+  context,
+  disabled,
+  onPlay,
+}: {
+  row: LineRow;
+  context: LineProgressContext | undefined;
+  disabled: boolean;
+  onPlay: LinePlay;
+}) {
+  const progress = useRowProgress(row, context);
   return (
-    <div
-      className="factory-line-row-progress"
-      data-stage={row.stage}
-      // Only Building's own time line is thin; a stalled row shows where it stopped at full height.
-      data-time-line={row.stage === "factory-building" && !row.stalled ? "" : undefined}
-      data-warn={progressWarns(progress) ? "" : undefined}
-    >
-      <FactoryLineStrip progress={progress} />
-    </div>
+    <FactoryLinePlay
+      progress={progress}
+      advance={row.advance}
+      title={row.title}
+      disabled={disabled}
+      unchecked={!context}
+      onPlay={() => onPlay(row)}
+    />
   );
+}
+
+/** The words under a spec's title that go with its conditions: time, attempts, rounds, pulls. */
+function LineRowCaption({ row, context }: { row: LineRow; context: LineProgressContext }) {
+  const progress = useRowProgress(row, context);
+  return progress && (progress.caption || progress.badge) ? (
+    <div className="factory-line-row-progress" data-stage={row.stage}>
+      <FactoryLineCaption progress={progress} />
+    </div>
+  ) : null;
 }
 
 /** Opens a spec's stream in a dialog. */
@@ -106,8 +130,10 @@ export type LineRead =
  * One stage of the line as a card of the flowchart: its number and name and, in parentheses, how
  * many specs it holds, then each spec as a card of its own. Given `onList`, the name is a button
  * that lists every spec of the stage in a dialog. Each spec is titled with the spec's title alone
- * (cut to `LINE_TITLE_LIMIT` characters). At the card's upper right is play: the spec's one next
- * step, off with the reason as its hover text while the spec cannot advance. Watch and the spec's
+ * (cut to `LINE_TITLE_LIMIT` characters). At the card's upper right is the pie of the spec's
+ * conditions for leaving its stage, which becomes play once every one is met; hovering lists them,
+ * or says why play is off. A step to write or a stopped spec to continue sits in the pie's middle
+ * and may be pressed at any time. Under the title go the words that go with the pie. Watch and the spec's
  * Actions, when the line offers them, sit at the end of the card's last row. A spec that needs
  * attention says so under its title. More than `LINE_STACK_AFTER` specs sit as a stack, the most
  * recent on top. Given `onToggle`, a stack has a button at the card's upper right that opens and
@@ -138,7 +164,7 @@ export function FactoryLineStage({
   group: LineGroup;
   /** How many of the stage's specs are approved, in words, beside its name; absent, none shows. */
   approved?: string | undefined;
-  /** What each spec's progress strip reads; absent, the specs show no strip. */
+  /** What each spec's conditions read; absent, the specs show no pie and play works as before. */
   progress?: LineProgressContext | undefined;
   /** The machine is at work on a step of one of the stage's specs: its number shows a pulsing light. */
   active?: boolean;
@@ -170,7 +196,7 @@ export function FactoryLineStage({
   const heading = useId();
   const list = useId();
   const stacked = group.rows.length > LINE_STACK_AFTER;
-  // The light is decoration only: each spec's progress strip says what is at work.
+  // The light is decoration only: each spec's pie says what is at work.
   const number = (
     <span className="factory-line-number" data-active={active ? "" : undefined}>
       {trajectoryNumber(group.stage)}
@@ -289,17 +315,12 @@ export function FactoryLineStage({
                         </Tag>
                       )}
                       {onPlay && row.advance && (
-                        <AppButton
-                          variant="quiet"
-                          className="small factory-line-play"
-                          aria-label={`${row.advance.label}: ${row.title}`}
-                          // Off, the hover text says why.
-                          title={row.advance.label}
-                          disabled={!row.advance.action || playDisabled}
-                          onClick={() => onPlay(row)}
-                        >
-                          <Icon name="play--filled" />
-                        </AppButton>
+                        <LineRowPlay
+                          row={row}
+                          context={progress}
+                          disabled={playDisabled}
+                          onPlay={onPlay}
+                        />
                       )}
                     </div>
                     {row.stalled && (
@@ -328,10 +349,8 @@ export function FactoryLineStage({
                         {row.provider.name}
                       </p>
                     )}
-                    {/* A building or running spec shows its workflow's progress, as Mission Control does. */}
-                    {row.run && <WorkflowStagesBar record={row.run} name={row.title} />}
-                    {/* The spec's progress through its stage; Building's sits under the workflow's bar. */}
-                    {progress && <LineRowProgress row={row} context={progress} />}
+                    {/* The words that go with the pie: time, attempts, rounds, the next pull. */}
+                    {progress && <LineRowCaption row={row} context={progress} />}
                     {/* Under the title: the spec's tokens, then Watch and Actions at the end. */}
                     {(tokens || onWatch || onActions) && (
                       <div className="factory-line-spec-foot">
@@ -451,10 +470,7 @@ export function FactoryLineFlow({
   const [gating, setGating] = useState<TrajectoryStage>();
   const gated = gating && gates?.settings[gating];
   const listing = groups.find((group) => group.stage === listed);
-  const progress = lineProgressContext(groups, {
-    pulls,
-    pullEveryMinutes: gates?.settings["factory-building"]?.everyMinutes,
-  });
+  const progress = lineProgressContext(groups, { pulls });
   const now = Date.now();
   // Beside the Intent card's name, the line's Draft card: how many Draft specs, Intent to Plan,
   // are approved. Ready's specs have their own card.

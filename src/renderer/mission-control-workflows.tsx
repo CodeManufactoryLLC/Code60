@@ -2,9 +2,15 @@ import { Tag } from "@carbon/react";
 import type { WorkflowRecord } from "../bridge/index.js";
 import { ErrorNotice } from "./error-notice.js";
 
-type WorkflowStageStatus = "accepted" | "active" | "paused" | "failed" | "cancelled" | "pending";
+export type WorkflowStageStatus =
+  | "accepted"
+  | "active"
+  | "paused"
+  | "failed"
+  | "cancelled"
+  | "pending";
 
-interface WorkflowStageSegment {
+export interface WorkflowStageSegment {
   index: number;
   name: string;
   status: WorkflowStageStatus;
@@ -70,7 +76,8 @@ function mapSnapshotTaskState(
   }
 }
 
-function workflowStages(record: WorkflowRecord): WorkflowStageSegment[] {
+/** A workflow's tasks, each with its state: from its snapshot once it runs, else its definition. */
+export function workflowStages(record: WorkflowRecord): WorkflowStageSegment[] {
   const snapshotTasks = record.snapshot?.tasks;
   if (snapshotTasks && snapshotTasks.length > 0) {
     return snapshotTasks.map((task) => ({

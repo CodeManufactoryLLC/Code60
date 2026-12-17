@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FACTORY_LIMITS, type FactoryItem } from "../../../bridge/index.js";
 import type { LineRow } from "./factory-line.js";
+import { progressFull } from "./factory-line-progress.js";
 import { deployProgress } from "./factory-line-progress-deploy.js";
 import { rowProgress } from "./factory-line-row-progress.js";
 
@@ -23,36 +24,35 @@ const states = (progress: { segments: { state: string }[] }) =>
   progress.segments.map((segment) => segment.state);
 
 describe("deployProgress", () => {
-  it("shows Merge, Checks and Built, nothing reached before the merge is asked for", () => {
+  it("has one Merged condition before the merge commit is known", () => {
     const progress = deployProgress(base, { requireChecks: true }, MERGED_MS);
-    expect(progress.segments.map((segment) => segment.name)).toEqual(["Merge", "Checks", "Built"]);
-    expect(states(progress)).toEqual(["empty", "empty", "empty"]);
+    expect(progress.segments.map((segment) => segment.name)).toEqual(["Merged"]);
+    expect(states(progress)).toEqual(["empty"]);
     expect(progress.caption).toBeUndefined();
-    expect(progress.label).toBe("Deploying: step 1 of 3, Merge");
+    expect(progress.label).toBe("Deploying: 0 of 1 done");
   });
 
-  it("shows Merge waiting while a person's Deploying gate holds the spec", () => {
+  it("waits for a person to merge while Deploying's gate holds the spec", () => {
     const progress = deployProgress(
       { ...base, heldFor: "factory-deploying" },
       undefined,
       MERGED_MS,
     );
-    expect(states(progress)).toEqual(["waiting", "empty", "empty"]);
-    expect(progress.caption).toBe("Waiting to merge");
+    expect(states(progress)).toEqual(["waiting"]);
   });
 
-  it("shows Merge working while merging or once the merge is asked, until the commit is known", () => {
+  it("shows Merged at work while merging or once the merge is asked", () => {
     for (const item of [
       { ...base, merging: true },
       { ...base, mergeAsked: true },
     ]) {
       const progress = deployProgress(item, { requireChecks: false }, MERGED_MS);
-      expect(states(progress)).toEqual(["working", "empty", "empty"]);
+      expect(states(progress)).toEqual(["working"]);
       expect(progress.caption).toBe("Merging");
     }
   });
 
-  it("shows Merge done and one segment per check run on the merge commit", () => {
+  it("has Merged and one condition per check run on the merge commit, and no Built", () => {
     const progress = deployProgress(
       {
         ...merged,
@@ -68,16 +68,24 @@ describe("deployProgress", () => {
       MERGED_MS,
     );
     expect(progress.segments.map((segment) => segment.name)).toEqual([
-      "Merge",
+      "Merged",
       "lint",
       "test",
       "build",
-      "Built",
     ]);
-    expect(states(progress)).toEqual(["done", "done", "working", "done", "empty"]);
-    expect(new Set(progress.segments.map((segment) => segment.key)).size).toBe(5);
+    expect(states(progress)).toEqual(["done", "done", "working", "done"]);
+    expect(new Set(progress.segments.map((segment) => segment.key)).size).toBe(4);
     expect(progress.caption).toBe("2 of 3 checks passed");
-    expect(progress.label).toBe("Deploying: step 2 of 3, Checks, 2 of 3 checks passed");
+    expect(progress.label).toBe("Deploying: 3 of 4 done");
+  });
+
+  it("is full once every check passed, so play may mark it done", () => {
+    const progress = deployProgress(
+      { ...merged, checks: { runs: [{ name: "test", state: "passed" }] } },
+      { requireChecks: true },
+      MERGED_MS,
+    );
+    expect(progressFull(progress)).toBe(true);
   });
 
   it("shows a failed check run as failed and counts the failures", () => {
@@ -94,16 +102,17 @@ describe("deployProgress", () => {
       { requireChecks: false },
       MERGED_MS,
     );
-    expect(states(progress)).toEqual(["done", "failed", "done", "empty"]);
+    expect(states(progress)).toEqual(["done", "failed", "done"]);
     expect(progress.caption).toBe("1 of 2 checks failed");
   });
 
-  it("fills a quiet window bar from the merge time when no check runs and none is required", () => {
+  it("fills the quiet window from the merge time when no check runs and none is required", () => {
     const at = (offset: number) =>
       deployProgress(merged, { requireChecks: false }, MERGED_MS + offset).segments[1];
     expect(at(0)).toEqual({ key: "checks", name: "Quiet window", state: "working", fill: 0 });
     expect(at(WINDOW_MS / 2)?.fill).toBeCloseTo(0.5);
-    expect(at(WINDOW_MS * 3)?.fill).toBe(1);
+    // Its minutes passed, the window is met.
+    expect(at(WINDOW_MS * 3)).toEqual({ key: "checks", name: "Quiet window", state: "done" });
     expect(at(-60_000)?.fill).toBe(0);
     expect(deployProgress(merged, { requireChecks: false }, MERGED_MS).caption).toBe(
       "No checks yet",
@@ -137,9 +146,8 @@ describe("deployProgress", () => {
   it("waits for checks when no check runs and the Factory requires them", () => {
     const progress = deployProgress(merged, { requireChecks: true }, MERGED_MS + WINDOW_MS * 2);
     expect(progress.segments).toEqual([
-      { key: "merge", name: "Merge", state: "done" },
+      { key: "merge", name: "Merged", state: "done" },
       { key: "checks", name: "Checks", state: "working" },
-      { key: "built", name: "Built", state: "empty" },
     ]);
     expect(progress.caption).toBe("Waiting for checks");
   });

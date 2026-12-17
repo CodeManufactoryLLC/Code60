@@ -1,7 +1,12 @@
 import type { LineGroup, LineRow } from "./factory-line.js";
 import type { LineProgress } from "./factory-line-progress.js";
 import { deployProgress } from "./factory-line-progress-deploy.js";
-import { buildingProgress, draftProgress, queuedProgress } from "./factory-line-progress-early.js";
+import {
+  buildingProgress,
+  draftProgress,
+  queuedProgress,
+  readyProgress,
+} from "./factory-line-progress-early.js";
 import { attentionProgress, reviewProgress } from "./factory-line-progress-review.js";
 import type { LinePull } from "./factory-line-pull.js";
 
@@ -11,8 +16,6 @@ export interface RowProgressContext {
   now: number;
   /** Each project's queue and next pull, once the Factories are read. */
   pulls?: readonly LinePull[] | undefined;
-  /** Minutes between two pulls of Building's gate, once the gates are read. */
-  pullEveryMinutes?: number | undefined;
   /** The title of the spec each project builds now, by project id. */
   building?: ReadonlyMap<string, string> | undefined;
 }
@@ -38,33 +41,40 @@ export function lineProgressContext(
 }
 
 /**
- * A row's progress strip for the stage it is in, or none while what it reads is unknown. Running (a
- * workflow a person started) keeps only the workflow stages bar; a spec that needs attention shows
- * where it stopped, whatever stage it sits in. A spec in Done that needs nothing shows no strip.
+ * A row's conditions for leaving the stage it is in, or none while what they read is unknown. A
+ * spec that needs attention keeps its stage's conditions with the one that stopped it failed. A
+ * run by hand shows its workflow's tasks. A spec in Done has nothing left to meet.
  */
 export function rowProgress(row: LineRow, context: RowProgressContext): LineProgress | undefined {
-  if (row.byHand) return undefined;
-  if (row.stalled) return attentionProgress(row.item, row.task, context.now);
+  if (row.byHand)
+    return row.run && row.settings
+      ? buildingProgress({}, row.settings, context.now, row.run)
+      : undefined;
+  const base = stageProgress(row, context);
+  if (row.stalled) return attentionProgress(base, row.item, row.task, context.now);
+  return base;
+}
+
+function stageProgress(row: LineRow, context: RowProgressContext): LineProgress | undefined {
   switch (row.stage) {
     case "intent":
     case "requirements":
     case "design":
     case "plan":
-      return row.steps && draftProgress(row.steps, "Draft");
+      return row.steps && draftProgress(row.steps, row.stage, row.asked?.step);
     case "ready":
-      return row.steps && draftProgress(row.steps, "Ready");
+      return row.steps && readyProgress(row.steps);
     case "factory-queued": {
       const pull = context.pulls?.find((entry) => entry.projectId === row.projectId);
       return (
         pull &&
-        queuedProgress(row, pull, context.now, {
-          everyMinutes: context.pullEveryMinutes ?? row.settings?.everyMinutes,
-          building: context.building?.get(row.projectId),
-        })
+        queuedProgress(row, pull, context.now, { building: context.building?.get(row.projectId) })
       );
     }
     case "factory-building":
-      return row.item && row.settings && buildingProgress(row.item, row.settings, context.now);
+      return row.item && row.settings
+        ? buildingProgress(row.item, row.settings, context.now, row.run)
+        : undefined;
     case "factory-deploying":
       return row.item ? deployProgress(row.item, row.settings, context.now) : undefined;
     case "factory-review":
