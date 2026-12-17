@@ -1,5 +1,6 @@
 @use '@carbon/react/scss/type';
 @use '@carbon/react/scss/spacing' as space;
+@use 'workflow-stages' as stages;
 
 @layer carbon-app {
   :root[data-mission-control-fullscreen='true'] .app {
@@ -1384,54 +1385,39 @@
 }
 
 // A workflow's progress bar, shown on Mission Control's Workflows list and on the Factory's spec
-// cards, so it is not tied to Mission Control's page.
+// cards, so it is not tied to Mission Control's page. Its look lives in `_workflow-stages.scss`,
+// which the Factory line's progress strips share.
 @layer carbon-app {
   .mission-control-workflow-stages {
-    display: flex;
-    align-items: stretch;
-    gap: 2px;
-    inline-size: 100%;
-    block-size: 0.375rem;
+    @include stages.track;
   }
 
   .mission-control-workflow-stage {
-    flex: 1 1 0;
-    min-inline-size: 4px;
-    border-radius: 1px;
-    background: var(--cds-layer-accent-01, #e0e0e0);
+    @include stages.segment;
 
     &[data-stage-status='accepted'] {
-      background: var(--cds-support-success, #24a148);
+      background: stages.$done;
     }
 
     &[data-stage-status='active'] {
-      background: var(--cds-interactive, #0f62fe);
-      animation: mc-workflow-stage-pulse 1.4s ease-in-out infinite;
+      background: stages.$working;
+      @include stages.pulse;
     }
 
     &[data-stage-status='paused'] {
-      background: var(--cds-support-warning, #f1c21b);
+      background: stages.$waiting;
     }
 
     &[data-stage-status='failed'] {
-      background: var(--cds-support-error, #da1e28);
+      background: stages.$failed;
     }
 
     &[data-stage-status='cancelled'] {
-      background: var(--cds-text-disabled, #8d8d8d);
+      background: stages.$cancelled;
     }
   }
 
-  @keyframes mc-workflow-stage-pulse {
-    0%,
-    100% {
-      opacity: 1;
-    }
-
-    50% {
-      opacity: 0.45;
-    }
-  }
+  @include stages.keyframes;
 
   @media (prefers-reduced-motion: reduce) {
     .mission-control-workflow-stage[data-stage-status='active'] {

@@ -189,7 +189,7 @@ async function factoryLine() {
     mergeCommit: null,
     checks: { state: "success" },
   }));
-  delivery.factoryCommitChecks.mockResolvedValue({ state: "success" });
+  delivery.factoryCommitChecks.mockResolvedValue({ state: "success", runs: [] });
   plugins.attachFactoryBuilds(builds);
   const factory = () => plugins.invoke("factory", "get", identity);
   await plugins.invoke("factory", "setEnabled", {
