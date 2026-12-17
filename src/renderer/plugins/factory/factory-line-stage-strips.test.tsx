@@ -69,7 +69,7 @@ describe("FactoryLineStage progress strips", () => {
         }),
       ],
     });
-    expect(html).toContain('aria-label="Needs attention: stopped at Repair"');
+    expect(html).toContain('aria-label="Needs attention: stopped at step 3 of 5, Repair"');
     expect(html).toContain("Stopped ");
     expect(html).toContain("Question waiting");
   });
